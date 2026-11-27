@@ -120,7 +120,9 @@ test("sends network right after hello", async () => {
   const frames: unknown[] = [];
   socket.on("message", (data) => frames.push(parseServerMessage(String(data))));
   await new Promise((done, fail) => socket.once("open", done).once("error", fail));
-  await new Promise((done) => setTimeout(done, 200));
+  for (let wait = 0; wait < 400 && frames.length < 2; wait += 1) {
+    await new Promise((done) => setTimeout(done, 5));
+  }
   socket.close();
   assert.deepEqual(frames, [
     { t: "hello", mail: false },
