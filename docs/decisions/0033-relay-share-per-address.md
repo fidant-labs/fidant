@@ -4,7 +4,7 @@
 - Date: 2026-11-27
 - Linear: FID-124
 
-This record amends 0006, 0007, 0013 and 0023. Read each with its replacement under "Replacements to 0006, 0007, 0013 and 0023", which holds from the merge of the pull request that builds what the row covers.
+This record amends 0006, 0007 and 0013 now, and 0023 when FID-396 ships. Read each with its replacement under "Replacements to 0006, 0007 and 0013", from the merge of the pull request named in the row.
 
 ## Context
 
@@ -136,19 +136,19 @@ Three limits, from the softest to the hardest:
 - An exemption covers everyone on that network, guest Wi-Fi included, and anyone who later gets one of its addresses, until its end date.
 - An entry with no share can use the whole pool, and 0021's cap then closes the relay for everyone until the 1st. Whoever adds such an entry also decides whether to raise `relayOverageBudgetUsd`.
 - An exempt network has no limit per file, so a large transfer that starts near an entry's share can pass its hard cut and be cut half way. A side that isn't exempt and relays a large file from an exempt sender through its own allocation is charged for it, and can reach its own hard cut half way. The server never learns a link's size, so it can't keep that side off the relay.
-- `/privacy` says that exempt companies' address ranges are kept in AWS while their entry runs, and on the relay box.
+- From FID-397, `/privacy` says that exempt companies' address ranges are kept in AWS while their entry runs, and on the relay box.
 - FID-219's three windows and escalating steps wait for verified accounts. This record has one window and one step.
 - 0021's cap, its alarms and its budget don't change. The month running out still closes the relay until the 1st (FID-124 question 3).
 
-### Replacements to 0006, 0007, 0013 and 0023
+### Replacements to 0006, 0007 and 0013
 
-The pull request that changes the code each row covers adds that row's replacement. Rows for 0023's `/relay-secret/` guard (Part 3) and for what mail 0012 and 0016 say Fidant sends (Part 6) are added by those parts, quoting the exact sentences. From this record's merge, only the `network` message in the 0006 row and the 10 GB limit in the 0007 row hold. The rest of each row holds from the merge of the FID named in it.
+The rows below hold from the merge that the row names. Rows for 0023's `/relay-secret/` guard (Part 3) and for what mail 0012 and 0016 say Fidant sends (Part 6) are added by those parts, quoting the exact sentences. From this record's merge, only the `network` message in the 0006 row and the 10 GB limit in the 0007 row hold. The rest of each row holds from the merge of the FID named in it.
 
-| Where it says                                                                               | Read                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0006: "The address is only a key in an in-memory count. It is never logged."                | The address is a key in in-memory counts, and the server sends each socket its own address in `network`. It is never logged. From FID-395, the server also matches it against relays' over lists as a keyed hash (0033).                                                                                                |
-| 0013: "So the relay box keeps no log of relayed transfers, but it does keep certbot's log." | So the relay box keeps no log of relayed transfers, but it does keep certbot's log. From FID-398, it also keeps for 30 days its per-address counts, over list and lifts as keyed hashes (0033).                                                                                                                         |
-| 0007: "A bandwidth cap waits until transfers through the relay have been measured."         | Each relayed transfer is at most 10 GB, checked by the sender's page. From FIDs 395 and 398, each address may relay 100 GB in 30 days before the relay isn't offered to it, and 150 GB before the relay box drops its relayed traffic. From the same parts, a maintainer can exempt a network from these limits (0033). |
+| Where it says                                                                               | Read                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0006: "The address is only a key in an in-memory count. It is never logged."                | The address is a key in in-memory counts, and the server sends each socket its own address in `network`. It is never logged. From FID-395, the server also matches it against relays' over lists as a keyed hash (0033).                                                                                         |
+| 0013: "So the relay box keeps no log of relayed transfers, but it does keep certbot's log." | So the relay box keeps no log of relayed transfers, but it does keep certbot's log. From FID-398, it also keeps for 30 days its per-address counts, over list and lifts as keyed hashes (0033).                                                                                                                  |
+| 0007: "A bandwidth cap waits until transfers through the relay have been measured."         | Each relayed transfer is at most 10 GB, checked by the sender's page. From FIDs 395 and 398, each address may relay 100 GB in 30 days before the relay isn't offered to it, and 150 GB before the relay box drops its relayed traffic. From FID-397, a maintainer can exempt a network from these limits (0033). |
 
 ### Left to the pull requests that build it
 
