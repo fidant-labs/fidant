@@ -1341,7 +1341,7 @@ export const en = {
           lines: [
             [
               "",
-              "It decrypts HTTPS, so it sees, in memory only, each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID.",
+              "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID.",
             ],
             [
               "",

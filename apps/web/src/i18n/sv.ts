@@ -1300,7 +1300,7 @@ export const sv: Messages = {
           lines: [
             [
               "",
-              "Den dekrypterar HTTPS och ser därför, bara i minnet, varje sida som någon av webbläsarna hämtar, med den webbläsarens IP-adress och webbläsaruppgifter, på en av AWS:s platser nära den. Adressen till mottagarens sida innehåller länkens ID.",
+              "Den dekrypterar HTTPS och ser därför varje sida som någon av webbläsarna hämtar, med den webbläsarens IP-adress och webbläsaruppgifter, på en av AWS:s platser nära den. Adressen till mottagarens sida innehåller länkens ID.",
             ],
             [
               "",
@@ -1316,7 +1316,7 @@ export const sv: Messages = {
             ],
             [
               "",
-              "Inte kontrollerat än: om adresserna i de rapporterna är dem som webbläsarna bad om, som för en mottagares sida innehåller länkens ID, eller namnen på filerna som skickas i stället, som inte innehåller länkens ID. Inte heller kontrollerat än: vad CloudFronts fastprisabonnemang sparar om besökare i sina egna översikter.",
+              "Inte kontrollerat än: om adresserna i de rapporterna är de som webbläsarna bad om, som för en mottagares sida innehåller länkens ID, eller namnen på filerna som skickas i stället, som inte innehåller länkens ID. Inte heller kontrollerat än: vad CloudFronts fastprisabonnemang sparar om besökare i sina egna översikter.",
             ],
           ],
         },
