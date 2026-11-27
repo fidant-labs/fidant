@@ -332,6 +332,7 @@ async function rawSocket(
     return frame ? Promise.resolve(frame) : new Promise((done) => waiting.push(done));
   };
   assert.deepEqual(parseServerMessage(await next()), { t: "hello", mail: false });
+  assert.equal(parseServerMessage(await next())?.t, "network");
   return { socket, next };
 }
 

@@ -109,8 +109,24 @@ async function connect(url = `ws://localhost:${port}/signal`, mail = false): Pro
   };
   clients.push(client);
   assert.deepEqual(await client.next(), { t: "hello", mail });
+  assert.equal((await client.next()).t, "network");
   return client;
 }
+
+test("sends network right after hello", async () => {
+  const socket = new WsClient(`ws://localhost:${port}/signal`, {
+    headers: { "x-forwarded-for": "203.0.113.7" },
+  });
+  const frames: unknown[] = [];
+  socket.on("message", (data) => frames.push(parseServerMessage(String(data))));
+  await new Promise((done, fail) => socket.once("open", done).once("error", fail));
+  await new Promise((done) => setTimeout(done, 200));
+  socket.close();
+  assert.deepEqual(frames, [
+    { t: "hello", mail: false },
+    { t: "network", address: "203.0.113.7", relayExempt: false },
+  ]);
+});
 
 /** Connects a host for the given links and waits until the server has registered them. */
 async function hostFor(...links: string[]): Promise<Client> {
@@ -1005,8 +1021,8 @@ test("drops nothing to a socket that keeps reading", async (t) => {
     }
   }
   assert.ok(!relay.events.includes("relay-dropped"), "a relay was dropped");
-  // The guest's hello and joined ack, then 200 relays.
-  assert.equal(relay.received(), 202);
+  // The guest's hello, network and joined ack, then 200 relays.
+  assert.equal(relay.received(), 203);
 });
 
 const rawUpgrade = (path: string) =>
@@ -1232,13 +1248,14 @@ test("builds the emailed link from the configured origin, never the request's Ho
   const link = linkId();
   socket.send(JSON.stringify({ t: "host", links: [link], turn: true }));
   socket.send(JSON.stringify(emailMessage(link)));
-  for (let wait = 0; wait < 200 && received.length < 2; wait += 1) {
+  for (let wait = 0; wait < 200 && received.length < 3; wait += 1) {
     await new Promise((done) => setTimeout(done, 5));
   }
   assert.deepEqual(hostHeaders, ["evil.example"]);
   const mark = noticeMark(mails[0]);
   assert.deepEqual(received, [
     { t: "hello", mail: true },
+    { t: "network", address: "127.0.0.1", relayExempt: false },
     { t: "email", link, status: "sent", mark },
   ]);
   assert.deepEqual(
@@ -1972,6 +1989,7 @@ async function connectFrom(t: { after(fn: () => void): void }, url: string, addr
     });
   };
   assert.deepEqual(await next(), { t: "hello", mail: true });
+  assert.equal((await next()).t, "network");
   return {
     send: (message: unknown) => socket.send(JSON.stringify(message)),
     next,

@@ -43,7 +43,7 @@ https://fidant.se/r/<link ID>#<secret>
 - **Link ID**: 16 random bytes, base64url (22 characters). The server sees it and uses it only to pair the two browsers.
 - **Secret**: 32 random bytes, base64url (43 characters), in the URL fragment. Browsers don't send the fragment to servers, and the site sets `Referrer-Policy: no-referrer`. The app sends the secret nowhere except in the one message that asks our server to email that link (see "Emailed links"); apart from that it only derives keys from it. The router reads the fragment on `/how`, where it is a section anchor, and on the receive page, where it keeps the page's first address, fragment included, in memory only. That lets the "Go back to it" bar return to an unfinished transfer: the link it shows carries only the path, and following it puts the secret back in the address bar and the session history. On other pages, switching language (and back or forward after a switch) and the pre-paint script carry the fragment unchanged into the new address in the same tab; on a receive link neither changes the address or reads the fragment. Nothing more reaches the server.
 
-Both come from `crypto.getRandomValues`. Every recipient gets their own link ID and secret. A link Fidant emails carries a marked fragment, `#e.<value>.<secret>` (see "Emailed links").
+Both come from `crypto.getRandomValues`. Every recipient gets their own link ID and secret. A link Fidant emails carries a marked fragment, `#e.<value>.<secret>` (see "Emailed links"). Right after it the server sends `network`, which carries the address it counts that socket by (an IPv4 address, or an IPv6 address cut to its /64) and whether the socket is exempt from the relay limits, always `false` for now. The server never logs the address.
 
 ## Keys
 
@@ -64,6 +64,7 @@ Each side puts a fresh random value of its own into the file key's salt: the sen
 
 ```
 server    → each page  hello {mail}
+server    → each page  network {address, relayExempt}
 sender    → server     host {links, turn}
 recipient → server     join {link, attempt}                 with a token on an emailed link
 server    → both       joined {link, attempt, iceServers, turn}
@@ -521,25 +522,26 @@ Checked by `apps/e2e/tests/first-demo.spec.ts` ("refuses used, unknown and malfo
 
 `packages/protocol/src/signaling.ts`. The server reads every field listed here. None carries file content, a file name, type or size, or a key, except `email`.
 
-| Message     | Direction            | Fields                                         | Path                  | Sensitive                                                  |
-| ----------- | -------------------- | ---------------------------------------------- | --------------------- | ---------------------------------------------------------- |
-| `hello`     | server → page        | `mail`                                         | all                   | no                                                         |
-| `host`      | sender → server      | `links` (IDs), `turn`                          | all                   | no                                                         |
-| `join`      | recipient → server   | `link`, `attempt`, `token` on an emailed link  | all                   | `token` is a bearer value, never logged                    |
-| `joined`    | server → both        | `link`, `attempt`, `iceServers`, `turn`        | all                   | TURN credential, never logged                              |
-| `relay`     | page → server → page | `link`, `data` sealed with the signal key      | all                   | sealed; server can't read it (except on emailed paths)     |
-| `refuse`    | sender → server      | `link`, `attempt`, `reason`                    | failures and refusals | no                                                         |
-| `refused`   | server → recipient   | `reason`                                       | failures and refusals | no                                                         |
-| `left`      | server → sender      | `link`                                         | all                   | no                                                         |
-| `host-gone` | server → recipient   | none                                           | failures and refusals | no                                                         |
-| `error`     | server → page        | `code`                                         | failures and refusals | no                                                         |
-| `path`      | sender → server      | `link`, `path`                                 | all                   | no; logged without the link                                |
-| `email`     | sender → server      | `link`, `to`, `secret`, `from`, `lang`         | emailed               | **yes: the link's secret, the address and the typed name** |
-| `email`     | server → sender      | `link`, `status`, `mark`                       | emailed               | `mark` is the value, never logged                          |
-| `gate`      | recipient ⇄ server   | `link`, `mark` / `link`, `to` (masked address) | emailed               | `mark`, never logged                                       |
-| `send-code` | recipient → server   | `link`, `mark`                                 | emailed               | `mark`, never logged                                       |
-| `code`      | recipient ⇄ server   | `link`, `code`, `mark` / `link`, `result`      | emailed               | `code`, never logged                                       |
-| `token`     | server → recipient   | `link`, `token`                                | emailed               | `token`, never logged                                      |
+| Message     | Direction            | Fields                                         | Path                  | Sensitive                                                   |
+| ----------- | -------------------- | ---------------------------------------------- | --------------------- | ----------------------------------------------------------- |
+| `hello`     | server → page        | `mail`                                         | all                   | no                                                          |
+| `network`   | server → page        | `address`, `relayExempt`                       | all                   | `address` is the socket's own network address, never logged |
+| `host`      | sender → server      | `links` (IDs), `turn`                          | all                   | no                                                          |
+| `join`      | recipient → server   | `link`, `attempt`, `token` on an emailed link  | all                   | `token` is a bearer value, never logged                     |
+| `joined`    | server → both        | `link`, `attempt`, `iceServers`, `turn`        | all                   | TURN credential, never logged                               |
+| `relay`     | page → server → page | `link`, `data` sealed with the signal key      | all                   | sealed; server can't read it (except on emailed paths)      |
+| `refuse`    | sender → server      | `link`, `attempt`, `reason`                    | failures and refusals | no                                                          |
+| `refused`   | server → recipient   | `reason`                                       | failures and refusals | no                                                          |
+| `left`      | server → sender      | `link`                                         | all                   | no                                                          |
+| `host-gone` | server → recipient   | none                                           | failures and refusals | no                                                          |
+| `error`     | server → page        | `code`                                         | failures and refusals | no                                                          |
+| `path`      | sender → server      | `link`, `path`                                 | all                   | no; logged without the link                                 |
+| `email`     | sender → server      | `link`, `to`, `secret`, `from`, `lang`         | emailed               | **yes: the link's secret, the address and the typed name**  |
+| `email`     | server → sender      | `link`, `status`, `mark`                       | emailed               | `mark` is the value, never logged                           |
+| `gate`      | recipient ⇄ server   | `link`, `mark` / `link`, `to` (masked address) | emailed               | `mark`, never logged                                        |
+| `send-code` | recipient → server   | `link`, `mark`                                 | emailed               | `mark`, never logged                                        |
+| `code`      | recipient ⇄ server   | `link`, `code`, `mark` / `link`, `result`      | emailed               | `code`, never logged                                        |
+| `token`     | server → recipient   | `link`, `token`                                | emailed               | `token`, never logged                                       |
 
 The sealed `data` of a `relay` message is a `commit`, an `offer`, an `answer`, an `ice` candidate (each page's first is its version marker) or, when the relay is added or a dropped route is recovered, a `restart-offer` or a `restart-answer` (`apps/web/src/lib/peer.ts`).
 

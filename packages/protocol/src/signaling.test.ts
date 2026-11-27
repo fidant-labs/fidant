@@ -439,6 +439,25 @@ test("parses valid emailed-link client messages", () => {
   });
 });
 
+test("parses network", () => {
+  for (const address of ["203.0.113.7", "2001:db8:1:2::/64"]) {
+    const message = { t: "network", address, relayExempt: false };
+    assert.deepEqual(server(message), message);
+  }
+  const ok = { t: "network", address: "203.0.113.7", relayExempt: true };
+  for (const bad of [
+    { ...ok, extra: 1 },
+    { t: "network", address: ok.address },
+    { t: "network", relayExempt: true },
+    { ...ok, relayExempt: "no" },
+    { ...ok, address: "1".repeat(46) },
+    { ...ok, address: "203.0.113.x" },
+    { ...ok, address: "" },
+  ]) {
+    assert.equal(server(bad), undefined, JSON.stringify(bad));
+  }
+});
+
 test("parses valid emailed-link server messages", () => {
   for (const mail of [true, false]) {
     assert.deepEqual(server({ t: "hello", mail }), { t: "hello", mail });

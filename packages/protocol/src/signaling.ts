@@ -228,6 +228,8 @@ export type ErrorMessage = { t: "error"; code: ErrorCode };
 
 /** The first message on every socket: whether this server can email links. */
 export type HelloMessage = { t: "hello"; mail: boolean };
+/** Follows `hello` on every socket: the address the server counts this socket by, and whether it is exempt from the relay limits. */
+export type NetworkMessage = { t: "network"; address: string; relayExempt: boolean };
 /**
  * Tells the sender what became of a link it asked the server to email. Once the server took the
  * request, `mark` is the value it put in the emailed link's fragment; it is never logged.
@@ -252,6 +254,7 @@ export type ServerMessage =
   | HostGoneMessage
   | ErrorMessage
   | HelloMessage
+  | NetworkMessage
   | EmailStatusMessage
   | GateAnswerMessage
   | CodeResultMessage
@@ -588,6 +591,17 @@ export function parseServerMessage(raw: string): ServerMessage | undefined {
         return undefined;
       }
       return { t: "hello", mail: value.mail };
+    case "network":
+      if (
+        !hasKeys(value, ["t", "address", "relayExempt"]) ||
+        typeof value.address !== "string" ||
+        value.address.length > 45 ||
+        !/^[0-9a-f.:]+(\/\d{1,3})?$/i.test(value.address) ||
+        typeof value.relayExempt !== "boolean"
+      ) {
+        return undefined;
+      }
+      return { t: "network", address: value.address, relayExempt: value.relayExempt };
     case "email": {
       const mark = markOf(value, ["t", "link", "status"]);
       if (!mark || !isLinkId(value.link) || !isEmailStatus(value.status)) {

@@ -355,6 +355,7 @@ export function attachSignaling(
     socket.on("close", () => disconnect(socket, peer));
     socket.on("error", () => socket.terminate());
     send(socket, { t: "hello", mail: mail !== undefined });
+    send(socket, { t: "network", address: peer.address, relayExempt: false });
   }
 
   function handle(socket: WebSocket, peer: Peer, message: ClientMessage): void {
