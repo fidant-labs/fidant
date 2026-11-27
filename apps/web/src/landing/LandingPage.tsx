@@ -1,4 +1,5 @@
-// The front page: what Fidant does, in plain words, and the way in to sending.
+// The front page: what Fidant does, in plain words through the post first, then the link and
+// what our server sees, and the way in to sending.
 // Every claim here must stay true of what the code does today (see PrivacyPage).
 
 import { cn } from "cn";
@@ -94,11 +95,15 @@ export function LandingPage() {
       </div>
       <p class="mt-4 text-[0.9rem] text-muted-foreground">{l.noAccount}</p>
 
-      <section class="mt-24" aria-labelledby="link-heading">
-        <h2 id="link-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
-          {l.linkHeading}
+      <section class="mt-24" aria-labelledby="post-heading">
+        <h2 id="post-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
+          {l.postHeading}
         </h2>
-        <LinkAnatomy />
+        {l.post.map((paragraph) => (
+          <p key={paragraph} class="mt-0 mb-4 max-w-2xl text-[1.05rem] last:mb-0">
+            {paragraph}
+          </p>
+        ))}
       </section>
 
       <section class="mt-24" aria-labelledby="steps-heading">
@@ -116,6 +121,13 @@ export function LandingPage() {
             </li>
           ))}
         </ol>
+      </section>
+
+      <section class="mt-24" aria-labelledby="link-heading">
+        <h2 id="link-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
+          {l.linkHeading}
+        </h2>
+        <LinkAnatomy />
       </section>
 
       <section class="mt-24 grid gap-10 sm:grid-cols-2" aria-label={l.serverHeading}>

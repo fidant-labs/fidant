@@ -122,21 +122,34 @@ export const sv: Messages = {
     linkHeading: "Hela knepet sitter i länken",
     linkId: "Länk-ID. Vår server ser det och använder det för att koppla ihop de två webbläsarna.",
     linkKey: "Nyckel. Webbläsare skickar aldrig det som står efter # till någon server.",
+    postHeading: "Som att skicka ett paket, fast utan postkontor",
+    post: [
+      "När du skickar ett paket väntar det på postkontoret tills det hämtas, och du litar på att posten tar hand om det på vägen. De flesta filtjänster fungerar så: din fil väntar på deras servrar.",
+      "Fidant hoppar över postkontoret. Din webbläsare packar filen i en låst låda, och nyckeln ligger i länken. Du ger länken till mottagaren själv, och lådan går direkt från din dator till deras.",
+      "Vår server läser bara adressen på lådan, så att de två datorerna kan hitta varandra. Den får varken lådan eller nyckeln.",
+    ],
     stepsHeading: "Så går det till",
     steps: [
-      ["Välj en fil", "Den stannar på din dator. Inget laddas upp."],
-      ["Lägg till vem den är till", "Varje person får en egen länk som fungerar en gång."],
+      [
+        "Välj en fil",
+        "Den stannar på din dator, och webbläsaren låser den innan den lämnar datorn. Inget laddas upp.",
+      ],
+      [
+        "Lägg till vem den är till",
+        "Varje person får en egen länk med en egen nyckel. Den fungerar en gång.",
+      ],
       [
         "Dela länken",
-        "När de öppnar den går filen från din webbläsare till deras, krypterad hela vägen.",
+        "När de öppnar den går den låsta lådan från din webbläsare till deras, utan något postkontor som håller den på vägen.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     serverHeading: "Vad vår server vet",
     neverHeading: "Vår server får aldrig",
     seesHeading: "Vår server ser",
     relayNote:
-      "Om de två webbläsarna inte kan ansluta direkt och vårt relä är tillgängligt går filen i stället via reläet, fortfarande krypterad. Reläet ser då ungefär hur stor filen är, men kan inte låsa upp den. Hur filen än går frågar varje webbläsare reläet om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop.",
-    caveat: "Haken: eftersom inget sparas måste fliken vara öppen tills filen har kommit fram.",
+      "Om de två webbläsarna inte kan ansluta direkt och vårt relä är tillgängligt bär reläet filen i stället, som ett bud utan nyckel. Filen är fortfarande krypterad, och reläet ser ungefär hur stor den är men kan inte låsa upp den. Hur filen än går frågar varje webbläsare reläet om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop.",
+    caveat:
+      "Haken: det finns inget postkontor som håller filen, så fliken måste vara öppen tills den har kommit fram.",
     tryHeading: "Prova på dig själv",
     tryBody:
       "Skicka en fil till dig själv, öppna länken på mobilen och se den komma fram. Det tar ungefär en minut.",

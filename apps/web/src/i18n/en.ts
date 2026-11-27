@@ -141,21 +141,31 @@ export const en = {
     linkHeading: "The whole trick is in the link",
     linkId: "Link ID. Our server sees this and uses it to connect the two browsers.",
     linkKey: "Key. Browsers never send what comes after # to any server.",
+    postHeading: "Like sending a parcel, without the post office",
+    post: [
+      "When you post a parcel, it waits at the post office until it is collected, and you trust the post office with it on the way. Most file services work like that: your file waits on their servers.",
+      "Fidant skips the post office. Your browser packs the file in a locked box, and the key goes in the link. You give the link to the recipient yourself, and the box goes straight from your computer to theirs.",
+      "Our server only reads the address on the box, so the two computers can find each other. It doesn't get the box or the key.",
+    ],
     stepsHeading: "What happens",
     steps: [
-      ["Choose a file", "It stays on your computer. Nothing is uploaded."],
-      ["Add who it's for", "Each person gets their own link, which works once."],
+      [
+        "Choose a file",
+        "It stays on your computer, and your browser locks it before it leaves. Nothing is uploaded.",
+      ],
+      ["Add who it's for", "Each person gets their own link, with its own key. It works once."],
       [
         "Share the link",
-        "When they open it, the file goes from your browser to theirs, encrypted the whole way.",
+        "When they open it, the locked box goes from your browser to theirs, with no post office keeping it on the way.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     serverHeading: "What our server knows",
     neverHeading: "Our server never gets",
     seesHeading: "Our server sees",
     relayNote:
-      "If the two browsers can't connect directly and our relay is available, the file passes through the relay instead, still encrypted. The relay then sees roughly how big the file is, and can't unlock it. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
-    caveat: "The catch: since nothing is stored, keep your tab open until the file has arrived.",
+      "If the two browsers can't connect directly and our relay is available, the relay carries the file instead, like a courier without the key. The file stays encrypted, and the relay sees roughly how big it is but can't unlock it. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
+    caveat:
+      "The catch: there is no post office to hold the file, so keep your tab open until it has arrived.",
     tryHeading: "Try it on yourself",
     tryBody:
       "Send a file to yourself, open the link on your phone and watch it arrive. It takes about a minute.",
