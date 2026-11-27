@@ -357,6 +357,14 @@ export const en = {
     allowRelay: "Use our relay if needed",
     allowRelayHint: (kind: Kind) =>
       `Some networks block direct connections. Then ${items[kind].the} goes through our relay in Stockholm, still encrypted. The relay sees both IP addresses${kind === "file" ? " and roughly the size" : ""}, but can't open ${items[kind].it}. If you untick this, our server stops giving out relay credentials for this send. The relay still sees each IP address, because each browser learns its public address from the relay.`,
+    relayTooLarge:
+      "Our relay carries files up to 10 GB, so this file arrives only if the two devices can connect directly.",
+    liftLimit: "Ask us to lift the limit",
+    liftMail: {
+      subject: "Relay limit",
+      body: (address: string | undefined, reason: "size" | "share") =>
+        `Please lift the relay limit for my network.\n\n${address === undefined ? "" : `Network address: ${address}\n`}Why: ${reason === "size" ? "a file over 10 GB" : "our network is over its 30-day share"}\n\nWho we are and what we send:\n`,
+    },
     fromError: {
       unsafe:
         "Your name contains characters that can't be sent, or three or more spaces in a row. Remove them and try again.",

@@ -63,6 +63,7 @@ import {
   isAddress,
   MAX_ADDRESS,
   MAX_LINKS,
+  type NetworkMessage,
 } from "@fidant/protocol";
 import { useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Alert, AlertDescription } from "#components/ui/alert";
@@ -78,6 +79,7 @@ import { deriveSignalKey } from "../lib/keys.ts";
 import { createLink } from "../lib/link.ts";
 import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
 import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
+import { liftMailto, relayFits } from "../lib/relay-limit.ts";
 import { hashFile, sendFile } from "../lib/send-file.ts";
 import {
   CHECK_TIMEOUT_MS,
@@ -242,6 +244,8 @@ export function SendPage({
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(true);
+  const [network, setNetwork] = useState<NetworkMessage | undefined>(undefined);
+  const fits = relayFits(text ? 0 : (file?.size ?? 0), network?.relayExempt ?? false);
   const [textLength, setTextLength] = useState(0);
   const [canAskToNotify, setCanAskToNotify] = useState(false);
   const [notifyAnswer, setNotifyAnswer] = useState<"on" | "blocked" | undefined>(undefined);
@@ -261,6 +265,7 @@ export function SendPage({
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
   const allowRelayRef = useRef(true);
+  const networkRef = useRef<NetworkMessage | undefined>(undefined);
   const fileRef = useRef<{ file: File; sha256: Promise<Uint8Array> } | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   const signalingRef = useRef<SignalingClient | undefined>(undefined);
@@ -268,11 +273,18 @@ export function SendPage({
   const dispatchRef = useRef<(action: SenderAction) => void>(() => {});
   const refusalsRef = useRef(new Set<ReturnType<typeof setTimeout>>());
 
+  const relayAllowed = () =>
+    allowRelayRef.current &&
+    relayFits(
+      text ? 0 : (fileRef.current?.file.size ?? 0),
+      networkRef.current?.relayExempt ?? false,
+    );
+
   const host = () => {
     signalingRef.current?.send({
       t: "host",
       links: hostedLinks(senderRef.current),
-      turn: allowRelayRef.current,
+      turn: relayAllowed(),
     });
   };
 
@@ -568,7 +580,7 @@ export function SendPage({
             attempt: message.attempt,
             iceServers: message.iceServers,
             turn: message.turn,
-            allowRelay: allowRelayRef.current,
+            allowRelay: relayAllowed(),
           });
           break;
         case "left": {
@@ -591,6 +603,11 @@ export function SendPage({
         }
         case "hello":
           setMail(message.mail);
+          break;
+        case "network":
+          networkRef.current = message;
+          setNetwork(message);
+          host();
           break;
         case "email":
           dispatch({
@@ -691,7 +708,11 @@ export function SendPage({
     hashAbortRef.current = undefined;
     setFile(chosen);
     if (!chosen) {
+      const before = relayAllowed();
       fileRef.current = undefined;
+      if (relayAllowed() !== before) {
+        host();
+      }
       setHash({ status: "none" });
       return;
     }
@@ -699,7 +720,11 @@ export function SendPage({
     hashAbortRef.current = controller;
     const sha256 = hashFile(chosen, controller.signal);
     // Hashed once; every recipient's transfer awaits the same promise.
+    const before = relayAllowed();
     fileRef.current = { file: chosen, sha256 };
+    if (relayAllowed() !== before) {
+      host();
+    }
     setHash({ status: "preparing" });
     sha256.then(
       (digest) => {
@@ -1208,7 +1233,8 @@ export function SendPage({
               type="checkbox"
               id={id("allow-relay")}
               class="mt-0.5 size-4 flex-none accent-primary"
-              checked={allowRelay}
+              checked={allowRelay && fits}
+              disabled={!fits}
               aria-describedby={`${id("allow-relay")}-description`}
               onChange={(event) => {
                 const checked = event.currentTarget.checked;
@@ -1222,7 +1248,19 @@ export function SendPage({
                 {t.send.allowRelay}
               </Label>
               <p id={`${id("allow-relay")}-description`} class={`m-0 leading-snug ${hint}`}>
-                {t.send.allowRelayHint(text ? "secret" : "file")}
+                {fits ? (
+                  t.send.allowRelayHint(text ? "secret" : "file")
+                ) : (
+                  <>
+                    {t.send.relayTooLarge}{" "}
+                    <a
+                      class="underline"
+                      href={liftMailto(network?.address, "size", t.send.liftMail)}
+                    >
+                      {t.send.liftLimit}
+                    </a>
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -1265,7 +1303,7 @@ export function SendPage({
           online: !lostServer,
           links: hostedLinks(sender).length,
           connected,
-          relay: allowRelay,
+          relay: allowRelay && fits,
           emailed: emailed.length,
           sending: emailed.filter((r) => r.mail === "sending").length,
           mailed,

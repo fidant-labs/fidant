@@ -337,6 +337,14 @@ export const sv: Messages = {
     allowRelay: "Använd vårt relä vid behov",
     allowRelayHint: (kind: Kind) =>
       `Vissa nätverk stoppar direkta anslutningar. Då går ${items[kind].the} via vårt relä i Stockholm, fortfarande ${items[kind].encrypted}. Reläet ser båda IP-adresserna${kind === "file" ? " och ungefär storleken" : ""}, men kan inte öppna ${items[kind].it}. Om du bockar ur det här slutar vår server dela ut inloggningsuppgifter till reläet för den här sändningen. Reläet ser ändå varje IP-adress, eftersom varje webbläsare får veta sin offentliga adress från reläet.`,
+    relayTooLarge:
+      "Vårt relä tar filer upp till 10 GB, så den här filen kommer bara fram om enheterna kan ansluta direkt.",
+    liftLimit: "Be oss häva gränsen",
+    liftMail: {
+      subject: "Relägräns",
+      body: (address: string | undefined, reason: "size" | "share") =>
+        `Häv gärna relägränsen för mitt nätverk.\n\n${address === undefined ? "" : `Nätverkets adress: ${address}\n`}Varför: ${reason === "size" ? "en fil över 10 GB" : "nätverket har nått sin andel för 30 dagar"}\n\nVilka vi är och vad vi skickar:\n`,
+    },
     fromError: {
       unsafe:
         "Ditt namn innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem och försök igen.",
