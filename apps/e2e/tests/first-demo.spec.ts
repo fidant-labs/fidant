@@ -1895,7 +1895,7 @@ function hostPlain(page: Page, link: string, attempt: string): Promise<string> {
           );
           guest.addEventListener("message", (event) => {
             const { t } = JSON.parse(String(event.data)) as { t: string };
-            if (t !== "hello") {
+            if (t !== "hello" && t !== "network") {
               resolve(t);
               guest.close();
             }
