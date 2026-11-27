@@ -456,7 +456,7 @@ export const sv: Messages = {
   receive: {
     connecting: "Ansluter till avsändaren…",
     verify: {
-      title: "Bekräfta din mejladress för att öppna länken",
+      title: "Bekräfta din e-postadress för att öppna länken",
       body: (to: string) => `Vi mejlar en kod till ${to}.`,
       send: "Skicka en kod till mig",
       sending: "Skickar en kod…",
@@ -978,7 +978,7 @@ export const sv: Messages = {
           "Reläet för vidare krypterade paket. Det kan inte dekryptera dem och sparar dem inte.",
           "För att använda reläet behöver en webbläsare inloggningsuppgifter, som vår server skapar varje gång den kopplar ihop två sidor, och på nytt varje gång en mottagares sida frågar igen efter en bruten väg, och bara ger till de två ihopkopplade sidorna. Med dem kan en reläanslutning starta i 5 minuter, och den kan sedan pågå längre. Vår server kontrollerar varje minut att reläet kan föra vidare trafik och erbjuder det när en kontroll lyckas. Servern slutar erbjuda det efter två misslyckade kontroller i rad. Reläet får hemligheten bakom inloggningsuppgifterna från vår server, förseglad så att bara reläet kan öppna den.",
           "Webbläsare når reläet över UDP, eller över TLS på port 443 där ett nätverk bara släpper igenom webbtrafik. Reläet skickar bara vidare över UDP, och bara från sin egen adress. Det vägrar skicka till andra datorer på privata eller interna nätverk, med ett godtaget undantag: reläets egen server (se beslut 0007). Det begränsar också hur många anslutningar som går via det samtidigt.",
-          "Vårt relä tar filer upp till 10 GB. För en större fil erbjuder avsändarens sida inte reläet och säger det, och filen kommer bara fram om de två webbläsarna kan ansluta direkt. Bara avsändarens sida känner till storleken, så det är sidan som kontrollerar, och en ändrad sida kan hoppa över kontrollen. Sidan visar sedan en länk som öppnar avsändarens egna mejlprogram med ett meddelande till relay@fidant.se, med nätverkets offentliga adress ifylld, för att be oss häva gränsen. Inget skickas förrän avsändaren skickar det.",
+          "Vårt relä tar filer upp till 10 GB. För en större fil erbjuder avsändarens sida inte reläet och säger det, och filen kommer bara fram om de två webbläsarna kan ansluta direkt. Före anslutningen känner bara avsändarens sida till storleken, så det är sidan som kontrollerar, och en modifierad sida kan hoppa över kontrollen. Sidan visar sedan en länk som öppnar avsändarens eget mejlprogram med ett meddelande till relay@fidant.se, med nätverkets offentliga adress ifylld, för att be oss häva gränsen. Inget skickas förrän avsändaren skickar det.",
           "När den uppskattade kostnaden för vår trafik under månaden når vår budget stängs reläet och vår STUN-tjänst av. De förblir avstängda till månadens slut, om vi inte slår på dem igen tidigare, till exempel genom att höja budgeten. Till dess kan en ny överföring bara ansluta där den klarar sig utan dem, till exempel på samma lokala nätverk, och misslyckas ofta annars.",
         ],
       },
@@ -1283,6 +1283,17 @@ export const sv: Messages = {
             ],
           ],
         },
+        relayMail: {
+          name: "Mejl till relay@fidant.se",
+          kept: "Tills begäran är hanterad, och högst 30 dagar efter att undantaget har upphört eller avslagits",
+          never: "Vår server skickar eller läser det aldrig.",
+          lines: [
+            [
+              "file norelay",
+              'Bara om du väljer "Be oss häva gränsen" och skickar mejlet från ditt eget mejlprogram: din e-postadress, ditt nätverks offentliga IP-adress, att filen är över 10 GB och det du själv skriver, hos vår mejlleverantör. Din egen mejlleverantör sparar också en kopia, i din skickat-mapp.',
+            ],
+          ],
+        },
         server: {
           name: "Vår server, i minnet",
           kept: "Medan sidorna är öppna, och upp till en minut efter",
@@ -1557,7 +1568,7 @@ export const sv: Messages = {
     sees: [
       [
         "Din IP-adress och uppgifter om din webbläsare",
-        "Liksom alla webbplatser du besöker ser vi dem och vilken sida du öppnar. Sidans adress visar vilket språk du har valt. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. Vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
+        "Liksom alla webbplatser du besöker ser vi dem och vilken sida du öppnar. Sidans adress visar vilket språk du har valt. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. Vår server skickar också din sida dess egen adress, så att sidan kan fylla i den om du ber oss häva relägränsen. Vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
       ],
       [
         "Ett länk-ID",
@@ -1589,13 +1600,13 @@ export const sv: Messages = {
       ],
     ],
     keepHeading: "Vad vi sparar",
-    keep: "Vi har inga konton, ingen databas över personer eller överföringar, inga cookies och ingen spårning. När avsändarens sida har stängts sparas ingenting om dig, inom högst två minuter, förutom loggraderna nedan, en relälogg medan vi åtgärdar ett fel eller stoppar missbruk, och våra månatliga trafiksummor. Summorna räknar ihop all trafik in och ut genom vår server och vårt relä, och vi sparar dem i upp till 15 månader. De pekar inte ut någon överföring. Men vi sparar en ny summa var 5:e minut, så på ett lugnt relä kan skillnaden mellan två summor visa ungefär hur stor en överföring var och när den skedde.",
+    keep: "Vi har inga konton, ingen databas över personer eller överföringar, inga cookies och ingen spårning. När avsändarens sida har stängts sparas ingenting om dig, inom högst två minuter, förutom loggraderna nedan, en relälogg medan vi åtgärdar ett fel eller stoppar missbruk, våra månatliga trafiksummor och mejl du skickar oss för att be om en högre relägräns (se nedan). Summorna räknar ihop all trafik in och ut genom vår server och vårt relä, och vi sparar dem i upp till 15 månader. De pekar inte ut någon överföring. Men vi sparar en ny summa var 5:e minut, så på ett lugnt relä kan skillnaden mellan två summor visa ungefär hur stor en överföring var och när den skedde.",
     logFields,
     logRetention: "Loggraderna raderas efter 30 dagar.",
     relayLog:
       "Vårt relä, som kan föra den låsta filen vidare när två webbläsare inte kan ansluta direkt, för ingen logg över trafiken. Vi slår bara på en för att åtgärda ett fel eller stoppa missbruk. Loggen sparar då för varje vidarebefordrad anslutning båda IP-adresserna och portarna, när anslutningen började och slutade och hur mycket data som gick igenom. Aldrig namn, nycklar eller fildata. Vi stänger av den och raderar den inom 7 dagar. Dessutom loggar reläet adresserna som når det på port 80 medan det förnyar sitt certifikat, några sekunder ungefär varannan månad. Det är Let's Encrypts kontroller och skannrar på internet, aldrig webbläsare, och de raderas inom ungefär fem veckor.",
     relayMail:
-      "Vårt relä tar filer upp till 10 GB. För en större fil erbjuder vår sändarsida en länk för att be oss häva gränsen. Den öppnar ditt eget mejlprogram med ett meddelande till relay@fidant.se, med ditt nätverks offentliga IP-adress ifylld, och inget skickas förrän du skickar det. Vår server skickar eller läser inte det här mejlet. Det går till ett alias hos vår mejlleverantör, och vi läser det för att hantera din begäran. Vi sparar det tills begäran är hanterad och raderar det senast 30 dagar efter att undantaget har upphört eller avslagits.",
+      "Vårt relä tar filer upp till 10 GB. För en större fil erbjuder vår sändarsida en länk för att be oss häva gränsen. Den öppnar ditt eget mejlprogram med ett meddelande till relay@fidant.se, med ditt nätverks offentliga IP-adress ifylld, och inget skickas förrän du skickar det. Vår server skickar eller läser inte det här mejlet. Det innehåller din e-postadress, ditt nätverks offentliga IP-adress och skälet du anger, till exempel en fil över 10 GB, och din egen mejlleverantör sparar en kopia i din skickat-mapp. Det går till ett alias hos vår mejlleverantör, och vi läser det för att hantera din begäran. Vi sparar det tills begäran är hanterad och raderar det senast 30 dagar efter att undantaget har upphört eller avslagits.",
     limitsHeading: "Det här kan vi inte skydda dig mot",
     limits: [
       "Den som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",

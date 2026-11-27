@@ -1022,7 +1022,7 @@ export const en = {
           "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
           "To use the relay a browser needs credentials, which our server creates each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, sealed so that only the relay can open it.",
           "Browsers reach the relay over UDP, or over TLS on port 443 where a network allows only web traffic. The relay forwards only over UDP, and only from its own address. It refuses to forward to other machines on private or internal networks, with one accepted exception: the relay's own box (see decision 0007). It also limits how many relayed connections run at once.",
-          "Our relay carries files up to 10 GB. For a bigger file the sender's page doesn't offer the relay, says so, and the file arrives only if the two browsers can connect directly. Only the sender's page knows the size, so it is the page that checks, and a modified page can skip the check. The page then offers a link that opens the sender's own mail program with a message to relay@fidant.se, with the network's public address filled in, to ask us to lift the limit. Nothing is sent until the sender sends it.",
+          "Our relay carries files up to 10 GB. For a bigger file the sender's page doesn't offer the relay, says so, and the file arrives only if the two browsers can connect directly. Before the connection, only the sender's page knows the size, so it is the page that checks, and a modified page can skip the check. The page then offers a link that opens the sender's own mail program with a message to relay@fidant.se, with the network's public address filled in, to ask us to lift the limit. Nothing is sent until the sender sends it.",
           "Once the estimated cost of our traffic for the month reaches our budget, the relay and our STUN service switch off. They stay off until the month ends, unless we switch them on again sooner, for example by raising the budget. Until then, a new transfer connects only where it can without them, for example on the same local network, and often fails elsewhere.",
         ],
       },
@@ -1330,6 +1330,17 @@ export const en = {
             ],
           ],
         },
+        relayMail: {
+          name: "Mail to relay@fidant.se",
+          kept: "Until the request is handled, and at most 30 days after the exemption ends or is refused",
+          never: "Our server never sends or reads it.",
+          lines: [
+            [
+              "file norelay",
+              'Only if you choose "Ask us to lift the limit" and send the mail from your own mail program: your mail address, your network\'s public IP address, that the file is over 10 GB and whatever you add, at our mail provider. Your own mail provider keeps a copy too, in your Sent folder.',
+            ],
+          ],
+        },
         server: {
           name: "Our server, in memory",
           kept: "While the pages are open, and up to a minute after",
@@ -1591,7 +1602,7 @@ export const en = {
     sees: [
       [
         "Your IP address and browser details",
-        "Like any website you visit, we see them, along with which page you open. That page's address names the language you chose. We use them to show you this page, connect you and limit abuse. Our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
+        "Like any website you visit, we see them, along with which page you open. That page's address names the language you chose. We use them to show you this page, connect you and limit abuse. Our server also sends your page its own address, so the page can fill it in if you ask us to lift the relay limit. Our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
       ],
       [
         "A link ID",
@@ -1623,13 +1634,13 @@ export const en = {
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
-    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, and our monthly traffic totals. The totals count all traffic in and out of our server and relay, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened.",
+    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals, and any mail you send us to ask for a higher relay limit (see below). The totals count all traffic in and out of our server and relay, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened.",
     logFields,
     logRetention: "Log lines are deleted after 30 days.",
     relayLog:
       "Our relay, which can carry the locked file when two browsers can't connect directly, keeps no log of the traffic. We turn one on only to fix a fault or stop abuse. The log then records, for each relayed connection, both IP addresses and ports, when the connection started and ended, and how much data passed through. Never names, keys or file data. We turn it off and delete it within 7 days. Separately, while the relay renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. Those are Let's Encrypt's checks and internet scanners, never browsers, and they are deleted within about five weeks.",
     relayMail:
-      "Our relay carries files up to 10 GB. For a bigger file our send page offers a link to ask us to lift the limit. It opens your own mail program with a message to relay@fidant.se, with your network's public IP address filled in, and nothing is sent until you send it. Our server doesn't send or read this mail. It goes to an alias at our mail provider, and we read it to handle your request. We keep it until the request is handled, and delete it at most 30 days after the exemption ends or is refused.",
+      "Our relay carries files up to 10 GB. For a bigger file our send page offers a link to ask us to lift the limit. It opens your own mail program with a message to relay@fidant.se, with your network's public IP address filled in, and nothing is sent until you send it. Our server doesn't send or read this mail. It holds your mail address, your network's public IP address and the reason you give, such as a file over 10 GB, and your own mail provider keeps a copy in your Sent folder. It goes to an alias at our mail provider, and we read it to handle your request. We keep it until the request is handled, and delete it at most 30 days after the exemption ends or is refused.",
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",
