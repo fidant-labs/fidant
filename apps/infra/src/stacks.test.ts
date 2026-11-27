@@ -2144,7 +2144,7 @@ test("the relay cap checks the app box's and the relay box's pooled traffic ever
   assert.equal(variables.BUDGET_USD, "20");
   assert.equal(variables.USD_PER_GB, "0.09");
   assert.equal(variables.RELAYS, '["sto"]');
-  assert.equal(variables.STATUS_URL, "https://fidant.se/relay-status");
+  assert.equal(variables.STATUS_URL, "https://sto.signal.fidant.se/relay-status");
   assert.deepEqual(sdkCall(variables.BOXES), [
     { box: `{Ref:${appId}}`, openPorts: camelPorts, cappedPorts: camelPorts.slice(0, 3) },
     {
