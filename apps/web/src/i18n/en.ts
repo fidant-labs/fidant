@@ -1334,36 +1334,51 @@ export const en = {
             ],
           ],
         },
-        proxy: {
-          name: "Our front proxy",
-          kept: "While any connection from it is open, and up to 2 minutes after the last one closes",
-          never:
-            "Anything it carries: it passes the traffic on without decrypting it. It logs nothing.",
-          lines: [
-            [
-              "",
-              "Each source IP address (for IPv6, its /64 block) and how many connections it has, in memory.",
-            ],
-          ],
-        },
-        caddy: {
-          name: "Our web server (Caddy)",
-          kept: "No access log. Its own log: 30 days",
+        cdn: {
+          name: "Amazon CloudFront, which serves our pages",
+          kept: "No log of requests. Reports: 60 days. Counts: up to 15 months. The plan's dashboards: not read yet",
           never: "The part of the link after #, which browsers never send.",
           lines: [
             [
               "",
-              "It decrypts HTTPS, so it sees, in memory only, each request's path (such as /r/ with the link ID), each browser's IP address and every message the pages send our server. Setup messages stay encrypted.",
+              "It decrypts HTTPS, so it sees, in memory only, each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID.",
             ],
             [
               "",
-              "Its own log, about starting up, goes to the system journal. It keeps no access log, and its error and TLS logs are off.",
+              "Its access and firewall logs are off, and its firewall keeps no sample of requests.",
+            ],
+            [
+              "",
+              "CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address.",
+            ],
+            [
+              "",
+              "AWS also keeps how many requests, bytes and errors it has had, for up to 15 months.",
+            ],
+            [
+              "",
+              "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the files sent in their place, which hold no link ID. Also not read yet: what CloudFront's flat-rate plan keeps about visitors in its own dashboards.",
+            ],
+          ],
+        },
+        balancer: {
+          name: "AWS's load balancer in front of our server",
+          kept: "No log of requests. Counts: up to 15 months",
+          never: "Your file, its name, size or type, or the secret or its length.",
+          lines: [
+            [
+              "",
+              "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted.",
+            ],
+            [
+              "",
+              "Its access and connection logs are off. AWS keeps how many requests, connections and errors it has had, for up to 15 months.",
             ],
           ],
         },
         log: {
           name: "Our server log",
-          kept: "30 days",
+          kept: "14 days, then AWS deletes them, usually within 72 hours",
           never: "Names, keys, IP addresses or file data.",
           lines: [
             [
@@ -1379,6 +1394,10 @@ export const en = {
             [
               "",
               "If the route between the browsers drops during the transfer and the recipient's page asks our server again: one more line that a recipient joined, or that it was refused as busy if the link had 10 connection attempts in that half minute, or, if the sender had just given up, one that it joined and one that the sender refused it, and lines for the new setup messages. Together they show that this link's connection dropped, and when. They don't show why, on whose side or whether it came back.",
+            ],
+            [
+              "",
+              "Lines from before we moved our server off our old app box stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first.",
             ],
           ],
         },
@@ -1422,17 +1441,17 @@ export const en = {
         },
         relayCap: {
           name: "Our monthly traffic count",
-          kept: "Up to 15 months; at our host, 455 days",
+          kept: "Up to 15 months; at Amazon Lightsail, 455 days",
           never:
             "Which transfer the traffic belongs to, IP addresses, the key, the file or the secret.",
           lines: [
             [
               "",
-              "The pages your browser loads, the messages it exchanges with our server and its requests to our relay. They are counted together with all other traffic through them, so that we can switch the relay off when the estimated cost reaches our budget.",
+              "Your browser's requests to our relay. They are counted together with all other traffic through our relay and our old app box, so that we can switch the relay off when the estimated cost reaches our budget.",
             ],
             [
               "relay",
-              "Your transfer's encrypted size, rounded up, is counted in the traffic of the relay that carried it. We save the month's totals for our server and our relay every 5 minutes, so on a quiet relay, the step between two saved values can match your transfer's size and time.",
+              "Your transfer's encrypted size, rounded up, is counted in the traffic of the relay that carried it. We save the month's totals for our relay and our old app box every 5 minutes, so on a quiet relay, the step between two saved values can match your transfer's size and time.",
             ],
             [
               "",
@@ -1444,7 +1463,7 @@ export const en = {
             ],
             [
               "",
-              "Our host, Amazon Lightsail, keeps how much traffic our server and our relay carry, for 455 days.",
+              "Amazon Lightsail, which runs our relay and our old app box, keeps how much traffic each carries, for 455 days.",
             ],
           ],
         },

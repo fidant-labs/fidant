@@ -38,13 +38,13 @@ test("each path shows exactly the places it uses", () => {
   for (const choice of choices) {
     const used = (id: keyof typeof places) => tracesFor(places[id].lines, choice).length > 0;
     const path = JSON.stringify(choice);
-    // Every path touches both browsers, our server, its two proxies, its log, the STUN relay, the traffic count and the networks.
+    // Every path touches both browsers, our server, the CDN, the load balancer, the server log, the STUN relay, the traffic count and the networks.
     for (const id of [
       "sender",
       "recipient",
       "server",
-      "proxy",
-      "caddy",
+      "cdn",
+      "balancer",
       "log",
       "relay",
       "relayCap",

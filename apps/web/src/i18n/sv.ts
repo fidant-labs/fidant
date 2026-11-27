@@ -1293,36 +1293,51 @@ export const sv: Messages = {
             ],
           ],
         },
-        proxy: {
-          name: "Vår frontproxy",
-          kept: "Medan någon anslutning från den är öppen, och upp till 2 minuter efter att den sista stängts",
-          never:
-            "Något av det den för vidare: den dekrypterar inte trafiken. Den loggar ingenting.",
-          lines: [
-            [
-              "",
-              "Varje IP-adress som ansluter (för IPv6 dess /64-block) och hur många anslutningar den har, i minnet.",
-            ],
-          ],
-        },
-        caddy: {
-          name: "Vår webbserver (Caddy)",
-          kept: "Ingen åtkomstlogg. Dess egen logg: 30 dagar",
+        cdn: {
+          name: "Amazon CloudFront, som levererar våra sidor",
+          kept: "Ingen logg över förfrågningar. Rapporter: 60 dagar. Antal: upp till 15 månader. Abonnemangets översikter: inte kontrollerat än",
           never: "Delen av länken efter #, som webbläsare aldrig skickar.",
           lines: [
             [
               "",
-              "Den dekrypterar HTTPS och ser därför, bara i minnet, varje förfrågans sökväg (som /r/ med länkens ID), varje webbläsares IP-adress och alla meddelanden sidorna skickar till vår server. Uppkopplingsmeddelandena förblir krypterade.",
+              "Den dekrypterar HTTPS och ser därför, bara i minnet, varje sida som någon av webbläsarna hämtar, med den webbläsarens IP-adress och webbläsaruppgifter, på en av AWS:s platser nära den. Adressen till mottagarens sida innehåller länkens ID.",
             ],
             [
               "",
-              "Dess egen logg, om uppstart, går till systemets journal. Den har ingen åtkomstlogg, och dess fel- och TLS-loggar är avstängda.",
+              "Dess åtkomst- och brandväggsloggar är avstängda, och dess brandvägg sparar inga stickprov av förfrågningar.",
+            ],
+            [
+              "",
+              "CloudFronts egna rapporter, som ingen inställning stänger av, sparar i 60 dagar de 150 mest hämtade adresserna för varje dag, besökarnas länder, webbläsare, operativsystem och enheter, och de webbplatser som skickar flest besökare. Ingen av dem innehåller en IP-adress.",
+            ],
+            [
+              "",
+              "AWS sparar också hur många förfrågningar, byte och fel den har haft, i upp till 15 månader.",
+            ],
+            [
+              "",
+              "Inte kontrollerat än: om adresserna i de rapporterna är dem som webbläsarna bad om, som för en mottagares sida innehåller länkens ID, eller namnen på filerna som skickas i stället, som inte innehåller länkens ID. Inte heller kontrollerat än: vad CloudFronts fastprisabonnemang sparar om besökare i sina egna översikter.",
+            ],
+          ],
+        },
+        balancer: {
+          name: "AWS:s lastbalanserare framför vår server",
+          kept: "Ingen logg över förfrågningar. Antal: upp till 15 månader",
+          never: "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd.",
+          lines: [
+            [
+              "",
+              "Den dekrypterar anslutningen till vår server och ser därför, bara i minnet, varje webbläsares IP-adress och webbläsaruppgifter och alla meddelanden som sidorna utbyter med vår server. Uppkopplingsmeddelandena förblir krypterade.",
+            ],
+            [
+              "",
+              "Dess åtkomst- och anslutningsloggar är avstängda. AWS sparar hur många förfrågningar, anslutningar och fel den har haft, i upp till 15 månader.",
             ],
           ],
         },
         log: {
           name: "Vår serverlogg",
-          kept: "30 dagar",
+          kept: "14 dagar, sedan raderar AWS dem, oftast inom 72 timmar",
           never: "Namn, nycklar, IP-adresser eller filinnehåll.",
           lines: [
             [
@@ -1341,6 +1356,10 @@ export const sv: Messages = {
             [
               "",
               "Om vägen mellan webbläsarna bryts under överföringen och mottagarens sida frågar vår server igen: ytterligare en rad om att en mottagare anslöt, eller om att den nekades som upptagen om länken hade haft 10 anslutningsförsök under den halvminuten, eller, om avsändaren just hade gett upp, en om att den anslöt och en om att avsändaren nekade den, och rader för de nya uppkopplingsmeddelandena. Tillsammans visar de att den här länkens anslutning bröts, och när. De visar inte varför, på vems sida eller om den kom tillbaka.",
+            ],
+            [
+              "",
+              "Rader från innan vi flyttade vår server från vår gamla appmaskin ligger kvar i den maskinens systemjournal i upp till 30 dagar, eller tills vi raderar maskinen, om det sker först.",
             ],
           ],
         },
@@ -1388,17 +1407,17 @@ export const sv: Messages = {
         },
         relayCap: {
           name: "Vår mätning av månadens trafik",
-          kept: "Upp till 15 månader; hos vårt värdföretag 455 dagar",
+          kept: "Upp till 15 månader; hos Amazon Lightsail 455 dagar",
           never:
             "Vilken överföring trafiken hör till, IP-adresser, nyckeln, filen eller hemligheten.",
           lines: [
             [
               "",
-              "Sidorna din webbläsare hämtar, meddelandena den utbyter med vår server och dess frågor till vårt relä. De räknas ihop med all annan trafik genom dem, så att vi kan stänga av reläet när den uppskattade kostnaden når vår budget.",
+              "Din webbläsares frågor till vårt relä. De räknas ihop med all annan trafik genom vårt relä och vår gamla appmaskin, så att vi kan stänga av reläet när den uppskattade kostnaden når vår budget.",
             ],
             [
               "relay",
-              "Din överförings krypterade storlek, avrundad uppåt, räknas in i trafiken för reläet som bar den. Vi sparar månadens summor för vår server och vårt relä var 5:e minut, så på ett lugnt relä kan steget mellan två sparade värden motsvara din överförings storlek och tid.",
+              "Din överförings krypterade storlek, avrundad uppåt, räknas in i trafiken för reläet som bar den. Vi sparar månadens summor för vårt relä och vår gamla appmaskin var 5:e minut, så på ett lugnt relä kan steget mellan två sparade värden motsvara din överförings storlek och tid.",
             ],
             [
               "",
@@ -1410,7 +1429,7 @@ export const sv: Messages = {
             ],
             [
               "",
-              "Vårt värdföretag, Amazon Lightsail, sparar hur mycket trafik vår server och vårt relä har burit, i 455 dagar.",
+              "Amazon Lightsail, som kör vårt relä och vår gamla appmaskin, sparar hur mycket trafik var och en har burit, i 455 dagar.",
             ],
           ],
         },
