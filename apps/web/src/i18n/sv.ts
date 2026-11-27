@@ -126,7 +126,7 @@ export const sv: Messages = {
     post: [
       "När du skickar ett paket väntar det på postkontoret tills det hämtas, och du litar på att posten tar hand om det på vägen. De flesta filtjänster fungerar så: din fil väntar på deras servrar.",
       "Fidant hoppar över postkontoret. Din webbläsare packar filen i en låst låda, och nyckeln ligger i länken. Du ger länken till mottagaren själv, och lådan går direkt från din dator till deras.",
-      "Vår server läser bara adressen på lådan, så att de två datorerna kan hitta varandra. Den får varken lådan eller nyckeln.",
+      "Vår server läser adressen på lådan, så att de två datorerna kan hitta varandra. Den får varken lådan eller nyckeln.",
     ],
     stepsHeading: "Så går det till",
     steps: [
@@ -158,11 +158,12 @@ export const sv: Messages = {
   },
   how: {
     title: "Så fungerar det",
-    lede: "Vad som händer med din fil, steg för steg. Kort sagt: den låses på din dator. Bara den som har länken kan låsa upp den.",
+    lede: "Vad som händer med din fil, steg för steg. Kort sagt: det är som att skicka ett paket utan postkontor. Filen låses in i en låda på din dator, nyckeln ligger i länken, och bara den som har länken kan låsa upp den.",
     sections: {
       stays: {
         heading: "Din fil stannar på din dator",
         body: [
+          "Tänk på filen som ett paket du packar hemma. Det går inte till något postkontor för att vänta på en hylla.",
           "Du väljer en fil i webbläsaren. Den laddas inte upp någonstans.",
           "Webbläsaren låser filen innan den lämnar din dator.",
         ],
@@ -170,39 +171,41 @@ export const sv: Messages = {
       link: {
         heading: "Du får en länk med nyckeln i",
         body: [
+          "Länken är som en adresslapp och en nyckel i ett. Första delen säger var lådan ska hämtas. Delen efter tecknet # är nyckeln.",
           "Du får en länk per person. Varje länk fungerar en gång. Du skickar den själv, till exempel via mejl eller chatt.",
-          "Nyckeln som låser upp filen är delen efter tecknet #. Webbläsare skickar aldrig den delen till oss. Därför ser vi aldrig nyckeln.",
+          "Webbläsare skickar aldrig delen efter tecknet # till oss. Därför ser vi aldrig nyckeln.",
           "Alla som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
         ],
       },
       open: {
         heading: "De öppnar länken medan din sida är öppen",
         body: [
-          "Inget sparas, så din sida måste vara öppen tills de har fått filen.",
-          "Vår server hjälper de två webbläsarna att hitta varandra. Den är som en telefonist som kopplar ett samtal. Den skickar vidare några små meddelanden. De som kopplar upp anslutningen är låsta, så den kan inte läsa dem.",
+          "Det finns inget postkontor som håller paketet, så du lämnar över det personligen: din sida måste vara öppen tills de har fått filen.",
+          "Vår server hjälper de två webbläsarna att hitta varandra. Den är som en sorteringscentral som läser adressen men varken får lådan eller nyckeln. Den skickar vidare några små meddelanden. De som kopplar upp anslutningen är låsta, så den kan inte läsa dem.",
           "De ser filens namn och storlek och väljer om de vill ladda ner den.",
         ],
       },
       direct: {
         heading: "Filen går direkt till dem, låst",
         body: [
-          "När nätverken tillåter det går filen direkt från din dator till deras. Den är låst hela vägen.",
+          "När nätverken tillåter det går filen direkt från din dator till deras, som en låda som lämnas vid deras dörr. Den är låst hela vägen.",
           "Deras webbläsare låser upp den och kontrollerar att det är exakt den fil du skickade.",
-          "Precis som i ett videosamtal kan varje enhet se den andras internetadress.",
+          "Som med ett paket känner båda sidor till den andras adress: varje enhet kan se den andras internetadress.",
         ],
       },
       relay: {
         heading: "Ibland går den via vårt relä",
         body: [
           "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och på kontorsnätverk.",
-          "Om reläet är tillgängligt går filen då via vårt relä i Stockholm i stället, fortfarande låst.",
+          "Om reläet är tillgängligt bär vårt relä i Stockholm då filen i stället, som ett bud utan nyckel. Filen är fortfarande låst.",
           "Reläet kan inte öppna filen och sparar den inte.",
-          "Det ser varje enhets internetadress och ungefär hur stor filen är.",
+          "Som ett bud ser det adressen i båda ändar, här varje enhets internetadress, och ungefär hur stor lådan är.",
         ],
       },
       never: {
         heading: "Det här lämnas kvar",
         body: [
+          "Inget paket väntar på en hylla, men en leverans lämnar ändå några anteckningar efter sig, som ett buds körjournal.",
           "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den. Vårt relä ser aldrig nyckeln alls.",
           "Vår server och vårt relä har det de ser i minnet eller i korta loggar. Några spår finns också kvar i de två webbläsarna, och mottagaren har filen.",
         ],
@@ -210,35 +213,35 @@ export const sv: Messages = {
       encryption: {
         heading: "Den låses två gånger",
         body: [
-          "Din webbläsare låser filen med en nyckel som kommer från länken. Utan länken kan ingen låsa upp den.",
-          "Anslutningen mellan de två webbläsarna är också låst, så filen är låst två gånger på vägen.",
+          "Din webbläsare lägger filen i en låst låda, med en nyckel som kommer från länken. Utan länken kan ingen låsa upp den.",
+          "Anslutningen mellan de två webbläsarna är också låst, som en låst bil som kör den låsta lådan. Filen är alltså låst två gånger på vägen.",
         ],
       },
       transfer: {
         heading: "Den skickas i små numrerade delar",
         body: [
-          "Din webbläsare skickar filen i lika stora delar, var och en låst och numrerad.",
+          "Som en stor beställning som skickas i numrerade paket skickar din webbläsare filen i lika stora delar, var och en låst och numrerad.",
           "Ingen del skickas förrän mottagaren har tackat ja till filen.",
         ],
       },
       verification: {
         heading: "Mottagarens webbläsare kontrollerar den",
         body: [
-          "När sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
+          "Som att kontrollera att varje paket har kommit fram med förseglingen obruten: när sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
           "Saknas eller ändras något kastas filen. Du ser att den kommit fram först när kontrollen har gått igenom.",
         ],
       },
       masking: {
         heading: "Storleken suddas ut",
         body: [
-          "Den som ser trafiken ser ungefär hur mycket som skickas, men inte filens exakta storlek.",
+          "Som ett vadderat kuvert som döljer formen på det som ligger i: den som ser trafiken ser ungefär hur mycket som skickas, men inte filens exakta storlek.",
           "En delad hemlighet ser alltid lika stor ut, hur lång den än är.",
         ],
       },
       protection: {
         heading: "Det som skyddar dig, och det som inte gör det",
         body: [
-          "Varje risk, och vad i Fidant som står emot den.",
+          "En låst låda är bara så säker som sin nyckel. Varje risk, och vad i Fidant som står emot den.",
           "Och riskerna Fidant inte kan skydda dig mot, till exempel att någon annan får tag på länken.",
         ],
       },

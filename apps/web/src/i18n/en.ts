@@ -145,7 +145,7 @@ export const en = {
     post: [
       "When you post a parcel, it waits at the post office until it is collected, and you trust the post office with it on the way. Most file services work like that: your file waits on their servers.",
       "Fidant skips the post office. Your browser packs the file in a locked box, and the key goes in the link. You give the link to the recipient yourself, and the box goes straight from your computer to theirs.",
-      "Our server only reads the address on the box, so the two computers can find each other. It doesn't get the box or the key.",
+      "Our server reads the address on the box, so the two computers can find each other. It doesn't get the box or the key.",
     ],
     stepsHeading: "What happens",
     steps: [
@@ -174,11 +174,12 @@ export const en = {
   },
   how: {
     title: "How it works",
-    lede: "What happens to your file, step by step. In short: it is locked on your computer, and only someone with the link can unlock it.",
+    lede: "What happens to your file, step by step. In short: it is like sending a parcel without a post office. Your file is locked in a box on your computer, the key is in the link, and only someone with the link can unlock it.",
     sections: {
       stays: {
         heading: "Your file stays on your computer",
         body: [
+          "Think of your file as a parcel you pack at home. It doesn't go to a post office to wait on a shelf.",
           "You choose a file in your browser. It is not uploaded anywhere.",
           "Your browser locks it before it leaves your computer.",
         ],
@@ -186,39 +187,41 @@ export const en = {
       link: {
         heading: "You get a link with the key inside",
         body: [
+          "The link is like an address label and a key in one. The first part says where to collect the box. The part after the # sign is the key.",
           "You get one link for each person. Each link works once. You send it yourself, for example by email or chat.",
-          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key.",
+          "Browsers never send the part after the # sign to us, so we never see the key.",
           "Anyone with the link can open the file. Send each link only to the person it is for.",
         ],
       },
       open: {
         heading: "They open the link while your page is open",
         body: [
-          "Nothing is stored, so your page must stay open until they have the file.",
-          "Our server helps the two browsers find each other, like an operator connecting a phone call. It passes on a few small messages. Those that set up the connection are locked, so it can't read them.",
+          "There is no post office to hold the parcel, so you hand it over in person: your page must stay open until they have the file.",
+          "Our server helps the two browsers find each other, like a sorting office that reads the address but doesn't get the box or the key. It passes on a few small messages. Those that set up the connection are locked, so it can't read them.",
           "They see the file's name and size and choose whether to download it.",
         ],
       },
       direct: {
         heading: "The file goes straight to them, locked",
         body: [
-          "When the networks allow it, the file goes straight from your computer to theirs. It stays locked the whole way.",
+          "When the networks allow it, the file goes straight from your computer to theirs, like a box handed over at their door. It stays locked the whole way.",
           "Their browser unlocks it and checks that it is exactly the file you sent.",
-          "Like on a video call, each device can see the other's internet address.",
+          "As with a parcel, each end knows the other's address: each device can see the other's internet address.",
         ],
       },
       relay: {
         heading: "Sometimes it goes through our relay",
         body: [
           "Some networks can't connect directly to each other. This is common on mobile data and office networks.",
-          "Then, if the relay is available, the file goes through our relay in Stockholm instead, still locked.",
+          "Then, if the relay is available, our relay in Stockholm carries the file instead, like a courier who has no key. The file stays locked.",
           "The relay can't open the file and doesn't keep it.",
-          "It sees the internet address of each device and roughly how big the file is.",
+          "Like a courier, it sees the address at each end, here the internet address of each device, and roughly how big the box is.",
         ],
       },
       never: {
         heading: "What is left behind",
         body: [
+          "No parcel waits on a shelf, but a delivery still leaves a few notes behind, like a courier's logbook.",
           "We never see your file, its name or the key that unlocks it. Our relay never sees the key at all.",
           "What our server and relay do see, they keep in memory or in short logs. The two browsers keep a few traces too, and the recipient keeps the file.",
         ],
@@ -226,35 +229,35 @@ export const en = {
       encryption: {
         heading: "It is locked twice",
         body: [
-          "Your browser locks the file with a key that comes from the link. Without the link, nobody can unlock it.",
-          "The connection between the two browsers is locked as well, so the file is locked twice on its way.",
+          "Your browser puts the file in a locked box, with a key that comes from the link. Without the link, nobody can unlock it.",
+          "The connection between the two browsers is locked as well, like a locked van carrying the locked box. So the file is locked twice on its way.",
         ],
       },
       transfer: {
         heading: "It goes in small numbered pieces",
         body: [
-          "Your browser sends the file in pieces of the same size, each locked and numbered.",
+          "Like a large order sent as numbered parcels, your browser sends the file in pieces of the same size, each locked and numbered.",
           "No piece is sent until the recipient has said yes to the file.",
         ],
       },
       verification: {
         heading: "The recipient's browser checks it",
         body: [
-          "When the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
+          "Like checking that every parcel has arrived with its seal unbroken: when the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
           "If anything is missing or changed, the recipient's browser throws the file away. You see that it arrived only when the check has passed.",
         ],
       },
       masking: {
         heading: "Its size is blurred",
         body: [
-          "Anyone watching the traffic can see roughly how much is sent, but not the exact size of your file.",
+          "Like a padded envelope that hides the shape of what is inside: anyone watching the traffic can see roughly how much is sent, but not the exact size of your file.",
           "A shared secret always looks the same size, however long it is.",
         ],
       },
       protection: {
         heading: "What protects you, and what doesn't",
         body: [
-          "Each risk, and what in Fidant stands against it.",
+          "A locked box is only as safe as its key. Each risk, and what in Fidant stands against it.",
           "And the risks Fidant can't protect you from, such as someone else getting hold of the link.",
         ],
       },
