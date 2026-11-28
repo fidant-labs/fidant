@@ -3,7 +3,7 @@
 import { cn } from "cn";
 import type { AnchorHTMLAttributes, ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { DropdownMenu } from "radix-ui";
 import { Alert, AlertDescription, AlertTitle } from "#components/ui/alert";
 import { Badge } from "#components/ui/badge";
@@ -513,17 +513,21 @@ function Facts({
   );
 }
 
+/** Short facts under a small heading, shown at once: nothing here is long enough to hide. */
 export function TechDetails({
   rows,
 }: {
   rows: ReadonlyArray<readonly [string, ComponentChildren]>;
 }) {
   const { t } = useI18n();
+  const id = useId();
   return (
-    <details class="mt-8 text-[0.9rem] [&_code]:text-[0.85rem]">
-      <summary class="cursor-pointer text-muted-foreground">{t.common.techDetails}</summary>
+    <section aria-labelledby={id} class="mt-8 text-[0.9rem] [&_code]:text-[0.85rem]">
+      <h2 id={id} class="m-0 text-[0.9rem] font-medium">
+        {t.common.techDetails}
+      </h2>
       <Facts rows={rows} inline />
-    </details>
+    </section>
   );
 }
 
@@ -544,27 +548,21 @@ export function PathNote({ path }: { path: OpenPath }) {
   );
 }
 
-/**
- * How a connection runs, with a "Why?" that explains it. The summary holds the label too, so it
- * makes sense on its own.
- */
+/** How a connection runs, with what that means and a link to /how, all shown at once. */
 export function PathLine({ path }: { path: OpenPath }) {
   const { t } = useI18n();
   const kind = path === "relay" ? "relay" : "direct";
   const { label, explain } = t.connection[kind];
   return (
-    <details class="mt-2 text-[0.9rem]">
-      <summary class="cursor-pointer">
-        <span class="font-medium">{label}</span>{" "}
-        <span class="text-muted-foreground underline underline-offset-4">{t.connection.why}</span>
-      </summary>
+    <div class="mt-2 text-[0.9rem]">
+      <p class="m-0 font-medium">{label}</p>
       <p class="mt-1 mb-0 text-muted-foreground">
         {explain}{" "}
         <Link href={`/how#${kind}`} class="rounded-sm font-medium underline underline-offset-4">
           {t.connection.more}
         </Link>
       </p>
-    </details>
+    </div>
   );
 }
 

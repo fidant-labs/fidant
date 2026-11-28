@@ -168,11 +168,10 @@ for (const transport of ["udp", "tcp"] as const) {
         "Relay, Memory, not kept: Carries the encrypted data between the two browsers.",
       );
       await expect(log).not.toContainText("Route: direct");
-      // The log and the Why? text also say "through our relay".
+      // The log and the connection line also say "through our relay".
       await expect(page.getByText("Through our relay", { exact: true })).toBeVisible();
-      // The send page shows the link at once; the receive page explains under "Why?".
+      // The receive page also explains the relay, with nothing to open.
       if (page === recipient) {
-        await page.getByText("Why?", { exact: true }).click();
         await expect(
           page.getByText("So the file goes through our relay in Stockholm."),
         ).toBeVisible();

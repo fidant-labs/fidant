@@ -190,8 +190,7 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(copied);
 
-  const details = page.locator("details").filter({ hasText: "Technical details" });
-  await details.getByText("Technical details").click();
+  const details = page.getByRole("region", { name: "Technical details" });
   await expect(details.getByText("Encryption", { exact: true })).toBeVisible();
   await expect(details).not.toContainText("SHA-256");
   await expect(details).not.toContainText("Size");

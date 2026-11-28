@@ -71,7 +71,6 @@ for (const { gb, minutes } of [
       expect(await recipient.evaluate(() => (globalThis as { written?: number }).written)).toBe(
         file.size,
       );
-      await recipient.getByText("Technical details").click();
       await expect(recipient.getByText(sha256)).toBeVisible();
       await expect(delivered(sender, name)).toBeAttached();
       expect(memory.baselineBytes).toBeGreaterThan(0);

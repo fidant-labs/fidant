@@ -150,7 +150,6 @@ export async function receive(
   await expect(page.getByText("Name typed by the sender, not verified.")).toHaveCount(from ? 1 : 0);
   await expect(page.getByText(file.name)).toBeVisible();
   await expect(page.getByText(sizeText, { exact: true })).toBeVisible();
-  await page.getByText("Technical details").click();
   await expect(page.getByText(`${file.size.toLocaleString("en-US")} bytes`)).toBeVisible();
   await expect(await openTraces(page)).toContainText(
     /Server, Memory, [^:]*: Paired this page with the sender's on link ID/,

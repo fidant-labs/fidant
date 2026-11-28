@@ -70,9 +70,8 @@ test("delivers a file to two recipients with a verified checksum", async ({
   const cards = names.map((name) => recipientRow(sender, name));
   for (const scope of [...cards, ...received.map(({ page }) => page)]) {
     await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
-    // The send page shows the link at once; the receive page explains under "Why?".
+    // The receive page also explains the connection, with nothing to open.
     if (!cards.some((card) => card === scope)) {
-      await scope.getByText("Why?", { exact: true }).click();
       await expect(
         scope.getByText("The file goes straight between the two devices."),
       ).toBeVisible();
@@ -82,8 +81,10 @@ test("delivers a file to two recipients with a verified checksum", async ({
       "/how#direct",
     );
   }
-  // The send page has no "Why?" to open.
-  await expect(sender.getByText("Why?", { exact: true })).toHaveCount(0);
+  // The receive page hides nothing behind a disclosure.
+  for (const { page } of received) {
+    await expect(page.locator("details")).toHaveCount(0);
+  }
 
   // The drawer's trace log names each link by its server-side prefix, never the file.
   const prefix = (link: string) => `${new URL(link).pathname.replace(/^\/r\//, "").slice(0, 6)}…`;
@@ -358,9 +359,6 @@ test("the Why? link to /how keeps a transfer alive on both pages", async ({
   ] as const) {
     await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
     const back = page.url();
-    if (page === recipient) {
-      await scope.getByText("Why?", { exact: true }).click();
-    }
     await scope.getByRole("link", { name: "More about how it works" }).click();
     await expect(page).toHaveURL(/\/how#direct$/);
     await expect(page.locator("#direct h2")).toBeVisible();
