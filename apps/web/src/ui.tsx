@@ -872,6 +872,19 @@ export function TraceDrawer({
           // The panel stays beside the page: it takes no focus and a click on the page doesn't
           // close it.
           onOpenAutoFocus={(event) => wide && event.preventDefault()}
+          // Radix gives the button the focus back once the panel has slid out, which can be well
+          // after Close. By then the person may have moved on into the page, so only focus left in
+          // the panel, or on nothing, goes back to the button.
+          onCloseAutoFocus={(event) => {
+            const active = document.activeElement;
+            if (
+              active &&
+              active !== document.body &&
+              active.closest('[data-slot="sheet-content"]') === null
+            ) {
+              event.preventDefault();
+            }
+          }}
           onInteractOutside={(event) => wide && event.preventDefault()}
           // Radix hears Escape on the whole document before anything else. While a native modal
           // dialog (the safety number's) is open over the page, Escape is that dialog's: the panel

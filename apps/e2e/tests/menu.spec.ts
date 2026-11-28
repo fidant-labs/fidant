@@ -290,3 +290,26 @@ test("scrolling over the traces drawer leaves the page behind it where it was", 
   await expect(button).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
+
+test("focus moved into the page while the traces panel slides out stays there", async ({
+  page,
+}) => {
+  // The default 1280 px, where the traces are a panel beside the page.
+  await page.goto("/send");
+  const button = page.getByRole("button", { name: "Traces" });
+  const panel = page.getByRole("dialog", { name: "Traces" });
+  const name = page.getByLabel("Your name");
+  await button.click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  // Before the panel has slid out, which is when Radix hands the focus back to the button.
+  await name.focus();
+  await expect(panel).toHaveCount(0);
+  await expect(name).toBeFocused();
+  // Focus left on Close still goes back to the button.
+  await button.click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(button).toBeFocused();
+});
