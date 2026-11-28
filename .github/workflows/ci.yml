@@ -50,10 +50,9 @@ jobs:
   # Uses the Chrome preinstalled on the runner. Reports stay on the runner and are
   # never uploaded: this repository's artifacts are public.
   lighthouse:
-    # Disabled until single-run scores stop failing at random (FID-135).
-    if: false
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 33 runs (11 pages, 3 each) took about 6 minutes on a laptop.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
