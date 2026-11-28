@@ -1103,9 +1103,7 @@ export function SendPage({
           </div>
           <nav
             aria-label={t.send.mode.label}
-            // ponytail: a native tooltip, which touch and keyboard never show; a visible note if that matters
-            title={unfinished ? t.send.mode.locked : undefined}
-            class={`flex gap-0.5 rounded-xl border border-border p-0.5 max-sm:order-first sm:flex-none ${unfinished ? "cursor-not-allowed" : ""}`}
+            class="flex gap-0.5 rounded-xl border border-border p-0.5 max-sm:order-first sm:flex-none"
           >
             {(["file", "secret"] as const).map((mode) => {
               const current = (mode === "secret") === text;
@@ -1119,14 +1117,17 @@ export function SendPage({
                   {t.send.mode[mode]}
                 </>
               );
-              // While this send is on its way both modes lead here (see App), so the toggle is off.
+              // While this send is on its way both modes lead here (see App), so the toggle is off. It
+              // stays focusable, with aria-disabled and no click, so keyboards and screen readers reach
+              // the current mode and the note that says why.
               return unfinished ? (
                 <button
                   key={mode}
                   type="button"
-                  disabled
+                  aria-disabled="true"
                   aria-current={current ? "page" : undefined}
-                  class={look}
+                  aria-describedby={id("mode-locked")}
+                  class={`${look} cursor-not-allowed opacity-50`}
                 >
                   {label}
                 </button>
@@ -1143,6 +1144,11 @@ export function SendPage({
             })}
           </nav>
         </div>
+        {unfinished && (
+          <p id={id("mode-locked")} class="mt-3 text-sm text-muted-foreground">
+            {t.send.mode.locked}
+          </p>
+        )}
         <p class={lede}>{text ? t.secret.lede : t.send.lede}</p>
 
         {text && (

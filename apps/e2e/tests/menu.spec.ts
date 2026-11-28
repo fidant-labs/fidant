@@ -84,10 +84,23 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
   await expect(recipientRow(page, name)).toBeVisible();
   await expect(page.getByLabel(`Link for ${name}`, { exact: true })).toHaveText(link ?? "");
 
-  // One send at a time: the toggle is off, and the secret mode's link leads back to the file.
-  await expect(
-    page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "Secret" }),
-  ).toBeDisabled();
+  // One send at a time: the toggle is off but still reachable, says why, and the secret mode's link
+  // leads back to the file.
+  const reason =
+    "One send at a time. You can switch when every link here has delivered, or when you remove them.";
+  const toggle = page.getByRole("navigation", { name: "What to send" });
+  const secretMode = toggle.getByRole("button", { name: "Secret" });
+  await expect(secretMode).toBeDisabled();
+  await expect(secretMode).toHaveAccessibleDescription(reason);
+  await expect(toggle.getByRole("button", { name: "File" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByText(reason, { exact: true }).first()).toBeVisible();
+  await secretMode.focus();
+  await expect(secretMode).toBeFocused();
+  await secretMode.click({ force: true });
+  await expect(page).toHaveURL(/\/send$/);
   await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
   await expect(page).toHaveURL(/\/send\/file$/);
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
@@ -123,6 +136,11 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   await expect(
     page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
   ).toBeDisabled();
+  await expect(
+    page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
+  ).toHaveAccessibleDescription(
+    "One send at a time. You can switch when every link here has delivered, or when you remove them.",
+  );
   await footer(page).getByRole("link", { name: "Send a file" }).click();
   await expect(page).toHaveURL(/\/send\/secret$/);
   await expect(recipientRow(page, name)).toBeVisible();
