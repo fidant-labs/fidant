@@ -10,13 +10,16 @@ on:
     paths:
       - .github/workflows/lighthouse.yml
       - apps/web/lighthouserc.json
+      - apps/web/package.json
 
 permissions:
   contents: read
 
 concurrency:
   group: lighthouse-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request's new push cancels its older run; on main, a dispatched run waits for the night's
+  # instead of cancelling it, which would comment on the issue though nothing failed.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Uses the Chrome preinstalled on the runner. Reports stay on the runner and are
