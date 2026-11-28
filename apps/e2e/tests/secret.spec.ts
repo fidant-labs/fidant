@@ -444,6 +444,13 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
     expect(bar.width).toBe(header.width);
     expect(title.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   }
+  // Step 2 brings no second copy: the one bar stays.
+  await sender.getByLabel("Your secret").fill("x");
+  await continueToLinks(sender);
+  await expect(sender.getByRole("alert")).toHaveCount(1);
+  await expect(sender.getByRole("alert")).toHaveText(
+    "Lost the connection to the server. Trying to reconnect… Secrets already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
+  );
 });
 
 test("a recipient whose browser can't read the received text is told so, with nothing to copy", async ({
