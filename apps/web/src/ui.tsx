@@ -166,9 +166,24 @@ export type Route =
 export const FILE_HREF = "/send/file";
 export const SECRET_HREF = "/send/secret";
 
-/** Changes the page without reloading it, so a transfer held in memory survives. */
+let follow = (href: string) => href;
+
+/** Sets where an in-app link leads in place of its own address. App sets it for the send lock. */
+export function redirectLinks(to: (href: string) => string) {
+  follow = to;
+}
+
+/**
+ * Changes the page without reloading it, so a transfer held in memory survives. A link that
+ * leads to the address already shown makes no new history entry, so Back never stays put.
+ */
 export function navigate(href: string) {
-  history.pushState(null, "", href);
+  const target = new URL(follow(href), location.href).href;
+  if (target === location.href) {
+    history.replaceState(history.state, "", target);
+  } else {
+    history.pushState(null, "", target);
+  }
   dispatchEvent(new PopStateEvent("popstate"));
   scrollTo(0, 0);
 }
