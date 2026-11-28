@@ -2,10 +2,16 @@
 // the file, or show the text, once its checksum is verified.
 //
 // One attempt (see lib/peer.ts and lib/receive-file.ts):
-// - Connect to the signaling server and derive the link's signal key. Once
-//   both are done, a plain link sends `join`. A link Fidant emailed carries
-//   the server's mark (`#e.<mark>.<secret>`), and its page sends `gate` with
-//   the mark first, on every attempt. Unless the server answers with the
+// - A browser without WebRTC ends the attempt as "browser" before anything
+//   else, opening no socket. Otherwise connect to the signaling server, derive
+//   the link's signal key and make this attempt's certificate. Once all three
+//   are done, a plain link sends `join`. A certificate with no sha-256
+//   fingerprint ends the attempt as "browser" too, and any other failure to
+//   make one as "connect", so a browser that can't connect never joins: the
+//   sender's card stays waiting and no safety-number attempt is used up. The
+//   recipient peer takes that certificate instead of making its own. A link
+//   Fidant emailed carries the server's mark (`#e.<mark>.<secret>`), and its
+//   page sends `gate` with the mark first, on every attempt. Unless the server answers with the
 //   masked address, the mark no longer matches a binding and the page joins
 //   nothing (`unbound`). Otherwise it joins with this tab's token from
 //   sessionStorage, or first asks the server to email a code and trades the
@@ -118,7 +124,14 @@ import {
 import { deriveSignalKey } from "../lib/keys.ts";
 import { LINK_ID_BYTES, parseRecipientLocation } from "../lib/link.ts";
 import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
-import { createRecipientPeer, type OpenPath, type Peer, type PeerOpenInfo } from "../lib/peer.ts";
+import {
+  createRecipientPeer,
+  type OpenPath,
+  type Peer,
+  type PeerOpenInfo,
+  recipientCertificate,
+  webRtcAvailable,
+} from "../lib/peer.ts";
 import type { FileOffer, Resumable } from "../lib/receive-file.ts";
 import { ReceiveError, receiveFile } from "../lib/receive-file.ts";
 import {
@@ -131,7 +144,12 @@ import {
   takesGate,
   takesRefusal,
 } from "../lib/receive-guards.ts";
-import { keepsPart, peerLostProblem, refusedProblem } from "../lib/receive-problem.ts";
+import {
+  certificateProblem,
+  keepsPart,
+  peerLostProblem,
+  refusedProblem,
+} from "../lib/receive-problem.ts";
 import { connectSignaling, type SignalingClient } from "../lib/signaling-client.ts";
 import {
   BLOB_WARN_BYTES,
@@ -405,6 +423,15 @@ export function ReceivePage({
     if (previous && !previous.ended) {
       release(previous);
     }
+    // Before any socket opens: a browser without WebRTC never joins, so the sender's card stays
+    // waiting and no attempt at the safety number is used up.
+    if (!webRtcAvailable()) {
+      discardKept();
+      setPicking(false);
+      setPath(undefined);
+      setView({ s: "failed", problem: "browser" });
+      return;
+    }
 
     // A fresh ID per attempt, so the sender's refusal can name the attempt it refuses.
     const attemptId = encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
@@ -494,8 +521,10 @@ export function ReceivePage({
     };
     armConnectTimeout();
 
-    // Set before `join` is sent, so it is there when `joined` arrives.
+    // Set before `join` is sent, so they are there when `joined` arrives.
     let signalKey: CryptoKey | undefined;
+    /** This attempt's own certificate, made before it joins, so a browser that can't connect never joins. */
+    let certificate: RTCCertificate | undefined;
     let opened = false;
     let joinSent = false;
     /** The token the last `join` carried, so a `starting` refusal can send the same `join` again. */
@@ -508,7 +537,7 @@ export function ReceivePage({
     /** From each stall until the connection is connected again: a `join` sent then may have gone onto a dead socket. */
     const restart = createRestartWatch();
     const ask = () => {
-      if (!opened || !signalKey || !current()) {
+      if (!opened || !signalKey || !certificate || !current()) {
         return;
       }
       if (mark) {
@@ -533,6 +562,14 @@ export function ReceivePage({
         ask();
       },
       () => finish({ s: "failed", problem: "server" }),
+    );
+    // finish() and ask() do nothing once a newer attempt started or this one ended.
+    void recipientCertificate().then(
+      (made) => {
+        certificate = made;
+        ask();
+      },
+      (error: unknown) => finish({ s: "failed", problem: certificateProblem(error) }),
     );
     signaling.onOpen(() => {
       // Before the `resume` or `join` below, which the log reads against this socket.
@@ -674,7 +711,7 @@ export function ReceivePage({
             ours: message.link === linkId && message.attempt === attemptId,
             hasPeer: attempt.peer !== undefined,
           });
-          if (action === "ignore" || !signalKey) {
+          if (action === "ignore" || !signalKey || !certificate) {
             break;
           }
           if (action === "rejoin" && attempt.peer) {
@@ -688,6 +725,7 @@ export function ReceivePage({
             linkId,
             attempt: attemptId,
             signalKey,
+            certificate,
             iceServers: message.iceServers,
             onOpen: (channel, info) => {
               void info.path.then(showPath);
@@ -1387,7 +1425,7 @@ export function ReceivePage({
       body = (
         <>
           <Problem {...problem} />
-          {/* A retry in the same browser fails the same way, and on a link with the safety number on it would use up one of the sender's attempts. */}
+          {/* A retry in the same browser fails the same way: the page finds the browser can't connect before it joins, every time. */}
           {view.problem !== "browser" && (
             <Button type="button" size="lg" onClick={startAgain}>
               {t.receive.tryAgain}
