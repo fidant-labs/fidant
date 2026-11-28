@@ -164,6 +164,12 @@ export function App({
   const route = routeOf(path);
   // How many times the lock has led to the send on its way, so each time is announced, not just the first.
   const [rerouted, setRerouted] = useState(0);
+  // A lock that ends starts the count over, so the next send announces nothing until it redirects.
+  useEffect(() => {
+    if (!lockedTo) {
+      setRerouted(0);
+    }
+  }, [lockedTo]);
   // Before paint, so the address never shows the mode that didn't open.
   useLayoutEffect(() => {
     if (path !== place.path) {

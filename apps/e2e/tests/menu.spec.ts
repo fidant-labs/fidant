@@ -96,11 +96,16 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
     "aria-current",
     "page",
   );
-  await expect(page.getByText(reason, { exact: true }).first()).toBeVisible();
+  // The note is only the buttons' description until a locked mode is tapped, so the lock moves nothing.
+  const note = page.locator("#mode-locked");
+  const noteHeight = async () => (await note.boundingBox())?.height ?? 0;
+  expect(await noteHeight()).toBeLessThanOrEqual(1);
   await secretMode.focus();
   await expect(secretMode).toBeFocused();
   await secretMode.click({ force: true });
   await expect(page).toHaveURL(/\/send$/);
+  await expect.poll(noteHeight).toBeGreaterThan(1);
+  await expect(note).toHaveText(reason);
   // Nothing led elsewhere yet, so nothing is announced.
   await expect(page.getByRole("status").filter({ hasText: reason })).toHaveCount(0);
   await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
@@ -108,6 +113,18 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
   await expect(page.getByRole("status").filter({ hasText: reason })).toHaveCount(1);
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
   await expect(page.getByLabel("Your secret")).toBeHidden();
+
+  // The lock ends with the last recipient. The next send's lock announces nothing until it redirects.
+  await page.getByRole("button", { name: `Remove ${name}` }).click();
+  await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: reason })).toHaveCount(0);
+  await page.getByLabel("Who is it for?").fill(name);
+  await page.getByRole("button", { name: "Add recipient", exact: true }).click();
+  await expect(recipientRow(page, name)).toBeVisible();
+  // Locked again, so a leftover announcement would be in the page by now.
+  await expect(secretMode).toBeDisabled();
+  await expect(page.getByRole("status").filter({ hasText: reason })).toHaveCount(0);
+  expect(await noteHeight()).toBeLessThanOrEqual(1);
 });
 
 test("the footer links both ways to send, and a secret on its way keeps its page", async ({

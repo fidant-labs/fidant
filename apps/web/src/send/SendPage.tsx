@@ -976,6 +976,15 @@ export function SendPage({
   const tooLong = textLength > MAX_TEXT_LENGTH;
   const full = sender.recipients.length >= MAX_LINKS;
   const unfinished = sender.recipients.some((r) => r.status !== "delivered");
+  // Set when a locked mode is tapped or clicked: the note saying why shows from then until the lock
+  // ends. Shown only on that input, because a note that appeared with the lock would push the steps
+  // down on a page that isn't scrolled. Screen readers get it as the buttons' description all along.
+  const [lockNoteShown, setLockNoteShown] = useState(false);
+  useEffect(() => {
+    if (!unfinished) {
+      setLockNoteShown(false);
+    }
+  }, [unfinished]);
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;
   const allDone = hasRecipients && !unfinished;
   const someDelivered = delivered > 0;
@@ -1118,13 +1127,14 @@ export function SendPage({
                 </>
               );
               // While this send is on its way both modes lead here (see App), so the toggle is off. It
-              // stays focusable, with aria-disabled and no click, so keyboards and screen readers reach
-              // the current mode and the note that says why.
+              // stays focusable, with aria-disabled, so keyboards and screen readers reach the current
+              // mode and the note that says why. A click only shows that note.
               return unfinished ? (
                 <button
                   key={mode}
                   type="button"
                   aria-disabled="true"
+                  onClick={() => setLockNoteShown(true)}
                   aria-current={current ? "page" : undefined}
                   aria-describedby={id("mode-locked")}
                   class={`${look} cursor-not-allowed opacity-50`}
@@ -1145,7 +1155,10 @@ export function SendPage({
           </nav>
         </div>
         {unfinished && (
-          <p id={id("mode-locked")} class="mt-3 text-sm text-muted-foreground">
+          <p
+            id={id("mode-locked")}
+            class={lockNoteShown ? "mt-3 text-sm text-muted-foreground" : "sr-only"}
+          >
             {t.send.mode.locked}
           </p>
         )}
