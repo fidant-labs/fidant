@@ -328,12 +328,11 @@ test("the sender's name must fit with the file name, and stray drops are ignored
 
   const recipient = await demo.open("recipient");
   await recipient.goto(link);
-  await expect(
-    recipient.getByRole("heading", { name: `${from} wants to send you a file` }),
-  ).toBeVisible();
+  await expect(recipient.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  await expect(recipient.getByText(`From ${from}`, { exact: true })).toBeVisible();
 });
 
-test("the Why? link to /how keeps a transfer alive on both pages", async ({
+test("the connection line's link to /how keeps a transfer alive on both pages", async ({
   demo,
   leaks,
   canary,

@@ -121,9 +121,8 @@ test.describe("emailed links", () => {
     await enterCode(recipient, String((Number(code) + 1) % 1_000_000).padStart(6, "0"));
     await expect(recipient.getByText("That code is wrong. Try again.")).toBeVisible();
     await enterCode(recipient, code);
-    await expect(
-      recipient.getByRole("heading", { name: `${from} wants to send you a file` }),
-    ).toBeVisible();
+    await expect(recipient.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+    await expect(recipient.getByText(`From ${from}`, { exact: true })).toBeVisible();
     const token = await watchToken(leaks, recipient, emailed, name);
     const verified = recipientRow(sender, name).getByText(
       `Verified with the code sent to ${masked}`,

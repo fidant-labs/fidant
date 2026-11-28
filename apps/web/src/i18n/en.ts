@@ -428,7 +428,6 @@ export const en = {
     body: "Files are encrypted in your browser, which only works over a secure connection. Open this page with an address that starts with https://.",
   },
   common: {
-    techDetails: "Technical details",
     close: "Close",
     size: "Size",
     type: "Type",
@@ -447,6 +446,8 @@ export const en = {
     },
     relay: {
       label: "Through our relay",
+      /** Under the relay in the receive page's drawing. Every relay is in Stockholm for now. */
+      place: "Relay in Stockholm",
       explain:
         "The two networks couldn't connect directly, which is common on mobile data and office Wi-Fi. So the file goes through our relay in Stockholm. It stays locked the whole way: the relay can't open it and doesn't keep it. The relay sees both devices' internet addresses and roughly how big the file is.",
     },
@@ -638,10 +639,9 @@ export const en = {
         tries: "Too many wrong tries. Ask for a new code.",
       },
     },
-    /** `from` is the sender's typed name, or "" when they gave none. */
-    offerTitle: (from: string) =>
-      from ? `${from} wants to send you a file` : "You've been sent a file",
-    unverified: "Name typed by the sender, not verified.",
+    offerTitle: "You've been sent a file",
+    /** Above each step's heading from the offer on, with the sender's typed name. */
+    from: (name: string) => `From ${name}`,
     memoryWarning:
       "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
@@ -851,8 +851,7 @@ export const en = {
     },
     unsendable: (name: string) =>
       `The secret wasn't sent through ${name}'s link, because its length would have shown on this connection. The link still works.`,
-    offerTitle: (from: string) =>
-      from ? `${from} sent you a secret` : "You've been sent a secret",
+    offerTitle: "You've been sent a secret",
     show: "Show",
     receivingTitle: "Opening the secret…",
     doneTitle: "Here's the secret",

@@ -3,9 +3,8 @@
 import { cn } from "cn";
 import type { AnchorHTMLAttributes, ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { DropdownMenu } from "radix-ui";
-import { Alert, AlertDescription, AlertTitle } from "#components/ui/alert";
 import { Badge } from "#components/ui/badge";
 import { buttonVariants } from "#components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "#components/ui/sheet";
@@ -448,86 +447,150 @@ export function Page({
   );
 }
 
-type DirectState = "ready" | "active" | "done";
+export type DirectState = "ready" | "active" | "done";
 
-const DIRECT_LINE: Record<DirectState, string> = {
-  ready:
-    "bg-[image:repeating-linear-gradient(90deg,var(--color-border)_0_6px,transparent_6px_12px)]",
-  active:
-    "bg-[image:repeating-linear-gradient(90deg,var(--color-primary)_0_6px,transparent_6px_12px)] bg-[length:12px_2px] animate-flow motion-reduce:animate-none",
-  done: "bg-primary",
+// The parts of the /how drawings, also drawn on the receive page.
+
+/** A 24-unit icon centred on (x, y) at `s` times its size, its stroke still 2 units wide. */
+export function ArtAt({
+  x,
+  y,
+  s,
+  class: cls,
+  children,
+}: {
+  x: number;
+  y: number;
+  s: number;
+  class?: string;
+  children: ComponentChildren;
+}) {
+  return (
+    <g
+      transform={`translate(${x - 12 * s} ${y - 12 * s}) scale(${s})`}
+      stroke-width={2 / s}
+      class={cls}
+    >
+      {children}
+    </g>
+  );
+}
+
+export function ArtLockedFile({ x, y }: { x: number; y: number }) {
+  return (
+    <g class="fill-background">
+      <ArtAt x={x} y={y} s={1.75}>
+        {ICONS.file}
+      </ArtAt>
+      <ArtAt x={x} y={y + 3.5} s={1.05}>
+        {ICONS.lock}
+      </ArtAt>
+    </g>
+  );
+}
+
+export function ArtComputer({ x, y }: { x: number; y: number }) {
+  return (
+    <ArtAt x={x} y={y} s={4}>
+      {ICONS.computer}
+    </ArtAt>
+  );
+}
+
+export function ArtServer({ x, y }: { x: number; y: number }) {
+  return (
+    <ArtAt x={x} y={y} s={2.5} class="text-muted-foreground">
+      {ICONS.server}
+    </ArtAt>
+  );
+}
+
+/**
+ * Where the locked file is drawn in each state: on the sender's computer, on its way, or arrived.
+ * Each path's own drawing sets --art-from and --art-via; with less motion the file rests halfway.
+ */
+const FILE_AT: Record<DirectState, string> = {
+  ready: "[translate:var(--art-from)]",
+  active: "motion-reduce:animate-none motion-reduce:[translate:var(--art-half)]",
+  done: "",
 };
 
-/** Hidden from screen readers, so always pair it with a sentence that says the same. */
+/**
+ * The /how page's drawing of how the file travels: straight from the sender's computer to the
+ * recipient's, or, with `via`, up to the named relay and down again. The names are under the
+ * computers. Hidden from screen readers, so always pair it with a sentence that says the same.
+ */
 export function Direct({
   from,
   to,
   state,
+  via,
   class: cls = "mt-6",
 }: {
   from: string;
   to: string;
   state: DirectState;
+  /** The relay the file goes through, if it does. */
+  via?: string | undefined;
   /** Top margin; the default suits a page, a card passes a smaller one. */
   class?: string;
 }) {
-  const done = state === "done";
+  // Both drawings put the computers at x 44 and 196 of 240, the file's resting place on the right one.
+  const y = via ? 108 : 72;
   return (
-    <div class={`mb-1 flex items-center gap-3 ${cls}`} aria-hidden="true">
-      <span class="flex max-w-28 flex-col items-center text-muted-foreground">
-        <Icon name="computer" class="size-9 text-foreground" />
-        <span class="max-w-full truncate text-[0.85rem]">{from}</span>
-      </span>
-      <span class={`mb-5 flex h-0.5 flex-1 items-center justify-center ${DIRECT_LINE[state]}`}>
-        <span
-          class={`inline-flex rounded-[50%] border bg-background p-1.5 ${done ? "border-primary" : "border-border"} text-primary`}
+    <div class={`mx-auto mb-3 w-full max-w-72 ${cls}`} aria-hidden="true">
+      <div class="relative">
+        <svg
+          class="w-full"
+          viewBox={via ? "0 0 240 144" : "0 38 240 68"}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+          focusable="false"
         >
-          <Icon name={done ? "check" : "lock"} />
-        </span>
-      </span>
-      <span class="flex max-w-28 flex-col items-center text-muted-foreground">
-        <Icon name="computer" class="size-9 text-foreground" />
-        <span class="max-w-full truncate text-[0.85rem]">{to}</span>
-      </span>
+          <path
+            d={via ? "M94 50 72 72m74-22 22 22" : `M82 ${y - 8}h76`}
+            class={`text-muted-foreground ${state === "ready" ? "[stroke-dasharray:3_5]" : ""}`}
+          />
+          {via && <ArtServer x={120} y={24} />}
+          <ArtComputer x={44} y={y} />
+          <ArtComputer x={196} y={y} />
+          <g
+            class={`[--art-from:-152px_0] ${via ? "[--art-half:-76px_-76px] [--art-via:-76px_-76px]" : "[--art-half:-76px_0]"} ${state === "active" ? (via ? "animate-relay-loop" : "animate-travel-loop") : ""} ${FILE_AT[state]}`}
+          >
+            <ArtLockedFile x={196} y={y - 8} />
+          </g>
+        </svg>
+        {via && (
+          // Beside the relay, from just past its icon (148 of 240) to the drawing's edge.
+          <span class="absolute top-[17%] left-[64%] max-w-[36%] -translate-y-1/2 text-[0.85rem] leading-tight text-muted-foreground">
+            {via}
+          </span>
+        )}
+      </div>
+      {/* Under each computer: the columns match the drawing's (88, 64 and 88 of 240). */}
+      <div class="grid grid-cols-[88fr_64fr_88fr] text-center text-[0.85rem] text-muted-foreground">
+        <span class="truncate">{from}</span>
+        <span />
+        <span class="truncate">{to}</span>
+      </div>
     </div>
   );
 }
 
-function Facts({
-  rows,
-  inline,
-}: {
-  rows: ReadonlyArray<readonly [string, ComponentChildren]>;
-  /** Short values share a line; a value too wide for what is left starts a new one. */
-  inline?: boolean;
-}) {
+function Facts({ rows }: { rows: ReadonlyArray<readonly [string, ComponentChildren]> }) {
   return (
-    <dl class={inline ? "mt-3 flex flex-wrap gap-x-10 gap-y-2" : "mt-3 grid gap-2"}>
+    <dl class="mt-3 grid gap-2">
       {rows.map(([term, value]) => (
-        <div key={term} class={inline ? "max-w-full min-w-0" : undefined}>
+        <div key={term}>
           <dt class="text-muted-foreground">{term}</dt>
           <dd class="m-0 wrap-anywhere">{value}</dd>
         </div>
       ))}
     </dl>
-  );
-}
-
-/** Short facts under a small heading, shown at once: nothing here is long enough to hide. */
-export function TechDetails({
-  rows,
-}: {
-  rows: ReadonlyArray<readonly [string, ComponentChildren]>;
-}) {
-  const { t } = useI18n();
-  const id = useId();
-  return (
-    <section aria-labelledby={id} class="mt-8 text-[0.9rem] [&_code]:text-[0.85rem]">
-      <h2 id={id} class="m-0 text-[0.9rem] font-medium">
-        {t.common.techDetails}
-      </h2>
-      <Facts rows={rows} inline />
-    </section>
   );
 }
 
@@ -792,16 +855,20 @@ export function TraceDrawer({
   );
 }
 
+/**
+ * What went wrong, as the step's heading with a body under it. Announced at once (role="alert"),
+ * and the red stays on the icon, so the heading and body read as calmly as any other step.
+ */
 export function Problem({ title, body }: { title: string; body: string }) {
   return (
-    <Alert variant="destructive" className="mb-4">
-      <Icon name="alert" class="size-4" />
-      <AlertTitle>
-        {/* The page heading: the receive page moves focus to `main h1` after each step. */}
-        <h1 class="m-0 text-[length:inherit] font-[weight:inherit] leading-[inherit]">{title}</h1>
-      </AlertTitle>
-      <AlertDescription>{body}</AlertDescription>
-    </Alert>
+    <div role="alert" class="mb-6">
+      <span class="mb-4 inline-flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+        <Icon name="alert" class="size-5" />
+      </span>
+      {/* The page heading: the receive page moves focus to `#receive h1` after each step. */}
+      <h1>{title}</h1>
+      <p class={`${lede} mb-0`}>{body}</p>
+    </div>
   );
 }
 

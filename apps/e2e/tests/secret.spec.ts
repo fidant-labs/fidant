@@ -127,11 +127,11 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   await expect(senderTraces).not.toContainText(/\bfiles?\b/i);
 
   const { page, downloads } = await openRecipient(actor, link);
-  await expect(page.getByRole("heading", { name: `${from} sent you a secret` })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeFocused();
+  await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
   const recipientTraces = await openTraces(page);
   await expect(recipientTraces).toContainText(/Connection, [^:]*: Route: direct, /);
   await expect(recipientTraces).not.toContainText(/\bfiles?\b/i);
-  await expect(page.getByText("Name typed by the sender, not verified.")).toBeVisible();
   const show = page.getByRole("button", { name: "Show", exact: true });
   await expect(show).toBeVisible();
   await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
@@ -190,11 +190,10 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(copied);
 
-  const details = page.getByRole("region", { name: "Technical details" });
-  await expect(details.getByText("Encryption", { exact: true })).toBeVisible();
-  await expect(details).not.toContainText("SHA-256");
-  await expect(details).not.toContainText("Size");
-  await expect(details).not.toContainText("bytes");
+  // The connection card says how it is encrypted; a secret has no checksum, size or type to show.
+  await expect(page.getByText("Encryption", { exact: true })).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("SHA-256");
+  await expect(page.locator("main")).not.toContainText("bytes");
 
   await expect(delivered(sender, name)).toBeAttached();
   expect(await page.evaluate(() => (globalThis as { pickerCalls?: number }).pickerCalls)).toBe(0);
@@ -299,7 +298,7 @@ test("declining a text keeps the link working", async ({ actor, leaks, canary })
   const { page } = await openRecipient(actor, link);
   const offer = page.getByRole("heading", { name: "You've been sent a secret" });
   await expect(offer).toBeFocused();
-  await expect(page.getByText("Name typed by the sender, not verified.")).toHaveCount(0);
+  await expect(page.getByText("From Sender", { exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Decline" }).click();
   await expect(page.getByRole("heading", { name: "You declined the secret" })).toBeFocused();
   await expect(

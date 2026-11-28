@@ -145,12 +145,14 @@ export async function receive(
 ) {
   const page = await demo.open(actor);
   await page.goto(link);
-  const heading = from ? `${from} wants to send you a file` : "You've been sent a file";
-  await expect(page.getByRole("heading", { name: heading })).toBeFocused();
-  await expect(page.getByText("Name typed by the sender, not verified.")).toHaveCount(from ? 1 : 0);
+  await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeFocused();
+  // The sender's typed name is above the heading; without one, its line keeps its place, hidden.
+  const fromLine = page.getByText(`From ${from || "Sender"}`, { exact: true });
+  await (from ? expect(fromLine).toBeVisible() : expect(fromLine).toBeHidden());
   await expect(page.getByText(file.name)).toBeVisible();
   await expect(page.getByText(sizeText, { exact: true })).toBeVisible();
-  await expect(page.getByText(`${file.size.toLocaleString("en-US")} bytes`)).toBeVisible();
+  // The file's card names its type too.
+  await expect(page.getByText(file.mime, { exact: true })).toBeVisible();
   await expect(await openTraces(page)).toContainText(
     /Server, Memory, [^:]*: Paired this page with the sender's on link ID/,
   );
@@ -160,9 +162,9 @@ export async function receive(
     );
   }
   const bytes = await download(page, file);
-  // The typed name is unverified, so it stays on the offer screen only.
+  // The typed name stays at the top on every step, through done.
   if (from) {
-    await expect(page.getByText(from)).toHaveCount(0);
+    await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
   }
   const again = page.waitForEvent("download", { timeout: 60_000 });
   await page.getByRole("link", { name: "Save file" }).click();
