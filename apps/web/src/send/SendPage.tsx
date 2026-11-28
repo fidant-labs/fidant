@@ -238,11 +238,14 @@ export type SendPreview = {
 
 export function SendPage({
   kind,
+  locked,
   onStatus,
   preview,
   shown = true,
 }: {
   kind: "file" | "text";
+  /** A send is on its way, here or in the other mode (lib/send-lock.ts), so the mode toggle is off. */
+  locked: boolean;
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
   /** Told "active" while any recipient is unfinished, the same test that guards closing the tab, and "done" once all have the file or text. */
@@ -1104,8 +1107,8 @@ export function SendPage({
           <nav
             aria-label={t.send.mode.label}
             // ponytail: a native tooltip, which touch and keyboard never show; a visible note if that matters
-            title={unfinished ? t.send.mode.locked : undefined}
-            class={`flex gap-0.5 rounded-xl border border-border p-0.5 max-sm:order-first sm:flex-none ${unfinished ? "cursor-not-allowed" : ""}`}
+            title={locked ? t.send.mode.locked : undefined}
+            class={`flex gap-0.5 rounded-xl border border-border p-0.5 max-sm:order-first sm:flex-none ${locked ? "cursor-not-allowed" : ""}`}
           >
             {(["file", "secret"] as const).map((mode) => {
               const current = (mode === "secret") === text;
@@ -1119,8 +1122,7 @@ export function SendPage({
                   {t.send.mode[mode]}
                 </>
               );
-              // While this send is on its way both modes lead here (see App), so the toggle is off.
-              return unfinished ? (
+              return locked ? (
                 <button
                   key={mode}
                   type="button"
