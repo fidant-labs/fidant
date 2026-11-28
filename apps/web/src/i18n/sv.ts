@@ -384,7 +384,6 @@ export const sv: Messages = {
     body: "Filer krypteras i din webbläsare, och det fungerar bara över en säker anslutning. Öppna sidan med en adress som börjar med https://.",
   },
   common: {
-    techDetails: "Tekniska detaljer",
     close: "Stäng",
     size: "Storlek",
     type: "Typ",
@@ -395,7 +394,6 @@ export const sv: Messages = {
       "Sidan är öppnad på localhost, så länkarna fungerar inte på andra datorer. Öppna i stället nätverksadressen som servern skrev ut.",
   },
   connection: {
-    why: "Varför?",
     more: "Mer om hur det fungerar",
     direct: {
       label: "Direkt anslutning",
@@ -404,6 +402,7 @@ export const sv: Messages = {
     },
     relay: {
       label: "Via vårt relä",
+      place: "Relä i Stockholm",
       explain:
         "De två nätverken kunde inte ansluta direkt till varandra, vilket är vanligt på mobildata och kontors-wifi. Därför går filen via vårt relä i Stockholm. Den är låst hela vägen: reläet kan inte öppna den och sparar den inte. Reläet ser båda enheternas internetadresser och ungefär hur stor filen är.",
     },
@@ -592,9 +591,9 @@ export const sv: Messages = {
         tries: "För många felaktiga försök. Be om en ny kod.",
       },
     },
-    offerTitle: (from: string) =>
-      from ? `${from} vill skicka en fil till dig` : "Du har fått en fil",
-    unverified: "Namnet är skrivet av avsändaren och inte verifierat.",
+    offerTitle: "Du har fått en fil",
+    from: (name: string) => `Från ${name}`,
+    notVerified: "inte verifierat",
     memoryWarning:
       "Den här webbläsaren håller hela filen i minnet tills du sparar den, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
@@ -804,8 +803,7 @@ export const sv: Messages = {
     },
     unsendable: (name: string) =>
       `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
-    offerTitle: (from: string) =>
-      from ? `${from} har skickat en hemlighet till dig` : "Du har fått en hemlighet",
+    offerTitle: "Du har fått en hemlighet",
     show: "Visa",
     receivingTitle: "Öppnar hemligheten…",
     doneTitle: "Här är hemligheten",

@@ -101,7 +101,6 @@ import { cn } from "cn";
 import { type ComponentChildren, Fragment, type VNode } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { Button, buttonVariants } from "#components/ui/button";
-import { Card, CardContent } from "#components/ui/card";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import type { Messages } from "../i18n/en.ts";
@@ -153,52 +152,88 @@ import {
 import {
   CheckNumber,
   Direct,
+  type DirectState,
   field,
   formRows,
   Icon,
+  lede,
   Page,
   PathLine,
   Problem,
   SwapLabel,
-  TechDetails,
   TraceDrawer,
   useCopyNote,
 } from "../ui.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
+/** The emerald the bottom bar turns once the file has arrived, at 4.5:1 or more on the page in both themes. */
+const doneColor = "text-emerald-700 dark:text-emerald-400";
+/** The sender's name above the heading, styled as the send page's step label. */
+const fromLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere";
+/** The box the file sits in, as on the send page. */
+const fileBox = "my-6 rounded-2xl border-2 border-border bg-card p-4";
+/**
+ * The part of the file's box that changes from step to step: the buttons, the progress, the check.
+ * Tall enough for each of them, so the box keeps its height and nothing below it moves.
+ */
+const stage = "flex min-h-24 flex-col justify-center sm:min-h-20";
 
-/** The offered file, with whatever belongs to it right now: the buttons, the progress or the check. */
-function FileBox({
-  offer,
-  aside,
-  children,
-}: {
-  offer: Offer;
-  /** Beside the file on wider screens, under it on phones. */
-  aside?: ComponentChildren;
-  children?: ComponentChildren;
-}) {
-  const { lang } = useI18n();
+/**
+ * The offered file, the same box on every step from the offer to done, as the send page keeps its
+ * file box: its name and type on top, and under them whatever belongs to it right now.
+ */
+function FileBox({ offer, children }: { offer: Offer; children: ComponentChildren }) {
+  const { t, lang } = useI18n();
   return (
-    <Card className="my-6">
-      <CardContent className="flex flex-col gap-4">
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          {!offer.text && (
-            <div class="flex min-w-0 items-center gap-3">
-              <Icon name="file" class="size-8 text-muted-foreground" />
-              <div class="min-w-0">
-                <p class="m-0 font-semibold wrap-anywhere">{offer.name}</p>
-                <p class="m-0 text-muted-foreground">{formatBytes(offer.size, lang)}</p>
-              </div>
-            </div>
-          )}
-          {aside}
+    <div class={`${fileBox} flex flex-col gap-4`}>
+      {!offer.text && (
+        <div class="flex min-w-0 items-center gap-3">
+          <Icon name="file" class="size-8 flex-none text-muted-foreground" />
+          <div class="min-w-0">
+            <h2 class="m-0 text-base font-semibold wrap-anywhere">{offer.name}</h2>
+            <p class="m-0 flex flex-wrap gap-x-1.5 text-muted-foreground">
+              <span>{formatBytes(offer.size, lang)}</span>
+              <span aria-hidden="true">·</span>
+              <span class="wrap-anywhere">{offer.type || t.common.typeMissing}</span>
+            </p>
+          </div>
         </div>
-        {children}
-      </CardContent>
-    </Card>
+      )}
+      <div class={`${stage} ${offer.text ? "" : "border-t border-border pt-4"}`}>{children}</div>
+    </div>
   );
 }
+
+/**
+ * How the file travels: the drawing, the sentence that says the same, and the connection line.
+ * Set apart from the step's action so it reads as reassurance, not as more to do.
+ */
+function Trust({ children }: { children: ComponentChildren }) {
+  return <div class="mt-8 rounded-2xl bg-muted/50 p-4">{children}</div>;
+}
+
+/** How the file is encrypted, on the trust card above the connection line, and once it has arrived its checked SHA-256. */
+function Encryption({ emailed, sha256 }: { emailed: boolean; sha256?: string | undefined }) {
+  const { t } = useI18n();
+  return (
+    <div class="mt-3 text-[0.9rem]">
+      <p class="m-0 font-medium">{t.receive.encryptionLabel}</p>
+      <p class="mt-1 mb-0 text-muted-foreground">
+        {emailed ? t.receive.encryptionEmailed : t.receive.encryption}
+      </p>
+      {sha256 && (
+        <>
+          <p class="mt-3 mb-0 font-medium">{t.receive.sha256Checked}</p>
+          <code class="mt-1 block text-[0.8rem] break-all text-muted-foreground">{sha256}</code>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The native progress bar, kept for its role and value, drawn as a rounded emerald track. */
+const progressBar =
+  "h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-emerald-600 [&::-webkit-progress-value]:transition-[width] motion-reduce:[&::-webkit-progress-value]:transition-none";
 
 /** Which problem to show. Text comes from the dictionary at render time, so a language switch re-renders it. */
 type ProblemKey = keyof Messages["receive"]["problems"];
@@ -1084,7 +1119,35 @@ export function ReceivePage({
   let body: VNode;
   switch (view.s) {
     case "connecting":
-      body = <h1>{t.receive.connecting}</h1>;
+      body = (
+        <>
+          {/* The offer's line with the sender's name, hidden, keeping its place. */}
+          <p class={`${fromLabel} invisible`}>
+            {t.receive.from(t.common.sender)} · {t.receive.notVerified}
+          </p>
+          <div class="mb-2">
+            <h1 class="m-0">{t.receive.connecting}</h1>
+          </div>
+          {/* Where the offer will be, the same shape, so it arrives without the page jumping. Nothing to read. */}
+          <div class={`${fileBox} flex flex-col gap-4`} aria-hidden="true">
+            <span class="flex items-center gap-3">
+              <span class="size-8 flex-none animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
+              {/* Two lines of text high, like the file's name and type. */}
+              <span class="flex flex-1 flex-col">
+                <span class="flex h-6 items-center">
+                  <span class="h-4 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+                </span>
+                <span class="flex h-6 items-center">
+                  <span class="h-4 w-1/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+                </span>
+              </span>
+            </span>
+            <span class={`${stage} border-t border-border pt-4`}>
+              <span class="h-10 w-40 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
+            </span>
+          </div>
+        </>
+      );
       break;
     case "verify": {
       const { verify } = t.receive;
@@ -1092,8 +1155,13 @@ export function ReceivePage({
       body = (
         <>
           <h1>{verify.title}</h1>
-          <p>{verify.body(view.to)}</p>
-          <Button type="button" variant={view.asked ? "outline" : "default"} onClick={onSendCode}>
+          <p class={lede}>{verify.body(view.to)}</p>
+          <Button
+            type="button"
+            size="lg"
+            variant={view.asked ? "outline" : "default"}
+            onClick={onSendCode}
+          >
             {verify.send}
           </Button>
           {view.asked && (
@@ -1113,7 +1181,9 @@ export function ReceivePage({
                   aria-describedby="code-note"
                 />
               </div>
-              <Button type="submit">{verify.submit}</Button>
+              <Button type="submit" size="lg">
+                {verify.submit}
+              </Button>
             </form>
           )}
           <p
@@ -1132,23 +1202,25 @@ export function ReceivePage({
       body = (
         <>
           <h1>{check.heading}</h1>
-          <CheckNumber number={view.number} />
-          {view.number && view.said === undefined && (
-            <>
-              <p>{check.read}</p>
-              <div class="flex flex-wrap gap-3">
-                <Button type="button" onClick={() => onCheck(true)}>
-                  {check.matches}
-                </Button>
-                <Button type="button" variant="outline" onClick={() => onCheck(false)}>
-                  {check.differs}
-                </Button>
-              </div>
-            </>
-          )}
-          <p class={caption} role="status">
-            {view.said && check.waiting}
-          </p>
+          <div class={`${fileBox} flex min-h-24 flex-col justify-center gap-4`}>
+            <CheckNumber number={view.number} />
+            {view.number && view.said === undefined && (
+              <>
+                <p class="m-0">{check.read}</p>
+                <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                  <Button type="button" size="lg" onClick={() => onCheck(true)}>
+                    {check.matches}
+                  </Button>
+                  <Button type="button" size="lg" variant="outline" onClick={() => onCheck(false)}>
+                    {check.differs}
+                  </Button>
+                </div>
+              </>
+            )}
+            <p class={`m-0 empty:sr-only ${caption}`} role="status">
+              {view.said && check.waiting}
+            </p>
+          </div>
           <p class={caption}>{check.why}</p>
           <p class={caption}>{check.expires}</p>
         </>
@@ -1158,96 +1230,35 @@ export function ReceivePage({
     case "refused":
       body = <Problem {...problemFor(view)} />;
       break;
-    case "offer": {
-      const { offer } = view;
-      body = (
-        <>
-          <h1 class="mb-1">
-            {offer.text ? t.secret.offerTitle(offer.from) : t.receive.offerTitle(offer.from)}
-          </h1>
-          {offer.from && <p class="mt-0 text-muted-foreground">{t.receive.unverified}</p>}
-          <FileBox
-            offer={offer}
-            aside={
-              <div class="flex flex-none flex-col gap-2 sm:flex-row sm:items-center">
-                {offer.text ? (
-                  <Button type="button" size="lg" className="w-full sm:w-auto" onClick={onShow}>
-                    <Icon name="eye" class="size-4" /> {t.secret.show}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="lg"
-                    className="w-full sm:w-auto"
-                    onClick={onAccept}
-                    disabled={picking}
-                  >
-                    <Icon name="download" class="size-4" /> {t.receive.download}
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="lg"
-                  className="w-full sm:w-auto"
-                  onClick={onDecline}
-                  disabled={picking}
-                >
-                  {t.receive.decline}
-                </Button>
-              </div>
-            }
-          >
-            {!offer.text && offer.size > BLOB_WARN_BYTES && !canPickSaveFile() && (
-              <p class="m-0 text-muted-foreground">{t.receive.memoryWarning}</p>
-            )}
-          </FileBox>
-          <p class={`-mt-2 ${caption}`}>{t.receive.onceNotice}</p>
-          <Direct from={offer.from || t.common.sender} to={t.common.you} state="ready" />
-          <p class={caption}>{t.receive.offerCaption(offer.from)}</p>
-          {path && <PathLine path={path} />}
-          <OfferDetails offer={offer} emailed={emailed} />
-        </>
-      );
-      break;
-    }
-    case "receiving": {
-      const { offer, bytes, left } = view;
-      body = (
-        <>
-          <h1>{offer.text ? t.secret.receivingTitle : t.receive.receivingTitle}</h1>
-          {!offer.text && (
-            <FileBox offer={offer}>
-              <div class="flex flex-col gap-1.5">
-                <progress
-                  class="w-full accent-primary"
-                  aria-label={t.receive.progressLabel}
-                  max={Math.max(offer.size, 1)}
-                  value={offer.size === 0 ? 0 : bytes}
-                />
-                <div class="flex flex-wrap justify-between gap-x-4 text-[0.85rem] text-muted-foreground tabular-nums">
-                  <span>{formatProgress(bytes, offer.size, lang)}</span>
-                  {left !== undefined && <span>{formatTimeLeft(left, lang)}</span>}
-                </div>
-              </div>
-            </FileBox>
-          )}
-          <Direct from={t.common.sender} to={t.common.you} state="active" />
-          <p class={caption}>{t.receive.receivingCaption}</p>
-          {path && <PathLine path={path} />}
-        </>
-      );
-      break;
-    }
+    case "offer":
+    case "receiving":
     case "done": {
-      const { offer, blob, sha256 } = view;
-      const textBlob = offer.text ? blob : undefined;
+      const { offer } = view;
+      const textBlob = view.s === "done" && offer.text ? view.blob : undefined;
+      const state: DirectState =
+        view.s === "offer" ? "ready" : view.s === "receiving" ? "active" : "done";
+      const words = offer.text ? t.secret : t.receive;
+      // The heading stays the same from the offer to done: the file's box and the bottom bar show
+      // the status. Focus still moves to it on each step, so a screen reader hears the status too.
+      const status =
+        view.s === "receiving" ? words.receivingTitle : view.s === "done" ? words.doneTitle : "";
+      // "Works once, while the sender's page is open" holds until the file is in; then it keeps its place, hidden.
+      const untilDone = view.s === "done" ? "invisible" : "";
       body = (
         <>
-          <div class="flex items-center gap-2.5 text-primary">
-            <Icon name="check" class="size-8 stroke-[2.5]" />
-            <h1 class="m-0">{textBlob ? t.secret.doneTitle : t.receive.doneTitle}</h1>
-          </div>
+          {/* The sender's typed name stays at the top on every step, as the send page's step label
+              does, and says on every step that nobody checked it: anyone with the link's page can
+              type any name. Kept, hidden, without a name, so the page is the same shape for every
+              sender. */}
+          <p class={`${fromLabel} ${offer.from ? "" : "invisible"}`}>
+            <span>{t.receive.from(offer.from || t.common.sender)}</span>
+            <span aria-hidden="true"> · </span>
+            <span>{t.receive.notVerified}</span>
+          </p>
+          <h1>
+            {words.offerTitle}
+            {status && <span class="sr-only">: {status}</span>}
+          </h1>
           {textBlob ? (
             <>
               <ShownText
@@ -1255,28 +1266,107 @@ export function ReceivePage({
                 // RECEIPT already went out, so the link is spent: no Try again.
                 onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
               />
-              <p class="text-muted-foreground">{t.secret.notSaved}</p>
+              <p class={caption}>{t.secret.notSaved}</p>
             </>
           ) : (
-            <FileBox
-              offer={offer}
-              aside={blob && <SaveLink blob={blob} name={offer.name} label={t.receive.saveFile} />}
-            >
-              <div class="border-t border-border pt-4">
-                <p class="m-0 flex items-start gap-2 font-medium">
-                  <Icon name="check" class="mt-0.5 size-5" />
-                  {t.receive.verified}
-                </p>
-                <p class="mt-1 mb-0 pl-7 text-muted-foreground">
-                  {blob ? t.receive.autoDownload : t.receive.savedWhereChosen}
-                </p>
-              </div>
-            </FileBox>
+            <>
+              <FileBox offer={offer}>
+                {view.s === "offer" && (
+                  <div class="flex flex-col gap-3">
+                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      {offer.text ? (
+                        <Button
+                          type="button"
+                          size="lg"
+                          className="w-full sm:w-auto"
+                          onClick={onShow}
+                        >
+                          <Icon name="eye" class="size-4" /> {t.secret.show}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="lg"
+                          className="w-full sm:w-auto"
+                          onClick={onAccept}
+                          disabled={picking}
+                        >
+                          <Icon name="download" class="size-4" /> {t.receive.download}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="lg"
+                        className="w-full sm:w-auto"
+                        onClick={onDecline}
+                        disabled={picking}
+                      >
+                        {t.receive.decline}
+                      </Button>
+                    </div>
+                    {!offer.text && offer.size > BLOB_WARN_BYTES && !canPickSaveFile() && (
+                      <p class="m-0 text-muted-foreground">{t.receive.memoryWarning}</p>
+                    )}
+                  </div>
+                )}
+                {view.s === "receiving" && offer.text && (
+                  <p class="m-0 text-muted-foreground">{t.secret.receivingTitle}</p>
+                )}
+                {view.s === "receiving" && !offer.text && (
+                  <div class="flex flex-col gap-1.5">
+                    <progress
+                      class={progressBar}
+                      aria-label={t.receive.progressLabel}
+                      max={Math.max(offer.size, 1)}
+                      value={offer.size === 0 ? 0 : view.bytes}
+                    />
+                    <div class="flex flex-wrap justify-between gap-x-4 text-[0.85rem] text-muted-foreground tabular-nums">
+                      <span>{formatProgress(view.bytes, offer.size, lang)}</span>
+                      {view.left !== undefined && <span>{formatTimeLeft(view.left, lang)}</span>}
+                    </div>
+                  </div>
+                )}
+                {view.s === "done" && (
+                  <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p class="m-0 flex items-start gap-2 font-medium">
+                        <Icon name="check" class={`mt-0.5 size-5 flex-none ${doneColor}`} />
+                        {t.receive.verified}
+                      </p>
+                      <p class="mt-1 mb-0 pl-7 text-muted-foreground">
+                        {view.blob ? t.receive.autoDownload : t.receive.savedWhereChosen}
+                      </p>
+                    </div>
+                    {view.blob && (
+                      <SaveLink blob={view.blob} name={offer.name} label={t.receive.saveFile} />
+                    )}
+                  </div>
+                )}
+              </FileBox>
+              <p class={`-mt-2 ${caption} ${untilDone}`}>{t.receive.onceNotice}</p>
+            </>
           )}
-          <Direct from={t.common.sender} to={t.common.you} state="done" />
-          <p class={caption}>{t.receive.doneCaption}</p>
-          {path && <PathLine path={path} />}
-          <OfferDetails offer={offer} sha256={textBlob ? undefined : sha256} emailed={emailed} />
+          <Trust>
+            <Direct
+              from={offer.from || t.common.sender}
+              to={t.common.you}
+              state={state}
+              via={path === "relay" ? t.connection.relay.place : undefined}
+            />
+            <p class={caption}>
+              {view.s === "offer"
+                ? t.receive.offerCaption(offer.from)
+                : view.s === "receiving"
+                  ? t.receive.receivingCaption
+                  : t.receive.doneCaption}
+            </p>
+            <Encryption
+              emailed={emailed}
+              sha256={view.s === "done" && !offer.text ? view.sha256 : undefined}
+            />
+            {path && <PathLine path={path} />}
+          </Trust>
         </>
       );
       break;
@@ -1285,8 +1375,8 @@ export function ReceivePage({
       body = (
         <>
           <h1>{view.text ? t.secret.declinedTitle : t.receive.declinedTitle}</h1>
-          <p>{t.receive.declinedBody}</p>
-          <Button type="button" variant="outline" onClick={startAgain}>
+          <p class={lede}>{t.receive.declinedBody}</p>
+          <Button type="button" size="lg" variant="outline" onClick={startAgain}>
             {view.text ? t.secret.showAgain : t.receive.showAgain}
           </Button>
         </>
@@ -1299,11 +1389,15 @@ export function ReceivePage({
           <Problem {...problem} />
           {/* A retry in the same browser fails the same way, and on a link with the safety number on it would use up one of the sender's attempts. */}
           {view.problem !== "browser" && (
-            <Button type="button" onClick={startAgain}>
+            <Button type="button" size="lg" onClick={startAgain}>
               {t.receive.tryAgain}
             </Button>
           )}
-          {problem.detail && <TechDetails rows={[[t.receive.whatHappened, problem.detail]]} />}
+          {problem.detail && (
+            <p class={`mt-8 ${caption}`}>
+              {t.receive.whatHappened}: {problem.detail}
+            </p>
+          )}
         </>
       );
       break;
@@ -1513,32 +1607,6 @@ function storeToken(linkId: string, token: string | undefined): void {
   } catch {
     // Not kept: this attempt still joins, and a reload asks for a new code.
   }
-}
-
-function OfferDetails({
-  offer,
-  sha256,
-  emailed,
-}: {
-  offer: Offer;
-  sha256?: string | undefined;
-  emailed: boolean;
-}) {
-  const { t } = useI18n();
-  const rows: Array<readonly [string, ComponentChildren]> = offer.text
-    ? []
-    : [
-        [t.common.size, t.format.bytes(offer.size)],
-        [t.common.type, offer.type || t.common.typeMissing],
-      ];
-  rows.push([
-    t.receive.encryptionLabel,
-    emailed ? t.receive.encryptionEmailed : t.receive.encryption,
-  ]);
-  if (sha256) {
-    rows.push([t.receive.sha256Checked, <code key="sha256">{sha256}</code>]);
-  }
-  return <TechDetails rows={rows} />;
 }
 
 /** A received text, as plain text outside any form field so session restore has none of it to save, with a button that copies it. */
