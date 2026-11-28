@@ -23,6 +23,7 @@ import {
   Page,
   Problem,
   type Route,
+  redirectLinks,
   SECRET_HREF,
 } from "./ui.tsx";
 
@@ -150,18 +151,34 @@ export function App({
   const receiveOpen = receiveStatus === "active";
   // One send at a time: while a file or a secret is on its way, both modes' addresses lead to it.
   const lockedTo = sendOpen === secretOpen ? undefined : sendOpen ? "send" : "secret";
-  const shown = routeOf(place.path);
-  const path =
-    lockedTo &&
-    (shown === "send" || shown === "secret") &&
-    shown !== lockedTo &&
-    // The dev panel shows the page it picked, whatever the other one holds.
-    shown !== preview?.page
+  const locked = (to: string) => {
+    const linked = routeOf(to);
+    return lockedTo &&
+      (linked === "send" || linked === "secret") &&
+      linked !== lockedTo &&
+      // The dev panel shows the page it picked, whatever the other one holds.
+      linked !== preview?.page
       ? lockedTo === "send"
         ? FILE_HREF
         : SECRET_HREF
-      : place.path;
+      : to;
+  };
+  const path = locked(place.path);
   const route = routeOf(path);
+  // A link into the mode that isn't open leads to the open one before its history entry is made,
+  // so following it from that page adds no second entry for the same page.
+  useLayoutEffect(() => {
+    redirectLinks((href) => {
+      const target = new URL(href, location.href);
+      const bare = barePath(target.pathname);
+      const to = locked(bare);
+      if (to === bare) {
+        return href;
+      }
+      return route === routeOf(to) ? location.pathname : localizedPath(to, lang);
+    });
+    return () => redirectLinks((href) => href);
+  }, [lockedTo, route, lang, preview?.page]);
   // Before paint, so the address never shows the mode that didn't open.
   useLayoutEffect(() => {
     if (path !== place.path) {

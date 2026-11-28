@@ -88,8 +88,11 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
   await expect(
     page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "Secret" }),
   ).toBeDisabled();
+  // It leads to the page already shown, so it adds no history entry and Back leaves the page.
+  const entries = await page.evaluate(() => history.length);
   await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
-  await expect(page).toHaveURL(/\/send\/file$/);
+  await expect(page).toHaveURL(/\/send$/);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
   await expect(page.getByLabel("Your secret")).toBeHidden();
 });
@@ -123,8 +126,10 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   await expect(
     page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
   ).toBeDisabled();
+  const entries = await page.evaluate(() => history.length);
   await footer(page).getByRole("link", { name: "Send a file" }).click();
   await expect(page).toHaveURL(/\/send\/secret$/);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
   await expect(recipientRow(page, name)).toBeVisible();
 
   await page.goto("/sv");
