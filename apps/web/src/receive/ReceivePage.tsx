@@ -1215,7 +1215,7 @@ export function ReceivePage({
                 </div>
               </>
             )}
-            <p class={`m-0 empty:hidden ${caption}`} role="status">
+            <p class={`m-0 empty:sr-only ${caption}`} role="status">
               {view.said && check.waiting}
             </p>
           </div>
@@ -1304,7 +1304,10 @@ export function ReceivePage({
                     )}
                   </div>
                 )}
-                {view.s === "receiving" && (
+                {view.s === "receiving" && offer.text && (
+                  <p class="m-0 text-muted-foreground">{t.secret.receivingTitle}</p>
+                )}
+                {view.s === "receiving" && !offer.text && (
                   <div class="flex flex-col gap-1.5">
                     <progress
                       class={progressBar}
@@ -1344,7 +1347,6 @@ export function ReceivePage({
               to={t.common.you}
               state={state}
               via={path === "relay" ? t.connection.relay.place : undefined}
-              class=""
             />
             <p class={caption}>
               {view.s === "offer"

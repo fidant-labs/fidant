@@ -525,20 +525,17 @@ export function Direct({
   to,
   state,
   via,
-  class: cls = "mt-6",
 }: {
   from: string;
   to: string;
   state: DirectState;
   /** The relay the file goes through, if it does. */
   via?: string | undefined;
-  /** Top margin; the default suits a page, a card passes a smaller one. */
-  class?: string;
 }) {
   // Both drawings put the computers at x 44 and 196 of 240, the file's resting place on the right one.
   const y = via ? 108 : 72;
   return (
-    <div class={`mx-auto mb-3 w-full max-w-72 ${cls}`} aria-hidden="true">
+    <div class={`mx-auto mb-3 w-full max-w-72`} aria-hidden="true">
       <div class="relative">
         <svg
           class="w-full"
