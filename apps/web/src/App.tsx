@@ -7,6 +7,7 @@ import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
+import { type SendMode, sendLock, sendRoute } from "./lib/send-lock.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import { ReceivePage, type ReceivePreview } from "./receive/ReceivePage.tsx";
 import { SendPage, type SendPreview } from "./send/SendPage.tsx";
@@ -114,8 +115,8 @@ export function App({
     send?: SendPreview;
     secret?: SendPreview;
     receive?: ReceivePreview;
-    /** The page whose state was picked last. */
-    page?: "send" | "secret" | "receive";
+    /** The send mode whose state was picked last: it shows even while the other mode holds a send on its way. */
+    pinned?: SendMode | undefined;
   };
 }) {
   const { t, lang } = useI18n();
@@ -149,19 +150,16 @@ export function App({
   const sendOpen = sendStatus === "active";
   const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
-  // One send at a time: while a file or a secret is on its way, both modes' addresses lead to it.
-  const lockedTo = sendOpen === secretOpen ? undefined : sendOpen ? "send" : "secret";
+  // One send at a time (lib/send-lock.ts): computed here once, for the address, the header and both pages.
+  const lock = sendLock({ send: sendStatus, secret: secretStatus });
+  /** The path an English path shows under the lock. */
   const locked = (to: string) => {
-    const linked = routeOf(to);
-    return lockedTo &&
-      (linked === "send" || linked === "secret") &&
-      linked !== lockedTo &&
-      // The dev panel shows the page it picked, whatever the other one holds.
-      linked !== preview?.page
-      ? lockedTo === "send"
-        ? FILE_HREF
-        : SECRET_HREF
-      : to;
+    const shown = routeOf(to);
+    if (shown !== "send" && shown !== "secret") {
+      return to;
+    }
+    const routed = sendRoute(shown, lock, preview?.pinned);
+    return routed === shown ? to : routed === "send" ? FILE_HREF : SECRET_HREF;
   };
   const path = locked(place.path);
   const route = routeOf(path);
@@ -178,7 +176,7 @@ export function App({
       return route === routeOf(to) ? location.pathname : localizedPath(to, lang);
     });
     return () => redirectLinks((href) => href);
-  }, [lockedTo, route, lang, preview?.page]);
+  }, [lock, route, lang, preview?.pinned]);
   // Before paint, so the address never shows the mode that didn't open.
   useLayoutEffect(() => {
     if (path !== place.path) {
@@ -267,7 +265,7 @@ export function App({
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
-      <Header current={route} open={{ send: sendOpen, secret: secretOpen }} />
+      <Header current={route} lock={lock} />
       {/* From lg, an open traces panel (TraceDrawer) sits in the slot beside the pages, in the
           page's flow above the footer; the pages keep centred in what is left. */}
       <div class="flex-1 lg:flex">
@@ -294,6 +292,7 @@ export function App({
             <div hidden={route !== "send"} inert={prerender !== undefined}>
               <SendPage
                 kind="file"
+                locked={lock !== undefined}
                 onStatus={setSendStatus}
                 preview={preview?.send}
                 shown={route === "send"}
@@ -304,6 +303,7 @@ export function App({
             <div hidden={route !== "secret"} inert={prerender !== undefined}>
               <SendPage
                 kind="text"
+                locked={lock !== undefined}
                 onStatus={setSecretStatus}
                 preview={preview?.secret}
                 shown={route === "secret"}
