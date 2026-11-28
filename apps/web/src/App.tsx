@@ -152,12 +152,9 @@ export function App({
   // One send at a time (lib/send-lock.ts): computed here once, for the address, the header and both pages.
   const lock = sendLock({ send: sendStatus, secret: secretStatus });
   const shown = routeOf(place.path);
-  const path =
-    (shown === "send" || shown === "secret") && sendRoute(shown, lock, preview?.pinned) !== shown
-      ? sendRoute(shown, lock) === "send"
-        ? FILE_HREF
-        : SECRET_HREF
-      : place.path;
+  const routed =
+    shown === "send" || shown === "secret" ? sendRoute(shown, lock, preview?.pinned) : shown;
+  const path = routed === shown ? place.path : routed === "send" ? FILE_HREF : SECRET_HREF;
   const route = routeOf(path);
   // Before paint, so the address never shows the mode that didn't open.
   useLayoutEffect(() => {
