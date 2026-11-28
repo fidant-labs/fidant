@@ -3,20 +3,20 @@
     "collect": {
       "numberOfRuns": 1,
       "url": [
-        "https://localhost:8444/",
-        "https://localhost:8444/how",
-        "https://localhost:8444/send",
-        "https://localhost:8444/send/file",
-        "https://localhost:8444/send/secret",
-        "https://localhost:8444/about",
-        "https://localhost:8444/privacy",
-        "https://localhost:8444/terms",
-        "https://localhost:8444/security",
-        "https://localhost:8444/how/traces",
-        "https://localhost:8444/sv/sakerhet"
+        "https://fidant.test:8444/",
+        "https://fidant.test:8444/how",
+        "https://fidant.test:8444/send",
+        "https://fidant.test:8444/send/file",
+        "https://fidant.test:8444/send/secret",
+        "https://fidant.test:8444/about",
+        "https://fidant.test:8444/privacy",
+        "https://fidant.test:8444/terms",
+        "https://fidant.test:8444/security",
+        "https://fidant.test:8444/how/traces",
+        "https://fidant.test:8444/sv/sakerhet"
       ],
       "settings": {
-        "chromeFlags": "--headless=new --no-sandbox --ignore-certificate-errors"
+        "chromeFlags": "--headless=new --no-sandbox --ignore-certificate-errors --host-resolver-rules='MAP fidant.test 127.0.0.1'"
       },
       "startServerCommand": "PORT=8444 pnpm --filter @fidant/server start",
       "startServerReadyPattern": "listening"
