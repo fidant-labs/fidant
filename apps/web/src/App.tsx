@@ -24,6 +24,7 @@ import {
   Page,
   Problem,
   type Route,
+  redirectLinks,
   SECRET_HREF,
 } from "./ui.tsx";
 
@@ -151,12 +152,19 @@ export function App({
   const receiveOpen = receiveStatus === "active";
   // One send at a time (lib/send-lock.ts): computed here once, for the address, the header and both pages.
   const lock = sendLock({ send: sendStatus, secret: secretStatus });
-  const shown = routeOf(place.path);
-  const routed =
-    shown === "send" || shown === "secret" ? sendRoute(shown, lock, preview?.pinned) : shown;
-  const path = routed === shown ? place.path : routed === "send" ? FILE_HREF : SECRET_HREF;
+  /** The path an English path shows under the lock. */
+  const locked = (to: string) => {
+    const shown = routeOf(to);
+    if (shown !== "send" && shown !== "secret") {
+      return to;
+    }
+    const routed = sendRoute(shown, lock, preview?.pinned);
+    return routed === shown ? to : routed === "send" ? FILE_HREF : SECRET_HREF;
+  };
+  const path = locked(place.path);
   const route = routeOf(path);
-  // How many times the lock has led to the send on its way, so each time is announced, not just the first.
+  // How many times the lock has led to the send on its way, from a link or from Back and Forward, so
+  // each time is announced, not just the first.
   const [rerouted, setRerouted] = useState(0);
   // A lock that ends starts the count over, so the next send announces nothing until it redirects.
   useEffect(() => {
@@ -164,6 +172,21 @@ export function App({
       setRerouted(0);
     }
   }, [lock]);
+  // A link into the mode that isn't open leads to the open one before its history entry is made,
+  // so following it from that page adds no second entry for the same page.
+  useLayoutEffect(() => {
+    redirectLinks((href) => {
+      const target = new URL(href, location.href);
+      const bare = barePath(target.pathname);
+      const to = locked(bare);
+      if (to === bare) {
+        return href;
+      }
+      setRerouted((n) => n + 1);
+      return route === routeOf(to) ? location.pathname : localizedPath(to, lang);
+    });
+    return () => redirectLinks((href) => href);
+  }, [lock, route, lang, preview?.pinned]);
   // Before paint, so the address never shows the mode that didn't open.
   useLayoutEffect(() => {
     if (path !== place.path) {

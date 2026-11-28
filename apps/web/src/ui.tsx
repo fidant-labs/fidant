@@ -166,9 +166,24 @@ export type Route =
 export const FILE_HREF = "/send/file";
 export const SECRET_HREF = "/send/secret";
 
-/** Changes the page without reloading it, so a transfer held in memory survives. */
+let follow = (href: string) => href;
+
+/** Sets where an in-app link leads in place of its own address. App sets it for the send lock. */
+export function redirectLinks(to: (href: string) => string) {
+  follow = to;
+}
+
+/**
+ * Changes the page without reloading it, so a transfer held in memory survives. A link that
+ * leads to the address already shown makes no new history entry, so Back never stays put.
+ */
 export function navigate(href: string) {
-  history.pushState(null, "", href);
+  const target = new URL(follow(href), location.href).href;
+  if (target === location.href) {
+    history.replaceState(history.state, "", target);
+  } else {
+    history.pushState(null, "", target);
+  }
   dispatchEvent(new PopStateEvent("popstate"));
   scrollTo(0, 0);
 }
@@ -872,6 +887,19 @@ export function TraceDrawer({
           // The panel stays beside the page: it takes no focus and a click on the page doesn't
           // close it.
           onOpenAutoFocus={(event) => wide && event.preventDefault()}
+          // Radix gives the button the focus back once the panel has slid out, which can be well
+          // after Close. By then the person may have moved on into the page, so only focus left in
+          // the panel, or on nothing, goes back to the button.
+          onCloseAutoFocus={(event) => {
+            const active = document.activeElement;
+            if (
+              active &&
+              active !== document.body &&
+              active.closest('[data-slot="sheet-content"]') === null
+            ) {
+              event.preventDefault();
+            }
+          }}
           onInteractOutside={(event) => wide && event.preventDefault()}
           // Radix hears Escape on the whole document before anything else. While a native modal
           // dialog (the safety number's) is open over the page, Escape is that dialog's: the panel
