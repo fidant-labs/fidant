@@ -162,7 +162,14 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   const name = makeName(leaks, canary, "Anna");
   const text = base32Token(canary.fork("text"), 40);
   leaks.watchContent("text", text);
-  await page.goto("/send/secret");
+  // Through the file mode, so Back has the other mode's entry to land on once the secret is open.
+  await page.goto("/send/file");
+  await page
+    .getByRole("navigation", { name: "What to send" })
+    .filter({ visible: true })
+    .getByRole("link", { name: "Secret" })
+    .click();
+  await expect(page).toHaveURL(/\/send\/secret$/);
   await page.getByLabel("Your secret").fill(text);
   await continueToLinks(page);
   await page.locator("#secret-recipient-name").fill(name);
@@ -178,16 +185,20 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   ).toHaveAccessibleDescription(
     "One send at a time. You can switch when every link here has delivered, or when you remove them.",
   );
+  const announced = page.getByRole("status").filter({
+    hasText:
+      "One send at a time. You can switch when every link here has delivered, or when you remove them.",
+  });
+  await expect(announced).toHaveCount(0);
+  // Back to the file mode's entry leads to the secret too, and says why.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/send\/secret$/);
+  await expect(announced).toHaveCount(1);
   const entries = await page.evaluate(() => history.length);
   await footer(page).getByRole("link", { name: "Send a file" }).click();
   await expect(page).toHaveURL(/\/send\/secret$/);
   expect(await page.evaluate(() => history.length)).toBe(entries);
-  await expect(
-    page.getByRole("status").filter({
-      hasText:
-        "One send at a time. You can switch when every link here has delivered, or when you remove them.",
-    }),
-  ).toHaveCount(1);
+  await expect(announced).toHaveCount(1);
   await expect(recipientRow(page, name)).toBeVisible();
 
   // The same in Swedish, with the secret still open: from another page the file link pushes one
