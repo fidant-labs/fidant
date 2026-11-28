@@ -88,10 +88,24 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
   await expect(
     page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "Secret" }),
   ).toBeDisabled();
+  // The link leads to the page already shown, so it adds no history entry.
+  const entries = await page.evaluate(() => history.length);
   await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
-  await expect(page).toHaveURL(/\/send\/file$/);
+  await expect(page).toHaveURL(/\/send$/);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
   await expect(page.getByLabel("Your secret")).toBeHidden();
+
+  // From another page the same link pushes exactly one entry to the locked page, and Back returns.
+  await nav(page).getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  const fromPrivacy = await page.evaluate(() => history.length);
+  await footer(page).getByRole("link", { name: "Share a secret" }).click();
+  await expect(page).toHaveURL(/\/send\/file$/);
+  expect(await page.evaluate(() => history.length)).toBe(fromPrivacy + 1);
+  await expect(page.getByText(file.name, { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/privacy$/);
 });
 
 test("the footer links both ways to send, and a secret on its way keeps its page", async ({
@@ -123,9 +137,24 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   await expect(
     page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
   ).toBeDisabled();
+  const entries = await page.evaluate(() => history.length);
   await footer(page).getByRole("link", { name: "Send a file" }).click();
   await expect(page).toHaveURL(/\/send\/secret$/);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
   await expect(recipientRow(page, name)).toBeVisible();
+
+  // The same in Swedish, with the secret still open: from another page the file link pushes one
+  // entry to the locked page, and Back returns.
+  await choose(page, "Language", "Svenska");
+  await nav(page).getByRole("link", { name: "Integritet" }).click();
+  await expect(page).toHaveURL(/\/sv\/integritet$/);
+  const fromIntegritet = await page.evaluate(() => history.length);
+  await footer(page).getByRole("link", { name: "Skicka en fil" }).click();
+  await expect(page).toHaveURL(/\/sv\/skicka\/hemlighet$/);
+  expect(await page.evaluate(() => history.length)).toBe(fromIntegritet + 1);
+  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sv\/integritet$/);
 
   await page.goto("/sv");
   await expect(footer(page).getByRole("link", { name: "Skicka en fil" })).toHaveAttribute(
@@ -289,4 +318,27 @@ test("scrolling over the traces drawer leaves the page behind it where it was", 
   // Closing gives the focus back to the button that opened the drawer.
   await expect(button).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test("focus moved into the page while the traces panel slides out stays there", async ({
+  page,
+}) => {
+  // The default 1280 px, where the traces are a panel beside the page.
+  await page.goto("/send");
+  const button = page.getByRole("button", { name: "Traces" });
+  const panel = page.getByRole("dialog", { name: "Traces" });
+  const name = page.getByLabel("Your name");
+  await button.click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  // Before the panel has slid out, which is when Radix hands the focus back to the button.
+  await name.focus();
+  await expect(panel).toHaveCount(0);
+  await expect(name).toBeFocused();
+  // Focus left on Close still goes back to the button.
+  await button.click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(button).toBeFocused();
 });
