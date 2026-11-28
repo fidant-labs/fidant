@@ -162,9 +162,10 @@ export async function receive(
     );
   }
   const bytes = await download(page, file);
-  // The typed name stays at the top on every step, through done.
+  // The typed name stays at the top on every step, through done, marked as not verified.
   if (from) {
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
+    await expect(page.getByText("not verified", { exact: true })).toBeVisible();
   }
   const again = page.waitForEvent("download", { timeout: 60_000 });
   await page.getByRole("link", { name: "Save file" }).click();

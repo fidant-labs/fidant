@@ -129,6 +129,7 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   const { page, downloads } = await openRecipient(actor, link);
   await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeFocused();
   await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
+  await expect(page.getByText("not verified", { exact: true })).toBeVisible();
   const recipientTraces = await openTraces(page);
   await expect(recipientTraces).toContainText(/Connection, [^:]*: Route: direct, /);
   await expect(recipientTraces).not.toContainText(/\bfiles?\b/i);

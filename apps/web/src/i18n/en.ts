@@ -642,6 +642,8 @@ export const en = {
     offerTitle: "You've been sent a file",
     /** Above each step's heading from the offer on, with the sender's typed name. */
     from: (name: string) => `From ${name}`,
+    /** Beside the sender's typed name, which nobody checks. */
+    notVerified: "not verified",
     memoryWarning:
       "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",

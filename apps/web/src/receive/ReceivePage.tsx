@@ -1122,7 +1122,9 @@ export function ReceivePage({
       body = (
         <>
           {/* The offer's line with the sender's name, hidden, keeping its place. */}
-          <p class={`${fromLabel} invisible`}>{t.receive.from(t.common.sender)}</p>
+          <p class={`${fromLabel} invisible`}>
+            {t.receive.from(t.common.sender)} · {t.receive.notVerified}
+          </p>
           <div class="mb-2">
             <h1 class="m-0">{t.receive.connecting}</h1>
           </div>
@@ -1245,9 +1247,13 @@ export function ReceivePage({
       body = (
         <>
           {/* The sender's typed name stays at the top on every step, as the send page's step label
-              does. Kept, hidden, without a name, so the page is the same shape for every sender. */}
+              does, and says on every step that nobody checked it: anyone with the link's page can
+              type any name. Kept, hidden, without a name, so the page is the same shape for every
+              sender. */}
           <p class={`${fromLabel} ${offer.from ? "" : "invisible"}`}>
-            {t.receive.from(offer.from || t.common.sender)}
+            <span>{t.receive.from(offer.from || t.common.sender)}</span>
+            <span aria-hidden="true"> · </span>
+            <span>{t.receive.notVerified}</span>
           </p>
           <h1>
             {words.offerTitle}
