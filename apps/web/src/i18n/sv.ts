@@ -418,7 +418,7 @@ export const sv: Messages = {
       file: "Fil",
       secret: "Hemlighet",
       locked:
-        "En sändning i taget. Du kan byta när alla länkar här har levererat, eller när du tar bort dem.",
+        "Du kan bara skicka en sak i taget. Du kan byta vad du skickar när alla länkar har levererat, eller när du har tagit bort alla mottagare.",
     },
     continue: "Fortsätt",
     title: "Skicka en fil",
