@@ -54,7 +54,8 @@
 // Pages from before the check drop the marker like a candidate for another ICE
 // username fragment.
 //
-// Each side makes a fresh DTLS certificate for every connection. The recipient
+// Each side makes a fresh DTLS certificate for every connection; the recipient's
+// page can make its own before it joins (recipientCertificate). The recipient
 // commits to its certificate's fingerprint before the sender's offer exists, so
 // someone in the middle must fix both certificates before it can learn the
 // safety number they give (check.ts). Before its first description the page
@@ -153,6 +154,12 @@ export type PeerOptions = {
   iceServers: RTCIceServer[];
   /** Sender only: whether this recipient's safety number is on. The recipient reads it from the offer. */
   check?: boolean;
+  /**
+   * Recipient only: the certificate from recipientCertificate, made for this
+   * attempt. The peer commits to it instead of making its own. Never reuse one
+   * across attempts: each connection gets a fresh certificate.
+   */
+  certificate?: RTCCertificate;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */
   onOpen(channel: RTCDataChannel, info: PeerOpenInfo): void;
   /**
@@ -391,7 +398,8 @@ export function errorName(error: unknown): string | undefined {
   return error instanceof Error && /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : undefined;
 }
 
-class PeerError extends Error {
+/** A setup failure that names its close reason; `reason` "unsupported" means this browser can't build a connection. */
+export class PeerError extends Error {
   readonly reason: PeerCloseReason;
   constructor(reason: PeerCloseReason, message: string) {
     super(message);
@@ -418,6 +426,43 @@ function stunOf(servers: RTCIceServer[]): RTCIceServer[] {
 
 function isConnected(state: RTCIceConnectionState): boolean {
   return state === "connected" || state === "completed";
+}
+
+/** Whether this browser has WebRTC and can make the connection's certificate. Synchronous, so a page can check before it opens a socket. */
+export function webRtcAvailable(): boolean {
+  return typeof RTCPeerConnection !== "undefined" && !!RTCPeerConnection.generateCertificate;
+}
+
+function newCertificate(): Promise<RTCCertificate> {
+  return RTCPeerConnection.generateCertificate({
+    name: "ECDSA",
+    namedCurve: "P-256",
+  } as EcKeyGenParams);
+}
+
+/** The certificate's sha-256 fingerprint; without one this browser can't give a safety number. */
+function fingerprintOf(cert: RTCCertificate): string {
+  try {
+    return certificateFingerprint(cert);
+  } catch (error) {
+    throw new PeerError("unsupported", error instanceof Error ? error.message : "no fingerprint");
+  }
+}
+
+/**
+ * A fresh certificate for one recipient attempt, made before the page joins so
+ * a browser that can't connect never takes part in a pairing. Rejects with a
+ * PeerError whose reason is "unsupported" when WebRTC is missing or the
+ * certificate has no sha-256 fingerprint; any other rejection is the browser's
+ * own error. Hand it to createRecipientPeer as `certificate`, once.
+ */
+export async function recipientCertificate(): Promise<RTCCertificate> {
+  if (!webRtcAvailable()) {
+    throw new PeerError("unsupported", "no RTCPeerConnection");
+  }
+  const cert = await newCertificate();
+  fingerprintOf(cert);
+  return cert;
 }
 
 function startPeer(options: PeerOptions, side: Direction): Peer {
@@ -889,13 +934,10 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   }
 
   async function setup(): Promise<void> {
-    if (typeof RTCPeerConnection === "undefined" || !RTCPeerConnection.generateCertificate) {
+    if (!webRtcAvailable()) {
       throw new PeerError("unsupported", "no RTCPeerConnection");
     }
-    const cert = await RTCPeerConnection.generateCertificate({
-      name: "ECDSA",
-      namedCurve: "P-256",
-    } as EcKeyGenParams);
+    const cert = options.certificate ?? (await newCertificate());
     if (closed) {
       return;
     }
@@ -957,14 +999,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         attachChannel(event.channel);
       };
-      try {
-        ownFingerprint = certificateFingerprint(cert);
-      } catch (error) {
-        throw new PeerError(
-          "unsupported",
-          error instanceof Error ? error.message : "no fingerprint",
-        );
-      }
+      ownFingerprint = fingerprintOf(cert);
       sendSignal({ kind: "commit", hash: await commitFingerprint(ownFingerprint) }, true);
     }
     // Chromium was seen handing the certificate to the transport asynchronously:
