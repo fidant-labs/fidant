@@ -246,7 +246,8 @@ export function App({
       <LocalhostBar />
       <Header current={route} lock={lock} />
       {/* From lg, an open traces panel (TraceDrawer) sits in the slot beside the pages, in the
-          page's flow above the footer; the pages keep centred in what is left. */}
+          page's flow above the footer. The pages run under it only as far as their column must to clear
+          it (styles.css), so on a wide enough screen the column stays where it was. */}
       <div class="flex-1 lg:flex">
         <div class="min-w-0 lg:flex-1">
           {route === "landing" && <LandingPage />}

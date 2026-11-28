@@ -121,7 +121,8 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   const link = await share(leaks, sender, text, from, name);
   await expect(field).toBeVisible();
   await expect.poll(() => field.evaluate((el) => (el as HTMLTextAreaElement).value)).toBe(text);
-  // The file page stays mounted and hidden, and its own panel closed, so this is the secret page's.
+  // The file page stays mounted and hidden, and the panel the pages share was never opened there,
+  // so the button opens this, the secret page's.
   const senderTraces = await openTraces(sender);
   await expect(senderTraces).toContainText("never the part of the link that unlocks it");
   await expect(senderTraces).not.toContainText(/\bfiles?\b/i);
