@@ -12,6 +12,7 @@ import { useI18n } from "./i18n/I18n.tsx";
 import { LANGUAGE_NAMES, type Lang, localizedPath } from "./i18n/language.ts";
 import { describeTrace } from "./lib/format.ts";
 import type { OpenPath } from "./lib/peer.ts";
+import { type SendLock, sendRoute } from "./lib/send-lock.ts";
 import { type TraceLog as Log, tracesLeft, type Who } from "./lib/trace-log.ts";
 import type { Theme } from "./theme.ts";
 
@@ -294,11 +295,11 @@ export function LocalhostBar() {
 
 export function Header({
   current,
-  open,
+  lock,
 }: {
   current: Route;
-  /** Pages that still hold an unfinished transfer. */
-  open: { send: boolean; secret: boolean };
+  /** The send modes on their way (lib/send-lock.ts): Send leads to the locked one and shows a live dot. */
+  lock: SendLock;
 }) {
   const { t } = useI18n();
   return (
@@ -335,13 +336,16 @@ export function Header({
               return (
                 <li key={section}>
                   <Link
-                    // With only a secret open, Send leads back to it.
-                    href={section === "send" && open.secret && !open.send ? SECRET_HREF : href}
+                    href={
+                      section === "send" && sendRoute("send", lock) === "secret"
+                        ? SECRET_HREF
+                        : href
+                    }
                     aria-current={here ? "page" : undefined}
                     class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:px-1 max-sm:text-[0.8125rem]`}
                   >
                     {t.menu[section]}
-                    {section === "send" && (open.send || open.secret) && <LiveDot />}
+                    {section === "send" && lock !== undefined && <LiveDot />}
                   </Link>
                 </li>
               );
@@ -709,6 +713,32 @@ function useMediaQuery(query: string): boolean {
   return matches;
 }
 
+/**
+ * Whether the traces panel is open on a wide screen, shared by every page's TraceDrawer, so
+ * switching between pages (a file and a secret) keeps it open.
+ */
+let panelOpen = false;
+const panelListeners = new Set<(open: boolean) => void>();
+
+function setPanelOpen(open: boolean) {
+  panelOpen = open;
+  for (const listener of panelListeners) {
+    listener(open);
+  }
+}
+
+function usePanelOpen(): boolean {
+  const [open, setOpen] = useState(panelOpen);
+  useEffect(() => {
+    setOpen(panelOpen);
+    panelListeners.add(setOpen);
+    return () => {
+      panelListeners.delete(setOpen);
+    };
+  }, []);
+  return open;
+}
+
 /** A page's "Traces": an icon button, for its bottom bar, that shows and hides the file facts and the trace log, in a panel beside the page on a wide screen and in a drawer on a narrower one. */
 export function TraceDrawer({
   facts,
@@ -732,11 +762,24 @@ export function TraceDrawer({
   // until the button or Close hides it; on a narrower one it opens a drawer over the page, with a
   // scrim and a scroll lock (styles.css) of our own.
   const wide = useMediaQuery(WIDE);
-  const [pinned, setPinned] = useState(false);
+  // The panel is shared by the pages, so it stays open when another page with traces shows; the
+  // drawer is this page's, and closes when the page hides.
+  const pinned = usePanelOpen();
   const [drawer, setDrawer] = useState(false);
   const open = visible && (wide ? pinned : drawer);
-  // App's slot beside the pages, which holds the panel on a wide screen.
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // A panel carried over from another page shows at once, without sliding in again.
+  // Decided while rendering, not in an effect, so the panel's first frame already has it.
+  const carried = useRef(visible && panelOpen);
+  const shownBefore = useRef(visible);
+  if (shownBefore.current !== visible) {
+    shownBefore.current = visible;
+    carried.current = visible && panelOpen;
+  }
+  // App's slot beside the pages, which holds the panel on a wide screen. Read at once, so a page
+  // that mounts with the panel open puts it in the slot from its first frame.
+  const [slot, setSlot] = useState<HTMLElement | null>(() =>
+    typeof document === "undefined" ? null : document.getElementById("traces-slot"),
+  );
   useEffect(() => setSlot(document.getElementById("traces-slot")), []);
   useEffect(() => {
     // A hidden page closes the drawer, so it never shows over the next page.
@@ -744,15 +787,28 @@ export function TraceDrawer({
       setDrawer(false);
     }
   }, [visible]);
+  const wideBefore = useRef(wide);
   useEffect(() => {
-    // Crossing lg swaps the panel and the drawer, so neither opens on its own after the other was used.
+    // Crossing lg swaps the panel and the drawer, so neither opens on its own after the other was
+    // used. Only on a change: a page that mounts later must not close the panel another page opened.
+    if (wideBefore.current === wide) {
+      return;
+    }
+    wideBefore.current = wide;
     setDrawer(false);
-    setPinned(false);
+    setPanelOpen(false);
   }, [wide]);
   return (
     <Sheet
       open={open}
-      onOpenChange={(next) => (wide ? setPinned(next) : setDrawer(next))}
+      onOpenChange={(next) => {
+        carried.current = false;
+        if (wide) {
+          setPanelOpen(next);
+        } else {
+          setDrawer(next);
+        }
+      }}
       // Never modal: a modal Radix dialog injects a <style> to lock scrolling, which the CSP
       // blocks (docs/decisions/0005-shadcn-ui-on-preact.md). styles.css locks it instead.
       modal={false}
@@ -808,7 +864,11 @@ export function TraceDrawer({
           // The whole screen on a phone; a drawer from the right from sm up. From lg the panel, in
           // the slot in the page's flow: it sticks under the sticky header, ends above the bottom
           // bar, and stops at the footer with the slot, so it never lags behind a scroll.
-          className="w-full gap-0 overflow-y-auto overscroll-none p-6 text-[0.9rem] max-sm:border-l-0 lg:sticky lg:inset-auto lg:top-[calc(4rem+1px)] lg:z-30 lg:mt-[calc(4rem+1px)] lg:h-[calc(100dvh-4rem-1px-var(--bar-height))] lg:max-w-none lg:shadow-none [&_code]:text-[0.85rem]"
+          className={cn(
+            "w-full gap-0 overflow-y-auto overscroll-none p-6 text-[0.9rem] max-sm:border-l-0 lg:sticky lg:inset-auto lg:top-[calc(4rem+1px)] lg:z-30 lg:mt-[calc(4rem+1px)] lg:h-[calc(100dvh-4rem-1px-var(--bar-height))] lg:max-w-none lg:shadow-none [&_code]:text-[0.85rem]",
+            // The sheet's own data-[state=open]:animate-in outranks a bare animate-none.
+            carried.current && "data-[state=open]:animate-none",
+          )}
           // The panel stays beside the page: it takes no focus and a click on the page doesn't
           // close it.
           onOpenAutoFocus={(event) => wide && event.preventDefault()}

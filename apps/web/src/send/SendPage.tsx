@@ -238,11 +238,14 @@ export type SendPreview = {
 
 export function SendPage({
   kind,
+  locked,
   onStatus,
   preview,
   shown = true,
 }: {
   kind: "file" | "text";
+  /** A send is on its way, here or in the other mode (lib/send-lock.ts), so the mode toggle is off. */
+  locked: boolean;
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
   /** Told "active" while any recipient is unfinished, the same test that guards closing the tab, and "done" once all have the file or text. */
@@ -981,10 +984,10 @@ export function SendPage({
   // down on a page that isn't scrolled. Screen readers get it as the buttons' description all along.
   const [lockNoteShown, setLockNoteShown] = useState(false);
   useEffect(() => {
-    if (!unfinished) {
+    if (!locked) {
       setLockNoteShown(false);
     }
-  }, [unfinished]);
+  }, [locked]);
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;
   const allDone = hasRecipients && !unfinished;
   const someDelivered = delivered > 0;
@@ -1126,10 +1129,10 @@ export function SendPage({
                   {t.send.mode[mode]}
                 </>
               );
-              // While this send is on its way both modes lead here (see App), so the toggle is off. It
-              // stays focusable, with aria-disabled, so keyboards and screen readers reach the current
-              // mode and the note that says why. A click only shows that note.
-              return unfinished ? (
+              // While a send is on its way the toggle is off (lib/send-lock.ts). It stays focusable,
+              // with aria-disabled, so keyboards and screen readers reach the current mode and the note
+              // that says why. A click only shows that note.
+              return locked ? (
                 <button
                   key={mode}
                   type="button"
@@ -1154,7 +1157,7 @@ export function SendPage({
             })}
           </nav>
         </div>
-        {unfinished && (
+        {locked && (
           <p
             id={id("mode-locked")}
             class={lockNoteShown ? "mt-3 text-sm text-muted-foreground" : "sr-only"}

@@ -7,6 +7,7 @@ import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
+import { type SendMode, sendLock, sendRoute } from "./lib/send-lock.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import { ReceivePage, type ReceivePreview } from "./receive/ReceivePage.tsx";
 import { SendPage, type SendPreview } from "./send/SendPage.tsx";
@@ -113,8 +114,8 @@ export function App({
     send?: SendPreview;
     secret?: SendPreview;
     receive?: ReceivePreview;
-    /** The page whose state was picked last. */
-    page?: "send" | "secret" | "receive";
+    /** The send mode whose state was picked last: it shows even while the other mode holds a send on its way. */
+    pinned?: SendMode | undefined;
   };
 }) {
   const { t, lang } = useI18n();
@@ -148,28 +149,21 @@ export function App({
   const sendOpen = sendStatus === "active";
   const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
-  // One send at a time: while a file or a secret is on its way, both modes' addresses lead to it.
-  const lockedTo = sendOpen === secretOpen ? undefined : sendOpen ? "send" : "secret";
+  // One send at a time (lib/send-lock.ts): computed here once, for the address, the header and both pages.
+  const lock = sendLock({ send: sendStatus, secret: secretStatus });
   const shown = routeOf(place.path);
-  const path =
-    lockedTo &&
-    (shown === "send" || shown === "secret") &&
-    shown !== lockedTo &&
-    // The dev panel shows the page it picked, whatever the other one holds.
-    shown !== preview?.page
-      ? lockedTo === "send"
-        ? FILE_HREF
-        : SECRET_HREF
-      : place.path;
+  const routed =
+    shown === "send" || shown === "secret" ? sendRoute(shown, lock, preview?.pinned) : shown;
+  const path = routed === shown ? place.path : routed === "send" ? FILE_HREF : SECRET_HREF;
   const route = routeOf(path);
   // How many times the lock has led to the send on its way, so each time is announced, not just the first.
   const [rerouted, setRerouted] = useState(0);
   // A lock that ends starts the count over, so the next send announces nothing until it redirects.
   useEffect(() => {
-    if (!lockedTo) {
+    if (lock === undefined) {
       setRerouted(0);
     }
-  }, [lockedTo]);
+  }, [lock]);
   // Before paint, so the address never shows the mode that didn't open.
   useLayoutEffect(() => {
     if (path !== place.path) {
@@ -259,9 +253,10 @@ export function App({
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
-      <Header current={route} open={{ send: sendOpen, secret: secretOpen }} />
+      <Header current={route} lock={lock} />
       {/* From lg, an open traces panel (TraceDrawer) sits in the slot beside the pages, in the
-          page's flow above the footer; the pages keep centred in what is left. */}
+          page's flow above the footer. The pages run under it only as far as their column must to clear
+          it (styles.css), so on a wide enough screen the column stays where it was. */}
       <div class="flex-1 lg:flex">
         <div class="min-w-0 lg:flex-1">
           {route === "landing" && <LandingPage />}
@@ -286,6 +281,7 @@ export function App({
             <div hidden={route !== "send"} inert={prerender !== undefined}>
               <SendPage
                 kind="file"
+                locked={lock !== undefined}
                 onStatus={setSendStatus}
                 preview={preview?.send}
                 shown={route === "send"}
@@ -296,6 +292,7 @@ export function App({
             <div hidden={route !== "secret"} inert={prerender !== undefined}>
               <SendPage
                 kind="text"
+                locked={lock !== undefined}
                 onStatus={setSecretStatus}
                 preview={preview?.secret}
                 shown={route === "secret"}
@@ -312,7 +309,7 @@ export function App({
       {/* Someone who picked the other mode lands back on this send; say why instead of seeming to
           ignore the click. A new node each time, so a repeat is announced too. */}
       <p class="sr-only" role="status">
-        {lockedTo && rerouted > 0 && <span key={rerouted}>{t.send.mode.locked}</span>}
+        {lock !== undefined && rerouted > 0 && <span key={rerouted}>{t.send.mode.locked}</span>}
       </p>
       <div
         role="status"
