@@ -101,8 +101,11 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
   await expect(secretMode).toBeFocused();
   await secretMode.click({ force: true });
   await expect(page).toHaveURL(/\/send$/);
+  // Nothing led elsewhere yet, so nothing is announced.
+  await expect(page.getByRole("status").filter({ hasText: reason })).toHaveCount(0);
   await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
   await expect(page).toHaveURL(/\/send\/file$/);
+  await expect(page.getByRole("status").filter({ hasText: reason })).toHaveCount(1);
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
   await expect(page.getByLabel("Your secret")).toBeHidden();
 });
@@ -143,6 +146,12 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   );
   await footer(page).getByRole("link", { name: "Send a file" }).click();
   await expect(page).toHaveURL(/\/send\/secret$/);
+  await expect(
+    page.getByRole("status").filter({
+      hasText:
+        "One send at a time. You can switch when every link here has delivered, or when you remove them.",
+    }),
+  ).toHaveCount(1);
   await expect(recipientRow(page, name)).toBeVisible();
 
   await page.goto("/sv");

@@ -162,11 +162,14 @@ export function App({
         : SECRET_HREF
       : place.path;
   const route = routeOf(path);
+  // How many times the lock has led to the send on its way, so each time is announced, not just the first.
+  const [rerouted, setRerouted] = useState(0);
   // Before paint, so the address never shows the mode that didn't open.
   useLayoutEffect(() => {
     if (path !== place.path) {
       history.replaceState(history.state, "", localizedPath(path, lang));
       setPlace(where());
+      setRerouted((n) => n + 1);
     }
   }, [path, place]);
   // Without Web Crypto the send, secret and receive pages show only the secure-connection screen.
@@ -300,6 +303,11 @@ export function App({
         />
       </div>
       <Footer theme={theme} onTheme={chooseTheme} />
+      {/* Someone who picked the other mode lands back on this send; say why instead of seeming to
+          ignore the click. A new node each time, so a repeat is announced too. */}
+      <p class="sr-only" role="status">
+        {lockedTo && rerouted > 0 && <span key={rerouted}>{t.send.mode.locked}</span>}
+      </p>
       <div
         role="status"
         data-pill-wrap
