@@ -12,6 +12,7 @@ import { useI18n } from "./i18n/I18n.tsx";
 import { LANGUAGE_NAMES, type Lang, localizedPath } from "./i18n/language.ts";
 import { describeTrace } from "./lib/format.ts";
 import type { OpenPath } from "./lib/peer.ts";
+import { type SendLock, sendRoute } from "./lib/send-lock.ts";
 import { type TraceLog as Log, tracesLeft, type Who } from "./lib/trace-log.ts";
 import type { Theme } from "./theme.ts";
 
@@ -294,11 +295,11 @@ export function LocalhostBar() {
 
 export function Header({
   current,
-  open,
+  lock,
 }: {
   current: Route;
-  /** Pages that still hold an unfinished transfer. */
-  open: { send: boolean; secret: boolean };
+  /** The send modes on their way (lib/send-lock.ts): Send leads to the locked one and shows a live dot. */
+  lock: SendLock;
 }) {
   const { t } = useI18n();
   return (
@@ -335,13 +336,16 @@ export function Header({
               return (
                 <li key={section}>
                   <Link
-                    // With only a secret open, Send leads back to it.
-                    href={section === "send" && open.secret && !open.send ? SECRET_HREF : href}
+                    href={
+                      section === "send" && sendRoute("send", lock) === "secret"
+                        ? SECRET_HREF
+                        : href
+                    }
                     aria-current={here ? "page" : undefined}
                     class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:px-1 max-sm:text-[0.8125rem]`}
                   >
                     {t.menu[section]}
-                    {section === "send" && (open.send || open.secret) && <LiveDot />}
+                    {section === "send" && lock !== undefined && <LiveDot />}
                   </Link>
                 </li>
               );

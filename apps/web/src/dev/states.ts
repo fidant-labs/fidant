@@ -315,6 +315,11 @@ export const STATES: readonly DevState[] = [
     ),
   ),
   send("Server unreachable", () => sending([{ name: "Anna" }], { lostServer: true })),
+  send("Server unreachable before Continue", () => ({
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+    lostServer: true,
+  })),
   send("List full", () =>
     sending(Array.from({ length: MAX_LINKS }, (_, i) => ({ name: `Person ${i + 1}` }))),
   ),
@@ -325,6 +330,12 @@ export const STATES: readonly DevState[] = [
     name: "Too long",
     page: "secret",
     preview: () => ({ text: "x".repeat(MAX_TEXT_LENGTH + 1) }),
+  },
+  {
+    group: "Send a secret",
+    name: "Too long after Continue",
+    page: "secret",
+    preview: () => ({ text: "x".repeat(MAX_TEXT_LENGTH + 1), continued: true }),
   },
   secret("Typed", () => ({})),
   {
@@ -349,6 +360,7 @@ export const STATES: readonly DevState[] = [
     sender: build([{ name: "Anna", steps: [...OPEN, on("accepted"), receipt(true)] }]),
   })),
   secret("Server unreachable", () => ({ sender: build([{ name: "Anna" }]), lostServer: true })),
+  secret("Server unreachable before Continue", () => ({ lostServer: true })),
 
   receive("Receive", "Link malformed", {}),
   receive("Receive", "Connecting", { view: { s: "connecting" } }),
