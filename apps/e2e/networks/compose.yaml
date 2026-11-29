@@ -15,7 +15,8 @@
 # FIDANT_E2E_BOX_DIR (the box's config files at their paths under /),
 # FIDANT_E2E_RELAY_DIR (the relay's install.sh inputs in env, and its TLS pair in tls/),
 # FIDANT_E2E_PAGES_DIR (the web build made with SIGNALS_FILE, as the release uploads it),
-# FIDANT_E2E_UID and FIDANT_E2E_GID (the host user, so files in the run dir stay theirs).
+# FIDANT_E2E_UID and FIDANT_E2E_GID (the host user, so files in the run dir stay theirs),
+# FIDANT_E2E_NODE_IMAGE (box/Dockerfile's node stage, which pages runs).
 name: fidant-e2e
 
 networks:
@@ -253,10 +254,9 @@ services:
 
   # The pages CDN stand-in: apps/infra/edge/site.js over the pages build, /relay-secret/* to alb.
   pages:
-    image: fidant-e2e-node
-    build:
-      context: box
-      target: node
+    # The pinned node image itself, not built from box/Dockerfile's node stage: a second build
+    # target on that stage raced the box's COPY --from=node for the same layer (FID-411).
+    image: ${FIDANT_E2E_NODE_IMAGE:?}
     user: ${FIDANT_E2E_UID:?}:${FIDANT_E2E_GID:?}
     init: true
     sysctls:

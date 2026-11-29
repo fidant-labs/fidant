@@ -47,7 +47,10 @@ export const pagesIp = "198.51.100.60";
 export const signalHost = new URL(
   JSON.parse(readFileSync(join(repoRoot, "apps", "web", "signals.json"), "utf8"))[0].url,
 ).hostname;
-/** The node stage of networks/box/Dockerfile, so Dependabot moves the server and the box together. */
+/**
+ * The node stage of networks/box/Dockerfile, so Dependabot moves the server and the box together.
+ * The pages container runs it too, and compose's pull fetches it.
+ */
 export const serverImage =
   /^FROM (\S+) AS node$/m.exec(
     readFileSync(join(e2eDir, "networks", "box", "Dockerfile"), "utf8"),
@@ -514,6 +517,7 @@ async function startNetworks(): Promise<RunningService> {
     FIDANT_E2E_PAGES_DIR: pagesDir,
     FIDANT_E2E_UID: String(process.getuid?.() ?? 1000),
     FIDANT_E2E_GID: String(process.getgid?.() ?? 1000),
+    FIDANT_E2E_NODE_IMAGE: serverImage,
     // Workers start after global setup and inherit it, like FIDANT_E2E_BASE_URL.
     FIDANT_E2E_TURN_SPKI: createHash("sha256").update(spki).digest("base64"),
   });
@@ -612,12 +616,6 @@ async function fetchImages(): Promise<void> {
     timed(
       "image pull",
       run("docker", [...compose, "pull", "--policy", "missing", "--ignore-buildable", "--quiet"]),
-    ),
-    timed(
-      "server image pull",
-      run("docker", ["image", "inspect", serverImage]).catch(() =>
-        run("docker", ["pull", "--quiet", serverImage]),
-      ),
     ),
     timed(
       "image build",
