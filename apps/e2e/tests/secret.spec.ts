@@ -306,7 +306,11 @@ test("a long text grows both boxes to two thirds of the window, and a short one 
   expect(received.scrolls).toBe(true);
 });
 
-test("declining a text keeps the link working", async ({ actor, leaks, canary }) => {
+test("declining a text keeps the link working until a new send drops it", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
   const text = makeText(leaks, canary);
   const name = makeName(leaks, canary, "Erik");
   const { page: sender } = await actor("sender");
@@ -332,6 +336,17 @@ test("declining a text keeps the link working", async ({ actor, leaks, canary })
   await expect(shown).toBeVisible();
   await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, name)).toBeAttached();
+
+  // This page opened at /send/secret, so the file page has never mounted: the new send mounts it
+  // for the first time, with a count above 0, and it must still clear and take focus. The only test
+  // where that happens; keep the start at /send/secret.
+  await sender.getByRole("button", { name: "Send a new file or secret" }).click();
+  await expect(sender).toHaveURL(/\/send\/file$/);
+  await expect(sender.getByLabel("Choose a file")).toBeFocused();
+  // The secret's link was dropped with the list.
+  const late = await actor("late");
+  await late.page.goto(link);
+  await expect(late.page.getByText("This link isn't active")).toBeVisible();
 });
 
 test("a recipient who loses the sender during the offer sees the text wording", async ({
