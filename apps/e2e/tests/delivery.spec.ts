@@ -59,6 +59,42 @@ async function step2Fills(recipients: Locator, links: Locator): Promise<boolean>
   return step2 >= view - margin - 1;
 }
 
+/**
+ * Records step 3's top, step 2's height and the scroll position on each scroll, before the page
+ * reacts to it, and on each resize of step 2, after the page has scrolled back.
+ */
+async function recordSteps(recipients: Locator, links: Locator) {
+  const step2 = await recipients.elementHandle();
+  if (!step2) {
+    throw new Error("Add recipients is gone");
+  }
+  return links.evaluateHandle((heading, step2) => {
+    const step3 = heading.closest("section");
+    if (!step3) {
+      throw new Error("Share the links is in no section");
+    }
+    const samples: { top: number; h2: number; y: number }[] = [];
+    const sample = () => {
+      samples.push({
+        top: step3.getBoundingClientRect().top,
+        h2: step2.getBoundingClientRect().height,
+        y: scrollY,
+      });
+    };
+    // On the document, so it runs before the page's own listener on the window.
+    document.addEventListener("scroll", sample, { passive: true });
+    const observer = new ResizeObserver(sample);
+    observer.observe(step2);
+    return {
+      samples,
+      stop: () => {
+        document.removeEventListener("scroll", sample);
+        observer.disconnect();
+      },
+    };
+  }, step2);
+}
+
 test("delivers a file to two recipients with a verified checksum", async ({
   demo,
   leaks,
@@ -236,10 +272,36 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   // A new send's first link brings back the tall step 2, so step 3 waits below the fold again.
   await expect(links).not.toBeInViewport();
   await expect.poll(() => step2Fills(recipients, links)).toBe(true);
+  // Wheeling down to step 3's heading closes the gap, and the page scrolls back by as much, so the
+  // heading doesn't move.
+  const { step2: tall, view, margin, linksTop } = await measureSteps(recipients, links);
+  const recorder = await recordSteps(recipients, links);
+  await sender.mouse.move((sender.viewportSize()?.width ?? 0) / 2, view / 2);
+  await sender.mouse.wheel(0, linksTop - margin);
+  const samples = () => recorder.evaluate((r) => r.samples);
+  await expect.poll(async () => (await samples()).some((s) => s.h2 < tall - 1)).toBe(true);
+  await recorder.evaluate((r) => r.stop());
+  const recorded = await samples();
+  const shut = recorded.findIndex((s) => s.h2 < tall - 1);
+  const before = recorded[shut - 1];
+  const after = recorded[shut];
+  if (!before || !after) {
+    throw new Error("no sample from before the gap closed");
+  }
+  expect(before.h2 - after.h2).toBeGreaterThan(100);
+  // Within 2 px, as expectStepAtTop allows: WebKit scrolls by whole pixels.
+  expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(2);
+  expect(Math.abs(before.y - after.y - (before.h2 - after.h2))).toBeLessThanOrEqual(2);
+  await expectStepAtTop(links);
+  await expect.poll(() => step2Fills(recipients, links)).toBe(false);
+  // Reached step 3 before any link started, so Continue still leads there until one does.
+  await expect(toLinks).toBeEnabled();
   expect(secondLink).not.toBe(firstLink);
   const { bytes } = await receive(demo, "recipient-2", secondLink, second, "2.0 KB", from);
   expect(sha256Hex(bytes)).toBe(sha256Hex(second.bytes));
   await expect(delivered(sender, bo)).toBeAttached();
+  // A link has moved, so Continue no longer leads to step 3.
+  await expect(toLinks).toBeDisabled();
   // The first link was dropped with the list.
   const late = await demo.open("recipient-3");
   await late.goto(firstLink);
