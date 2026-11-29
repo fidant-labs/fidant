@@ -5,6 +5,7 @@ import {
   barText,
   canaryFile,
   canaryKey,
+  choose,
   chooseFile,
   delivered,
   expect,
@@ -294,6 +295,24 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     const carl = addressFor(canary, "Carl");
     leaks.watchText("address for Carl", carl);
     await address.fill(carl);
+  }
+
+  // On a 320 px phone the done text beside the button keeps to three rows, in Swedish too, where the
+  // button's label is longest, so the bar row is no taller than at every other step.
+  const size = sender.viewportSize();
+  await sender.setViewportSize({ width: 320, height: size?.height ?? 720 });
+  const row = sender.locator("[data-bar-row]").filter({ visible: true });
+  const grown = () =>
+    row.evaluate(
+      (el) => el.getBoundingClientRect().height - Number.parseFloat(getComputedStyle(el).minHeight),
+    );
+  await expect.poll(grown).toBeLessThan(1);
+  await choose(sender, "Language", "Svenska");
+  await expect(sender.getByRole("button", { name: "Skicka ny fil eller hemlighet" })).toBeVisible();
+  await expect.poll(grown).toBeLessThan(1);
+  await choose(sender, "Språk", "English");
+  if (size) {
+    await sender.setViewportSize(size);
   }
 
   // Every frame from the click on, until the old send is gone: none may show it next to a toggle
