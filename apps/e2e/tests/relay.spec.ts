@@ -129,6 +129,50 @@ async function relayOnly(
   return page;
 }
 
+type Alerts = {
+  beeps: number[];
+  notes: { title: string; body?: string; requireInteraction?: boolean; closed: boolean }[];
+};
+/** Records the page's beeps (oscillator starts per gain node) and notifications; the page is "unfocused" and may notify. */
+function recordAlerts() {
+  const alerts: Alerts = { beeps: [], notes: [] };
+  Object.assign(window, { alerts });
+  document.hasFocus = () => false;
+  class FakeAudio {
+    state = "running";
+    currentTime = 0;
+    destination = {};
+    resume = async () => {};
+    createGain = () => {
+      alerts.beeps.push(0);
+      return { gain: { value: 0 }, connect() {} };
+    };
+    createOscillator = () => ({
+      frequency: { value: 0 },
+      connect() {},
+      start: () => {
+        alerts.beeps.push((alerts.beeps.pop() ?? 0) + 1);
+      },
+      stop() {},
+    });
+  }
+  class FakeNotification {
+    static permission = "granted";
+    onclick: unknown;
+    note: Alerts["notes"][number];
+    constructor(title: string, options: { body?: string; requireInteraction?: boolean } = {}) {
+      this.note = { title, ...options, closed: false };
+      alerts.notes.push(this.note);
+    }
+    close() {
+      this.note.closed = true;
+    }
+  }
+  Object.assign(window, { AudioContext: FakeAudio, Notification: FakeNotification });
+}
+const alertsOf = (page: Page) =>
+  page.evaluate(() => (window as unknown as { alerts: Alerts }).alerts);
+
 for (const transport of ["udp", "tcp"] as const) {
   test(`a transfer forced through the TURN relay over ${transport}`, async ({
     actor,
@@ -142,6 +186,7 @@ for (const transport of ["udp", "tcp"] as const) {
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
 
     const sender = await relayOnly(actor, "sender", transport);
+    await sender.context().addInitScript(recordAlerts);
     await sender.goto("/send");
     await chooseFile(sender, {
       name: file.name,
@@ -198,6 +243,11 @@ for (const transport of ["udp", "tcp"] as const) {
     await expect.poll(() => logged(stdoutStart, '{"event":"path","path":"relay"}')).toBe(true);
     // coturn allocated relay addresses for the browsers.
     expect((await allocations(coturnStart)).length).toBeGreaterThan(0);
+    // The sender ticked the box, so its page never asked: no beep, and no ask among the
+    // notifications (the delivered one is fine).
+    const alerts = await alertsOf(sender);
+    expect(alerts.beeps).toEqual([]);
+    expect(alerts.notes.filter((note) => note.title === "A link is waiting for you")).toEqual([]);
   });
 }
 
@@ -255,50 +305,6 @@ test("the relay list: the wrong secret is down, each relay gets its own sealed s
     expect(logs.includes(secret), `the ${name} secret in the server logs`).toBe(false);
   }
 });
-
-type Alerts = {
-  beeps: number[];
-  notes: { title: string; body?: string; requireInteraction?: boolean; closed: boolean }[];
-};
-/** Records the page's beeps (oscillator starts per gain node) and notifications; the page is "unfocused" and may notify. */
-function recordAlerts() {
-  const alerts: Alerts = { beeps: [], notes: [] };
-  Object.assign(window, { alerts });
-  document.hasFocus = () => false;
-  class FakeAudio {
-    state = "running";
-    currentTime = 0;
-    destination = {};
-    resume = async () => {};
-    createGain = () => {
-      alerts.beeps.push(0);
-      return { gain: { value: 0 }, connect() {} };
-    };
-    createOscillator = () => ({
-      frequency: { value: 0 },
-      connect() {},
-      start: () => {
-        alerts.beeps.push((alerts.beeps.pop() ?? 0) + 1);
-      },
-      stop() {},
-    });
-  }
-  class FakeNotification {
-    static permission = "granted";
-    onclick: unknown;
-    note: Alerts["notes"][number];
-    constructor(title: string, options: { body?: string; requireInteraction?: boolean } = {}) {
-      this.note = { title, ...options, closed: false };
-      alerts.notes.push(this.note);
-    }
-    close() {
-      this.note.closed = true;
-    }
-  }
-  Object.assign(window, { AudioContext: FakeAudio, Notification: FakeNotification });
-}
-const alertsOf = (page: Page) =>
-  page.evaluate(() => (window as unknown as { alerts: Alerts }).alerts);
 
 test("a sender who is asked and allows the relay: no credentials before, the relay after", async ({
   actor,
@@ -427,6 +433,72 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   const log = (await since(serverStdoutLog, stdoutStart)).toString();
   expect(log).toContain('{"event":"path","path":"failed"}');
   expect(log).not.toContain('"reason":"turn"');
+});
+
+test("a sender who ticks the box after the recipient joined is never asked", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
+
+  const { context, page: sender } = await actor("sender");
+  await context.addInitScript(watchPeers, null);
+  await context.addInitScript(recordAlerts);
+  await sender.clock.install();
+  await sender.goto("/send");
+  await chooseFile(sender, {
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+  await sender.getByLabel("Who is it for?").fill("Anna");
+  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
+  const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
+  leaks.watchKey("link secret", new URL(link).hash.slice(1));
+  const hosts = () => signals(observed("sender"), "frame-sent", "host");
+
+  // The recipient joins with the relay off, and its commit waits, so neither page starts to stall.
+  const recipient = await relayOnly(actor, "recipient", "udp");
+  const route = await holdSignal(recipient, (message, sent) => sent && message.t === "relay");
+  await recipient.goto(link);
+  await expect
+    .poll(async () => (await signals(observed("sender"), "frame-received", "joined")).length)
+    .toBeGreaterThan(0);
+  const [joined] = await signals(observed("sender"), "frame-received", "joined");
+  expect(joined?.turn).toBe(false);
+
+  // The sender allows the relay before the attempt stalls, then the attempt goes on and stalls.
+  expect(route.held(), "the recipient's held signals").toBeGreaterThan(0);
+  await allowRelay(sender);
+  route.release();
+  const refusals = async () =>
+    (await signals(observed("sender"), "frame-sent", "refuse")).filter(
+      (message) => message.reason === "turn",
+    );
+  await expect(async () => {
+    await sender.clock.fastForward(3000);
+    expect((await refusals()).length).toBeGreaterThan(0);
+  }).toPass();
+
+  // The stall ends the attempt with the relay instead of an ask: no button, no beep, no notification.
+  await expect(sender.getByRole("button", { name: /Allow our relay/ })).toHaveCount(0);
+  expect(await alertsOf(sender)).toEqual({ beeps: [], notes: [] });
+  // The grant goes out on `host` before the refusal that ends the stalled attempt.
+  const linkId = (await hosts()).at(-1)?.links;
+  expect((await hosts()).at(-1)?.turnLinks).toEqual(linkId);
+  const sent = (await observed("sender").records()).flatMap((record) =>
+    record.type === "frame-sent" ? [JSON.parse(record.payload) as Record<string, unknown>] : [],
+  );
+  const refusal = sent.findIndex((message) => message.t === "refuse" && message.reason === "turn");
+  expect(refusal).toBeGreaterThan(sent.findIndex((message) => "turnLinks" in message));
+  // The recipient's page joins again with the relay, by itself.
+  await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+    timeout: 30_000,
+  });
 });
 
 test("a recipient whose direct route connects while it waits for the relay leaves the wait", async ({
