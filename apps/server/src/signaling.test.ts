@@ -640,7 +640,8 @@ test("logs only allowlisted fields and never relay payloads", async () => {
 
   const allowed = new Set(["link", "links", "bytes", "reason", "code", "port", "path"]);
   const logReasons: readonly unknown[] = [
-    ...REFUSED_REASONS,
+    // The server never logs a refusal with `turn` (decision 0036).
+    ...REFUSED_REASONS.filter((reason) => reason !== "turn"),
     ...UPGRADE_REJECT_REASONS,
     ...CODE_RESULTS,
     "unverified",

@@ -1461,6 +1461,10 @@ export const en = {
             ],
             ["norelay", "If your page sees a relayed connection anyway: that it ended it."],
             [
+              "direct,relay",
+              "If you allowed our relay only when your page asked you: a line that the first connection failed, then a second line that the recipient joined, which hint that you allowed it. Your answer and the refusal that makes the recipient's page join again aren't logged.",
+            ],
+            [
               "",
               "If the route between the browsers drops during the transfer and the recipient's page asks our server again: one more line that a recipient joined, or that it was refused as busy if the link had 10 connection attempts in that half minute, or, if the sender had just given up, one that it joined and one that the sender refused it, and lines for the new setup messages. Together they show that this link's connection dropped, and when. They don't show why, on whose side or whether it came back.",
             ],

@@ -338,6 +338,9 @@ export function SendPage({
   // never logged; and the links whose `resume` went out on this socket and wait for an answer.
   const tokensRef = useRef(new Map<string, { attempt: string; token: string }>());
   const resumingRef = useRef(new Set<string>());
+  // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
+  // server after the `host` that carries its grant (decision 0036).
+  const heldTurnRefusalsRef = useRef<{ linkId: string; attempt: string }[]>([]);
 
   const host = () => {
     // The last answer to a `resume` hosts, once the server said which links it gave back.
@@ -345,12 +348,19 @@ export function SendPage({
       return;
     }
     const grants = turnLinks(senderRef.current);
+    const links = hostedLinks(senderRef.current);
     signalingRef.current?.send({
       t: "host",
-      links: hostedLinks(senderRef.current),
+      links,
       turn: allowRelayRef.current,
       ...(grants.length > 0 && { turnLinks: grants }),
     });
+    const held = heldTurnRefusalsRef.current;
+    heldTurnRefusalsRef.current = [];
+    // A link that stopped being hosted meanwhile has no recipient left to refuse.
+    for (const { linkId, attempt } of held.filter(({ linkId }) => links.includes(linkId))) {
+      signalingRef.current?.send({ t: "refuse", link: linkId, attempt, reason: "turn" });
+    }
   };
 
   const closeConnection = (linkId: string) => {
@@ -567,6 +577,10 @@ export function SendPage({
         closeConnection(effect.linkId);
         break;
       case "refuse":
+        if (effect.reason === "turn" && resumingRef.current.size > 0) {
+          heldTurnRefusalsRef.current.push({ linkId: effect.linkId, attempt: effect.attempt });
+          break;
+        }
         signalingRef.current?.send({
           t: "refuse",
           link: effect.linkId,
@@ -703,6 +717,8 @@ export function SendPage({
       // A `resume` this socket never answered may have been refused: the token is spent either way.
       const unanswered = [...resumingRef.current];
       resumingRef.current.clear();
+      // The server unbound those recipients with the socket, so there is nothing left to refuse.
+      heldTurnRefusalsRef.current = [];
       for (const linkId of unanswered) {
         dispatch({ type: "resume-refused", linkId });
       }
@@ -831,6 +847,7 @@ export function SendPage({
       disposed = true;
       tokensRef.current.clear();
       resumingRef.current.clear();
+      heldTurnRefusalsRef.current = [];
       clearTimeout(lost);
       clearTimeout(rehost);
       clearRefusals();
