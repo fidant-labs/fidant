@@ -154,6 +154,13 @@ test("Send another file clears the list and the file, keeps the name, and a new 
   await recipient.goto(firstLink);
   await download(recipient, first);
   await expect(delivered(sender, anna)).toBeAttached();
+  // Every link has delivered, so the one-send-at-a-time lock ends and the toggle leads to a secret again.
+  await expect(
+    sender
+      .getByRole("navigation", { name: "What to send" })
+      .filter({ visible: true })
+      .getByRole("link", { name: "Secret" }),
+  ).toBeVisible();
   // Step 3 is still below the fold, so Continue still leads there.
   await expect(toLinks).toBeEnabled();
   await toLinks.click();

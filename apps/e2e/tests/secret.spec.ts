@@ -198,6 +198,13 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   await expect(page.locator("main")).not.toContainText("bytes");
 
   await expect(delivered(sender, name)).toBeAttached();
+  // Its only link has delivered, so the one-send-at-a-time lock ends and the toggle leads to a file again.
+  await expect(
+    sender
+      .getByRole("navigation", { name: "What to send" })
+      .filter({ visible: true })
+      .getByRole("link", { name: "File" }),
+  ).toBeVisible();
   expect(await page.evaluate(() => (globalThis as { pickerCalls?: number }).pickerCalls)).toBe(0);
   expect(downloads).toEqual([]);
 });

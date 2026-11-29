@@ -201,6 +201,17 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   await expect(announced).toHaveCount(1);
   await expect(recipientRow(page, name)).toBeVisible();
 
+  // The landing page's button and the menu's Send, which lead to /send unlocked, lead to the secret.
+  await page.locator("header").getByRole("link", { name: "Fidant", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
+  await expect(page).toHaveURL(/\/send\/secret$/);
+  await expect(recipientRow(page, name)).toBeVisible();
+  await nav(page).getByRole("link", { name: "Privacy" }).click();
+  await nav(page).getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page).toHaveURL(/\/send\/secret$/);
+  await expect(recipientRow(page, name)).toBeVisible();
+
   // The same in Swedish, with the secret still open: from another page the file link pushes one
   // entry to the locked page, and Back returns.
   await choose(page, "Language", "Svenska");
