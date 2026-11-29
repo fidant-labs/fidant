@@ -192,8 +192,33 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     sender.locator("[data-status]", { hasText: `Delivered through ${anna}'s link` }),
   ).toBeFocused();
 
+  // Every frame from the click on, until the old send is gone: none may show it next to a toggle
+  // that is already on. A frame callback sees the page as that frame paints it.
+  type Frames = { seen: boolean; done: boolean };
+  await sender.evaluate((name) => {
+    const frames: Frames = { seen: false, done: false };
+    (window as unknown as { newSendFrames: Frames }).newSendFrames = frames;
+    const sample = () => {
+      const on = [...document.querySelectorAll('nav[aria-label="What to send"]')].some(
+        (nav) => nav.checkVisibility() && nav.querySelector("a") !== null,
+      );
+      // biome-ignore lint/performance/useDomNodeTextContent: only text the frame renders counts, not text on a hidden page.
+      const shown = document.body.innerText.includes(name);
+      frames.seen ||= on && shown;
+      if (shown) {
+        requestAnimationFrame(sample);
+      } else {
+        frames.done = true;
+      }
+    };
+    requestAnimationFrame(sample);
+  }, first.name);
   await again.click();
   await expect(sender.getByLabel("Choose a file")).toBeFocused();
+  const frames = () =>
+    sender.evaluate(() => (window as unknown as { newSendFrames: Frames }).newSendFrames);
+  await expect.poll(async () => (await frames()).done).toBe(true);
+  expect((await frames()).seen).toBe(false);
   // Cleared, so the lock ends and the toggle leads to a secret again.
   await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
   await expect(sender.getByText(first.name)).toHaveCount(0);

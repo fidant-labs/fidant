@@ -1056,21 +1056,25 @@ export function SendPage({
     if (text) {
       return;
     }
-    // The frame comes after the render that brings back the picker and drops steps 2 and 3, and
-    // after App has moved focus to the page's heading.
-    requestAnimationFrame(() => {
-      const top = document.getElementById("choose");
-      if (top) {
-        glideTo(top);
-      }
-      document.getElementById("file")?.focus({ preventScroll: true });
-    });
+    // After the render that brings back the picker and drops steps 2 and 3, and after App has moved
+    // focus to the page's heading. Preact runs App's effects in a task it queues from the next frame,
+    // from a frame callback asked for before this one, so a task queued from this one comes after.
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        const top = document.getElementById("choose");
+        if (top) {
+          glideTo(top);
+        }
+        document.getElementById("file")?.focus({ preventScroll: true });
+      }),
+    );
   };
   // Only a new send after the page mounted clears it. The file page is the exception: a new send
   // opens it, so when it mounts with a count above 0 the new send is what mounted it, and it still
-  // takes focus.
+  // takes focus. Before paint: the click's render already ends the lock, so a clear after it would
+  // show the old send for a frame next to a toggle that is on.
   const seenNewSend = useRef(text ? newSend : 0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (newSend !== seenNewSend.current) {
       seenNewSend.current = newSend;
       startOver();
