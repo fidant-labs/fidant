@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   barText,
   canaryFile,
@@ -35,6 +35,29 @@ import {
 
 // The 8 MiB transfer and its leak scan take longer than Playwright's default.
 test.describe.configure({ timeout: 90_000 });
+
+/** Measures step 2 (the region `recipients`) against the window, and step 3, whose heading is `links`. */
+async function measureSteps(recipients: Locator, links: Locator) {
+  const step2 = await recipients.evaluate((step) => step.getBoundingClientRect().height);
+  const step3 = await links.evaluate((heading) => {
+    const step = heading.closest("section");
+    if (!step) {
+      throw new Error("Share the links is in no section");
+    }
+    return {
+      view: window.innerHeight,
+      margin: parseFloat(getComputedStyle(step).scrollMarginTop),
+      linksTop: step.getBoundingClientRect().top,
+    };
+  });
+  return { step2, ...step3 };
+}
+
+/** Whether step 2 still fills the window below the header, so step 3 waits below the fold. */
+async function step2Fills(recipients: Locator, links: Locator): Promise<boolean> {
+  const { step2, view, margin } = await measureSteps(recipients, links);
+  return step2 >= view - margin - 1;
+}
 
 test("delivers a file to two recipients with a verified checksum", async ({
   demo,
@@ -154,13 +177,16 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await expect(sender.getByText(first.name, { exact: true })).toBeVisible();
   const anna = makeName(leaks, canary, "Anna");
   const firstLink = await addRecipient(leaks, sender, anna);
+  // Step 2 still fills the window, so step 3 waits below the fold.
+  const recipients = sender.getByRole("region", { name: "Add recipients" });
+  const links = sender.getByRole("heading", { name: "Share the links" });
+  await expect(links).not.toBeInViewport();
+  await expect.poll(() => step2Fills(recipients, links)).toBe(true);
   const again = sender.getByRole("button", { name: "Send a new file or secret" });
   // Only once nothing is on its way.
   await expect(again).toHaveCount(0);
   // Step 2's Continue leads to the links until the sender has reached them and one of them moves.
-  const toLinks = sender
-    .getByRole("region", { name: "Add recipients" })
-    .getByRole("button", { name: "Continue" });
+  const toLinks = recipients.getByRole("button", { name: "Continue" });
   await expect(toLinks).toBeEnabled();
   // On its way, so the toggle can't switch to a secret until the lock ends below, and the header's
   // Send shows a live dot.
@@ -182,13 +208,16 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await expect(toLinks).toBeEnabled();
   await toLinks.click();
   await expect(toLinks).toBeDisabled();
+  // Reaching step 3 closes the gap below step 2, and step 3 stays at the top.
+  await expectStepAtTop(links);
+  await expect.poll(() => step2Fills(recipients, links)).toBe(false);
 
   await again.click();
   await expect(sender.getByLabel("Choose a file")).toBeFocused();
   // Cleared, so the lock ends and the toggle leads to a secret again.
   await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
   await expect(sender.getByText(first.name)).toHaveCount(0);
-  await expect(sender.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
+  await expect(links).toHaveCount(0);
   await expect(sender.locator("#from")).toHaveValue(from);
   await expect(sender.locator("#from")).toBeEnabled();
   await expect(recipientRow(sender, anna)).toHaveCount(0);
@@ -255,9 +284,8 @@ harness("a held Enter on Remove removes only one recipient", async ({ actor, lea
   const erik = makeName(leaks, canary, "Erik");
   // Step 1's Continue comes first; step 2 has its own.
   const proceed = sender.getByRole("button", { name: "Continue" }).first();
-  const toLinks = sender
-    .getByRole("region", { name: "Add recipients" })
-    .getByRole("button", { name: "Continue" });
+  const recipients = sender.getByRole("region", { name: "Add recipients" });
+  const toLinks = recipients.getByRole("button", { name: "Continue" });
   const who = sender.getByLabel("Who is it for?");
   const links = sender.getByRole("heading", { name: "Share the links" });
   await expect(toLinks).toBeDisabled();
@@ -279,9 +307,14 @@ harness("a held Enter on Remove removes only one recipient", async ({ actor, lea
   await expect(barText(sender, "Step 2 of 3: Add recipients")).toHaveCount(0);
   await expect(who).toBeFocused();
   expect(await at()).toBe(before);
-  // Step 2's Continue glides to step 3 and moves on to its first button.
+  // Step 2 still fills the window, so step 3 waits below the fold.
+  await expect(links).not.toBeInViewport();
+  await expect.poll(() => step2Fills(recipients, links)).toBe(true);
+  // Step 2's Continue glides to step 3 and moves on to its first button, and the gap below step 2
+  // closes with step 3 still at the top.
   await toLinks.click();
   await expectStepAtTop(links);
+  await expect.poll(() => step2Fills(recipients, links)).toBe(false);
   await expect(sender.getByRole("button", { name: `Copy link for ${anna}` })).toBeFocused();
   await addRecipient(leaks, sender, erik);
 
