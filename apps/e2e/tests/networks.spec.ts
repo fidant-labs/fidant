@@ -523,6 +523,7 @@ test.describe("no relay up", () => {
     canary,
   }) => {
     test.setTimeout(150_000);
+    let failure: unknown;
     try {
       await routerMode("router-b", "symmetric");
       await pauseRelay();
@@ -558,8 +559,19 @@ test.describe("no relay up", () => {
       await expect(
         recipient.page.getByText("Waiting for the sender to allow our relay."),
       ).toHaveCount(0);
+    } catch (error) {
+      failure = error;
+      throw error;
     } finally {
-      await relayBack();
+      // An error thrown here would replace the test's own, so a relay that stays down keeps both.
+      await relayBack().catch((relayError: unknown) => {
+        throw failure === undefined
+          ? relayError
+          : new AggregateError(
+              [failure, relayError],
+              `${String(failure)}\n\nThen the relay didn't come back: ${String(relayError)}`,
+            );
+      });
     }
   });
 });
