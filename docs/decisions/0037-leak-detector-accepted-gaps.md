@@ -33,7 +33,7 @@ This record amends 0001 (`0001-e2e-tests-and-leak-model.md`) and 0027 (`0027-nig
 ### Base64 past 64 KiB
 
 1. **Keep the cap everywhere.** No cost. Fragments of 20 to 24 characters past 64 KiB stay unseen on every run.
-2. **Every window on every run.** Closes the gap on pull requests too. Each needle build takes about 1.1 s more and 1.6 GiB more memory, and the sweep's table about 1.2 GB more. `pnpm e2e` gets slower on every pull request and every developer's machine.
+2. **Every window on every run.** Closes the gap on pull requests too. Each needle build takes about 1.1 s more and 1.6 GiB more memory, and the sweep's table about 2 GiB more (measured under Consequences). `pnpm e2e` gets slower on every pull request and every developer's machine.
 3. **Every window in the nightly only.** The nightly's runner has the memory, and the night has no one waiting on it. Pull requests stay as fast as they are.
 
 ### The other gaps
