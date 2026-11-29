@@ -217,7 +217,7 @@ function tokenSecret(cls: SecretClass, label: string, token: string): ByteSecret
 
 /**
  * How many leading bytes of a secret get base64 text forms, unless `fullBase64` gives the whole
- * secret those forms.
+ * secret those forms. Pull request runs accept the gap past it (decision 0037).
  */
 const base64MaxBytes = 64 * 1024;
 
@@ -261,8 +261,9 @@ const base64Window = (window: number) =>
 function base64Secrets(secret: ByteSecret, limit: number): ByteSecret[] {
   const { class: cls, label } = secret;
   // Text forms are about 1.3 times as long, six of them, and each needs index space: by default
-  // only the first 64 KiB of a secret gets them (`limit`). The rest is found by the haystack
-  // decoder, which decodes any base64 run of 22 or more characters, but not a shorter fragment.
+  // only the first 64 KiB of a secret gets them (`limit`), unless `fullBase64` gives it more. The
+  // rest is found by the haystack decoder, which decodes base64 runs of 22 or more characters: a
+  // fragment needs 22 to 25, by where it starts in a 4-character group (decision 0037).
   const bytes = secret.bytes.subarray(0, limit);
   const w = Math.min(secret.window ?? defaultWindow, bytes.length);
   const secrets: ByteSecret[] = [];
@@ -341,7 +342,7 @@ export class Needles {
         secret,
         ...base64Secrets(secret, limitOf(secret)),
         // The text is case-insensitive, its base64 is not: uppercase text encodes differently.
-        // Mixed case stays unwatched in base64 (see FID-275).
+        // Mixed case stays unwatched in short base64 fragments (decision 0037).
         ...(secret.caseInsensitive
           ? base64Secrets({ ...secret, bytes: asciiUpper(secret.bytes) }, limitOf(secret))
           : []),
