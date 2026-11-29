@@ -21,8 +21,9 @@ import type {
 import type { OpenPath } from "./peer.ts";
 
 /**
- * The most lines a log keeps. The oldest ended lines are dropped first; a line that is still open
- * is never dropped, because the model reads what the server holds from the open lines.
+ * The most lines that have ended a log keeps; the oldest ended lines are dropped first. A line that
+ * is still open is never dropped and does not count, because the model reads what the server holds
+ * from the open lines, so the log holds at most `MAX_ENTRIES` ended lines plus the open ones.
  */
 export const MAX_ENTRIES = 500;
 
@@ -390,9 +391,12 @@ const SEEN_ON_CLOSE = new Set<What["kind"]>([
   "serverToken",
 ]);
 
-/** Drops the oldest ended lines past `MAX_ENTRIES`, and never an open one. */
+/**
+ * Keeps every open line and the newest `MAX_ENTRIES` ended lines, in order. The ended lines are
+ * bounded on their own, so many open lines never crowd out the lines an event has just added.
+ */
 function trim(entries: TraceEntry[]): TraceEntry[] {
-  let excess = entries.length - MAX_ENTRIES;
+  let excess = entries.filter((entry) => entry.open === undefined).length - MAX_ENTRIES;
   if (excess <= 0) {
     return entries;
   }
@@ -737,7 +741,8 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
             // The server rebound this side of the pairing to this socket, which the old socket's
             // close had ended on this page, so the pairing is open again. A page that never saw
             // the pairing has nothing to reopen.
-            // The attempt is kept when its ended line may have been trimmed away.
+            // The attempt is kept when its ended line may have been trimmed away. A `new-transfer`
+            // clears `attempts`, so a resume answered after it reopens nothing either.
             const was = Object.hasOwn(attempts, message.link);
             if (was && !isOpen(`pair:${message.link}`)) {
               add(

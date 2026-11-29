@@ -354,13 +354,39 @@ test("the log keeps the newest MAX_ENTRIES lines, dropping the oldest ended ones
 
 test("trimming keeps the lines still open, in order", () => {
   const log = play("sender", open, host(LINK), joined([]), ...filler());
-  assert.equal(log.entries.length, MAX_ENTRIES);
+  // The open lines do not count against the bound: MAX_ENTRIES ended lines plus the 3 open ones.
+  assert.equal(log.entries.length, MAX_ENTRIES + 3);
   assert.deepEqual(kinds(log).slice(0, 3), ["connected", "holdsLink", "paired"]);
   assert.ok(log.entries.slice(0, 3).every((entry) => entry.open !== undefined));
   // The ended lines from the same events and the oldest filler are gone.
   assert.ok(!kinds(log).includes("logHost"));
-  // 605 lines: logHost, logJoined and the first 103 filler lines go.
-  assert.equal(log.entries[3]?.at, T0 + 3 + 103);
+  // 605 lines, 3 open: logHost, logJoined and the first 100 filler lines go.
+  assert.equal(log.entries[3]?.at, T0 + 3 + 100);
+});
+
+test("many open lines do not make the log drop the lines an event adds", () => {
+  const ids = Array.from(
+    { length: MAX_ENTRIES + 10 },
+    (_, i) => `${i.toString(36).padStart(6, "0")}XXXXXXXXXXXXXXXX`,
+  );
+  const log = play(
+    "sender",
+    open,
+    ...ids.map((link): TraceEvent => ({ t: "link-added", link })),
+    host(...ids),
+    joined([], ids[0]),
+    relay(ids[0]),
+    relay(ids[0]),
+    alreadyHosted,
+  );
+  const ks = kinds(log);
+  assert.ok(ks.includes("logHost"));
+  assert.ok(ks.includes("logJoined"));
+  assert.equal(ks.filter((k) => k === "logRelay").length, 1);
+  const relayed = log.entries.find((e) => e.what.kind === "logRelay")?.what;
+  assert.ok(relayed?.kind === "logRelay" && relayed.count === 2);
+  assert.ok(ks.includes("logError"));
+  assert.ok(ks.includes("alreadyHosted"));
 });
 
 test("after more than MAX_ENTRIES lines a close still logs what the server writes", () => {
@@ -380,7 +406,8 @@ test("after more than MAX_ENTRIES lines a close still logs what the server write
     later: false,
   });
   assert.ok(sender.entries.every((entry) => entry.open === undefined));
-  assert.equal(sender.entries.find((e) => e.what.kind === "paired")?.until.kind, "seen");
+  // The pairing ended on the close, so it is now the oldest ended line and is trimmed away.
+  assert.ok(!kinds(sender).includes("paired"));
 
   const recipient = play("recipient", open, joined([]), ...filler(), closeSocket(1000));
   assert.deepEqual(recipient.entries.at(-1)?.what, {
@@ -407,6 +434,22 @@ test("a takeover after more than MAX_ENTRIES lines still reopens the pairing", (
     closeSocket(1000),
   );
   assert.deepEqual(log.entries.at(-1)?.what, { kind: "logLeft", link: "abc123", later: false });
+});
+
+test("a resume answered after a new transfer reopens no pairing", () => {
+  const log = play(
+    "recipient",
+    open,
+    joined([]),
+    closeSocket(1006),
+    { t: "new-transfer" },
+    open,
+    resumeSent(),
+    resumeAnswer(true),
+  );
+  // The dropped connection ended the pairing, and the new transfer forgot its attempt.
+  assert.equal(kinds(log).filter((k) => k === "paired").length, 1);
+  assert.ok(!log.entries.some((entry) => entry.open?.startsWith("pair:")));
 });
 
 test("recording leaves the old log as it was", () => {
