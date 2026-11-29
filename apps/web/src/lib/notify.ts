@@ -36,7 +36,13 @@ export async function askToNotify(): Promise<NotificationPermission | "unsupport
     return "unsupported";
   }
   try {
-    return await N.requestPermission();
+    // Older Safari has only the callback form, which returns nothing: awaiting that would
+    // settle before the user answers. Newer browsers return a promise and still call the
+    // callback, so whichever answer comes first wins.
+    return await new Promise<NotificationPermission>((resolve, reject) => {
+      const answer: Promise<NotificationPermission> | undefined = N.requestPermission(resolve);
+      answer?.then(resolve, reject);
+    });
   } catch {
     return N.permission;
   }
