@@ -1747,9 +1747,9 @@ export function SendPage({
           >
             {/* All three texts share one grid cell, the hidden ones keeping their space, so the bar is
               as tall at a step as while sending and when done, whichever text wraps to more lines
-              (see SwapLabel). Once every link has delivered, the other two are gone for good: they
-              leave the cell, so the narrower text beside Send a new file or secret sets its height
-              alone and fits in three rows at 320 px. The text gives way on a narrow phone,
+              (see SwapLabel). While every link has delivered, the other two leave the cell, so the
+              narrower text beside Send a new file or secret sets its height alone and fits in three
+              rows at 320 px; a link added then brings them back with the button gone. The text gives way on a narrow phone,
               hyphenating a long word, or breaking it where the browser can't, so the buttons beside
               it stay on the screen. */}
             <p
