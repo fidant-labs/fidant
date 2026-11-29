@@ -111,6 +111,22 @@ for (const { lost, stallFirst } of variants) {
     await expect.poll(received).toBeGreaterThan(0);
     expect(await received(), "still in flight").toBeLessThan(size);
 
+    // Each page's ICE password before the drop. The sender makes the offer, so it has none until
+    // the answer is set, and WebKit can report the connection connected before that.
+    const pages = { sender: sender.page, recipient: recipient.page };
+    const before: Record<string, string | undefined> = {};
+    for (const [whose, page] of Object.entries(pages)) {
+      await expect
+        .poll(
+          async () =>
+            (before[whose] = (await readPeerConnections(page))[0]?.events.findLast(
+              (event) => event.pwd,
+            )?.pwd),
+          { message: `${whose} ICE password before the drop` },
+        )
+        .toBeTruthy();
+    }
+
     const cut = sockets[lost];
     if (!cut) {
       throw new Error(`no cuttable socket for the ${lost}`);
@@ -206,24 +222,19 @@ for (const { lost, stallFirst } of variants) {
     );
     expect([...attempts], "attempt IDs").toHaveLength(1);
 
-    for (const [whose, page] of [
-      ["sender", sender.page],
-      ["recipient", recipient.page],
-    ] as const) {
+    for (const [whose, page] of Object.entries(pages)) {
       // One connection per page, which got a new ICE password: the restart, not a new attempt.
       const connections = await readPeerConnections(page);
       expect(connections.length, `${whose} peer connections`).toBe(1);
       const events = connections[0]?.events ?? [];
-      const before = events.find((event) => event.state === "connected")?.pwd;
       const after = events.at(-1);
       expect(
         events.some((event) => event.state === "disconnected"),
         `${whose} dropped`,
       ).toBe(true);
-      expect(before, `${whose} ICE password before the drop`).toBeTruthy();
       expect(after?.state, `${whose} ends connected`).toBe("connected");
       expect(after?.pwd, `${whose} ICE password after the drop`).toBeTruthy();
-      expect(after?.pwd, `${whose} ICE password after the drop`).not.toBe(before);
+      expect(after?.pwd, `${whose} ICE password after the drop`).not.toBe(before[whose]);
     }
 
     // Each resume token is a key that only the `resume` frames about its link may carry, and the
