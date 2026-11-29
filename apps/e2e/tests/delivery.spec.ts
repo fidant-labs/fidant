@@ -233,6 +233,9 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
   const bo = makeName(leaks, canary, "Bo");
   const secondLink = await addRecipient(leaks, sender, bo);
+  // A new send's first link brings back the tall step 2, so step 3 waits below the fold again.
+  await expect(links).not.toBeInViewport();
+  await expect.poll(() => step2Fills(recipients, links)).toBe(true);
   expect(secondLink).not.toBe(firstLink);
   const { bytes } = await receive(demo, "recipient-2", secondLink, second, "2.0 KB", from);
   expect(sha256Hex(bytes)).toBe(sha256Hex(second.bytes));
@@ -335,6 +338,9 @@ harness("a held Enter on Remove removes only one recipient", async ({ actor, lea
   await expect(proceed).toBeEnabled();
   await expect(toLinks).toBeDisabled();
   await expect(links).toHaveCount(0);
+  // With every link gone, the next first link brings back the tall step 2.
+  await addRecipient(leaks, sender, makeName(leaks, canary, "Cleo"));
+  await expect.poll(() => step2Fills(recipients, links)).toBe(true);
 });
 
 test("the sender's name must fit with the file name, and stray drops are ignored", async ({
