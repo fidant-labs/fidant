@@ -462,6 +462,97 @@ test("sends turn-up to both pages only when the sender hasn't allowed the relay 
   }
 });
 
+/** Starts a server on which a relay is up, so a pairing without TURN gets `turn-up` (0036). */
+async function relayUpServer(t: TestContext): Promise<{ url: string; lines: string[] }> {
+  const lines: string[] = [];
+  const relayed = createServer();
+  const relayedSignaling = attachSignaling(relayed, {
+    log: (event, fields) => lines.push(JSON.stringify({ event, ...fields })),
+    iceServers: (turn) => (turn ? [RELAY] : []),
+    relayUp: () => true,
+    startingMs: 0,
+  });
+  t.after(() => {
+    relayedSignaling.close();
+    relayed.close();
+  });
+  await new Promise<void>((done) => relayed.listen(0, done));
+  return { url: `ws://localhost:${(relayed.address() as AddressInfo).port}/signal`, lines };
+}
+
+/**
+ * Checks that each page heard `joined` with the sender's relay choice, then `turn-up` or nothing:
+ * had a `turn-up` been sent, it would arrive before the answer to the page's next relay.
+ */
+async function heardJoined(
+  pages: Pick<Client, "send" | "next">[],
+  link: string,
+  attempt: string,
+  turn: boolean,
+  turnUp: boolean,
+): Promise<void> {
+  const joined = { t: "joined", link, attempt, iceServers: turn ? [RELAY] : [], turn };
+  for (const page of pages) {
+    assert.deepEqual(await page.next(), joined);
+    if (turnUp) {
+      assert.deepEqual(await page.next(), { t: "turn-up", link, attempt });
+    }
+    page.send({ t: "relay", link: linkId(), data: "sync" });
+    assert.deepEqual(await page.next(), { t: "error", code: "not-on-link" });
+  }
+}
+
+test("sends no turn-up at a bound guest's repeated join, with a relay up and none allowed (0031, 0036)", async (t) => {
+  const { url } = await relayUpServer(t);
+  const link = linkId();
+  const host = await connect(url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await connect(url);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, false, true);
+  // The repeat comes after the channel opened, when there is nothing to ask.
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, false, false);
+});
+
+test("hands TURN at a repeated join to an attempt armed on a link in turnLinks (0033, 0036)", async (t) => {
+  const { url } = await relayUpServer(t);
+  const [link, other] = [linkId(), linkId()];
+  const host = await connect(url);
+  host.send({ t: "host", links: [link, other], turn: false, turnLinks: [link] });
+  const guest = await connect(url);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, true, false);
+  host.send({ t: "path", link, path: "relay" });
+  assert.equal((await host.next()).t, "resume");
+  assert.equal((await guest.next()).t, "resume");
+  // The armed attempt keeps the grant its sender made for this link, not the send's `turn`.
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, true, false);
+});
+
+test("pairs with the relay after the whole ask: turn-up, a grant, refused with turn and a new join (0036)", async (t) => {
+  const { url, lines } = await relayUpServer(t);
+  const link = linkId();
+  const host = await connect(url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await connect(url);
+  const first = linkId();
+  guest.send({ t: "join", link, attempt: first });
+  await heardJoined([guest, host], link, first, false, true);
+  // The sender allows the relay for this link and tells the recipient to join again.
+  host.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
+  host.send({ t: "refuse", link, attempt: first, reason: "turn" });
+  assert.deepEqual(await guest.next(), { t: "refused", reason: "turn" });
+  const second = linkId();
+  guest.send({ t: "join", link, attempt: second });
+  await heardJoined([guest, host], link, second, true, false);
+  // Neither the grant nor the refusal leaves a trace in the log.
+  assert.ok(!lines.join("\n").includes("turn"), lines.join("\n"));
+});
+
 test("leaves TURN out of joined when the host refuses it", async () => {
   const link = linkId();
   const host = await connect();
@@ -2933,4 +3024,26 @@ test("keeps an emailed link's binding through the sender's takeover (0033)", asy
   assert.deepEqual(await back.next(), joined);
   assert.notEqual(await gateOf(await connect(url, true), link, mark), "");
   assert.ok(!lines.some((line) => line.includes("host-gone")));
+});
+
+test("hands TURN to a taken-over attempt once the new socket grants it in turnLinks (0033, 0036)", async (t) => {
+  const { url } = await relayUpServer(t);
+  const link = linkId();
+  const host = await connect(url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await connect(url);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, false, true);
+  host.send({ t: "path", link, path: "direct" });
+  const armed = await host.next();
+  assert.ok(armed.t === "resume" && armed.token);
+  assert.equal((await guest.next()).t, "resume");
+  // A new socket takes the sender's side, then allows the relay for this link alone.
+  const back = await connect(url);
+  await resumeWith(back, link, attempt, armed.token);
+  assert.equal(await host.closed, 1006);
+  back.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, back], link, attempt, true, false);
 });
