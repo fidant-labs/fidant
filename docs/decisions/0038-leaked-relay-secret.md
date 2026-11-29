@@ -41,3 +41,103 @@ This record amends 0013 (`0013-relay-service.md`) and 0015 (`0015-relay-switch.m
 | ------------------------------------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | One `&&` chain that prints `restarted`     | Short. Proven by the reviews.                              | Prints nothing on every failure, so the operator can't tell a late save from a fetch that keeps failing or a shell that isn't root. |
 | `if`/`elif`, one line per failure (chosen) | The same conditions in the same order, each failure named. | Longer to paste. The restart is the last condition, reached only when every check before it passed.                                 |
+
+## Decision
+
+Option C, reported line by line. The runbook below replaces 0013's "A leaked secret".
+
+### The runbook
+
+Every relay-box command runs in Lightsail's browser SSH to the relay box, `fidant-relay-sto-<hash>` in `fidant-poc` (eu-north-1) for `sto`, as root through `sudo -i`, in one session kept open from step 1 to step 4. Step 2 runs elsewhere, as it names. The relay status is `curl -s https://fidant.se/relay-status; echo` from any machine (0015).
+
+The same runbook ends a leaked secret that is only `previous`, not `current`: step 3 deletes `previous` either way.
+
+**Step 1, on the relay box, before anything makes new secrets.** Run it only while the relay status shows the relay up, so `current` holds the secret the app hands out, the leaked one:
+
+```sh
+before=$(sha256sum </var/lib/fidant-relay/current) && [ "$before" != "$(sha256sum </dev/null)" ] && echo saved
+```
+
+- It must print `saved`. It prints nothing, or `Permission denied`, when the shell isn't root or the relay has no secret yet. Then open a root shell, or wait a minute, and run it again.
+- Make no new secrets until it prints `saved`.
+- Run it only once. A second run after the new secret has arrived saves the new one, and step 3 then reports `current unchanged`.
+
+**Step 2, elsewhere: make new secrets.**
+
+- Today: 0015's "New secrets for every relay", which deletes the master and restarts the app on the app box. After a leaked relay key, 0015's "A leaked relay key" command instead, with step 1 run on the relay box that has the new key.
+- Once 0023 is Accepted: the `FidantSignal` deploy that raises `relayMasterGeneration` (0023, "0015's runbooks without a shell"), and the steps below only after `cdk deploy` has ended. The relay status is then `curl -s https://sto.signal.fidant.se/relay-status; echo`.
+
+**Step 3, on the relay box, in the same root shell, once the relay status shows the relay up again.** The relay fetches the new hand-out within about 80 seconds and the next check follows within 60, so this is about 150 seconds after step 2:
+
+```sh
+if [ "$(id -u)" != 0 ]; then echo 'not root'
+elif [ ${#before} -ne 67 ]; then echo 'nothing saved'
+elif ! after=$(sha256sum </var/lib/fidant-relay/current) || [ "$after" = "$before" ]; then echo 'current unchanged'
+elif ! { rm -f /var/lib/fidant-relay/previous /var/lib/fidant-relay/previous-since && systemctl start fidant-relay-secret.service; }; then echo 'secret service failed'
+elif ! sqlite3 /var/lib/fidant-relay/turndb 'SELECT value FROM turn_secret' | cmp -s - /var/lib/fidant-relay/current; then echo 'database differs from current'
+elif ! systemctl restart coturn; then echo 'coturn restart failed'
+else echo restarted
+fi
+```
+
+It must print `restarted`. Each line it can print:
+
+| Output                          | Meaning and what to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `restarted`                     | Success: the database holds only the new secret, `previous` is gone and coturn has restarted. Go on with step 4.                                                                                                                                                                                                                                                                                                                                                                        |
+| `not root`                      | Open a root shell with `sudo -i`. `before` doesn't carry into the new shell, so then act as for `nothing saved`.                                                                                                                                                                                                                                                                                                                                                                        |
+| `nothing saved`                 | This shell holds no saved hash: it isn't the shell of step 1, or step 1 didn't print `saved`. Run step 1 again, then step 2 again. That makes yet another secret, about 150 seconds more without a relay.                                                                                                                                                                                                                                                                               |
+| `current unchanged`             | `current` is what step 1 saved, or is missing. Read the relay status. `"up":false` and step 2 ended less than about 150 seconds ago: wait a minute and run step 3 again. `"up":true`: step 1 ran after the new secret arrived, or a hand-out of the old secret came after it, so run steps 1 and 2 again. `"up":false` for longer: the relay isn't fetching, so run the fetch-path check in 0013's Consequences (its `curl … -w '%{http_code}\n'` must print `200`), then step 3 again. |
+| `secret service failed`         | `journalctl -u fidant-relay-secret -n 20 --no-pager` shows why. Its lines carry no secret (0013, and a `networks.spec.ts` test checks it). Then run step 3 again.                                                                                                                                                                                                                                                                                                                       |
+| `database differs from current` | The gate's own fetch failed, or brought another secret. `previous` is gone, but the database can still hold the old row until the next fetch that succeeds. Wait a minute and run step 3 again; running it again is always safe. If it keeps printing this, run the fetch-path check in 0013's Consequences. If it turns into `current unchanged`, act as for that line.                                                                                                                |
+| `coturn restart failed`         | Run step 3 again, and read `systemctl status coturn`.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Nothing at all                  | The shell or the session ended. Open a new root shell and act as for `nothing saved`.                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+**Step 4, on the relay box, about 10 minutes after `restarted`:**
+
+```sh
+test -e /var/lib/fidant-relay/previous || echo clean
+```
+
+- It must print `clean`. If it doesn't, a later hand-out has made another change since the restart: run the runbook again from step 1.
+- Then leave the root shell with `exit`.
+- The restart ends the allocations made with the leaked secret and drops every relayed transfer in progress, as 0013's block did.
+
+### Why `restarted` means the leaked secret is gone
+
+- `restarted` needs the database to be exactly one row equal to `current`, read after `previous` was deleted and after a full run of the secret service. `systemctl start` on a service whose run is going joins that run, so a timer run that read `previous` before the delete can at most leave a second row, which the comparison refuses. A run that starts after the delete finds no `previous`.
+- `restarted` also needs `current` to differ from `before`, the hash of the leaked secret. That holds when step 1 ran while `current` held the leaked secret, which the relay being up guarantees.
+- So the leaked secret is neither the database's one row nor `previous`, and nothing else on the box holds a secret coturn accepts.
+- In 0015's leaked-key flow, a late hand-out of the leaked secret sealed to the new key is a change of content that the gate sees, as `current unchanged` or as a second row in the database.
+- The one case the box can't gate is a hand-out of the leaked secret after the gate has returned. Step 2's rule (in 0023's form, only after `cdk deploy` has ended) and step 4 cover it.
+
+### Traces
+
+- `before` is the SHA-256 of a random 256-bit secret. It lives in one root shell's memory for a few minutes and is never printed: step 1 prints only `saved`, so neither the screen nor Lightsail's terminal stream carries it.
+- No value reaches a command's arguments: `sha256sum` reads the file on stdin, `[` is a builtin, and `cmp` and `sqlite3` get paths only.
+- The shell's history saves the typed lines, such as `before=$(sha256sum </var/lib/fidant-relay/current) && …`, which hold no value, and `sudo` logs only `sudo -i`.
+- Root can read `current` itself, so the hash gives root nothing new. `exit` at the end drops it.
+- The runbook stores nothing derived from a secret on the relay box, so "Every path and its traces" in `docs/how-fidant-works.md` and the `/how/traces` explorer need no change.
+
+### Replacements to 0013
+
+- "A leaked secret": the whole section, from "The app's secret for a relay changes only when the app box is replaced" to "Never print the secret files (see above).", reads as the runbook above.
+
+### Replacements to 0015
+
+- "Replacements to 0006, 0007, 0008, 0009, 0011 and 0013", the row that starts "0013, A leaked secret": no longer applies. Read 0038's runbook instead.
+- Consequences: "After a leak, "New secrets for every relay" below makes new ones, and 0013's runbook then removes the old one from the relay." reads "After a leak, "New secrets for every relay" below makes new ones, and 0038's runbook, around it, removes the old one from the relay."
+- "New secrets for every relay": "This replaces step 0 of 0013's "A leaked secret". On the app box:" reads "This is step 2 of 0038's runbook. Run it only once step 1 there has printed `saved` on the relay box. On the app box:".
+- "New secrets for every relay": "Then go on with 0013's "A leaked secret" on the relay box, comparing `current`'s time with this restart." reads "Then go on with step 3 of 0038's runbook on the relay box, in the same root shell as step 1."
+- "A leaked relay key", as 0020 replaced it: "Or, once a maintainer has promoted the pull request with the new key and the app box runs that release, run the command below." reads "Or, once a maintainer has promoted the pull request with the new key and the app box runs that release, and step 1 of 0038's runbook has printed `saved` on the relay box that has the new key, run the command below."
+- "A leaked relay key": "So go on with 0013's "A leaked secret" on the relay box, as under "New secrets for every relay"." reads "So go on with step 3 of 0038's runbook on the relay box, in the same root shell as step 1."
+
+## Consequences
+
+- Each redo of step 2, after `nothing saved`, a lost session or a late step 1, makes yet another secret and costs about 150 seconds more in which pairings get no relay.
+- The browser SSH session must stay open from step 1 to step 4. How long Lightsail keeps an idle session open is not measured. A session that closes shows as nothing printed, or as `nothing saved` in a new shell, and the recovery above applies.
+- The runbook runs on the relay box only. It is not run on a Lightsail box in this pull request. `pnpm e2e:networks` runs the commands read from this record in its relay container.
+- The 0023 form of step 2 assumes the old task, with the old master, has stopped once `cdk deploy FidantSignal` returns. That is not verified on AWS. Step 4 catches a late hand-out from it.
+- The 0023 form holds once 0023 is Accepted. Until then 0015's runbooks, as amended here, are in force.
+- 0013's other runbooks are unchanged.
+- `docs/how-fidant-works.md` still says the previous secret stays valid for 24 hours after a change "unless a second change ends it sooner". 0013's runbook already ended it sooner, by hand, and this one does the same, so that text is left as it is.
