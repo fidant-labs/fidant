@@ -17,6 +17,7 @@ import {
 import { base32Token } from "../src/leaks/canary.ts";
 import {
   addRecipient,
+  addressFor,
   type Demo,
   download,
   MiB,
@@ -196,13 +197,28 @@ for (const size of [0, 48 * 1024 - 1, 48 * 1024, 48 * 1024 + 1]) {
 
 test("Send a new file or secret clears both modes, keeps the name, and a new file delivers", async ({
   demo,
-  observed,
   leaks,
   canary,
+  observed,
 }) => {
   const first = makeFile(leaks, canary, 1000);
   const from = makeName(leaks, canary, "David");
-  const sender = await openSender(demo, first, from);
+  // A browser that asks, and allows on the first ask, so "Notify me" gets an answer to clear.
+  const sender = await openSender(demo, first, from, (page) =>
+    page.addInitScript(() => {
+      class AskingNotification {
+        static permission: NotificationPermission = "default";
+        static requestPermission(answer?: (permission: NotificationPermission) => void) {
+          AskingNotification.permission = "granted";
+          answer?.("granted");
+          return Promise.resolve<NotificationPermission>("granted");
+        }
+        close() {}
+      }
+      Object.assign(window, { Notification: AskingNotification });
+    }),
+  );
+  const hosts = async () => await messages(observed, "sender", "host");
   // A secret drafted in the other mode, which the new send clears too.
   const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
   const draft = base32Token(canary.fork("draft secret"), 40);
@@ -214,24 +230,8 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await toggle.getByRole("link", { name: "File" }).click();
   await expect(fileHeading).toBeFocused();
   await expect(sender.getByText(first.name, { exact: true })).toBeVisible();
-  // The relay applies to one send (0036), so the new send below starts with it unticked again.
-  await allowRelay(sender);
-  // The fold scrolled down to the options; back to the top, where a sender adds the first name.
-  await sender.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   const anna = makeName(leaks, canary, "Anna");
   const firstLink = await addRecipient(leaks, sender, anna);
-  // On the wire, the latest host message for Anna's link allows the relay: for every link (`turn`),
-  // or for that link alone (`turnLinks`, 0036).
-  const turnFor = async (link: string) => {
-    const id = new URL(link).pathname.slice("/r/".length);
-    const hosts = await messages(observed, "sender", "host");
-    const last = hosts.filter((m) => (m.links as string[]).includes(id)).at(-1);
-    return (
-      last &&
-      (last.turn === true || (last.turnLinks as string[] | undefined)?.includes(id) === true)
-    );
-  };
-  await expect.poll(() => turnFor(firstLink)).toBe(true);
   // Step 2 still fills the window, so step 3 waits below the fold.
   const recipients = sender.getByRole("region", { name: "Add recipients" });
   const links = sender.getByRole("heading", { name: "Share the links" });
@@ -251,6 +251,9 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     .getByRole("link", { name: "Send", exact: true })
     .locator(".animate-ping");
   await expect(liveDot).toHaveCount(1);
+  // An answer to Notify me, which the new send clears; asked only while a link is on its way.
+  await sender.getByRole("button", { name: "Notify me" }).click();
+  await expect(sender.locator("#notify-answer")).toHaveText("Notifications on");
   const recipient = await demo.open("recipient");
   await recipient.goto(firstLink);
   await download(recipient, first);
@@ -274,6 +277,24 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   ).toBeFocused();
   // Reaching step 3 closes the gap below step 2.
   await expect.poll(() => step2Fills(recipients, links)).toBe(false);
+  // Choices the new send puts back: the relay, ticked here, goes to the server at once.
+  await allowRelay(sender);
+  await expect.poll(async () => (await hosts()).at(-1)?.turn).toBe(true);
+  // A next recipient half entered, which the new send drops.
+  const who = sender.getByLabel("Who is it for?");
+  await who.fill(makeName(leaks, canary, "Carl"));
+  await sender.getByRole("radio", { name: "Safety number" }).check();
+  const useEmail = sender.getByLabel("Email the link for me (less private)");
+  const address = sender.getByLabel("Their email address");
+  // The page offers email only where the server can send it.
+  const mail = Boolean(process.env.FIDANT_E2E_MAILPIT);
+  if (mail) {
+    await useEmail.check();
+    // Never added, so it may show nowhere.
+    const carl = addressFor(canary, "Carl");
+    leaks.watchText("address for Carl", carl);
+    await address.fill(carl);
+  }
 
   // Every frame from the click on, until the old send is gone: none may show it next to a toggle
   // that is already on. A frame callback sees the page as that frame paints it.
@@ -319,19 +340,29 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
-  // The relay choice was for the old send only, so the new one starts with it unticked.
-  const options = sender.getByText("Connection options", { exact: true });
-  const relayBox = sender.getByLabel("Use our relay if needed");
-  await expect(relayBox).toBeHidden();
-  await options.press("Enter");
-  await expect(relayBox).not.toBeChecked();
-  // Folded again, so step 2's height below is what a sender sees.
-  await options.press("Enter");
-  await expect(relayBox).toBeHidden();
+  // Each choice is back to its default.
+  await expect(who).toHaveValue("");
+  await expect(sender.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
+  await expect(useEmail).toHaveCount(mail ? 1 : 0);
+  if (mail) {
+    await expect(useEmail).not.toBeChecked();
+  }
+  await expect(address).toHaveCount(0);
+  await expect(sender.locator("#allow-relay")).not.toBeChecked();
+  const hostsBefore = (await hosts()).length;
   const bo = makeName(leaks, canary, "Bo");
   const secondLink = await addRecipient(leaks, sender, bo);
-  // The host message for Bo's link carries no relay, whatever the checkbox shows.
-  await expect.poll(() => turnFor(secondLink)).toBe(false);
+  // The new link is hosted with the relay refused, and the browser's earlier answer is gone: it
+  // allowed notifications, so there is nothing to ask and nothing to say.
+  const boId = new URL(secondLink).pathname.slice("/r/".length);
+  await expect.poll(async () => (await hosts()).at(-1)?.links).toEqual([boId]);
+  const added = (await hosts()).slice(hostsBefore);
+  expect(added.at(-1)?.turn).toBe(false);
+  expect(added.map((h) => h.turn)).not.toContain(true);
+  // Nor is the relay allowed for that link alone (`turnLinks`, 0036).
+  expect(added.flatMap((h) => (h.turnLinks as string[] | undefined) ?? [])).not.toContain(boId);
+  await expect(sender.locator("#notify-answer")).toHaveCount(0);
+  await expect(sender.getByRole("button", { name: "Notify me" })).toBeHidden();
   // A new send's first link brings back the tall step 2, so step 3 waits below the fold again.
   await expect(links).not.toBeInViewport();
   await expect.poll(() => step2Fills(recipients, links)).toBe(true);
