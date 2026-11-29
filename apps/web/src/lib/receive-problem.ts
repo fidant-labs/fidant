@@ -1,5 +1,6 @@
 import type { RefuseReason } from "@fidant/protocol";
 import type { Messages } from "../i18n/en.ts";
+import { PeerError } from "./peer.ts";
 
 /**
  * What the recipient shows when the peer dropped, the sender gave up on the attempt or the channel
@@ -49,4 +50,13 @@ export function keepsPart(attempt: {
     (!ended ||
       (ending?.s === "failed" && ending.problem !== "browser" && ending.problem !== "differed"))
   );
+}
+
+/**
+ * What the recipient shows when its certificate couldn't be made before it joins. A browser that
+ * can't build a connection gets "browser", with no Try again, since a retry fails the same way;
+ * any other failure is the browser's own, and Try again may get past it.
+ */
+export function certificateProblem(error: unknown): "browser" | "connect" {
+  return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
 }
