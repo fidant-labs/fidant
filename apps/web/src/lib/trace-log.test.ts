@@ -272,7 +272,7 @@ test("no secret, address, name, token, credential or whole ID from any message r
     turnHost: "canary-turn-host",
   };
   const sent = {
-    host: { t: "host", links: [link], turn: true },
+    host: { t: "host", links: [link], turn: false, turnLinks: [link] },
     join: { t: "join", link, attempt: canaries.attempt, token: canaries.token },
     relay: { t: "relay", link, data: canaries.data },
     refuse: { t: "refuse", link, attempt: canaries.attempt, reason: "busy" },
@@ -305,6 +305,7 @@ test("no secret, address, name, token, credential or whole ID from any message r
         },
       ],
     },
+    "turn-up": { t: "turn-up", link, attempt: canaries.attempt },
     left: { t: "left", link },
     relay: { t: "relay", link, data: canaries.data },
     refused: { t: "refused", reason: "used" },
@@ -574,6 +575,23 @@ test("a refusal counts only for the pairing it names, and a held recipient's lef
     "logJoined",
     "logLeft",
   ]);
+});
+
+test("allowing the relay ends the pairing but logs no refusal on either page", () => {
+  const allow: SignalMessage = [
+    "sent",
+    { t: "refuse", link: LINK, attempt: OTHER, reason: "turn" },
+  ];
+  const sender = play("sender", joined([]), allow);
+  assert.deepEqual(kinds(sender), ["paired", "logJoined"]);
+  assert.equal(sender.entries[0]?.until.kind, "seen");
+  // Unlike a logged refusal, a later left is the server's own line.
+  assert.deepEqual(kinds(play("sender", joined([]), allow, left())).at(-1), "logLeft");
+  const recipient = play("recipient", open, join(), joined([]), [
+    "received",
+    { t: "refused", reason: "turn" },
+  ]);
+  assert.deepEqual(kinds(recipient), ["connected", "paired", "logJoined"]);
 });
 
 const pairedAndArmed = (role: Role, ...tail: (TraceEvent | SignalMessage)[]) =>

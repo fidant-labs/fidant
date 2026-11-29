@@ -1,8 +1,8 @@
 // Relays signaling messages between a sender's browser (the host) and its
 // recipients' browsers (guests) over the /signal WebSocket.
 //
-// The server only learns link IDs, whether the sender allows our TURN relay,
-// and opaque base64url blobs, except from `email` (decision 0012). It knows
+// The server only learns link IDs, whether the sender allows our TURN relay
+// (for the whole send or per link), and opaque base64url blobs, except from `email` (decision 0012). It knows
 // which link IDs are hosted and binds at most one guest to each, but it keeps
 // no record of used links: the sender decides that and refuses with `refuse`.
 // Relay payloads are never inspected or logged.
@@ -109,6 +109,8 @@ type Peer = {
   hosted: Set<string>;
   /** Whether this host allows TURN for its next pairings, from its latest `host`. Never logged. */
   turn: boolean;
+  /** The hosted links this host allows TURN for even when `turn` is false. Never logged. */
+  turnLinks: Set<string>;
   /** The link this socket is bound to as a guest. */
   joined: string | undefined;
   /** The attempt ID the guest joined with. Never logged. */
@@ -168,6 +170,11 @@ type Emailed = {
 
 function recent(times: number[], now: number): number[] {
   return times.filter((time) => now - time < HOUR_MS);
+}
+
+/** Whether a host allows TURN for a link: for its whole send, or for that link (decision 0036). */
+function turnFor(peer: Peer, link: string): boolean {
+  return peer.turn || peer.turnLinks.has(link);
 }
 
 function short(link: string): string {
@@ -273,6 +280,8 @@ export function attachSignaling(
     limits?: Partial<typeof LIMITS>;
     /** Minted once per `joined`, so TURN credentials are fresh. Never logged. */
     iceServers?: (turn: boolean) => IceServer[];
+    /** Whether a relay could be handed out now. It must mint no credential (decision 0036). */
+    relayUp?: () => boolean;
     /** Sends notices that link to `${origin}/r/<link>#e.<mark>.<secret>`. Without it, no mail goes out. */
     mail?: { send: Mailer; origin: string } | undefined;
     /** Peers in these ranges are trusted to write X-Forwarded-For, as a loopback peer is. */
@@ -283,7 +292,7 @@ export function attachSignaling(
     takeoverMs?: number;
   },
 ): { close(): void } {
-  const { log, iceServers = () => [], mail } = options;
+  const { log, iceServers = () => [], relayUp = () => false, mail } = options;
   const limits = { ...LIMITS, ...options.limits };
   const startedAt = Date.now();
   const startingMs = options.startingMs ?? STARTING_MS;
@@ -389,6 +398,7 @@ export function attachSignaling(
       role: "none",
       hosted: new Set(),
       turn: false,
+      turnLinks: new Set(),
       joined: undefined,
       attempt: undefined,
       alive: true,
@@ -431,7 +441,7 @@ export function attachSignaling(
   function handle(socket: WebSocket, peer: Peer, message: ClientMessage): void {
     switch (message.t) {
       case "host":
-        host(socket, peer, message.links, message.turn);
+        host(socket, peer, message.links, message.turn, message.turnLinks ?? []);
         return;
       case "join":
         join(socket, peer, message.link, message.attempt, message.token);
@@ -468,7 +478,13 @@ export function attachSignaling(
     send(socket, { t: "error", code });
   }
 
-  function host(socket: WebSocket, peer: Peer, links: string[], turn: boolean): void {
+  function host(
+    socket: WebSocket,
+    peer: Peer,
+    links: string[],
+    turn: boolean,
+    turnLinks: string[],
+  ): void {
     if (peer.role === "guest") {
       error(socket, "wrong-role");
       return;
@@ -487,6 +503,7 @@ export function attachSignaling(
       free.some((link) => !peer.hosted.has(link));
     peer.role = "host";
     peer.turn = turn;
+    peer.turnLinks = new Set(turnLinks.filter((link) => next.has(link)));
     for (const link of peer.hosted) {
       if (!next.has(link)) {
         unhost(link);
@@ -497,11 +514,12 @@ export function attachSignaling(
       // A sender that took its attempt over sets its relay choice for it from here on (0033).
       const record = armed.get(link);
       if (record) {
-        record.turn = turn;
+        record.turn = turnFor(peer, link);
       }
     }
     peer.hosted = next;
-    // A re-host with the same links only changes `turn`, which must leave no trace in the log.
+    // A re-host with the same links only changes `turn` or `turnLinks`, which must leave no trace
+    // in the log.
     if (changed) {
       log("host", { links: next.size });
     }
@@ -602,8 +620,16 @@ export function attachSignaling(
     log("joined", { link: short(link) });
     // An armed attempt keeps the relay choice of the socket that hosted it until a new socket
     // that took it over sends `host` (0033).
-    const turn = record?.turn ?? peers.get(hostSocket)?.turn ?? false;
+    const hostPeer = peers.get(hostSocket);
+    const turn = record?.turn ?? (hostPeer ? turnFor(hostPeer, link) : false);
     pair(link, attempt, turn, socket, hostSocket);
+    // Tells both pages that asking the sender is worth it. A repeated join comes only after the
+    // channel opened, when there is nothing to ask. Never logged (decision 0036).
+    if (!turn && bound !== socket && relayUp()) {
+      const turnUp: ServerMessage = { t: "turn-up", link, attempt };
+      send(socket, turnUp);
+      send(hostSocket, turnUp);
+    }
   }
 
   /**
@@ -766,7 +792,10 @@ export function attachSignaling(
       guestPeer.joined = undefined;
       guestPeer.attempt = undefined;
     }
-    log("refused", { link: short(link), reason });
+    // The relay choice is never logged (decision 0036).
+    if (reason !== "turn") {
+      log("refused", { link: short(link), reason });
+    }
     send(guest, { t: "refused", reason });
   }
 
@@ -800,7 +829,7 @@ export function attachSignaling(
       hostToken: randomBytes(16).toString("base64url"),
       guestToken: randomBytes(16).toString("base64url"),
       asked: false,
-      turn: peer.turn,
+      turn: turnFor(peer, link),
       hostHeld: undefined,
       guestHeld: undefined,
     };
