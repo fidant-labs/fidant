@@ -570,7 +570,7 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
   expect(joined?.turn).toBe(false);
 
   // The sender allows the relay before the attempt stalls, then the attempt goes on and stalls.
-  expect(route.held(), "the recipient's held signals").toBeGreaterThan(0);
+  await expect.poll(() => route.held(), "the recipient's held signals").toBeGreaterThan(0);
   await allowRelay(sender);
   route.release();
   const refusals = async () =>

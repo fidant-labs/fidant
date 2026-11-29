@@ -88,8 +88,19 @@ export async function holdSignal(
       return (text: string | Buffer) => {
         chain = chain.then(async () => {
           const send = () => (sent ? server : ws).send(text.toString());
+          // `queue` is non-empty only while holding: `release()` empties it, and nothing refills it after.
           const behind = queue.length > 0;
-          if (holding && (behind || (await holds(JSON.parse(text.toString()) as Signal, sent)))) {
+          let picked = false;
+          if (holding && !behind) {
+            try {
+              picked = await holds(JSON.parse(text.toString()) as Signal, sent);
+            } catch (error) {
+              // Send the frame on, so one throw doesn't stall every later frame in this direction.
+              console.error("holdSignal: `holds` threw, sending the frame on", error);
+            }
+          }
+          // Read `holding` after the await: `release()` may have run meanwhile and flushed the queues.
+          if (holding && (behind || picked)) {
             count += behind ? 0 : 1;
             queue.push(send);
           } else {
