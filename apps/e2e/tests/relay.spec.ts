@@ -459,6 +459,80 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   expect(log).not.toContain('"reason":"turn"');
 });
 
+test("a sender who allows the relay hears no more alerts, even ten minutes on", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  // The refusal that ends the waiting attempt is held: the recipient would rejoin within
+  // milliseconds of Allow, and the sender's new connection arms its 20 s setup timeout
+  // (SETUP_TIMEOUT_MS) on the faked clock, which the ten-minute jump below would fire.
+  let route: Awaited<ReturnType<typeof holdSignal>> | undefined;
+  const { sender, recipient, allow, linkId, hosts } = await asked(
+    actor,
+    observed,
+    leaks,
+    canary,
+    async (page) => {
+      route = await holdSignal(
+        page,
+        (message, sent) => sent && message.t === "refuse" && message.reason === "turn",
+      );
+    },
+  );
+  await expect.poll(async () => (await alertsOf(sender)).beeps).toEqual([1]);
+
+  await allow.click();
+  await expect(allow).toHaveCount(0);
+  await expect.poll(async () => (await hosts()).at(-1)?.turnLinks).toEqual(linkId);
+  await expect.poll(() => route?.held(), "the held refusal").toBe(1);
+  // The open notification closes. Preact stops the alerts after the next frame, on the faked
+  // clock too, so the jump below waits for that: it fires due timers only once, and a stop
+  // still pending would let the minute's alert go off first.
+  await expect.poll(async () => (await alertsOf(sender)).notes[0]?.closed).toBe(true);
+  // Past the second and third alerts, a minute and five minutes after the ask: neither goes off.
+  await sender.clock.fastForward(600_000);
+  const { beeps, notes } = await alertsOf(sender);
+  expect(beeps).toEqual([1]);
+  expect(notes.length, "notifications").toBe(1);
+
+  route?.release();
+  await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+    timeout: 30_000,
+  });
+});
+
+for (const end of ["leaves", "is removed"] as const) {
+  test(`a sender whose asking recipient ${end} hears no more alerts`, async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    browserName,
+  }) => {
+    test.skip(browserName === "firefox", loopbackRelay);
+    const { sender, recipient, allow } = await asked(actor, observed, leaks, canary);
+    await expect.poll(async () => (await alertsOf(sender)).beeps).toEqual([1]);
+
+    if (end === "leaves") {
+      // Closing the tab closes its socket cleanly, so the server tells the sender `left` at once.
+      await recipient.close();
+    } else {
+      await sender.getByRole("button", { name: "Remove Anna", exact: true }).click();
+    }
+    await expect(allow).toHaveCount(0);
+    // The open notification closes, and the alerts a minute and five minutes on never go off.
+    await expect.poll(async () => (await alertsOf(sender)).notes[0]?.closed).toBe(true);
+    await sender.clock.fastForward(300_000);
+    const { beeps, notes } = await alertsOf(sender);
+    expect(beeps).toEqual([1]);
+    expect(notes.length, "notifications").toBe(1);
+  });
+}
+
 test("a sender who ticks the box after the recipient joined is never asked", async ({
   actor,
   observed,
