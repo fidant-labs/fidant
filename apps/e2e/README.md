@@ -154,4 +154,4 @@ A failure repeats the seed. Run `FIDANT_E2E_SEED=<seed> pnpm e2e` to get the sam
 
 ## Findings are public
 
-A finding prints up to 64 bytes around the match, and `observations/` is uploaded by CI. Both are public. That is acceptable only because canaries and canary keys are throwaway test values. Saved mail is uploaded too: it holds links to the local stack with throwaway keys, and made-up addresses. Never watch real data, real keys or anything else secret.
+A finding prints up to 64 bytes around the match, and `observations/` is uploaded by CI. Both are public. That is acceptable only because canaries and canary keys are throwaway test values. Saved mail is not uploaded: every upload of `observations/` in `.github/workflows/` leaves out `mail/`, because each message holds an emailed link with its key fragment (`src/workflows.test.ts` checks this). The sweep has read it by then, and it stays on the runner. Never watch real data, real keys or anything else secret.
