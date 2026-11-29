@@ -532,7 +532,7 @@ export function SendPage({
         if (latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
           sendPath(linkId, connection, "failed");
         }
-        dispatch({ type: "stalled", linkId });
+        dispatch({ type: "stalled", linkId, allowRelay: allowRelayRef.current });
       },
       onClose(reason, _detail, name) {
         trace({ t: "peer-closed", link: linkId });

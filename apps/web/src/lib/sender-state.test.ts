@@ -1449,6 +1449,62 @@ test("a stall with a relay up ends the attempt and asks, without refusing the re
   }
 });
 
+test("a stall with a relay up and the box ticked since the join is answered at once, with no ask", () => {
+  const { state: s0, linkId } = withRecipient();
+  const connecting = run(s0, joined(linkId, A, false), {
+    type: "turn-up",
+    linkId,
+    attempt: A,
+  }).state;
+  const result = update(connecting, { type: "stalled", linkId, allowRelay: true });
+  // The same as the ask followed by its button.
+  const answered = run(connecting, { type: "stalled", linkId }, { type: "allow", linkId }).state;
+  assert.deepEqual(result.state, answered);
+  assert.deepEqual(findRecipient(result.state, linkId), {
+    ...findRecipient(s0, linkId),
+    ended: A,
+    relay: true,
+  });
+  assert.deepEqual(result.effects, [
+    { type: "close", linkId },
+    { type: "host" },
+    { type: "refuse", linkId, attempt: A, reason: "turn" },
+  ]);
+  assert.deepEqual(turnLinks(result.state), [linkId]);
+
+  // Without a relay up the ticked box changes nothing: the attempt only notes the stall.
+  const quiet = run(s0, joined(linkId, A, false)).state;
+  assert.deepEqual(
+    update(quiet, { type: "stalled", linkId, allowRelay: true }),
+    update(quiet, { type: "stalled", linkId }),
+  );
+});
+
+test("a stall that locks the link with the box ticked locks it with no grant", () => {
+  const { state: s0, linkId } = withChecked();
+  let state = s0;
+  for (let i = 1; i <= CHECK_ATTEMPTS; i++) {
+    const attempt = `${A}${i}`;
+    const result = update(
+      run(state, joined(linkId, attempt, false), { type: "turn-up", linkId, attempt }).state,
+      { type: "stalled", linkId, allowRelay: true },
+    );
+    state = result.state;
+    if (i < CHECK_ATTEMPTS) {
+      assert.equal(findRecipient(state, linkId)?.relay, true);
+      // The grant gives the next join our relay; the server here says none is up.
+      continue;
+    }
+    const locked = findRecipient(state, linkId);
+    assert.equal(locked?.locked, true);
+    assert.equal(locked && "ask" in locked, false);
+    assert.equal(
+      result.effects.some((e) => e.type === "host"),
+      false,
+    );
+  }
+});
+
 test("allow sets the grant, hosts again and only then refuses the waiting attempt with turn", () => {
   const { state: asking, s0, linkId } = withAsk();
   const result = update(asking, { type: "allow", linkId });

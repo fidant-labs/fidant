@@ -132,7 +132,7 @@ The relay is off unless the sender allows it. The checkbox stays, unticked by de
 - If the recipient leaves while the ask shows, or the sender's socket drops, the ask goes away. No grant is set.
 - A grant also counts at a recovery: a repeated `join` on a link with a grant gets TURN credentials, and an attempt armed on such a link keeps the grant as its relay choice (0031, 0033). A recovery still adds the relay only to a connection that had already added it (0031).
 - There is no "Not now" button. A sender who doesn't want the relay leaves the ask alone.
-- Ticking the checkbox while asks show answers every one of them as the button does: each asking link gets the grant, and each waiting recipient's page joins again. No waiting recipient is left on a view with no "Try again". The grants stay if the checkbox is then unticked.
+- Ticking the checkbox while asks show answers every one of them as the button does: each asking link gets the grant, and each waiting recipient's page joins again. No waiting recipient is left on a view with no "Try again". An attempt that joined before the box was ticked and stalls after it gets the grant the same way at once, with no ask and no alert. The grants stay if the checkbox is then unticked.
 
 ### Alerts
 
