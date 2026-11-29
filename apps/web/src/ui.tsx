@@ -828,7 +828,7 @@ export function TraceDrawer({
         }
       }}
       // Never modal: a modal Radix dialog injects a <style> to lock scrolling, which the CSP
-      // blocks (docs/decisions/0005-shadcn-ui-on-preact.md). styles.css locks it instead.
+      // blocks (docs/decisions/0038-non-modal-sheet-passes-the-csp.md). styles.css locks it instead.
       modal={false}
     >
       {/* The drawer's scrim, as Radix draws none for a sheet that isn't modal. In <body>, as the
