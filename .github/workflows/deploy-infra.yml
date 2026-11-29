@@ -3,8 +3,10 @@ name: Deploy infra
 on:
   push:
     branches: [main]
+    # Patterns apply in order: the "!" line drops Markdown, which no stack reads, unless a later line matches it.
     paths:
       - apps/infra/**
+      - "!apps/infra/**/*.md"
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml

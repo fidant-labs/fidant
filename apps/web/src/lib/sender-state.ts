@@ -43,8 +43,9 @@
 // (4) With the attempt ID of the recipient's last attempt that ended (`ended`).
 // (5) Unless the page holds a resume token for its attempt (`armed`).
 // (6) For the current attempt.
-// (7) Under `turn` false. With `turn-up` the attempt ends and the sender is asked (effect: close);
-//     without it the attempt only notes the stall.
+// (7) Under `turn` false. With `turn-up` the attempt ends and the sender is asked (effect: close),
+//     or with `allowRelay` is answered at once as by `allow` (close, host, refuse turn);
+//     without `turn-up` the attempt only notes the stall.
 //
 // Rules:
 // - A link is used only once the recipient's RECEIPT matches (delivered).
@@ -165,8 +166,10 @@
 //   the waiting attempt with "turn", which makes the recipient's page join
 //   again. The order matters: the server must hold the grant before that join.
 //   `allow` without a link ID answers every open ask, for when the sender ticks
-//   the relay checkbox. `left`, `server-lost` and the next join take an ask
-//   away without a grant.
+//   the relay checkbox. A stall that would ask while the box is ticked
+//   (`allowRelay`, as when it was ticked after the attempt joined) is answered
+//   the same way at once, so no ask shows: `close`, then `allow`'s effects.
+//   `left`, `server-lost` and the next join take an ask away without a grant.
 // - Removing a recipient is always allowed. If it was mid-transfer, the
 //   result includes a close effect.
 // - A recipient added with an email address starts at mail "sending"; `email`
@@ -311,7 +314,8 @@ export type SenderAction =
   /** The server refused to give a link's attempt back to our new socket, or never answered. */
   | { type: "resume-refused"; linkId: string }
   | { type: "turn-up"; linkId: string; attempt: string }
-  | { type: "stalled"; linkId: string }
+  /** `allowRelay`: the sender's relay checkbox when the attempt stalled. Ticked, an ask is answered at once. */
+  | { type: "stalled"; linkId: string; allowRelay?: boolean }
   /** The sender allows our relay for the asking link, or without `linkId` for every asking link. */
   | { type: "allow"; linkId?: string }
   | { type: "declined"; linkId: string }
@@ -631,7 +635,13 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       if (next.locked) {
         return end(state, current, next);
       }
-      return { state: replace(state, next), effects: [{ type: "close", linkId }] };
+      const asked = replace(state, next);
+      if (!action.allowRelay) {
+        return { state: asked, effects: [{ type: "close", linkId }] };
+      }
+      // The box was ticked after this attempt joined: answer as its button would.
+      const allowed = update(asked, { type: "allow", linkId });
+      return { state: allowed.state, effects: [{ type: "close", linkId }, ...allowed.effects] };
     }
     case "declined":
       if (current.status !== "offered") {

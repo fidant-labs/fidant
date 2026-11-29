@@ -45,7 +45,8 @@
 //   (onPath), which is not reported to the server a second time.
 // - The relay is off unless the sender allows it (decision 0036). The server's
 //   `turn-up` → reducer `turn-up`; the peer's onSetupStalled → reducer `stalled`,
-//   which with a relay up ends the attempt and asks the sender on the card.
+//   which with a relay up ends the attempt and asks the sender on the card,
+//   or, with the box ticked by then, answers at once as `allow` does.
 //   The page reports that attempt's path as failed. The card's button, or
 //   ticking the checkbox, → reducer `allow`, whose `host` effect sends the
 //   grant before its `refuse` makes the recipient join again. While an ask is
@@ -527,12 +528,13 @@ export function SendPage({
         if (connectionsRef.current.get(linkId) !== connection) {
           return;
         }
-        // With a relay up the reducer ends the attempt here and asks the sender (decision 0036).
+        // With a relay up the reducer ends the attempt here and asks the sender, or with the box
+        // ticked grants the relay at once as the button would (decision 0036).
         const latest = findRecipient(senderRef.current, linkId);
         if (latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
           sendPath(linkId, connection, "failed");
         }
-        dispatch({ type: "stalled", linkId });
+        dispatch({ type: "stalled", linkId, allowRelay: allowRelayRef.current });
       },
       onClose(reason, _detail, name) {
         trace({ t: "peer-closed", link: linkId });
@@ -1056,21 +1058,25 @@ export function SendPage({
     if (text) {
       return;
     }
-    // The frame comes after the render that brings back the picker and drops steps 2 and 3, and
-    // after App has moved focus to the page's heading.
-    requestAnimationFrame(() => {
-      const top = document.getElementById("choose");
-      if (top) {
-        glideTo(top);
-      }
-      document.getElementById("file")?.focus({ preventScroll: true });
-    });
+    // After the render that brings back the picker and drops steps 2 and 3, and after App has moved
+    // focus to the page's heading. Preact runs App's effects in a task it queues from the next frame,
+    // from a frame callback asked for before this one, so a task queued from this one comes after.
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        const top = document.getElementById("choose");
+        if (top) {
+          glideTo(top);
+        }
+        document.getElementById("file")?.focus({ preventScroll: true });
+      }),
+    );
   };
   // Only a new send after the page mounted clears it. The file page is the exception: a new send
   // opens it, so when it mounts with a count above 0 the new send is what mounted it, and it still
-  // takes focus.
+  // takes focus. Before paint: the click's render already ends the lock, so a clear after it would
+  // show the old send for a frame next to a toggle that is on.
   const seenNewSend = useRef(text ? newSend : 0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (newSend !== seenNewSend.current) {
       seenNewSend.current = newSend;
       startOver();
