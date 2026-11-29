@@ -244,7 +244,10 @@ export function SendPage({
   shown = true,
 }: {
   kind: "file" | "text";
-  /** A send is on its way, here or in the other mode (lib/send-lock.ts), so the mode toggle is off. */
+  /**
+   * A send is held, on its way or delivered and not yet cleared, here or in the other mode
+   * (lib/send-lock.ts), so the mode toggle is off.
+   */
   locked: boolean;
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
@@ -1129,9 +1132,9 @@ export function SendPage({
                   {t.send.mode[mode]}
                 </>
               );
-              // While a send is on its way the toggle is off (lib/send-lock.ts). It stays focusable,
-              // with aria-disabled, so keyboards and screen readers reach the current mode and the note
-              // that says why. A click only shows that note.
+              // While a send is held, on its way or delivered and not cleared, the toggle is off
+              // (lib/send-lock.ts). It stays focusable, with aria-disabled, so keyboards and screen
+              // readers reach the current mode and the note that says why. A click only shows that note.
               return locked ? (
                 <button
                   key={mode}

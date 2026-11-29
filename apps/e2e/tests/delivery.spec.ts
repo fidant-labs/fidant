@@ -150,15 +150,23 @@ test("Send another file clears the list and the file, keeps the name, and a new 
     .getByRole("region", { name: "Add recipients" })
     .getByRole("button", { name: "Continue" });
   await expect(toLinks).toBeEnabled();
-  // On its way, so the toggle can't switch to a secret until the lock ends below.
+  // On its way, so the toggle can't switch to a secret until the lock ends below, and the header's
+  // Send shows a live dot.
   const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
   await expect(toggle.getByRole("button", { name: "Secret" })).toBeDisabled();
+  const liveDot = sender
+    .locator("header nav")
+    .getByRole("link", { name: "Send", exact: true })
+    .locator(".animate-ping");
+  await expect(liveDot).toHaveCount(1);
   const recipient = await demo.open("recipient");
   await recipient.goto(firstLink);
   await download(recipient, first);
   await expect(delivered(sender, anna)).toBeAttached();
-  // Every link has delivered, so the one-send-at-a-time lock ends and the toggle leads to a secret again.
-  await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
+  // Every link has delivered: nothing is on its way, so the live dot goes, but the one-send-at-a-time
+  // lock holds until the send is cleared.
+  await expect(liveDot).toHaveCount(0);
+  await expect(toggle.getByRole("button", { name: "Secret" })).toBeDisabled();
   // Step 3 is still below the fold, so Continue still leads there.
   await expect(toLinks).toBeEnabled();
   await toLinks.click();
@@ -166,6 +174,8 @@ test("Send another file clears the list and the file, keeps the name, and a new 
 
   await again.click();
   await expect(sender.getByLabel("Choose a file")).toBeFocused();
+  // Cleared, so the lock ends and the toggle leads to a secret again.
+  await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
   await expect(sender.getByText(first.name)).toHaveCount(0);
   await expect(sender.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
   await expect(sender.getByLabel("Your name")).toHaveValue(from);

@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sendLock, sendRoute } from "./send-lock.ts";
 
-test("only a send on its way locks: a finished or empty page doesn't", () => {
+test("a send on its way or delivered and not cleared locks: only an empty page doesn't", () => {
   assert.equal(sendLock({ send: "idle", secret: "idle" }), undefined);
-  assert.equal(sendLock({ send: "done", secret: "done" }), undefined);
-  assert.equal(sendLock({ send: "active", secret: "done" }), "send");
+  assert.equal(sendLock({ send: "done", secret: "idle" }), "send");
+  assert.equal(sendLock({ send: "idle", secret: "done" }), "secret");
   assert.equal(sendLock({ send: "idle", secret: "active" }), "secret");
+  assert.equal(sendLock({ send: "done", secret: "done" }), "both");
+  assert.equal(sendLock({ send: "active", secret: "done" }), "both");
   assert.equal(sendLock({ send: "active", secret: "active" }), "both");
 });
 

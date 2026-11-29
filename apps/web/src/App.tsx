@@ -115,7 +115,7 @@ export function App({
     send?: SendPreview;
     secret?: SendPreview;
     receive?: ReceivePreview;
-    /** The send mode whose state was picked last: it shows even while the other mode holds a send on its way. */
+    /** The send mode whose state was picked last: it shows even while the other mode holds a send. */
     pinned?: SendMode | undefined;
   };
 }) {
@@ -150,7 +150,9 @@ export function App({
   const sendOpen = sendStatus === "active";
   const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
-  // One send at a time (lib/send-lock.ts): computed here once, for the address, the header and both pages.
+  // One send at a time (lib/send-lock.ts): computed here once, for the address, the header and both
+  // pages. It holds until a finished send is cleared; the header's live dot shows only while one is on
+  // its way.
   const lock = sendLock({ send: sendStatus, secret: secretStatus });
   /** The path an English path shows under the lock. */
   const locked = (to: string) => {
@@ -163,7 +165,7 @@ export function App({
   };
   const path = locked(place.path);
   const route = routeOf(path);
-  // How many times the lock has led to the send on its way, from a link or from Back and Forward, so
+  // How many times the lock has led to the send it holds, from a link or from Back and Forward, so
   // each time is announced, not just the first.
   const [rerouted, setRerouted] = useState(0);
   // A lock that ends starts the count over, so the next send announces nothing until it redirects.
@@ -276,7 +278,7 @@ export function App({
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
-      <Header current={route} lock={lock} />
+      <Header current={route} lock={lock} live={sendOpen || secretOpen} />
       {/* From lg, an open traces panel (TraceDrawer) sits in the slot beside the pages, in the
           page's flow above the footer. The pages run under it only as far as their column must to clear
           it (styles.css), so on a wide enough screen the column stays where it was. */}

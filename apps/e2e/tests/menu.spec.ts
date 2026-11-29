@@ -15,9 +15,9 @@ const nav = (page: Page) => page.locator("header nav");
 
 const footer = (page: Page) => page.locator("footer");
 
-// Why the File/Secret toggle is off while a send is on its way.
+// Why the File/Secret toggle is off while a send is held, on its way or delivered and not cleared.
 const reason =
-  "You can only send one thing at a time. You can change what you send when every link has delivered, or when you have removed everyone.";
+  "You can only send one thing at a time. To change what you send, remove everyone, or once every link has delivered, choose Send a new file or secret.";
 
 for (const path of ["/privacy", "/privacy/"]) {
   test(`${path} shows the Privacy page`, async ({ page }) => {
