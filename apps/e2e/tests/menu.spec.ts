@@ -15,6 +15,10 @@ const nav = (page: Page) => page.locator("header nav");
 
 const footer = (page: Page) => page.locator("footer");
 
+// Why the File/Secret toggle is off while a send is on its way.
+const reason =
+  "You can only send one thing at a time. You can change what you send when every link has delivered, or when you have removed everyone.";
+
 for (const path of ["/privacy", "/privacy/"]) {
   test(`${path} shows the Privacy page`, async ({ page }) => {
     await page.goto(path);
@@ -86,8 +90,6 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
 
   // One send at a time: the toggle is off but still reachable, says why, and the secret mode's link
   // leads back to the file.
-  const reason =
-    "You can only send one thing at a time. You can change what you send when every link has delivered, or when you have removed everyone.";
   const announced = page.getByRole("status").filter({ hasText: reason });
   const toggle = page.getByRole("navigation", { name: "What to send" });
   const secretMode = toggle.getByRole("button", { name: "Secret" });
@@ -182,13 +184,8 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   ).toBeDisabled();
   await expect(
     page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
-  ).toHaveAccessibleDescription(
-    "You can only send one thing at a time. You can change what you send when every link has delivered, or when you have removed everyone.",
-  );
-  const announced = page.getByRole("status").filter({
-    hasText:
-      "You can only send one thing at a time. You can change what you send when every link has delivered, or when you have removed everyone.",
-  });
+  ).toHaveAccessibleDescription(reason);
+  const announced = page.getByRole("status").filter({ hasText: reason });
   await expect(announced).toHaveCount(0);
   // Back to the file mode's entry leads to the secret too, and says why.
   await page.goBack();
@@ -208,6 +205,7 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   await expect(page).toHaveURL(/\/send\/secret$/);
   await expect(recipientRow(page, name)).toBeVisible();
   await nav(page).getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
   await nav(page).getByRole("link", { name: "Send", exact: true }).click();
   await expect(page).toHaveURL(/\/send\/secret$/);
   await expect(recipientRow(page, name)).toBeVisible();

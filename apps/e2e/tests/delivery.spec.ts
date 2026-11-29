@@ -150,17 +150,15 @@ test("Send another file clears the list and the file, keeps the name, and a new 
     .getByRole("region", { name: "Add recipients" })
     .getByRole("button", { name: "Continue" });
   await expect(toLinks).toBeEnabled();
+  // On its way, so the toggle can't switch to a secret until the lock ends below.
+  const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
+  await expect(toggle.getByRole("button", { name: "Secret" })).toBeDisabled();
   const recipient = await demo.open("recipient");
   await recipient.goto(firstLink);
   await download(recipient, first);
   await expect(delivered(sender, anna)).toBeAttached();
   // Every link has delivered, so the one-send-at-a-time lock ends and the toggle leads to a secret again.
-  await expect(
-    sender
-      .getByRole("navigation", { name: "What to send" })
-      .filter({ visible: true })
-      .getByRole("link", { name: "Secret" }),
-  ).toBeVisible();
+  await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
   // Step 3 is still below the fold, so Continue still leads there.
   await expect(toLinks).toBeEnabled();
   await toLinks.click();
