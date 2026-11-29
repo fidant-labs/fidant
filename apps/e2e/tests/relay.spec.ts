@@ -12,11 +12,13 @@ import {
   canaryKey,
   chooseFile,
   expect,
+  type Leaks,
   type Observed,
   openTraces,
   test,
 } from "../src/fixtures.ts";
 import { holdSignal, type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
+import type { SeededRandom } from "../src/leaks/canary.ts";
 import { coturnLog, serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 
 // Recipients may use only relay candidates, once over UDP and once over TCP; the leak check scans coturn's log.
@@ -306,22 +308,25 @@ test("the relay list: the wrong secret is down, each relay gets its own sealed s
   }
 });
 
-test("a sender who is asked and allows the relay: no credentials before, the relay after", async ({
-  actor,
-  observed,
-  leaks,
-  canary,
-  browserName,
-}) => {
-  test.skip(browserName === "firefox", loopbackRelay);
-  const stdoutStart = await sizeOf(serverStdoutLog);
-  const coturnStart = await sizeOf(coturnLog);
+/**
+ * Brings a sender (relay off, alerts recorded, clock faked) and a recipient that may use only
+ * relay candidates to the ask: the recipient waits and the sender's Allow button shows.
+ * `beforeLoad` runs on the sender's page before it loads, to register routes.
+ */
+async function asked(
+  actor: (name: string) => Promise<Actor>,
+  observed: (name: string) => Observed,
+  leaks: Leaks,
+  canary: SeededRandom,
+  beforeLoad?: (sender: Page) => Promise<unknown>,
+) {
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
 
   const { context, page: sender } = await actor("sender");
   await context.addInitScript(watchPeers, null);
   await context.addInitScript(recordAlerts);
   await sender.clock.install();
+  await beforeLoad?.(sender);
   await sender.goto("/send");
   await chooseFile(sender, {
     name: file.name,
@@ -362,6 +367,26 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
     sender.getByRole("list", { name: "Recipients" }).getByText("couldn't connect directly"),
   ).toBeVisible();
   await expect(allow).not.toBeFocused();
+  const linkId = (await hosts()).at(-1)?.links;
+  return { file, sender, recipient, allow, linkId, hosts };
+}
+
+test("a sender who is asked and allows the relay: no credentials before, the relay after", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  const stdoutStart = await sizeOf(serverStdoutLog);
+  const coturnStart = await sizeOf(coturnLog);
+  const { file, sender, recipient, allow, linkId, hosts } = await asked(
+    actor,
+    observed,
+    leaks,
+    canary,
+  );
 
   // The alerts: one beep now, two a minute later, three five minutes after the ask, with fixed text.
   const fixed = {
@@ -413,7 +438,6 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   // Allowing ends the alerts: the open notification closes.
   await expect.poll(async () => (await alertsOf(sender)).notes[2]?.closed).toBe(true);
   // The grant goes out on `host` before the refusal that ends the waiting attempt.
-  const linkId = (await hosts()).at(-1)?.links;
   await expect.poll(async () => (await hosts()).at(-1)?.turnLinks).toEqual(linkId);
   const sent = (await observed("sender").records()).flatMap((record) =>
     record.type === "frame-sent" ? [JSON.parse(record.payload) as Record<string, unknown>] : [],
