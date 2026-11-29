@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
 import { load } from "js-yaml";
 
@@ -95,4 +95,32 @@ test("every nightly leg runs the suite with FIDANT_E2E_LEAK_FULL=1 passed throug
     /FIDANT_E2E_LEAK_FULL/,
     "pull request runs stay on the capped base64 needles",
   );
+});
+
+test("deploy-infra.yml skips a push that changes only Markdown under apps/infra, and no infra code reads Markdown", () => {
+  assert.deepEqual(parse("deploy-infra.yml").on, {
+    push: {
+      branches: ["main"],
+      paths: [
+        "apps/infra/**",
+        "!apps/infra/**/*.md",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        ".node-version",
+        ".github/workflows/deploy-infra.yml",
+      ],
+    },
+  });
+  const infra = new URL("../../infra/", import.meta.url);
+  const files = readdirSync(infra, { recursive: true, encoding: "utf8" }).filter(
+    (path) =>
+      !/(^|\/)(node_modules|cdk\.out)(\/|$)/.test(path) &&
+      !path.endsWith(".md") &&
+      statSync(new URL(path, infra)).isFile(),
+  );
+  assert.ok(files.includes("src/app.ts"), "the walk found no infra code");
+  for (const path of files) {
+    assert.doesNotMatch(readFileSync(new URL(path, infra), "utf8"), /\.md["'`]/i, path);
+  }
 });
