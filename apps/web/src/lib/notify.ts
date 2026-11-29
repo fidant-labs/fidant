@@ -103,20 +103,48 @@ export function armSound(): void {
   }
 }
 
-/** Plays `times` short tones, louder the more there are. Silent unless `armSound` worked. */
+/**
+ * How long a beep waits for a paused audio context to resume. A browser can hold `resume()`
+ * open until the next click, and a beep that late would sound for an ask long since answered,
+ * or together with the beeps queued after it.
+ */
+export const RESUME_WAIT_MS = 1000;
+
+/**
+ * Plays `times` short tones, louder the more there are. Silent unless `armSound` worked.
+ * A browser can pause the context while the tab is in the background (Safari on iPhone), so a
+ * paused one is resumed first; a browser may still refuse that without a click.
+ */
 export function beep(times: number): void {
-  if (audio?.state !== "running") {
+  const context = audio;
+  if (context?.state === "running") {
+    play(context, times);
     return;
   }
+  if (context?.state !== "suspended" && context?.state !== "interrupted") {
+    return;
+  }
+  const asked = Date.now();
+  context
+    .resume()
+    .then(() => {
+      if (context.state === "running" && Date.now() - asked <= RESUME_WAIT_MS) {
+        play(context, times);
+      }
+    })
+    .catch(() => {});
+}
+
+function play(context: AudioContext, times: number): void {
   try {
-    const gain = audio.createGain();
+    const gain = context.createGain();
     gain.gain.value = Math.min(1, 0.2 * times);
-    gain.connect(audio.destination);
+    gain.connect(context.destination);
     for (let i = 0; i < times; i++) {
-      const tone = audio.createOscillator();
+      const tone = context.createOscillator();
       tone.frequency.value = 880;
       tone.connect(gain);
-      const at = audio.currentTime + i * 0.3;
+      const at = context.currentTime + i * 0.3;
       tone.start(at);
       tone.stop(at + 0.15);
     }
