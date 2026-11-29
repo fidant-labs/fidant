@@ -338,8 +338,8 @@ test("declining a text keeps the link working until a new send drops it", async 
   await expect(delivered(sender, name)).toBeAttached();
 
   // This page opened at /send/secret, so the file page has never mounted: the new send mounts it
-  // for the first time, with a count above 0, and it must still clear and take focus. The only test
-  // where that happens; keep the start at /send/secret.
+  // for the first time, with a count above 0, and it must still take focus. The only test where that
+  // happens; keep the start at /send/secret.
   await sender.getByRole("button", { name: "Send a new file or secret" }).click();
   await expect(sender).toHaveURL(/\/send\/file$/);
   await expect(sender.getByLabel("Choose a file")).toBeFocused();
