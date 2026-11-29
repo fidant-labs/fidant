@@ -84,7 +84,7 @@
 //   open channel, the page stops that timeout, keeps its peer and socket and
 //   says it waits for the sender to allow our relay, with no deadline and no
 //   Try again. `refused` with `turn` means the sender allowed it: unless the
-//   channel is open, a new attempt starts by itself, at most MAX_REJOINS times
+//   channel is open, a new attempt starts by itself, at most MAX_TURN_RESTARTS times
 //   until the recipient next presses a button that starts one. Reaching the
 //   code step doesn't reset that count, so a server that forges the message
 //   gets no more connections than that without a click. `host-gone`, any other
@@ -331,6 +331,11 @@ const LINGER_MS = 5000;
 const CONNECT_TIMEOUT_MS = 30_000;
 /** How many new attempts follow a socket that drops after opening before giving up. */
 const MAX_REJOINS = 4;
+/**
+ * How many new attempts `refused` with `turn` starts by itself before the recipient's next click.
+ * Counted apart from MAX_REJOINS (decision 0036), since our server can forge the message.
+ */
+const MAX_TURN_RESTARTS = 4;
 /** How long to wait before asking again after the server refuses with `starting`. */
 const STARTING_RETRY_MS = 1000;
 
@@ -834,7 +839,9 @@ export function ReceivePage({
           // The sender allowed our relay: join again to get its credentials. Checked first,
           // because the sender has signaled by then.
           if (message.reason === "turn") {
-            const next = current() ? turnRefused(attempt, turnRestarts, MAX_REJOINS) : "ignore";
+            const next = current()
+              ? turnRefused(attempt, turnRestarts, MAX_TURN_RESTARTS)
+              : "ignore";
             if (next === "restart") {
               start(rejoins, turnRestarts + 1);
             } else if (next === "fail") {
