@@ -56,6 +56,9 @@ export type Stated =
   | "peerConnection"
   | "attempt";
 
+/** A refusal reason the server writes to its log. */
+export type LoggedRefusal = Exclude<RefusedReason, "turn">;
+
 /** When a trace goes away: seen by this page at `at`, as documented, or never on its own. */
 export type Until =
   | { kind: "seen"; at: number }
@@ -79,7 +82,8 @@ export type What =
   | { kind: "logHost"; links: number | undefined }
   | { kind: "logJoined"; link: string }
   | { kind: "logRelay"; link: string; count: number; bytes: number }
-  | { kind: "logRefused"; reason: RefusedReason; link: string }
+  /** Never `turn`: the server doesn't log that refusal (decision 0036). */
+  | { kind: "logRefused"; reason: LoggedRefusal; link: string }
   /** `later`: our server writes it if a dropped recipient's page doesn't take its place back within the hold. */
   | { kind: "logLeft"; link: string; later: boolean }
   /** `later`: our server writes it when it lets go of a dropped connection's links, if the recipient is still there. */
@@ -615,8 +619,14 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         // is, and a held recipient leaves instead, which the `left` that follows corrects.
         if (isOpen(`pair:${message.link}`) && attempts[message.link] === message.attempt) {
           unpair(message.link);
-          add({ kind: "logRefused", reason: message.reason, link: message.link }, stated("log30d"));
-          refusing = [...without(refusing, message.link), message.link];
+          // Allowing the relay is a refusal that the server never logs (decision 0036).
+          if (message.reason !== "turn") {
+            add(
+              { kind: "logRefused", reason: message.reason, link: message.link },
+              stated("log30d"),
+            );
+            refusing = [...without(refusing, message.link), message.link];
+          }
         }
         break;
       case "left": {
@@ -648,7 +658,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
               unpair(it);
             }
           }
-          if (link !== undefined) {
+          if (link !== undefined && message.reason !== "turn") {
             add({ kind: "logRefused", reason: message.reason, link }, stated("log30d"));
           }
         }

@@ -29,6 +29,10 @@
 // | connecting                     | left           | waiting    | close              |
 // | connecting (5)                 | server-lost    | waiting    | close              |
 // | connecting                     | resume-refused | waiting    | close              |
+// | connecting (6)                 | turn-up        | (same)     |                    |
+// | connecting (7)                 | stalled        | waiting, asking, or (same) |    |
+// | waiting, asking                | allow          | waiting    | host, refuse turn  |
+// | waiting, asking                | left, server-lost | waiting |                    |
 // | connecting ... receiving (2)   | path relay (1) | waiting    | refuse drop, close |
 // | (its attempt matches)          | path           | (same)     |                    |
 // | (not on the list)              | joined         | -          | refuse unknown     |
@@ -38,6 +42,9 @@
 // (3) With the attempt ID of the attempt in progress: the server's answer to that recipient joining again.
 // (4) With the attempt ID of the recipient's last attempt that ended (`ended`).
 // (5) Unless the page holds a resume token for its attempt (`armed`).
+// (6) For the current attempt.
+// (7) Under `turn` false. With `turn-up` the attempt ends and the sender is asked (effect: close);
+//     without it the attempt only notes the stall.
 //
 // Rules:
 // - A link is used only once the recipient's RECEIPT matches (delivered).
@@ -134,15 +141,32 @@
 //   the `stun:` URLs, with no credential. A join that restarts the attempt
 //   sets `turn` again the same way and filters its effect's servers by it, so
 //   the refusal that counts is the one at the latest `joined`. An attempt that ends while
-//   still connecting (dropped, timeout, left) under `turn` false returns to
-//   "waiting" with `noRelay`, because a refused relay is the likely reason it
-//   never connected. The next join clears it. Under `turn` true it returns
-//   with `noConnect` instead, so the sender sees that someone tried and
-//   couldn't connect; the next join clears that too.
+//   still connecting (dropped, timeout, left) under `turn` false after it
+//   `stalled` returns to "waiting" with `noRelay`, because a refused relay is
+//   the likely reason it never connected. The next join clears it. Otherwise
+//   it returns with `noConnect` instead, so the sender sees that someone tried
+//   and couldn't connect; the next join clears that too.
 // - A `relay` path for an active attempt under `turn` false ends that attempt
-//   like a timeout and sets `noRelay`. This is a backstop for a recipient that
+//   like a timeout, with `noRelay` if it stalled. This is a backstop for a recipient that
 //   uses a relay on its own side: the sender's peer has no TURN server then,
 //   and an honest server gives the recipient none either.
+// - The ask (decision 0036). `turn-up` records that the server said a relay is
+//   up for the current attempt. `stalled` means the sender's peer, which has no
+//   relay, had nothing connected RELAY_FALLBACK_MS after the answer. With
+//   `turn-up`, the attempt ends: the recipient returns to "waiting" with `ask`,
+//   the attempt's ID, and the connection is closed. No refusal is sent, so the
+//   server keeps the recipient bound while the sender is asked. It counts as a
+//   failed check like any other end while connecting, and one that locks the
+//   link refuses and closes it with no ask. Without `turn-up` the attempt runs
+//   on and only notes `stalled`.
+// - `allow` answers the ask: the recipient gets `relay`, the grant, which
+//   lasts for the link and which no reset clears, and the effects are `host`
+//   (send `host` again, now with the link in `turnLinks`) and then a refusal of
+//   the waiting attempt with "turn", which makes the recipient's page join
+//   again. The order matters: the server must hold the grant before that join.
+//   `allow` without a link ID answers every open ask, for when the sender ticks
+//   the relay checkbox. `left`, `server-lost` and the next join take an ask
+//   away without a grant.
 // - Removing a recipient is always allowed. If it was mid-transfer, the
 //   result includes a close effect.
 // - A recipient added with an email address starts at mail "sending"; `email`
@@ -227,7 +251,15 @@ export type Recipient = {
   readonly path?: OpenPath;
   /** Whether our relay was allowed for the current attempt: the server's `turn` and the sender's own choice when it joined. */
   readonly turn?: boolean;
-  /** The last attempt couldn't connect directly while the sender refused our relay. */
+  /** The server said a relay is up for the current attempt. */
+  readonly turnUp?: true;
+  /** The current attempt had nothing connected RELAY_FALLBACK_MS after the answer. */
+  readonly stalled?: true;
+  /** The sender is asked to allow our relay: the attempt ID of the recipient waiting for the answer. */
+  readonly ask?: string;
+  /** The sender allowed our relay for this link. */
+  readonly relay?: true;
+  /** The last attempt stalled while the sender refused our relay. */
   readonly noRelay?: true;
   /** The last attempt ended before it connected, with our relay allowed. */
   readonly noConnect?: true;
@@ -278,6 +310,10 @@ export type SenderAction =
   | { type: "server-lost"; armed?: readonly string[] }
   /** The server refused to give a link's attempt back to our new socket, or never answered. */
   | { type: "resume-refused"; linkId: string }
+  | { type: "turn-up"; linkId: string; attempt: string }
+  | { type: "stalled"; linkId: string }
+  /** The sender allows our relay for the asking link, or without `linkId` for every asking link. */
+  | { type: "allow"; linkId?: string }
   | { type: "declined"; linkId: string }
   | { type: "unsendable"; linkId: string }
   /** The two pages run different frame versions; `older` is the one that must reload. */
@@ -297,7 +333,9 @@ export type SenderEffect =
   /** The active recipient joined again: its peer restarts ICE with these servers. */
   | { type: "restart"; linkId: string; iceServers: IceServer[] }
   | { type: "refuse"; linkId: string; attempt: string; reason: RefuseReason }
-  | { type: "close"; linkId: string };
+  | { type: "close"; linkId: string }
+  /** Send `host` again, before the effects that follow. */
+  | { type: "host" };
 
 export type SenderUpdate = { state: SenderState; effects: SenderEffect[] };
 
@@ -396,6 +434,14 @@ export function hostedLinks(state: SenderState): string[] {
   return state.recipients.filter((r) => !r.unbound && !r.locked).map((r) => r.linkId);
 }
 
+/** Every hosted link the sender allowed our relay for, until it is delivered. */
+export function turnLinks(state: SenderState): string[] {
+  const hosted = new Set(hostedLinks(state));
+  return state.recipients
+    .filter((r) => r.relay && r.status !== "delivered" && hosted.has(r.linkId))
+    .map((r) => r.linkId);
+}
+
 export function update(state: SenderState, action: SenderAction): SenderUpdate {
   if (action.type === "add") {
     if (state.recipients.length >= MAX_LINKS || findRecipient(state, action.link.linkId)) {
@@ -434,6 +480,18 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
     });
     return { state: changed ? { recipients } : state, effects };
   }
+  if (action.type === "allow") {
+    const effects: SenderEffect[] = [{ type: "host" }];
+    const recipients = state.recipients.map((r) => {
+      if (r.ask === undefined || (action.linkId !== undefined && r.linkId !== action.linkId)) {
+        return r;
+      }
+      const { ask, ...rest } = r;
+      effects.push({ type: "refuse", linkId: r.linkId, attempt: ask, reason: "turn" });
+      return { ...rest, relay: true as const };
+    });
+    return effects.length > 1 ? { state: { recipients }, effects } : { state, effects: [] };
+  }
 
   const { linkId } = action;
   const current = findRecipient(state, linkId);
@@ -453,7 +511,7 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
     }
     case "joined": {
       const { attempt, iceServers } = action;
-      const turn = action.turn && action.allowRelay;
+      const turn = action.turn && (action.allowRelay || current.relay === true);
       if (current.status === "delivered" || current.locked) {
         return { state, effects: [{ type: "refuse", linkId, attempt, reason: "used" }] };
       }
@@ -543,10 +601,33 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
         ...(current.status === "receiving" && { error: INTERRUPTED }),
       });
     case "left": {
+      if (current.ask !== undefined) {
+        const { ask: _ask, ...rest } = current;
+        return { state: replace(state, rest), effects: [] };
+      }
       if (current.status !== "connecting") {
         return { state, effects: [] };
       }
       const next = failedCheck(current, waiting(current, true));
+      if (next.locked) {
+        return end(state, current, next);
+      }
+      return { state: replace(state, next), effects: [{ type: "close", linkId }] };
+    }
+    case "turn-up":
+      if (current.status !== "connecting" || current.attempt !== action.attempt) {
+        return { state, effects: [] };
+      }
+      return { state: replace(state, { ...current, turnUp: true }), effects: [] };
+    case "stalled": {
+      const { attempt } = current;
+      if (current.status !== "connecting" || current.turn !== false || attempt === undefined) {
+        return { state, effects: [] };
+      }
+      if (!current.turnUp) {
+        return { state: replace(state, { ...current, stalled: true }), effects: [] };
+      }
+      const next = failedCheck(current, { ...reset(current, "waiting"), ask: attempt });
       if (next.locked) {
         return end(state, current, next);
       }
@@ -630,8 +711,10 @@ function swap(
   mail: EmailStatus,
 ): SenderUpdate {
   const { linkId, attempt } = current;
+  // The grant was for the old link, so the fresh one starts without it.
+  const { relay: _relay, ...kept } = reset(current, "waiting");
   const next: Recipient = {
-    ...reset(current, "waiting"),
+    ...kept,
     linkId: fresh.linkId,
     secret: fresh.secret,
     url: fresh.url,
@@ -664,6 +747,11 @@ function lose(recipient: Recipient, effects: SenderEffect[]): Recipient {
   if (recipient.status === "connecting") {
     effects.push({ type: "close", linkId: recipient.linkId });
     next = failedCheck(recipient, waiting(next, false));
+  }
+  // The server dropped the waiting recipient with the socket, so nobody waits for an answer.
+  if (next.ask !== undefined) {
+    const { ask: _ask, ...rest } = next;
+    next = rest;
   }
   return next;
 }
@@ -698,18 +786,21 @@ function failedCheck(current: Recipient, next: Recipient): Recipient {
   return { ...reset(next, "failed"), checkFailures, error: CHECK_LIMIT, locked: true };
 }
 
-/** Back to waiting, with `noRelay` (relay refused) or `noConnect` if the attempt was `blocked`. */
+/** Back to waiting, with `noRelay` (stalled with the relay refused) or `noConnect` if the attempt was `blocked`. */
 function waiting(recipient: Recipient, blocked: boolean): Recipient {
   const next = reset(recipient, "waiting");
   if (!blocked) {
     return next;
   }
-  return recipient.turn === false ? { ...next, noRelay: true } : { ...next, noConnect: true };
+  return recipient.turn === false && recipient.stalled
+    ? { ...next, noRelay: true }
+    : { ...next, noConnect: true };
 }
 
 /**
- * The recipient with a new status, no progress, error, attempt, path, relay choice, noRelay or
- * noConnect. Its attempt, if any, becomes `ended`.
+ * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
+ * `stalled`, ask, noRelay or noConnect. Its attempt, if any, becomes `ended`. The grant (`relay`)
+ * stays.
  */
 function reset(recipient: Recipient, status: RecipientStatus): Recipient {
   const {
@@ -717,6 +808,9 @@ function reset(recipient: Recipient, status: RecipientStatus): Recipient {
     attempt,
     path: _path,
     turn: _turn,
+    turnUp: _turnUp,
+    stalled: _stalled,
+    ask: _ask,
     noRelay: _noRelay,
     noConnect: _noConnect,
     ...rest

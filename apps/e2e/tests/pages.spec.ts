@@ -132,8 +132,14 @@ test("the send page's toggle switches between a file and a secret, and the addre
   await toggle.getByRole("link", { name: "File" }).click();
   await expect(page).toHaveURL(/\/send\/file$/);
   await expect(page.getByLabel("Your secret")).toBeHidden();
-  // Both boxes sit the same way, so the toggle moves nothing around them.
-  expect(await gaps()).toEqual(secretGaps);
+  // Both boxes sit the same way, so the toggle moves nothing around them. Firefox lays out in
+  // 1/60 px units, so a gap can come back a hair off a whole pixel (31.99997 for 32).
+  const fileGaps = await gaps();
+  expect(fileGaps).toHaveLength(secretGaps.length);
+  expect(secretGaps).toHaveLength(2);
+  for (const [i, gap] of fileGaps.entries()) {
+    expect(gap).toBeCloseTo(secretGaps[i] ?? Number.NaN, 1);
+  }
   await expect(page).toHaveTitle("Send a file – Fidant");
   await expect(barText(page, "Step 1 of 3: Send a file")).toBeInViewport();
   await page.setViewportSize({ width: 360, height: 1600 });
