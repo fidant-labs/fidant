@@ -147,6 +147,8 @@ export function App({
   const [sendStatus, setSendStatus] = useState<TransferStatus>("idle");
   const [secretStatus, setSecretStatus] = useState<TransferStatus>("idle");
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
+  // Bumped by "Send a new file or secret": each send page clears itself when it changes.
+  const [newSends, setNewSends] = useState(0);
   const sendOpen = sendStatus === "active";
   const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
@@ -197,6 +199,21 @@ export function App({
       setRerouted((n) => n + 1);
     }
   }, [path, place]);
+  // Offered once every link of the held send has delivered: clears both send pages and opens file
+  // mode. Both statuses go idle here, so the lock ends in the same render that shows the file page.
+  const startNewSend = () => {
+    if (sendStatus === "active" || secretStatus === "active") {
+      return;
+    }
+    setSendStatus("idle");
+    setSecretStatus("idle");
+    setNewSends((n) => n + 1);
+    if (route !== "send") {
+      // Past navigate(): its link rule still holds the lock that this render ends.
+      history.pushState(null, "", localizedPath(FILE_HREF, lang));
+      setPlace(where());
+    }
+  };
   // Without Web Crypto the send, secret and receive pages show only the secure-connection screen.
   const holdsTransfer = route === "send" || route === "secret" || route === "receive";
   const insecureShown = !secure && holdsTransfer;
@@ -308,6 +325,8 @@ export function App({
                 kind="file"
                 locked={lock !== undefined}
                 onStatus={setSendStatus}
+                newSend={newSends}
+                onNewSend={startNewSend}
                 preview={preview?.send}
                 shown={route === "send"}
               />
@@ -319,6 +338,8 @@ export function App({
                 kind="text"
                 locked={lock !== undefined}
                 onStatus={setSecretStatus}
+                newSend={newSends}
+                onNewSend={startNewSend}
                 preview={preview?.secret}
                 shown={route === "secret"}
               />

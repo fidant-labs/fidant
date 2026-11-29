@@ -13,6 +13,7 @@ import {
   openTraces,
   recipientRow,
 } from "../src/fixtures.ts";
+import { base32Token } from "../src/leaks/canary.ts";
 import {
   addRecipient,
   type Demo,
@@ -132,7 +133,7 @@ for (const size of [0, 48 * 1024 - 1, 48 * 1024, 48 * 1024 + 1]) {
   });
 }
 
-test("Send another file clears the list and the file, keeps the name, and a new file delivers", async ({
+test("Send a new file or secret clears both modes, keeps the name, and a new file delivers", async ({
   demo,
   leaks,
   canary,
@@ -140,9 +141,20 @@ test("Send another file clears the list and the file, keeps the name, and a new 
   const first = makeFile(leaks, canary, 1000);
   const from = makeName(leaks, canary, "David");
   const sender = await openSender(demo, first, from);
+  // A secret drafted in the other mode, which the new send clears too.
+  const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
+  const draft = base32Token(canary.fork("draft secret"), 40);
+  leaks.watchContent("draft secret", draft);
+  await toggle.getByRole("link", { name: "Secret" }).click();
+  await sender.getByLabel("Your secret").fill(draft);
+  // The app moves focus to the heading after the page shows; wait for it, so it takes no focus later.
+  const fileHeading = sender.getByRole("heading", { name: "Send a file", level: 1 });
+  await toggle.getByRole("link", { name: "File" }).click();
+  await expect(fileHeading).toBeFocused();
+  await expect(sender.getByText(first.name, { exact: true })).toBeVisible();
   const anna = makeName(leaks, canary, "Anna");
   const firstLink = await addRecipient(leaks, sender, anna);
-  const again = sender.getByRole("button", { name: "Send another file" });
+  const again = sender.getByRole("button", { name: "Send a new file or secret" });
   // Only once nothing is on its way.
   await expect(again).toHaveCount(0);
   // Step 2's Continue leads to the links until the sender has reached them and one of them moves.
@@ -152,7 +164,6 @@ test("Send another file clears the list and the file, keeps the name, and a new 
   await expect(toLinks).toBeEnabled();
   // On its way, so the toggle can't switch to a secret until the lock ends below, and the header's
   // Send shows a live dot.
-  const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
   await expect(toggle.getByRole("button", { name: "Secret" })).toBeDisabled();
   const liveDot = sender
     .locator("header nav")
@@ -178,8 +189,16 @@ test("Send another file clears the list and the file, keeps the name, and a new 
   await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
   await expect(sender.getByText(first.name)).toHaveCount(0);
   await expect(sender.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
-  await expect(sender.getByLabel("Your name")).toHaveValue(from);
-  await expect(sender.getByLabel("Your name")).toBeEnabled();
+  await expect(sender.locator("#from")).toHaveValue(from);
+  await expect(sender.locator("#from")).toBeEnabled();
+  await expect(recipientRow(sender, anna)).toHaveCount(0);
+  await expect(liveDot).toHaveCount(0);
+  // The secret page is empty too, and going there and back keeps this page as it is.
+  await toggle.getByRole("link", { name: "Secret" }).click();
+  await expect(sender.getByLabel("Your secret")).toHaveValue("");
+  await toggle.getByRole("link", { name: "File" }).click();
+  await expect(fileHeading).toBeFocused();
+  await expect(sender.getByText(first.name)).toHaveCount(0);
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });

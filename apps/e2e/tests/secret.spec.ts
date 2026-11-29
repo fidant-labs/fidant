@@ -205,6 +205,17 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   await expect(toggle.getByRole("button", { name: "File" })).toBeDisabled();
   expect(await page.evaluate(() => (globalThis as { pickerCalls?: number }).pickerCalls)).toBe(0);
   expect(downloads).toEqual([]);
+
+  // Clearing the send opens an empty file page and leaves the secret page empty too.
+  await sender.getByRole("button", { name: "Send a new file or secret" }).click();
+  await expect(sender).toHaveURL(/\/send\/file$/);
+  await expect(sender.getByLabel("Choose a file")).toBeFocused();
+  await toggle.getByRole("link", { name: "Secret" }).click();
+  await expect(sender).toHaveURL(/\/send\/secret$/);
+  await expect(field).toHaveValue("");
+  await expect(sender.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
+  await expect(recipientRow(sender, name)).toHaveCount(0);
+  await expect(sender.locator("#secret-from")).toHaveValue(from);
 });
 
 test("a pasted text over 10,000 characters stays whole and can't be shared until shortened", async ({

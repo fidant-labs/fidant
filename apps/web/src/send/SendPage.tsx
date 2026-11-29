@@ -5,7 +5,7 @@
 // Wiring (see lib/peer.ts and lib/sender-state.ts):
 // - On mount, connect to the signaling server and host every link ID on the
 //   list, with whether recipients may use our TURN relay; re-host the full
-//   list whenever the hosted links change (an add, a remove, Send another, a link the check locked, or a
+//   list whenever the hosted links change (an add, a remove, a new send, a link the check locked, or a
 //   link replaced after a refused email), every change of the relay checkbox and
 //   every reconnect, and again REHOST_AFTER_MS after `already-hosted` while
 //   the server still holds the old socket. When the socket drops, recipients
@@ -240,6 +240,8 @@ export function SendPage({
   kind,
   locked,
   onStatus,
+  newSend,
+  onNewSend,
   preview,
   shown = true,
 }: {
@@ -253,6 +255,10 @@ export function SendPage({
   shown?: boolean;
   /** Told "active" while any recipient is unfinished, the same test that guards closing the tab, and "done" once all have the file or text. */
   onStatus(status: TransferStatus): void;
+  /** Changes each time the sender starts a new send, from either mode: the page then clears itself. */
+  newSend: number;
+  /** "Send a new file or secret": clears both modes' pages and opens file mode (App). */
+  onNewSend(): void;
   preview?: SendPreview | undefined;
 }) {
   const { t, lang } = useI18n();
@@ -263,7 +269,7 @@ export function SendPage({
   const [hash, setHash] = useState<Hash>({ status: "none" });
   const [sender, setSender] = useState<SenderState>(initialSenderState);
   const [lostServer, setLostServer] = useState(false);
-  // Only in page memory; kept through Send another, which adds a marker line.
+  // Only in page memory; kept through a new send, which adds a marker line.
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
   const [nameError, setNameError] = useState<ErrorOf<"nameError">>("");
@@ -548,7 +554,7 @@ export function SendPage({
     const next = update(senderRef.current, action);
     const changed = next.state !== senderRef.current;
     if (changed) {
-      // Every way a link comes or goes: add, remove, Send another, an email refusal replacing it.
+      // Every way a link comes or goes: add, remove, a new send, an email refusal replacing it.
       const after = next.state.recipients.map((r) => r.linkId);
       for (const link of before.filter((id) => !after.includes(id))) {
         trace({ t: "link-removed", link });
@@ -574,7 +580,7 @@ export function SendPage({
     for (const effect of next.effects) {
       runEffect(effect);
     }
-    // Adding, removing, Send another, a check locking a link or a refused email replacing a link
+    // Adding, removing, a new send, a check locking a link or a refused email replacing a link
     // changes what to host.
     if (hostedLinks(next.state).join() !== hosted) {
       host();
@@ -948,15 +954,36 @@ export function SendPage({
     });
   };
 
-  // Offered once every link has delivered, so nothing on its way is cut off. Like Remove on
-  // every card: each link stops being hosted. The name stays, now unlocked.
-  const onSendAnother = () => {
+  // "Send a new file or secret", offered once every link has delivered, so nothing on its way is cut
+  // off, clears this page, from either mode. Like Remove on every card: each link stops being hosted.
+  // The name stays, now unlocked.
+  const startOver = () => {
+    const hadRecipients = senderRef.current.recipients.length > 0;
+    const hosted = hostedLinks(senderRef.current).join();
+    const relayChanged = !allowRelayRef.current;
+    allowRelayRef.current = true;
+    setAllowRelay(true);
     dispatchRef.current({ type: "reset" });
-    trace({ t: "new-transfer" });
+    if (relayChanged && hostedLinks(senderRef.current).join() === hosted) {
+      host();
+    }
+    // The other mode's page clears too, but it held no transfer, so its log gets no marker.
+    if (hadRecipients) {
+      trace({ t: "new-transfer" });
+    }
     setChecks({});
     prepare(undefined);
+    const input = document.getElementById(id("file"));
+    if (!text && input instanceof HTMLInputElement) {
+      input.value = "";
+    }
     setFileError("");
     setNameError("");
+    setFromError("");
+    setEmailError(false);
+    setUseEmail(false);
+    setLinkKind("plain");
+    setNotifyAnswer(undefined);
     setContinued(false);
     setCue(null);
     const box = document.getElementById("secret-text");
@@ -964,15 +991,29 @@ export function SendPage({
       box.value = "";
       setTextLength(0);
     }
-    // The frame comes after the render that brings back the picker and drops steps 2 and 3.
+    if (text) {
+      return;
+    }
+    // The frame comes after the render that brings back the picker and drops steps 2 and 3, and
+    // after App has moved focus to the page's heading.
     requestAnimationFrame(() => {
-      const top = document.getElementById(id("choose"));
+      const top = document.getElementById("choose");
       if (top) {
         glideTo(top);
       }
-      document.getElementById(text ? "secret-text" : "file")?.focus({ preventScroll: true });
+      document.getElementById("file")?.focus({ preventScroll: true });
     });
   };
+  // Only a new send after the page mounted clears it. The file page is the exception: a new send
+  // opens it, so when it mounts with a count above 0 the new send is what mounted it, and it still
+  // takes focus.
+  const seenNewSend = useRef(text ? newSend : 0);
+  useEffect(() => {
+    if (newSend !== seenNewSend.current) {
+      seenNewSend.current = newSend;
+      startOver();
+    }
+  }, [newSend]);
 
   const hasRecipients = sender.recipients.length > 0;
   // A label while the file can still be changed, plain text once the list locks it.
@@ -1295,7 +1336,7 @@ export function SendPage({
         {(file || text) && (
           // One line that is always there: the file's status, then the lock's hint. Both share a
           // grid cell and the hidden one keeps its space, so neither moves the page (see SwapLabel).
-          // Once a link has delivered, Send another file in the bottom bar is the way out instead.
+          // Once a link has delivered, Send a new file or secret in the bottom bar is the way out instead.
           // Its first line sits in the gap above step 2, so the gap is as tall as step 2's above step 3.
           <p class={`mt-2 -mb-[calc(0.5rem+1lh)] grid ${hint}`}>
             <span
@@ -1616,9 +1657,9 @@ export function SendPage({
                 </span>
               </span>
             </p>
-            {/* Once there is a link, Notify me while sending, the browser's answer and Send another
-              file once done share one grid cell. Send another is only there once done, so while
-              sending the cell is as narrow as the bell and the bar's text keeps to two rows. */}
+            {/* Once there is a link, Notify me while sending, the browser's answer and Send a new
+              file or secret once done share one grid cell. That button is only there once done, so
+              while sending the cell is as narrow as the bell and the bar's text keeps to two rows. */}
             {(hasRecipients || canAskToNotify || notifyAnswer) && (
               <div class="grid flex-none items-center justify-items-end">
                 <Button
@@ -1659,10 +1700,11 @@ export function SendPage({
                   <Button
                     type="button"
                     size="sm"
-                    className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60"
-                    onClick={onSendAnother}
+                    // On a phone it wraps to two short rows rather than squeezing the bar's text.
+                    className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-32 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
+                    onClick={onNewSend}
                   >
-                    {(text ? t.secret : t.send).sendAnother}
+                    {t.send.newSend}
                   </Button>
                 )}
               </div>
