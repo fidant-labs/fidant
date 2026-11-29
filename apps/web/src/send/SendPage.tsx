@@ -45,7 +45,8 @@
 //   (onPath), which is not reported to the server a second time.
 // - The relay is off unless the sender allows it (decision 0036). The server's
 //   `turn-up` → reducer `turn-up`; the peer's onSetupStalled → reducer `stalled`,
-//   which with a relay up ends the attempt and asks the sender on the card.
+//   which with a relay up ends the attempt and asks the sender on the card,
+//   or, with the box ticked by then, answers at once as `allow` does.
 //   The page reports that attempt's path as failed. The card's button, or
 //   ticking the checkbox, → reducer `allow`, whose `host` effect sends the
 //   grant before its `refuse` makes the recipient join again. While an ask is
@@ -527,12 +528,13 @@ export function SendPage({
         if (connectionsRef.current.get(linkId) !== connection) {
           return;
         }
-        // With a relay up the reducer ends the attempt here and asks the sender (decision 0036).
+        // With a relay up the reducer ends the attempt here and asks the sender, or with the box
+        // ticked grants the relay at once as the button would (decision 0036).
         const latest = findRecipient(senderRef.current, linkId);
         if (latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
           sendPath(linkId, connection, "failed");
         }
-        dispatch({ type: "stalled", linkId });
+        dispatch({ type: "stalled", linkId, allowRelay: allowRelayRef.current });
       },
       onClose(reason, _detail, name) {
         trace({ t: "peer-closed", link: linkId });

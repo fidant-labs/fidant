@@ -1083,7 +1083,7 @@ export const en = {
         heading: "Allowing the relay",
         body: [
           'The relay is off unless the sender allows it. Ticking "Use our relay if needed" before sending allows it for that whole send. Otherwise our server gives the send no relay credentials, only the STUN address, so an unmodified browser can\'t use the relay.',
-          "When a link hasn't connected 3 seconds after the recipient answers and the relay is available, the sender's page asks the sender to allow the relay for that one link, with a sound and, if notifications are on, a notification. Our server told both pages that the relay is available, so the recipient's page waits instead of giving up. When the sender allows it, the page tells our server which link, the recipient's page connects again by itself, and that new connection gets relay credentials. Our server keeps the allowed links in memory while the sender's page is connected and never logs them.",
+          "When a link hasn't connected 3 seconds after the recipient answers and the relay is available, the sender's page asks the sender to allow the relay for that one link, with a sound and, if notifications are on, a notification. If the sender has ticked the box by then, the page allows the relay at once instead of asking. Our server told both pages that the relay is available, so the recipient's page waits instead of giving up. When the sender allows it, the page tells our server which link, the recipient's page connects again by itself, and that new connection gets relay credentials. Our server keeps the allowed links in memory while the sender's page is connected and never logs them.",
           "The sender's browser also enforces the choice itself: it starts the connection without relay credentials, whatever our server sends. As a backstop, if the sender's browser still sees a relayed connection, it ends it. The backstop is best effort: a modified recipient can hide that its side goes through a relay.",
           "The limit: a modified recipient can still send its side through our relay with credentials from another pairing, or through any public relay. That recipient has the key anyway. The choice decides which infrastructure carries the encrypted traffic, not who can read the file.",
         ],
@@ -1405,7 +1405,7 @@ export const en = {
             ["", "Both IP addresses, the link ID and which page is paired with which link."],
             [
               "",
-              "Whether the sender allows our relay, and the links the sender allowed it for when asked. It never writes them to its log.",
+              "Whether the sender allows our relay, and the links the sender allowed it for one at a time. It never writes them to its log.",
             ],
             ["", "Encrypted setup messages pass through it and aren't kept. It can't read them."],
             [
@@ -1462,7 +1462,7 @@ export const en = {
             ["norelay", "If your page sees a relayed connection anyway: that it ended it."],
             [
               "direct,relay",
-              "If you allowed our relay only when your page asked you: a line that the first connection failed, then a second line that the recipient joined, which hint that you allowed it. Your answer and the refusal that makes the recipient's page join again aren't logged.",
+              "If you allowed our relay only when your page asked you, or by ticking the box while that link was connecting: a line that the first connection failed, then a second line that the recipient joined, which hint that you allowed it. Your answer and the refusal that makes the recipient's page join again aren't logged.",
             ],
             [
               "",
