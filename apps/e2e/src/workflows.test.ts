@@ -12,6 +12,7 @@ const parse = (name: string): Record<string, unknown> => {
 const safeEvents = ["push", "pull_request", "schedule", "workflow_dispatch"];
 const reviewCondition = [
   "github.event.pull_request.head.repo.full_name == github.repository &&",
+  "github.event.pull_request.base.ref == 'main' &&",
   `contains(fromJSON('[633855,12341157]'), github.event.pull_request.user.id) &&`,
   "github.event.pull_request.draft == false",
 ].join(" ");
@@ -38,7 +39,7 @@ test("every workflow runs only on push, pull_request, schedule or workflow_dispa
   }
 });
 
-test("the Claude review runs only for maintainers' pull requests from this repository", () => {
+test("the Claude review runs only for maintainers' pull requests from this repository into main", () => {
   const jobs = Object.entries(
     (parse("claude-review.yml").jobs ?? {}) as Record<string, { if?: unknown }>,
   );
@@ -47,4 +48,20 @@ test("the Claude review runs only for maintainers' pull requests from this repos
     const condition = typeof job.if === "string" ? job.if.replace(/\s+/g, " ").trim() : job.if;
     assert.equal(condition, reviewCondition, `job ${id}`);
   }
+});
+
+test("the Claude review run fails after posting a review that is not an approval", () => {
+  const jobs = parse("claude-review.yml").jobs as Record<
+    string,
+    { steps?: { name?: string; id?: string; if?: unknown; run?: string }[] }
+  >;
+  const steps = jobs.review?.steps ?? [];
+  const submit = steps.findIndex((s) => s.name === "Submit review");
+  assert.ok(submit >= 0, "no Submit review step");
+  assert.equal(steps[submit]?.id, "submit");
+  assert.match(steps[submit]?.run ?? "", /echo "event=\$event" >> "\$GITHUB_OUTPUT"\n$/);
+  const last = steps.at(-1);
+  assert.equal(steps.length, submit + 2, "the failing step comes right after Submit review");
+  assert.equal(last?.if, "steps.submit.outputs.event != 'APPROVE'");
+  assert.match(last?.run ?? "", /\bexit 1\b/);
 });
