@@ -53,7 +53,10 @@ async function measureSteps(recipients: Locator, links: Locator) {
   return { step2, ...step3 };
 }
 
-/** Whether step 2 still fills the window below the header, so step 3 waits below the fold. */
+/**
+ * Whether step 2 still fills the window below the header, so step 3 waits below the fold. Step 2's
+ * min-height leaves room for the header by the same 4rem as step 3's scroll margin.
+ */
 async function step2Fills(recipients: Locator, links: Locator): Promise<boolean> {
   const { step2, view, margin } = await measureSteps(recipients, links);
   return step2 >= view - margin - 1;
@@ -65,9 +68,6 @@ async function step2Fills(recipients: Locator, links: Locator): Promise<boolean>
  */
 async function recordSteps(recipients: Locator, links: Locator) {
   const step2 = await recipients.elementHandle();
-  if (!step2) {
-    throw new Error("Add recipients is gone");
-  }
   return links.evaluateHandle((heading, step2) => {
     const step3 = heading.closest("section");
     if (!step3) {
