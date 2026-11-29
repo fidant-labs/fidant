@@ -1643,6 +1643,15 @@ test.describe("the relay box", () => {
       }
     });
 
+    // The relay's timer can't verify the server's self-signed certificate, so pin it.
+    const pinServerCertificate = () =>
+      inRelay(
+        "sh",
+        "-c",
+        `timeout 5 openssl s_client -connect ${serverIp}:443 </dev/null 2>/dev/null \
+          | openssl x509 >/tmp/app.pem`,
+      );
+
     test("takes its secret from the server's hand-out, which then finds it up", async () => {
       test.setTimeout(240_000);
       const master = await readFile(
@@ -1659,13 +1668,7 @@ test.describe("the relay box", () => {
         ) as { id: string; up: boolean }[];
       const marker = randomBytes(8).toString("hex");
       try {
-        // The relay's timer can't verify the server's self-signed certificate, so pin it.
-        await inRelay(
-          "sh",
-          "-c",
-          `timeout 5 openssl s_client -connect ${serverIp}:443 </dev/null 2>/dev/null \
-            | openssl x509 >/tmp/app.pem`,
-        );
+        await pinServerCertificate();
         expect(await inRelay("cat", "/var/lib/fidant-relay/current")).toBe(`${secret}\n`);
         expect(await status()).toContainEqual({ id: "sto", up: false });
 
@@ -1702,8 +1705,140 @@ test.describe("the relay box", () => {
         await applyRelaySecret(secret);
       }
     });
+
+    // After the hand-out test, which expects the relay down at its start.
+    test("ends a leaked secret only through record 0038's gate", async () => {
+      test.setTimeout(150_000);
+      const { save, gate, check } = await runbook();
+      const master = await readFile(
+        join(process.env.FIDANT_E2E_COTURN_DIR ?? "", "relay-master"),
+        "utf8",
+      );
+      const derived = relaySecret(master.trim(), "sto");
+      const derivedHash = sha256Hex(Buffer.from(`${derived}\n`));
+      const dir = "/var/lib/fidant-relay";
+      const dropIn = "/run/systemd/system/fidant-relay-secret.service.d";
+      // With `trust`, a plain start of the service fetches the server's secret, as the runbook's
+      // does. `limit`: the test starts it more often than systemd's default limit, 5 in 10 s.
+      const trust = ["ca.conf", "[Service]\\nEnvironment=CURL_CA_BUNDLE=/tmp/app.pem\\n"] as const;
+      const limit = ["limit.conf", "[Unit]\\nStartLimitIntervalSec=0\\n"] as const;
+      const dropIns = (...files: (readonly [string, string])[]) =>
+        inRelay(
+          "sh",
+          "-c",
+          [
+            `rm -rf ${dropIn}`,
+            `mkdir -p ${dropIn}`,
+            ...files.map(([name, body]) => `printf '${body}' >${dropIn}/${name}`),
+            "systemctl daemon-reload",
+          ].join(" && "),
+        );
+      const fetch = "systemctl start fidant-relay-secret.service";
+      // A new random secret sealed on the relay, as a hand-out of it, so no value is in argv.
+      const handOutNew = `openssl rand -hex 32 | tr -d '\\n' | openssl pkeyutl -encrypt -pubin \
+        -inkey /etc/fidant-relay/relay.pub -pkeyopt rsa_padding_mode:oaep \
+        -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 | base64 -w0 | fidant-relay-apply-secret`;
+      const leak = () => applyRelaySecret(randomBytes(32).toString("hex"));
+      const stored = async () =>
+        sha256Hex(
+          Buffer.from(await inRelay("sqlite3", `${dir}/turndb`, "SELECT value FROM turn_secret")),
+        );
+      const current = async () => sha256Hex(Buffer.from(await inRelay("cat", `${dir}/current`)));
+      try {
+        await pinServerCertificate();
+        await inRelay("systemctl", "stop", "fidant-relay-secret.timer");
+        // A timer run that started before the stop goes on: let it end before the drop-in.
+        await expect
+          .poll(() =>
+            inRelay(
+              "systemctl",
+              "show",
+              "-p",
+              "ActiveState",
+              "--value",
+              "fidant-relay-secret.service",
+            ),
+          )
+          .not.toBe("activating\n");
+        await dropIns(limit, trust);
+
+        // The runbook in one shell, under dash and bash: the new secret arrives between the steps.
+        for (const shell of ["sh", "bash"]) {
+          await leak();
+          const pid = await coturnPid();
+          expect(await inRelay(shell, "-c", [save, fetch, gate].join("\n")), shell).toBe(
+            "saved\nrestarted\n",
+          );
+          expect(await coturnPid(), shell).not.toBe(pid);
+          expect(await stored(), shell).toBe(derivedHash);
+          expect(await current(), shell).toBe(derivedHash);
+          expect(await inRelay(shell, "-c", check), shell).toBe("clean\n");
+        }
+
+        // Step 1 after the new secret arrived saves the new one, which the gate refuses.
+        await leak();
+        const pid = await coturnPid();
+        expect(await inRelay("sh", "-c", [fetch, save, gate].join("\n"))).toBe(
+          "saved\ncurrent unchanged\n",
+        );
+        expect(await coturnPid()).toBe(pid);
+
+        // The server's secret leaked, and a hand-out of it comes after the new one: here the
+        // gate's own fetch brings it back as current, beside the new one in the database.
+        await inRelay("sh", "-c", fetch);
+        expect(await inRelay("sh", "-c", [save, handOutNew, gate, gate].join("\n"))).toBe(
+          "saved\ndatabase differs from current\ncurrent unchanged\n",
+        );
+        expect(await current()).toBe(derivedHash);
+        expect(await coturnPid()).toBe(pid);
+
+        // Step 3 in another shell than step 1 holds no hash.
+        await leak();
+        expect(await inRelay("sh", "-c", save)).toBe("saved\n");
+        expect(await inRelay("sh", "-c", gate)).toBe("nothing saved\n");
+        // And as another user than root.
+        expect(
+          await inRelay(
+            ..."setpriv --reuid=65534 --regid=65534 --clear-groups sh -c".split(" "),
+            gate,
+          ),
+        ).toBe("not root\n");
+
+        // A fetch that fails leaves the leaked secret current.
+        await dropIns(limit);
+        expect(await inRelay("sh", "-c", [save, fetch, gate].join("\n"))).toBe(
+          "saved\ncurrent unchanged\n",
+        );
+        expect(await coturnPid()).toBe(pid);
+      } finally {
+        await dropIns();
+        await inRelay("rmdir", dropIn);
+        await inRelay("systemctl", "reset-failed", "fidant-relay-secret.service");
+        // As the hand-out test left it: the group's secret current and the server's previous.
+        await inRelay("rm", "-f", `${dir}/previous`, `${dir}/previous-since`);
+        await applyRelaySecret(derived);
+        await applyRelaySecret(secret);
+        await inRelay("systemctl", "start", "fidant-relay-secret.timer");
+      }
+    });
   });
 });
+
+/** The three commands of record 0038's runbook, read from the record so the two can't drift. */
+async function runbook(): Promise<{ save: string; gate: string; check: string }> {
+  const record = await readFile(
+    new URL("../../../docs/decisions/0038-leaked-relay-secret.md", import.meta.url),
+    "utf8",
+  );
+  const blocks = [...record.matchAll(/^```sh\n([\s\S]*?)^```$/gm)].map(([, body]) => body ?? "");
+  expect(blocks).toHaveLength(3);
+  const find = (marker: string) => {
+    const found = blocks.filter((block) => block.includes(marker));
+    expect(found, marker).toHaveLength(1);
+    return found[0] ?? "";
+  };
+  return { save: find("before=$("), gate: find("echo restarted"), check: find("echo clean") };
+}
 
 // The signaling image (apps/server/Dockerfile) behind the load balancer stand-in (networks/alb).
 test.describe("the signaling image", () => {
