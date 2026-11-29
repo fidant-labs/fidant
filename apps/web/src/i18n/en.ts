@@ -1405,7 +1405,7 @@ export const en = {
             ["", "Both IP addresses, the link ID and which page is paired with which link."],
             [
               "",
-              "Whether the sender allows our relay, and the links the sender allowed it for when asked. It never writes them to its log.",
+              "Whether the sender allows our relay, and the links the sender allowed it for one at a time. It never writes them to its log.",
             ],
             ["", "Encrypted setup messages pass through it and aren't kept. It can't read them."],
             [

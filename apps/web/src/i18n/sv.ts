@@ -1356,7 +1356,7 @@ export const sv: Messages = {
             ],
             [
               "",
-              "Om avsändaren tillåter vårt relä, och länkarna som avsändaren tillät det för när den tillfrågades. Den skriver aldrig in dem i sin logg.",
+              "Om avsändaren tillåter vårt relä, och länkarna som avsändaren tillät det för var för sig. Den skriver aldrig in dem i sin logg.",
             ],
             [
               "",

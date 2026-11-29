@@ -1492,7 +1492,8 @@ test("a stall that locks the link with the box ticked locks it with no ask and n
     state = result.state;
     if (i < CHECK_ATTEMPTS) {
       assert.equal(findRecipient(state, linkId)?.relay, true);
-      // The grant gives the next join our relay; the server here says none is up.
+      // A server that heeds the grant would give the next join our relay; this one ignores it
+      // and says no relay was allowed, so each attempt still stalls under `turn` false.
       continue;
     }
     const locked = findRecipient(state, linkId);
