@@ -1747,14 +1747,17 @@ export function SendPage({
           >
             {/* All three texts share one grid cell, the hidden ones keeping their space, so the bar is
               as tall at a step as while sending and when done, whichever text wraps to more lines
-              (see SwapLabel). The text gives way on a narrow phone, hyphenating a long word, or
-              breaking it where the browser can't, so the buttons beside it stay on the screen. */}
+              (see SwapLabel). Once every link has delivered, the other two are gone for good: they
+              leave the cell, so the narrower text beside Send a new file or secret sets its height
+              alone and fits in three rows at 320 px. The text gives way on a narrow phone,
+              hyphenating a long word, or breaking it where the browser can't, so the buttons beside
+              it stay on the screen. */}
             <p
               class="m-0 grid min-w-0 flex-1 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
               aria-hidden="true"
             >
               <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${hasRecipients ? "invisible" : ""}`}
+                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : hasRecipients ? "invisible" : ""}`}
               >
                 <span class="flex size-4 flex-none items-center justify-center">
                   <span class="size-2 rounded-full bg-muted-foreground" />
@@ -1762,7 +1765,7 @@ export function SendPage({
                 <span>{stepText}</span>
               </span>
               <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${unfinished ? "" : "invisible"}`}
+                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "" : "invisible"}`}
               >
                 {/* In a box as wide as the check that replaces it, so the text starts at the same place. */}
                 <span class="flex size-4 flex-none items-center justify-center">
@@ -1774,7 +1777,7 @@ export function SendPage({
                 </span>
               </span>
               <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "" : "invisible"}`}
+                class={`col-start-1 row-start-1 flex items-center gap-2 sm:gap-3 ${allDone ? "" : "invisible"}`}
               >
                 <Icon name="check" class="size-4 flex-none" />
                 <span>
@@ -1828,8 +1831,9 @@ export function SendPage({
                   <Button
                     type="button"
                     size="sm"
-                    // On a phone it wraps to two short rows rather than squeezing the bar's text.
-                    className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-32 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
+                    // On a phone it wraps to two short rows rather than squeezing the bar's text,
+                    // narrow enough that the done text beside it keeps to three rows at 320 px.
+                    className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
                     onClick={onNewSend}
                   >
                     {t.send.newSend}
