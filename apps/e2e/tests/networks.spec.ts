@@ -334,12 +334,32 @@ for (const row of scenarios) {
         // Paused only now: the server still counts the relay as up when the recipient joins, so
         // `joined` offers a relay that doesn't answer. Two failed checks, 10 s or more, take it down.
         await pauseRelay();
+        const pausedAt = Date.now();
         await recipient.page.goto(link);
         // The sender's page makes its connection on `joined`.
         await expect
           .poll(async () => (await readPeerConnections(sender.page)).length, { timeout: 5_000 })
           .toBeGreaterThan(0);
-        expect(await someRelayUp()).toBe(true);
+        // The row needs a `joined` that offered the paused relay. That is a race this test can lose
+        // if the page loads slowly (FID-357), so a loss says how long the pause had lasted.
+        const joined = (await observed("recipient").records()).flatMap((record) => {
+          if (record.type !== "frame-received") {
+            return [];
+          }
+          const message = JSON.parse(record.payload) as {
+            t?: string;
+            iceServers?: { urls: string[] }[];
+          };
+          return message.t === "joined" ? [{ at: Date.parse(record.time), message }] : [];
+        })[0];
+        expect(joined, "the recipient got no `joined`").toBeDefined();
+        const relayUrls = (joined?.message.iceServers ?? [])
+          .flatMap((server) => server.urls)
+          .filter((url) => /^turns?:/.test(url));
+        expect(
+          relayUrls.length,
+          `\`joined\` came ${(((joined?.at ?? pausedAt) - pausedAt) / 1000).toFixed(1)} s after coturn was paused and offered no relay: the server had already counted it down (two failed checks, 10 s or more), so the page loaded too slowly for this row.`,
+        ).toBeGreaterThan(0);
         // Exact: the problem's title alone, not a longer text that contains it.
         await expect(
           recipient.page.getByText("Couldn't connect to the sender's computer", { exact: true }),
