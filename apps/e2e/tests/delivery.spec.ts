@@ -242,10 +242,18 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await expect(toggle.getByRole("button", { name: "Secret" })).toBeDisabled();
   // Step 3 is still below the fold, so Continue still leads there.
   await expect(toLinks).toBeEnabled();
-  await toLinks.click();
-  await expect(toLinks).toBeDisabled();
-  // Reaching step 3 closes the gap below step 2, and step 3 stays at the top.
-  await expectStepAtTop(links);
+  // Paging down from Continue until step 3 reaches the top turns Continue off under the focus,
+  // which goes to the first card, as a click would send it, not to the page. The card has
+  // delivered and has no button left, so its status line takes it.
+  await toLinks.focus();
+  await expect(async () => {
+    await sender.keyboard.press("PageDown");
+    await expect(toLinks).toBeDisabled({ timeout: 500 });
+  }).toPass();
+  await expect(
+    sender.locator("[data-status]", { hasText: `Delivered through ${anna}'s link` }),
+  ).toBeFocused();
+  // Reaching step 3 closes the gap below step 2.
   await expect.poll(() => step2Fills(recipients, links)).toBe(false);
 
   await again.click();

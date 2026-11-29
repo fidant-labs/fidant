@@ -1,9 +1,9 @@
 // English text. sv.ts must have the same keys; messages.test.ts checks it.
 // Plain strings, or functions for text with numbers or names in it.
 
-import type { ConnectionPath, ErrorCode, LogFields } from "@fidant/protocol";
+import type { ConnectionPath, ErrorCode, LogFields, LoggedRefusal } from "@fidant/protocol";
 import type { Line } from "../how/traces.ts";
-import type { LoggedRefusal, Role, Stated, What, Where, Who } from "../lib/trace-log.ts";
+import type { Role, Stated, What, Where, Who } from "../lib/trace-log.ts";
 
 /** A place on the /how/traces explorer and the traces it keeps. */
 export type Place = { name: string; kept: string; never: string; lines: readonly Line[] };

@@ -65,6 +65,8 @@ export type RefuseReason = (typeof REFUSE_REASONS)[number];
  */
 export const REFUSED_REASONS = [...REFUSE_REASONS, "starting"] as const;
 export type RefusedReason = (typeof REFUSED_REASONS)[number];
+/** A refusal reason the server writes to its log: every one but `turn` (decision 0036). */
+export type LoggedRefusal = Exclude<RefusedReason, "turn">;
 
 /**
  * How a sender's connection to a recipient ended up: directly, directly through a STUN-found
@@ -107,11 +109,7 @@ export const UPGRADE_REJECT_REASONS = ["path", "origin", "full", "forwarded", "a
 export type UpgradeRejectReason = (typeof UPGRADE_REJECT_REASONS)[number];
 
 /** Every value the server may write in a log line's `reason` field. Never `turn` (decision 0036). */
-export type LogReason =
-  | Exclude<RefusedReason, "turn">
-  | UpgradeRejectReason
-  | CodeResult
-  | "unverified";
+export type LogReason = LoggedRefusal | UpgradeRejectReason | CodeResult | "unverified";
 
 /** The only events a log line may name. */
 export const LOG_EVENTS = [
