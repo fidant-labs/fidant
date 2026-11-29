@@ -220,11 +220,16 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await sender.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   const anna = makeName(leaks, canary, "Anna");
   const firstLink = await addRecipient(leaks, sender, anna);
-  // On the wire, the latest host message for Anna's link asks for the relay.
+  // On the wire, the latest host message for Anna's link allows the relay: for every link (`turn`),
+  // or for that link alone (`turnLinks`, 0036).
   const turnFor = async (link: string) => {
     const id = new URL(link).pathname.slice("/r/".length);
     const hosts = await messages(observed, "sender", "host");
-    return hosts.filter((m) => (m.links as string[]).includes(id)).at(-1)?.turn;
+    const last = hosts.filter((m) => (m.links as string[]).includes(id)).at(-1);
+    return (
+      last &&
+      (last.turn === true || (last.turnLinks as string[] | undefined)?.includes(id) === true)
+    );
   };
   await expect.poll(() => turnFor(firstLink)).toBe(true);
   // Step 2 still fills the window, so step 3 waits below the fold.
