@@ -290,7 +290,10 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   const mail = Boolean(process.env.FIDANT_E2E_MAILPIT);
   if (mail) {
     await useEmail.check();
-    await address.fill(addressFor(canary, "Carl"));
+    // Never added, so it may show nowhere.
+    const carl = addressFor(canary, "Carl");
+    leaks.watchText("address for Carl", carl);
+    await address.fill(carl);
   }
 
   // Every frame from the click on, until the old send is gone: none may show it next to a toggle
