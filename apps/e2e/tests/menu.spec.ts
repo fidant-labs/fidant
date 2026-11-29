@@ -387,6 +387,49 @@ test("scrolling over the traces drawer leaves the page behind it where it was", 
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
+// A modal Radix dialog injects a <style> that the CSP blocks, so the Sheet is used only non-modal
+// (docs/decisions/0038-non-modal-sheet-passes-the-csp.md).
+test("the traces drawer opens without a CSP violation", async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { cspViolations: string[] }).cspViolations = seen;
+    document.addEventListener("securitypolicyviolation", (event) =>
+      seen.push(`${event.effectiveDirective} ${event.blockedURI}`),
+    );
+  });
+  const logged: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /content.security.policy/i.test(message.text())) {
+      logged.push(message.text());
+    }
+  });
+  const violations = () =>
+    page.evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations);
+  await page.goto("/send");
+  const button = page.getByRole("button", { name: "Traces" });
+  const sheet = page.getByRole("dialog", { name: "Traces" });
+  // A phone, where it is a drawer over the page, and the default 1280 px, where it is a panel.
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    await button.click();
+    await expect(sheet).toBeVisible();
+    // Checked while open, as a modal sheet's overlay would also block the clicks that follow.
+    expect(await violations(), `${width} px, open`).toEqual([]);
+    expect(logged, `${width} px, open`).toEqual([]);
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toHaveCount(0);
+  }
+  expect(await violations()).toEqual([]);
+  expect(logged).toEqual([]);
+  // The check sees a violation: an inline <style> like the one a modal dialog adds is reported.
+  await page.evaluate(() => {
+    const style = document.createElement("style");
+    style.textContent = "html { color: red }";
+    document.head.append(style);
+  });
+  await expect.poll(violations).toEqual([expect.stringMatching(/^style-src/)]);
+});
+
 test("focus moved into the page while the traces panel slides out stays there", async ({
   page,
 }) => {
