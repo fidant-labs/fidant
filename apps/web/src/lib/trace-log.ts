@@ -20,7 +20,10 @@ import type {
 } from "@fidant/protocol";
 import type { OpenPath } from "./peer.ts";
 
-/** The most lines a log keeps; older ones are dropped first. */
+/**
+ * The most lines a log keeps. The oldest ended lines are dropped first; a line that is still open
+ * is never dropped, because the model reads what the server holds from the open lines.
+ */
 export const MAX_ENTRIES = 500;
 
 /** How many characters of a link ID the server logs, and this log shows. */
@@ -387,6 +390,21 @@ const SEEN_ON_CLOSE = new Set<What["kind"]>([
   "serverToken",
 ]);
 
+/** Drops the oldest ended lines past `MAX_ENTRIES`, and never an open one. */
+function trim(entries: TraceEntry[]): TraceEntry[] {
+  let excess = entries.length - MAX_ENTRIES;
+  if (excess <= 0) {
+    return entries;
+  }
+  return entries.filter((entry) => {
+    if (excess > 0 && entry.open === undefined) {
+      excess--;
+      return false;
+    }
+    return true;
+  });
+}
+
 /** Adds the lines for an event. Returns a new log; the old one is left as it was. */
 export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog {
   const entries = [...log.entries];
@@ -719,9 +737,8 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
             // The server rebound this side of the pairing to this socket, which the old socket's
             // close had ended on this page, so the pairing is open again. A page that never saw
             // the pairing has nothing to reopen.
-            const was = entries.some(
-              (entry) => entry.what.kind === "paired" && entry.what.link === message.link,
-            );
+            // The attempt is kept when its ended line may have been trimmed away.
+            const was = Object.hasOwn(attempts, message.link);
             if (was && !isOpen(`pair:${message.link}`)) {
               add(
                 { kind: "paired", link: message.link },
@@ -799,7 +816,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
 
   return {
     role: log.role,
-    entries: entries.length > MAX_ENTRIES ? entries.slice(-MAX_ENTRIES) : entries,
+    entries: trim(entries),
     resuming,
     tracking: {
       attempts,
