@@ -119,9 +119,13 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
     await expect(field).toHaveAttribute(attribute, value);
   }
   const link = await share(leaks, sender, text, from, name);
+  // On its way, so the toggle can't switch to a file.
+  const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
+  await expect(toggle.getByRole("button", { name: "File" })).toBeDisabled();
   await expect(field).toBeVisible();
   await expect.poll(() => field.evaluate((el) => (el as HTMLTextAreaElement).value)).toBe(text);
-  // The file page stays mounted and hidden, and its own panel closed, so this is the secret page's.
+  // The file page stays mounted and hidden, and the panel the pages share was never opened there,
+  // so the button opens this, the secret page's.
   const senderTraces = await openTraces(sender);
   await expect(senderTraces).toContainText("never the part of the link that unlocks it");
   await expect(senderTraces).not.toContainText(/\bfiles?\b/i);
@@ -197,8 +201,21 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   await expect(page.locator("main")).not.toContainText("bytes");
 
   await expect(delivered(sender, name)).toBeAttached();
+  // Its only link has delivered, but the one-send-at-a-time lock holds until the send is cleared.
+  await expect(toggle.getByRole("button", { name: "File" })).toBeDisabled();
   expect(await page.evaluate(() => (globalThis as { pickerCalls?: number }).pickerCalls)).toBe(0);
   expect(downloads).toEqual([]);
+
+  // Clearing the send opens an empty file page and leaves the secret page empty too.
+  await sender.getByRole("button", { name: "Send a new file or secret" }).click();
+  await expect(sender).toHaveURL(/\/send\/file$/);
+  await expect(sender.getByLabel("Choose a file")).toBeFocused();
+  await toggle.getByRole("link", { name: "Secret" }).click();
+  await expect(sender).toHaveURL(/\/send\/secret$/);
+  await expect(field).toHaveValue("");
+  await expect(sender.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
+  await expect(recipientRow(sender, name)).toHaveCount(0);
+  await expect(sender.locator("#secret-from")).toHaveValue(from);
 });
 
 test("a pasted text over 10,000 characters stays whole and can't be shared until shortened", async ({
@@ -430,20 +447,34 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
   );
   // The page waits LOST_AFTER_MS (10 s) before it says so.
   await sender.clock.fastForward(10_000);
-  await expect(sender.getByRole("alert")).toHaveText(
-    "Lost the connection to the server. Trying to reconnect… Secrets already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
-  );
-  // It is a bar just below the header, and nothing on the page lies under it.
-  const header = await sender.getByRole("banner").boundingBox();
-  const bar = await sender.getByRole("alert").boundingBox();
+  const alert = sender.getByRole("alert");
+  // It is one bar just below the header, and nothing on the page lies under it.
+  const expectOneBar = async () => {
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toHaveAttribute("data-banner", "lost-server");
+    await expect(alert).toHaveText(
+      "Lost the connection to the server. Trying to reconnect… Secrets already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
+    );
+    const header = await sender.getByRole("banner").boundingBox();
+    const bar = await alert.boundingBox();
+    expect(header && bar).toBeTruthy();
+    if (header && bar) {
+      expect(bar.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+      expect(bar.y).toBeLessThanOrEqual(header.y + header.height + 1);
+      expect(bar.width).toBe(header.width);
+    }
+    return bar;
+  };
+  const bar = await expectOneBar();
   const title = await sender.getByRole("heading", { level: 1 }).boundingBox();
-  expect(header && bar && title).toBeTruthy();
-  if (header && bar && title) {
-    expect(bar.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
-    expect(bar.y).toBeLessThanOrEqual(header.y + header.height + 1);
-    expect(bar.width).toBe(header.width);
+  expect(bar && title).toBeTruthy();
+  if (bar && title) {
     expect(title.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   }
+  // Step 2 shows the same bar, still under the header after the glide, and no second copy.
+  await sender.getByLabel("Your secret").fill("x");
+  await continueToLinks(sender);
+  await expectOneBar();
 });
 
 test("a recipient whose browser can't read the received text is told so, with nothing to copy", async ({

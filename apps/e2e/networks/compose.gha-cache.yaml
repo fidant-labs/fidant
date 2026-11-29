@@ -35,7 +35,3 @@ services:
     build:
       cache_from: ["type=gha,scope=fidant-e2e-signal"]
       cache_to: ["type=gha,scope=fidant-e2e-signal,mode=max,ignore-error=true"]
-  pages:
-    build:
-      cache_from: ["type=gha,scope=fidant-e2e-node"]
-      cache_to: ["type=gha,scope=fidant-e2e-node,mode=max,ignore-error=true"]

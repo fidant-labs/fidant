@@ -132,21 +132,63 @@ harness("a recipient gives up connecting after 30 seconds", async ({ actor, leak
   await expect(recipient.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
-harness("a recipient whose browser has no WebRTC is told so", async ({ actor, leaks, canary }) => {
-  const demo: Demo = { open: async (name) => (await actor(name)).page };
-  const sender = await openSender(demo, makeFile(leaks, canary, 10));
-  const link = await addRecipient(leaks, sender, makeName(leaks, canary, "Anna"));
+harness(
+  "a recipient whose browser has no WebRTC is told so",
+  async ({ actor, observed, leaks, canary }) => {
+    const demo: Demo = { open: async (name) => (await actor(name)).page };
+    const sender = await openSender(demo, makeFile(leaks, canary, 10));
+    const anna = makeName(leaks, canary, "Anna");
+    // With the safety number on, so a join from a browser that can't connect would use up one of the
+    // link's 5 attempts at the check.
+    const link = await addRecipient(leaks, sender, anna, true);
+    const card = recipientRow(sender, anna);
+    const cantConnect = "This browser can't connect to the sender";
+    /** The messages a page sent the server, by type. */
+    const sent = async (name: string) =>
+      (await observed(name).records()).flatMap((r) =>
+        r.type === "frame-sent" && !r.base64 ? [(JSON.parse(r.payload) as { t: string }).t] : [],
+      );
 
-  const recipient = await demo.open("recipient");
-  await recipient.addInitScript(() => {
-    delete (globalThis as { RTCPeerConnection?: unknown }).RTCPeerConnection;
-  });
-  await recipient.goto(link);
-  await expect(
-    recipient.getByRole("heading", { name: "This browser can't connect to the sender" }),
-  ).toBeVisible();
-  await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
-});
+    const recipient = await demo.open("recipient");
+    await recipient.addInitScript(() => {
+      delete (globalThis as { RTCPeerConnection?: unknown }).RTCPeerConnection;
+    });
+    await recipient.goto(link);
+    for (let reload = 0; ; reload++) {
+      await expect(recipient.getByRole("heading", { name: cantConnect })).toBeVisible();
+      await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
+      if (reload === 5) {
+        break;
+      }
+      await recipient.reload();
+    }
+    // The page saw it can't connect before it opened a socket, so the server never heard of it.
+    expect(
+      (await observed("recipient").records()).filter((r) => r.type === "websocket-open"),
+    ).toEqual([]);
+
+    // A browser whose certificate has no sha-256 fingerprint may reach the server, but never joins.
+    const noFingerprint = await demo.open("no-fingerprint");
+    await noFingerprint.addInitScript(() => {
+      RTCCertificate.prototype.getFingerprints = () => [];
+    });
+    await noFingerprint.goto(link);
+    await expect(noFingerprint.getByRole("heading", { name: cantConnect })).toBeVisible();
+    await expect(noFingerprint.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    expect(await sent("no-fingerprint")).not.toContain("join");
+
+    await expect(card.getByText(`Waiting for ${anna}'s link to be opened`)).toBeVisible();
+    await expect(card.getByText(`${anna}'s link was opened but couldn't connect`)).toHaveCount(0);
+
+    // No attempt at the check was used up, so a browser that can connect still gets the number.
+    const working = await demo.open("working");
+    await working.goto(link);
+    await expect(working.getByRole("heading", { name: "Safety number" })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(working.getByRole("heading", { name: "This link isn't active" })).toHaveCount(0);
+  },
+);
 
 harness("a recipient who can't reach the server is told so", async ({ actor, leaks, canary }) => {
   const { page: recipient } = await actor("recipient");

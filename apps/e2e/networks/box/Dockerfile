@@ -1,7 +1,7 @@
 # The POC box (apps/infra/box/user-data.sh) as a container: systemd as PID 1, with the app server,
 # HAProxy, Caddy, coturn and rsyslog as services. compose.yaml mounts the repo at /opt/fidant/current and
 # the files from boxFiles() in src/stack/box.ts at /box.
-# The node stage is also the server container's image (serverImage in src/stack/networks.ts), and
+# The node stage is also the server and pages containers' image (serverImage in src/stack/networks.ts), and
 # its major is .node-version's. The Ubuntu release matches the Lightsail blueprint. box.test.ts
 # checks all three. Dependabot moves both pins (.github/dependabot.yml).
 # node:26-bookworm, not slim: the server's certificate step shells out to openssl.
