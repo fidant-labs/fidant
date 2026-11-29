@@ -378,6 +378,8 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   const added = (await hosts()).slice(hostsBefore);
   expect(added.at(-1)?.turn).toBe(false);
   expect(added.map((h) => h.turn)).not.toContain(true);
+  // Nor is the relay allowed for any link alone (`turnLinks`, 0036).
+  expect(added.every((h) => !("turnLinks" in h))).toBe(true);
   await expect(sender.locator("#notify-answer")).toHaveCount(0);
   await expect(sender.getByRole("button", { name: "Notify me" })).toBeHidden();
   // A new send's first link brings back the tall step 2, so step 3 waits below the fold again.
