@@ -1108,6 +1108,9 @@ export function SendPage({
     .filter((r) => r.ask !== undefined)
     .map((r) => r.linkId)
     .join();
+  // Read when each alert fires, so a language change during an ask doesn't restart its schedule.
+  const askTextRef = useRef(t.send);
+  askTextRef.current = t.send;
   useEffect(() => {
     if (!asking || preview) {
       return;
@@ -1117,7 +1120,7 @@ export function SendPage({
       setTimeout(() => {
         beep(i + 1);
         close();
-        close = notify(t.send.askTitle, t.send.askBody, {
+        close = notify(askTextRef.current.askTitle, askTextRef.current.askBody, {
           requireInteraction: i === ALERT_AFTER_MS.length - 1,
         });
       }, ms),
@@ -1126,7 +1129,7 @@ export function SendPage({
       timers.forEach(clearTimeout);
       close();
     };
-  }, [asking]);
+  }, [asking, preview]);
   const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
   const doneText = (text ? t.secret : t.send).allDone;
   const barText = unfinished
