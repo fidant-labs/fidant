@@ -27,6 +27,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const seed = formatSeed(runSeed());
   process.env.FIDANT_E2E_SEED = seed;
   console.log(`Canary seed: ${seed} (set FIDANT_E2E_SEED to replay it)`);
+  if (process.env.FIDANT_E2E_LEAK_FULL === "1") {
+    console.log(
+      "Leak check: every content secret except the large-file samples gets base64 needles over its whole length",
+    );
+  }
 
   await resetObservations();
   // The registry holds the secrets tests watch, so it stays out of observations/, which CI uploads.
