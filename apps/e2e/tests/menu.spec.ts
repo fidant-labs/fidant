@@ -387,9 +387,9 @@ test("scrolling over the traces drawer leaves the page behind it where it was", 
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
-// A modal Radix dialog injects a <style> that the CSP blocks, so the Sheet is used only non-modal
-// (docs/decisions/0038-non-modal-sheet-passes-the-csp.md).
-test("the traces drawer opens without a CSP violation", async ({ page }) => {
+// A modal Radix dialog or menu injects a <style> that the CSP blocks, so the Sheet and the
+// footer's menus are used only non-modal (docs/decisions/0038-non-modal-sheet-passes-the-csp.md).
+test("the traces sheet and the theme menu open without a CSP violation", async ({ page }) => {
   await page.addInitScript(() => {
     const seen: string[] = [];
     (window as unknown as { cspViolations: string[] }).cspViolations = seen;
@@ -419,6 +419,13 @@ test("the traces drawer opens without a CSP violation", async ({ page }) => {
     await sheet.getByRole("button", { name: "Close" }).click();
     await expect(sheet).toHaveCount(0);
   }
+  // The footer's theme menu, a Radix DropdownMenu.
+  await page.locator("footer").getByRole("button", { name: "Theme" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  expect(await violations(), "theme menu, open").toEqual([]);
+  expect(logged, "theme menu, open").toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
   expect(await violations()).toEqual([]);
   expect(logged).toEqual([]);
   // The check sees a violation: an inline <style> like the one a modal dialog adds is reported.
@@ -428,6 +435,7 @@ test("the traces drawer opens without a CSP violation", async ({ page }) => {
     document.head.append(style);
   });
   await expect.poll(violations).toEqual([expect.stringMatching(/^style-src/)]);
+  await expect.poll(() => logged.length).toBe(1);
 });
 
 test("focus moved into the page while the traces panel slides out stays there", async ({
