@@ -7,6 +7,7 @@ import { relaySecret } from "../../server/src/relay-secret.ts";
 import {
   type Actor,
   allowRelay,
+  breakableSender,
   canaryFile,
   chooseFile,
   expect,
@@ -14,6 +15,7 @@ import {
   openTraces,
   test,
 } from "../src/fixtures.ts";
+import { holdSignal, signalsOf, tamperSignal } from "../src/interpose.ts";
 import { coturnLog, serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 
 // Recipients may use only relay candidates, once over UDP and once over TCP; the leak check scans coturn's log.
@@ -424,6 +426,77 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   const log = (await since(serverStdoutLog, stdoutStart)).toString();
   expect(log).toContain('{"event":"path","path":"failed"}');
   expect(log).not.toContain('"reason":"turn"');
+});
+
+test("a recipient whose direct route connects while it waits for the relay leaves the wait", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+
+  const { page: sender } = await actor("sender");
+  await sender.addInitScript(breakableSender);
+  // Without `turn-up` the sender's own stall keeps its connection instead of ending the attempt.
+  // Its `refuse` after the cut is dropped too, so only the dead peer tells the recipient's page.
+  await tamperSignal(sender, (message, sent) =>
+    (sent ? message.t === "refuse" : message.t === "turn-up") ? undefined : message,
+  );
+  await sender.goto("/send");
+  await chooseFile(sender, {
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+  await sender.getByLabel("Who is it for?").fill("Anna");
+  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
+  const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
+  leaks.watchKey("link secret", new URL(link).hash.slice(1));
+
+  const { context, page: recipient } = await actor("recipient");
+  await context.addInitScript(watchPeers, null);
+  await recipient.clock.install();
+  // Both pages' candidates wait, so neither page can reach the other, and the recipient's page
+  // stalls 3 s after its answer. The version markers, the commit, the offer and the answer pass.
+  const opened = signalsOf(link);
+  let attempt = "";
+  const route = await holdSignal(recipient, async (message, sent) => {
+    if (message.t === "join") {
+      attempt ||= message.attempt ?? "";
+    }
+    if (message.t !== "relay") {
+      return false;
+    }
+    const payload = await opened.open(attempt, sent ? "r" : "s", message.data);
+    const candidate = payload.candidate as { candidate?: string } | null | undefined;
+    return payload.kind === "ice" && candidate?.candidate !== "";
+  });
+  await recipient.goto(link);
+  const waiting = recipient.getByText(
+    "Couldn't connect directly. Waiting for the sender to allow our relay.",
+  );
+  await expect(async () => {
+    await recipient.clock.fastForward(3000);
+    await expect(waiting).toBeVisible({ timeout: 500 });
+  }).toPass();
+
+  // The direct route connects late: the waiting text goes, and Download comes with no click.
+  route.release();
+  const download = recipient.getByRole("button", { name: "Download" });
+  await expect(download).toBeVisible({ timeout: 30_000 });
+  await expect(waiting).toHaveCount(0);
+
+  // The page dropped the wait for the connection it got, so losing it says so. (The "connecting"
+  // view that onOpen sets can't be pinned: the next view replaces it at once.) With lost() keeping
+  // the dead peer on `attempt.asking` instead of keepsDeadPeer, this fails.
+  await sender.evaluate(() => {
+    (globalThis as { stalled?: boolean }).stalled = true;
+  });
+  await download.click();
+  await expect(recipient.getByRole("heading", { name: "Downloading…" })).toBeVisible();
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(recipient.getByText("The connection to the sender was lost")).toBeVisible();
+  await expect(recipient.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("a sender whose setup fails with the relay off shows a failed connection", async ({
