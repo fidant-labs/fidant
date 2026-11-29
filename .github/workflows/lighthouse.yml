@@ -1,7 +1,7 @@
 name: Lighthouse
 
 # Scores the public pages once a night instead of on every pull request: a full run is 33 page
-# loads (11 pages, 3 runs each) and took about 6 minutes on a runner (FID-135).
+# loads (3 passes over 11 pages) and took about 6 minutes on a runner (FID-135).
 on:
   schedule:
     - cron: "47 3 * * *"
@@ -11,6 +11,8 @@ on:
       - .github/workflows/lighthouse.yml
       - apps/web/lighthouserc.json
       - apps/web/package.json
+      - apps/web/scripts/lighthouse-runs.ts
+      - package.json
 
 permissions:
   contents: read
