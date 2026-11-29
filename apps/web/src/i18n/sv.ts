@@ -418,7 +418,7 @@ export const sv: Messages = {
       file: "Fil",
       secret: "Hemlighet",
       locked:
-        "Du kan bara skicka en sak i taget. Du kan byta vad du skickar när alla länkar har levererat, eller när du har tagit bort alla mottagare.",
+        "Du kan bara skicka en sak i taget. För att byta vad du skickar, ta bort alla mottagare, eller välj Skicka ny fil eller hemlighet när alla länkar har levererat.",
     },
     continue: "Fortsätt",
     title: "Skicka en fil",
@@ -487,7 +487,7 @@ export const sv: Messages = {
     readFailed: "Det gick inte att läsa filen. Välj den igen.",
     hashPending: "Inte klar än",
     locked: "Ta bort alla mottagare för att ändra ditt namn eller din fil.",
-    sendAnother: "Skicka en ny fil",
+    newSend: "Skicka ny fil eller hemlighet",
     recipientLabel: "Vem ska få den?",
     recipientPlaceholder: "Mottagarens namn",
     add: "Lägg till mottagare",
@@ -793,7 +793,6 @@ export const sv: Messages = {
     },
     first: "Skriv eller klistra in hemligheten först.",
     locked: "Ta bort alla mottagare för att ändra ditt namn eller din hemlighet.",
-    sendAnother: "Skicka en ny hemlighet",
     allDone: "Alla länkar har levererat hemligheten",
     summary: (done: number, total: number) =>
       `${done} av ${total} länkar har levererat hemligheten`,
@@ -1606,9 +1605,9 @@ export const sv: Messages = {
         ],
         [
           "Mottagaren bekräftar leveransen",
-          "Ingenting från kvittot, som går mellan webbläsarna. Om länken öppnas igen nekar din sida den som använd. När du väljer Skicka en ny fil eller hemlighet skickar din sida sin lista med länkar igen, nu tom, så vår server nekar länken som okänd.",
+          "Ingenting från kvittot, som går mellan webbläsarna. Om länken öppnas igen nekar din sida den som använd. När du väljer Skicka ny fil eller hemlighet, som tömmer både fil- och hemlighetssidan och öppnar filsidan, skickar din sida sin lista med länkar igen, nu tom, så vår server nekar länken som okänd.",
           "Ingenting.",
-          'Ett senare nekande, med orsaken "used", eller "unknown" efter att du valt Skicka en ny fil eller hemlighet. Själva valet: att din sida nu inte erbjuder några länkar.',
+          'Ett senare nekande, med orsaken "used", eller "unknown" efter att du valt Skicka ny fil eller hemlighet. Själva valet: att din sida nu inte erbjuder några länkar.',
           "Ingenting.",
         ],
         [

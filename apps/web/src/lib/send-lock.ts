@@ -1,5 +1,7 @@
-// One send at a time. While a file or a secret is on its way, the send page stays on that mode:
-// both send addresses and the header's Send lead to it, and the page's File/Secret toggle is off.
+// One send at a time. While a page holds a file or a secret, on its way or delivered and not yet
+// cleared, the send page stays on that mode: both send addresses and the header's Send lead to it,
+// and the page's File/Secret toggle is off. Removing everyone, or starting a new send once every
+// link has delivered, clears the page and ends the lock.
 // App computes the lock once from both pages' statuses and hands it to the header and the pages,
 // so the rule lives here and nowhere else.
 
@@ -9,14 +11,15 @@ import type { TransferStatus } from "./favicon.ts";
 export type SendMode = "send" | "secret";
 
 /**
- * The modes whose page holds a send on its way, or undefined when neither does. "both" is reached
- * only from the dev panel: live, the lock keeps the other mode from opening while one is on its way.
+ * The modes whose page holds a send, on its way or delivered and not yet cleared, or undefined when
+ * neither does. "both" is reached only from the dev panel: live, the lock keeps the other mode from
+ * opening while one holds a send.
  */
 export type SendLock = SendMode | "both" | undefined;
 
 export function sendLock(status: Readonly<Record<SendMode, TransferStatus>>): SendLock {
-  const send = status.send === "active";
-  const secret = status.secret === "active";
+  const send = status.send !== "idle";
+  const secret = status.secret !== "idle";
   return send && secret ? "both" : send ? "send" : secret ? "secret" : undefined;
 }
 

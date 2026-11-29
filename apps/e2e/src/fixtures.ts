@@ -505,7 +505,8 @@ export async function chooseFile(
   const input = page.getByLabel("Choose a file");
   await input.focus();
   await input.setInputFiles(file);
-  await expect(page.getByLabel("Your name")).toBeFocused();
+  // The secret page, if it was opened, stays mounted and hidden with a name field of its own.
+  await expect(page.getByLabel("Your name").filter({ visible: true })).toBeFocused();
   await continueToLinks(page);
 }
 
