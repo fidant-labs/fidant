@@ -65,3 +65,34 @@ test("the Claude review run fails after posting a review that is not an approval
   assert.equal(last?.if, "steps.submit.outputs.event != 'APPROVE'");
   assert.match(last?.run ?? "", /\bexit 1\b/);
 });
+
+test("every nightly leg runs the suite with FIDANT_E2E_LEAK_FULL=1 passed through env -i, and ci.yml never sets it", () => {
+  const jobs = Object.entries(
+    parse("nightly.yml").jobs as Record<
+      string,
+      { env?: Record<string, unknown>; steps?: { name?: string; run?: string }[] }
+    >,
+  );
+  const suites = jobs.filter(([, job]) =>
+    (job.steps ?? []).some((s) => /playwright" test\b/.test(s.run ?? "")),
+  );
+  assert.ok(suites.length > 0, "no nightly job runs the suite");
+  for (const [id, job] of suites) {
+    assert.equal(job.env?.FIDANT_E2E_LEAK_FULL, "1", `job ${id}`);
+    const runs = (job.steps ?? []).filter((s) => /playwright" test\b/.test(s.run ?? ""));
+    for (const step of runs) {
+      const run = step.run ?? "";
+      assert.match(run, /\benv -i\b/, `job ${id}: ${step.name}`);
+      assert.match(
+        run,
+        / FIDANT_E2E_LEAK_FULL="\$FIDANT_E2E_LEAK_FULL" /,
+        `job ${id}: ${step.name} drops FIDANT_E2E_LEAK_FULL at env -i`,
+      );
+    }
+  }
+  assert.doesNotMatch(
+    readFileSync(new URL("ci.yml", dir), "utf8"),
+    /FIDANT_E2E_LEAK_FULL/,
+    "pull request runs stay on the capped base64 needles",
+  );
+});

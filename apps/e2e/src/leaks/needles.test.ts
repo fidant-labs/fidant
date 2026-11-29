@@ -15,8 +15,10 @@ import {
   type ByteSecret,
   buildNeedles,
   fileSecrets,
+  fullBase64MaxBytes,
   keySecrets,
   minWindow,
+  type NeedleOptions,
   type Secret,
   textSecrets,
   type WindowMatch,
@@ -149,6 +151,12 @@ test("derives the secrets of a large canary file from its samples and digest", a
       "M file#1 size",
     ],
   );
+  // Only the samples are marked, so they alone keep the 64 KiB base64 limit under the knob.
+  assert.deepEqual(
+    secrets.filter((s) => "sample" in s).map((s) => s.label),
+    ["file#1 at 0", "file#1 at 100000", "file#1 at 200000", "file#1 at 295905"],
+  );
+  assert.ok(secrets.every((s) => !("sample" in s) || s.sample === true));
   const bytes = await readFile(file.path);
   const found = (at: number, length = 16) =>
     matches(secrets, Buffer.concat([junk, bytes.subarray(at, at + length), junk])).map(
@@ -179,6 +187,11 @@ test("leaves out what an empty or tiny large canary cannot check", async () => {
     ["tiny sha256", "tiny name", "tiny type", "tiny name sha256", "tiny name sha256"],
   );
   assert.doesNotThrow(() => buildNeedles(secrets));
+});
+
+test("marks no secret of a small canary file as a sample", () => {
+  const secrets = fileSecrets("file#1", canaryFile(random.fork("unsampled"), { size: 1000 }));
+  assert.ok(secrets.every((s) => !("sample" in s)));
 });
 
 test("leaves out what an empty or one-chunk file cannot check", () => {
@@ -389,4 +402,83 @@ test("gives only case-insensitive secrets uppercase base64 forms", () => {
   const exact: ByteSecret = { class: "M", label: "exact", bytes: Buffer.from(text) };
   assert.equal(matches([exact], Buffer.from(upper)).length, 0);
   assert.equal(matches([{ ...exact, caseInsensitive: true }], Buffer.from(upper)).length, 1);
+});
+
+/** A 20-character fragment of `bytes` from `at`, in base64 or base64url, at each alignment. */
+function base64Fragments(bytes: Uint8Array, at: number): string[] {
+  const fragments: string[] = [];
+  for (const encoding of ["base64", "base64url"] as const) {
+    for (const shift of [0, 1, 2]) {
+      // 16 bytes after `shift` others hold at least 20 characters of secret bits only.
+      const text = Buffer.concat([random.bytes(shift), bytes.subarray(at, at + 16)])
+        .toString(encoding)
+        .replaceAll("=", "");
+      const first = Math.ceil((8 * shift) / 6);
+      fragments.push(text.slice(first, first + 20));
+    }
+  }
+  return fragments;
+}
+
+const found = (secrets: Secret[], fragment: string, options: NeedleOptions) => {
+  const hits: string[] = [];
+  buildNeedles(secrets, options).match(Buffer.from(`"${fragment}"`), (match) =>
+    hits.push(match.secret.label),
+  );
+  return hits;
+};
+
+const long = random.fork("full base64").bytes(80 * 1024);
+
+test("finds a short base64 fragment past 64 KiB only with fullBase64", () => {
+  const secrets: Secret[] = [{ class: "C", label: "file#1", bytes: long }];
+  for (const fragment of base64Fragments(long, 70_000)) {
+    assert.deepEqual(found(secrets, fragment, { fullBase64: true }), ["file#1"], fragment);
+    assert.deepEqual(found(secrets, fragment, { fullBase64: false }), [], fragment);
+  }
+  for (const fragment of base64Fragments(long, 1000)) {
+    assert.deepEqual(found(secrets, fragment, { fullBase64: true }), ["file#1"], fragment);
+    assert.deepEqual(found(secrets, fragment, { fullBase64: false }), ["file#1"], fragment);
+  }
+});
+
+test("keeps the 64 KiB limit for samples and secrets over the ceiling with fullBase64", () => {
+  assert.equal(fullBase64MaxBytes, 16 * 1024 * 1024);
+  const sample: Secret = { class: "C", label: "file#1 at 0", bytes: long, sample: true };
+  for (const fragment of base64Fragments(long, 70_000)) {
+    assert.deepEqual(found([sample], fragment, { fullBase64: true }), [], fragment);
+  }
+  // A small ceiling stands in for the real one, so the test needs no 16 MiB secret.
+  const plain: Secret = { class: "C", label: "file#1", bytes: long };
+  const over = { fullBase64: true, fullBase64MaxBytes: long.length - 1 };
+  const at = { fullBase64: true, fullBase64MaxBytes: long.length };
+  for (const fragment of base64Fragments(long, 70_000)) {
+    assert.deepEqual(found([plain], fragment, over), [], fragment);
+    assert.deepEqual(found([plain], fragment, at), ["file#1"], fragment);
+  }
+  for (const fragment of base64Fragments(long, 1000)) {
+    assert.deepEqual(found([sample], fragment, { fullBase64: true }), ["file#1 at 0"]);
+    assert.deepEqual(found([plain], fragment, over), ["file#1"]);
+  }
+});
+
+test("follows FIDANT_E2E_LEAK_FULL when fullBase64 is not given", () => {
+  const secrets: Secret[] = [{ class: "C", label: "file#1", bytes: long }];
+  const [fragment = ""] = base64Fragments(long, 70_000);
+  const saved = process.env.FIDANT_E2E_LEAK_FULL;
+  try {
+    delete process.env.FIDANT_E2E_LEAK_FULL;
+    assert.deepEqual(found(secrets, fragment, {}), []);
+    process.env.FIDANT_E2E_LEAK_FULL = "0";
+    assert.deepEqual(found(secrets, fragment, {}), []);
+    process.env.FIDANT_E2E_LEAK_FULL = "1";
+    assert.deepEqual(found(secrets, fragment, {}), ["file#1"]);
+    assert.deepEqual(found(secrets, fragment, { fullBase64: false }), []);
+  } finally {
+    if (saved === undefined) {
+      delete process.env.FIDANT_E2E_LEAK_FULL;
+    } else {
+      process.env.FIDANT_E2E_LEAK_FULL = saved;
+    }
+  }
 });

@@ -154,6 +154,7 @@ const isTokenByte = (byte: number | undefined) =>
  * and digits token (`uploadSession...N...`) is missed, as is a size glued on both sides to
  * letters in a long mixed-case path (`/Fooo/xN7y/...`); a random base64 digit run that sits
  * right next to `+ / - _ =` is reported. Each scan stops once the run reaches `blobRun` bytes.
+ * Decision 0037 records the misses as accepted.
  */
 const blobRun = 24;
 

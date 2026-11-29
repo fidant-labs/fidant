@@ -21,6 +21,7 @@ type Entry =
       window?: number;
       caseInsensitive?: true;
       allowed?: Allowed;
+      sample?: true;
     }
   | { test: string; class: "M"; label: string; size: number }
   /** The test registered as leaking on purpose (`leaks.expectLeaks()`): the sweep skips its secrets. */
@@ -40,6 +41,7 @@ export function registerSecrets(dir: string, test: string, secrets: readonly Sec
             ...(secret.window !== undefined ? { window: secret.window } : {}),
             ...(secret.caseInsensitive ? { caseInsensitive: true as const } : {}),
             ...(secret.allowed ? { allowed: secret.allowed } : {}),
+            ...(secret.sample ? { sample: true as const } : {}),
           };
     return `${JSON.stringify(entry)}\n`;
   });
@@ -95,6 +97,9 @@ export async function readRegistry(
     }
     if (entry.allowed) {
       secret.allowed = entry.allowed;
+    }
+    if (entry.sample) {
+      secret.sample = true;
     }
     secrets.push(secret);
   }
