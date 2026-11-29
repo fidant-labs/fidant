@@ -71,6 +71,41 @@ test("notifyPermission says unsupported where a page can't notify", async () => 
   assert.equal(notifyPermission(), "denied");
 });
 
+test("askToNotify waits for the answer when requestPermission has only the callback form", async () => {
+  browser("default", false);
+  let answer: ((permission: NotificationPermission) => void) | undefined;
+  // Older Safari: takes a callback and returns nothing, and sets permission once the user answers.
+  Object.assign(Notification, {
+    requestPermission: (callback: (permission: NotificationPermission) => void) => {
+      answer = (permission) => {
+        Object.assign(Notification, { permission });
+        callback(permission);
+      };
+    },
+  });
+  let settled: string | undefined;
+  const asked = askToNotify().then((permission) => {
+    settled = permission;
+    return permission;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(settled, undefined, "settles before the user answers");
+  answer?.("granted");
+  assert.equal(await asked, "granted");
+});
+
+test("askToNotify falls back to the current permission when requestPermission fails", async () => {
+  browser("denied", false);
+  Object.assign(Notification, { requestPermission: () => Promise.reject(new Error("no")) });
+  assert.equal(await askToNotify(), "denied");
+  Object.assign(Notification, {
+    requestPermission: () => {
+      throw new TypeError("no");
+    },
+  });
+  assert.equal(await askToNotify(), "denied");
+});
+
 test("notify passes requireInteraction through and returns a closer", () => {
   browser("granted", false);
   const close = notify("a", "b", { requireInteraction: true });
