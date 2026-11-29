@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
 import {
+  allowRelay,
   barText,
   canaryFile,
   canaryKey,
@@ -211,6 +212,10 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await toggle.getByRole("link", { name: "File" }).click();
   await expect(fileHeading).toBeFocused();
   await expect(sender.getByText(first.name, { exact: true })).toBeVisible();
+  // The relay applies to one send (0036), so the new send below starts with it unticked again.
+  await allowRelay(sender);
+  // The fold scrolled down to the options; back to the top, where a sender adds the first name.
+  await sender.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   const anna = makeName(leaks, canary, "Anna");
   const firstLink = await addRecipient(leaks, sender, anna);
   // Step 2 still fills the window, so step 3 waits below the fold.
@@ -300,6 +305,16 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
+  // The relay choice was for the old send only, so the new one starts with it unticked.
+  const options = sender.getByText("Connection options", { exact: true });
+  const relayBox = sender.getByLabel("Use our relay if needed");
+  if (!(await relayBox.isVisible())) {
+    await options.press("Enter");
+  }
+  await expect(relayBox).not.toBeChecked();
+  // Folded again, so step 2's height below is what a sender sees.
+  await options.press("Enter");
+  await expect(relayBox).toBeHidden();
   const bo = makeName(leaks, canary, "Bo");
   const secondLink = await addRecipient(leaks, sender, bo);
   // A new send's first link brings back the tall step 2, so step 3 waits below the fold again.
