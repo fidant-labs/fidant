@@ -115,7 +115,7 @@ The relay is off unless the sender allows it. The checkbox stays, unticked by de
 
 - A peer that got no `turn:` or `turns:` URL tells its page when the attempt stalls: 3 s (`RELAY_FALLBACK_MS`) after the sender applies the answer, or after the recipient sends it, if ICE isn't connected and the data channel isn't open. That is the test 0019 uses for adding the relay, on a peer that has no relay to add. It fires at most once per attempt. The peer doesn't close itself.
 - The sender's page, on a stall under `turn: false`:
-  - With `turn-up` for that attempt: it ends the attempt, puts the link back to waiting and shows the ask. It closes its peer and sends no `refuse`, so the recipient stays bound to the link on the server. It reports `path: failed`, as 0008 says of a connection that can't be made without the relay.
+  - With `turn-up` for that attempt: it ends the attempt, puts the link back to waiting and shows the ask. It closes its peer and, while it asks, sends no `refuse`, so the recipient stays bound to the link on the server. If the box is ticked by then, it grants the relay at once instead of asking, as ticking does (see below), and that grant refuses the attempt with `turn`. It reports `path: failed`, as 0008 says of a connection that can't be made without the relay.
   - Without `turn-up`: nothing changes on screen. The attempt runs on to the 20 s timeout and then shows 0008's message.
 - The recipient's page, on a stall with `turn-up` and no open channel: it stops its 30 s connect timeout, keeps its peer and its socket, and shows "Couldn't connect directly. Waiting for the sender to allow our relay." There is no "Try again" and no deadline on that view.
 - The wait ends when the sender allows the relay, when the sender is gone or removes the recipient (`host-gone`: removing re-sends `host` without the link), or when the recipient's socket drops. The last three end it as they end an attempt today.
@@ -132,7 +132,7 @@ The relay is off unless the sender allows it. The checkbox stays, unticked by de
 - If the recipient leaves while the ask shows, or the sender's socket drops, the ask goes away. No grant is set.
 - A grant also counts at a recovery: a repeated `join` on a link with a grant gets TURN credentials, and an attempt armed on such a link keeps the grant as its relay choice (0031, 0033). A recovery still adds the relay only to a connection that had already added it (0031).
 - There is no "Not now" button. A sender who doesn't want the relay leaves the ask alone.
-- Ticking the checkbox while asks show answers every one of them as the button does: each asking link gets the grant, and each waiting recipient's page joins again. No waiting recipient is left on a view with no "Try again". An attempt that joined before the box was ticked and stalls after it gets the grant the same way at once, with no ask and no alert. The grants stay if the checkbox is then unticked.
+- Ticking the checkbox while asks show answers every one of them as the button does: each asking link gets the grant, and each waiting recipient's page joins again. No waiting recipient is left on a view with no "Try again". A stall that would ask while the box is ticked, as when it was ticked after the attempt joined, gets the grant the same way at once, with no ask and no alert. The grants stay if the checkbox is then unticked.
 
 ### Alerts
 

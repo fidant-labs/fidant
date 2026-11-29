@@ -167,9 +167,9 @@
 //   again. The order matters: the server must hold the grant before that join.
 //   `allow` without a link ID answers every open ask, for when the sender ticks
 //   the relay checkbox. A stall that would ask while the box is ticked
-//   (`allowRelay`, for an attempt that joined before it was) is answered the
-//   same way at once, so no ask shows: `close`, then `allow`'s effects. `left`, `server-lost` and the next join take an ask
-//   away without a grant.
+//   (`allowRelay`, as when it was ticked after the attempt joined) is answered
+//   the same way at once, so no ask shows: `close`, then `allow`'s effects.
+//   `left`, `server-lost` and the next join take an ask away without a grant.
 // - Removing a recipient is always allowed. If it was mid-transfer, the
 //   result includes a close effect.
 // - A recipient added with an email address starts at mail "sending"; `email`

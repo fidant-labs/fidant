@@ -1480,7 +1480,7 @@ test("a stall with a relay up and the box ticked since the join is answered at o
   );
 });
 
-test("a stall that locks the link with the box ticked locks it with no grant", () => {
+test("a stall that locks the link with the box ticked locks it with no ask and no new grant", () => {
   const { state: s0, linkId } = withChecked();
   let state = s0;
   for (let i = 1; i <= CHECK_ATTEMPTS; i++) {
