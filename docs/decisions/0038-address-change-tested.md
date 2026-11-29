@@ -8,7 +8,7 @@ This record amends 0033 (`0033-signal-socket-takeover.md`). Read it with the rep
 
 ## Context
 
-- 0033 says in three places that a real change of address is untested: its assumption about the reset, its Tests section and its Consequences. It left the test to FID-406.
+- 0033 says in five places that a real change of address is untested: its assumptions about the reset and about the ICE restart, its Tests section, its replacement for 0031's Consequences, and its own Consequences. It left the test to FID-406.
 - FID-406 added `a public address that changes mid-transfer` to `apps/e2e/tests/networks.spec.ts`, which `pnpm e2e:networks` runs in Chromium (`apps/e2e/README.md`). Once bytes have arrived, it moves site B's router to a new public address and flushes its NAT mappings (`renumberSiteB()`), so the recipient's open socket and its peer-to-peer flow go on from the new address. The sender stays where it is.
 - The test captures router-b's edge and checks that `alb`, the nginx stand-in for the load balancer (0023), answered the old socket with a reset to the new address, and that signaling and the peer-to-peer flow then left from it. It passes only if the recipient opened a second socket and sent one `resume`, the file arrives verified with no "Try again", each page kept one `RTCPeerConnection` whose ICE password changed, every message names one attempt, and the resume tokens appear only in `resume` frames and never in the signaling log.
 - It does not check when the server ends the old socket. Only the router's address changes, so the browser's machine sees no network change and Chromium has no `ERR_NETWORK_CHANGED` to report.
@@ -20,7 +20,7 @@ This record amends 0033 (`0033-signal-socket-takeover.md`). Read it with the rep
 | Option                                         | For                                                                    | Against                                                                                                   |
 | ---------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | Leave 0033 as it is                            | Nothing to write.                                                      | 0033 says untested what `pnpm e2e:networks` tests, and disagrees with `docs/how-fidant-works.md`.         |
-| Supersede 0033                                 | One record to read.                                                    | The decision itself is unchanged. A new record would repeat all of 0033 to change four lines about tests. |
+| Supersede 0033                                 | One record to read.                                                    | The decision itself is unchanged. A new record would repeat all of 0033 to change five lines about tests. |
 | Amend the lines about testing in 0033 (chosen) | Changes only what the test settled. 0033's decision stays as accepted. | One more record to read with 0033.                                                                        |
 
 ## Decision
