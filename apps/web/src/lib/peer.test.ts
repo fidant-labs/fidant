@@ -773,6 +773,8 @@ async function kinds(h: { signals(count: number): Promise<unknown[]> }, count: n
   return ((await h.signals(count)) as Array<{ kind: string }>).map((s) => s.kind);
 }
 
+// Each answered helper waits for its own description to go out: the peer seals it after
+// handleRelay returns and drops it if a test closes the peer first.
 /** A sender that took the recipient's commitment and its answer, ICE username fragment "r1". */
 async function answeredSender(servers = relayServers, onRelayAdded?: () => void) {
   resetFake(SENDER_FP);
@@ -785,6 +787,7 @@ async function answeredSender(servers = relayServers, onRelayAdded?: () => void)
     onRelayAdded ? { onRelayAdded } : {},
   );
   await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  await h.signals(1);
   await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
   return { ...h, pc: lastPc() };
 }
@@ -801,6 +804,7 @@ async function answeredRecipient(servers = relayServers, onRelayAdded?: () => vo
     onRelayAdded ? { onRelayAdded } : {},
   );
   await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await h.signals(2);
   return { ...h, pc: lastPc() };
 }
 
