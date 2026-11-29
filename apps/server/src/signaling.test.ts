@@ -1702,8 +1702,11 @@ test("caps one client address at 50 notices an hour", async (t) => {
 });
 
 test("caps one destination address at 5 notices an hour, in any case, across heartbeats", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"] });
-  const { url } = await mailServer(t, async () => {}, { heartbeatMs: 20 });
+  // The test, not the clock, decides when a heartbeat runs, so a busy machine can't make the host
+  // miss a pong and be ended.
+  t.mock.timers.enable({ apis: ["Date", "setInterval"] });
+  const heartbeatMs = HOUR_MS / 2;
+  const { url } = await mailServer(t, async () => {}, { heartbeatMs });
   const addresses = [
     "anna@example.se",
     "ANNA@example.se",
@@ -1717,13 +1720,14 @@ test("caps one destination address at 5 notices an hour, in any case, across hea
   for (const [i, link] of links.entries()) {
     await emailLink(host, link, { to: addresses[i] ?? "" });
   }
-  const sleep = () => new Promise((done) => setTimeout(done, 50));
-  await sleep();
+  // A heartbeat half an hour after the five keeps them, and pings the host.
+  t.mock.timers.tick(heartbeatMs);
   host.send(emailMessage(last, { to: "ANNA@EXAMPLE.SE" }));
   assert.deepEqual(await host.next(), { t: "email", link: last, status: "limit" });
+  // The ping came before that reply, so the host's pong reaches the server before this message.
   await emailLink(host, other, { to: "bertil@example.se" });
-  t.mock.timers.tick(HOUR_MS);
-  await sleep();
+  // An hour after the five, a heartbeat drops them, and keeps the host, which answered its ping.
+  t.mock.timers.tick(heartbeatMs);
   const again = linkId();
   host.send({ t: "host", links: [...links, last, other, again], turn: true });
   await emailLink(host, again, { to: "ANNA@EXAMPLE.SE" });
