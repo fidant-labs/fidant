@@ -84,25 +84,61 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
   await expect(recipientRow(page, name)).toBeVisible();
   await expect(page.getByLabel(`Link for ${name}`, { exact: true })).toHaveText(link ?? "");
 
-  // One send at a time: the toggle is off, and the secret mode's link leads back to the file.
-  await expect(
-    page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "Secret" }),
-  ).toBeDisabled();
-  // The link leads to the page already shown, so it adds no history entry.
+  // One send at a time: the toggle is off but still reachable, says why, and the secret mode's link
+  // leads back to the file.
+  const reason =
+    "One send at a time. You can switch when every link here has delivered, or when you remove them.";
+  const announced = page.getByRole("status").filter({ hasText: reason });
+  const toggle = page.getByRole("navigation", { name: "What to send" });
+  const secretMode = toggle.getByRole("button", { name: "Secret" });
+  await expect(secretMode).toBeDisabled();
+  await expect(secretMode).toHaveAccessibleDescription(reason);
+  await expect(toggle.getByRole("button", { name: "File" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  // The note is only the buttons' description until a locked mode is tapped, so the lock moves nothing.
+  const note = page.locator("#mode-locked");
+  const noteHeight = async () => (await note.boundingBox())?.height ?? 0;
+  expect(await noteHeight()).toBeLessThanOrEqual(1);
+  await secretMode.focus();
+  await expect(secretMode).toBeFocused();
+  await secretMode.click({ force: true });
+  await expect(page).toHaveURL(/\/send$/);
+  await expect.poll(noteHeight).toBeGreaterThan(1);
+  await expect(note).toHaveText(reason);
+  // Nothing led elsewhere yet, so nothing is announced.
+  await expect(announced).toHaveCount(0);
+  // The link leads to the page already shown, so it adds no history entry, and says why.
   const entries = await page.evaluate(() => history.length);
   await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
   await expect(page).toHaveURL(/\/send$/);
   expect(await page.evaluate(() => history.length)).toBe(entries);
+  await expect(announced).toHaveCount(1);
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
   await expect(page.getByLabel("Your secret")).toBeHidden();
 
-  // From another page the same link pushes exactly one entry to the locked page, and Back returns.
+  // The lock ends with the last recipient. The next send's lock announces nothing until it redirects.
+  await page.getByRole("button", { name: `Remove ${name}` }).click();
+  await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
+  await expect(announced).toHaveCount(0);
+  await page.getByLabel("Who is it for?").fill(name);
+  await page.getByRole("button", { name: "Add recipient", exact: true }).click();
+  await expect(recipientRow(page, name)).toBeVisible();
+  // Locked again, so a leftover announcement would be in the page by now.
+  await expect(secretMode).toBeDisabled();
+  await expect(announced).toHaveCount(0);
+  expect(await noteHeight()).toBeLessThanOrEqual(1);
+
+  // From another page the same link pushes exactly one entry to the locked page, says why, and Back
+  // returns.
   await nav(page).getByRole("link", { name: "Privacy" }).click();
   await expect(page).toHaveURL(/\/privacy$/);
   const fromPrivacy = await page.evaluate(() => history.length);
   await footer(page).getByRole("link", { name: "Share a secret" }).click();
   await expect(page).toHaveURL(/\/send\/file$/);
   expect(await page.evaluate(() => history.length)).toBe(fromPrivacy + 1);
+  await expect(announced).toHaveCount(1);
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/privacy$/);
@@ -126,7 +162,14 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   const name = makeName(leaks, canary, "Anna");
   const text = base32Token(canary.fork("text"), 40);
   leaks.watchContent("text", text);
-  await page.goto("/send/secret");
+  // Through the file mode, so Back has the other mode's entry to land on once the secret is open.
+  await page.goto("/send/file");
+  await page
+    .getByRole("navigation", { name: "What to send" })
+    .filter({ visible: true })
+    .getByRole("link", { name: "Secret" })
+    .click();
+  await expect(page).toHaveURL(/\/send\/secret$/);
   await page.getByLabel("Your secret").fill(text);
   await continueToLinks(page);
   await page.locator("#secret-recipient-name").fill(name);
@@ -137,10 +180,25 @@ test("the footer links both ways to send, and a secret on its way keeps its page
   await expect(
     page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
   ).toBeDisabled();
+  await expect(
+    page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
+  ).toHaveAccessibleDescription(
+    "One send at a time. You can switch when every link here has delivered, or when you remove them.",
+  );
+  const announced = page.getByRole("status").filter({
+    hasText:
+      "One send at a time. You can switch when every link here has delivered, or when you remove them.",
+  });
+  await expect(announced).toHaveCount(0);
+  // Back to the file mode's entry leads to the secret too, and says why.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/send\/secret$/);
+  await expect(announced).toHaveCount(1);
   const entries = await page.evaluate(() => history.length);
   await footer(page).getByRole("link", { name: "Send a file" }).click();
   await expect(page).toHaveURL(/\/send\/secret$/);
   expect(await page.evaluate(() => history.length)).toBe(entries);
+  await expect(announced).toHaveCount(1);
   await expect(recipientRow(page, name)).toBeVisible();
 
   // The same in Swedish, with the secret still open: from another page the file link pushes one

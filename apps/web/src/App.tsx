@@ -163,6 +163,15 @@ export function App({
   };
   const path = locked(place.path);
   const route = routeOf(path);
+  // How many times the lock has led to the send on its way, from a link or from Back and Forward, so
+  // each time is announced, not just the first.
+  const [rerouted, setRerouted] = useState(0);
+  // A lock that ends starts the count over, so the next send announces nothing until it redirects.
+  useEffect(() => {
+    if (lock === undefined) {
+      setRerouted(0);
+    }
+  }, [lock]);
   // A link into the mode that isn't open leads to the open one before its history entry is made,
   // so following it from that page adds no second entry for the same page.
   useLayoutEffect(() => {
@@ -173,6 +182,7 @@ export function App({
       if (to === bare) {
         return href;
       }
+      setRerouted((n) => n + 1);
       return route === routeOf(to) ? location.pathname : localizedPath(to, lang);
     });
     return () => redirectLinks((href) => href);
@@ -182,6 +192,7 @@ export function App({
     if (path !== place.path) {
       history.replaceState(history.state, "", localizedPath(path, lang));
       setPlace(where());
+      setRerouted((n) => n + 1);
     }
   }, [path, place]);
   // Without Web Crypto the send, secret and receive pages show only the secure-connection screen.
@@ -318,6 +329,11 @@ export function App({
         />
       </div>
       <Footer theme={theme} onTheme={chooseTheme} />
+      {/* Someone who picked the other mode lands back on this send; say why instead of seeming to
+          ignore the click. A new node each time, so a repeat is announced too. */}
+      <p class="sr-only" role="status">
+        {lock !== undefined && rerouted > 0 && <span key={rerouted}>{t.send.mode.locked}</span>}
+      </p>
       <div
         role="status"
         data-pill-wrap

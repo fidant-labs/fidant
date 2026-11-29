@@ -979,6 +979,15 @@ export function SendPage({
   const tooLong = textLength > MAX_TEXT_LENGTH;
   const full = sender.recipients.length >= MAX_LINKS;
   const unfinished = sender.recipients.some((r) => r.status !== "delivered");
+  // Set when a locked mode is tapped or clicked: the note saying why shows from then until the lock
+  // ends. Shown only on that input, because a note that appeared with the lock would push the steps
+  // down on a page that isn't scrolled. Screen readers get it as the buttons' description all along.
+  const [lockNoteShown, setLockNoteShown] = useState(false);
+  useEffect(() => {
+    if (!locked) {
+      setLockNoteShown(false);
+    }
+  }, [locked]);
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;
   const allDone = hasRecipients && !unfinished;
   const someDelivered = delivered > 0;
@@ -1106,9 +1115,7 @@ export function SendPage({
           </div>
           <nav
             aria-label={t.send.mode.label}
-            // ponytail: a native tooltip, which touch and keyboard never show; a visible note if that matters
-            title={locked ? t.send.mode.locked : undefined}
-            class={`flex gap-0.5 rounded-xl border border-border p-0.5 max-sm:order-first sm:flex-none ${locked ? "cursor-not-allowed" : ""}`}
+            class="flex gap-0.5 rounded-xl border border-border p-0.5 max-sm:order-first sm:flex-none"
           >
             {(["file", "secret"] as const).map((mode) => {
               const current = (mode === "secret") === text;
@@ -1122,13 +1129,18 @@ export function SendPage({
                   {t.send.mode[mode]}
                 </>
               );
+              // While a send is on its way the toggle is off (lib/send-lock.ts). It stays focusable,
+              // with aria-disabled, so keyboards and screen readers reach the current mode and the note
+              // that says why. A click only shows that note.
               return locked ? (
                 <button
                   key={mode}
                   type="button"
-                  disabled
+                  aria-disabled="true"
+                  onClick={() => setLockNoteShown(true)}
                   aria-current={current ? "page" : undefined}
-                  class={look}
+                  aria-describedby={id("mode-locked")}
+                  class={`${look} cursor-not-allowed opacity-50`}
                 >
                   {label}
                 </button>
@@ -1145,6 +1157,14 @@ export function SendPage({
             })}
           </nav>
         </div>
+        {locked && (
+          <p
+            id={id("mode-locked")}
+            class={lockNoteShown ? "mt-3 text-sm text-muted-foreground" : "sr-only"}
+          >
+            {t.send.mode.locked}
+          </p>
+        )}
         <p class={lede}>{text ? t.secret.lede : t.send.lede}</p>
 
         {text && (
