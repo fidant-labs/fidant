@@ -959,14 +959,11 @@ export function SendPage({
   // The name stays, now unlocked.
   const startOver = () => {
     const hadRecipients = senderRef.current.recipients.length > 0;
-    const hosted = hostedLinks(senderRef.current).join();
-    const relayChanged = !allowRelayRef.current;
+    // Set before the reset, so a page that still hosted links re-hosts with the relay allowed again. A
+    // page that hosts none sends nothing: its next link carries the setting.
     allowRelayRef.current = true;
     setAllowRelay(true);
     dispatchRef.current({ type: "reset" });
-    if (relayChanged && hostedLinks(senderRef.current).join() === hosted) {
-      host();
-    }
     // The other mode's page clears too, but it held no transfer, so its log gets no marker.
     if (hadRecipients) {
       trace({ t: "new-transfer" });
