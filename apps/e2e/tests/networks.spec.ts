@@ -1792,6 +1792,44 @@ test.describe("the relay box", () => {
         expect(await current()).toBe(derivedHash);
         expect(await coturnPid()).toBe(pid);
 
+        // A hand-out of the leaked secret that lands inside the gate's own service run, after the
+        // gate read `current`: the run ends with the leaked secret as the database's only row
+        // and as `current`, which only the gate's hash of what it read refuses.
+        await inRelay("sh", "-c", fetch);
+        const racePid = await coturnPid();
+        await dropIns(limit, trust, [
+          "race.conf",
+          `[Service]\nExecStartPost=/bin/sh -c "rm -f ${dir}/previous ${dir}/previous-since; /usr/local/bin/fidant-relay-secret"\n`,
+        ]);
+        expect(await inRelay("sh", "-c", [save, handOutNew, gate].join("\n"))).toBe(
+          "saved\ndatabase differs from current\n",
+        );
+        expect(await stored()).toBe(derivedHash);
+        expect(await current()).toBe(derivedHash);
+        expect(await coturnPid()).toBe(racePid);
+        await dropIns(limit, trust);
+
+        // A hand-out whose database write failed during the gate leaves the database as the gate
+        // expects and the files changed: first a `previous`, then a different `current`.
+        for (const [name, change] of [
+          ["previous", `cp -p ${dir}/current ${dir}/previous`],
+          ["current", `openssl rand -hex 32 >${dir}/current`],
+        ] as const) {
+          await leak();
+          const failPid = await coturnPid();
+          // The drop-in goes in after the plain fetch, so only the gate's own run has the fault.
+          const fault = [
+            `printf '[Service]\\nExecStartPost=/bin/sh -c "${change}"\\n' >${dropIn}/fail.conf`,
+            "systemctl daemon-reload",
+          ];
+          expect(await inRelay("sh", "-c", [save, fetch, ...fault, gate].join("\n")), name).toBe(
+            "saved\ndatabase differs from current\n",
+          );
+          expect(await stored(), name).toBe(derivedHash);
+          expect(await coturnPid(), name).toBe(failPid);
+          await dropIns(limit, trust);
+        }
+
         // Step 3 in another shell than step 1 holds no hash.
         await leak();
         expect(await inRelay("sh", "-c", save)).toBe("saved\n");
@@ -1811,14 +1849,17 @@ test.describe("the relay box", () => {
         );
         expect(await coturnPid()).toBe(pid);
       } finally {
-        await dropIns();
-        await inRelay("rmdir", dropIn);
-        await inRelay("systemctl", "reset-failed", "fidant-relay-secret.service");
-        // As the hand-out test left it: the group's secret current and the server's previous.
-        await inRelay("rm", "-f", `${dir}/previous`, `${dir}/previous-since`);
-        await applyRelaySecret(derived);
-        await applyRelaySecret(secret);
-        await inRelay("systemctl", "start", "fidant-relay-secret.timer");
+        try {
+          await dropIns();
+          await inRelay("rmdir", dropIn);
+          await inRelay("systemctl", "reset-failed", "fidant-relay-secret.service");
+          // As the hand-out test left it: the group's secret current and the server's previous.
+          await inRelay("rm", "-f", `${dir}/previous`, `${dir}/previous-since`);
+          await applyRelaySecret(derived);
+          await applyRelaySecret(secret);
+        } finally {
+          await inRelay("systemctl", "start", "fidant-relay-secret.timer");
+        }
       }
     });
   });
@@ -1837,7 +1878,7 @@ async function runbook(): Promise<{ save: string; gate: string; check: string }>
     expect(found, marker).toHaveLength(1);
     return found[0] ?? "";
   };
-  return { save: find("before=$("), gate: find("echo restarted"), check: find("echo clean") };
+  return { save: find("echo saved"), gate: find("echo restarted"), check: find("echo clean") };
 }
 
 // The signaling image (apps/server/Dockerfile) behind the load balancer stand-in (networks/alb).
