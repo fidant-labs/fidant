@@ -63,10 +63,12 @@ export const LIMITS = {
    * connected on roughly 7-20 of one sender's links could push it over `messagesPerWindow`,
    * versus about 100 before. It needs a recipient holding each link's secret. Count pairings per
    * host socket if that ever matters.
-   * ponytail: the cap also makes a link cheaper to block. Anyone with the link ID but not the
-   * key can join 10 times at the start of a window, and the link is `busy` for the rest of it.
-   * Before the cap, a joiner who stays silent could already hold a link as its one bound
-   * recipient.
+   * ponytail: the cap also gives another way to block a link. Anyone with the link ID but not
+   * the key (on an emailed link, also a token from its binding) can join 10 times in a window
+   * and disconnect, and the link is `busy` until the window ends; repeated each window, that
+   * holds it while the sender hosts it, apart from a race at each window's start. Before the
+   * cap, a silent joiner could already hold a link as its one bound recipient, until the
+   * sender's page dropped it at the 20 s setup timeout and it joined again.
    */
   pairingsPerLink: 10,
   /**
