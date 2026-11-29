@@ -9,13 +9,14 @@ import {
   allowRelay,
   breakableSender,
   canaryFile,
+  canaryKey,
   chooseFile,
   expect,
   type Observed,
   openTraces,
   test,
 } from "../src/fixtures.ts";
-import { holdSignal, signalsOf, tamperSignal } from "../src/interpose.ts";
+import { holdSignal, type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
 import { coturnLog, serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 
 // Recipients may use only relay candidates, once over UDP and once over TCP; the leak check scans coturn's log.
@@ -497,6 +498,45 @@ test("a recipient whose direct route connects while it waits for the relay leave
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   await expect(recipient.getByText("The connection to the sender was lost")).toBeVisible();
   await expect(recipient.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+// Our server forwards `refused`, so it can forge one with `turn` and make the recipient's page
+// connect again without a click. Each new connection is another guess at the check number
+// (0017-check-number.md), so 0036 bounds these restarts at 4 per click, counted apart from rejoins.
+test("a recipient's page restarts at most 4 times on a forged relay refusal, then needs a click", async ({
+  actor,
+  leaks,
+  canary,
+  baseURL,
+}) => {
+  const secret = canaryKey(canary.fork("secret")).text;
+  leaks.watchKey("link secret", secret);
+  const linkId = canary.fork("link id").bytes(16).toString("base64url");
+  const { page: recipient } = await actor("recipient");
+  // No server behind the socket: every `join` gets a refusal of the relay at once.
+  const joins: string[] = [];
+  await recipient.routeWebSocket("/signal", (ws) => {
+    ws.onMessage((text) => {
+      const message = JSON.parse(text.toString()) as Signal;
+      if (message.t === "join") {
+        joins.push(message.attempt ?? "");
+        ws.send(JSON.stringify({ t: "refused", reason: "turn" }));
+      }
+    });
+  });
+  await recipient.goto(`${baseURL}/r/${linkId}#${secret}`);
+  const failed = recipient.getByText("Couldn't connect to the sender's computer");
+  await expect(failed).toBeVisible();
+  // The first attempt and 4 restarts, each a new attempt.
+  expect(joins.length, "joins before the click").toBe(5);
+  expect(new Set(joins).size, "distinct attempts").toBe(5);
+
+  // A click allows 4 more.
+  await recipient.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => joins.length).toBe(10);
+  await expect(failed).toBeVisible();
+  expect(new Set(joins).size, "distinct attempts").toBe(10);
+  expect(joins.length, "joins after the click").toBe(10);
 });
 
 test("a sender whose setup fails with the relay off shows a failed connection", async ({
