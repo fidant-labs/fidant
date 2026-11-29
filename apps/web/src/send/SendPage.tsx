@@ -1209,14 +1209,40 @@ export function SendPage({
     }
   }, [atLinks]);
 
+  // Like step 1's Continue: on to the first control of the next step, the first card's button, or
+  // its status line once the card has no button left, as after delivery.
+  const focusFirstCard = (links: HTMLElement, options?: FocusOptions) =>
+    (
+      links.querySelector<HTMLElement>("button") ??
+      links.querySelector<HTMLElement>("[data-status]")
+    )?.focus(options);
   const goToLinks = () => {
     const target = document.getElementById(id("links"));
     if (target) {
       glideTo(target);
-      // Like step 1's Continue: on to the first control of the next step, the first card's button.
-      target.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+      focusFirstCard(target, { preventScroll: true });
     }
   };
+
+  // Step 2's Continue turns off once a link has started and the sender has reached step 3. If it
+  // has focus then, for example after Page Down brought step 3 up, focus goes where a click on it
+  // sends it, not to the page. This render reads the focus before the commit disables the button,
+  // because a browser may drop a disabled button's focus before an effect could see it.
+  const toLinksOff = started && atLinks;
+  const toLinksFocusRef = useRef(false);
+  if (toLinksOff && document.activeElement?.id === id("to-links")) {
+    toLinksFocusRef.current = true;
+  }
+  useLayoutEffect(() => {
+    if (toLinksOff && toLinksFocusRef.current) {
+      toLinksFocusRef.current = false;
+      // Step 3's top is in view when it turns off by scrolling, but not always when a link starts.
+      const links = document.getElementById(id("links"));
+      if (links) {
+        focusFirstCard(links);
+      }
+    }
+  }, [toLinksOff]);
 
   return (
     <Page
@@ -1636,8 +1662,9 @@ export function SendPage({
           {/* Leads to the links until the sender has reached them and the first one moves: from then on step 3 has their attention. */}
           <Button
             type="button"
+            id={id("to-links")}
             className="mt-6"
-            disabled={!hasRecipients || (started && atLinks)}
+            disabled={!hasRecipients || toLinksOff}
             onClick={goToLinks}
           >
             {t.send.continue}
