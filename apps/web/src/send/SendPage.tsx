@@ -1749,9 +1749,9 @@ export function SendPage({
               as tall at a step as while sending and when done, whichever text wraps to more lines
               (see SwapLabel). While every link has delivered, the other two leave the cell, so the
               narrower text beside Send a new file or secret sets its height alone and fits in three
-              rows at 320 px; a link added then brings them back with the button gone. The text gives way on a narrow phone,
-              hyphenating a long word, or breaking it where the browser can't, so the buttons beside
-              it stay on the screen. */}
+              rows at 320 px; a link added then brings them back with the button gone. The text gives
+              way on a narrow phone, hyphenating a long word, or breaking it where the browser can't,
+              so the buttons beside it stay on the screen. */}
             <p
               class="m-0 grid min-w-0 flex-1 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
               aria-hidden="true"
