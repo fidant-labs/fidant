@@ -49,7 +49,7 @@ Option 3 for base64 past 64 KiB. The other gaps are accepted as they are, for th
 
 ### Base64 in the nightly
 
-- `FIDANT_E2E_LEAK_FULL=1` gives each secret that is not a large-file sample, and is 16 MiB or less (`fullBase64MaxBytes`), base64 and base64url needles over its whole length. A longer secret keeps the 64 KiB cap, so a large secret added later can't exhaust memory. Every content secret but the samples is 8 MiB or less today.
+- `FIDANT_E2E_LEAK_FULL=1` gives each secret that is not a large-file sample, and is 16 MiB or less (`fullBase64MaxBytes`), base64 and base64url needles over its whole length. A longer secret keeps the 64 KiB cap, so one large secret added later can't exhaust memory. The ceiling is per secret, not for the whole table. Every content secret but the samples is just over 8 MiB at most today (8 MiB and 321 bytes in `delivery.spec.ts`).
 - The large-file samples keep the 64 KiB cap with the knob on: over every window they would need about 9 GiB of index. Each sample carries `sample: true`, through the registry too.
 - `.github/workflows/nightly.yml` sets the knob in all three jobs and passes it through to the test user. `apps/e2e/src/workflows.test.ts` fails when it doesn't, or when `ci.yml` sets it. Global setup prints a line when it is on.
 - Pull request runs keep the cap, and so does `pnpm e2e` unless the knob is set.
@@ -62,7 +62,7 @@ Option 3 for base64 past 64 KiB. The other gaps are accepted as they are, for th
 - "Fragment secret": reads "Also the literal string, any 20 characters of it. Each key is also searched as every byte value its string decodes to as hex, base64url or base64, the SHA-256 of each, and the SHA-256 of each text form of it, alone and after `#`."
 - "Windows": reads "Any 16-byte window of a byte needle: 32 hex characters, or the 20 fully determined base64 characters (120 bits) at any alignment where the secret has base64 needles. Past those bytes, a base64 window is found only in a run of 22 to 25 characters, depending on where it starts in a 4-character group."
 - "File size", assertion (i): "N never appears as a whole numeric token" reads "N never appears as a whole numeric token, except a decimal inside a long token-like run as `blobRun` in `apps/e2e/src/leaks/scan.ts` defines it".
-- "Indexing cost", as 0027 replaced it: reads "The PR suite indexes every window of files of a few MiB, 8 MiB at most today, as raw bytes, and their base64 windows in the first 64 KiB. The nightly also indexes their base64 windows over the whole file. The nightly's sampled bytes are as under Large files in 0027."
+- "Indexing cost", as 0027 replaced it: reads "The PR suite indexes every window of files of a few MiB, just over 8 MiB at most today, as raw bytes, and their base64 windows in the first 64 KiB. The nightly also indexes their base64 windows over the whole file. The nightly's sampled bytes are as under Large files in 0027."
 
 ### Replacements to 0027
 
@@ -73,7 +73,7 @@ Option 3 for base64 past 64 KiB. The other gaps are accepted as they are, for th
 ## Consequences
 
 - A pull request's code gets base64 needles over every window only from a nightly run: the first night after it merges, a run dispatched by hand on its branch, or the run on a pull request that changes `nightly.yml`.
-- A nightly needle build takes about a second longer and up to about 1.6 GiB more memory, and the sweep's table about 1.2 GB more, within the runner's 16 GB. If a night runs out of memory, the knob is the first thing to check: the log of each job's suite step says when it is on.
+- A nightly needle build takes up to a few seconds longer and up to about 1 GiB more memory for one test's files. The sweep's table holds every test's secrets: about 32 MiB of non-sample content and 92 MiB of samples in the Chromium job, measured with `buildNeedles` on random bytes of those sizes at 3.9 GiB of memory with the knob and 1.8 GiB without, within the runner's 16 GB. The sweep runs after the stack and browsers have stopped. About three to four times as much registered content would need an overall budget. If a night runs out of memory, the knob is the first thing to check: the log of each job's suite step says when it is on.
 - A base64 fragment of a large-file sample past its first 64 KiB, too short for haystack decoding, stays unseen on every run.
 - A possible follow-up closes the mixed-case gap: match base64-decoded name and type tokens in any case, in fragments too short to decode today.
 - A new secret over 16 MiB that is not a sample keeps the cap.

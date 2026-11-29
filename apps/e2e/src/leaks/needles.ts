@@ -223,7 +223,8 @@ const base64MaxBytes = 64 * 1024;
 
 /**
  * The longest secret that `fullBase64` gives base64 forms over its whole length. Longer ones keep
- * the `base64MaxBytes` limit, so a large secret added later cannot exhaust memory.
+ * the `base64MaxBytes` limit, so one large secret added later cannot exhaust memory. The limit is
+ * per secret: the sweep's table grows with every test's secrets together (decision 0037).
  */
 export const fullBase64MaxBytes = 16 * 1024 * 1024;
 
