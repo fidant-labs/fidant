@@ -463,7 +463,7 @@ export const en = {
       file: "File",
       secret: "Secret",
       locked:
-        "You can only send one thing at a time. You can change what you send when every link has delivered, or when you have removed everyone.",
+        "You can only send one thing at a time. To change what you send, remove everyone, or once every link has delivered, choose Send a new file or secret.",
     },
     continue: "Continue",
     title: "Send a file",
@@ -528,7 +528,7 @@ export const en = {
     readFailed: "Couldn't read the file. Choose it again.",
     hashPending: "Not ready yet",
     locked: "Remove everyone to change your name or file.",
-    sendAnother: "Send another file",
+    newSend: "Send a new file or secret",
     recipientLabel: "Who is it for?",
     recipientPlaceholder: "Their name",
     add: "Add recipient",
@@ -837,7 +837,6 @@ export const en = {
     },
     first: "Write or paste the secret first.",
     locked: "Remove everyone to change your name or secret.",
-    sendAnother: "Send another secret",
     allDone: "Every link has delivered the secret",
     summary: (done: number, total: number) => `${done} of ${total} links have delivered the secret`,
     emailNotice:
@@ -1633,9 +1632,9 @@ export const en = {
         ],
         [
           "The recipient confirms delivery",
-          "Nothing from the receipt, which goes between the browsers. If the link is opened again, your page refuses it as used. After you choose Send another, your page sends its list of links again, now empty, so our server refuses the link as unknown.",
+          "Nothing from the receipt, which goes between the browsers. If the link is opened again, your page refuses it as used. After you choose Send a new file or secret, which clears both the file page and the secret page and opens the file page, your page sends its list of links again, now empty, so our server refuses the link as unknown.",
           "Nothing.",
-          'A later refusal, with the reason "used", or "unknown" after you choose Send another. Send another itself: that your page now offers no links.',
+          'A later refusal, with the reason "used", or "unknown" after you choose Send a new file or secret. That choice itself: that your page now offers no links.',
           "Nothing.",
         ],
         [

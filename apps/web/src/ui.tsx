@@ -311,10 +311,13 @@ export function LocalhostBar() {
 export function Header({
   current,
   lock,
+  live,
 }: {
   current: Route;
-  /** The send modes on their way (lib/send-lock.ts): Send leads to the locked one and shows a live dot. */
+  /** The send modes that hold a send (lib/send-lock.ts): Send leads to the locked one. */
   lock: SendLock;
+  /** A send is on its way: Send shows a live dot. */
+  live: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -360,7 +363,7 @@ export function Header({
                     class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:px-1 max-sm:text-[0.8125rem]`}
                   >
                     {t.menu[section]}
-                    {section === "send" && lock !== undefined && <LiveDot />}
+                    {section === "send" && live && <LiveDot />}
                   </Link>
                 </li>
               );
