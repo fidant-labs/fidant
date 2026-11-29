@@ -33,6 +33,14 @@ test("reads back every secret, tagged with its test, and skips exempt tests", as
     ...secret,
     allowed,
   }));
+  // A large canary's sample keeps its mark, so the sweep limits its base64 forms as the test did.
+  const sample: Secret = {
+    class: "C",
+    label: "file#2 at 0",
+    bytes: random.bytes(64),
+    sample: true,
+  };
+  file.push(sample);
   const leaky = keySecrets("deliberate", canaryKey(random.fork("leaky")).bytes);
   registerSecrets(dir, "test-a", file);
   registerSecrets(dir, "test-b", key);
@@ -43,6 +51,7 @@ test("reads back every secret, tagged with its test, and skips exempt tests", as
   assert.deepEqual(secrets, [...named("test-a", file), ...named("test-b", key)]);
   assert.deepEqual([...exempt], ["test-c"]);
   assert.ok(file.some((secret) => "size" in secret));
+  assert.ok(secrets.some((secret) => "sample" in secret && secret.sample === true));
   assert.ok(file.some((secret) => "caseInsensitive" in secret && secret.window === 12));
   assert.deepEqual(await readdir(dir), [`${process.pid}.jsonl`]);
 });
