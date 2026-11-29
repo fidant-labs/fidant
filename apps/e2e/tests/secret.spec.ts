@@ -119,6 +119,9 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
     await expect(field).toHaveAttribute(attribute, value);
   }
   const link = await share(leaks, sender, text, from, name);
+  // On its way, so the toggle can't switch to a file until the lock ends below.
+  const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
+  await expect(toggle.getByRole("button", { name: "File" })).toBeDisabled();
   await expect(field).toBeVisible();
   await expect.poll(() => field.evaluate((el) => (el as HTMLTextAreaElement).value)).toBe(text);
   // The file page stays mounted and hidden, and the panel the pages share was never opened there,
@@ -198,6 +201,8 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   await expect(page.locator("main")).not.toContainText("bytes");
 
   await expect(delivered(sender, name)).toBeAttached();
+  // Its only link has delivered, so the one-send-at-a-time lock ends and the toggle leads to a file again.
+  await expect(toggle.getByRole("link", { name: "File" })).toBeVisible();
   expect(await page.evaluate(() => (globalThis as { pickerCalls?: number }).pickerCalls)).toBe(0);
   expect(downloads).toEqual([]);
 });
