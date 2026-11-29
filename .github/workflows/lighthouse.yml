@@ -1,7 +1,7 @@
 name: Lighthouse
 
 # Scores the public pages once a night instead of on every pull request: a full run is 33 page
-# loads (3 passes over 11 pages) and took about 6 minutes on a runner (FID-135).
+# loads (3 passes over 11 pages) with real network throttling, about 14 minutes on a laptop (FID-135).
 on:
   schedule:
     - cron: "47 3 * * *"
@@ -28,7 +28,7 @@ jobs:
   # never uploaded: this repository's artifacts are public.
   lighthouse:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash

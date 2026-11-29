@@ -16,6 +16,7 @@
         "https://fidant.test:8444/sv/sakerhet"
       ],
       "settings": {
+        "throttlingMethod": "devtools",
         "chromeFlags": "--headless=new --no-sandbox --ignore-certificate-errors --host-resolver-rules='MAP fidant.test 127.0.0.1'"
       },
       "startServerCommand": "PORT=8444 pnpm --filter @fidant/server start",
