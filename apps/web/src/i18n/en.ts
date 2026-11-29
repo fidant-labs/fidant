@@ -1,16 +1,16 @@
 // English text. sv.ts must have the same keys; messages.test.ts checks it.
 // Plain strings, or functions for text with numbers or names in it.
 
-import type { LogFields } from "@sigill/protocol";
+import type { ConnectionPath, ErrorCode, LogFields } from "@fidant/protocol";
 import type { Line } from "../how/traces.ts";
-import type { Kind, Tie } from "../lib/server-facts.ts";
+import type { LoggedRefusal, Role, Stated, What, Where, Who } from "../lib/trace-log.ts";
 
 /** A place on the /how/traces explorer and the traces it keeps. */
 export type Place = { name: string; kept: string; never: string; lines: readonly Line[] };
 
 // Every field a server log line can carry (plus `event`, which names the log line), with what it is
 // and why we keep it. Keyed by LogFields, so a new field fails the typecheck until it is described
-// here and in sv.ts. Event names are typed by LogEvent in @sigill/protocol.
+// here and in sv.ts. Event names are typed by LogEvent in @fidant/protocol.
 const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = {
   event: [
     "what happened, like a link being opened or a connection being refused",
@@ -26,7 +26,7 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
   ],
   bytes: ["message sizes", "To spot oversized or broken messages and to size the server."],
   reason: [
-    "why a link, connection, email or code was refused",
+    "why a link or connection was refused",
     "To see why connections fail, so we can fix the cause.",
   ],
   code: [
@@ -43,54 +43,196 @@ const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = 
   ],
 };
 
-export type Nouns = Record<
-  Kind,
-  {
-    label: string;
-    The: string;
-    the: string;
-    it: string;
-    encrypted: string;
-    data: string;
-    key: string;
-    unlocks: string;
-    seen: string;
-  }
->;
+/** What the page shares. */
+export type Kind = "file" | "secret";
+
+/** The words for what the page shares. Swedish needs `encrypted` to agree with it. */
+export type Nouns = Record<Kind, { the: string; it: string; encrypted: string }>;
+
+/** What the trace log's text needs besides a line: whose page it is, and how to write a size. */
+export type TraceContext = { role: Role; size: (bytes: number) => string };
+
+/**
+ * The trace log's text (lib/trace-log.ts). Keyed by its kinds, so a new kind fails the typecheck
+ * until it is worded here and in sv.ts. Lines get only the fields the model carries: 6-character
+ * link IDs, counts, sizes, routes and reason codes.
+ */
+export type TraceTexts = {
+  /** Names the Traces sheet and starts the Traces button's name from lg. */
+  title: string;
+  /** Each page's Traces button's name, with how many traces are still kept. */
+  button: (left: number) => string;
+  note: string;
+  empty: string;
+  /** The pill that names who holds a line's trace. */
+  who: Record<Who, string>;
+  /** The pill that names where the holder keeps it. */
+  where: Record<Where, string>;
+  what: {
+    [K in What["kind"]]: (what: Extract<What, { kind: K }>, context: TraceContext) => string;
+  };
+  /** How long a trace lasts as documented, in a few words. */
+  stated: Record<Stated, string>;
+  /** How long this page saw a trace last; `span` is already formatted, like "29 s". */
+  lasted: (span: string) => string;
+  /** A trace that lasts until someone deletes it. */
+  stays: string;
+  refused: Record<LoggedRefusal, string>;
+  errors: Record<ErrorCode, string>;
+  paths: Record<ConnectionPath, string>;
+};
 
 const items: Nouns = {
   file: {
-    label: "File data",
-    The: "The file",
     the: "the file",
     it: "it",
     encrypted: "encrypted",
-    data: "file data",
-    key: "the part of that link that unlocks the file",
-    unlocks: "the part that unlocks the file",
-    seen: "the encrypted file passing through, with its size rounded up so the exact size stays hidden",
   },
   secret: {
-    label: "Secret",
-    The: "The secret",
     the: "the secret",
     it: "it",
     encrypted: "encrypted",
-    data: "secrets",
-    key: "the part of that link that unlocks the secret",
-    unlocks: "the part that unlocks the secret",
-    seen: "the encrypted secret passing through, which shows nothing of its length",
   },
-  unknown: {
-    label: "Data",
-    The: "What is shared",
-    the: "what is shared",
-    it: "it",
-    encrypted: "encrypted",
-    data: "what is shared",
-    key: "the part of that link that unlocks what is shared",
-    unlocks: "the part that unlocks what is shared",
-    seen: "the encrypted data passing through, with its size rounded up so the exact size stays hidden",
+};
+
+/** A link ID as the log shows it: its 6-character prefix and an ellipsis. */
+const id = (link: string) => `${link}…`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+const traces: TraceTexts = {
+  title: "Traces",
+  button: (left) => (left === 0 ? "Traces" : `Traces, ${left} still kept`),
+  note: 'Times are when this page saw each event. "Lasted" is how long this page saw a trace last. Every other duration is how our server, our relay and the browsers are built to behave, which this page can\'t check.',
+  empty: "Nothing yet.",
+  who: {
+    server: "Server",
+    relay: "Relay",
+    sender: "Sender",
+    recipient: "Recipient",
+    connection: "Connection",
+  },
+  where: {
+    memory: "Memory",
+    log: "Log",
+    addressBar: "Address bar",
+    disk: "Disk",
+  },
+  what: {
+    connected: () =>
+      "This page connected. It sees this page's IP address and the usual browser details any website gets.",
+    holdsLink: ({ link }) => `Link ID ${id(link)}, never the part of the link that unlocks it.`,
+    holdsLinkMaybe: ({ link }) =>
+      `Link ID ${id(link)}, unless another connection holds it. Never the part of the link that unlocks it. Our server doesn't say which links it skipped.`,
+    alreadyHosted: () =>
+      "Took the other links and skipped any that another connection still holds. This page asks again shortly.",
+    paired: ({ link }, { role }) =>
+      role === "sender"
+        ? `Paired a recipient's page with link ID ${id(link)}. It sees both pages' IP addresses.`
+        : `Paired this page with the sender's on link ID ${id(link)}. It sees both pages' IP addresses.`,
+    rejoined: ({ link }, { role }) =>
+      role === "sender"
+        ? `That the recipient's connection on link ID ${id(link)} dropped, and when, because their page joined again.`
+        : `That this page's connection on link ID ${id(link)} dropped, and when, because it joined again.`,
+    credentials: () => "Made relay credentials for this pair and sent them to both pages.",
+    relayed: ({ link, count, bytes }, { size }) =>
+      `Passed on ${plural(count, "encrypted setup message", "encrypted setup messages")} (${size(bytes)}) for link ID ${id(link)}, which it can't read.`,
+    serverToken: ({ link }) =>
+      `A random token for this page's place in the transfer on link ID ${id(link)}, which it doesn't log.`,
+    logHost: ({ links }) =>
+      links === undefined
+        ? "A line, if the links this page holds changed, with how many it holds, not counting any another connection holds, and without their IDs."
+        : links === 0
+          ? "A line that this page holds no links."
+          : `A line that this page holds ${plural(links, "link", "links")}, without their IDs.`,
+    logJoined: ({ link }, { role }) =>
+      role === "sender"
+        ? `A line that a recipient's page joined link ID ${id(link)}.`
+        : `A line that this page joined link ID ${id(link)}.`,
+    logRelay: ({ link, count, bytes }, { size }) =>
+      `${plural(count, "line", "lines")} for setup messages on link ID ${id(link)}, with their sizes (${size(bytes)} in all).`,
+    logRefused: ({ link, reason }, { role }) =>
+      role === "sender"
+        ? `A line that this page turned a recipient away on link ID ${id(link)}, with the reason: ${traces.refused[reason]}.`
+        : `A line that this page was turned away on link ID ${id(link)}, with the reason: ${traces.refused[reason]}.`,
+    logLeft: ({ link, later }, { role }) =>
+      role === "sender"
+        ? `A line that the recipient's page left link ID ${id(link)}.`
+        : later
+          ? `A line that this page left link ID ${id(link)}, if this page doesn't take its place back. Our server writes it when it lets go of this page's place.`
+          : `A line that this page left link ID ${id(link)}.`,
+    logHostGone: ({ link, later }, { role }) =>
+      role === "sender"
+        ? later
+          ? `A line that this page was gone on link ID ${id(link)}, if the recipient's page is still there. Our server writes it when it lets go of this page's links.`
+          : `A line that this page was gone on link ID ${id(link)}, because the recipient's page was still there.`
+        : `A line that the sender's page was gone on link ID ${id(link)}.`,
+    logHostClosed: ({ links }) =>
+      links === undefined
+        ? "A line that this page's connection closed, with how many links it held, if it held any, and without their IDs."
+        : `A line that this page's connection closed while it held ${plural(links, "link", "links")}, without their IDs.`,
+    logPath: ({ path }) =>
+      `A line with how the connection went: ${traces.paths[path]}. No link ID.`,
+    logResume: ({ link, refused }) =>
+      refused
+        ? `A line that this page asked to take back its place on link ID ${id(link)}, and couldn't.`
+        : `A line that this page took back its place on link ID ${id(link)}.`,
+    logError: ({ code }) =>
+      `A line that it rejected a message from this page: ${traces.errors[code]}.`,
+    stunSees: () =>
+      "Sees each browser's public IP address when the browser asks it for that address. It keeps no log of it, apart from a temporary log only to fix a fault or stop abuse.",
+    relayAdded: () =>
+      "Added to this connection, so it can see both browsers' IP addresses, even if a direct route wins.",
+    relayCarries: () => "Carries the encrypted data between the two browsers. It can't unlock it.",
+    linkKey: ({ link }) =>
+      `Link ${id(link)} and the part that unlocks it, only in this tab's memory.`,
+    relayCredentials: () => "Relay credentials from our server.",
+    browserToken: ({ link }) =>
+      `A random token from our server for this page's place in the transfer on link ID ${id(link)}, in memory.`,
+    addressBar: () =>
+      "The link, with the part that unlocks it, in the address bar and the browser's history.",
+    received: ({ secret }) =>
+      secret ? "The secret, in this page's memory." : "The file, where you saved it.",
+    newTransfer: () => "A new transfer starts here.",
+    delivered: ({ secret }) =>
+      secret
+        ? "The secret, checked against what this page sent."
+        : "The file, checked against what this page sent.",
+    path: ({ path }) => `Route: ${traces.paths[path]}.`,
+  },
+  stated: {
+    connection: "while connected",
+    dropped: "about 1 min",
+    log30d: "30 days",
+    notKept: "not kept",
+    tab: "until tab closes",
+    credential5m: "5 min",
+    relayNoLog: "not kept; a fault log up to 7 days",
+    relayAllocation: "while the allocation lasts; a fault log up to 7 days",
+    history: "until history is cleared",
+    peerConnection: "while connected",
+    attempt: "until transfer ends",
+  },
+  lasted: (span) => `lasted ${span}`,
+  stays: "until deleted",
+  refused: {
+    used: "the link was already used",
+    busy: "the sender was busy with another recipient",
+    unknown: "the link isn't open",
+    drop: "the sender gave up on that attempt",
+    starting: "our server had just started",
+  },
+  errors: {
+    "bad-message": "a message it couldn't read",
+    "wrong-role": "a message this page's role doesn't send",
+    "already-hosted": "a link another connection holds",
+    "already-joined": "a join for another link on the same connection",
+    "not-on-link": "a message for a link this page isn't on",
+  },
+  paths: {
+    direct: "direct, with no relay",
+    stun: "direct, over the public addresses our relay helped find",
+    relay: "through our relay",
+    failed: "failed",
   },
 };
 
@@ -108,6 +250,7 @@ export const en = {
     terms: "Terms of use – Fidant",
     security: "Security – Fidant",
     notFound: "Page not found – Fidant",
+    insecure: "Secure connection needed – Fidant",
   },
   notFound: {
     title: "Page not found",
@@ -154,7 +297,7 @@ export const en = {
     neverHeading: "Our server never gets",
     seesHeading: "Our server sees",
     relayNote:
-      "If the two browsers can't connect directly, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. The relay then sees both IP addresses and roughly how big the file is, and can't unlock it.",
+      "If the two browsers can't connect directly, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. The relay then sees roughly how big the file is, and can't unlock it. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
     caveat: "The catch: since nothing is stored, keep your tab open until the file has arrived.",
     tryHeading: "Try it on yourself",
     tryBody:
@@ -176,16 +319,16 @@ export const en = {
       link: {
         heading: "You get a link with the key inside",
         body: [
-          "You get one link for each person. Each link works once. You send it yourself, for example by email or chat, or give us their email address and we email it to them.",
-          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you ask us to email the link. Then your browser gives the key to our server once, to put in the email.",
-          "Anyone with the link can open the file. A link we email also asks for a code that we email to the same address. So the emailed link works for anyone who can read that mailbox. Send each link only to the person it is for.",
+          "You get one link for each person. Each link works once. You send it yourself, for example by email or chat.",
+          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key.",
+          "Anyone with the link can open the file. Send each link only to the person it is for.",
         ],
       },
       open: {
         heading: "They open the link while your page is open",
         body: [
           "Nothing is stored, so your page must stay open until they have the file.",
-          "Our server helps the two browsers find each other, like an operator connecting a phone call. It passes on a few small locked messages that it can't read, unless it emailed the link and so had the key.",
+          "Our server helps the two browsers find each other, like an operator connecting a phone call. It passes on a few small messages. Those that set up the connection are locked, so it can't read them.",
           "They see the file's name and size and choose whether to download it.",
         ],
       },
@@ -209,8 +352,8 @@ export const en = {
       never: {
         heading: "What is left behind",
         body: [
-          "We never see your file, its name or the key that unlocks it, unless you ask us to email the link. Our relay never sees the key at all.",
-          "What our server and relay do see, they keep in memory or in short logs. The two browsers keep a few traces too, and the recipient keeps the file.",
+          "We never see your file, its name or the key that unlocks it. Our relay never sees the key at all.",
+          "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The two browsers keep a few traces too, and the recipient keeps the file.",
         ],
       },
       encryption: {
@@ -285,15 +428,16 @@ export const en = {
     body: "Files are encrypted in your browser, which only works over a secure connection. Open this page with an address that starts with https://.",
   },
   common: {
-    techDetails: "Technical details",
+    close: "Close",
     size: "Size",
     type: "Type",
     typeMissing: "Not given",
     you: "You",
     sender: "Sender",
+    localhost:
+      "This page is open on localhost, so the links won't work on other computers. Open the network address the server printed instead.",
   },
   connection: {
-    why: "Why?",
     more: "More about how it works",
     direct: {
       label: "Direct connection",
@@ -302,6 +446,8 @@ export const en = {
     },
     relay: {
       label: "Through our relay",
+      /** Under the relay in the receive page's drawing. Every relay is in Stockholm for now. */
+      place: "Relay in Stockholm",
       explain:
         "The two networks couldn't connect directly, which is common on mobile data and office Wi-Fi. So the file goes through our relay in Stockholm. It stays locked the whole way: the relay can't open it and doesn't keep it. The relay sees both devices' internet addresses and roughly how big the file is.",
     },
@@ -317,17 +463,28 @@ export const en = {
       file: "File",
       secret: "Secret",
       locked:
-        "One send at a time. You can switch when every link here has delivered, or when you remove them.",
+        "You can only send one thing at a time. You can change what you send when every link has delivered, or when you have removed everyone.",
     },
     continue: "Continue",
     title: "Send a file",
-    lede: "Choose a file, then create a link for each person. Your file is sent from this browser to them. It's encrypted the whole way and never uploaded or stored.",
-    step: (n: number) => `Step ${n} of 2`,
-    peopleHeading: "Create a link for each person",
+    lede: "Choose a file, then add each person you want to send it to. Your file is sent from this browser to them. It's encrypted the whole way and never uploaded or stored.",
+    step: (n: number) => `Step ${n} of 3`,
+    peopleHeading: "Add recipients",
+    peopleLede:
+      "Add each person you want to send to. Each one gets their own link, which works once.",
+    linksHeading: "Share the links",
+    linksLede:
+      "Send each person their own link, for example in a chat or an email. Keep this page open until everyone has received it.",
     change: "Change",
     connectionOptions: "Connection options",
-    addEmail: "Create and email link",
-    addEmailCheck: "Create and email link with safety number",
+    addEmail: "Add recipient and email link",
+    addEmailCheck: "Add recipient and email link with safety number",
+    // One entry per kind of link; a later kind (BankID) adds its own.
+    linkKind: {
+      label: "Verification",
+      plain: "Link",
+      check: "Safety number",
+    },
     share: "Share",
     shareFor: (name: string) => `Share link for ${name}`,
     // No-break spaces keep the count on one line.
@@ -343,8 +500,6 @@ export const en = {
     summary: (done: number, total: number) => `${done} of ${total} links have delivered the file`,
     delivered: "Delivered",
     doneTitle: "All delivered",
-    localhost:
-      "This page is open on localhost, so the links won't work on other computers. Open the network address the server printed instead.",
     lostServer:
       "Lost the connection to the server. Trying to reconnect… Files already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
     fromLabel: "Your name",
@@ -373,15 +528,16 @@ export const en = {
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
       tooLong: "This file name is too long to send. Rename the file and try again.",
     },
+    fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
     preparing: "Getting the file ready…",
     readFailed: "Couldn't read the file. Choose it again.",
     hashPending: "Not ready yet",
     locked: "Remove everyone to change your name or file.",
-    lockedDelivered: "Reload the page to change your name or file.",
+    sendAnother: "Send another file",
     recipientLabel: "Who is it for?",
     recipientPlaceholder: "Their name",
-    add: "Create link",
-    addCheck: "Create link with safety number",
+    add: "Add recipient",
+    addCheck: "Add recipient with safety number",
     nameError: {
       missing: "Enter a name.",
       taken: "That name is already on the list.",
@@ -391,7 +547,7 @@ export const en = {
     emailLabel: "Their email address",
     emailError: "Enter a valid email address, like name@example.com.",
     emailNotice:
-      "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive the file. For this link, our server could also put itself between you and the recipient. To see if it does, create the link with a safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
+      "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive the file. For this link, our server could also put itself between you and the recipient. To see if it does, choose Safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
     check: {
       hint: (kind: Kind) =>
         `With a safety number, you compare 6 digits with them by phone or in person before ${items[kind].the} is sent, so you know nobody is in between.`,
@@ -414,7 +570,6 @@ export const en = {
     },
     fileFirst: "Choose a file first.",
     full: (max: number) => `You can send to up to ${max} people at a time.`,
-    oneLinkEach: "Each person gets their own link, which works once.",
     recipients: "Recipients",
     steps: {
       waiting: "Waiting",
@@ -490,12 +645,13 @@ export const en = {
         tries: "Too many wrong tries. Ask for a new code.",
       },
     },
-    /** `from` is the sender's typed name, or "" when they gave none. */
-    offerTitle: (from: string) =>
-      from ? `${from} wants to send you a file` : "You've been sent a file",
-    unverified: "Name typed by the sender, not verified.",
+    offerTitle: "You've been sent a file",
+    /** Above each step's heading from the offer on, with the sender's typed name. */
+    from: (name: string) => `From ${name}`,
+    /** Beside the sender's typed name, which nobody checks. */
+    notVerified: "not verified",
     memoryWarning:
-      "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge saves straight to disk.",
+      "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
     decline: "Decline",
     offerCaption: (from: string) =>
@@ -523,6 +679,30 @@ export const en = {
       waiting: "Waiting for the sender to say it matches too.",
       why: "The number comes from this connection. If someone sat between you and the sender, your screens would show different numbers.",
       expires: "The safety number expires after 5 minutes.",
+    },
+    // The bottom bar: short, at most two rows beside the bell and the Traces button.
+    bar: {
+      connecting: "Connecting to the sender",
+      verify: "Confirm your email",
+      check: "Compare the safety number",
+      checkWaiting: "Waiting for the sender",
+      offer: "Ready when you are",
+      checked: "Checked, exactly as sent",
+      stopped: "Not received",
+    },
+    // Fixed text only: the system keeps a notification outside the page, so never a name, size or key.
+    notify: {
+      checkTitle: "Safety number ready",
+      checkBody: "Read it to the sender.",
+      offerTitle: "Ready when you are",
+      offerBody: (secret: boolean): string =>
+        secret ? "A secret is waiting for you." : "A file is waiting for you.",
+      doneBody: (secret: boolean): string =>
+        secret
+          ? "Open the tab to see it."
+          : "We checked it: this is exactly the file that was sent.",
+      stoppedTitle: "Not received",
+      stoppedBody: "Open the tab to see why.",
     },
     whatHappened: "What happened",
     encryptionLabel: "Encryption",
@@ -663,11 +843,11 @@ export const en = {
     },
     first: "Write or paste the secret first.",
     locked: "Remove everyone to change your name or secret.",
-    lockedDelivered: "Reload the page to change your name or secret.",
+    sendAnother: "Send another secret",
     allDone: "Every link has delivered the secret",
     summary: (done: number, total: number) => `${done} of ${total} links have delivered the secret`,
     emailNotice:
-      "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive the secret. For this link, our server could also put itself between you and the recipient. To see if it does, create the link with a safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
+      "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive the secret. For this link, our server could also put itself between you and the recipient. To see if it does, choose Safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
     // Only the statuses whose file wording would be wrong; the rest come from send.status.
     status: {
       declined: (name: string) =>
@@ -679,8 +859,7 @@ export const en = {
     },
     unsendable: (name: string) =>
       `The secret wasn't sent through ${name}'s link, because its length would have shown on this connection. The link still works.`,
-    offerTitle: (from: string) =>
-      from ? `${from} sent you a secret` : "You've been sent a secret",
+    offerTitle: "You've been sent a secret",
     show: "Show",
     receivingTitle: "Opening the secret…",
     doneTitle: "Here's the secret",
@@ -694,136 +873,10 @@ export const en = {
     declinedTitle: "You declined the secret",
     showAgain: "Show the secret again",
   },
-  server: {
-    heading: "What our server has right now",
-    seesLabel: "Sees",
-    holdsLabel: "Holds",
-    passedOnLabel: "Passed on",
-    fileDataLabel: (kind: Kind) => items[kind].label,
-    logsLabel: "Logs",
-    afterwardsLabel: "Afterwards",
-    seesSender:
-      "Your IP address and the usual browser details any website gets, and the same for each recipient when they open their link.",
-    seesRecipient: "Your IP address and the usual browser details any website gets.",
-    senderHolds: ({
-      online,
-      links,
-      connected,
-      relay,
-      granted,
-      emailed,
-      sending,
-      mailed,
-      kind,
-    }: {
-      kind: Kind;
-      online: boolean;
-      links: number;
-      connected: number;
-      /** Whether the sender allows our TURN relay for the whole send. */
-      relay: boolean;
-      /** Links the sender allowed our relay for when asked. */
-      granted: number;
-      /** Hosted links the server emails or may be emailing. */
-      emailed: number;
-      /** Of those, links whose email the server may still be sending. */
-      sending: number;
-      /** Whether this page ever asked the server to email a link. */
-      mailed: boolean;
-    }) => {
-      if (!online) {
-        return mailed
-          ? "Only scrambled counts of the emails it sent for you, for up to an hour, once it notices the connection has closed. That takes up to a minute if the network dropped."
-          : "Nothing once it notices the connection has closed. That takes up to a minute if the network dropped.";
-      }
-      const grants =
-        granted === 0
-          ? ""
-          : granted === 1
-            ? " The link you allowed it for."
-            : ` The ${granted} links you allowed it for.`;
-      const choice = `${relay ? "Your choice to allow our relay." : "Your choice not to allow our relay."}${grants}`;
-      const counts = mailed
-        ? " Scrambled counts of the emails it sent for you, for up to an hour."
-        : "";
-      if (links === 0) {
-        return `No links yet. ${choice}${counts}`;
-      }
-      const ids = links === 1 ? "The ID of your link" : `The IDs of your ${links} links`;
-      const email =
-        emailed === 0
-          ? ""
-          : emailed === 1
-            ? " For the link it emails: the recipient's email address and the codes sent there."
-            : ` For the ${emailed} links it emails: the recipients' email addresses and the codes sent there.`;
-      const key =
-        sending === 0
-          ? `${ids}, never ${items[kind].unlocks}.${email}`
-          : `${ids}.${email} While it sends an email, also ${items[kind].key}, and your name.`;
-      const held = `${key} ${choice}${counts}`;
-      if (connected === 0) {
-        return held;
-      }
-      const who = connected === 1 ? "1 recipient" : `${connected} recipients`;
-      return `${held} ${who} connected right now.`;
-    },
-    /** `emailed`: the link is one the server emailed. */
-    recipientHolds: (tie: Tie, emailed: boolean, kind: Kind) =>
-      (emailed
-        ? {
-            paired: `The ID of your link, your email address, that this tab entered the right code, and that this page is connected to the sender. It had ${items[kind].unlocks} only while it emailed you the link.`,
-            unpaired:
-              "Your email address, which the sender gave for this link, the latest code it emailed you and whether this tab entered it. Only the sender's page can keep them there.",
-            closed:
-              "Nothing about this page once it notices the connection has closed, which takes up to a minute if the network dropped, apart from whether this tab entered the right code. Only the sender's page can keep that, your link's ID and your email address there.",
-          }
-        : {
-            paired: `The ID of your link, never ${items[kind].unlocks}, and that this page is connected to the sender.`,
-            unpaired:
-              "Nothing that ties this page to your link. Only the sender's page can keep your link's ID there.",
-            closed:
-              "Nothing about this page once it notices the connection has closed, which takes up to a minute if the network dropped. Only the sender's page can keep your link's ID there.",
-          })[tie],
-    /** `size` is already formatted, like "9.2 KB". `emailed`: the server emailed a link on this page. */
-    passedOn: (messages: number, size: string, emailed: boolean) =>
-      messages === 0
-        ? "Nothing yet."
-        : `${messages} ${messages === 1 ? "setup message" : "setup messages"} (${size}), all encrypted so the server can't read them${emailed ? ", except for a link it emailed, whose key it had" : ""}.`,
-    fileData: (kind: Kind) => `None. ${items[kind].The} goes directly between browsers.`,
-    fileDataRelayed: (kind: Kind) =>
-      `None. The browsers couldn't connect directly, so ${items[kind].the} passes ${items[kind].encrypted} through our relay instead.`,
-    relaySeesLabel: "Our relay sees",
-    relaySees: (kind: Kind) =>
-      `Both browsers' IP addresses and ${items[kind].seen}. It can't unlock ${items[kind].the}.`,
-    relayLogsLabel: "Our relay logs",
-    relayLogs: (kind: Kind) =>
-      `No log of the traffic by default. Only while we fix a fault or stop abuse: connection times, IP addresses and how much data passed through, for at most 7 days. Never names, keys or ${items[kind].data}. While it renews its certificate, it also logs the addresses that reach it on port 80, never browsers', for about five weeks.`,
-    relayKeepsLabel: "Our relay keeps",
-    relayKeeps: (kind: Kind) =>
-      `Nothing of ${items[kind].the} once ${items[kind].it} has passed through. Log lines from fixing a fault or stopping abuse are deleted within 7 days.`,
-    /** `mailed`: this page asked the server to email a link. */
-    senderAfterwards: (online: boolean, mailed: boolean): string =>
-      `${
-        online
-          ? "When you close this tab, the server forgets your links, within a minute at most. Its log lines stay."
-          : "Your links are gone from the server within a minute of the connection closing. Its log lines stay."
-      }${mailed ? " So do scrambled counts of the emails it sent for you, for up to an hour." : ""}`,
-    /** `emailed`: the link is one the server emailed. */
-    afterwardsRecipient: (emailed: boolean): string =>
-      emailed
-        ? "When this page disconnects, the server drops what it has about this page, within a minute at most, apart from what the code check needs: your email address and whether this tab entered the right code stay until the sender's page closes, and a scrambled count of the codes sent to your address and a scrambled count of the codes your IP address asked for, each for up to an hour. Its log lines stay."
-        : "When this page disconnects, the server drops what it has about this page, within a minute at most. Its log lines stay.",
-    logs: (kind: Kind) =>
-      `What happened, like a link being opened, with ${new Intl.ListFormat("en", {
-        type: "conjunction",
-      }).format(
-        Object.entries(logFields)
-          .filter(([field]) => field !== "event")
-          .map(([, [what]]) => what),
-      )}. Never names, email addresses, emailed codes, keys, ${items[kind].data} or IP addresses.`,
-  },
+  traces,
   footer: {
     label: "Site",
+    file: "Send a file",
     tagline: "Files encrypted in your browser. Only the link can unlock them.",
     about: "About",
     terms: "Terms",
@@ -852,14 +905,14 @@ export const en = {
         body: [
           "All the code that runs this site is public under the MIT license. Every claim on the privacy and security pages can be checked against it, and you can run your own copy.",
         ],
-        link: ["The code on GitHub", "https://github.com/sigill-labs/sigill"],
+        link: ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
       },
       {
         heading: "Contact",
         body: [
           "Questions, bugs and ideas go in the project's issue tracker. Issues are public, so never post files, links or personal details there. To report a security problem, follow the security page instead.",
         ],
-        link: ["Open an issue", "https://github.com/sigill-labs/sigill/issues"],
+        link: ["Open an issue", "https://github.com/fidant-labs/fidant/issues"],
       },
     ] as Sections,
   },
@@ -876,20 +929,20 @@ export const en = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go between browsers, encrypted the whole way. We never have the key, unless you ask us to email a link, and we never keep it, so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go between browsers, encrypted the whole way. We never have the key, and we never keep it, so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },
       {
         heading: "Links",
         body: [
-          "Anyone who has a link can open the file it points to. A link we email also needs a code we send to the same address. Each link works once, and only while the sender's page is open.",
+          "Anyone who has a link can open the file it points to. Each link works once, and only while the sender's page is open.",
         ],
       },
       {
         heading: "Changes",
         body: ["These terms can change. Every change is visible in the project's public history."],
-        link: ["History of this text", "https://github.com/sigill-labs/sigill/commits/main"],
+        link: ["History of this text", "https://github.com/fidant-labs/fidant/commits/main"],
       },
     ] as Sections,
   },
@@ -900,8 +953,8 @@ export const en = {
       {
         heading: "How the file is protected",
         body: [
-          "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server. If you ask us to email a link, your browser gives that link's key to our server once, to put in the email. The server doesn't store or log the key.",
-          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them, except for a link it emailed, whose key it had.",
+          "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server.",
+          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
         ],
         link: ["How it works, step by step", "/how"],
@@ -909,10 +962,9 @@ export const en = {
       {
         heading: "What it doesn't protect against",
         body: [
-          "Anyone who gets hold of a link can open the file. A link we email also needs a code we send to the same address. Send each link only to the person it is for, over a channel you trust.",
-          "A link we email stays in the recipient's mailbox. Anyone who can read that mailbox can also get the code, and so the file. And our server had that link's key. So you have to trust us not to read the file on its way, unless you create the link with a safety number and compare it with the recipient. To avoid both, leave “Email the link for me” unticked and send the link yourself.",
+          "Anyone who gets hold of a link can open the file. Send each link only to the person it is for, over a channel you trust.",
           "The sender's name is typed by the sender and not verified.",
-          "The two browsers see each other's IP address, the same as on a video call. When the file goes through our relay, the relay sees both IP addresses and roughly how big the file is.",
+          "The two browsers see each other's IP address, the same as on a video call. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together, even when the file goes directly. When the file goes through the relay, it also sees roughly how big the file is.",
           "Your browser runs the code our server sends it. A server that sent different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "A computer that is already compromised can read the file before it is encrypted or after it is unlocked.",
           "Fidant has not been independently audited yet.",
@@ -925,7 +977,7 @@ export const en = {
         ],
         link: [
           "Report privately on GitHub",
-          "https://github.com/sigill-labs/sigill/security/advisories/new",
+          "https://github.com/fidant-labs/fidant/security/advisories/new",
         ],
       },
     ] as Sections,
@@ -936,17 +988,17 @@ export const en = {
       parts: {
         heading: "The parts",
         body: [
-          "Fidant has three parts. The web app runs in the sender's and the recipient's browsers and does all the encryption. Our server, in Stockholm, serves the web app and passes setup messages between the two browsers over a WebSocket. Our relay, on a machine of its own in Stockholm, tells browsers their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when two browsers haven't reached each other directly 3 seconds after the recipient answers. If a sender asks us to email a link, our server also sends emails through a mail service.",
+          "Fidant has three parts. The web app runs in the sender's and the recipient's browsers and does all the encryption. Our server, in Stockholm, serves the web app and passes setup messages between the two browsers over a WebSocket. Our relay, on a machine of its own in Stockholm, tells browsers their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when two browsers haven't reached each other directly 3 seconds after the recipient answers.",
           "There are no accounts, no file storage and no database of people or transfers. The server holds what it knows about pages and transfers only in memory. On disk the server keeps secrets of its own, among them the one the relay's secret comes from. The relay keeps its current and previous secret in a small database file.",
           "All of it is open source, so every statement on this page can be checked against the code.",
         ],
-        link: ["The code on GitHub", "https://github.com/sigill-labs/sigill"],
+        link: ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
       },
       link: {
         heading: "The link",
         body: [
           "For each recipient, the sender's browser creates a link of the form https://fidant.se/r/<link ID>#<secret>. The link ID is 16 random bytes and the secret 32 random bytes, both from the browser's cryptographic random number generator.",
-          "The link ID only names the link: our server uses it to pair the sender with the recipient. The secret is in the fragment, the part after #, which browsers don't send to servers. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere, unless the sender asks us to email the link (see Emailed links below). Apart from that, the app only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
+          "The link ID only names the link: our server uses it to pair the sender with the recipient. The secret is in the fragment, the part after #, which browsers don't send to servers. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere. It only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
           "Every recipient gets their own link ID and secret, so one recipient's link says nothing about another's.",
         ],
       },
@@ -955,7 +1007,7 @@ export const en = {
         body: [
           "Two keys are derived from the secret with HKDF-SHA-256. Both are AES-256-GCM keys that the browser marks as non-extractable: the page can use them, but can't read them out.",
           "The signal key encrypts the setup messages. Its salt is the link ID.",
-          "The file key encrypts every frame between the browsers except the first, INIT, which carries only the random transfer ID. The file key's salt is made of two random values: that transfer ID, which the sender picks for every attempt, and an attempt ID that the recipient's page picks every time it connects. So neither a retried transfer nor a replayed first frame ever reuses a key and nonce pair.",
+          "The file key encrypts every frame between the browsers except the first, INIT, which carries only the random transfer ID. The file key's salt is made of two random values: that transfer ID, which the sender picks for every attempt, and an attempt ID that the recipient's page picks for every new connection. So neither a retried transfer nor a replayed first frame ever reuses a key and nonce pair.",
         ],
       },
       signal: {
@@ -963,17 +1015,18 @@ export const en = {
         body: [
           "The sender's page opens a WebSocket to our server and registers its link IDs. When the recipient opens their link, their page joins with the link ID and a random attempt ID, new for each page load and each retry. The server pairs at most one recipient page with a link at a time and tells both sides.",
           "The browsers then set up a WebRTC connection. The offer, the answer and the network candidates are encrypted with the signal key before they reach our server. Each message is bound to its link, attempt and direction, so the server can't read or change the messages. The server also can't send a message back to the side that sent it, move it to another link or replay it into another attempt. Replaying old messages can at most make one attempt fail, which dropping them would do anyway.",
-          "This matters beyond privacy: the setup messages carry the fingerprints of WebRTC's own DTLS encryption. Because the server can't change them, it can't put itself between the two browsers. All of this rests on our server not having the key. For a link we email, our server had the key, so it could read and change that link's setup messages and put itself in between.",
+          "This matters beyond privacy: the setup messages carry the fingerprints of WebRTC's own DTLS encryption. Because the server can't change them, it can't put itself between the two browsers. All of this rests on our server not having the key.",
           "That is what the safety number is for. Each browser makes a new certificate for every connection. The recipient's browser sends a commitment to its fingerprint, a hash, before the sender's browser makes its offer. Both browsers then compute six digits from the two fingerprints of their own connection. With someone in between there are two connections, so the two screens show different numbers. Because of the commitment, a party in the middle can only guess: one chance in a million per connection. The number is shown on screen only, never sent or stored.",
-          "With a safety number, which a link we email gets by default, the recipient reads their number aloud and the sender compares it. Nothing about the file is sent until both have said it matches, and “It differs” on either side stops the attempt. Once the recipient's browser has answered an offer, it connects again only when the recipient clicks Try again. The sender's page stops offering a link after 5 attempts that ended before both confirmed, each limited to 5 minutes. An attempt the sender's page stopped because the two pages run different versions doesn't count: no safety number was shown. The check shows that nobody sat between the two browsers. It can't show that the page code itself is honest.",
-          "If the connection to our server drops, both pages try to reconnect by themselves. The sender's page registers its links again, except links we emailed: our server forgot those with the old connection, so they stop working and the sender's page says so. A recipient who was still connecting tries again a few times before giving up. For a minute after our server starts, it tells a recipient whose link it doesn't know yet to wait. So the recipient keeps trying while the sender's page registers the link again. A transfer that has already started doesn't need our server and carries on.",
+          "With a safety number, the recipient reads their number aloud and the sender compares it. Nothing about the file is sent until both have said it matches, and “It differs” on either side stops the attempt. Once the recipient's browser has answered an offer, it makes a new connection only when the recipient clicks Try again. Recovering a dropped route, described below, keeps the same connection and the same number. The sender's page stops offering a link after 5 attempts that ended before both confirmed, each limited to 5 minutes. An attempt the sender's page stopped because the two pages run different versions doesn't count: no safety number was shown. The check shows that nobody sat between the two browsers. It can't show that the page code itself is honest.",
+          "If the connection to our server drops, both pages try to reconnect by themselves. The sender's page registers its links again. A recipient who was still connecting tries again a few times before giving up. For a minute after our server starts, it tells a recipient whose link it doesn't know yet to wait. So the recipient keeps trying while the sender's page registers the link again. A transfer that has already started doesn't need our server and carries on, as long as the route between the browsers holds.",
+          "If the route between the two browsers drops while their connection is open, the pages try to get one back without starting over. The recipient's page sends its join to our server again, and the server gives both pages the connection details again. The sender's browser then looks for a route again on the same connection, with a new offer and answer, encrypted like the first and checked against the same two certificates. The keys and the safety number stay the same, and the transfer goes on where it stopped, with no click. This never adds the relay to a connection that didn't already use it. If no route comes back within 30 seconds, the attempt ends as a lost connection, and Try again continues a file's download. It needs both pages' connections to our server. A change of network can break a page's connection to our server too. Once the browsers' connection has opened, our server gives each page a random token, and a page whose connection to our server drops connects again and uses its token to take its place in the transfer back. Our server keeps that place for up to 30 seconds after a connection drops without closing, and a page that closes frees it at once. If the page doesn't come back in time, the transfer ends as a lost connection. The repeated join shows our server that this transfer's connection dropped, and when. A page that takes its place back shows it that its new IP address belongs to the same transfer. We have tested the recovery only in Chromium, with a route cut for about 6 to 8 seconds; Firefox and Safari are untested. We have tested taking a place back with a connection cut inside the browser, and in Chromium with a page whose public IP address changed behind a simulated home router in the middle of a transfer. A real change of network, such as from Wi-Fi to mobile data, is untested.",
           "The first setup message each browser sends says which version of the transfer format its page uses. If the versions differ, the browsers don't connect and nothing about the file is sent. Pages that have this check then say which of the two needs a reload. Every page of a release sends the same version, so the version reveals nothing about the transfer.",
         ],
       },
       layers: {
         heading: "Two layers of encryption",
         body: [
-          "WebRTC encrypts the connection between the browsers with DTLS. Fidant doesn't rely on that alone: every frame after INIT is also encrypted with AES-256-GCM under the file key, which only the two browsers have. For a link we email, our server had the link's secret, which the file key comes from. So it could decrypt the frames by putting itself in the middle. With the safety number on, it would see no more than INIT and CHECK.",
+          "WebRTC encrypts the connection between the browsers with DTLS. Fidant doesn't rely on that alone: every frame after INIT is also encrypted with AES-256-GCM under the file key, which only the two browsers have.",
           "Each frame starts with a 10-byte header with its version, kind and sequence number. The header is authenticated with the frame, and the nonce is built from the direction and the sequence number, so the two directions never share a nonce. A browser accepts only the next sequence number, so a dropped, reordered, repeated or altered frame stops the transfer.",
         ],
       },
@@ -995,7 +1048,7 @@ export const en = {
         heading: "Checking the file",
         body: [
           "The recipient's browser hashes the file as it arrives, and checks the size, the number of chunks, the padding and the checksum against END. Only when everything matches is the file finished. A frame that fails to decrypt, a checksum that doesn't match or any other failed check throws away what was written.",
-          "A lost connection is different. If every frame so far checked out, the recipient's page keeps what arrived, in memory or in the file they chose to save to, and Try again continues from there. Try again makes a new connection with a new key. If the sender offers the same file again, with the same name, size, type, chunk size and sender's name, the page doesn't show the offer or a save dialog again. It tells the sender how much it already has, so only the rest is sent. With the safety number on, the number is still compared first. The checksum covers the whole file, so if the rest doesn't belong with what already arrived, the check fails. A different offer starts from the beginning, and so does a shared secret. Only that tab can continue it, and the page discards it if the transfer ends some other way. When the tab closes or reloads, what was in memory is gone. What the browser then does with an unfinished file from the save dialog hasn't been tested yet.",
+          "A lost connection that doesn't come back (see Connecting the two browsers) is different. If every frame so far checked out, the recipient's page keeps what arrived, in memory or in the file they chose to save to, and Try again continues from there. Try again makes a new connection with a new key. If the sender offers the same file again, with the same name, size, type, chunk size and sender's name, the page doesn't show the offer or a save dialog again. It tells the sender how much it already has, so only the rest is sent. With the safety number on, the number is still compared first. The checksum covers the whole file, so if the rest doesn't belong with what already arrived, the check fails. A different offer starts from the beginning, and so does a shared secret. Only that tab can continue it, and the page discards it if the transfer ends some other way. When the tab closes or reloads, what was in memory is gone. What the browser then does with an unfinished file from the save dialog hasn't been tested yet.",
           "Desktop Chromium browsers such as Chrome and Edge can write the file straight to a place on the disk the recipient chooses. Other browsers collect it in memory and start the download at the end, and for a file over 256 MiB the recipient is warned first. The download is always marked as plain binary data, whatever type the sender claims, so a file can't run as a web page on Fidant's site.",
           "Names are refused if they contain control characters, line separators, Unicode direction controls, blank filler characters or long runs of spaces. So a name ending in .exe can't be made to look like one ending in .pdf.",
         ],
@@ -1005,7 +1058,7 @@ export const en = {
         body: [
           "Anyone who can see the encrypted traffic, such as the networks on the way or our relay, sees how big the frames are. So the size is rounded up with the Padmé scheme, which adds at most 12 %, and then to whole chunks. Every chunk frame has the same size, and the padding is zeros that the recipient checks. A download that continues after a dropped connection sends only the rest, in frames of the same sizes, so someone who sees both attempts can add them up to at least the rounded size of one whole transfer, more by any chunks sent twice.",
           "The exact size travels only inside the encrypted META and END. META always has the same size, so the length of the file name doesn't show either.",
-          "A shared secret is at most 32 KiB, and every shared secret is padded to exactly one chunk. The app enforces this: if a connection only allows messages too small for a 32 KiB chunk, nothing is sent over it, and the sender sees that the secret wasn't sent. With every browser we tested in November 2026 (Chromium, Firefox and WebKit), the chunk is 48 KiB. So every shared secret looks the same on the wire, whatever its length, and the same as any file of up to 48 KiB sent in one attempt. A file whose download continues after a drop can need no chunk at all on the new attempt, which a shared secret never does, because it always starts over.",
+          "A shared secret is at most 32 KiB, and every shared secret is padded to exactly one chunk. The app enforces this: if a connection only allows messages too small for a 32 KiB chunk, the secret isn't sent over it, and the sender sees that it wasn't sent. Without a safety number nothing at all is sent over such a connection. With one, the two people compare the number first, as for a file, so whoever holds the link can't tell a secret from a file before both have confirmed. With every browser we tested in November 2026 (Chromium, Firefox and WebKit), the chunk is 48 KiB. So every shared secret looks the same on the wire, whatever its length, and the same as any file of up to 48 KiB sent in one attempt. A file whose download continues after a drop can need no chunk at all on the new attempt, which a shared secret never does, because it always starts over.",
         ],
       },
       travel: {
@@ -1022,7 +1075,7 @@ export const en = {
           "When no direct route works, which is common on mobile data and office networks, the traffic can go through our TURN relay in Stockholm. The relay is off unless the sender allows it. The browsers add the relay only if the sender allowed it before that connection started, the relay is available and nothing has connected 3 seconds after the recipient answers. A page opened before we began adding the relay this way still reserves relay addresses from the start, until it is reloaded.",
           "To add the relay, the browsers start the connection setup again, with a new offer and answer, encrypted just like the first. A direct route can still win after that. So a connection that needs the relay starts about 3 seconds later. A direct route that is still connecting 3 seconds after the recipient answers, for example on a network that loses many packets, may end up on the relay when the sender allowed it.",
           "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
-          "To use the relay a browser needs credentials, which our server creates for each pairing and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, sealed so that only the relay can open it.",
+          "To use the relay a browser needs credentials, which our server creates each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, sealed so that only the relay can open it.",
           "Browsers reach the relay over UDP, or over TLS on port 443 where a network allows only web traffic. The relay forwards only over UDP, and only from its own address. It refuses to forward to other machines on private or internal networks, with one accepted exception: the relay's own box (see decision 0007). It also limits how many relayed connections run at once.",
           "Once the estimated cost of our traffic for the month reaches our budget, the relay and our STUN service switch off. They stay off until the month ends, unless we switch them on again sooner, for example by raising the budget. Until then, a new transfer connects only where it can without them, for example on the same local network, and often fails elsewhere.",
         ],
@@ -1040,7 +1093,7 @@ export const en = {
         heading: "Several recipients and one-time links",
         body: [
           "One send can go to up to 256 people. Each has their own link, key, connection and transfer.",
-          "A link counts as used only once the recipient's RECEIPT matches. After that it is refused. A link that is already connected in one tab is refused in another, and so is a link that has had 10 connection attempts in the current 30-second window.",
+          "A link counts as used only once the recipient's RECEIPT matches. After that it is refused. A link that is already connected in one tab is refused in another, and so is a link that has had 10 connection attempts in the current 30-second window. A recipient's page that asks again after a dropped route counts as an attempt, but keeps its connection if it is refused.",
           "Until then the link can be opened again: after a decline, a dropped connection or a failed check. After a dropped connection, Try again in the same tab continues a file's download where it stopped if it can. Every new attempt has a new transfer ID and attempt ID, and so a new file key. A link with the safety number on stops working after 5 attempts that ended before both people confirmed the number. An attempt the sender's page stopped because the two pages run different versions doesn't count.",
           "Nothing is stored, so a link works only while the sender's page is open. When it closes, our server forgets its links within a minute.",
         ],
@@ -1056,32 +1109,21 @@ export const en = {
           "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded from our server, by typing its address, reloading or following a link, our server can see that someone opened it. The page then opens a signaling connection like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, and a connection doesn't say which page opened it. But after a full load, the server can tie the connection that follows from the same address to the visit. It can then infer that this visitor shares a secret, and with how many links. A full load of any other page can give away that the visitor shares a secret too. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, with no page load between them, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. After a full load of the Send a file page, the second connection comes from the Share a secret page. Page visits aren't logged.",
         ],
       },
-      email: {
-        heading: "Emailed links",
-        body: [
-          "Whoever sends a file or shares a secret can give a recipient's email address. Their page then sends our server one message with the link ID, the address, the link's secret, the name the sender typed and the page's language. This is the one case where a link's secret leaves the browser. If our server refuses to send the email, the sender's page replaces the link with a new one, because our server has seen the old link's secret.",
-          "Our server picks a random value and emails the recipient the link with that value in front of the link's secret: https://fidant.se/r/<link ID>#e.<value>.<secret>. It makes one attempt, with a time limit, and never retries. It has the link's secret and the sender's name only until that attempt ends, and never stores or logs them. The email is plain text. It gives the name the sender typed, marked as not verified, and says nothing about what is sent, not even whether it is a file or a shared secret.",
-          "Before it connects, the recipient's page sends the value to our server. Only if it matches does the server show a masked address, like a***@example.se, and on request email a 6-digit code there. A code works for 10 minutes, and 5 wrong tries end it. The right code gets a random token that only that browser tab keeps, and the server connects nobody to an emailed link without one. Someone with only the link ID, or an emailed link that has stopped working, can't see the address, can't make us send codes and can't connect.",
-          "Our server keeps the address, the value, the codes and the tokens in memory while the sender's page has the link. When the sender removes the recipient, closes the page or loses the connection to our server, or when the server restarts, all of it is gone and the emailed link stops working. To limit abuse, the server counts emails for an hour under a scrambled form of each address (an HMAC with a random key), never the address itself. It allows at most 20 emails an hour from one connection, 50 from one IP address and 5 to one email address. For codes, it allows at most 5 per link, 30 seconds apart, 5 an hour asked for by one IP address and 10 an hour to one email address. Both IP address limits count an IPv6 address by its first 48 bits. The whole server sends at most 500 emails and 500 codes an hour, counted with send times only, tied to no address. Anyone can use up the limits for one email address, or for the whole server, for up to an hour.",
-          "The catch: the key stays in the recipient's mailbox. The code stops a forwarded link or a mail scanner from receiving the file or the shared secret, but not someone who can read that mailbox. Because our server had the key, it could also put itself between the two browsers for that link, or open the link itself. The safety number, which a link we email gets by default, lets you catch that. The recipient reads the number on their screen, and if it isn't the one on yours, neither the file nor the shared secret is sent. If you don't want any of this, leave “Email the link for me” unticked and send the link yourself.",
-        ],
-      },
       site: {
         heading: "The site itself",
         body: [
           "The site is served only over HTTPS, and browsers are told never to use plain HTTP for it. Sending and receiving refuse to run without a secure connection.",
           "A Content Security Policy lets the pages load code, styles, fonts and connections only from our own site, and stops other sites from showing them in a frame. There are no cookies, no third-party scripts and no trackers.",
-          "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender, the size of each setup message, and how many emails and codes it sends.",
+          "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender and the size of each setup message.",
         ],
       },
       limits: {
         heading: "What it doesn't protect against",
         body: [
-          "The link is the key. Anyone who gets a link can open the file or shared secret behind it until the link has been used. A link we email also needs a code sent to the same address, so anyone who can read that mailbox can open it. Send each link only to the person it is for, over a channel you trust.",
-          "For a link we email, our server, our mail service and the recipient's mailbox have the key. Our server could put itself between the two browsers; with the safety number on, you would see it, because the two numbers would differ.",
+          "The link is the key. Anyone who gets a link can open the file or shared secret behind it until the link has been used. Send each link only to the person it is for, over a channel you trust.",
           "Your browser runs the code our server sends it. A server that sent different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "The sender's name is typed by the sender and not verified.",
-          "The other browser sees your IP address. The networks on the way, and our relay when it is used, see both IP addresses, when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. For a link we email, it also sees the recipient's email address. So it learns who sends to whom, though not what, unless it puts itself in the middle of a link we emailed without a safety number.",
+          "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. So it learns who sends to whom, though not what.",
           "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
           "When the recipient copies a shared secret, it goes to the device's clipboard, where clipboard history, clipboard sync to other devices and other apps can read it. Once a shared secret has been shown, Fidant can't reach it: it can't take it back or delete it.",
           "Fidant has not been independently audited yet.",
@@ -1095,7 +1137,7 @@ export const en = {
         ],
         link: [
           "The design records on GitHub",
-          "https://github.com/sigill-labs/sigill/tree/main/docs/decisions",
+          "https://github.com/fidant-labs/fidant/tree/main/docs/decisions",
         ],
       },
     } satisfies Record<string, Section>,
@@ -1120,10 +1162,6 @@ export const en = {
             heading: "The sender passes it on",
             body: "The sender copies each link and sends it themselves, for example by chat or email. The key in the link never reaches our server.",
           },
-          emailed: {
-            heading: "We email it",
-            body: "The sender gives an email address and our server emails the link. The recipient also needs a code sent to that address. Our server and the mail service then see that link's key.",
-          },
         },
       },
       route: {
@@ -1131,7 +1169,7 @@ export const en = {
         items: {
           local: {
             heading: "Direct, on the same network",
-            body: "When both browsers are on the same local network, they connect over their local addresses. The file goes straight between them, and our server and relay see none of it. Each browser still asks our STUN service for its public address.",
+            body: "When both browsers are on the same local network, they connect over their local addresses. The file goes straight between them, and our server and relay see none of it. Each browser still asks our STUN service for its public address. A test in our suite puts both browsers on one simulated network and checks that they connect over their local addresses and that nothing leaves that network but the browsers' connections to our server and their STUN requests.",
           },
           stun: {
             heading: "Direct, through public addresses",
@@ -1155,7 +1193,7 @@ export const en = {
       ],
       signaling: [
         "Signaling",
-        "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them. The exception is a link we email.",
+        "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them.",
       ],
       websocket: [
         "WebSocket",
@@ -1211,23 +1249,18 @@ export const en = {
       ],
       hmac: [
         "HMAC",
-        "A checksum made with a key. For its limits, our server counts emails and codes per email address and per IP address, and files those counts only under HMACs of the addresses. The key is random and exists only in the server's memory.",
+        "A checksum made with a key. Only someone who has the key can make or check it.",
       ],
     },
     linkRisks: {
       heading: "Who can see the key",
-      body: ["How the link reaches the recipient decides who else can see the key in it."],
+      body: ["Who else can see the key depends on the channel the link travels over."],
       columns: ["How the link travels", "Who else can see the key", "What limits the risk"],
       rows: [
         [
           "The sender passes it on",
           "Anyone who can read the channel the sender uses, such as the chat or email service.",
           "The link works only until its file is delivered, and only while the sender's page is open. Send each link only to the person it is for, over a channel you trust.",
-        ],
-        [
-          "We email it",
-          "Our server while it sends the email, our mail service, anyone who reads the email on its way, the recipient's mailbox provider, and anyone who can read that mailbox.",
-          "The recipient's browser connects only after a 6-digit code sent to the same address. The code works for 10 minutes, and 5 wrong tries end it. Our server could put itself between the two browsers for that link, which the safety number shows unless you created the link without one.",
         ],
       ],
     },
@@ -1238,15 +1271,15 @@ export const en = {
       rows: [
         [
           "Our server or our host reads the file",
-          "The file is encrypted in your browser with a key from the part of the link after #, which browsers never send to a server. Only someone with the link can decrypt it. The exception is a link we email, whose key our server and the mail service see. All of this rests on the code we serve being the published code (see What it doesn't protect against).",
+          "The file is encrypted in your browser with a key from the part of the link after #, which browsers never send to a server. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against).",
         ],
         [
           "Our server puts itself between the two browsers",
-          "The setup messages are encrypted and bound to their link, attempt and direction. They carry the fingerprints of the WebRTC encryption, which the server therefore can't swap for its own. For a link we email, the server had the key and could swap the fingerprints. Then the two screens show different safety numbers, so with the safety number on you'd catch it.",
+          "The setup messages are encrypted and bound to their link, attempt and direction. They carry the fingerprints of the WebRTC encryption, which the server therefore can't swap for its own.",
         ],
         [
           "The networks on the way or our relay read the traffic",
-          "Two layers of encryption: WebRTC's DTLS, and AES-256-GCM under a file key only the two browsers have, new for every attempt. For a link we email, our server could also get the file key by putting itself in the middle (see above). The safety number shows this when it is on.",
+          "Two layers of encryption: WebRTC's DTLS, and AES-256-GCM under a file key only the two browsers have, new for every attempt.",
         ],
         [
           "The traffic gives away the file name, the exact size or a secret's length",
@@ -1261,10 +1294,6 @@ export const en = {
           "A link is refused once its file is delivered, and in a second tab while one is connected to it.",
         ],
         [
-          "An emailed link is forwarded or fetched by a mail scanner",
-          "The recipient's browser connects only after a 6-digit code sent to the same address. A code works for 10 minutes and 5 wrong tries end it.",
-        ],
-        [
           "A file disguised by its name, or one that runs as a page",
           "Names that hide their real ending with text direction characters are refused, and downloads are always plain binary data.",
         ],
@@ -1274,7 +1303,7 @@ export const en = {
         ],
         [
           "Data left behind on our machines",
-          "No accounts, file storage or database of people or transfers. The server holds what it knows about pages only in memory, and forgets a page within a minute after the page disconnects. The exceptions, which it keeps for an hour, are scrambled counts of emails and codes and two server-wide counters of send times. The server's logs have fixed fields and never hold names, email addresses, codes, keys, file data or IP addresses. They are deleted after 30 days. The relay keeps no log of the traffic by default. While the relay renews its certificate, it logs the addresses that reach it on port 80, never browsers', and keeps them for about five weeks.",
+          "No accounts, file storage or database of people or transfers. The server holds what it knows about pages only in memory, and forgets a page within a minute after the page disconnects. The server's logs have fixed fields and never hold names, keys, file data or IP addresses. They are deleted after 30 days. The relay keeps no log of the traffic by default. While the relay renews its certificate, it logs the addresses that reach it on port 80, never browsers', and keeps them for about five weeks.",
         ],
         [
           "Tracking, or code from other sites",
@@ -1295,7 +1324,7 @@ export const en = {
         what: { legend: "What do you send?", options: { file: "A file", secret: "A secret" } },
         link: {
           legend: "How does the link reach the recipient?",
-          options: { self: "I pass it on myself", email: "Fidant emails it" },
+          options: { self: "I pass it on myself" },
         },
         route: {
           legend: "Which way does the encrypted traffic go?",
@@ -1334,6 +1363,10 @@ export const en = {
             ],
             [
               "",
+              "The tab's icon as it last was, a green dot while a transfer was open, a check once it was done or a red stop sign where the page needed a secure connection, in the browser's store of page icons, beside the history entry of each page this tab showed, until you clear history. In our test on a computer, Chrome kept the last icon, Firefox and Safari seemed to keep only the one a page opened with, and a private window in each kept none. Other browsers were not tested. If you chose Light or Dark under Theme, a logo kept there shows that choice, which the browser keeps anyway.",
+            ],
+            [
+              "",
               "Your theme and language choice, in the browser's local storage, until you clear it.",
             ],
             [
@@ -1343,6 +1376,14 @@ export const en = {
             [
               "direct,relay",
               "While our relay is available: credentials for it, made for this pair of browsers, in memory while the page is open. A relay connection can start with them for 5 minutes.",
+            ],
+            [
+              "",
+              "Once a recipient's connection opens: a random token from our server for that link, in this tab's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back. It stays until the page's next connection to our server uses it, the link connects again or you close the tab.",
+            ],
+            [
+              "",
+              "A log of this transfer's traces, under Traces: when this page saw each event, which part holds what, the first 6 characters of each link ID and the route. Never a file name, key or IP address. Only in this tab's memory and never sent, until you leave the site, close the tab or reload it.",
             ],
           ],
         },
@@ -1359,32 +1400,19 @@ export const en = {
         },
         server: {
           name: "Our server, in memory",
-          kept: "While the pages are open, and up to a minute after. On an emailed link: counters for up to an hour",
-          never:
-            "Your file, its name, size or type, or the secret or its length, except on an emailed link as below.",
+          kept: "While the pages are open, and up to a minute after",
+          never: "Your file, its name, size or type, or the secret or its length.",
           lines: [
             ["", "Both IP addresses, the link ID and which page is paired with which link."],
-            [
-              "",
-              "Encrypted setup messages pass through it and aren't kept. On a link you pass on yourself, it can't read them.",
-            ],
+            ["", "Encrypted setup messages pass through it and aren't kept. It can't read them."],
             [
               "direct,relay",
-              "While our relay is available, it makes relay credentials for this pair of browsers, with which a relay connection can start for 5 minutes, and sends them to both pages without keeping them.",
+              "While our relay is available, it makes relay credentials for this pair of browsers, with which a relay connection can start for 5 minutes, and sends them to both pages without keeping them. It makes new ones each time the recipient's page asks again after a dropped route.",
             ],
             [
-              "email",
-              "The recipient's email address, a random value and the code, while your page is open. The link's key and the name you typed only until the email is sent or fails.",
+              "",
+              "Once the browsers' connection opens: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. The tokens are never logged.",
             ],
-            [
-              "email",
-              "Because it had the key, it could read this link's setup messages and try to put itself in the middle. The safety number shows you if it does, unless you created the link without one.",
-            ],
-            [
-              "email",
-              "To enforce limits, for up to an hour: send times, filed under keyed hashes (HMAC) of the recipient's address, of your IP address and of the recipient's IP address, and two server-wide counters, one for all emails and one for all codes, not tied to any address.",
-            ],
-            ["email", "The token that the right code gets, while your page is open."],
           ],
         },
         proxy: {
@@ -1409,10 +1437,6 @@ export const en = {
               "It decrypts HTTPS, so it sees, in memory only, each request's path (such as /r/ with the link ID), each browser's IP address and every message the pages send our server. Setup messages stay encrypted.",
             ],
             [
-              "email",
-              "On an emailed link, those messages include the recipient's email address, the name you typed, the link's key, the code and the token.",
-            ],
-            [
               "",
               "Its own log, about starting up, goes to the system journal. It keeps no access log, and its error and TLS logs are off.",
             ],
@@ -1421,19 +1445,26 @@ export const en = {
         log: {
           name: "Our server log",
           kept: "30 days",
-          never: "Names, email addresses, codes, keys, IP addresses or file data.",
+          never: "Names, keys, IP addresses or file data.",
           lines: [
             [
               "",
               "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A link shows only by its first 6 characters.",
             ],
-            ["email", "Whether the email was sent, each code sent or refused, and a right code."],
             ["", "That a recipient left, and that your page closed, with how many links it had."],
             [
               "direct,relay",
               "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers, they add the relay. That adds lines for about a dozen more setup messages, which hint that you allowed the relay.",
             ],
             ["norelay", "If your page sees a relayed connection anyway: that it ended it."],
+            [
+              "",
+              "If the route between the browsers drops during the transfer and the recipient's page asks our server again: one more line that a recipient joined, or that it was refused as busy if the link had 10 connection attempts in that half minute, or, if the sender had just given up, one that it joined and one that the sender refused it, and lines for the new setup messages. Together they show that this link's connection dropped, and when. They don't show why, on whose side or whether it came back.",
+            ],
+            [
+              "",
+              "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose.",
+            ],
           ],
         },
         relay: {
@@ -1452,6 +1483,14 @@ export const en = {
             [
               "relay",
               "Both IP addresses, and the encrypted traffic, which it forwards and doesn't store.",
+            ],
+            [
+              "",
+              "If the route between the browsers drops and they look for a new one, each can ask for its public IP address again.",
+            ],
+            [
+              "direct,relay",
+              "If the route drops after the browsers added the relay, and our relay is still available, they get new credentials and may reserve relay addresses again. Browsers that never added the relay don't add it then either.",
             ],
             ["relay file", "The file's size, only roughly."],
             ["relay secret", "Not the secret's length: every secret is the same size on the wire."],
@@ -1494,26 +1533,15 @@ export const en = {
             ],
           ],
         },
-        mail: {
-          name: "Our mail service and the recipient's mailbox",
-          kept: "Until the mail service and the recipient's mail provider delete the emails, by their own policies",
-          never: "The file's name, size or type, or whether it's a file or a secret.",
-          lines: [
-            [
-              "email",
-              "An email with the full link, key included, and the name you typed, marked as not checked. A second email with the code. Anyone who reads the mail on the way, or a link scanner that fetches the link, can get the full link with its key. A scanner can't connect without the code.",
-            ],
-          ],
-        },
         recipient: {
           name: "The recipient's browser",
           kept: "Mostly until the tab closes",
           never:
-            "Fidant saves no key on their device, apart from what the browser's history keeps.",
+            "Fidant saves no key on their device, apart from what the browser keeps with its history: the link, and the tab's icon stored against it.",
           lines: [
             [
               "",
-              "The link, key included, in the browser's history like any address. Your page refuses the link once the delivery is done, and the link works only while your page is open.",
+              "The link, key included, in the browser's history like any address. The link stops working once the delivery is done, and the link works only while your page is open.",
             ],
             [
               "file",
@@ -1528,12 +1556,24 @@ export const en = {
               "The secret, only in the page's memory until they copy it. Then it's also on their clipboard, where clipboard history, clipboard sync and other apps can read it.",
             ],
             [
-              "email",
-              "A token for the right code, in that tab's session storage until the tab closes.",
-            ],
-            [
               "direct,relay",
               "While our relay is available: credentials for it, made for this pair of browsers, in memory while the page is open. A relay connection can start with them for 5 minutes.",
+            ],
+            [
+              "",
+              "Once the connection opens: a random token from our server, in the page's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back; it is gone when the transfer ends or the tab closes.",
+            ],
+            [
+              "",
+              "A log of this transfer's traces, under Traces: when their page saw each event, which part holds what, the first 6 characters of the link ID and the route. Never a file name, key or IP address. Only in the page's memory and never sent, until they leave the site, close the tab or reload it.",
+            ],
+            [
+              "",
+              "The tab's icon as it last was, a green dot while the transfer was open, a check once it arrived or a red stop sign where the page needed a secure connection, in the browser's store of page icons, beside the history entry of each page that tab showed, the link included, until history is cleared. In our test on a computer, Chrome kept the last icon, Firefox and Safari seemed to keep only the one a page opened with, and a private window in each kept none. Other browsers were not tested. If they chose Light or Dark under Theme, a logo kept there shows that choice, which the browser keeps anyway.",
+            ],
+            [
+              "",
+              "If they allow notifications: a notification when the file or secret is ready, when the safety number is ready, when it arrived and when it wasn't received, shown and kept by their device's notification list. It says only which of these moments it is and whether it is a file or a secret, never a file name, a person's name, a link or a key.",
             ],
             ["", "Their theme and language choice, in the browser's local storage, until cleared."],
           ],
@@ -1579,20 +1619,6 @@ export const en = {
           "Nothing.",
         ],
         [
-          "You ask us to email a link",
-          "The recipient's email address, the link's secret, the name you typed and the page's language. The mail service gets the email with the link.",
-          "The address, the language and a random value while your page has the link. The secret and your name only until the email is sent or fails. Counts of emails per scrambled email address and per scrambled IP address, and a count of all emails the server sent, not tied to any address, for an hour.",
-          "Whether the email was sent, with the first 6 characters of the link ID.",
-          "Nothing.",
-        ],
-        [
-          "A recipient on an emailed link enters the code",
-          "The value from the link and the code typed.",
-          "The latest code with its expiry and tries, and the token a right code gets, while your page has the link. A count of codes per scrambled email address and per scrambled IP address, and a count of all codes the server sent, not tied to any address, for an hour.",
-          "Each code sent or refused and why, and a right code, with the first 6 characters of the link ID.",
-          "Nothing.",
-        ],
-        [
           "A recipient opens their link",
           "The link ID, a random attempt ID, and the recipient's IP address and browser details. If your page turns the recipient away, why: the link was already used, another page is connected to it, your page doesn't have that link, or your page ended the attempt. Or that you allowed the relay for that link, so the recipient's page connects again.",
           "Which recipient page is paired with which link, in memory.",
@@ -1601,36 +1627,36 @@ export const en = {
         ],
         [
           "The browsers set up the connection",
-          "Encrypted setup messages and their sizes. It can't read them, except for a link we emailed.",
+          "Encrypted setup messages and their sizes. It can't read them.",
           "Nothing. It passes them on.",
           "Each message's size, with the first 6 characters of the link ID.",
           "Each browser's IP address, when it asks for its public address (STUN). If you allowed the relay before this connection started and it is available, and the browsers still haven't connected 3 seconds after the recipient answers, they add the relay. Both then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses, even if a direct route wins after all.",
         ],
         [
           "The file or secret travels",
-          "Nothing of it. Your page reports the route: direct, STUN, relay or failed.",
-          "Nothing.",
-          "The route.",
-          "On the relay route, the encrypted packets, which it forwards and doesn't store. Both IP addresses whenever the browsers have added the relay.",
+          "Nothing of it. Your page reports the route once, as it first opened: direct, STUN, relay or failed. If the route drops and the recipient's page asks again, that it asked, which shows that the connection dropped. If a page's connection to our server drops and the page takes its place back, that it came back, and from which IP address.",
+          "A random token for each page, so a page whose connection to our server drops can take its place back. If a page's connection drops without closing, its place, for up to 30 seconds.",
+          "The route. If the recipient's page asked again after a dropped route: that a recipient joined or was refused as busy, or, if the sender had just given up, joined and was then refused by the sender, and the size of each new setup message. If a page tried to take its place back: that it did, or was refused.",
+          "On the relay route, the encrypted packets, which it forwards and doesn't store. Both IP addresses whenever the browsers have added the relay. If the route drops, each browser can ask for its public address again, and browsers that had added the relay may reserve relay addresses again.",
         ],
         [
           "The recipient confirms delivery",
-          "Nothing. The receipt goes between the browsers. If the link is opened again, your page refuses it as used.",
+          "Nothing from the receipt, which goes between the browsers. If the link is opened again, your page refuses it as used. After you choose Send another, your page sends its list of links again, now empty, so our server refuses the link as unknown.",
           "Nothing.",
-          'A later refusal, with the reason "used".',
+          'A later refusal, with the reason "used", or "unknown" after you choose Send another. Send another itself: that your page now offers no links.',
           "Nothing.",
         ],
         [
           "A page closes",
           "That the page disconnected.",
-          "Nothing about that page, within a minute. When your page closes, an emailed link's address, codes and tokens go too.",
+          "Nothing about that page, within a minute.",
           "That a sender left and how many links it had, or that a recipient left, with the first 6 characters of the link ID.",
           "Nothing.",
         ],
         [
           "Afterwards",
           "Nothing.",
-          "Only the scrambled counts of emails and codes, and two server-wide counters of when emails and codes were sent, not tied to any address, for up to an hour.",
+          "Nothing.",
           "Log lines are deleted after 30 days.",
           "No log of the traffic. We turn one on only to fix a fault or stop abuse, for at most 7 days, with connection times, IP addresses and data volumes. While it renews its certificate, it also logs the addresses that reach it on port 80, never browsers', for about five weeks.",
         ],
@@ -1639,7 +1665,7 @@ export const en = {
   },
   privacy: {
     title: "Privacy",
-    lede: "We never get your file or shared secret, or its name. We never get the key that unlocks it either, unless you ask us to email the link. Below is what we see and keep, and for how long.",
+    lede: "We never get your file or shared secret, or its name. We never get the key that unlocks it either. Below is what we see and keep, and for how long.",
     neverHeading: "What we never get",
     never: [
       ["Your file", "Not the contents, not the file name, not its size or type."],
@@ -1648,13 +1674,10 @@ export const en = {
         "Not a secret you share from the Share a secret page, and not its length: every shared secret is padded to the same size before it leaves your browser.",
       ],
       [
-        "The key, unless we email the link for you",
-        "The part of the link that unlocks the file or the shared secret never reaches us, unless you ask us to email the link. Then our server uses it once to write the email, and doesn't store or log it.",
+        "The key",
+        "The part of the link that unlocks the file or the shared secret never reaches us.",
       ],
-      [
-        "Recipients' names",
-        "Not the names you give the people you send to. Your own name reaches us only if you ask us to email a link: it goes in that email, and we don't keep it.",
-      ],
+      ["Recipients' names", "Not the names you give the people you send to."],
     ] as ReadonlyArray<readonly [string, string]>,
     seesHeading: "What our server sees",
     sees: [
@@ -1668,7 +1691,7 @@ export const en = {
       ],
       [
         "Setup messages",
-        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them, except those of a link we emailed, whose key we had.",
+        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them.",
       ],
       [
         "The sender's relay choice",
@@ -1687,26 +1710,22 @@ export const en = {
         "We see when each page connects to our server and when it leaves, so we can tell when someone opens a link. Our log lines note when a sender's page registers or changes its links and when it closes, and when a recipient joins or leaves.",
       ],
       [
-        "If we email a link: the address, the link's key and your name",
-        "If you ask us to email a link, your browser sends our server the recipient's email address, the link with its key, and your name. We keep the key and your name only until the email has gone. We keep the address in memory while your page is open, so we can email the recipient a code when they open the link. We also keep the latest code and which browser tabs entered the right one. We never log the address or write it to disk. Our mail service delivers the emails. It keeps them, and so the key and your name, for as long as its own policy says, and may keep a list of addresses it couldn't deliver to.",
-      ],
-      [
-        "Counts of emails and codes",
-        "To limit how many emails anyone can send, we count the emails and codes sent to each address and the emails and codes each IP address asks us to send, for an hour. We keep each per-address count under a scrambled form of the address (an HMAC), never the address itself. Two more counters, of all emails and all codes the server sent, hold only send times and are not tied to any address.",
+        "When a transfer's connection drops",
+        "If the connection between the two browsers drops during a transfer, the recipient's page asks our server to help them find a route again. So we see that this transfer's connection dropped, and when. Our log notes it as one more line that a recipient joined or was refused, and the sizes of the new setup messages. We don't see why it dropped or how far the transfer had got. If a page's connection to our server drops too, as when a laptop changes network, the page connects again and takes its place in the transfer back. Then we also see that its new IP address belongs to the same transfer. Our log notes that a page took its place back, or was refused.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
-    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, the email and code counts above, which last an hour, and whatever our mail service keeps under its own policy.",
+    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, and our monthly traffic totals. The totals count all traffic in and out of our server and relay, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened.",
     logFields,
     logRetention: "Log lines are deleted after 30 days.",
     relayLog:
       "Our relay, which can carry the locked file when two browsers can't connect directly, keeps no log of the traffic. We turn one on only to fix a fault or stop abuse. The log then records, for each relayed connection, both IP addresses and ports, when the connection started and ended, and how much data passed through. Never names, keys or file data. We turn it off and delete it within 7 days. Separately, while the relay renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. Those are Let's Encrypt's checks and internet scanners, never browsers, and they are deleted within about five weeks.",
     limitsHeading: "What we can't protect you from",
     limits: [
-      "Anyone who has the link can open the file. A link we email also needs a code we send to the same address, so anyone who can read that mailbox can open it. Send each link only to the person it is for.",
+      "Anyone who has the link can open the file. Send each link only to the person it is for.",
       "Your browser runs the code our server sends it. A server that sent different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
-      "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. So it learns who sends to whom, though not what, unless we emailed the link without a safety number.",
-      "Each browser asks our relay for its public address, so the relay sees each IP address. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",
+      "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. So it learns who sends to whom, though not what.",
+      "Each browser asks our relay for its public address, so the relay sees each IP address and can usually tell which two belong together. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",
     ],
     limitsLink: ["Every risk, and what Fidant does about it", "/how/protection"] as readonly [
       string,
@@ -1718,7 +1737,7 @@ export const en = {
     checkLinks: [
       ["How it works, step by step", "/how"],
       ["What is seen and kept at each step", "/how/traces"],
-      ["The code on GitHub", "https://github.com/sigill-labs/sigill"],
+      ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
     ] as ReadonlyArray<readonly [string, string]>,
     contactHeading: "Contact",
     contact:

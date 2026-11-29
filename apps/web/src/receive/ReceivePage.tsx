@@ -2,16 +2,23 @@
 // the file, or show the text, once its checksum is verified.
 //
 // One attempt (see lib/peer.ts and lib/receive-file.ts):
-// - Connect to the signaling server and derive the link's signal key. Once
-//   both are done, a plain link sends `join`. A link Fidant emailed carries
-//   the server's mark (`#e.<mark>.<secret>`), and its page sends `gate` with
-//   the mark first, on every attempt. Unless the server answers with the
+// - A browser without WebRTC ends the attempt as "browser" before anything
+//   else, opening no socket. Otherwise connect to the signaling server, derive
+//   the link's signal key and make this attempt's certificate. Once all three
+//   are done, a plain link sends `join`. A certificate with no sha-256
+//   fingerprint ends the attempt as "browser" too, and any other failure to
+//   make one as "connect", so a browser that can't connect never joins: the
+//   sender's card stays waiting and no safety-number attempt is used up. The
+//   recipient peer takes that certificate instead of making its own. A link
+//   Fidant emailed carries the server's mark (`#e.<mark>.<secret>`), and its
+//   page sends `gate` with the mark first, on every attempt. Unless the server answers with the
 //   masked address, the mark no longer matches a binding and the page joins
 //   nothing (`unbound`). Otherwise it joins with this tab's token from
 //   sessionStorage, or first asks the server to email a code and trades the
-//   right code for a token. A `gate` answer to a `join` is a refusal: the
-//   token is dropped and an emailed link asks `gate` again; a plain link is
-//   email-bound and ends as `unbound`.
+//   right code for a token. Before the channel opens, a `gate` answer to a
+//   `join` is a refusal: the token is dropped and an emailed link asks `gate`
+//   again; a plain link is email-bound and ends as `unbound`. Once it is open,
+//   a `gate` can only answer a repeated `join` and is ignored (decision 0031).
 // - The server answers `join` with `joined`, carrying this pairing's ICE
 //   servers, before it tells the sender; the recipient peer is created
 //   synchronously on it, so the sender's offer, which comes later on the same
@@ -19,11 +26,26 @@
 //   random attempt ID, so a sender's late refusal of an earlier attempt cannot
 //   end this one.
 // - `relay` goes to the peer. `refused` ends the attempt with the matching
-//   message, and so does `host-gone` until the file starts arriving. A
-//   transfer under way no longer needs the server (the sender may only have
+//   message, except a `busy`, or any refusal after `host-gone`, once the
+//   channel is open (decision 0031). `host-gone` ends it until the file starts
+//   arriving. A transfer under way needs the server only to recover a dropped
+//   route, not to go on (the sender may only have
 //   lost its signaling connection), so then `host-gone` is only remembered: if
 //   the sender's tab really closed, the peer drops too (at the latest when ICE
 //   consent runs out) and the drop is reported as the sender's page closing.
+// - If the connection drops after the data channel opened, the peer says so
+//   (onStalled) and the page sends the same `join` again on the same socket,
+//   with the same attempt ID and token (decision 0031). It doesn't once the
+//   attempt has ended, the transfer has stopped, the signaling client is closed
+//   or `host-gone` came: joining the sender's new socket would be a new
+//   pairing. The `joined` that answers goes to the peer (rejoined), which
+//   restarts ICE with the sender on the same connection; its ICE servers are
+//   kept nowhere else. The path shown follows the peer (onPath). Once the
+//   channel is open, the answers a repeated `join` can get instead never end
+//   the transfer: `refused` with `busy` (the server's cap, or an older
+//   sender's page), any `refused` after `host-gone`, a `gate`, and an older
+//   server's `error`. The page shows nothing new; the progress stops until the
+//   connection is back, or the peer gives up and the attempt ends as lost.
 // - If the signaling socket drops before the data channel opens, a new
 //   attempt starts (new socket, new attempt ID), unless this page already
 //   answered the sender's offer: the answer gave anyone in the middle this
@@ -35,9 +57,19 @@
 //   sender is still reconnecting, and refuses with `starting`: the page sends
 //   the same `join` again on the same socket after STARTING_RETRY_MS, and each
 //   `join` re-arms the connect timeout, so the server decides when waiting
-//   ends (decision 0018). `refused: unknown` always ends the attempt. Once the
-//   channel is open the transfer no longer needs the server, so a drop then
-//   only closes the signaling client.
+//   ends (decision 0018). `refused: unknown` always ends the attempt.
+// - Once the connection opened, the server sends `resume` with a token for
+//   this side of the attempt (decision 0033), kept only in memory and replaced
+//   by each new one. While the page holds a token it has not sent, a dropped
+//   signaling socket does neither of the above: the client opens a new socket,
+//   which sends `resume` with the token instead of `gate` or `join`, once per
+//   token. The server's `resume` with a new token gives the attempt back; if
+//   the peer stalled meanwhile, its repeated `join` waited and goes now, since
+//   the sender's page restarts ICE only when asked. A `resume` without a token,
+//   or a drop with no unsent token, goes on as before: once the channel is
+//   open, the transfer needs the server only to recover a dropped route
+//   (decision 0031), so the signaling client closes and the page can no longer
+//   restart ICE after a dropped route; before it opens, as above.
 //   Reaching the code step resets the rejoin count (a token holder's rejoins
 //   do not), and the code field survives a rejoin. A `failed` or `expired`
 //   code result asks the gate again, so a binding that is gone ends as "no
@@ -47,7 +79,7 @@
 // - If the data channel hasn't opened CONNECT_TIMEOUT_MS (30 s) after the
 //   attempt starts, the attempt fails with "connect" (a peer exists) or
 //   "server" (no `joined` yet), so "Connecting…" never stays up for good.
-// - The relay is off unless the sender allows it (decision 0028). When the
+// - The relay is off unless the sender allows it (decision 0036). When the
 //   server said a relay is up (`turn-up`) and the peer reports a stall with no
 //   open channel, the page stops that timeout, keeps its peer and socket and
 //   says it waits for the sender to allow our relay, with no deadline and no
@@ -80,12 +112,11 @@
 // this demo). The file name and size, or the text, are shown, never logged or
 // sent anywhere.
 
-import { type CodeResult, isLinkId } from "@sigill/protocol";
+import { type CodeResult, isLinkId } from "@fidant/protocol";
 import { cn } from "cn";
 import { type ComponentChildren, Fragment, type VNode } from "preact";
-import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { Button, buttonVariants } from "#components/ui/button";
-import { Card, CardContent } from "#components/ui/card";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import type { Messages } from "../i18n/en.ts";
@@ -102,10 +133,29 @@ import {
 } from "../lib/format.ts";
 import { deriveSignalKey } from "../lib/keys.ts";
 import { LINK_ID_BYTES, parseRecipientLocation } from "../lib/link.ts";
-import { createRecipientPeer, type OpenPath, type Peer, type PeerOpenInfo } from "../lib/peer.ts";
+import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
+import {
+  createRecipientPeer,
+  type OpenPath,
+  type Peer,
+  type PeerOpenInfo,
+  recipientCertificate,
+  webRtcAvailable,
+} from "../lib/peer.ts";
 import type { FileOffer, Resumable } from "../lib/receive-file.ts";
 import { ReceiveError, receiveFile } from "../lib/receive-file.ts";
 import {
+  createRestartWatch,
+  joinedAction,
+  joinsAgain,
+  onSocketClose,
+  onSocketOpen,
+  resumeAction,
+  takesGate,
+  takesRefusal,
+} from "../lib/receive-guards.ts";
+import {
+  certificateProblem,
   keepsDeadPeer,
   keepsPart,
   peerLostProblem,
@@ -113,7 +163,6 @@ import {
   turnRefused,
   waitsForRelay,
 } from "../lib/receive-problem.ts";
-import { addRelay, type Kind, NO_RELAYS, type Tie } from "../lib/server-facts.ts";
 import { connectSignaling, type SignalingClient } from "../lib/signaling-client.ts";
 import {
   BLOB_WARN_BYTES,
@@ -125,54 +174,97 @@ import {
 } from "../lib/sink.ts";
 import { decodeText, isTextOffer } from "../lib/text-secret.ts";
 import {
+  createTraceLog,
+  fromMessage,
+  type TraceLog as Log,
+  recordAt,
+  type TraceEvent,
+} from "../lib/trace-log.ts";
+import {
   CheckNumber,
   Direct,
+  type DirectState,
   field,
   formRows,
   Icon,
+  lede,
   Page,
   PathLine,
   Problem,
-  ServerPanel,
   SwapLabel,
-  TechDetails,
+  TraceDrawer,
   useCopyNote,
 } from "../ui.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
+/** The emerald the bottom bar turns once the file has arrived, at 4.5:1 or more on the page in both themes. */
+const doneColor = "text-emerald-700 dark:text-emerald-400";
+/** The sender's name above the heading, styled as the send page's step label. */
+const fromLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere";
+/** The box the file sits in, as on the send page. */
+const fileBox = "my-6 rounded-2xl border-2 border-border bg-card p-4";
+/**
+ * The part of the file's box that changes from step to step: the buttons, the progress, the check.
+ * Tall enough for each of them, so the box keeps its height and nothing below it moves.
+ */
+const stage = "flex min-h-24 flex-col justify-center sm:min-h-20";
 
-/** The offered file, with whatever belongs to it right now: the buttons, the progress or the check. */
-function FileBox({
-  offer,
-  aside,
-  children,
-}: {
-  offer: Offer;
-  /** Beside the file on wider screens, under it on phones. */
-  aside?: ComponentChildren;
-  children?: ComponentChildren;
-}) {
-  const { lang } = useI18n();
+/**
+ * The offered file, the same box on every step from the offer to done, as the send page keeps its
+ * file box: its name and type on top, and under them whatever belongs to it right now.
+ */
+function FileBox({ offer, children }: { offer: Offer; children: ComponentChildren }) {
+  const { t, lang } = useI18n();
   return (
-    <Card className="my-6">
-      <CardContent className="flex flex-col gap-4">
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          {!offer.text && (
-            <div class="flex min-w-0 items-center gap-3">
-              <Icon name="file" class="size-8 text-muted-foreground" />
-              <div class="min-w-0">
-                <p class="m-0 font-semibold wrap-anywhere">{offer.name}</p>
-                <p class="m-0 text-muted-foreground">{formatBytes(offer.size, lang)}</p>
-              </div>
-            </div>
-          )}
-          {aside}
+    <div class={`${fileBox} flex flex-col gap-4`}>
+      {!offer.text && (
+        <div class="flex min-w-0 items-center gap-3">
+          <Icon name="file" class="size-8 flex-none text-muted-foreground" />
+          <div class="min-w-0">
+            <h2 class="m-0 text-base font-semibold wrap-anywhere">{offer.name}</h2>
+            <p class="m-0 flex flex-wrap gap-x-1.5 text-muted-foreground">
+              <span>{formatBytes(offer.size, lang)}</span>
+              <span aria-hidden="true">·</span>
+              <span class="wrap-anywhere">{offer.type || t.common.typeMissing}</span>
+            </p>
+          </div>
         </div>
-        {children}
-      </CardContent>
-    </Card>
+      )}
+      <div class={`${stage} ${offer.text ? "" : "border-t border-border pt-4"}`}>{children}</div>
+    </div>
   );
 }
+
+/**
+ * How the file travels: the drawing, the sentence that says the same, and the connection line.
+ * Set apart from the step's action so it reads as reassurance, not as more to do.
+ */
+function Trust({ children }: { children: ComponentChildren }) {
+  return <div class="mt-8 rounded-2xl bg-muted/50 p-4">{children}</div>;
+}
+
+/** How the file is encrypted, on the trust card above the connection line, and once it has arrived its checked SHA-256. */
+function Encryption({ emailed, sha256 }: { emailed: boolean; sha256?: string | undefined }) {
+  const { t } = useI18n();
+  return (
+    <div class="mt-3 text-[0.9rem]">
+      <p class="m-0 font-medium">{t.receive.encryptionLabel}</p>
+      <p class="mt-1 mb-0 text-muted-foreground">
+        {emailed ? t.receive.encryptionEmailed : t.receive.encryption}
+      </p>
+      {sha256 && (
+        <>
+          <p class="mt-3 mb-0 font-medium">{t.receive.sha256Checked}</p>
+          <code class="mt-1 block text-[0.8rem] break-all text-muted-foreground">{sha256}</code>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The native progress bar, kept for its role and value, drawn as a rounded emerald track. */
+const progressBar =
+  "h-2 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-emerald-600 [&::-webkit-progress-value]:transition-[width] motion-reduce:[&::-webkit-progress-value]:transition-none";
 
 /** Which problem to show. Text comes from the dictionary at render time, so a language switch re-renders it. */
 type ProblemKey = keyof Messages["receive"]["problems"];
@@ -251,16 +343,18 @@ export type ReceivePreview = {
   view?: View;
   emailed?: boolean;
   path?: OpenPath;
-  tie?: Tie;
 };
 
 export function ReceivePage({
   onStatus,
   preview,
+  shown,
 }: {
   /** Told "active" while a file or text is offered or arriving, which leaving the tab would lose, and "done" once it has arrived. */
   onStatus(status: TransferStatus): void;
   preview?: ReceivePreview | undefined;
+  /** False while another page is showing and this one is kept hidden. */
+  shown: boolean;
 }) {
   const { t, lang } = useI18n();
   const problemFor = (view: { problem: ProblemKey; text?: boolean }): ProblemText => {
@@ -290,10 +384,24 @@ export function ReceivePage({
     return () => removeEventListener("beforeunload", ask);
   }, [downloading]);
   const [picking, setPicking] = useState(false);
-  const [relayed, countRelay] = useReducer(addRelay, NO_RELAYS);
-  const [reachedServer, setReachedServer] = useState(false);
-  const [tie, setTie] = useState<Tie>("closed");
-  const [viaRelay, setViaRelay] = useState(false);
+  // Only in page memory, and on the page rather than the attempt: Try again keeps it, with a marker line.
+  const [traces, addTrace] = useReducer(recordAt, "recipient", createTraceLog);
+  const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
+  const [canAskToNotify, setCanAskToNotify] = useState(false);
+  const [notifyAnswer, setNotifyAnswer] = useState<"on" | "blocked" | undefined>(undefined);
+  const notifyId = useId();
+  // When the answer replaces the button, it takes the focus the button (or nothing) held.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (
+      notifyAnswer &&
+      (active === document.body || active === document.getElementById(`${notifyId}-me`))
+    ) {
+      document.getElementById(`${notifyId}-answer`)?.focus();
+    }
+  }, [notifyAnswer]);
+  // Never during prerender.
+  useEffect(() => setCanAskToNotify(notifyPermission() === "default"), []);
   const [path, setPath] = useState<OpenPath | undefined>(undefined);
   const attemptRef = useRef<Attempt | undefined>(undefined);
   const codeAsked = useRef<string | undefined>(undefined);
@@ -307,16 +415,21 @@ export function ReceivePage({
   /** Closes everything an attempt holds. `linger` keeps the peer up for a moment. */
   const release = (attempt: Attempt, linger = false) => {
     attempt.ended = true;
-    setTie("closed");
     attempt.abort.abort(new Error("attempt ended"));
     attempt.signaling.close();
+    const closePeer = () => {
+      if (attempt.peer) {
+        attempt.peer.close();
+        trace({ t: "peer-closed", ...(link && { link: link.linkId }) });
+      }
+    };
     if (linger) {
-      attempt.timers.push(setTimeout(() => attempt.peer?.close(), LINGER_MS));
+      attempt.timers.push(setTimeout(closePeer, LINGER_MS));
     } else {
       for (const timer of attempt.timers) {
         clearTimeout(timer);
       }
-      attempt.peer?.close();
+      closePeer();
     }
   };
 
@@ -330,10 +443,26 @@ export function ReceivePage({
     if (previous && !previous.ended) {
       release(previous);
     }
+    // Before any socket opens: a browser without WebRTC never joins, so the sender's card stays
+    // waiting and no attempt at the safety number is used up.
+    if (!webRtcAvailable()) {
+      discardKept();
+      setPicking(false);
+      setPath(undefined);
+      setView({ s: "failed", problem: "browser" });
+      return;
+    }
 
     // A fresh ID per attempt, so the sender's refusal can name the attempt it refuses.
     const attemptId = encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
-    const signaling = connectSignaling({ onRelay: countRelay });
+    const signaling = connectSignaling({
+      onMessage: (...args) => {
+        const event = fromMessage(...args);
+        if (event) {
+          trace(event);
+        }
+      },
+    });
     const attempt: Attempt = {
       abort: new AbortController(),
       signaling,
@@ -390,6 +519,14 @@ export function ReceivePage({
         setTimeout(() => finish({ s: "failed", problem: lostMessage() }), HOST_GONE_GRACE_MS),
       );
     };
+    // A short transfer can end before the path resolves, so this checks the attempt, not current().
+    const showPath = (resolved: OpenPath) => {
+      if (attemptRef.current !== attempt) {
+        return;
+      }
+      setPath(resolved);
+      trace({ t: "path", path: resolved, link: linkId });
+    };
     const outdated = (reason: "outdated" | "peer-outdated") =>
       finish({ s: "refused", problem: reason === "outdated" ? "outdated" : "senderOutdated" });
     // Without it, a sender whose signals never arrive leaves "Connecting…" up for good.
@@ -405,14 +542,23 @@ export function ReceivePage({
     };
     armConnectTimeout();
 
-    // Set before `join` is sent, so it is there when `joined` arrives.
+    // Set before `join` is sent, so they are there when `joined` arrives.
     let signalKey: CryptoKey | undefined;
+    /** This attempt's own certificate, made before it joins, so a browser that can't connect never joins. */
+    let certificate: RTCCertificate | undefined;
     let opened = false;
     let joinSent = false;
     /** The token the last `join` carried, so a `starting` refusal can send the same `join` again. */
     let joinToken: string | undefined;
+    // Taking this attempt back on a new socket (decision 0033). The resume token lives only here,
+    // in memory: never in storage, the address or a log. Sending it uses it up.
+    let resumeToken: string | undefined;
+    /** From a close with a token until the server answers the `resume`: no `join` goes out meanwhile. */
+    let waiting = false;
+    /** From each stall until the connection is connected again: a `join` sent then may have gone onto a dead socket. */
+    const restart = createRestartWatch();
     const ask = () => {
-      if (!opened || !signalKey || !current()) {
+      if (!opened || !signalKey || !certificate || !current()) {
         return;
       }
       if (mark) {
@@ -438,48 +584,87 @@ export function ReceivePage({
       },
       () => finish({ s: "failed", problem: "server" }),
     );
+    // finish() and ask() do nothing once a newer attempt started or this one ended.
+    void recipientCertificate().then(
+      (made) => {
+        certificate = made;
+        ask();
+      },
+      (error: unknown) => finish({ s: "failed", problem: certificateProblem(error) }),
+    );
     signaling.onOpen(() => {
-      setReachedServer(true);
+      // Before the `resume` or `join` below, which the log reads against this socket.
+      trace({ t: "socket-open" });
       if (!current()) {
         return;
       }
       opened = true;
-      setTie("unpaired");
-      ask();
+      const action = onSocketOpen({
+        channelOpen: attempt.channelOpen,
+        hasToken: resumeToken !== undefined,
+      });
+      if (action === "resume" && resumeToken !== undefined) {
+        signaling.send({ t: "resume", link: linkId, attempt: attemptId, token: resumeToken });
+        resumeToken = undefined;
+      } else if (action === "ask") {
+        ask();
+      }
     });
-    signaling.onClose(({ byClient }) => {
+    /** Goes on without a socket that can take the attempt back, as before decision 0033. */
+    const without = (hasToken: boolean) => {
+      switch (
+        onSocketClose({
+          channelOpen: attempt.channelOpen,
+          aborted: attempt.abort.signal.aborted,
+          answered: attempt.peer?.answered ?? false,
+          hasToken,
+        })
+      ) {
+        case "resume":
+          // The signaling client opens a new socket, and onOpen sends `resume` on it.
+          waiting = true;
+          break;
+        case "close":
+          // The transfer goes on without the server, which can no longer recover a dropped route.
+          waiting = false;
+          signaling.close();
+          break;
+        case "lost":
+          // Before the channel opened, the answer gave anyone in the middle this connection's
+          // safety number, so a new one would be another guess: only the recipient's Try again makes it.
+          finish({ s: "failed", problem: lostMessage() });
+          break;
+        case "restart":
+          if (rejoins < MAX_REJOINS) {
+            start(rejoins + 1, turnRestarts);
+          } else {
+            finish({ s: "failed", problem: "server" });
+          }
+          break;
+      }
+    };
+    signaling.onClose(({ code, byClient }) => {
+      trace({ t: "socket-closed", code });
       if (byClient || !current()) {
         return;
       }
-      setTie("closed");
       if (!opened) {
         // The client retries; CONNECT_TIMEOUT_MS bounds the wait.
         return;
       }
-      if (attempt.channelOpen) {
-        if (attempt.abort.signal.aborted) {
-          finish({ s: "failed", problem: lostMessage() });
-        } else {
-          signaling.close();
-        }
-        return;
-      }
-      // The answer gave anyone in the middle this connection's safety number, so
-      // a new one would be another guess: only the recipient's Try again makes it.
-      if (attempt.peer?.answered) {
-        finish({ s: "failed", problem: lostMessage() });
-        return;
-      }
-      if (rejoins < MAX_REJOINS) {
-        start(rejoins + 1, turnRestarts);
-      } else {
-        finish({ s: "failed", problem: "server" });
-      }
+      without(resumeToken !== undefined);
     });
     signaling.subscribe((message) => {
       switch (message.t) {
         case "gate": {
-          if (!current() || message.link !== linkId) {
+          // Once the channel is open, a `gate` can only answer a repeated `join`, and the transfer goes on without it.
+          if (
+            !takesGate({
+              current: current(),
+              ourLink: message.link === linkId,
+              channelOpen: attempt.channelOpen,
+            })
+          ) {
             break;
           }
           if (joinSent) {
@@ -541,25 +726,29 @@ export function ReceivePage({
           setView({ s: "connecting" });
           join(message.token);
           break;
-        case "joined":
-          if (
-            !current() ||
-            attempt.peer ||
-            !signalKey ||
-            message.link !== linkId ||
-            message.attempt !== attemptId
-          ) {
+        case "joined": {
+          const action = joinedAction({
+            current: current(),
+            ours: message.link === linkId && message.attempt === attemptId,
+            hasPeer: attempt.peer !== undefined,
+          });
+          if (action === "ignore" || !signalKey || !certificate) {
             break;
           }
-          setTie("paired");
+          if (action === "rejoin" && attempt.peer) {
+            // The answer to a repeated `join`. The peer ignores one it never asked for.
+            attempt.peer.rejoined(message.iceServers);
+            break;
+          }
           attempt.relayRefused = !message.turn;
           attempt.peer = createRecipientPeer({
             signaling,
             linkId,
             attempt: attemptId,
             signalKey,
+            certificate,
             iceServers: message.iceServers,
-            onStalled: () => {
+            onSetupStalled: () => {
               attempt.stalled = true;
               if (current() && waitsForRelay(attempt)) {
                 attempt.asking = true;
@@ -568,31 +757,75 @@ export function ReceivePage({
               }
             },
             onOpen: (channel, info) => {
-              // A short transfer can end before the path resolves, so this checks the attempt, not current().
-              void info.path.then((resolved) => {
-                if (attemptRef.current !== attempt) {
-                  return;
-                }
-                setPath(resolved);
-                if (resolved === "relay") {
-                  setViaRelay(true);
-                }
-              });
+              void info.path.then(showPath);
               onOpen(channel, info);
             },
-            onClose: (reason) =>
-              reason === "unsupported"
+            onPath: showPath,
+            onRelayAdded: () => trace({ t: "relay-added", link: linkId }),
+            // The same `join` again, token included (decision 0031). After `host-gone` it would
+            // be a new pairing with the sender's new socket, so then nothing is sent.
+            onStalled: () => {
+              if (
+                joinsAgain({
+                  current: current(),
+                  hostGone: attempt.hostGone,
+                  aborted: attempt.abort.signal.aborted,
+                })
+              ) {
+                // No socket holds the attempt yet, so the `join` waits for the server's `resume`.
+                if (restart.stalled(waiting)) {
+                  join(joinToken);
+                }
+              }
+            },
+            onConnected: () => restart.connected(),
+            onClose: (reason) => {
+              trace({ t: "peer-closed", link: linkId });
+              return reason === "unsupported"
                 ? finish({ s: "failed", problem: "browser" })
                 : reason === "outdated" || reason === "peer-outdated"
                   ? outdated(reason)
-                  : lost(),
+                  : lost();
+            },
           });
           break;
+        }
         case "turn-up":
           if (current() && message.link === linkId && message.attempt === attemptId) {
             attempt.relayUp = true;
           }
           break;
+        case "resume": {
+          // A token arrives when the connection opened and answers each `resume`; none refuses one.
+          const action = resumeAction({
+            current: current(),
+            ours: message.link === linkId && message.attempt === attemptId,
+            token: message.token !== undefined,
+            waiting,
+            restartPending: restart.pending,
+          });
+          if (action === "ignore") {
+            break;
+          }
+          waiting = false;
+          if (action === "refused") {
+            without(false);
+            break;
+          }
+          resumeToken = message.token;
+          // The sender's page restarts ICE only when asked, so the `join` the stall wanted goes now.
+          if (
+            action === "keep-and-join" &&
+            joinsAgain({
+              current: current(),
+              hostGone: attempt.hostGone,
+              aborted: attempt.abort.signal.aborted,
+            })
+          ) {
+            join(joinToken);
+          }
+          break;
+        }
         case "relay":
           attempt.heardSender = true;
           void attempt.peer?.handleRelay(message.data);
@@ -612,6 +845,13 @@ export function ReceivePage({
           // A refusal after the sender's first signal means the sender gave up
           // on this attempt (its peer failed or never connected), not that the
           // link is in use or used: the sender only signals a join it took.
+          // Once the channel is open, `busy` answers a repeated `join` (the server's cap, or
+          // an older sender's page), and so does any refusal after `host-gone`: the sender's
+          // socket is gone, so it is the server's answer to a `join` that crossed it. The
+          // transfer goes on without the server.
+          if (!takesRefusal(attempt, message.reason)) {
+            break;
+          }
           if (attempt.saidDiffers) {
             finish({ s: "failed", problem: "differed" });
           } else if (attempt.heardSender) {
@@ -634,9 +874,6 @@ export function ReceivePage({
           }
           break;
         case "host-gone":
-          if (current()) {
-            setTie("unpaired");
-          }
           // A transfer under way can finish without the server; the peer
           // closing ends it if the sender really went away. Before that,
           // browsers can take many seconds to notice a closed tab over the
@@ -778,10 +1015,23 @@ export function ReceivePage({
     if (preview) {
       return;
     }
+    if (link) {
+      trace({ t: "address-bar" });
+    }
     start();
     // Once the page is really going, close the peer so the sender hears it now, not when ICE
-    // consent runs out about 15 s later.
-    const onPageHide = () => attemptRef.current?.peer?.close();
+    // consent runs out about 15 s later. Unless the page may come back from the back-forward
+    // cache, also close signaling with 1000, so the server frees the attempt at once instead of
+    // holding it for a takeover (0033).
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (attemptRef.current?.peer) {
+        attemptRef.current.peer.close();
+        trace({ t: "peer-closed", ...(link && { link: link.linkId }) });
+      }
+      if (!event.persisted) {
+        attemptRef.current?.signaling.close();
+      }
+    };
     addEventListener("pagehide", onPageHide);
     return () => {
       removeEventListener("pagehide", onPageHide);
@@ -807,10 +1057,7 @@ export function ReceivePage({
     }
     setView(preview.view ?? { s: "connecting" });
     setPicking(false);
-    setReachedServer(true);
-    setTie(preview.tie ?? "closed");
     setPath(preview.path);
-    setViaRelay(preview.path === "relay");
   }, [preview]);
 
   // Each step replaces the button that had focus, so focus moves to the new step's heading.
@@ -822,6 +1069,34 @@ export function ReceivePage({
     }
     focusHeading();
   }, [view.s]);
+  // Only fixed text: the system keeps a notification outside the page. notify() shows nothing
+  // while the page has focus or without the recipient's permission.
+  useEffect(() => {
+    if (preview) {
+      return;
+    }
+    const words = t.receive.notify;
+    if (view.s === "done") {
+      trace({ t: "received", secret: view.offer.text });
+      notify((view.offer.text ? t.secret : t.receive).doneTitle, words.doneBody(view.offer.text));
+    } else if (view.s === "offer") {
+      notify(words.offerTitle, words.offerBody(view.offer.text));
+    } else if (view.s === "failed" || view.s === "refused") {
+      notify(words.stoppedTitle, words.stoppedBody);
+    }
+  }, [view.s]);
+  // The safety number needs the recipient once it shows, before they said what the sender read.
+  const checkReady = view.s === "check" && view.number !== undefined && view.said === undefined;
+  useEffect(() => {
+    if (checkReady && !preview) {
+      notify(t.receive.notify.checkTitle, t.receive.notify.checkBody);
+    }
+  }, [checkReady]);
+  // Try again and Show again: the user starts a new attempt, which the log marks.
+  const startAgain = () => {
+    trace({ t: "new-transfer" });
+    start();
+  };
 
   const onAccept = () => {
     const attempt = attemptRef.current;
@@ -927,28 +1202,41 @@ export function ReceivePage({
   }
 
   const emailed = link?.mark !== undefined;
-  const isText = "offer" in view ? view.offer.text : "text" in view ? view.text : undefined;
-  const kind: Kind = isText === undefined ? "unknown" : isText ? "secret" : "file";
-  const panel = reachedServer ? (
-    <ServerPanel
-      sees={t.server.seesRecipient}
-      holds={t.server.recipientHolds(tie, emailed, kind)}
-      relayed={relayed}
-      afterwards={t.server.afterwardsRecipient(emailed)}
-      viaRelay={viaRelay}
-      emailed={emailed}
-      kind={kind}
-    />
-  ) : null;
 
   let body: VNode;
   switch (view.s) {
     case "connecting":
       body = (
         <>
-          <h1>{t.receive.connecting}</h1>
-          {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
-          <p role="status">{view.asking && t.receive.askingRelay}</p>
+          {/* The offer's line with the sender's name, hidden, keeping its place. */}
+          <p class={`${fromLabel} invisible`}>
+            {t.receive.from(t.common.sender)} · {t.receive.notVerified}
+          </p>
+          <div class="mb-2">
+            <h1 class="m-0">{t.receive.connecting}</h1>
+            {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
+            <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">
+              {view.asking && t.receive.askingRelay}
+            </p>
+          </div>
+          {/* Where the offer will be, the same shape, so it arrives without the page jumping. Nothing to read. */}
+          <div class={`${fileBox} flex flex-col gap-4`} aria-hidden="true">
+            <span class="flex items-center gap-3">
+              <span class="size-8 flex-none animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
+              {/* Two lines of text high, like the file's name and type. */}
+              <span class="flex flex-1 flex-col">
+                <span class="flex h-6 items-center">
+                  <span class="h-4 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+                </span>
+                <span class="flex h-6 items-center">
+                  <span class="h-4 w-1/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+                </span>
+              </span>
+            </span>
+            <span class={`${stage} border-t border-border pt-4`}>
+              <span class="h-10 w-40 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
+            </span>
+          </div>
         </>
       );
       break;
@@ -958,8 +1246,13 @@ export function ReceivePage({
       body = (
         <>
           <h1>{verify.title}</h1>
-          <p>{verify.body(view.to)}</p>
-          <Button type="button" variant={view.asked ? "outline" : "default"} onClick={onSendCode}>
+          <p class={lede}>{verify.body(view.to)}</p>
+          <Button
+            type="button"
+            size="lg"
+            variant={view.asked ? "outline" : "default"}
+            onClick={onSendCode}
+          >
             {verify.send}
           </Button>
           {view.asked && (
@@ -979,7 +1272,9 @@ export function ReceivePage({
                   aria-describedby="code-note"
                 />
               </div>
-              <Button type="submit">{verify.submit}</Button>
+              <Button type="submit" size="lg">
+                {verify.submit}
+              </Button>
             </form>
           )}
           <p
@@ -998,23 +1293,25 @@ export function ReceivePage({
       body = (
         <>
           <h1>{check.heading}</h1>
-          <CheckNumber number={view.number} />
-          {view.number && view.said === undefined && (
-            <>
-              <p>{check.read}</p>
-              <div class="flex flex-wrap gap-3">
-                <Button type="button" onClick={() => onCheck(true)}>
-                  {check.matches}
-                </Button>
-                <Button type="button" variant="outline" onClick={() => onCheck(false)}>
-                  {check.differs}
-                </Button>
-              </div>
-            </>
-          )}
-          <p class={caption} role="status">
-            {view.said && check.waiting}
-          </p>
+          <div class={`${fileBox} flex min-h-24 flex-col justify-center gap-4`}>
+            <CheckNumber number={view.number} />
+            {view.number && view.said === undefined && (
+              <>
+                <p class="m-0">{check.read}</p>
+                <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                  <Button type="button" size="lg" onClick={() => onCheck(true)}>
+                    {check.matches}
+                  </Button>
+                  <Button type="button" size="lg" variant="outline" onClick={() => onCheck(false)}>
+                    {check.differs}
+                  </Button>
+                </div>
+              </>
+            )}
+            <p class={`m-0 empty:sr-only ${caption}`} role="status">
+              {view.said && check.waiting}
+            </p>
+          </div>
           <p class={caption}>{check.why}</p>
           <p class={caption}>{check.expires}</p>
         </>
@@ -1024,96 +1321,35 @@ export function ReceivePage({
     case "refused":
       body = <Problem {...problemFor(view)} />;
       break;
-    case "offer": {
-      const { offer } = view;
-      body = (
-        <>
-          <h1 class="mb-1">
-            {offer.text ? t.secret.offerTitle(offer.from) : t.receive.offerTitle(offer.from)}
-          </h1>
-          {offer.from && <p class="mt-0 text-muted-foreground">{t.receive.unverified}</p>}
-          <FileBox
-            offer={offer}
-            aside={
-              <div class="flex flex-none flex-col gap-2 sm:flex-row sm:items-center">
-                {offer.text ? (
-                  <Button type="button" size="lg" className="w-full sm:w-auto" onClick={onShow}>
-                    <Icon name="eye" class="size-4" /> {t.secret.show}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="lg"
-                    className="w-full sm:w-auto"
-                    onClick={onAccept}
-                    disabled={picking}
-                  >
-                    <Icon name="download" class="size-4" /> {t.receive.download}
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="lg"
-                  className="w-full sm:w-auto"
-                  onClick={onDecline}
-                  disabled={picking}
-                >
-                  {t.receive.decline}
-                </Button>
-              </div>
-            }
-          >
-            {!offer.text && offer.size > BLOB_WARN_BYTES && !canPickSaveFile() && (
-              <p class="m-0 text-muted-foreground">{t.receive.memoryWarning}</p>
-            )}
-          </FileBox>
-          <p class={`-mt-2 ${caption}`}>{t.receive.onceNotice}</p>
-          <Direct from={offer.from || t.common.sender} to={t.common.you} state="ready" />
-          <p class={caption}>{t.receive.offerCaption(offer.from)}</p>
-          {path && <PathLine path={path} />}
-          <OfferDetails offer={offer} emailed={emailed} />
-        </>
-      );
-      break;
-    }
-    case "receiving": {
-      const { offer, bytes, left } = view;
-      body = (
-        <>
-          <h1>{offer.text ? t.secret.receivingTitle : t.receive.receivingTitle}</h1>
-          {!offer.text && (
-            <FileBox offer={offer}>
-              <div class="flex flex-col gap-1.5">
-                <progress
-                  class="w-full accent-primary"
-                  aria-label={t.receive.progressLabel}
-                  max={Math.max(offer.size, 1)}
-                  value={offer.size === 0 ? 0 : bytes}
-                />
-                <div class="flex flex-wrap justify-between gap-x-4 text-[0.85rem] text-muted-foreground tabular-nums">
-                  <span>{formatProgress(bytes, offer.size, lang)}</span>
-                  {left !== undefined && <span>{formatTimeLeft(left, lang)}</span>}
-                </div>
-              </div>
-            </FileBox>
-          )}
-          <Direct from={t.common.sender} to={t.common.you} state="active" />
-          <p class={caption}>{t.receive.receivingCaption}</p>
-          {path && <PathLine path={path} />}
-        </>
-      );
-      break;
-    }
+    case "offer":
+    case "receiving":
     case "done": {
-      const { offer, blob, sha256 } = view;
-      const textBlob = offer.text ? blob : undefined;
+      const { offer } = view;
+      const textBlob = view.s === "done" && offer.text ? view.blob : undefined;
+      const state: DirectState =
+        view.s === "offer" ? "ready" : view.s === "receiving" ? "active" : "done";
+      const words = offer.text ? t.secret : t.receive;
+      // The heading stays the same from the offer to done: the file's box and the bottom bar show
+      // the status. Focus still moves to it on each step, so a screen reader hears the status too.
+      const status =
+        view.s === "receiving" ? words.receivingTitle : view.s === "done" ? words.doneTitle : "";
+      // "Works once, while the sender's page is open" holds until the file is in; then it keeps its place, hidden.
+      const untilDone = view.s === "done" ? "invisible" : "";
       body = (
         <>
-          <div class="flex items-center gap-2.5 text-primary">
-            <Icon name="check" class="size-8 stroke-[2.5]" />
-            <h1 class="m-0">{textBlob ? t.secret.doneTitle : t.receive.doneTitle}</h1>
-          </div>
+          {/* The sender's typed name stays at the top on every step, as the send page's step label
+              does, and says on every step that nobody checked it: anyone with the link's page can
+              type any name. Kept, hidden, without a name, so the page is the same shape for every
+              sender. */}
+          <p class={`${fromLabel} ${offer.from ? "" : "invisible"}`}>
+            <span>{t.receive.from(offer.from || t.common.sender)}</span>
+            <span aria-hidden="true"> · </span>
+            <span>{t.receive.notVerified}</span>
+          </p>
+          <h1>
+            {words.offerTitle}
+            {status && <span class="sr-only">: {status}</span>}
+          </h1>
           {textBlob ? (
             <>
               <ShownText
@@ -1121,28 +1357,107 @@ export function ReceivePage({
                 // RECEIPT already went out, so the link is spent: no Try again.
                 onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
               />
-              <p class="text-muted-foreground">{t.secret.notSaved}</p>
+              <p class={caption}>{t.secret.notSaved}</p>
             </>
           ) : (
-            <FileBox
-              offer={offer}
-              aside={blob && <SaveLink blob={blob} name={offer.name} label={t.receive.saveFile} />}
-            >
-              <div class="border-t border-border pt-4">
-                <p class="m-0 flex items-start gap-2 font-medium">
-                  <Icon name="check" class="mt-0.5 size-5" />
-                  {t.receive.verified}
-                </p>
-                <p class="mt-1 mb-0 pl-7 text-muted-foreground">
-                  {blob ? t.receive.autoDownload : t.receive.savedWhereChosen}
-                </p>
-              </div>
-            </FileBox>
+            <>
+              <FileBox offer={offer}>
+                {view.s === "offer" && (
+                  <div class="flex flex-col gap-3">
+                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      {offer.text ? (
+                        <Button
+                          type="button"
+                          size="lg"
+                          className="w-full sm:w-auto"
+                          onClick={onShow}
+                        >
+                          <Icon name="eye" class="size-4" /> {t.secret.show}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="lg"
+                          className="w-full sm:w-auto"
+                          onClick={onAccept}
+                          disabled={picking}
+                        >
+                          <Icon name="download" class="size-4" /> {t.receive.download}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="lg"
+                        className="w-full sm:w-auto"
+                        onClick={onDecline}
+                        disabled={picking}
+                      >
+                        {t.receive.decline}
+                      </Button>
+                    </div>
+                    {!offer.text && offer.size > BLOB_WARN_BYTES && !canPickSaveFile() && (
+                      <p class="m-0 text-muted-foreground">{t.receive.memoryWarning}</p>
+                    )}
+                  </div>
+                )}
+                {view.s === "receiving" && offer.text && (
+                  <p class="m-0 text-muted-foreground">{t.secret.receivingTitle}</p>
+                )}
+                {view.s === "receiving" && !offer.text && (
+                  <div class="flex flex-col gap-1.5">
+                    <progress
+                      class={progressBar}
+                      aria-label={t.receive.progressLabel}
+                      max={Math.max(offer.size, 1)}
+                      value={offer.size === 0 ? 0 : view.bytes}
+                    />
+                    <div class="flex flex-wrap justify-between gap-x-4 text-[0.85rem] text-muted-foreground tabular-nums">
+                      <span>{formatProgress(view.bytes, offer.size, lang)}</span>
+                      {view.left !== undefined && <span>{formatTimeLeft(view.left, lang)}</span>}
+                    </div>
+                  </div>
+                )}
+                {view.s === "done" && (
+                  <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p class="m-0 flex items-start gap-2 font-medium">
+                        <Icon name="check" class={`mt-0.5 size-5 flex-none ${doneColor}`} />
+                        {t.receive.verified}
+                      </p>
+                      <p class="mt-1 mb-0 pl-7 text-muted-foreground">
+                        {view.blob ? t.receive.autoDownload : t.receive.savedWhereChosen}
+                      </p>
+                    </div>
+                    {view.blob && (
+                      <SaveLink blob={view.blob} name={offer.name} label={t.receive.saveFile} />
+                    )}
+                  </div>
+                )}
+              </FileBox>
+              <p class={`-mt-2 ${caption} ${untilDone}`}>{t.receive.onceNotice}</p>
+            </>
           )}
-          <Direct from={t.common.sender} to={t.common.you} state="done" />
-          <p class={caption}>{t.receive.doneCaption}</p>
-          {path && <PathLine path={path} />}
-          <OfferDetails offer={offer} sha256={textBlob ? undefined : sha256} emailed={emailed} />
+          <Trust>
+            <Direct
+              from={offer.from || t.common.sender}
+              to={t.common.you}
+              state={state}
+              via={path === "relay" ? t.connection.relay.place : undefined}
+            />
+            <p class={caption}>
+              {view.s === "offer"
+                ? t.receive.offerCaption(offer.from)
+                : view.s === "receiving"
+                  ? t.receive.receivingCaption
+                  : t.receive.doneCaption}
+            </p>
+            <Encryption
+              emailed={emailed}
+              sha256={view.s === "done" && !offer.text ? view.sha256 : undefined}
+            />
+            {path && <PathLine path={path} />}
+          </Trust>
         </>
       );
       break;
@@ -1151,8 +1466,8 @@ export function ReceivePage({
       body = (
         <>
           <h1>{view.text ? t.secret.declinedTitle : t.receive.declinedTitle}</h1>
-          <p>{t.receive.declinedBody}</p>
-          <Button type="button" variant="outline" onClick={() => start()}>
+          <p class={lede}>{t.receive.declinedBody}</p>
+          <Button type="button" size="lg" variant="outline" onClick={startAgain}>
             {view.text ? t.secret.showAgain : t.receive.showAgain}
           </Button>
         </>
@@ -1163,13 +1478,17 @@ export function ReceivePage({
       body = (
         <>
           <Problem {...problem} />
-          {/* A retry in the same browser fails the same way, and on a link with the safety number on it would use up one of the sender's attempts. */}
+          {/* A retry in the same browser fails the same way: the page finds the browser can't connect before it joins, every time. */}
           {view.problem !== "browser" && (
-            <Button type="button" onClick={() => start()}>
+            <Button type="button" size="lg" onClick={startAgain}>
               {t.receive.tryAgain}
             </Button>
           )}
-          {problem.detail && <TechDetails rows={[[t.receive.whatHappened, problem.detail]]} />}
+          {problem.detail && (
+            <p class={`mt-8 ${caption}`}>
+              {t.receive.whatHappened}: {problem.detail}
+            </p>
+          )}
         </>
       );
       break;
@@ -1179,8 +1498,173 @@ export function ReceivePage({
     <Page tall>
       {/* A new key per step makes its heading a new node, so moving focus there is announced. */}
       <Fragment key={view.s}>{body}</Fragment>
-      {panel}
+      <ReceiveBar
+        view={view}
+        traces={traces}
+        visible={shown}
+        notifyId={notifyId}
+        canAskToNotify={canAskToNotify}
+        notifyAnswer={notifyAnswer}
+        onNotify={async () => {
+          const answer = await askToNotify();
+          if (answer !== "default") {
+            setCanAskToNotify(false);
+            setNotifyAnswer(answer === "granted" ? "on" : "blocked");
+          }
+        }}
+      />
     </Page>
+  );
+}
+
+/**
+ * The page's bottom bar, like the send page's: what is happening now, Notify me while the
+ * recipient waits, and the Traces button. Green once the file or secret has arrived.
+ */
+function ReceiveBar({
+  view,
+  traces,
+  visible,
+  notifyId,
+  canAskToNotify,
+  notifyAnswer,
+  onNotify,
+}: {
+  view: View;
+  traces: Log;
+  visible: boolean;
+  notifyId: string;
+  canAskToNotify: boolean;
+  notifyAnswer: "on" | "blocked" | undefined;
+  onNotify(): void;
+}) {
+  const { t } = useI18n();
+  const { bar } = t.receive;
+  const secret = "offer" in view ? view.offer.text : "text" in view ? view.text === true : false;
+  const words = secret ? t.secret : t.receive;
+  const done = view.s === "done";
+  // While the recipient waits for the sender or for the file, Notify me is worth offering.
+  const waiting =
+    view.s === "connecting" || view.s === "receiving" || (view.s === "check" && view.said === true);
+  const [main, sub] = ((): [string, string | undefined] => {
+    switch (view.s) {
+      case "connecting":
+        return [bar.connecting, t.send.keepOpen];
+      case "verify":
+        return [bar.verify, t.send.keepOpen];
+      case "check":
+        return [view.said ? bar.checkWaiting : bar.check, t.send.keepOpen];
+      case "offer":
+        return [bar.offer, undefined];
+      case "receiving":
+        return [words.receivingTitle, t.send.keepOpen];
+      case "done":
+        return [words.doneTitle, bar.checked];
+      case "declined":
+        return [words.declinedTitle, undefined];
+      case "refused":
+      case "failed":
+        return [bar.stopped, undefined];
+    }
+  })();
+  const progress =
+    view.s === "done"
+      ? 1
+      : view.s === "receiving"
+        ? view.offer.size === 0
+          ? 0
+          : view.bytes / view.offer.size
+        : 0;
+  return (
+    <div
+      data-bottom-bar
+      data-page-bar
+      // White on emerald-700 is 5.5:1.
+      class={`fixed inset-x-0 bottom-0 z-40 overflow-hidden bg-background/80 px-4 py-1.5 backdrop-blur-xl transition-colors duration-700 motion-reduce:transition-none ${done ? "text-white" : ""}`}
+    >
+      {/* The green that takes the bar once the file or secret has arrived, as on the send page. */}
+      <div
+        class={`absolute inset-x-0 top-0 h-[170%] bg-linear-to-b from-emerald-700 from-60% to-transparent transition-transform duration-700 ease-out motion-reduce:transition-none ${done ? "translate-y-0" : "-translate-y-full"}`}
+        aria-hidden="true"
+      />
+      {/* The bar's top edge: a track that fills while the file arrives and stays full once done. */}
+      <div class="absolute inset-x-0 top-0 h-1 bg-border" aria-hidden="true">
+        {progress > 0 && (
+          <div
+            class={`h-full transition-[width,background-color] motion-reduce:transition-none ${done ? "bg-emerald-400" : "bg-emerald-600"}`}
+            style={{ width: `${progress * 100}%` }}
+          />
+        )}
+      </div>
+      {/* The row with the text and Notify me is centred with the page's column, at most as wide;
+          the Traces button is at the bar's right edge. On a phone the row takes what the button
+          leaves. */}
+      <div class="relative grid grid-cols-[1fr_minmax(0,36rem)_1fr] items-center">
+        <div
+          data-bar-row
+          class="col-start-2 flex min-h-[3.95rem] min-w-0 items-center gap-2 sm:gap-3"
+        >
+          {/* The step's heading says the same, so this is no live region. */}
+          <p class="m-0 flex min-w-0 flex-1 items-center gap-3 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere">
+            {done ? (
+              <Icon name="check" class="size-4 flex-none" />
+            ) : (
+              <span class="flex size-4 flex-none items-center justify-center" aria-hidden="true">
+                <span
+                  class={
+                    waiting
+                      ? "size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+                      : "size-2 rounded-full bg-muted-foreground"
+                  }
+                />
+              </span>
+            )}
+            <span>
+              <span class="block">{main}</span>
+              {sub && (
+                <span class={`block font-normal ${done ? "" : "text-muted-foreground"}`}>
+                  {sub}
+                </span>
+              )}
+            </span>
+          </p>
+          {/* Notify me and the browser's answer share one grid cell, the hidden one keeping its
+            space, so the bar's text doesn't move as they swap. */}
+          {(canAskToNotify || notifyAnswer) && (
+            <div class="grid flex-none items-center justify-items-end">
+              <Button
+                id={`${notifyId}-me`}
+                type="button"
+                variant="outline"
+                size="sm"
+                // A bell alone on a phone, the bell and the words from sm up, as on the send page.
+                className={`col-start-1 row-start-1 size-9 px-0 sm:h-7 sm:w-auto sm:px-2.5 ${waiting && canAskToNotify ? "" : "invisible"}`}
+                title={t.send.notifyMe}
+                onClick={onNotify}
+              >
+                <Icon name="bell" class="size-4" />
+                <span class="sr-only sm:not-sr-only">{t.send.notifyMe}</span>
+              </Button>
+              {notifyAnswer && (
+                // Takes the focus the button held, and tells the recipient what the browser answered.
+                <p
+                  id={`${notifyId}-answer`}
+                  tabIndex={-1}
+                  role="status"
+                  class={`col-start-1 row-start-1 m-0 w-max max-w-28 text-right text-[0.8rem] leading-tight ${canAskToNotify || done ? "invisible" : ""} text-muted-foreground`}
+                >
+                  {notifyAnswer === "on" ? t.send.notifyOn : t.send.notifyBlocked}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+        <div class="col-start-3 flex justify-end pl-2 sm:pl-3">
+          {/* The file's name never shows in the traces; its size and type are on the page already. */}
+          <TraceDrawer onGreen={done} visible={visible} traces={traces} facts={[]} />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1216,32 +1700,6 @@ function storeToken(linkId: string, token: string | undefined): void {
   }
 }
 
-function OfferDetails({
-  offer,
-  sha256,
-  emailed,
-}: {
-  offer: Offer;
-  sha256?: string | undefined;
-  emailed: boolean;
-}) {
-  const { t } = useI18n();
-  const rows: Array<readonly [string, ComponentChildren]> = offer.text
-    ? []
-    : [
-        [t.common.size, t.format.bytes(offer.size)],
-        [t.common.type, offer.type || t.common.typeMissing],
-      ];
-  rows.push([
-    t.receive.encryptionLabel,
-    emailed ? t.receive.encryptionEmailed : t.receive.encryption,
-  ]);
-  if (sha256) {
-    rows.push([t.receive.sha256Checked, <code key="sha256">{sha256}</code>]);
-  }
-  return <TechDetails rows={rows} />;
-}
-
 /** A received text, as plain text outside any form field so session restore has none of it to save, with a button that copies it. */
 function ShownText({ blob, onUnreadable }: { blob: Blob; onUnreadable(): void }) {
   const { t } = useI18n();
@@ -1255,7 +1713,7 @@ function ShownText({ blob, onUnreadable }: { blob: Blob; onUnreadable(): void })
   return (
     <div class="my-4 flex flex-col gap-3">
       <section
-        class="max-h-52 overflow-y-auto rounded-lg border border-input px-2.5 py-2 text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+        class="max-h-[66dvh] overflow-y-auto rounded-lg border border-input px-2.5 py-2 text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
         aria-label={t.secret.textLabel}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, so keyboard users must reach it.
         tabIndex={0}

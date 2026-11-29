@@ -13,9 +13,38 @@
 //   sender → recipient   relay seal_s({kind:"offer", sdp, check})
 //   recipient → sender   relay seal_r({kind:"answer", sdp})   its fingerprint must match the commit
 //   both directions      relay seal({kind:"ice", candidate})   (trickle; null = end)
-//   sender → recipient   relay seal_s({kind:"restart-offer", sdp})   (TURN fallback, at most once)
+//   sender → recipient   relay seal_s({kind:"restart-offer", sdp})   (TURN fallback, at most once; see below)
 //   recipient → sender   relay seal_r({kind:"restart-answer", sdp})   both keep the first fingerprints
-//   sender ⇄ recipient   data channel "sigill" opens → onOpen(channel, info)
+//   sender ⇄ recipient   data channel "fidant" opens → onOpen(channel, info)
+//
+// Recovering a dropped route (decision 0031), only after the channel opened:
+//
+//   recipient            connectionState "disconnected", or "failed" while a
+//                        deadline runs → onStalled()   ("failed" with none closes)
+//   recipient → server   the same join again   (the page, from onStalled)
+//   server → both        joined, with new ICE servers → the page calls rejoined(iceServers)
+//   sender → recipient   relay seal_s({kind:"restart-offer", sdp})   after restartIce()
+//   recipient → sender   relay seal_r({kind:"restart-answer", sdp})
+//   both                 connected again → onPath(path)
+//
+// The sender's connection going "disconnected" after the channel opened only
+// calls onDisconnected: its page re-sends `host`, so a dead signaling socket
+// surfaces and can take its attempt back (decision 0033).
+//
+// Until then the restart signals follow the fallback's rules: each is taken at
+// most once, and ignored once ICE is connected or the channel is open. From its
+// first onStalled the recipient answers every restart-offer, and from its
+// first rejoined the sender applies a restart-answer whenever an offer of its
+// own waits for one. While a recovery's offer waits, the sender makes no second
+// one; only its restart-answer ends that wait. Both still
+// refuse another fingerprint. A recovery uses the TURN URLs of the new servers
+// only if this connection had added the relay; otherwise only their STUN URLs.
+// The first rejoined of a drop starts a deadline of RECOVERY_TIMEOUT_MS, which
+// "connected" ends. A deadline started while the connection was still
+// connected starts again in full when the connection next leaves "connected".
+// While it runs, the browser's "failed" doesn't close the peer; when it runs
+// out and the connection is not connected, the peer closes with
+// "connection-failed". Without it, "failed" closes at once.
 //
 // The version marker is an `ice` signal whose empty candidate has the username
 // fragment "fidant-v<FRAME_VERSION>". The sender reads the recipient's before the
@@ -25,13 +54,16 @@
 // Pages from before the check drop the marker like a candidate for another ICE
 // username fragment.
 //
-// Each side makes a fresh DTLS certificate for every connection. The recipient
+// Each side makes a fresh DTLS certificate for every connection; the recipient's
+// page can make its own before it joins (recipientCertificate). The recipient
 // commits to its certificate's fingerprint before the sender's offer exists, so
 // someone in the middle must fix both certificates before it can learn the
-// safety number they give (check.ts). Every fingerprint line of an SDP, in any
-// spelling, must be the exact `a=fingerprint:sha-256 <value>` form and all must
-// name one certificate; after setRemoteDescription the page reads the
-// fingerprint back from the browser's own copy and refuses any difference.
+// safety number they give (check.ts). Before its first description the page
+// waits for a getStats round trip, because Chromium was seen handing the
+// certificate to the transport asynchronously. Every fingerprint line of an
+// SDP, in any spelling, must be the exact `a=fingerprint:sha-256 <value>` form
+// and all must name one certificate; after setRemoteDescription the page reads
+// the fingerprint back from the browser's own copy and refuses any difference.
 // `check` says whether the sender's page will ask for the safety number; the
 // server can flip it only for an emailed link, and then the two pages disagree
 // and nothing about the file is shown (see frames.ts).
@@ -50,14 +82,14 @@
 // No DOM or UI here, and nothing about files or names: the data channel
 // carries only encrypted frames (frames.ts), and its label is fixed.
 
-import type { ClientMessage, ConnectionPath } from "@sigill/protocol";
+import type { ClientMessage, ConnectionPath } from "@fidant/protocol";
 import { decodeBase64url } from "./base64url.ts";
 import { certificateFingerprint, checkNumber, commitFingerprint, sdpFingerprint } from "./check.ts";
 import { FRAME_VERSION } from "./frames.ts";
 import { type Direction, openSignal, sealSignal } from "./keys.ts";
 
 /** The data channel label. Fixed and neutral: never a file or recipient name. */
-export const CHANNEL_LABEL = "sigill";
+export const CHANNEL_LABEL = "fidant";
 
 /**
  * SCTP max message size to assume if the browser does not report one. RFC 8841
@@ -70,6 +102,9 @@ const PATH_RECHECK_MS = 1000;
 
 /** How long ICE gets without the relay: from the sender applying the answer, or the recipient sending it. */
 export const RELAY_FALLBACK_MS = 3000;
+
+/** How long a dropped connection gets to come back, from the first rejoined of the drop. */
+export const RECOVERY_TIMEOUT_MS = 30_000;
 
 export type PeerCloseReason =
   /** The data channel closed (the other side went away or closed it). */
@@ -119,6 +154,12 @@ export type PeerOptions = {
   iceServers: RTCIceServer[];
   /** Sender only: whether this recipient's safety number is on. The recipient reads it from the offer. */
   check?: boolean;
+  /**
+   * Recipient only: the certificate from recipientCertificate, made for this
+   * attempt. The peer commits to it instead of making its own. Never reuse one
+   * across attempts: each connection gets a fresh certificate.
+   */
+  certificate?: RTCCertificate;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */
   onOpen(channel: RTCDataChannel, info: PeerOpenInfo): void;
   /**
@@ -131,7 +172,30 @@ export type PeerOptions = {
    * Nothing has connected RELAY_FALLBACK_MS after the answer, and this peer got
    * no TURN URL to add. Called at most once. The peer stays as it is.
    */
+  onSetupStalled?(): void;
+  /**
+   * Recipient only: the connection went "disconnected", or "failed" while a
+   * recovery deadline runs, after the channel opened, and the peer stays open.
+   * A "failed" with no deadline closes the peer instead. Send the same `join`
+   * again. Called once per such state change, never on a timer: each join is a
+   * pairing on the server.
+   */
   onStalled?(): void;
+  /**
+   * Sender only: the connection went "disconnected" after the channel opened.
+   * Called once per such state change; the recipient's onStalled starts the recovery.
+   */
+  onDisconnected?(): void;
+  /** The connection reports connected after the channel opened, which ends the page's wait for a restart. */
+  onConnected?(): void;
+  /** The connection is connected again after the channel opened: how it runs now. */
+  onPath?(path: OpenPath): void;
+  /**
+   * This side added the relay's TURN servers to the connection: the sender's
+   * fallback, or the recipient taking its restart-offer. Called once per add
+   * that the browser accepted; a recovery never adds it.
+   */
+  onRelayAdded?(): void;
 };
 
 export type Peer = {
@@ -143,6 +207,13 @@ export type Peer = {
   handleRelay(data: string): Promise<void>;
   /** Recipient only: the answer went out, so this connection's safety number is fixed. */
   readonly answered: boolean;
+  /**
+   * A repeated `joined` for this attempt arrived, with its ICE servers. Does
+   * nothing before the channel opened, or on a recipient that never called
+   * onStalled. Otherwise it starts the recovery deadline unless one runs, and
+   * the sender restarts ICE and sends a restart-offer.
+   */
+  rejoined(iceServers: RTCIceServer[]): void;
   /** Closes the channel and the connection. Safe to call more than once. */
   close(): void;
 };
@@ -332,7 +403,8 @@ export function errorName(error: unknown): string | undefined {
   return error instanceof Error && /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : undefined;
 }
 
-class PeerError extends Error {
+/** A setup failure that names its close reason; `reason` "unsupported" means this browser can't build a connection. */
+export class PeerError extends Error {
   readonly reason: PeerCloseReason;
   constructor(reason: PeerCloseReason, message: string) {
     super(message);
@@ -351,16 +423,57 @@ function toCandidate(candidate: RTCIceCandidate): SignalCandidate {
 
 const urlsOf = (server: RTCIceServer) => [server.urls].flat();
 
+function stunOf(servers: RTCIceServer[]): RTCIceServer[] {
+  return servers
+    .map((server) => ({ urls: urlsOf(server).filter((url) => url.startsWith("stun:")) }))
+    .filter((server) => server.urls.length > 0);
+}
+
 function isConnected(state: RTCIceConnectionState): boolean {
   return state === "connected" || state === "completed";
+}
+
+/** Whether this browser has WebRTC and can make the connection's certificate. Synchronous, so a page can check before it opens a socket. */
+export function webRtcAvailable(): boolean {
+  return typeof RTCPeerConnection !== "undefined" && !!RTCPeerConnection.generateCertificate;
+}
+
+function newCertificate(): Promise<RTCCertificate> {
+  return RTCPeerConnection.generateCertificate({
+    name: "ECDSA",
+    namedCurve: "P-256",
+  } as EcKeyGenParams);
+}
+
+/** The certificate's sha-256 fingerprint; without one this browser can't give a safety number. */
+function fingerprintOf(cert: RTCCertificate): string {
+  try {
+    return certificateFingerprint(cert);
+  } catch (error) {
+    throw new PeerError("unsupported", error instanceof Error ? error.message : "no fingerprint");
+  }
+}
+
+/**
+ * A fresh certificate for one recipient attempt, made before the page joins so
+ * a browser that can't connect never takes part in a pairing. Rejects with a
+ * PeerError whose reason is "unsupported" when WebRTC is missing or the
+ * certificate has no sha-256 fingerprint; any other rejection is the browser's
+ * own error. Hand it to createRecipientPeer as `certificate`, once.
+ */
+export async function recipientCertificate(): Promise<RTCCertificate> {
+  if (!webRtcAvailable()) {
+    throw new PeerError("unsupported", "no RTCPeerConnection");
+  }
+  const cert = await newCertificate();
+  fingerprintOf(cert);
+  return cert;
 }
 
 function startPeer(options: PeerOptions, side: Direction): Peer {
   const { signaling, linkId, attempt, signalKey } = options;
   const other: Direction = side === "s" ? "r" : "s";
-  const stunOnly = options.iceServers
-    .map((server) => ({ urls: urlsOf(server).filter((url) => url.startsWith("stun:")) }))
-    .filter((server) => server.urls.length > 0);
+  const stunOnly = stunOf(options.iceServers);
   const hasTurn = options.iceServers.some((server) =>
     urlsOf(server).some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
   );
@@ -393,6 +506,24 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   /** Set when a restart signal arrived with the path already up; later ones are ignored too. */
   let ignoredRestart = false;
   let relayTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether this connection got the TURN servers; a recovery uses TURN only then. */
+  let relayAdded = false;
+  /** Recipient: it called onStalled. Sender: it got a rejoined. The once-only restart rules end here. */
+  let recovers = false;
+  /**
+   * Sender: a recovery's restart-offer waits for its answer, and only that answer ends the wait.
+   * A later rejoined must not make a second offer: the answer would meet fresh credentials.
+   * ponytail: a lost answer leaves this set, so later drops in the attempt end at the deadline;
+   * tag offers and answers with a counter if that matters.
+   */
+  let recoveryOffered = false;
+  /** Runs from the first rejoined of a drop until the connection is connected. */
+  let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The deadline started while the connection was connected: no drop needed it yet, so leaving "connected" starts it again. */
+  let deadlineEarly = false;
+  /** Counts path reads, so that one a newer read overtook reports nothing stale. */
+  let pathReads = 0;
+  let newestPath: Promise<OpenPath> | undefined;
   const pendingCandidates: Array<SignalCandidate | null> = [];
   let outgoing: Promise<void> = Promise.resolve();
   let incoming: Promise<void> = Promise.resolve();
@@ -400,6 +531,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   function teardown(): void {
     closed = true;
     clearTimeout(relayTimer);
+    clearTimeout(recoveryTimer);
     if (channel) {
       channel.onopen = null;
       channel.onclose = null;
@@ -470,6 +602,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       // onOpen must not wait for the path: the other side may send at once,
       // and messages that arrive before onmessage is set are lost.
       // Chromium has been seen to fire open twice on one channel; a second reader fails the transfer.
+      // Between the two, readyState reads "connecting", which channel-open.ts waits out.
       if (!closed && !opened) {
         opened = true;
         options.onOpen(next, {
@@ -483,7 +616,17 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     next.onclose = () => fail("channel-closed");
   }
 
-  async function readPath(): Promise<OpenPath> {
+  /** The newest read wins: an older one that ends later resolves to the newest one's path. */
+  function readPath(): Promise<OpenPath> {
+    const read = ++pathReads;
+    const path = readPathOnce().then((value) =>
+      read === pathReads || !newestPath ? value : newestPath,
+    );
+    newestPath = path;
+    return path;
+  }
+
+  async function readPathOnce(): Promise<OpenPath> {
     const read = () =>
       connection()
         .getStats()
@@ -619,23 +762,26 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         return;
       }
       case "restart-offer": {
-        if (side !== "r" || !answered || restarted) {
+        if (side !== "r" || !answered || (restarted && !recovers)) {
           throw new PeerError("bad-signal", "unexpected restart-offer");
         }
-        // An honest offer can cross the channel opening; an open path stays as it is.
-        if (ignoredRestart) {
-          return;
-        }
-        if (pathUp()) {
-          ignoredRestart = true;
-          return;
+        if (!recovers) {
+          // An honest offer can cross the channel opening; an open path stays as it is.
+          if (ignoredRestart) {
+            return;
+          }
+          if (pathUp()) {
+            ignoredRestart = true;
+            return;
+          }
         }
         restarted = true;
         const theirs = remoteFingerprint(payload.sdp);
         if (theirs !== theirFingerprint) {
           throw new PeerError("bad-signal", "the restart names another certificate");
         }
-        if (hasTurn) {
+        // A recovery never adds the relay; rejoined set its servers.
+        if (hasTurn && !recovers) {
           try {
             addRelay();
           } catch {
@@ -647,19 +793,27 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         if (answer.fingerprint !== ownFingerprint) {
           throw new PeerError("setup-failed", "the answer names another certificate");
         }
-        sendSignal({ kind: "restart-answer", sdp: answer.sdp }, true);
+        // An answer lost in a recovery is left to the deadline.
+        sendSignal({ kind: "restart-answer", sdp: answer.sdp }, !recovers);
         return;
       }
       case "restart-answer": {
-        if (side !== "s" || !restarted || gotRestartAnswer) {
+        if (side !== "s" || (!recovers && (!restarted || gotRestartAnswer))) {
           throw new PeerError("bad-signal", "unexpected restart-answer");
         }
-        if (ignoredRestart) {
-          return;
-        }
-        if (pathUp()) {
-          ignoredRestart = true;
-          return;
+        if (recovers) {
+          recoveryOffered = false;
+          if (connection().signalingState !== "have-local-offer") {
+            return;
+          }
+        } else {
+          if (ignoredRestart) {
+            return;
+          }
+          if (pathUp()) {
+            ignoredRestart = true;
+            return;
+          }
         }
         gotRestartAnswer = true;
         const theirs = remoteFingerprint(payload.sdp);
@@ -700,13 +854,24 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   /** The timer that teardown clears calls this, so the peer is not closed here. */
   function stalled(): void {
     if (!pathUp()) {
-      options.onStalled?.();
+      options.onSetupStalled?.();
     }
   }
 
   function addRelay(): void {
     const pc = connection();
     pc.setConfiguration({ ...pc.getConfiguration(), iceServers: options.iceServers });
+    relayAdded = true;
+    options.onRelayAdded?.();
+  }
+
+  /** Makes the offer that follows restartIce() and sends it as restart-offer. */
+  async function sendRestartOffer(required: boolean): Promise<void> {
+    const offer = await describe("offer");
+    if (offer.fingerprint !== offerFingerprint) {
+      throw new PeerError("setup-failed", "the restart offer names another certificate");
+    }
+    sendSignal({ kind: "restart-offer", sdp: offer.sdp }, required);
   }
 
   /** Adds TURN and restarts ICE, in order with the relayed signals, unless ICE connected or the channel opened. */
@@ -725,25 +890,73 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           return;
         }
         restarted = true;
-        const offer = await describe("offer");
-        if (offer.fingerprint !== offerFingerprint) {
-          throw new PeerError("setup-failed", "the restart offer names another certificate");
-        }
-        sendSignal({ kind: "restart-offer", sdp: offer.sdp }, true);
+        await sendRestartOffer(true);
       })
       .catch((error: unknown) => {
         failWith(error, "setup-failed");
       });
   }
 
+  /**
+   * In order with the relayed signals, like fallBackToRelay. The sender makes one offer per
+   * recovery step: a rejoined while its offer waits for the answer only updates the servers.
+   */
+  function rejoined(iceServers: RTCIceServer[]): void {
+    incoming = incoming
+      .then(async () => {
+        if (closed || !opened || (side === "r" && !recovers)) {
+          return;
+        }
+        const pc = connection();
+        recovers = true;
+        if (recoveryTimer === undefined) {
+          startDeadline(pc.connectionState === "connected");
+        }
+        try {
+          pc.setConfiguration({
+            ...pc.getConfiguration(),
+            iceServers: relayAdded ? iceServers : stunOf(iceServers),
+          });
+        } catch {
+          // The restart runs with the servers the connection has.
+        }
+        if (side === "r" || recoveryOffered) {
+          // An offer already waits; a lost one or its answer is left to the deadline.
+          return;
+        }
+        try {
+          pc.restartIce();
+        } catch {
+          // An old browser: the deadline ends it unless the route comes back by itself.
+          return;
+        }
+        // An offer lost here is left to the deadline.
+        await sendRestartOffer(false);
+        recoveryOffered = true;
+      })
+      .catch((error: unknown) => {
+        failWith(error, "setup-failed");
+      });
+  }
+
+  /** Starts a full recovery deadline, in place of any that runs. `early`: the connection is still connected. */
+  function startDeadline(early: boolean): void {
+    clearTimeout(recoveryTimer);
+    deadlineEarly = early;
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = undefined;
+      deadlineEarly = false;
+      if (connection().connectionState !== "connected") {
+        fail("connection-failed");
+      }
+    }, RECOVERY_TIMEOUT_MS);
+  }
+
   async function setup(): Promise<void> {
-    if (typeof RTCPeerConnection === "undefined" || !RTCPeerConnection.generateCertificate) {
+    if (!webRtcAvailable()) {
       throw new PeerError("unsupported", "no RTCPeerConnection");
     }
-    const cert = await RTCPeerConnection.generateCertificate({
-      name: "ECDSA",
-      namedCurve: "P-256",
-    } as EcKeyGenParams);
+    const cert = options.certificate ?? (await newCertificate());
     if (closed) {
       return;
     }
@@ -759,10 +972,39 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     };
 
     next.onconnectionstatechange = () => {
-      if (next.connectionState === "failed") {
-        fail("connection-failed");
-      } else if (next.connectionState === "closed") {
+      const state = next.connectionState;
+      if (state === "closed") {
         fail("connection-closed");
+      } else if (state === "connected") {
+        clearTimeout(recoveryTimer);
+        recoveryTimer = undefined;
+        deadlineEarly = false;
+        if (opened) {
+          options.onConnected?.();
+        }
+        if (opened && options.onPath) {
+          // ponytail: a restart that never leaves "connected" reports no new path.
+          const path = readPath();
+          const read = pathReads;
+          void path.then((value) => {
+            if (!closed && read === pathReads) {
+              options.onPath?.(value);
+            }
+          });
+        }
+      } else if (state === "disconnected" || state === "failed") {
+        if (deadlineEarly) {
+          startDeadline(false);
+        }
+        if (state === "failed" && recoveryTimer === undefined) {
+          // No repeated joined in this drop: the other page is gone.
+          fail("connection-failed");
+        } else if (side === "r" && opened && options.onStalled) {
+          recovers = true;
+          options.onStalled();
+        } else if (side === "s" && opened && state === "disconnected") {
+          options.onDisconnected?.();
+        }
       }
     };
 
@@ -776,16 +1018,15 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         attachChannel(event.channel);
       };
-      try {
-        ownFingerprint = certificateFingerprint(cert);
-      } catch (error) {
-        throw new PeerError(
-          "unsupported",
-          error instanceof Error ? error.message : "no fingerprint",
-        );
-      }
+      ownFingerprint = fingerprintOf(cert);
       sendSignal({ kind: "commit", hash: await commitFingerprint(ownFingerprint) }, true);
     }
+    // Chromium was seen handing the certificate to the transport asynchronously:
+    // an offer applied before that fails with "Fingerprint provided but no
+    // identity available", and the connection can't recover. getStats queues
+    // behind the hand-off (FID-194). A browser whose getStats rejects still sets
+    // up, and a real identity failure still surfaces in describe().
+    await next.getStats().catch(() => undefined);
   }
 
   sendSignal(versionMarker(FRAME_VERSION), true);
@@ -827,6 +1068,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     get answered() {
       return answered;
     },
+    rejoined,
     close() {
       if (!closed) {
         teardown();

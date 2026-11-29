@@ -115,20 +115,64 @@
   html {
     @apply font-sans;
   }
+  /* A visible bottom bar (or the open-transfer pill) covers the end of the viewport, so a control
+     that focus scrolls into view stops above it. These match App's pb-24 and pb-40. */
+  html:has([data-bottom-bar]:not([hidden] *)) {
+    scroll-padding-bottom: 6rem;
+  }
+  html:has([data-page-bar]:not([hidden] *)):has([data-pill]) {
+    scroll-padding-bottom: 10rem;
+  }
+  /* Scrolling in a modal dialog, or over its backdrop, never scrolls the page behind it, and the
+     page keeps its place. modern-web-guidance prefers overscroll-behavior on the dialog and its
+     backdrop, but tried in Playwright that held only in Chromium: Firefox and WebKit still
+     scrolled the page, and the guide lists Safari as unsupported.
+     ponytail: removes the page scrollbar while open, so classic scrollbars shift the page; move to
+     the overscroll-behavior rules once the drawer test in menu.spec.ts passes without this lock
+     in all three engines. */
+  html:has(dialog:modal) {
+    overflow: hidden;
+  }
+  /* The traces sheet below lg (TraceDrawer) covers the page but isn't modal, so Radix doesn't lock
+     scrolling; this does, without the <style> Radix would inject and the CSP blocks (0005). */
+  @media (max-width: 63.99rem) {
+    html:has([data-slot="sheet-content"][data-state="open"]) {
+      overflow: hidden;
+    }
+  }
+}
+
+/* The bottom bar's height: its row's min-h-[3.95rem] and its py-1.5. The traces panel ends above it. */
+:root {
+  --bar-height: 4.7rem;
+}
+
+/* A page's traces panel (TraceDrawer) on a wide screen is in App's #traces-slot, beside the pages
+   in the page's flow. Opening it moves the page's column only as far as it must to clear the
+   panel: the pages reach under the slot by what the screen leaves right of the centred column, so
+   from 84rem (the 36rem column and twice the 24rem panel) the column stays where it was. 100% is
+   the width the pages and the panel share; the bar's 100cqw is that less the bar's 2rem of
+   padding, hence 58rem there. The bottom bar is fixed and full width, so its row moves left as
+   far as the column does. Outside the layers, so it wins over the utilities. */
+@media (min-width: 64rem) {
+  :has(> #traces-slot > *) > :first-child {
+    margin-right: calc(-1 * clamp(0rem, 100% - 60rem, 24rem));
+  }
+  :has(> [data-bar-row]) {
+    container-type: inline-size;
+  }
+  html:has(#traces-slot > *) [data-bar-row] {
+    translate: calc((clamp(0rem, 100cqw - 58rem, 24rem) - 24rem) / 2) 0;
+  }
 }
 
 @theme {
-  --animate-flow: flow 0.6s linear infinite;
+  --animate-relay-loop: art-relay 2.4s ease-in-out infinite;
+  --animate-travel-loop: art-travel 1.6s ease-in-out infinite;
   --animate-art-arrive: art-arrive 0.7s ease-out both paused;
   --animate-art-draw: art-draw 0.6s ease-out 0.5s both paused;
   --animate-art-travel: art-travel 1.4s ease-in-out both paused;
   --animate-art-relay: art-relay 2s ease-in-out both paused;
-
-  @keyframes flow {
-    to {
-      background-position: 12px 0;
-    }
-  }
 
   /* The /how drawings: paused until useRevealDrawings marks a drawing data-seen; the resting style is the last frame. */
   @keyframes art-arrive {

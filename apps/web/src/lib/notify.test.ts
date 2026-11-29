@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { ALERT_AFTER_MS, armSound, askToNotify, beep, notify, notifyPermission } from "./notify.ts";
+import { notifyIcon } from "./notify-icon.ts";
 
-type Shown = { title: string; body: string | undefined };
+type Shown = { title: string; body: string | undefined; icon: string | undefined };
 
 /** What the last `browser()` saw beyond the text: each notification's option and whether it closed. */
 let made: { requireInteraction: boolean | undefined; closed: boolean }[] = [];
@@ -19,7 +20,7 @@ function browser(permission: NotificationPermission, focused: boolean, broken = 
       if (broken) {
         throw new TypeError("Illegal constructor");
       }
-      shown.push({ title, body: options?.body });
+      shown.push({ title, body: options?.body, icon: options?.icon });
       this.seen.requireInteraction = options?.requireInteraction;
       made.push(this.seen);
     }
@@ -40,7 +41,7 @@ afterEach(() => {
 test("notify shows the notification only when allowed and the page is out of focus", () => {
   const shown = browser("granted", false);
   notify("Delivered", "1 of 2");
-  assert.deepEqual(shown, [{ title: "Delivered", body: "1 of 2" }]);
+  assert.deepEqual(shown, [{ title: "Delivered", body: "1 of 2", icon: notifyIcon }]);
 
   const focused = browser("granted", true);
   notify("a", "b");

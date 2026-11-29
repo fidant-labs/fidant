@@ -1,15 +1,19 @@
 // Pieces shared by the pages.
 
+import { cn } from "cn";
 import type { AnchorHTMLAttributes, ComponentChildren } from "preact";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { createPortal } from "preact/compat";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { DropdownMenu } from "radix-ui";
-import { Alert, AlertDescription, AlertTitle } from "#components/ui/alert";
+import { Badge } from "#components/ui/badge";
 import { buttonVariants } from "#components/ui/button";
+import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "#components/ui/sheet";
 import { useI18n } from "./i18n/I18n.tsx";
 import { LANGUAGE_NAMES, type Lang, localizedPath } from "./i18n/language.ts";
-import { formatBytes } from "./lib/format.ts";
+import { describeTrace } from "./lib/format.ts";
 import type { OpenPath } from "./lib/peer.ts";
-import type { Kind, Relayed } from "./lib/server-facts.ts";
+import { type SendLock, sendRoute } from "./lib/send-lock.ts";
+import { type TraceLog as Log, tracesLeft, type Who } from "./lib/trace-log.ts";
 import type { Theme } from "./theme.ts";
 
 export const ICONS = {
@@ -90,6 +94,19 @@ export const ICONS = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
+  bell: (
+    <>
+      <path d="M6 8a6 6 0 0 1 12 0c0 4.5 1.4 6 2.7 7.3A1 1 0 0 1 20 17H4a1 1 0 0 1-.7-1.7C4.6 14 6 12.5 6 8z" />
+      <path d="M10.3 21a2 2 0 0 0 3.4 0" />
+    </>
+  ),
+  footprints: (
+    <>
+      <path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z" />
+      <path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z" />
+      <path d="M16 17h4M4 13h4" />
+    </>
+  ),
 };
 
 type IconName = keyof typeof ICONS;
@@ -145,12 +162,28 @@ export type Route =
   | "security"
   | "notFound";
 
-/** The send page in secret mode. Without `mode`, or with `mode=file`, it sends a file. */
-export const SECRET_HREF = "/send?mode=secret";
+/** The send page in each mode. `/send` alone opens file mode too. */
+export const FILE_HREF = "/send/file";
+export const SECRET_HREF = "/send/secret";
 
-/** Changes the page without reloading it, so a transfer held in memory survives. */
+let follow = (href: string) => href;
+
+/** Sets where an in-app link leads in place of its own address. App sets it for the send lock. */
+export function redirectLinks(to: (href: string) => string) {
+  follow = to;
+}
+
+/**
+ * Changes the page without reloading it, so a transfer held in memory survives. A link that
+ * leads to the address already shown makes no new history entry, so Back never stays put.
+ */
 export function navigate(href: string) {
-  history.pushState(null, "", href);
+  const target = new URL(follow(href), location.href).href;
+  if (target === location.href) {
+    history.replaceState(history.state, "", target);
+  } else {
+    history.pushState(null, "", target);
+  }
   dispatchEvent(new PopStateEvent("popstate"));
   scrollTo(0, 0);
 }
@@ -253,24 +286,48 @@ function Choice<T extends string>({
   );
 }
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * On localhost, a yellow bar at the top of the page saying the links won't work on other computers.
+ * It scrolls away with the page, so the header keeps its height and anchors still land below it.
+ */
+export function LocalhostBar() {
+  const { t } = useI18n();
+  if (typeof location === "undefined" || !LOCAL_HOSTS.has(location.hostname)) {
+    return null;
+  }
+  return (
+    <p
+      role="note"
+      data-banner="localhost"
+      class="m-0 bg-yellow-300 px-4 py-1.5 text-center text-sm text-black"
+    >
+      {t.common.localhost}
+    </p>
+  );
+}
+
 export function Header({
   current,
-  open,
+  lock,
 }: {
   current: Route;
-  /** Pages that still hold an unfinished transfer. */
-  open: { send: boolean; secret: boolean };
+  /** The send modes on their way (lib/send-lock.ts): Send leads to the locked one and shows a live dot. */
+  lock: SendLock;
 }) {
   const { t } = useI18n();
   return (
-    <header class="fixed inset-x-0 top-0 z-50 border-b border-border/60 bg-background/70 backdrop-blur-xl backdrop-saturate-150">
+    // Sticky with its height taken back, so it lies over the page like a fixed header but starts
+    // below the localhost bar.
+    <header class="sticky top-0 z-50 -mb-[calc(4rem+1px)] border-b border-border/60 bg-background/70 backdrop-blur-xl backdrop-saturate-150">
       <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-4 sm:px-4">
         <Link
           href="/"
           aria-current={current === "landing" ? "page" : undefined}
           class="flex items-center gap-2 rounded-md text-[1.05rem] font-bold tracking-tight no-underline"
         >
-          {/* The mark: a shepherd's crook, upright and bent over what it looks after. Same drawing as public/favicon.svg. */}
+          {/* The mark: a shepherd's crook, upright and bent over what it looks after. Same drawing as public/favicon.svg, and like it flips with the theme (docs/decisions/0035-logo-flips-with-the-theme.md). */}
           <svg
             class="size-8 flex-none rounded-md bg-foreground text-background"
             viewBox="0 0 32 32"
@@ -294,13 +351,16 @@ export function Header({
               return (
                 <li key={section}>
                   <Link
-                    // With only a secret open, Send leads back to it.
-                    href={section === "send" && open.secret && !open.send ? SECRET_HREF : href}
+                    href={
+                      section === "send" && sendRoute("send", lock) === "secret"
+                        ? SECRET_HREF
+                        : href
+                    }
                     aria-current={here ? "page" : undefined}
                     class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:px-1 max-sm:text-[0.8125rem]`}
                   >
                     {t.menu[section]}
-                    {section === "send" && (open.send || open.secret) && <LiveDot />}
+                    {section === "send" && lock !== undefined && <LiveDot />}
                   </Link>
                 </li>
               );
@@ -313,10 +373,11 @@ export function Header({
 }
 
 const FOOTER_LINKS: ReadonlyArray<
-  readonly ["how" | "secret" | "privacy" | "about" | "terms" | "security", string]
+  readonly ["file" | "how" | "secret" | "privacy" | "about" | "terms" | "security", string]
 > = [
-  ["how", "/how"],
+  ["file", FILE_HREF],
   ["secret", SECRET_HREF],
+  ["how", "/how"],
   ["about", "/about"],
   ["privacy", "/privacy"],
   ["terms", "/terms"],
@@ -346,7 +407,7 @@ export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme):
               </li>
             ))}
             <li>
-              <a href="https://github.com/sigill-labs/sigill" class={link}>
+              <a href="https://github.com/fidant-labs/fidant" class={link}>
                 {t.footer.source}
               </a>
             </li>
@@ -378,79 +439,169 @@ export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme):
   );
 }
 
-/** Page content under the fixed header. */
+/** Page content. The sticky header lies over its top padding, so the content starts under the header. */
 export function Page({
   children,
   tall,
+  full,
+  banner,
 }: {
   children: ComponentChildren;
   /** At least a screen high, so only the top of the footer shows. */
   tall?: boolean;
+  /** At least a full screen high, so the footer starts below the first screen. */
+  full?: boolean;
+  /** A full-width bar just below the header, outside the page's column. */
+  banner?: ComponentChildren;
 }) {
   return (
-    <main class={`mx-auto px-4 pt-24 pb-16 max-w-xl ${tall ? "min-h-[calc(100dvh-4.5rem)]" : ""}`}>
-      {children}
-    </main>
+    <>
+      {banner}
+      <main
+        class={`mx-auto px-4 pt-24 pb-16 max-w-xl ${full ? "min-h-dvh" : tall ? "min-h-[calc(100dvh-4.5rem)]" : ""}`}
+      >
+        {children}
+      </main>
+    </>
   );
 }
 
-type DirectState = "ready" | "active" | "done";
+export type DirectState = "ready" | "active" | "done";
 
-const DIRECT_LINE: Record<DirectState, string> = {
-  ready:
-    "bg-[image:repeating-linear-gradient(90deg,var(--color-border)_0_6px,transparent_6px_12px)]",
-  active:
-    "bg-[image:repeating-linear-gradient(90deg,var(--color-primary)_0_6px,transparent_6px_12px)] bg-[length:12px_2px] animate-flow motion-reduce:animate-none",
-  done: "bg-primary",
+// The parts of the /how drawings, also drawn on the receive page.
+
+/** A 24-unit icon centred on (x, y) at `s` times its size, its stroke still 2 units wide. */
+export function ArtAt({
+  x,
+  y,
+  s,
+  class: cls,
+  children,
+}: {
+  x: number;
+  y: number;
+  s: number;
+  class?: string;
+  children: ComponentChildren;
+}) {
+  return (
+    <g
+      transform={`translate(${x - 12 * s} ${y - 12 * s}) scale(${s})`}
+      stroke-width={2 / s}
+      class={cls}
+    >
+      {children}
+    </g>
+  );
+}
+
+export function ArtLockedFile({ x, y }: { x: number; y: number }) {
+  return (
+    <g class="fill-background">
+      <ArtAt x={x} y={y} s={1.75}>
+        {ICONS.file}
+      </ArtAt>
+      <ArtAt x={x} y={y + 3.5} s={1.05}>
+        {ICONS.lock}
+      </ArtAt>
+    </g>
+  );
+}
+
+export function ArtComputer({ x, y }: { x: number; y: number }) {
+  return (
+    <ArtAt x={x} y={y} s={4}>
+      {ICONS.computer}
+    </ArtAt>
+  );
+}
+
+export function ArtServer({ x, y }: { x: number; y: number }) {
+  return (
+    <ArtAt x={x} y={y} s={2.5} class="text-muted-foreground">
+      {ICONS.server}
+    </ArtAt>
+  );
+}
+
+/**
+ * Where the locked file is drawn in each state: on the sender's computer, on its way, or arrived.
+ * Each path's own drawing sets --art-from and --art-via; with less motion the file rests halfway.
+ */
+const FILE_AT: Record<DirectState, string> = {
+  ready: "[translate:var(--art-from)]",
+  active: "motion-reduce:animate-none motion-reduce:[translate:var(--art-half)]",
+  done: "",
 };
 
-/** Hidden from screen readers, so always pair it with a sentence that says the same. */
+/**
+ * The /how page's drawing of how the file travels: straight from the sender's computer to the
+ * recipient's, or, with `via`, up to the named relay and down again. The names are under the
+ * computers. Hidden from screen readers, so always pair it with a sentence that says the same.
+ */
 export function Direct({
   from,
   to,
   state,
-  class: cls = "mt-6",
+  via,
 }: {
   from: string;
   to: string;
   state: DirectState;
-  /** Top margin; the default suits a page, a card passes a smaller one. */
-  class?: string;
+  /** The relay the file goes through, if it does. */
+  via?: string | undefined;
 }) {
-  const done = state === "done";
+  // Both drawings put the computers at x 44 and 196 of 240, the file's resting place on the right one.
+  const y = via ? 108 : 72;
   return (
-    <div class={`mb-1 flex items-center gap-3 ${cls}`} aria-hidden="true">
-      <span class="flex max-w-28 flex-col items-center text-muted-foreground">
-        <Icon name="computer" class="size-9 text-foreground" />
-        <span class="max-w-full truncate text-[0.85rem]">{from}</span>
-      </span>
-      <span class={`mb-5 flex h-0.5 flex-1 items-center justify-center ${DIRECT_LINE[state]}`}>
-        <span
-          class={`inline-flex rounded-[50%] border bg-background p-1.5 ${done ? "border-primary" : "border-border"} text-primary`}
+    <div class={`mx-auto mb-3 w-full max-w-72`} aria-hidden="true">
+      <div class="relative">
+        <svg
+          class="w-full"
+          viewBox={via ? "0 0 240 144" : "0 38 240 68"}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+          focusable="false"
         >
-          <Icon name={done ? "check" : "lock"} />
-        </span>
-      </span>
-      <span class="flex max-w-28 flex-col items-center text-muted-foreground">
-        <Icon name="computer" class="size-9 text-foreground" />
-        <span class="max-w-full truncate text-[0.85rem]">{to}</span>
-      </span>
+          <path
+            d={via ? "M94 50 72 72m74-22 22 22" : `M82 ${y - 8}h76`}
+            class={`text-muted-foreground ${state === "ready" ? "[stroke-dasharray:3_5]" : ""}`}
+          />
+          {via && <ArtServer x={120} y={24} />}
+          <ArtComputer x={44} y={y} />
+          <ArtComputer x={196} y={y} />
+          <g
+            class={`[--art-from:-152px_0] ${via ? "[--art-half:-76px_-76px] [--art-via:-76px_-76px]" : "[--art-half:-76px_0]"} ${state === "active" ? (via ? "animate-relay-loop" : "animate-travel-loop") : ""} ${FILE_AT[state]}`}
+          >
+            <ArtLockedFile x={196} y={y - 8} />
+          </g>
+        </svg>
+        {via && (
+          // Beside the relay, from just past its icon (148 of 240) to the drawing's edge.
+          <span class="absolute top-[17%] left-[64%] max-w-[36%] -translate-y-1/2 text-[0.85rem] leading-tight text-muted-foreground">
+            {via}
+          </span>
+        )}
+      </div>
+      {/* Under each computer: the columns match the drawing's (88, 64 and 88 of 240). */}
+      <div class="grid grid-cols-[88fr_64fr_88fr] text-center text-[0.85rem] text-muted-foreground">
+        <span class="truncate">{from}</span>
+        <span />
+        <span class="truncate">{to}</span>
+      </div>
     </div>
   );
 }
 
-function Facts({
-  rows,
-  inline,
-}: {
-  rows: ReadonlyArray<readonly [string, ComponentChildren]>;
-  /** Short values share a line; a value too wide for what is left starts a new one. */
-  inline?: boolean;
-}) {
+function Facts({ rows }: { rows: ReadonlyArray<readonly [string, ComponentChildren]> }) {
   return (
-    <dl class={inline ? "mt-3 flex flex-wrap gap-x-10 gap-y-2" : "mt-3 grid gap-2"}>
+    <dl class="mt-3 grid gap-2">
       {rows.map(([term, value]) => (
-        <div key={term} class={inline ? "max-w-full min-w-0" : undefined}>
+        <div key={term}>
           <dt class="text-muted-foreground">{term}</dt>
           <dd class="m-0 wrap-anywhere">{value}</dd>
         </div>
@@ -459,105 +610,350 @@ function Facts({
   );
 }
 
-export function TechDetails({
-  rows,
-}: {
-  rows: ReadonlyArray<readonly [string, ComponentChildren]>;
-}) {
+/** How a connection runs, on the send card: one line with a link to /how and nothing to open. */
+export function PathNote({ path }: { path: OpenPath }) {
   const { t } = useI18n();
+  const kind = path === "relay" ? "relay" : "direct";
   return (
-    <details class="mt-8 text-[0.9rem] [&_code]:text-[0.85rem]">
-      <summary class="cursor-pointer text-muted-foreground">{t.common.techDetails}</summary>
-      <Facts rows={rows} inline />
-    </details>
+    <p class="mt-2 mb-0 text-[0.9rem]">
+      <span class="font-medium">{t.connection[kind].label}</span>{" "}
+      <Link
+        href={`/how#${kind}`}
+        class="rounded-sm text-muted-foreground underline underline-offset-4"
+      >
+        {t.connection.more}
+      </Link>
+    </p>
   );
 }
 
-/** How a connection runs, with a "Why?" that explains it. The summary holds the label too, so it makes sense on its own. */
+/** How a connection runs, with what that means and a link to /how, all shown at once. */
 export function PathLine({ path }: { path: OpenPath }) {
   const { t } = useI18n();
   const kind = path === "relay" ? "relay" : "direct";
   const { label, explain } = t.connection[kind];
   return (
-    <details class="mt-2 text-[0.9rem]">
-      <summary class="cursor-pointer">
-        <span class="font-medium">{label}</span>{" "}
-        <span class="text-muted-foreground underline underline-offset-4">{t.connection.why}</span>
-      </summary>
+    <div class="mt-2 text-[0.9rem]">
+      <p class="m-0 font-medium">{label}</p>
       <p class="mt-1 mb-0 text-muted-foreground">
         {explain}{" "}
         <Link href={`/how#${kind}`} class="rounded-sm font-medium underline underline-offset-4">
           {t.connection.more}
         </Link>
       </p>
-    </details>
+    </div>
   );
 }
 
-export function ServerPanel({
-  sees,
-  holds,
-  relayed,
-  afterwards,
-  viaRelay,
-  emailed,
-  kind,
-}: {
-  kind: Kind;
-  sees: string;
-  holds: string;
-  relayed: Relayed;
-  afterwards: string;
-  /** A connection on this page went through our TURN relay. */
-  viaRelay: boolean;
-  /** The server got the key of a link on this page, to email it. */
-  emailed: boolean;
-}) {
+// One colour per holder, light and dark, each at least 4.5:1 for text-xs (WCAG 1.4.3). The word
+// on the pill carries the meaning; the colour only helps tell holders apart.
+const WHO_CLASSES: Record<Who, string> = {
+  server: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
+  relay: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200",
+  sender: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  recipient: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
+  connection: "bg-muted text-foreground",
+};
+
+/**
+ * This page's traces, oldest first, each with when this page saw it, who holds it and where, what
+ * it is and for how long. Screen readers hear a line as "14:02:11 Server, Memory, lasted 29 s: Link
+ * ID abc123…". No live region: a line per signaling message would flood a screen reader.
+ */
+export function TraceLog({ log }: { log: Log }) {
   const { t, lang } = useI18n();
-  const headingId = useId();
-  const rows: ReadonlyArray<readonly [string, string]> = [
-    [t.server.seesLabel, sees],
-    [t.server.holdsLabel, holds],
-    [
-      t.server.passedOnLabel,
-      t.server.passedOn(relayed.messages, formatBytes(relayed.bytes, lang), emailed),
-    ],
-    [
-      t.server.fileDataLabel(kind),
-      viaRelay ? t.server.fileDataRelayed(kind) : t.server.fileData(kind),
-    ],
-    [t.server.logsLabel, t.server.logs(kind)],
-    [t.server.afterwardsLabel, afterwards],
-    ...(viaRelay
-      ? ([
-          [t.server.relaySeesLabel, t.server.relaySees(kind)],
-          [t.server.relayLogsLabel, t.server.relayLogs(kind)],
-          [t.server.relayKeepsLabel, t.server.relayKeeps(kind)],
-        ] as const)
-      : []),
-  ];
   return (
-    <section class="mt-10 text-[0.9rem]" aria-labelledby={headingId}>
-      <details>
-        <summary id={headingId} class="cursor-pointer font-medium text-muted-foreground">
-          {t.server.heading}
-        </summary>
-        <Facts rows={rows} />
-      </details>
-    </section>
+    <>
+      <p class="mt-3 mb-0 text-muted-foreground">{t.traces.note}</p>
+      {log.entries.length === 0 ? (
+        <p class="mt-3 mb-0">{t.traces.empty}</p>
+      ) : (
+        <ol class="mt-3 mb-0 grid list-none gap-2 p-0">
+          {log.entries.map((entry, index) => {
+            const line = describeTrace(entry, log.role, lang);
+            return (
+              // Keyed by index: lines only change or drop off the front, and hold no state of their own.
+              <li key={index} class="wrap-anywhere">
+                {/* The first line: when, who, where and for how long, at the right edge even when it wraps; the text goes under it. */}
+                <span class="flex flex-wrap items-baseline gap-x-2">
+                  <time
+                    datetime={new Date(entry.at).toISOString()}
+                    class="text-muted-foreground tabular-nums"
+                  >
+                    {line.time}
+                  </time>{" "}
+                  {/* The marker that starts a new transfer holds nothing, so it has no pills or duration. */}
+                  {line.who && (
+                    <>
+                      <Badge variant="secondary" className={WHO_CLASSES[line.who.kind]}>
+                        {line.who.text}
+                      </Badge>
+                      <span class="sr-only">, </span>
+                      {line.where !== undefined && (
+                        <>
+                          <Badge variant="outline">{line.where}</Badge>
+                          <span class="sr-only">, </span>
+                        </>
+                      )}
+                      <span class="ms-auto text-end text-muted-foreground">{line.duration}</span>
+                    </>
+                  )}
+                </span>
+                <span class="sr-only">: </span>
+                <span class="block">{line.what}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </>
   );
 }
 
+/** Tailwind's `lg`, from which the traces are a panel beside the page; styles.css uses the same width. */
+const WIDE = "(min-width: 64rem)";
+
+/** Whether a media query matches, following changes. False while the build prerenders a page, which has no screen. */
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(
+    () => typeof matchMedia === "function" && matchMedia(query).matches,
+  );
+  useEffect(() => {
+    const list = matchMedia(query);
+    const update = () => setMatches(list.matches);
+    update();
+    list.addEventListener("change", update);
+    return () => list.removeEventListener("change", update);
+  }, [query]);
+  return matches;
+}
+
+/**
+ * Whether the traces panel is open on a wide screen, shared by every page's TraceDrawer, so
+ * switching between pages (a file and a secret) keeps it open.
+ */
+let panelOpen = false;
+const panelListeners = new Set<(open: boolean) => void>();
+
+function setPanelOpen(open: boolean) {
+  panelOpen = open;
+  for (const listener of panelListeners) {
+    listener(open);
+  }
+}
+
+function usePanelOpen(): boolean {
+  const [open, setOpen] = useState(panelOpen);
+  useEffect(() => {
+    setOpen(panelOpen);
+    panelListeners.add(setOpen);
+    return () => {
+      panelListeners.delete(setOpen);
+    };
+  }, []);
+  return open;
+}
+
+/** A page's "Traces": an icon button, for its bottom bar, that shows and hides the file facts and the trace log, in a panel beside the page on a wide screen and in a drawer on a narrower one. */
+export function TraceDrawer({
+  facts,
+  visible,
+  onGreen,
+  traces,
+}: {
+  /** This page's trace log, shown under the file facts. */
+  traces: Log;
+  /** The file's facts, shown above the log; empty for a secret. */
+  facts: ReadonlyArray<readonly [string, ComponentChildren]>;
+  /** False while the page is hidden. A hidden page closes the drawer, so it never shows over the next page, and drops its panel, which is outside the page. */
+  visible: boolean;
+  /** True while the bar behind the button is green, with white text. */
+  onGreen: boolean;
+}) {
+  const { t } = useI18n();
+  const left = tracesLeft(traces);
+  const name = t.traces.button(left);
+  // shadcn's Sheet, never modal. On a wide screen the button shows it as a panel beside the page,
+  // until the button or Close hides it; on a narrower one it opens a drawer over the page, with a
+  // scrim and a scroll lock (styles.css) of our own.
+  const wide = useMediaQuery(WIDE);
+  // The panel is shared by the pages, so it stays open when another page with traces shows; the
+  // drawer is this page's, and closes when the page hides.
+  const pinned = usePanelOpen();
+  const [drawer, setDrawer] = useState(false);
+  const open = visible && (wide ? pinned : drawer);
+  // A panel carried over from another page shows at once, without sliding in again.
+  // Decided while rendering, not in an effect, so the panel's first frame already has it.
+  const carried = useRef(visible && panelOpen);
+  const shownBefore = useRef(visible);
+  if (shownBefore.current !== visible) {
+    shownBefore.current = visible;
+    carried.current = visible && panelOpen;
+  }
+  // App's slot beside the pages, which holds the panel on a wide screen. Read at once, so a page
+  // that mounts with the panel open puts it in the slot from its first frame.
+  const [slot, setSlot] = useState<HTMLElement | null>(() =>
+    typeof document === "undefined" ? null : document.getElementById("traces-slot"),
+  );
+  useEffect(() => setSlot(document.getElementById("traces-slot")), []);
+  useEffect(() => {
+    // A hidden page closes the drawer, so it never shows over the next page.
+    if (!visible) {
+      setDrawer(false);
+    }
+  }, [visible]);
+  const wideBefore = useRef(wide);
+  useEffect(() => {
+    // Crossing lg swaps the panel and the drawer, so neither opens on its own after the other was
+    // used. Only on a change: a page that mounts later must not close the panel another page opened.
+    if (wideBefore.current === wide) {
+      return;
+    }
+    wideBefore.current = wide;
+    setDrawer(false);
+    setPanelOpen(false);
+  }, [wide]);
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        carried.current = false;
+        if (wide) {
+          setPanelOpen(next);
+        } else {
+          setDrawer(next);
+        }
+      }}
+      // Never modal: a modal Radix dialog injects a <style> to lock scrolling, which the CSP
+      // blocks (docs/decisions/0005-shadcn-ui-on-preact.md). styles.css locks it instead.
+      modal={false}
+    >
+      {/* The drawer's scrim, as Radix draws none for a sheet that isn't modal. In <body>, as the
+          bar's backdrop blur would hold it inside the bar. A press on it is outside the sheet, so
+          it closes the sheet, and the scrim takes the click the page behind would have got. */}
+      {open && !wide && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              aria-hidden="true"
+              class="fixed inset-0 z-[49] bg-black/50 motion-safe:animate-in motion-safe:fade-in-0"
+            />,
+            document.body,
+          )
+        : null}
+      {/* 40 × 40, no taller than the bar's two lines of text; from lg the icon and the word, which
+          starts the button's name. The badge counts the traces still kept; its number is in the
+          button's name, so screen readers hear it there and not twice. */}
+      <SheetTrigger
+        aria-label={name}
+        title={name}
+        class={cn(
+          buttonVariants({ variant: "ghost", size: "icon" }),
+          "relative size-10 flex-none cursor-pointer lg:w-auto lg:gap-2 lg:px-3",
+          onGreen
+            ? "text-white hover:bg-white/15 hover:text-white focus-visible:border-white focus-visible:ring-white/60 aria-expanded:bg-white/15 aria-expanded:text-white dark:hover:bg-white/15"
+            : // Open, a light tint rather than the ghost button's solid one.
+              "text-muted-foreground aria-expanded:bg-foreground/10 aria-expanded:text-muted-foreground",
+        )}
+      >
+        <Icon name="footprints" class="size-5" />
+        <span class="hidden lg:inline">{t.traces.title}</span>
+        {left > 0 && (
+          <Badge
+            aria-hidden="true"
+            className={cn(
+              "pointer-events-none absolute top-0 right-0 h-4 min-w-4 px-1 text-[0.625rem] tabular-nums lg:-top-1.5 lg:-right-1.5",
+              onGreen && "bg-white text-emerald-800",
+            )}
+          >
+            {left > 99 ? "99+" : left}
+          </Badge>
+        )}
+      </SheetTrigger>
+      {/* A hidden page drops its panel at once, so it doesn't slide out over the page that shows. */}
+      {visible && (
+        <SheetContent
+          side="right"
+          showCloseButton={false}
+          aria-describedby={undefined}
+          container={wide ? slot : undefined}
+          // The whole screen on a phone; a drawer from the right from sm up. From lg the panel, in
+          // the slot in the page's flow: it sticks under the sticky header, ends above the bottom
+          // bar, and stops at the footer with the slot, so it never lags behind a scroll.
+          className={cn(
+            "w-full gap-0 overflow-y-auto overscroll-none p-6 text-[0.9rem] max-sm:border-l-0 lg:sticky lg:inset-auto lg:top-[calc(4rem+1px)] lg:z-30 lg:mt-[calc(4rem+1px)] lg:h-[calc(100dvh-4rem-1px-var(--bar-height))] lg:max-w-none lg:shadow-none [&_code]:text-[0.85rem]",
+            // The sheet's own data-[state=open]:animate-in outranks a bare animate-none.
+            carried.current && "data-[state=open]:animate-none",
+          )}
+          // The panel stays beside the page: it takes no focus and a click on the page doesn't
+          // close it.
+          onOpenAutoFocus={(event) => wide && event.preventDefault()}
+          // Radix gives the button the focus back once the panel has slid out, which can be well
+          // after Close. By then the person may have moved on into the page, so only focus left in
+          // the panel, or on nothing, goes back to the button.
+          onCloseAutoFocus={(event) => {
+            const active = document.activeElement;
+            if (
+              active &&
+              active !== document.body &&
+              active.closest('[data-slot="sheet-content"]') === null
+            ) {
+              event.preventDefault();
+            }
+          }}
+          onInteractOutside={(event) => wide && event.preventDefault()}
+          // Radix hears Escape on the whole document before anything else. While a native modal
+          // dialog (the safety number's) is open over the page, Escape is that dialog's: the panel
+          // stays, and the dialog gets the close request Radix's cancelled key took from it, once
+          // per press, as its own guard against a held key would allow. Otherwise the wide panel
+          // closes on an Escape from inside it only, not on one typed into the page.
+          onEscapeKeyDown={(event) => {
+            const dialog = document.querySelector<HTMLDialogElement>("dialog:modal");
+            if (dialog) {
+              event.preventDefault();
+              if (
+                !event.repeat &&
+                dialog.dispatchEvent(new Event("cancel", { cancelable: true }))
+              ) {
+                dialog.close();
+              }
+              return;
+            }
+            const inPanel =
+              event.target instanceof Element &&
+              event.target.closest('[data-slot="sheet-content"]') !== null;
+            if (wide && !inPanel) {
+              event.preventDefault();
+            }
+          }}
+        >
+          <div class="flex items-center justify-between gap-4">
+            <SheetTitle className="m-0 text-[1.25rem] font-bold">{t.traces.title}</SheetTitle>
+            <SheetClose class={buttonVariants({ variant: "ghost", size: "sm" })}>
+              {t.common.close}
+            </SheetClose>
+          </div>
+          {facts.length > 0 && <Facts rows={facts} />}
+          <TraceLog log={traces} />
+        </SheetContent>
+      )}
+    </Sheet>
+  );
+}
+
+/**
+ * What went wrong, as the step's heading with a body under it. Announced at once (role="alert"),
+ * and the red stays on the icon, so the heading and body read as calmly as any other step.
+ */
 export function Problem({ title, body }: { title: string; body: string }) {
   return (
-    <Alert variant="destructive" className="mb-4">
-      <Icon name="alert" class="size-4" />
-      <AlertTitle>
-        {/* The page heading: the receive page moves focus to `main h1` after each step. */}
-        <h1 class="m-0 text-[length:inherit] font-[weight:inherit] leading-[inherit]">{title}</h1>
-      </AlertTitle>
-      <AlertDescription>{body}</AlertDescription>
-    </Alert>
+    <div role="alert" class="mb-6">
+      <span class="mb-4 inline-flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+        <Icon name="alert" class="size-5" />
+      </span>
+      {/* The page heading: the receive page moves focus to `#receive h1` after each step. */}
+      <h1>{title}</h1>
+      <p class={`${lede} mb-0`}>{body}</p>
+    </div>
   );
 }
 

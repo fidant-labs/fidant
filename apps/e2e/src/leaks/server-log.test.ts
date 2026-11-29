@@ -6,7 +6,7 @@ import {
   ERROR_CODES,
   REFUSED_REASONS,
   UPGRADE_REJECT_REASONS,
-} from "@sigill/protocol";
+} from "@fidant/protocol";
 import { canaryKey, SeededRandom } from "./canary.ts";
 import {
   checkServerLog,
@@ -43,7 +43,7 @@ test("passes the lines the server writes", () => {
   assert.deepEqual(checkServerLog(lines, serverLogAllowlist), []);
 });
 
-test("passes every reason, code and path that @sigill/protocol defines", () => {
+test("passes every reason, code and path that @fidant/protocol defines", () => {
   const lines = [
     ...[...REFUSED_REASONS, ...UPGRADE_REJECT_REASONS, ...CODE_RESULTS]
       .filter((reason) => reason !== "turn")
@@ -102,7 +102,7 @@ test("fails counts that are not non-negative integers", () => {
 
 test("fails an unknown reason or code", () => {
   assert.deepEqual(rules(line({ event: "refused", reason: "gone" })), ["reason"]);
-  // The relay choice is never logged (decision 0028).
+  // The relay choice is never logged (decision 0036).
   assert.deepEqual(rules(line({ event: "refused", reason: "turn" })), ["reason"]);
   assert.deepEqual(rules(line({ event: "error", code: "oops" })), ["code"]);
   assert.deepEqual(rules(line({ event: "error", code: null })), ["code"]);

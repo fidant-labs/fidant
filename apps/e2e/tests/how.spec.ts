@@ -1,6 +1,9 @@
 import type { Page } from "@playwright/test";
 import { allowClipboard, expect, test } from "../src/fixtures.ts";
 
+// The drawings animate, which the config's reduced motion would turn off.
+test.use({ reducedMotion: "no-preference" });
+
 const SECTIONS = [
   "stays",
   "encryption",
@@ -199,7 +202,7 @@ test("the top nav links to How it works between Send and Privacy", async ({ page
   await expect(links.nth(1)).toHaveAttribute("aria-current", "page");
   await expect(
     page.locator("footer").getByRole("link", { name: "Share a secret" }),
-  ).toHaveAttribute("href", "/send?mode=secret");
+  ).toHaveAttribute("href", "/send/secret");
 });
 
 test.describe("in Swedish", () => {

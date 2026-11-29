@@ -20,6 +20,7 @@ import {
   canaryFile,
   canaryKey,
   chooseFile,
+  continueToLinks,
   delivered as deliveredRow,
   expect,
   type Leaks,
@@ -36,7 +37,9 @@ import {
   albIp,
   applyRelaySecret,
   boxOrigin,
+  captureEdge,
   clientAddresses,
+  cutRoute,
   inBox,
   inRelay,
   inSignal,
@@ -46,13 +49,19 @@ import {
   relayHost,
   relayIp,
   remoteBrowsers,
+  renumberSiteB,
+  restoreRoute,
+  restoreSiteB,
   resumeRelay,
+  routerAIp,
+  routerBNewIp,
   routerMode,
   sendToRelay,
   serverIp,
   signalClients,
   signalHost,
   signalLogs,
+  turnIp,
 } from "../src/stack/networks.ts";
 
 // Transfers between browsers in Docker networks behind NAT routers (networks/compose.yaml).
@@ -78,10 +87,12 @@ interface Scenario {
   path: RegExp | "none";
   /** Send a larger file and check that both sides report progress honestly along the way. */
   progress?: true;
-  /** Share a secret from /secret instead of a file. Not with `progress`. */
+  /** Share a secret from /send/secret instead of a file. Not with `progress`. */
   secret?: true;
   /** Leave the relay unticked: the pages ask, the sender allows, and the recipient joins again alone. */
   ask?: true;
+  /** Both browsers are in site A: check that only signaling and STUN crossed its edge. */
+  staysInSite?: true;
 }
 
 const scenarios: Scenario[] = [
@@ -91,6 +102,7 @@ const scenarios: Scenario[] = [
     recipient: "a2",
     routerB: "cone",
     path: /^host\/(host|prflx) host\/(host|prflx)$/,
+    staysInSite: true,
   },
   {
     title: "home routers (cone)",
@@ -310,7 +322,7 @@ for (const row of scenarios) {
         });
         await allowRelay(sender.page);
         await sender.page.getByLabel("Who is it for?").fill(name);
-        await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
+        await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
         const link =
           (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
         leaks.watchKey("link secret", new URL(link).hash.slice(1));
@@ -328,7 +340,7 @@ for (const row of scenarios) {
           .poll(async () => (await readPeerConnections(sender.page)).length, { timeout: 5_000 })
           .toBeGreaterThan(0);
         expect(await someRelayUp()).toBe(true);
-        // Exact: "Couldn't connect" alone also matches the server panel.
+        // Exact: the problem's title alone, not a longer text that contains it.
         await expect(
           recipient.page.getByText("Couldn't connect to the sender's computer", { exact: true }),
         ).toBeVisible({ timeout: 45_000 });
@@ -368,87 +380,110 @@ for (const row of scenarios) {
       // ponytail: 512 KiB: SCTP over this link moves about 50 KB/s, and it still shows 10 steps.
       const size = row.progress ? 512 * 1024 + 1 : 300_001;
       const name = makeName(leaks, canary, "Anna");
+      const edge = row.staysInSite ? await captureEdge("router-a") : undefined;
 
-      const sender = await actor("sender");
-      await recordPeerConnections(sender.context);
-      // The secret's text, or the file's SHA-256.
-      let sent: string;
-      if (row.secret) {
-        sent = base32Token(canary.fork("text"), 64);
-        leaks.watchContent("text", sent);
-        await sender.page.goto("/secret");
-        await sender.page.getByLabel("Your secret").fill(sent);
-      } else {
-        const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
-        sent = sha256Hex(file.bytes);
-        await sender.page.goto("/send");
-        await chooseFile(sender.page, {
-          name: file.name,
-          mimeType: file.mime,
-          buffer: file.bytes,
-        });
-      }
-      if (!row.ask) {
-        await allowRelay(sender.page);
-      }
-      await sender.page.getByLabel("Who is it for?").fill(name);
-      await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
-      const link =
-        (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
-      leaks.watchKey("link secret", new URL(link).hash.slice(1));
-
-      const recipient = await actor("recipient");
-      await recordPeerConnections(recipient.context);
-      await recipient.page.goto(link);
-      if (row.ask) {
-        // Real timers: both pages give up on a direct path 3 s after the answer.
-        await expect(
-          recipient.page.getByText(
-            "Couldn't connect directly. Waiting for the sender to allow our relay.",
-          ),
-        ).toBeVisible({ timeout: 30_000 });
-        await expect(recipient.page.getByRole("button", { name: "Try again" })).toHaveCount(0);
-        await sender.page
-          .getByRole("button", { name: `Allow our relay for ${name}`, exact: true })
-          .click({ timeout: 30_000 });
-        // From here the recipient presses nothing before Download.
-      }
-      if (row.secret) {
-        const show = recipient.page.getByRole("button", { name: "Show", exact: true });
-        await expect(show).toBeVisible({ timeout: 45_000 });
-        await show.click();
-        await expect(
-          recipient.page.getByRole("region", { name: "The secret", exact: true }),
-        ).toHaveJSProperty("textContent", sent, { timeout: 60_000 });
-        await expect(deliveredRow(sender.page, name)).toBeAttached();
-      } else {
-        const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
-        const downloadButton = recipient.page.getByRole("button", { name: "Download" });
-        await expect(downloadButton).toBeVisible({ timeout: 45_000 });
-        await downloadButton.click();
-        if (row.progress) {
-          await expectHonestProgress(sender.page, recipient.page, size, name);
+      try {
+        const sender = await actor("sender");
+        await recordPeerConnections(sender.context);
+        // The secret's text, or the file's SHA-256.
+        let sent: string;
+        if (row.secret) {
+          sent = base32Token(canary.fork("text"), 64);
+          leaks.watchContent("text", sent);
+          await sender.page.goto("/send/secret");
+          await sender.page.getByLabel("Your secret").fill(sent);
+          await continueToLinks(sender.page);
+        } else {
+          const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
+          sent = sha256Hex(file.bytes);
+          await sender.page.goto("/send");
+          await chooseFile(sender.page, {
+            name: file.name,
+            mimeType: file.mime,
+            buffer: file.bytes,
+          });
         }
-        await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
-        // path() is not available from a remote browser.
-        const download = await downloading;
-        expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(sent);
-      }
+        if (!row.ask) {
+          await allowRelay(sender.page);
+        }
+        await sender.page.getByLabel("Who is it for?").fill(name);
+        await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
+        const link =
+          (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+        leaks.watchKey("link secret", new URL(link).hash.slice(1));
 
-      await expect
-        .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
-        .toMatch(path);
-      for (const [name, page] of [
-        ["sender", sender.page],
-        ["recipient", recipient.page],
-      ] as const) {
-        const gathered = (await readPeerConnections(page)).flatMap((pc) => pc.gathered);
-        expect(gathered.includes("relay"), `${name} gathered ${gathered}`).toBe(
-          path.source.includes("relay"),
-        );
+        const recipient = await actor("recipient");
+        await recordPeerConnections(recipient.context);
+        await recipient.page.goto(link);
+        if (row.ask) {
+          // Real timers: both pages give up on a direct path 3 s after the answer.
+          await expect(
+            recipient.page.getByText(
+              "Couldn't connect directly. Waiting for the sender to allow our relay.",
+            ),
+          ).toBeVisible({ timeout: 30_000 });
+          await expect(recipient.page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+          await sender.page
+            .getByRole("button", { name: `Allow our relay for ${name}`, exact: true })
+            .click({ timeout: 30_000 });
+          // From here the recipient presses nothing before Download.
+        }
+        if (row.secret) {
+          const show = recipient.page.getByRole("button", { name: "Show", exact: true });
+          await expect(show).toBeVisible({ timeout: 45_000 });
+          await show.click();
+          await expect(
+            recipient.page.getByRole("region", { name: "The secret", exact: true }),
+          ).toHaveJSProperty("textContent", sent, { timeout: 60_000 });
+          await expect(deliveredRow(sender.page, name)).toBeAttached();
+        } else {
+          const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
+          const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+          await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+          await downloadButton.click();
+          if (row.progress) {
+            await expectHonestProgress(sender.page, recipient.page, size, name);
+          }
+          await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
+          // path() is not available from a remote browser.
+          const download = await downloading;
+          expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(sent);
+        }
+
+        await expect
+          .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
+          .toMatch(path);
+        for (const [name, page] of [
+          ["sender", sender.page],
+          ["recipient", recipient.page],
+        ] as const) {
+          const gathered = (await readPeerConnections(page)).flatMap((pc) => pc.gathered);
+          expect(gathered.includes("relay"), `${name} gathered ${gathered}`).toBe(
+            path.source.includes("relay"),
+          );
+        }
+        await watchIcePasswords(leaks, "sender", sender.page);
+        await watchIcePasswords(leaks, "recipient", recipient.page);
+
+        if (edge) {
+          await edge.stop();
+          // TLS to the server, and STUN Binding to coturn: a UDP payload with STUN's magic cookie at
+          // byte 4 and the Binding method in its type, whatever the class. DTLS never has the cookie,
+          // and TURN messages, whose Send and Data indications carry peer data, have other methods.
+          const signaling = `tcp and host ${serverIp} and port 443`;
+          const stun = `udp and host ${turnIp} and port 3478 and udp[12:4] = 0x2112a442 and udp[8:2] & 0x3eef = 0x0001`;
+          expect(await edge.read(signaling), "signaling crossed the edge").not.toEqual([]);
+          expect(await edge.read(stun), "STUN crossed the edge").not.toEqual([]);
+          // ARP and link-scope IPv6 multicast (ff02::/16, such as router
+          // solicitations on CI's runners) stay on the link and carry no peer traffic.
+          const link = "arp or (ip6 and dst net ff02::/16)";
+          expect(await edge.read(`not (${link}) and not (${signaling}) and not (${stun})`)).toEqual(
+            [],
+          );
+        }
+      } finally {
+        await edge?.stop();
       }
-      await watchIcePasswords(leaks, "sender", sender.page);
-      await watchIcePasswords(leaks, "recipient", recipient.page);
 
       await expectSignaling(observed, baseURL);
     });
@@ -479,7 +514,7 @@ test.describe("no relay up", () => {
       await sender.page.goto("/send");
       await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
       await sender.page.getByLabel("Who is it for?").fill(name);
-      await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
+      await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
       const link =
         (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
       leaks.watchKey("link secret", new URL(link).hash.slice(1));
@@ -506,6 +541,347 @@ test.describe("no relay up", () => {
     } finally {
       await relayBack();
     }
+  });
+});
+
+// Decision 0031: a route that drops mid-transfer and comes back is recovered by an ICE restart on
+// the same connection. The sender refuses the relay, so only the restored route can carry the file.
+test.describe("a route cut mid-transfer", () => {
+  test.use({ remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 } });
+
+  test("is recovered by an ICE restart, and the file arrives without starting over", async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    await routerMode("router-b", "lossy");
+    const size = 1024 * 1024 + 1;
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
+    const name = makeName(leaks, canary, "Anna");
+
+    const sender = await actor("sender");
+    await recordPeerConnections(sender.context);
+    await sender.page.goto("/send");
+    await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    await sender.page.getByLabel("Who is it for?").fill(name);
+    await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
+    const link =
+      (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+    leaks.watchKey("link secret", new URL(link).hash.slice(1));
+
+    const recipient = await actor("recipient");
+    await recordPeerConnections(recipient.context);
+    await recipient.page.goto(link);
+    const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
+    const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+    await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+    await downloadButton.click();
+
+    const joins = async () =>
+      (await observed("recipient").records()).flatMap((record) =>
+        record.type === "frame-sent" && JSON.parse(record.payload).t === "join"
+          ? [record.payload]
+          : [],
+      );
+    const received = async () =>
+      (
+        await recipient.page
+          .getByLabel("Download progress", { exact: true })
+          .evaluateAll((els) => els.map((el) => (el as HTMLProgressElement).value))
+      )[0] ?? 0;
+    const verified = recipient.page.getByText(verifiedText);
+
+    // Samples until the recipient verified the file: its progress must never go back.
+    const progress = expectHonestProgress(sender.page, recipient.page, size, name);
+    // Awaited below, after the route is back.
+    progress.catch(() => {});
+    await expect.poll(received, { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(await joins()).toHaveLength(1);
+    // The containers are shared across the run, so the route comes back whatever happens here.
+    let stalled = 0;
+    try {
+      await cutRoute();
+      // The recipient's browser reports the drop and its page joins again. Restored at once: the
+      // sender's page must get that `joined` before its own browser reports `failed`.
+      await expect
+        .poll(async () => (await joins()).length, { timeout: 30_000 })
+        .toBeGreaterThanOrEqual(2);
+      // The route is cut, so nothing more arrives: the level to beat once it is back.
+      stalled = await received();
+    } finally {
+      await restoreRoute();
+    }
+
+    // Connected again on the same connection.
+    await expect
+      .poll(
+        async () => {
+          const events = (await readPeerConnections(recipient.page))[0]?.events ?? [];
+          const dropped = events.findIndex((event) => event.state === "disconnected");
+          return dropped !== -1 && events.at(-1)?.state === "connected";
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+    // The rest of the file arrives over the restored route, on top of what came before the cut.
+    // Not "still unfinished": that would race the transfer's own speed.
+    await expect.poll(received, { timeout: 30_000 }).toBeGreaterThan(stalled);
+
+    await progress;
+    await expect(verified).toBeVisible();
+    const download = await downloading;
+    expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(sha256Hex(file.bytes));
+    await expect(
+      sender.page.getByText(`The transfer through ${name}'s link was interrupted`),
+    ).toHaveCount(0);
+
+    // One attempt: the same `join` again, never a new one.
+    const sentJoins = await joins();
+    expect(sentJoins.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(sentJoins).size, "every join is the first one again").toBe(1);
+
+    for (const [who, page] of [
+      ["sender", sender.page],
+      ["recipient", recipient.page],
+    ] as const) {
+      // One connection per page, which got a new ICE password: the restart, not a new attempt
+      // and not a route that came back by itself.
+      const connections = await readPeerConnections(page);
+      expect(connections.length, `${who} peer connections`).toBe(1);
+      const events = connections[0]?.events ?? [];
+      const before = events.find((event) => event.state === "connected")?.pwd;
+      const after = events.at(-1);
+      expect(before, `${who} ICE password before the cut`).toBeTruthy();
+      expect(after?.state, `${who} ends connected`).toBe("connected");
+      expect(after?.pwd, `${who} ICE password after the cut`).toBeTruthy();
+      expect(after?.pwd, `${who} ICE password after the cut`).not.toBe(before);
+      for (const pwd of new Set(events.map((event) => event.pwd))) {
+        if (pwd) {
+          leaks.watchKey(`${who} ICE pwd`, pwd);
+        }
+      }
+      const gathered = (await readPeerConnections(page)).flatMap((pc) => pc.gathered);
+      expect(gathered, `${who} gathered`).not.toContain("relay");
+    }
+    await expect
+      .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
+      .toMatch(/^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/);
+    await expectSignaling(observed, baseURL);
+  });
+});
+
+// Decision 0033: site B's public address changes mid-transfer, so b1's signaling socket and its
+// peer-to-peer flow both die at once. Its page takes its attempt back on a new socket, and the
+// sender's ICE restart (0031) finds the new address. On the pages of the edge function, so b1's
+// socket goes through alb, the stand-in for the load balancer, as it will on fidant.se.
+test.describe("a public address that changes mid-transfer", () => {
+  test.use({
+    baseURL: boxOrigin,
+    hostRules: `MAP fidant.se ${pagesIp}`,
+    remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
+  });
+
+  test("is recovered by a socket takeover and an ICE restart, without starting over", async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    await routerMode("router-b", "lossy");
+    // As in the route cut: about 20 s over `lossy`, so the change lands mid-transfer, and the
+    // outage still fits the 60 s download wait and expectHonestProgress's deadline.
+    const size = 1024 * 1024 + 1;
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
+    const name = makeName(leaks, canary, "Anna");
+
+    const sender = await actor("sender");
+    await recordPeerConnections(sender.context);
+    await sender.page.goto("/send");
+    await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    // Only the new address can carry the rest of the file: the relay is off by default.
+    await sender.page.getByLabel("Who is it for?").fill(name);
+    await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
+    const link =
+      (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+    leaks.watchKey("link secret", new URL(link).hash.slice(1));
+
+    const recipient = await actor("recipient");
+    await recordPeerConnections(recipient.context);
+    await recipient.page.goto(link);
+    const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
+    const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+    await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+    await downloadButton.click();
+
+    const frames = async (who: string, direction: "frame-sent" | "frame-received") =>
+      (await observed(who).records()).flatMap((record) =>
+        record.type === direction && !record.base64
+          ? [JSON.parse(record.payload) as Record<string, unknown> & { t: string }]
+          : [],
+      );
+    const sockets = async (who: string) =>
+      (await observed(who).records()).filter((record) => record.type === "websocket-open");
+    const received = async () =>
+      (
+        await recipient.page
+          .getByLabel("Download progress", { exact: true })
+          .evaluateAll((els) => els.map((el) => (el as HTMLProgressElement).value))
+      )[0] ?? 0;
+
+    const progress = expectHonestProgress(sender.page, recipient.page, size, name);
+    // Awaited below, once the file is in.
+    progress.catch(() => {});
+    await expect.poll(received, { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(await sockets("recipient")).toHaveLength(1);
+
+    // The routers are shared across the run, so site B gets its address back whatever happens.
+    const edge = await captureEdge("router-b");
+    let stalled = 0;
+    try {
+      await renumberSiteB();
+      // A new socket from the new address, which took the attempt back.
+      await expect
+        .poll(async () => (await sockets("recipient")).length, { timeout: 45_000 })
+        .toBe(2);
+      stalled = await received();
+      await expect
+        .poll(
+          async () =>
+            (await frames("recipient", "frame-sent")).filter((m) => m.t === "resume").length,
+          {
+            timeout: 15_000,
+          },
+        )
+        .toBe(1);
+      // The rest of the file arrives over the new address, on top of what came before.
+      await expect.poll(received, { timeout: 45_000 }).toBeGreaterThan(stalled);
+      await progress;
+      await edge.stop();
+
+      // 0033's assumption: the old TCP connection's next segment, now from the new address,
+      // matched nothing at alb and got a reset (RFC 9293, section 3.10.7.1).
+      expect(
+        await edge.read(
+          `tcp and src host ${albIp} and src port 443 and dst host ${routerBNewIp} and tcp[tcpflags] & tcp-rst != 0`,
+        ),
+        "a reset from alb to the new address",
+      ).not.toEqual([]);
+      // The new socket and the peer-to-peer flow left from the new address.
+      expect(
+        await edge.read(`tcp and src host ${routerBNewIp} and dst host ${albIp} and dst port 443`),
+        "signaling from the new address",
+      ).not.toEqual([]);
+      expect(
+        await edge.read(`udp and src host ${routerBNewIp} and dst host ${routerAIp}`),
+        "peer-to-peer from the new address",
+      ).not.toEqual([]);
+
+      // Checked before site B gets its address back: the recipient's page keeps its connection
+      // open for a few seconds after the file, and the restore would break its route again.
+      await expect(recipient.page.getByText(verifiedText)).toBeVisible();
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+      await expect(recipient.page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+      await expect(
+        sender.page.getByText(`The transfer through ${name}'s link was interrupted`),
+      ).toHaveCount(0);
+      for (const who of ["sender", "recipient"]) {
+        const hosts = new Set((await sockets(who)).map((record) => new URL(record.url).host));
+        expect([...hosts], `${who} socket hosts`).toEqual([signalHost]);
+      }
+      expect(await sockets("sender"), "sender sockets").toHaveLength(1);
+
+      // One attempt: every join is the first one again, and every message names one attempt.
+      const sentByRecipient = await frames("recipient", "frame-sent");
+      const joins = sentByRecipient.filter((m) => m.t === "join").map((m) => JSON.stringify(m));
+      expect(new Set(joins).size, "every join is the first one again").toBe(1);
+      const got = {
+        sender: await frames("sender", "frame-received"),
+        recipient: await frames("recipient", "frame-received"),
+      };
+      expect(
+        got.recipient.filter((m) => m.t === "host-gone"),
+        "host-gone",
+      ).toHaveLength(0);
+      const attempts = new Set(
+        [...got.sender, ...got.recipient, ...sentByRecipient]
+          .filter((m) => ["join", "joined", "resume"].includes(m.t))
+          .map((m) => m.attempt),
+      );
+      expect([...attempts], "attempt IDs").toHaveLength(1);
+
+      for (const [who, page] of [
+        ["sender", sender.page],
+        ["recipient", recipient.page],
+      ] as const) {
+        // One connection per page, which got a new ICE password: the restart, not a new attempt.
+        const connections = await readPeerConnections(page);
+        expect(connections.length, `${who} peer connections`).toBe(1);
+        const events = connections[0]?.events ?? [];
+        const before = events.find((event) => event.state === "connected")?.pwd;
+        const after = events.at(-1);
+        expect(before, `${who} ICE password before the change`).toBeTruthy();
+        expect(after?.state, `${who} ends connected`).toBe("connected");
+        expect(after?.pwd, `${who} ICE password after the change`).toBeTruthy();
+        expect(after?.pwd, `${who} ICE password after the change`).not.toBe(before);
+        for (const pwd of new Set(events.map((event) => event.pwd))) {
+          if (pwd) {
+            leaks.watchKey(`${who} ICE pwd`, pwd);
+          }
+        }
+        expect(
+          connections.flatMap((pc) => pc.gathered),
+          `${who} gathered`,
+        ).not.toContain("relay");
+      }
+      await expect
+        .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
+        .toMatch(/^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/);
+    } finally {
+      try {
+        await edge.stop();
+      } finally {
+        await restoreSiteB();
+      }
+    }
+
+    // Each resume token may appear only in the `resume` frames about its link, and the signaling
+    // container logs a `resumed` line but never a token.
+    const tokens = [
+      ...(await frames("sender", "frame-received")),
+      ...(await frames("recipient", "frame-received")),
+    ].flatMap((m) =>
+      m.t === "resume" && typeof m.token === "string"
+        ? [{ token: m.token, link: String(m.link) }]
+        : [],
+    );
+    expect(tokens, "resume tokens handed out").toHaveLength(3);
+    let lines: string[] = [];
+    await expect
+      .poll(async () => {
+        const logs = await signalLogs();
+        await writeFile(signalLog, logs);
+        lines = logs.split("\n").filter(Boolean);
+        return lines.some((line) => line.startsWith('{"event":"resumed"'));
+      })
+      .toBe(true);
+    expect(checkServerLog(lines, serverLogAllowlist)).toEqual([]);
+    for (const [index, { token, link: id }] of tokens.entries()) {
+      leaks.watchKey(`resume token ${index}`, token, "K", {
+        link: id,
+        frames: ["received resume", "sent resume"],
+      });
+      expect(
+        lines.some((line) => line.includes(token)),
+        `resume token ${index} in the log`,
+      ).toBe(false);
+    }
+    await expectSignaling(observed, baseURL);
   });
 });
 
@@ -561,7 +937,7 @@ test.describe("the box", () => {
     });
     await allowRelay(sender.page);
     await sender.page.getByLabel("Who is it for?").fill(name);
-    await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
+    await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link =
       (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
     leaks.watchKey("link secret", new URL(link).hash.slice(1));
@@ -594,14 +970,14 @@ test.describe("the box", () => {
         .split("\n")
         .filter(Boolean)
         .map((line) => JSON.parse(line) as JournalEntry);
-    const sigillLines = () =>
+    const fidantLines = () =>
       entries()
-        .filter((entry) => entry._SYSTEMD_UNIT === "sigill.service")
+        .filter((entry) => entry._SYSTEMD_UNIT === "fidant.service")
         .map(messageOf);
     await expect
       .poll(async () => {
         journal = await inBox(
-          ..."journalctl -o json --all --no-pager -u sigill -u haproxy -u caddy -u coturn".split(
+          ..."journalctl -o json --all --no-pager -u fidant -u haproxy -u caddy -u coturn".split(
             " ",
           ),
         );
@@ -619,13 +995,13 @@ test.describe("the box", () => {
             )
             .join("\n")}\n`,
         );
-        return sigillLines().some((line) => line.startsWith('{"event":"path"'));
+        return fidantLines().some((line) => line.startsWith('{"event":"path"'));
       })
       .toBe(true);
 
     // Straight to rsyslog's socket: journald forwards nothing, so this proves rsyslog writes.
     const probe = randomBytes(8).toString("hex");
-    await inBox("logger", "-u", "/run/systemd/journal/syslog", "-t", "sigill-e2e-probe", probe);
+    await inBox("logger", "-u", "/run/systemd/journal/syslog", "-t", "fidant-e2e-probe", probe);
     let syslog = "";
     await expect
       .poll(async () => {
@@ -636,7 +1012,7 @@ test.describe("the box", () => {
       .toBe(true);
 
     const services =
-      /\s(node|haproxy|caddy|turnserver|coturn)(\[\d+\])?:|(sigill|haproxy|caddy|coturn)\.service/;
+      /\s(node|haproxy|caddy|turnserver|coturn)(\[\d+\])?:|(fidant|haproxy|caddy|coturn)\.service/;
     expect(syslog.split("\n").filter((line) => services.test(line))).toEqual([]);
 
     const { files, settings } = winningJournald(
@@ -655,7 +1031,7 @@ test.describe("the box", () => {
     });
 
     // Every line of the app server is an allowlisted JSON object; the banner goes only to a TTY.
-    const lines = sigillLines();
+    const lines = fidantLines();
     expect(checkServerLog(lines, serverLogAllowlist)).toEqual([]);
     const events = new Set(lines.map((line) => (JSON.parse(line) as { event: string }).event));
     expect([...events]).toEqual(expect.arrayContaining(["joined", "path"]));
@@ -681,7 +1057,7 @@ test.describe("the box", () => {
 /** The types of the candidates a page gathers with `server`, and the codes of its candidate errors. */
 function gather(page: Page, server: RTCIceServer): Promise<{ types: string[]; errors: number[] }> {
   return page.evaluate(async (iceServer) => {
-    // A certificate of our own: see relayedChannel.
+    // A certificate of our own, and the wait for it: see relayedChannel.
     const certificates = [
       await RTCPeerConnection.generateCertificate({
         name: "ECDSA",
@@ -689,6 +1065,7 @@ function gather(page: Page, server: RTCIceServer): Promise<{ types: string[]; er
       } as EcKeyGenParams),
     ];
     const pc = new RTCPeerConnection({ iceServers: [iceServer], certificates });
+    await pc.getStats();
     const types: string[] = [];
     const errors: number[] = [];
     pc.addEventListener("icecandidate", ({ candidate }) => {
@@ -735,9 +1112,10 @@ async function relayedChannel(
 ): Promise<{ path: string; echoed: boolean }> {
   const config: RTCConfiguration = { iceServers: [ice], iceTransportPolicy: "relay" };
   // Each callback runs in a page, so it repeats the helpers it needs.
-  // Each connection gets a certificate made beforehand, which WebRTC applies in the constructor.
-  // Without one, Chromium makes it asynchronously, and in CI an offer was once set before the
-  // certificate reached the transport: "Fingerprint provided but no identity available" (SIG-274).
+  // Each connection gets a certificate made beforehand and waits for a getStats round trip before
+  // its first description. Chromium hands even a supplied certificate to the transport
+  // asynchronously, and an offer set before it arrives fails with "Fingerprint provided but no
+  // identity available" (FID-274, FID-194).
   const offer = await sender.evaluate(async (config) => {
     const certificates = [
       await RTCPeerConnection.generateCertificate({
@@ -746,6 +1124,7 @@ async function relayedChannel(
       } as EcKeyGenParams),
     ];
     const pc = new RTCPeerConnection({ ...config, certificates });
+    await pc.getStats();
     (globalThis as RelayGlobals).relay = { pc, channel: pc.createDataChannel("relay") };
     await pc.setLocalDescription();
     while (pc.iceGatheringState !== "complete") {
@@ -762,6 +1141,7 @@ async function relayedChannel(
         } as EcKeyGenParams),
       ];
       const pc = new RTCPeerConnection({ ...config, certificates });
+      await pc.getStats();
       const received = new Promise<string>((resolve) => {
         pc.addEventListener("datachannel", ({ channel }) => {
           channel.binaryType = "arraybuffer";
@@ -1266,7 +1646,7 @@ test.describe("the relay box", () => {
     test("takes its secret from the server's hand-out, which then finds it up", async () => {
       test.setTimeout(240_000);
       const master = await readFile(
-        join(process.env.SIGILL_E2E_COTURN_DIR ?? "", "relay-master"),
+        join(process.env.FIDANT_E2E_COTURN_DIR ?? "", "relay-master"),
         "utf8",
       );
       const derived = relaySecret(master.trim(), "sto");
@@ -1329,14 +1709,14 @@ test.describe("the relay box", () => {
 test.describe("the signaling image", () => {
   test.beforeAll(() => routerMode("router-b", "cone"));
   const origin = "https://fidant.se";
-  const agent = `sigill-e2e-${randomBytes(8).toString("hex")}`;
+  const agent = `fidant-e2e-${randomBytes(8).toString("hex")}`;
 
   test("runs read-only as node with the master only in its file", async ({ leaks }) => {
     const master = (
-      await readFile(join(process.env.SIGILL_E2E_COTURN_DIR ?? "", "relay-master"), "utf8")
+      await readFile(join(process.env.FIDANT_E2E_COTURN_DIR ?? "", "relay-master"), "utf8")
     ).trim();
     leaks.watchKey("relay master", master);
-    const file = "/run/sigill/relay-master";
+    const file = "/run/fidant/relay-master";
     expect(await inSignal("stat", "-c", "%a %U", file)).toBe("600 node\n");
     const hash = createHash("sha256").update(`${master}\n`).digest("hex");
     expect(await inSignal("sha256sum", file)).toBe(`${hash}  ${file}\n`);
@@ -1462,7 +1842,7 @@ test.describe("pages from the edge function", () => {
     );
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
     await sender.page.getByLabel("Who is it for?").fill(name);
-    await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
+    await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link =
       (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
     leaks.watchKey("link secret", new URL(link).hash.slice(1));

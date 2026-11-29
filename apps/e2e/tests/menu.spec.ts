@@ -3,15 +3,21 @@ import {
   canaryFile,
   choose,
   chooseFile,
+  continueToLinks,
   expect,
   makeName,
   recipientRow,
   test,
 } from "../src/fixtures.ts";
+import { base32Token } from "../src/leaks/canary.ts";
 
 const nav = (page: Page) => page.locator("header nav");
 
 const footer = (page: Page) => page.locator("footer");
+
+// Why the File/Secret toggle is off while a send is on its way.
+const reason =
+  "You can only send one thing at a time. You can change what you send when every link has delivered, or when you have removed everyone.";
 
 for (const path of ["/privacy", "/privacy/"]) {
   test(`${path} shows the Privacy page`, async ({ page }) => {
@@ -24,15 +30,29 @@ for (const path of ["/privacy", "/privacy/"]) {
   });
 }
 
-test("the Privacy page opens without a secure connection", async ({ page }) => {
+test("without a secure connection, transfer pages say so and Privacy still opens", async ({
+  page,
+}) => {
   // The stack always serves HTTPS, so pretend the context is insecure.
   await page.addInitScript(() =>
     Object.defineProperty(window, "isSecureContext", { value: false }),
   );
+  const icon = page.locator('link[rel="icon"][type="image/svg+xml"]');
   await page.goto("/send");
   await expect(page.locator("main h1")).toHaveText("This page needs a secure connection");
+  // The tab names the screen it shows (WCAG 2.4.2) and its icon is the red stop sign.
+  await expect(page).toHaveTitle("Secure connection needed – Fidant");
+  await expect(icon).toHaveAttribute("href", /%23dc2626/);
+  for (const path of ["/send/secret", "/r/x#k"]) {
+    await page.goto(path);
+    await expect(page).toHaveTitle("Secure connection needed – Fidant");
+  }
+  await page.goto("/sv/skicka");
+  await expect(page).toHaveTitle("Säker anslutning krävs – Fidant");
   await page.goto("/privacy");
   await expect(page.locator("main h1")).toHaveText("Privacy");
+  await expect(page).toHaveTitle("Privacy – Fidant");
+  await expect(icon).not.toHaveAttribute("href", /%23dc2626/);
 });
 
 test("leaving /send for Privacy and going back keeps the file and recipient", async ({
@@ -49,7 +69,7 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
     buffer: file.bytes,
   });
   await page.getByLabel("Who is it for?").fill(name);
-  await page.getByRole("button", { name: "Create link", exact: true }).click();
+  await page.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = await page.getByLabel(`Link for ${name}`, { exact: true }).textContent();
   leaks.watchKey("link secret", new URL(link ?? "").hash.slice(1));
   const pages = page.context().pages().length;
@@ -68,14 +88,150 @@ test("leaving /send for Privacy and going back keeps the file and recipient", as
   await expect(recipientRow(page, name)).toBeVisible();
   await expect(page.getByLabel(`Link for ${name}`, { exact: true })).toHaveText(link ?? "");
 
-  // One send at a time: the toggle is off, and the secret mode's link leads back to the file.
-  await expect(
-    page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "Secret" }),
-  ).toBeDisabled();
+  // One send at a time: the toggle is off but still reachable, says why, and the secret mode's link
+  // leads back to the file.
+  const announced = page.getByRole("status").filter({ hasText: reason });
+  const toggle = page.getByRole("navigation", { name: "What to send" });
+  const secretMode = toggle.getByRole("button", { name: "Secret" });
+  await expect(secretMode).toBeDisabled();
+  await expect(secretMode).toHaveAccessibleDescription(reason);
+  await expect(toggle.getByRole("button", { name: "File" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  // The note is only the buttons' description until a locked mode is tapped, so the lock moves nothing.
+  const note = page.locator("#mode-locked");
+  const noteHeight = async () => (await note.boundingBox())?.height ?? 0;
+  expect(await noteHeight()).toBeLessThanOrEqual(1);
+  await secretMode.focus();
+  await expect(secretMode).toBeFocused();
+  await secretMode.click({ force: true });
+  await expect(page).toHaveURL(/\/send$/);
+  await expect.poll(noteHeight).toBeGreaterThan(1);
+  await expect(note).toHaveText(reason);
+  // Nothing led elsewhere yet, so nothing is announced.
+  await expect(announced).toHaveCount(0);
+  // The link leads to the page already shown, so it adds no history entry, and says why.
+  const entries = await page.evaluate(() => history.length);
   await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
   await expect(page).toHaveURL(/\/send$/);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+  await expect(announced).toHaveCount(1);
   await expect(page.getByText(file.name, { exact: true })).toBeVisible();
   await expect(page.getByLabel("Your secret")).toBeHidden();
+
+  // The lock ends with the last recipient. The next send's lock announces nothing until it redirects.
+  await page.getByRole("button", { name: `Remove ${name}` }).click();
+  await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
+  await expect(announced).toHaveCount(0);
+  await page.getByLabel("Who is it for?").fill(name);
+  await page.getByRole("button", { name: "Add recipient", exact: true }).click();
+  await expect(recipientRow(page, name)).toBeVisible();
+  // Locked again, so a leftover announcement would be in the page by now.
+  await expect(secretMode).toBeDisabled();
+  await expect(announced).toHaveCount(0);
+  expect(await noteHeight()).toBeLessThanOrEqual(1);
+
+  // From another page the same link pushes exactly one entry to the locked page, says why, and Back
+  // returns.
+  await nav(page).getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  const fromPrivacy = await page.evaluate(() => history.length);
+  await footer(page).getByRole("link", { name: "Share a secret" }).click();
+  await expect(page).toHaveURL(/\/send\/file$/);
+  expect(await page.evaluate(() => history.length)).toBe(fromPrivacy + 1);
+  await expect(announced).toHaveCount(1);
+  await expect(page.getByText(file.name, { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/privacy$/);
+});
+
+test("the footer links both ways to send, and a secret on its way keeps its page", async ({
+  page,
+  leaks,
+  canary,
+}) => {
+  await page.goto("/");
+  await expect(footer(page).getByRole("link", { name: "Send a file" })).toHaveAttribute(
+    "href",
+    "/send/file",
+  );
+  await expect(footer(page).getByRole("link", { name: "Share a secret" })).toHaveAttribute(
+    "href",
+    "/send/secret",
+  );
+
+  const name = makeName(leaks, canary, "Anna");
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  // Through the file mode, so Back has the other mode's entry to land on once the secret is open.
+  await page.goto("/send/file");
+  await page
+    .getByRole("navigation", { name: "What to send" })
+    .filter({ visible: true })
+    .getByRole("link", { name: "Secret" })
+    .click();
+  await expect(page).toHaveURL(/\/send\/secret$/);
+  await page.getByLabel("Your secret").fill(text);
+  await continueToLinks(page);
+  await page.locator("#secret-recipient-name").fill(name);
+  await page.getByRole("button", { name: "Add recipient", exact: true }).click();
+  const link = await page.getByLabel(`Link for ${name}`, { exact: true }).textContent();
+  leaks.watchKey("link secret", new URL(link ?? "").hash.slice(1));
+
+  await expect(
+    page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("navigation", { name: "What to send" }).getByRole("button", { name: "File" }),
+  ).toHaveAccessibleDescription(reason);
+  const announced = page.getByRole("status").filter({ hasText: reason });
+  await expect(announced).toHaveCount(0);
+  // Back to the file mode's entry leads to the secret too, and says why.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/send\/secret$/);
+  await expect(announced).toHaveCount(1);
+  const entries = await page.evaluate(() => history.length);
+  await footer(page).getByRole("link", { name: "Send a file" }).click();
+  await expect(page).toHaveURL(/\/send\/secret$/);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
+  await expect(announced).toHaveCount(1);
+  await expect(recipientRow(page, name)).toBeVisible();
+
+  // The landing page's button and the menu's Send, which lead to /send unlocked, lead to the secret.
+  await page.locator("header").getByRole("link", { name: "Fidant", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
+  await expect(page).toHaveURL(/\/send\/secret$/);
+  await expect(recipientRow(page, name)).toBeVisible();
+  await nav(page).getByRole("link", { name: "Privacy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await nav(page).getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page).toHaveURL(/\/send\/secret$/);
+  await expect(recipientRow(page, name)).toBeVisible();
+
+  // The same in Swedish, with the secret still open: from another page the file link pushes one
+  // entry to the locked page, and Back returns.
+  await choose(page, "Language", "Svenska");
+  await nav(page).getByRole("link", { name: "Integritet" }).click();
+  await expect(page).toHaveURL(/\/sv\/integritet$/);
+  const fromIntegritet = await page.evaluate(() => history.length);
+  await footer(page).getByRole("link", { name: "Skicka en fil" }).click();
+  await expect(page).toHaveURL(/\/sv\/skicka\/hemlighet$/);
+  expect(await page.evaluate(() => history.length)).toBe(fromIntegritet + 1);
+  await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/sv\/integritet$/);
+
+  await page.goto("/sv");
+  await expect(footer(page).getByRole("link", { name: "Skicka en fil" })).toHaveAttribute(
+    "href",
+    "/sv/skicka/fil",
+  );
+  await expect(footer(page).getByRole("link", { name: "Dela en hemlighet" })).toHaveAttribute(
+    "href",
+    "/sv/skicka/hemlighet",
+  );
 });
 
 test("the menu's Send and the landing page's button open /send", async ({ page }) => {
@@ -85,9 +241,16 @@ test("the menu's Send and the landing page's button open /send", async ({ page }
   await expect(page.getByLabel("Choose a file")).toBeAttached();
 
   await page.goto("/");
+  // Prerendered pages already carry their title, so only a page that didn't reload tests the update.
+  await page.evaluate(() => Object.assign(window, { notReloaded: true }));
   await page.getByRole("main").getByRole("link", { name: "Send a file", exact: true }).click();
   await expect(page).toHaveURL(/\/send$/);
   await expect(page.getByLabel("Choose a file")).toBeAttached();
+  // The tab title follows in-app navigation and a language switch.
+  await expect(page).toHaveTitle("Send a file – Fidant");
+  await choose(page, "Language", "Svenska");
+  await expect(page).toHaveTitle("Skicka en fil – Fidant");
+  expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
 });
 
 test("the language menu switches language and the choice survives a reload", async ({ page }) => {
@@ -161,3 +324,88 @@ for (const [locale, lang, headings] of [
     });
   });
 }
+
+test("going back from /send with the traces drawer open leaves the next page usable", async ({
+  page,
+}) => {
+  // A phone, where the button opens the traces as a modal drawer.
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto("/privacy");
+  await nav(page).getByRole("link", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Traces" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // A modal dialog left open in the hidden page would make this page inert.
+  await nav(page).getByRole("link", { name: "Send" }).click();
+  await expect(page).toHaveURL(/\/send$/);
+});
+
+test("scrolling over the traces drawer leaves the page behind it where it was", async ({
+  page,
+}) => {
+  // Wide enough for the side drawer, short enough that both the page and the drawer scroll.
+  await page.setViewportSize({ width: 1000, height: 400 });
+  await page.goto("/send");
+  const button = page.getByRole("button", { name: "Traces" });
+  // The button is on the bar fixed to the screen's bottom, so scroll the page itself.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(0);
+  await button.click();
+  const drawer = page.getByRole("dialog");
+  await expect(drawer).toBeVisible();
+  // Up past the drawer's top, then over the dimmed page: without the lock, both scroll the page.
+  await drawer.hover();
+  await page.mouse.wheel(0, -2000);
+  await page.mouse.move(100, 200);
+  await page.mouse.wheel(0, -2000);
+  // A wheel scroll lands a frame or so after the event: wait two before checking the page didn't move.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  // A text selection that ends on the dimmed page keeps the drawer open; a click there closes it.
+  const box = await drawer.getByRole("heading", { name: "Traces" }).boundingBox();
+  if (!box) {
+    throw new Error("the drawer's heading has no box");
+  }
+  await page.mouse.move(box.x + 5, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(100, 200);
+  await page.mouse.up();
+  await expect(drawer).toBeVisible();
+  await page.mouse.click(100, 200);
+  await expect(drawer).toBeHidden();
+  await button.click();
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(drawer).toBeHidden();
+  // Closing gives the focus back to the button that opened the drawer.
+  await expect(button).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test("focus moved into the page while the traces panel slides out stays there", async ({
+  page,
+}) => {
+  // The default 1280 px, where the traces are a panel beside the page.
+  await page.goto("/send");
+  const button = page.getByRole("button", { name: "Traces" });
+  const panel = page.getByRole("dialog", { name: "Traces" });
+  const name = page.getByLabel("Your name");
+  await button.click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  // Before the panel has slid out, which is when Radix hands the focus back to the button.
+  await name.focus();
+  await expect(panel).toHaveCount(0);
+  await expect(name).toBeFocused();
+  // Focus left on Close still goes back to the button.
+  await button.click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(button).toBeFocused();
+});

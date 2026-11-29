@@ -33,7 +33,7 @@ import {
 } from "./relays.ts";
 import { turnCredentials } from "./turn.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "sigill-relays-"));
+const dir = mkdtempSync(join(tmpdir(), "fidant-relays-"));
 const spki = (key: KeyObject) => key.export({ type: "spki", format: "pem" }).toString();
 const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = spki(rsa.publicKey);
@@ -141,7 +141,7 @@ for (const [what, text, message] of rejections) {
   });
 }
 
-const boxMaster = "/var/lib/sigill/relay-master";
+const boxMaster = "/var/lib/fidant/relay-master";
 
 test("RELAYS_FILE names the list on any machine, with the master in RELAY_MASTER_FILE", () => {
   assert.deepEqual(relayConfig({ RELAYS_FILE: "/run/relays.json" }, false), {

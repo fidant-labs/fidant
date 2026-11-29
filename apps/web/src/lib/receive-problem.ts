@@ -1,5 +1,6 @@
-import type { RefuseReason } from "@sigill/protocol";
+import type { RefuseReason } from "@fidant/protocol";
 import type { Messages } from "../i18n/en.ts";
+import { PeerError } from "./peer.ts";
 
 /**
  * What the recipient shows when the peer dropped, the sender gave up on the attempt or the channel
@@ -27,7 +28,7 @@ export function peerLostProblem(attempt: {
   return attempt.receiving || attempt.resuming ? "lostReceiving" : "lost";
 }
 
-/** Whether a stalled attempt waits for the sender to allow our relay (decision 0028): only when the server said one is up and the channel hasn't opened. */
+/** Whether a stalled attempt waits for the sender to allow our relay (decision 0036): only when the server said one is up and the channel hasn't opened. */
 export function waitsForRelay(attempt: {
   relayUp?: boolean | undefined;
   channelOpen: boolean;
@@ -35,7 +36,7 @@ export function waitsForRelay(attempt: {
   return attempt.relayUp === true && !attempt.channelOpen;
 }
 
-/** Whether a dead peer is kept while the sender is asked: only before the channel opens, since a late ICE connect leaves `asking` set (decision 0028). */
+/** Whether a dead peer is kept while the sender is asked: only before the channel opens, since a late ICE connect leaves `asking` set (decision 0036). */
 export function keepsDeadPeer(attempt: {
   asking?: boolean | undefined;
   channelOpen: boolean;
@@ -80,4 +81,13 @@ export function keepsPart(attempt: {
     (!ended ||
       (ending?.s === "failed" && ending.problem !== "browser" && ending.problem !== "differed"))
   );
+}
+
+/**
+ * What the recipient shows when its certificate couldn't be made before it joins. A browser that
+ * can't build a connection gets "browser", with no Try again, since a retry fails the same way;
+ * any other failure is the browser's own, and Try again may get past it.
+ */
+export function certificateProblem(error: unknown): "browser" | "connect" {
+  return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
 }

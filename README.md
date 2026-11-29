@@ -1,4 +1,4 @@
-# Sigill
+# Fidant
 
 Secure file transfer. Files are encrypted in the sender's browser, and no infrastructure (our servers, hosts, relays, email) can read file content. Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
 
@@ -34,12 +34,12 @@ Send a file:
 
 Keep the sender's tab open until every recipient has the file. The file goes directly from the sender's browser to each recipient's browser, so it is only available while that tab is open.
 
-A link works once: after a confirmed delivery, opening it again shows "This link has already been used". There is no resume. If a transfer drops before delivery, the recipient starts over from the beginning with the same link.
+A link works once: after a confirmed delivery, opening it again shows "This link has already been used" while the sender's page still offers it. There is no resume. If a transfer drops before delivery, the recipient starts over from the beginning with the same link.
 
 ## Network tips
 
 - With a local `pnpm start`, sender and recipients must be on the same network: it hands out no STUN or TURN servers unless `TURN_URLS` and `TURN_SECRET_FILE` are set, `STUN_URLS` names STUN servers, or `RELAYS_FILE` and `RELAY_MASTER_FILE` name a relay list and a master file (see `AGENTS.md`), so browsers connect only over local addresses.
-- A local `pnpm start` sends no mail, so the send page offers no email field. To try emailed links, run `mailpit` in another terminal and start with `MAIL_SMTP_URL=smtp://127.0.0.1:1025 MAIL_FROM="Fidant <noreply@example.se>" PUBLIC_ORIGIN=https://localhost:8443 pnpm start` (`PUBLIC_ORIGIN` is the address recipients open). Mailpit shows the mail at http://localhost:8025.
+- Email is off until verified transfers (`docs/decisions/0030-email-off-until-verified-transfers.md`). A local `pnpm start` sends no mail, so the send page offers no email field. To try emailed links, run `mailpit` in another terminal and start with `MAIL_ENABLED=1 MAIL_SMTP_URL=smtp://127.0.0.1:1025 MAIL_FROM="Fidant <noreply@example.se>" PUBLIC_ORIGIN=https://localhost:8443 pnpm start` (`PUBLIC_ORIGIN` is the address recipients open). Mailpit shows the mail at http://localhost:8025.
 - The hosted site at https://fidant.se has a STUN and TURN relay, so browsers there can be on different networks.
 - A phone hotspot is a reliable network for a demo.
 - Guest Wi-Fi with client isolation does not work: devices on it can't reach each other.
@@ -70,6 +70,6 @@ Server stdout is one JSON object per line, with allowlisted fields only: the eve
 - `pnpm check`: lint, typecheck, unit tests and build. Run it before every commit.
 - `pnpm format`: fixes formatting and safe lint issues.
 - `pnpm build`: builds the web client into `apps/web/dist`.
-- `pnpm e2e`: builds the web client and runs the end-to-end tests, including the first demo, in headless Chromium against the real server, with leak checks. Once per machine, install the browser with `pnpm --filter @sigill/e2e exec playwright install chromium`. `pnpm check` does not run it.
+- `pnpm e2e`: builds the web client and runs the end-to-end tests, including the first demo, in headless Chromium against the real server, with leak checks. Once per machine, install the browser with `pnpm --filter @fidant/e2e exec playwright install chromium`. `pnpm check` does not run it.
 
 See [AGENTS.md](AGENTS.md) for the layout and conventions.

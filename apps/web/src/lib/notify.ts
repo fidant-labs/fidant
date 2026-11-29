@@ -1,10 +1,13 @@
-// Browser notifications and a beep that tell the sender a link has delivered
-// or needs an answer.
+// Browser notifications that tell the sender a link has delivered or needs an
+// answer, and the recipient that a file or secret needs them or has arrived, and
+// a beep for the sender's questions.
 //
 // A notification leaves the page: the operating system shows it and can keep
 // it in its notification list, and some systems mirror that list to other
 // devices. So callers pass only fixed text and counts, never a file name, a
-// recipient's name, a link or a key.
+// sender's or recipient's name, a link or a key.
+
+import { notifyIcon } from "./notify-icon.ts";
 
 const api = () => (typeof Notification === "undefined" ? undefined : Notification);
 
@@ -43,7 +46,7 @@ export async function askToNotify(): Promise<NotificationPermission | "unsupport
 export const ALERT_AFTER_MS = [0, 60_000, 300_000];
 
 /**
- * Shows a notification if the sender allowed it and isn't looking at the page.
+ * Shows a notification if the user allowed it and isn't looking at the page.
  * Clicking it brings the page back. Returns a function that closes it.
  */
 export function notify(
@@ -56,7 +59,9 @@ export function notify(
     return () => {};
   }
   try {
-    const notification = new N(title, { body, ...options });
+    // Inline, so a delivery asks the server for nothing. On macOS Chrome keeps its own icon
+    // on the left and shows this one beside the text; elsewhere it takes the browser's place.
+    const notification = new N(title, { body, icon: notifyIcon, ...options });
     notification.onclick = () => {
       window.focus();
       notification.close();

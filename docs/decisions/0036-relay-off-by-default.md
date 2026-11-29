@@ -1,10 +1,10 @@
-# 0028: The relay off by default, allowed per link when asked
+# 0036: The relay off by default, allowed per link when asked
 
 - Status: Proposed
 - Date: 2026-11-26
-- Linear: SIG-338
+- Linear: FID-338
 
-This record amends 0008, 0009, 0015, 0017 (`0017-check-number.md`), 0019 and 0024. Read them with the replacements under Decision. The replacements hold once this record's status reads Accepted. Until then, Context describes the code on `main`, and Decision describes what SIG-338 builds.
+This record amends 0008, 0009, 0015, 0017 (`0017-check-number.md`), 0019, 0024, 0031 and 0033. Read them with the replacements under Decision. The replacements hold once this record's status reads Accepted. Until then, Context describes the code on `main`, and Decision describes what FID-338 builds.
 
 ## Context
 
@@ -16,8 +16,9 @@ This record amends 0008, 0009, 0015, 0017 (`0017-check-number.md`), 0019 and 002
 - With the box unticked, the server mints no credential (0008). An attempt that can't connect directly runs until the sender's page ends it 20 s after the join (`SETUP_TIMEOUT_MS`). The sender's card then says that allowing the relay may help when the recipient tries again. The recipient is told the sender doesn't allow the relay and must press "Try again" after the sender ticks the box.
 - 0008 weighed a flag per link and turned it down: "More protocol for no use today."
 - `joined`'s parser accepts only its exact keys, so a page loaded before a new key was added would ignore every `joined`. A page drops a signaling message it can't parse, with a console warning (`apps/web/src/lib/signaling-client.ts`).
-- The server mints TURN credentials per pairing, and they travel only in `joined` (0006, 0015).
-- On 2026-11-26, SIG-338 decided to turn the relay off by default, for privacy and for cost, and to ask the sender when a transfer can't connect without it.
+- The server mints TURN credentials for each `joined`, and they travel only in `joined` (0006, 0015, 0031).
+- A transfer whose route drops after its channel opened is recovered by a repeated `join` and an ICE restart (0031). Once the channel has opened, the server arms the attempt, and a page whose socket drops can take it back on a new socket (0033). The armed attempt keeps the sender's relay choice from when it was armed.
+- On 2026-11-26, FID-338 decided to turn the relay off by default, for privacy and for cost, and to ask the sender when a transfer can't connect without it.
 
 ## Options considered
 
@@ -108,6 +109,7 @@ The relay is off unless the sender allows it. The checkbox stays, unticked by de
 - With a relay list, a relay is up as in 0015. Without one, a relay counts as up when the server has a TURN secret and a `turn:` or `turns:` URL. Nothing checks that coturn then, as 0007 says of the URLs.
 - The server mints no credential to find this out.
 - `turn-up` is never logged. `joined` keeps its shape.
+- A repeated `join` (0031) gets no `turn-up`: it comes only after the channel opened, when there is nothing to ask. A takeover's `joined` (0033) gets none either.
 
 ### The stall
 
@@ -128,16 +130,17 @@ The relay is off unless the sender allows it. The checkbox stays, unticked by de
 - The new attempt is an ordinary join. Its `joined` carries credentials, and the relay is added as in 0019: only if nothing has connected 3 s after the answer, and ICE can still pick a direct route.
 - The grant lasts until the link is delivered or removed, or the page closes. There is no control to take it back. When a link with a grant is delivered, the page re-sends `host` without it in `turnLinks`.
 - If the recipient leaves while the ask shows, or the sender's socket drops, the ask goes away. No grant is set.
+- A grant also counts at a recovery: a repeated `join` on a link with a grant gets TURN credentials, and an attempt armed on such a link keeps the grant as its relay choice (0031, 0033). A recovery still adds the relay only to a connection that had already added it (0031).
 - There is no "Not now" button. A sender who doesn't want the relay leaves the ask alone.
 - Ticking the checkbox while asks show answers every one of them as the button does: each asking link gets the grant, and each waiting recipient's page joins again. No waiting recipient is left on a view with no "Try again". The grants stay if the checkbox is then unticked.
 
 ### Alerts
 
 - When an ask shows, the page beeps once. One minute later, if the ask is still open, it beeps twice, louder. Five minutes after the ask, it beeps three times, louder. Then it stops.
-- The sound is made in the page (`AudioContext`), with no audio file. It needs no opt-in. The page prepares it on the "Create link" click.
+- The sound is made in the page (`AudioContext`), with no audio file. It needs no opt-in. The page prepares it on the "Add recipient" click.
 - Each of the three alerts also shows a notification, in place of the one before it, and only the third stays until dismissed (`requireInteraction`). A notification shows only when the sender already allowed notifications through "Notify me" and the page isn't focused. The ask adds no permission prompt. Its text is fixed and names no recipient, file or link, as for the delivery notification.
 - Allowing, removing the recipient, or the recipient leaving stops the alerts.
-- Assumptions about browsers, to be tested by the e2e tests in SIG-338 and not yet verified: a sound started by a timer plays after one earlier click on the page; `requireInteraction` keeps a notification up where the browser supports it and is ignored elsewhere. Where either fails, the sender still has the card.
+- Assumptions about browsers, to be tested by the e2e tests in FID-338 and not yet verified: a sound started by a timer plays after one earlier click on the page; `requireInteraction` keeps a notification up where the browser supports it and is ignored elsewhere. Where either fails, the sender still has the card.
 
 ### Logs and paths
 
@@ -145,7 +148,7 @@ The relay is off unless the sender allows it. The checkbox stays, unticked by de
 - The type of a logged reason leaves out `turn`, so logging it fails the typecheck.
 - A stalled attempt that was asked reports `failed`. The new attempt after a grant reports its own path.
 
-### Replacements to 0008, 0009, 0015, 0017, 0019 and 0024
+### Replacements to 0008, 0009, 0015, 0017, 0019, 0024, 0031 and 0033
 
 None of them is superseded. Read them with these replacements.
 
@@ -171,6 +174,9 @@ None of them is superseded. Read them with these replacements.
 | 0019: "A direct route that hasn't connected 3 s after the sender applies the recipient's answer, for example on a network that loses many packets, gets the relay added and may then end up on the relay." | True where the sender allowed the relay before the join. Otherwise, with a relay up, that attempt ends and the sender is asked. With none up, it runs on to 20 s.                                                                                                                                |
 | 0019, on 0009's hint: "The relay is added only when TURN was offered, so those lines hint that TURN was offered and that nothing had connected 3 s after the sender applied the recipient's answer."       | The same, and for one link prefix, `joined`, `path` with `failed`, a second `joined` and then about a dozen more `relay` lines hint that the sender allowed the relay after an ask.                                                                                                              |
 | 0024: "unticked, our server mints no relay credentials for that send, so neither browser gets any."                                                                                                        | Unticked, our server mints relay credentials only for a link the sender allowed the relay for.                                                                                                                                                                                                   |
+| 0031, The server answers a repeated `join`: "with new TURN credentials when the sender allows the relay now and a relay is up"                                                                             | The same, where "the sender allows the relay" means the checkbox is ticked or the link is in `turnLinks`. No `turn-up` follows a repeated `join`.                                                                                                                                                |
+| 0031, The relay during recovery: "`turn` from the message and the box as it stands then"                                                                                                                   | `turn` from the message, and the box as it stands then or a grant for that link.                                                                                                                                                                                                                 |
+| 0033: "The attempt keeps the sender's relay choice (`turn`) of the socket that hosted it when it was armed, until the new socket sends `host`."                                                            | The attempt keeps the relay choice for its link of the socket that hosted it when it was armed: `turn`, or the link in `turnLinks`. A new socket's `host` sets it the same way.                                                                                                                  |
 
 ## Consequences
 
@@ -179,7 +185,7 @@ None of them is superseded. Read them with these replacements.
 - Fewer transfers use the relay, so less of 0021's budget is spent, and the cap that closes STUN for everyone is further away.
 - A transfer that needs the relay now also needs the sender at the page. The recipient waits, with no deadline, until the sender answers, leaves or removes them.
 - A direct route that needs more than 3 s after the answer fails under the default, until the sender allows the relay. After that, ICE can still pick the direct route. Before this record, such an attempt had until 20 s when the relay was refused.
-- The server keeps one new fact: which of a sender's links may use the relay. It is in memory, per socket, never logged. `docs/how-fidant-works.md`, /privacy, /security, /how, the landing page and the send page's "Holds" row must name it in the pull request that builds it.
+- The server keeps one new fact: which of a sender's links may use the relay. It is in memory, per socket, never logged. `docs/how-fidant-works.md`, /privacy, /security, /how, the landing page and the `/how/traces` explorer must name it in the pull request that builds it.
 - The new signaling data is link IDs, attempt IDs and one refuse reason. Nothing about a file, a name or a key reaches the server.
 - The `failed` path count rises: every ask adds one `failed`, also when the transfer then succeeds through the relay or directly. Path counts from before and after this record can't be compared.
 - The log can still hint at a grant, by the order and count of lines the server already writes (see the replacement to 0019). No line writes the choice. Accepted, as in 0009.
@@ -195,4 +201,4 @@ None of them is superseded. Read them with these replacements.
   - A server from before this change refuses a `host` with `turnLinks`. It also never sends `turn-up`, so a page talking to it never shows an ask and never sends the field.
 - Chrome on Android can't show the notification from a page (`notifyPermission` reports "unsupported" there), so it gets the sounds and the card only.
 - Tests: unit tests for the parsers, the server's grant and `turn-up`, the peer's stall, the sender's reducer and the alerts. End-to-end tests in Chromium for the ask, the wait, the restart and the alerts, on Playwright's clock, so `pnpm e2e` gets no slower. Two rows in the networks suite with real timers.
-- 0008, 0009, 0015, 0017, 0019 and 0024 stay Accepted.
+- 0008, 0009, 0015, 0017, 0019, 0024, 0031 and 0033 stay Accepted.

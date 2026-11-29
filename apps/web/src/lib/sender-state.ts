@@ -10,8 +10,10 @@
 // | from                           | event          | to         | effect             |
 // |--------------------------------|----------------|------------|--------------------|
 // | waiting, declined, failed      | joined         | connecting | start              |
+// | connecting ... receiving (2)   | joined (3)     | (same)     | restart            |
 // | connecting ... receiving (2)   | joined         | (same)     | refuse busy        |
 // | delivered, or locked           | joined         | (same)     | refuse used        |
+// | (its attempt just ended) (4)   | joined         | (same)     | refuse drop        |
 // | connecting                     | channel-open   | offered, or checking with check |  |
 // | checking                       | checked        | offered    |                    |
 // | checking                       | check-differs  | waiting    | refuse drop, close |
@@ -22,12 +24,13 @@
 // | receiving                      | receipt(false) | failed     | close              |
 // | connecting ... receiving (2)   | dropped        | waiting    | refuse drop, close |
 // | connecting, checking           | timeout        | waiting    | refuse drop, close |
-// | connecting                     | unsendable     | failed     | refuse drop, close |
+// | connecting (no check), offered (check) | unsendable | failed | refuse drop, close |
 // | connecting                     | outdated       | failed     | close              |
 // | connecting                     | left           | waiting    | close              |
-// | connecting                     | server-lost    | waiting    | close              |
-// | connecting (3)                 | turn-up        | (same)     |                    |
-// | connecting (4)                 | stalled        | waiting, asking, or (same) |    |
+// | connecting (5)                 | server-lost    | waiting    | close              |
+// | connecting                     | resume-refused | waiting    | close              |
+// | connecting (6)                 | turn-up        | (same)     |                    |
+// | connecting (7)                 | stalled        | waiting, asking, or (same) |    |
 // | waiting, asking                | allow          | waiting    | host, refuse turn  |
 // | waiting, asking                | left, server-lost | waiting |                    |
 // | connecting ... receiving (2)   | path relay (1) | waiting    | refuse drop, close |
@@ -36,16 +39,32 @@
 //
 // (1) For the current attempt, when its `joined` said the sender refused the relay.
 // (2) connecting, checking, offered or receiving: the active statuses.
-// (3) For the current attempt.
-// (4) Under `turn` false. With `turn-up` the attempt ends and the sender is asked (effect: close);
+// (3) With the attempt ID of the attempt in progress: the server's answer to that recipient joining again.
+// (4) With the attempt ID of the recipient's last attempt that ended (`ended`).
+// (5) Unless the page holds a resume token for its attempt (`armed`).
+// (6) For the current attempt.
+// (7) Under `turn` false. With `turn-up` the attempt ends and the sender is asked (effect: close);
 //     without it the attempt only notes the stall.
 //
 // Rules:
 // - A link is used only once the recipient's RECEIPT matches (delivered).
-//   Any later join on it is refused with "used".
+//   Any later join on it is refused with "used" while the page still hosts it.
 // - A join while a transfer is in progress (connecting, offered, receiving)
 //   is refused with "busy". The server normally refuses a second joiner
 //   itself; the sender is the authority either way.
+// - A join while a transfer is in progress that carries that transfer's own
+//   attempt ID is the same recipient asking again, because its open
+//   connection dropped (decision 0031). It is refused nothing and changes
+//   nothing but `turn`: the `restart` effect hands its ICE servers to the
+//   attempt's peer, which restarts ICE once its channel has opened and ignores
+//   them before. After delivery or a lock such a join is refused with "used".
+//   After any other end it is refused with "drop" and changes nothing: the
+//   join crossed the sender's refusal on the wire and reached a server that had
+//   already unbound the attempt, so it paired as a first join, but the
+//   recipient's peer for it is gone on this side and starting a new one would
+//   only time out, and for a `check` recipient cost one of its CHECK_ATTEMPTS.
+//   The reducer remembers only the last ended attempt (`ended`); a new attempt
+//   always joins with a new random ID (see ReceivePage), so it starts as usual.
 // - A join for a link ID not on the list is refused with "unknown".
 // - `left` (the server says the recipient's signaling socket closed) ends an
 //   attempt only while it is still connecting. Once the data channel is open
@@ -68,6 +87,12 @@
 // - `server-lost` (our own signaling socket dropped) does the same for every
 //   connecting recipient, since the server forgot their joins with the socket.
 //   Unlike `left` it never sets `noRelay` or `noConnect`: the server dropped, not the relay.
+// - A recipient whose current attempt the page holds a resume token for
+//   (`armed` in `server-lost`, see armedLinks) is left as it is by
+//   `server-lost`: the server holds that attempt, with its email binding, for
+//   the page's next socket to take back (decision 0033). If the server refuses
+//   that `resume`, or the socket closes before it answers, `resume-refused`
+//   does to the recipient what `server-lost` would have done.
 // - Every join carries the recipient's attempt ID, and every refusal names the
 //   attempt it refuses. A join is refused with its own attempt; `dropped`,
 //   `timeout` and `unsendable` refuse the attempt stored when the recipient
@@ -85,11 +110,15 @@
 // - A mismatching RECEIPT marks the recipient "failed" with an error. The link
 //   stays usable: the next join clears the error and starts over, exactly like
 //   a join from "waiting".
-// - `unsendable` means the data channel just opened but the connection can't
-//   carry a text in one chunk (see textFitsOneChunk in text-secret.ts), so
-//   nothing was sent. The recipient is marked "failed" with an error, the
-//   joiner is refused with "drop" and the connection closed, and the next join
-//   starts over, as after a mismatching RECEIPT.
+// - `unsendable` means the connection can't carry a text in one chunk (see
+//   textFitsOneChunk in text-secret.ts). Without the check it arrives when the
+//   data channel just opened, so nothing was sent. With the check on it arrives
+//   only after `checked`: INIT and CHECK went but no META, so a link's holder
+//   can't tell a secret from a file before both confirmed, and it never counts
+//   in `checkFailures`, like a file sender's own floor. The recipient is marked
+//   "failed" with an error, the joiner is refused with "drop" and the
+//   connection closed, and the next join starts over, as after a mismatching
+//   RECEIPT.
 // - `outdated` means the two pages run different frame versions, so the
 //   sender's peer made no offer (see peer.ts). The recipient is marked "failed"
 //   with SENDER_OUTDATED when this page is the older one, else
@@ -109,7 +138,9 @@
 //   it (`turn`): the `turn` its `joined` carried, and the sender's own
 //   choice at that moment (`allowRelay`), so a server that ignores the
 //   choice can't override it. Under `turn` false the start effect gets only
-//   the `stun:` URLs, with no credential. An attempt that ends while
+//   the `stun:` URLs, with no credential. A join that restarts the attempt
+//   sets `turn` again the same way and filters its effect's servers by it, so
+//   the refusal that counts is the one at the latest `joined`. An attempt that ends while
 //   still connecting (dropped, timeout, left) under `turn` false after it
 //   `stalled` returns to "waiting" with `noRelay`, because a refused relay is
 //   the likely reason it never connected. The next join clears it. Otherwise
@@ -119,7 +150,7 @@
 //   like a timeout, with `noRelay` if it stalled. This is a backstop for a recipient that
 //   uses a relay on its own side: the sender's peer has no TURN server then,
 //   and an honest server gives the recipient none either.
-// - The ask (decision 0028). `turn-up` records that the server said a relay is
+// - The ask (decision 0036). `turn-up` records that the server said a relay is
 //   up for the current attempt. `stalled` means the sender's peer, which has no
 //   relay, had nothing connected RELAY_FALLBACK_MS after the answer. With
 //   `turn-up`, the attempt ends: the recipient returns to "waiting" with `ask`,
@@ -151,7 +182,7 @@
 //   its name and mail status; `hostedLinks` then names the new link ID, not the
 //   old. The page's own `failed` (its socket was closed, so nothing was sent)
 //   carries no `fresh` link and keeps the plain link.
-// - `server-lost` also unbinds every recipient whose link the server emailed
+// - `server-lost` (and `resume-refused`) also unbinds every recipient whose link the server emailed
 //   or may have emailed (a mark, "sending", or "verifying"/"verified" without
 //   a mark, see `unmarked`): the server dropped its binding with the socket,
 //   so `hostedLinks` leaves the link out from then on and nobody can host its
@@ -170,16 +201,17 @@
 //   someone in the middle could otherwise hold one attempt open while it
 //   makes the recipient connect again and again.
 // - Every attempt of a `check` recipient that ends in connecting or checking
-//   (dropped, timeout, left, server-lost, unsendable, a refused relay,
-//   check-differs) adds one to `checkFailures`, and nothing lowers it: someone
+//   (dropped, timeout, left, server-lost, a refused relay, check-differs)
+//   adds one to `checkFailures`, and nothing lowers it: someone
 //   in the middle learns the sender's number from the offer, so it must not get
 //   unlimited tries at a matching one. An attempt that ends with `outdated`
-//   doesn't count, because it ends before the offer. At CHECK_ATTEMPTS the recipient is
+//   doesn't count, because it ends before the offer, and neither does one that
+//   ends with `unsendable`, which comes only after both confirmed. At CHECK_ATTEMPTS the recipient is
 //   "failed" with CHECK_LIMIT and `locked`, its attempt refused and closed,
 //   every later join refused with "used", and `hostedLinks` leaves it out.
 //
 // Effects carry only link IDs, attempt IDs, refusal reasons and the ICE servers from the
-// server's `joined`. Recipient
+// server's `joined`, which hold TURN credentials: pass them to the peer, never log or keep them. Recipient
 // names never leave this module through an effect, so nothing built from
 // effects can send a name to the network.
 
@@ -189,7 +221,7 @@ import {
   type IceServer,
   MAX_LINKS,
   type RefuseReason,
-} from "@sigill/protocol";
+} from "@fidant/protocol";
 import type { Link } from "./link.ts";
 import type { OpenPath } from "./peer.ts";
 
@@ -213,6 +245,8 @@ export type Recipient = {
   readonly error?: RecipientError;
   /** The attempt ID of the join that started the current connection. */
   readonly attempt?: string;
+  /** The attempt ID of the last attempt that ended: a join carrying it is refused with "drop". */
+  readonly ended?: string;
   /** How the current attempt's connection runs, once its data channel opened. */
   readonly path?: OpenPath;
   /** Whether our relay was allowed for the current attempt: the server's `turn` and the sender's own choice when it joined. */
@@ -251,6 +285,8 @@ export type SenderState = { readonly recipients: readonly Recipient[] };
 export type SenderAction =
   | { type: "add"; link: Link; name: string; email?: string; check?: boolean }
   | { type: "remove"; linkId: string }
+  /** Empties the list, as `remove` on every recipient, so the sender can start on a new file or secret. */
+  | { type: "reset" }
   | {
       type: "joined";
       linkId: string;
@@ -270,7 +306,10 @@ export type SenderAction =
   | { type: "dropped"; linkId: string }
   | { type: "timeout"; linkId: string }
   | { type: "left"; linkId: string }
-  | { type: "server-lost" }
+  /** Our signaling socket closed. `armed` names the links whose attempt the next socket may take back. */
+  | { type: "server-lost"; armed?: readonly string[] }
+  /** The server refused to give a link's attempt back to our new socket, or never answered. */
+  | { type: "resume-refused"; linkId: string }
   | { type: "turn-up"; linkId: string; attempt: string }
   | { type: "stalled"; linkId: string }
   /** The sender allows our relay for the asking link, or without `linkId` for every asking link. */
@@ -291,6 +330,8 @@ export type SenderAction =
 
 export type SenderEffect =
   | { type: "start"; linkId: string; attempt: string; iceServers: IceServer[] }
+  /** The active recipient joined again: its peer restarts ICE with these servers. */
+  | { type: "restart"; linkId: string; iceServers: IceServer[] }
   | { type: "refuse"; linkId: string; attempt: string; reason: RefuseReason }
   | { type: "close"; linkId: string }
   /** Send `host` again, before the effects that follow. */
@@ -365,6 +406,26 @@ export function emailBound(recipient: Recipient): boolean {
 }
 
 /**
+ * The links whose current attempt a held resume token can take back: those of
+ * `tokens` (link ID → the attempt its token is for) still hosted, whose
+ * recipient's attempt is still that attempt (decision 0033).
+ */
+export function armedLinks(
+  state: SenderState,
+  tokens: ReadonlyMap<string, { readonly attempt: string }>,
+): string[] {
+  return state.recipients
+    .filter(
+      (r) =>
+        !r.unbound &&
+        !r.locked &&
+        r.attempt !== undefined &&
+        r.attempt === tokens.get(r.linkId)?.attempt,
+    )
+    .map((r) => r.linkId);
+}
+
+/**
  * Every link ID the sender should host: all recipients, including delivered
  * ones, so that the sender can answer a late join on them with "used", except
  * those whose email binding the server dropped or whose check locked them.
@@ -400,23 +461,20 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
     };
     return { state: { recipients: [...state.recipients, recipient] }, effects: [] };
   }
+  if (action.type === "reset") {
+    if (state.recipients.length === 0) {
+      return { state, effects: [] };
+    }
+    const effects: SenderEffect[] = state.recipients
+      .filter(isActive)
+      .map((r) => ({ type: "close", linkId: r.linkId }));
+    return { state: { recipients: [] }, effects };
+  }
   if (action.type === "server-lost") {
     const effects: SenderEffect[] = [];
     let changed = false;
     const recipients = state.recipients.map((r) => {
-      let next = r;
-      if (emailBound(r)) {
-        const { noRelay: _noRelay, noConnect: _noConnect, ...rest } = next;
-        next = { ...rest, unbound: true };
-      }
-      if (r.status === "connecting") {
-        effects.push({ type: "close", linkId: r.linkId });
-        next = failedCheck(r, waiting(next, false));
-      }
-      if (next.ask !== undefined) {
-        const { ask: _ask, ...rest } = next;
-        next = rest;
-      }
+      const next = action.armed?.includes(r.linkId) ? r : lose(r, effects);
       changed ||= next !== r;
       return next;
     });
@@ -457,7 +515,10 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       if (current.status === "delivered" || current.locked) {
         return { state, effects: [{ type: "refuse", linkId, attempt, reason: "used" }] };
       }
-      if (isActive(current)) {
+      if (attempt === current.ended) {
+        return { state, effects: [{ type: "refuse", linkId, attempt, reason: "drop" }] };
+      }
+      if (isActive(current) && attempt !== current.attempt) {
         return { state, effects: [{ type: "refuse", linkId, attempt, reason: "busy" }] };
       }
       // Keep only the `stun:` URLs, without credentials, as the server does for a refused relay.
@@ -467,6 +528,12 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
             const urls = server.urls.filter((url) => url.startsWith("stun:"));
             return urls.length > 0 ? [{ urls }] : [];
           });
+      if (isActive(current)) {
+        return {
+          state: turn === current.turn ? state : replace(state, { ...current, turn }),
+          effects: [{ type: "restart", linkId, iceServers: allowed }],
+        };
+      }
       return {
         state: replace(state, { ...reset(current, "connecting"), attempt, turn }),
         effects: [{ type: "start", linkId, attempt, iceServers: allowed }],
@@ -575,14 +642,10 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
         effects: [{ type: "close", linkId }],
       };
     case "unsendable":
-      if (current.status !== "connecting") {
+      if (current.status !== (current.check ? "offered" : "connecting")) {
         return { state, effects: [] };
       }
-      return end(
-        state,
-        current,
-        failedCheck(current, { ...reset(current, "failed"), error: TOO_SMALL_FOR_TEXT }),
-      );
+      return end(state, current, { ...reset(current, "failed"), error: TOO_SMALL_FOR_TEXT });
     case "outdated":
       if (current.status !== "connecting") {
         return { state, effects: [] };
@@ -594,6 +657,11 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
         }),
         effects: [{ type: "close", linkId }],
       };
+    case "resume-refused": {
+      const effects: SenderEffect[] = [];
+      const next = lose(current, effects);
+      return { state: next === current ? state : replace(state, next), effects };
+    }
     case "path":
       if (current.attempt !== action.attempt) {
         return { state, effects: [] };
@@ -666,6 +734,28 @@ function swap(
   };
 }
 
+/**
+ * What losing our signaling socket does to a recipient: the server dropped its email binding with
+ * the socket, and forgot its join if it was still connecting. Pushes the close effect, if any.
+ */
+function lose(recipient: Recipient, effects: SenderEffect[]): Recipient {
+  let next = recipient;
+  if (emailBound(recipient)) {
+    const { noRelay: _noRelay, noConnect: _noConnect, ...rest } = next;
+    next = { ...rest, unbound: true };
+  }
+  if (recipient.status === "connecting") {
+    effects.push({ type: "close", linkId: recipient.linkId });
+    next = failedCheck(recipient, waiting(next, false));
+  }
+  // The server dropped the waiting recipient with the socket, so nobody waits for an answer.
+  if (next.ask !== undefined) {
+    const { ask: _ask, ...rest } = next;
+    next = rest;
+  }
+  return next;
+}
+
 /** Ends the current attempt as `next`: its joiner refused and its connection closed. */
 function end(state: SenderState, current: Recipient, next: Recipient): SenderUpdate {
   const { linkId, attempt } = current;
@@ -709,12 +799,13 @@ function waiting(recipient: Recipient, blocked: boolean): Recipient {
 
 /**
  * The recipient with a new status, no progress, error, attempt, path, relay choice, `turnUp`,
- * `stalled`, ask, noRelay or noConnect. The grant (`relay`) stays.
+ * `stalled`, ask, noRelay or noConnect. Its attempt, if any, becomes `ended`. The grant (`relay`)
+ * stays.
  */
 function reset(recipient: Recipient, status: RecipientStatus): Recipient {
   const {
     error: _error,
-    attempt: _attempt,
+    attempt,
     path: _path,
     turn: _turn,
     turnUp: _turnUp,
@@ -724,7 +815,7 @@ function reset(recipient: Recipient, status: RecipientStatus): Recipient {
     noConnect: _noConnect,
     ...rest
   } = recipient;
-  return { ...rest, status, bytesSent: 0 };
+  return { ...rest, ...(attempt === undefined ? {} : { ended: attempt }), status, bytesSent: 0 };
 }
 
 function replace(state: SenderState, recipient: Recipient): SenderState {

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PeerError } from "./peer.ts";
 import {
+  certificateProblem,
   keepsDeadPeer,
   keepsPart,
   peerLostProblem,
@@ -88,6 +90,13 @@ test("peerLostProblem says the numbers differed once the recipient said so", () 
   const attempt = { channelOpen: true, receiving: false, resuming: true, relayRefused: false };
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: true }), "differed");
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: false }), "lostReceiving");
+});
+
+test("certificateProblem says the browser can't connect only when it lacks what a connection needs", () => {
+  assert.equal(certificateProblem(new PeerError("unsupported", "no RTCPeerConnection")), "browser");
+  assert.equal(certificateProblem(new PeerError("setup-failed", "createOffer")), "connect");
+  assert.equal(certificateProblem(new DOMException("busy", "OperationError")), "connect");
+  assert.equal(certificateProblem(undefined), "connect");
 });
 
 test("waitsForRelay only when a relay is up and the channel never opened", () => {

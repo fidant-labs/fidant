@@ -11,18 +11,19 @@ import {
   chooseFile,
   expect,
   type Observed,
+  openTraces,
   test,
 } from "../src/fixtures.ts";
 import { coturnLog, serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 
 // Recipients may use only relay candidates, once over UDP and once over TCP; the leak check scans coturn's log.
 
-test.skip(!process.env.SIGILL_E2E_TURN_URLS, "coturn not found; brew install coturn");
+test.skip(!process.env.FIDANT_E2E_TURN_URLS, "coturn not found; brew install coturn");
 
 // The server checks each relay at startup, and again after every restart, so `loc` is up soon.
 test.beforeAll(async ({ playwright }) => {
   const request = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  const status = `${process.env.SIGILL_E2E_BASE_URL}/relay-status`;
+  const status = `${process.env.FIDANT_E2E_BASE_URL}/relay-status`;
   await expect
     .poll(async () => (await request.get(status)).json(), { timeout: 15_000 })
     .toContainEqual({ id: "loc", up: true });
@@ -35,9 +36,6 @@ const loopbackRelay =
   "Firefox pairs the local coturn's 127.0.0.1 relay candidates with no LAN candidate and ends ICE at once, before the sender falls back to the relay";
 
 const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
-const panel = (page: Page) => page.getByRole("region", { name: "What our server has right now" });
-const relayed =
-  "None. The browsers couldn't connect directly, so the file passes encrypted through our relay instead.";
 
 /** What a run log has written since `start` bytes. */
 const since = async (file: string, start: number) => (await readFile(file)).subarray(start);
@@ -149,7 +147,7 @@ for (const transport of ["udp", "tcp"] as const) {
     });
     await allowRelay(sender);
     await sender.getByLabel("Who is it for?").fill("Anna");
-    await sender.getByRole("button", { name: "Create link", exact: true }).click();
+    await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
     leaks.watchKey("link secret", new URL(link).hash.slice(1));
 
@@ -166,15 +164,20 @@ for (const transport of ["udp", "tcp"] as const) {
     expect(sha256Hex(await readFile(await download.path()))).toBe(sha256Hex(file.bytes));
 
     for (const page of [sender, recipient]) {
-      await expect(panel(page)).toContainText(relayed);
-      await expect(panel(page)).toContainText("Our relay sees");
-      await expect(panel(page)).not.toContainText("goes directly between browsers");
-      // The panel and the Why? text also say "through our relay".
+      const log = await openTraces(page);
+      await expect(log).toContainText(/Connection, [^:]*: Route: through our relay\./);
+      await expect(log).toContainText(
+        "Relay, Memory, not kept: Carries the encrypted data between the two browsers.",
+      );
+      await expect(log).not.toContainText("Route: direct");
+      // The log and the connection line also say "through our relay".
       await expect(page.getByText("Through our relay", { exact: true })).toBeVisible();
-      await page.getByText("Why?", { exact: true }).click();
-      await expect(
-        page.getByText("So the file goes through our relay in Stockholm."),
-      ).toBeVisible();
+      // The receive page also explains the relay, with nothing to open.
+      if (page === recipient) {
+        await expect(
+          page.getByText("So the file goes through our relay in Stockholm."),
+        ).toBeVisible();
+      }
       await expect(page.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
         "href",
         "/how#relay",
@@ -182,7 +185,7 @@ for (const transport of ["udp", "tcp"] as const) {
       // The only ICE servers the page was given are the local coturn's.
       const urls = await peerList(page, "iceUrls");
       expect(urls?.length).toBeGreaterThan(0);
-      expect(new Set(urls)).toEqual(new Set(process.env.SIGILL_E2E_TURN_URLS?.split(",")));
+      expect(new Set(urls)).toEqual(new Set(process.env.FIDANT_E2E_TURN_URLS?.split(",")));
       // WebKit's stats name no protocol; watchPeers offers only this transport's TURN URLs.
       const path = browserName === "webkit" ? "relay/" : `relay/${transport}`;
       await expect.poll(() => peerList(page, "relayPaths")).toEqual([path]);
@@ -207,8 +210,8 @@ test("the relay list: the wrong secret is down, each relay gets its own sealed s
     { id: "loc", up: true },
   ]);
 
-  const master = (await readFile(process.env.SIGILL_E2E_RELAY_MASTER_FILE ?? "", "utf8")).trim();
-  const keys = dirname(process.env.SIGILL_E2E_RELAYS_FILE ?? "");
+  const master = (await readFile(process.env.FIDANT_E2E_RELAY_MASTER_FILE ?? "", "utf8")).trim();
+  const keys = dirname(process.env.FIDANT_E2E_RELAYS_FILE ?? "");
   const secrets: Record<string, string> = { master };
   for (const id of ["bad", "loc"]) {
     const response = await request.get(`/relay-secret/${id}`);
@@ -318,7 +321,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   });
   // The relay is off unless the sender allows it.
   await sender.getByLabel("Who is it for?").fill("Anna");
-  await sender.getByRole("button", { name: "Create link", exact: true }).click();
+  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
   leaks.watchKey("link secret", new URL(link).hash.slice(1));
   const hosts = () => signals(observed("sender"), "frame-sent", "host");
@@ -441,7 +444,7 @@ test("a sender whose setup fails with the relay off shows a failed connection", 
     buffer: file.bytes,
   });
   await sender.getByLabel("Who is it for?").fill("Anna");
-  await sender.getByRole("button", { name: "Create link", exact: true }).click();
+  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
   leaks.watchKey("link secret", new URL(link).hash.slice(1));
 

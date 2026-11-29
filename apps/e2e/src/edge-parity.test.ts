@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { serveRelays, serveStatic } from "../../server/src/server.ts";
 import { type EdgeAnswer, edgeAnswer, edgePages, viewerRequest } from "./edge.ts";
 
-const root = mkdtempSync(join(tmpdir(), "sigill-edge-"));
+const root = mkdtempSync(join(tmpdir(), "fidant-edge-"));
 const files: Record<string, string> = {
   "index.html": "shell",
   "index.receive.en.html": "receive en",
@@ -85,6 +85,15 @@ const cases: [string, Record<string, string>?][] = [
   ["/pages/404.HTML"],
   ["/technical"],
   ["/technical/?a=1&b=x%2Fy"],
+  ["/secret"],
+  ["/secret/?a=1"],
+  ["/sv/hemlighet"],
+  ["/send/file"],
+  ["/send/secret"],
+  ["/send/secret/"],
+  ["/send?mode=secret"],
+  ["/sv/skicka/fil"],
+  ["/sv/skicka/hemlighet"],
   ["/send?"],
   ["/sv"],
   ["/sv/"],

@@ -14,7 +14,24 @@ import { type DevState, STATES } from "./states.ts";
 
 const STATE_KEY = "dev-state";
 const OPEN_KEY = "dev-open";
+const INSECURE_KEY = "dev-insecure";
+/** Bars the panel can hide, by their `data-banner` value, so a screenshot shows the page alone. */
+const BANNERS = { localhost: "Localhost bar", "lost-server": "Server lost bar" } as const;
+type Banner = keyof typeof BANNERS;
+const hiddenKey = (banner: Banner) => `dev-hide-${banner}`;
 const PLAY_MS = 1500;
+/**
+ * While the panel is open, the page, its bottom bar and the traces sheet move left of it, so the
+ * panel sits beside the page instead of over it. 16rem is the panel's w-64. From lg the traces
+ * panel is in the page's flow (App's #traces-slot), so only the drawer below lg needs moving.
+ */
+const BESIDE_THE_PAGE = `
+body { padding-right: 16rem !important; }
+[data-page-bar] { right: 16rem !important; }
+@media (max-width: 63.99rem) {
+  [data-slot="sheet-content"] { right: 16rem !important; max-width: calc(100vw - 16rem) !important; }
+  [data-slot="sheet-overlay"] { right: 16rem !important; }
+}`;
 const GROUPS = [...new Set(STATES.map((s) => s.group))];
 const HREF: Record<DevState["page"], string> = {
   send: "/send",
@@ -49,10 +66,10 @@ function shownPage(): DevState["page"] | undefined {
   if (path.startsWith("/r/")) {
     return "receive";
   }
-  if (path !== "/send") {
-    return undefined;
+  if (path === "/send/secret") {
+    return "secret";
   }
-  return new URLSearchParams(location.search).get("mode") === "secret" ? "secret" : "send";
+  return path === "/send" || path === "/send/file" ? "send" : undefined;
 }
 
 export function DevApp(props: { secure: boolean; theme: Theme }) {
@@ -60,13 +77,22 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
   const [index, setIndex] = useState(() => Number(read(STATE_KEY) ?? -1));
   const [open, setOpen] = useState(() => read(OPEN_KEY) !== "no");
   const [playing, setPlaying] = useState(false);
+  const [hidden, setHidden] = useState(
+    () => new Set((Object.keys(BANNERS) as Banner[]).filter((b) => read(hiddenKey(b)) === "yes")),
+  );
+  // Renders the app as on an address without HTTPS, to show the secure-connection screen.
+  const [insecure, setInsecure] = useState(() => read(INSECURE_KEY) === "yes");
   const state = STATES[index];
   // A page keeps its last state while another page is picked, so it never goes back to connecting.
   const previews = useRef<NonNullable<Parameters<typeof App>[0]["preview"]>>({});
   // Built once per pick, so the page gets each state once.
   const preview = useMemo(() => {
     if (state) {
-      previews.current = { ...previews.current, [state.page]: state.preview(), page: state.page };
+      previews.current = {
+        ...previews.current,
+        [state.page]: state.preview(),
+        pinned: state.page === "receive" ? undefined : state.page,
+      };
     }
     return previews.current;
   }, [state]);
@@ -76,6 +102,24 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
     write(STATE_KEY, String(next));
   };
   const step = (by: number) => pick((index + by + STATES.length) % STATES.length);
+  const showBanner = (banner: Banner, show: boolean) => {
+    const next = new Set(hidden);
+    if (show) {
+      next.delete(banner);
+    } else {
+      next.add(banner);
+    }
+    setHidden(next);
+    write(hiddenKey(banner), show ? undefined : "yes");
+  };
+  const showInsecure = (on: boolean) => {
+    setInsecure(on);
+    write(INSECURE_KEY, on ? "yes" : undefined);
+    // The screen shows only where a transfer page would.
+    if (on && !shownPage()) {
+      navigate(localizedPath("/send", lang));
+    }
+  };
   const toggle = () => {
     setOpen(!open);
     write(OPEN_KEY, open ? "no" : undefined);
@@ -103,7 +147,15 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
   const button = "rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-50";
   return (
     <>
-      <App {...props} preview={preview} />
+      {/* A new App when the box changes: without HTTPS no transfer page mounts, so no status
+          a picked state reported may outlive its page. */}
+      <App key={String(insecure)} {...props} secure={props.secure && !insecure} preview={preview} />
+      {hidden.size > 0 && (
+        <style>
+          {[...hidden].map((banner) => `[data-banner="${banner}"]{display:none}`).join("")}
+        </style>
+      )}
+      {open && <style>{BESIDE_THE_PAGE}</style>}
       <button
         type="button"
         class="fixed top-1/2 right-0 z-[70] rounded-l-lg border border-r-0 border-border cursor-pointer bg-popover px-10 py-1.5 text-xs font-semibold text-popover-foreground shadow-lg [writing-mode:vertical-rl]"
@@ -164,6 +216,27 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
               Back to live
             </button>
           </div>
+          <fieldset class="m-0 flex flex-col gap-1 border-0 p-0">
+            <legend class="mb-1 p-0 font-semibold">Show</legend>
+            {(Object.keys(BANNERS) as Banner[]).map((banner) => (
+              <label key={banner} class="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={!hidden.has(banner)}
+                  onChange={(event) => showBanner(banner, event.currentTarget.checked)}
+                />
+                {BANNERS[banner]}
+              </label>
+            ))}
+            <label class="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={!insecure}
+                onChange={(event) => showInsecure(!event.currentTarget.checked)}
+              />
+              Secure connection
+            </label>
+          </fieldset>
           <p class="m-0 text-muted-foreground">
             {state
               ? "The page shows this state and connects to nothing."

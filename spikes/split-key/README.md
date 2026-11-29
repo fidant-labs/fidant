@@ -1,6 +1,6 @@
-# Split-key encryption spike (SIG-7)
+# Split-key encryption spike (FID-7)
 
-Throwaway code that answers the questions in SIG-7: can a browser encrypt and
+Throwaway code that answers the questions in FID-7: can a browser encrypt and
 decrypt multi-gigabyte files in chunks under a key split between the link
 fragment and the server, and how does it save the result to disk in each
 browser. Nothing here ships. The findings and the recommended format go into
@@ -13,13 +13,13 @@ The key split:
 - `F`, the fragment half (32 bytes), travels in the link after `#`.
 - `S`, the server half (32 bytes), is generated in the sender's browser, held
   by the server, and released only after the receipt is signed.
-- `metaKey = HKDF-SHA256(F, salt = transferId, info "sigill/v2/meta")`
-- `contentKey = HKDF-SHA256(F ‖ S, salt = transferId, info "sigill/v2/content")`
+- `metaKey = HKDF-SHA256(F, salt = transferId, info "fidant/v2/meta")`
+- `contentKey = HKDF-SHA256(F ‖ S, salt = transferId, info "fidant/v2/content")`
 
 ## Tests
 
 ```sh
-pnpm --filter @sigill/spike-split-key test
+pnpm --filter @fidant/spike-split-key test
 ```
 
 `pnpm check` at the root lints, typechecks and tests this package too.
@@ -27,7 +27,7 @@ pnpm --filter @sigill/spike-split-key test
 ## Bench
 
 ```sh
-pnpm --filter @sigill/spike-split-key bench
+pnpm --filter @fidant/spike-split-key bench
 ```
 
 This builds the bench page into `dist/` and serves it:
@@ -80,8 +80,8 @@ recorder may not see requests a service worker answers.
 ### Runner
 
 ```sh
-pnpm --filter @sigill/spike-split-key bench:run
-pnpm --filter @sigill/spike-split-key bench:run --engines webkit --sizes 1GiB,5GiB
+pnpm --filter @fidant/spike-split-key bench:run
+pnpm --filter @fidant/spike-split-key bench:run --engines webkit --sizes 1GiB,5GiB
 ```
 
 `src/runner/run.ts` builds the page, serves it with `serve.ts` on free
@@ -90,7 +90,7 @@ Playwright, headless. Install the two extra engines once, with the
 repository's Playwright version:
 
 ```sh
-pnpm --filter @sigill/e2e exec playwright install firefox webkit
+pnpm --filter @fidant/e2e exec playwright install firefox webkit
 ```
 
 Per engine it launches a fresh browser with a new persistent profile under

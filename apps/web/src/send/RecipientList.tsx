@@ -5,7 +5,7 @@
 // for a moment after it shows a recipient, so a click already on its way cannot answer the new one.
 //
 // A link that couldn't connect directly while a relay is up asks the sender to allow our relay
-// (decision 0028): the status line says so, and the button sits outside it, so a screen reader
+// (decision 0036): the status line says so, and the button sits outside it, so a screen reader
 // hears the sentence once. Focus stays where the sender has it.
 //
 // Only the status sentence, the email line, the safety number and the check's
@@ -14,7 +14,7 @@
 // address, not the person, because whoever opens a link may not be the person
 // it was made for.
 
-import { maskAddress } from "@sigill/protocol";
+import { maskAddress } from "@fidant/protocol";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
@@ -35,7 +35,7 @@ import {
   TOO_SMALL_FOR_TEXT,
   unmarked,
 } from "../lib/sender-state.ts";
-import { CheckNumber, Icon, PathLine, SwapLabel, useCopyNote } from "../ui.tsx";
+import { CheckNumber, Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
@@ -123,7 +123,6 @@ type Props = {
   recipients: readonly Recipient[];
   fileSize: number;
   statusText: StatusText;
-  summary(done: number, total: number): string;
   onRemove(linkId: string): void;
   /** The sender allows our relay for the asking link. */
   onAllow(linkId: string): void;
@@ -141,7 +140,6 @@ export function RecipientList({
   recipients,
   fileSize,
   statusText,
-  summary,
   onRemove,
   onAllow,
   checks,
@@ -217,9 +215,6 @@ export function RecipientList({
   const ordered = [...recipients.filter((r) => r.status !== "delivered"), ...done];
   return (
     <>
-      {recipients.length > 1 && (
-        <p class="mt-6 mb-0 font-semibold">{summary(done.length, recipients.length)}</p>
-      )}
       <ul class="mt-3 mb-4 grid gap-3" aria-label={t.send.recipients}>
         {ordered.map((recipient) => (
           <RecipientRow
@@ -383,7 +378,7 @@ function RecipientRow({
       <Card>
         {/* The least height fits every state a link passes through on its way to delivered, so the
             cards below never move. Only a
-            long error or an opened "Why?" makes a card taller. */}
+            long error makes a card taller. */}
         <CardContent className={`flex flex-col ${MIN_HEIGHT[email ? "email" : "plain"]}`}>
           <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
           {/* Always under the name, so the card keeps its shape. Not for a link that must not be
@@ -450,7 +445,7 @@ function RecipientRow({
               {t.send.mail[lost ? "lost" : mail](maskAddress(email))}
             </p>
           )}
-          {path && <PathLine path={path} />}
+          {path && <PathNote path={path} />}
           {status === "checking" && (
             <p class="mt-2 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
               {check?.said && t.send.check.waiting}

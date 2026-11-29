@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type EmailStatus, MAX_LINKS } from "@sigill/protocol";
+import { type EmailStatus, MAX_LINKS } from "@fidant/protocol";
 import { createLink, type Link } from "./link.ts";
 import {
+  armedLinks,
   CHECK_ATTEMPTS,
   CHECK_DIFFERS,
   CHECK_EXPIRED,
@@ -183,6 +184,169 @@ test("a join while connecting, offered or receiving is refused as busy", () => {
   }
 });
 
+test("a join again with the active attempt restarts it and refuses nothing", () => {
+  const { state: s0, linkId } = withRecipient();
+  const again: SenderAction = {
+    type: "joined",
+    linkId,
+    attempt: A,
+    iceServers: TURN,
+    turn: true,
+    allowRelay: true,
+  };
+  let state = s0;
+  for (const step of [
+    joined(linkId, A),
+    { type: "channel-open", linkId },
+    { type: "accepted", linkId },
+    { type: "progress", linkId, bytesSent: 7 },
+  ] satisfies SenderAction[]) {
+    state = update(state, step).state;
+    const result = update(state, again);
+    assert.equal(result.state, state, `after ${step.type}`);
+    assert.deepEqual(result.effects, [{ type: "restart", linkId, iceServers: TURN }]);
+  }
+  // The safety number still stands between the channel and the file.
+  const checked = withChecked();
+  const checking = run(checked.state, joined(checked.linkId, A), {
+    type: "channel-open",
+    linkId: checked.linkId,
+  }).state;
+  const result = update(checking, { ...again, linkId: checked.linkId });
+  assert.equal(result.state, checking);
+  assert.deepEqual(
+    result.effects.map((effect) => effect.type),
+    ["restart"],
+  );
+});
+
+test("a join again after the attempt ended starts nothing", () => {
+  const { state: s0, linkId } = withRecipient();
+  const again = joined(linkId, A);
+  const receiving = run(
+    s0,
+    again,
+    { type: "channel-open", linkId },
+    { type: "accepted", linkId },
+    { type: "progress", linkId, bytesSent: 7 },
+  ).state;
+
+  const delivered = update(receiving, { type: "receipt", linkId, match: true }).state;
+  const used = update(delivered, again);
+  assert.equal(used.state, delivered);
+  assert.deepEqual(used.effects, [{ type: "refuse", linkId, attempt: A, reason: "used" }]);
+
+  // A join again that crossed the sender's refusal reaches the server after it unbound the
+  // attempt, so it pairs as a first join. The recipient ended that attempt: it is refused with
+  // "drop" and starts nothing, while a new attempt (Try again, a reload) starts as usual.
+  const refused = run(s0, joined(linkId, A, false), { type: "channel-open", linkId }).state;
+  const connecting = run(s0, again).state;
+  const checking = withChecked();
+  const ended: Record<string, SenderState> = {
+    dropped: update(receiving, { type: "dropped", linkId }).state,
+    timeout: update(connecting, { type: "timeout", linkId }).state,
+    left: update(connecting, { type: "left", linkId }).state,
+    "server-lost": update(connecting, { type: "server-lost" }).state,
+    unsendable: update(connecting, { type: "unsendable", linkId }).state,
+    outdated: update(connecting, { type: "outdated", linkId, older: "recipient" }).state,
+    mismatch: update(receiving, { type: "receipt", linkId, match: false }).state,
+    declined: run(s0, again, { type: "channel-open", linkId }, { type: "declined", linkId }).state,
+    relayed: update(refused, { type: "path", linkId, attempt: A, path: "relay" }).state,
+  };
+  for (const [how, state] of Object.entries(ended)) {
+    const result = update(state, again);
+    assert.equal(result.state, state, how);
+    assert.deepEqual(result.effects, [{ type: "refuse", linkId, attempt: A, reason: "drop" }], how);
+    const next = update(state, joined(linkId, B));
+    assert.deepEqual(next.effects, [{ type: "start", linkId, attempt: B, iceServers: [] }], how);
+    assert.equal(statusOf(next.state, linkId), "connecting", how);
+  }
+  // A check recipient: the crossed join costs none of its CHECK_ATTEMPTS.
+  const differed = run(
+    checking.state,
+    joined(checking.linkId, A),
+    { type: "channel-open", linkId: checking.linkId },
+    { type: "check-differs", linkId: checking.linkId },
+  ).state;
+  const crossed = update(differed, joined(checking.linkId, A));
+  assert.equal(crossed.state, differed);
+  assert.deepEqual(crossed.effects, [
+    { type: "refuse", linkId: checking.linkId, attempt: A, reason: "drop" },
+  ]);
+  assert.equal(findRecipient(differed, checking.linkId)?.checkFailures, 1);
+
+  const removed = update(receiving, { type: "remove", linkId }).state;
+  assert.deepEqual(update(removed, again).effects, [
+    { type: "refuse", linkId, attempt: A, reason: "unknown" },
+  ]);
+
+  const checked = withChecked();
+  let locked = checked.state;
+  for (let i = 0; i < CHECK_ATTEMPTS; i++) {
+    locked = run(locked, joined(checked.linkId, `${A}${i}`), {
+      type: "timeout",
+      linkId: checked.linkId,
+    }).state;
+  }
+  assert.deepEqual(update(locked, joined(checked.linkId, A)).effects, [
+    { type: "refuse", linkId: checked.linkId, attempt: A, reason: "used" },
+  ]);
+});
+
+test("a join again under a refused relay restarts with only STUN URLs, and a relay path still ends it", () => {
+  const mixed = {
+    urls: ["stun:127.0.0.1:3478", "turn:127.0.0.1:3478?transport=udp"],
+    username: "1700000000",
+    credential: "hmac",
+  };
+  const stun = [{ urls: ["stun:127.0.0.1:3478"] }];
+  // [the first join's relay, then the server's `turn` and the sender's checkbox at the join again]
+  for (const [first, turn, allowRelay] of [
+    [false, false, true],
+    [false, true, false],
+    [true, true, false],
+    [true, false, true],
+  ] as const) {
+    const { state: s0, linkId } = withRecipient();
+    const { state } = run(s0, joined(linkId, A, first), { type: "channel-open", linkId });
+    const result = update(state, {
+      type: "joined",
+      linkId,
+      attempt: A,
+      iceServers: [mixed, ...TURN],
+      turn,
+      allowRelay,
+    });
+    const label = `${first} ${turn} ${allowRelay}`;
+    assert.deepEqual(result.effects, [{ type: "restart", linkId, iceServers: stun }], label);
+    assert.deepEqual(
+      findRecipient(result.state, linkId),
+      { ...findRecipient(state, linkId), turn: false },
+      label,
+    );
+    const relayed = update(result.state, { type: "path", linkId, attempt: A, path: "relay" });
+    // It never stalled, so it shows as a failed connection, not a refused relay (decision 0036).
+    assert.equal(findRecipient(relayed.state, linkId)?.noConnect, true, label);
+    assert.deepEqual(relayed.effects, [
+      { type: "refuse", linkId, attempt: A, reason: "drop" },
+      { type: "close", linkId },
+    ]);
+  }
+  // The sender allows the relay by the time the recipient joins again: the peer decides what it uses.
+  const { state: s0, linkId } = withRecipient();
+  const { state } = run(s0, joined(linkId, A, false), { type: "channel-open", linkId });
+  const allowed = update(state, {
+    type: "joined",
+    linkId,
+    attempt: A,
+    iceServers: TURN,
+    turn: true,
+    allowRelay: true,
+  });
+  assert.deepEqual(allowed.effects, [{ type: "restart", linkId, iceServers: TURN }]);
+  assert.equal(findRecipient(allowed.state, linkId)?.turn, true);
+});
+
 test("a join for a link ID not on the list is refused as unknown", () => {
   const { state } = withRecipient();
   const stranger = createLink(ORIGIN).linkId;
@@ -211,6 +375,7 @@ test("a drop before delivery returns the recipient to waiting and frees the link
       ...findRecipient(s0, linkId),
       status: "waiting",
       bytesSent: 0,
+      ended: A,
       ...(reached === "connecting" && { noConnect: true }),
       ...(reached === "receiving" && { error: INTERRUPTED }),
     });
@@ -223,10 +388,10 @@ test("a drop before delivery returns the recipient to waiting and frees the link
       "the server unbinds a joiner that may still be connected",
     );
 
-    const again = update(dropped.state, joined(linkId, A));
+    const again = update(dropped.state, joined(linkId, B));
     assert.equal(findRecipient(again.state, linkId)?.error, undefined);
     assert.equal(statusOf(again.state, linkId), "connecting", "the same link starts over");
-    assert.deepEqual(again.effects, [{ type: "start", linkId, attempt: A, iceServers: [] }]);
+    assert.deepEqual(again.effects, [{ type: "start", linkId, attempt: B, iceServers: [] }]);
   }
 });
 
@@ -264,6 +429,7 @@ test("a channel that does not open in time is dropped and its joiner refused", (
   const result = update(connecting, { type: "timeout", linkId });
   assert.deepEqual(findRecipient(result.state, linkId), {
     ...findRecipient(s0, linkId),
+    ended: A,
     noConnect: true,
   });
   assert.deepEqual(result.effects, [
@@ -271,9 +437,9 @@ test("a channel that does not open in time is dropped and its joiner refused", (
     { type: "close", linkId },
   ]);
 
-  const again = update(result.state, joined(linkId, A));
+  const again = update(result.state, joined(linkId, B));
   assert.equal(statusOf(again.state, linkId), "connecting", "the real recipient can join");
-  assert.deepEqual(again.effects, [{ type: "start", linkId, attempt: A, iceServers: [] }]);
+  assert.deepEqual(again.effects, [{ type: "start", linkId, attempt: B, iceServers: [] }]);
 });
 
 test("a timeout after the channel opened is ignored", () => {
@@ -294,6 +460,7 @@ test("left while connecting returns the recipient to waiting", () => {
   const result = update(state, { type: "left", linkId });
   assert.deepEqual(findRecipient(result.state, linkId), {
     ...findRecipient(s0, linkId),
+    ended: A,
     noConnect: true,
   });
   assert.deepEqual(result.effects, [{ type: "close", linkId }]);
@@ -327,6 +494,98 @@ test("server-lost resets connecting recipients without blaming the relay", () =>
   assert.equal(findRecipient(result.state, c.linkId), offered);
   assert.equal(statusOf(result.state, d.linkId), "waiting");
   assert.equal(update(result.state, { type: "server-lost" }).state, result.state);
+});
+
+/** An emailed recipient whose server answered with a mark, so the server holds its email binding. */
+function emailed(name: string) {
+  const link = createLink(ORIGIN);
+  const { state } = run(
+    initialSenderState,
+    { type: "add", link, name, email: `${name.toLowerCase()}@example.se` },
+    { type: "email", linkId: link.linkId, status: "sent", mark: "m".repeat(22) },
+  );
+  return { link, recipient: findRecipient(state, link.linkId) as Recipient };
+}
+
+test("armedLinks names the hosted links whose current attempt a held token is for", () => {
+  const a = createLink(ORIGIN);
+  const b = createLink(ORIGIN);
+  const c = createLink(ORIGIN);
+  const { state } = run(
+    initialSenderState,
+    { type: "add", link: a, name: "Anna" },
+    { type: "add", link: b, name: "Erik" },
+    { type: "add", link: c, name: "Mia" },
+    joined(a.linkId, A),
+    { type: "channel-open", linkId: a.linkId },
+    joined(b.linkId, B),
+    { type: "channel-open", linkId: b.linkId },
+  );
+  const tokens = new Map([
+    [a.linkId, { attempt: A }],
+    // A token for another attempt than the current one, and one for a link without an attempt.
+    [b.linkId, { attempt: A }],
+    [c.linkId, { attempt: A }],
+    [createLink(ORIGIN).linkId, { attempt: A }],
+  ]);
+  assert.deepEqual(armedLinks(state, tokens), [a.linkId]);
+  assert.deepEqual(armedLinks(state, new Map()), []);
+  // Delivery keeps the attempt, so the server may still hold it; an unbound link is not hosted.
+  const delivered = run(
+    state,
+    { type: "accepted", linkId: a.linkId },
+    { type: "receipt", linkId: a.linkId, match: true },
+  ).state;
+  assert.deepEqual(armedLinks(delivered, tokens), [a.linkId]);
+  const unbound = {
+    recipients: state.recipients.map((r) =>
+      r.linkId === a.linkId ? { ...r, unbound: true as const } : r,
+    ),
+  };
+  assert.deepEqual(armedLinks(unbound, tokens), []);
+});
+
+test("server-lost leaves an armed recipient as it is, and resume-refused then does what it would have", () => {
+  const anna = emailed("Anna");
+  const erik = emailed("Erik");
+  let state: SenderState = {
+    recipients: [
+      { ...anna.recipient, status: "receiving", attempt: A, turn: true, bytesSent: 5 },
+      { ...erik.recipient, status: "receiving", attempt: B, turn: true, bytesSent: 5 },
+    ],
+  };
+  const lost = update(state, { type: "server-lost", armed: [anna.link.linkId] });
+  assert.deepEqual(lost.effects, []);
+  // The card shows no interruption while the next socket takes the attempt back.
+  assert.equal(findRecipient(lost.state, anna.link.linkId), state.recipients[0]);
+  assert.equal(findRecipient(lost.state, erik.link.linkId)?.unbound, true);
+  assert.deepEqual(hostedLinks(lost.state), [anna.link.linkId]);
+  // A takeover that succeeds changes nothing more; a refused one unbinds the link.
+  state = lost.state;
+  const refused = update(state, { type: "resume-refused", linkId: anna.link.linkId });
+  assert.deepEqual(refused.effects, []);
+  const after = findRecipient(refused.state, anna.link.linkId);
+  assert.equal(after?.unbound, true);
+  assert.equal(after?.status, "receiving");
+  assert.equal(after?.error, undefined);
+  assert.deepEqual(hostedLinks(refused.state), []);
+  // Once unbound, a second refusal changes nothing.
+  assert.equal(
+    update(refused.state, { type: "resume-refused", linkId: anna.link.linkId }).state,
+    refused.state,
+  );
+});
+
+test("resume-refused sends a connecting recipient back to waiting and closes it, as server-lost does", () => {
+  const { state: s0, linkId } = withRecipient();
+  const connecting = run(s0, joined(linkId, A)).state;
+  const kept = update(connecting, { type: "server-lost", armed: [linkId] });
+  assert.equal(kept.state, connecting);
+  assert.deepEqual(kept.effects, []);
+  const refused = update(connecting, { type: "resume-refused", linkId });
+  assert.deepEqual(refused, update(connecting, { type: "server-lost" }));
+  assert.equal(statusOf(refused.state, linkId), "waiting");
+  assert.deepEqual(refused.effects, [{ type: "close", linkId }]);
 });
 
 test("left once the channel is open is ignored; a receipt after it still delivers", () => {
@@ -378,11 +637,11 @@ test("a mismatching receipt fails the transfer and the next join retries", () =>
   assert.equal(recipient?.bytesSent, 0);
   assert.deepEqual(failed.effects, [{ type: "close", linkId }]);
 
-  const retry = update(failed.state, joined(linkId, A));
+  const retry = update(failed.state, joined(linkId, B));
   const retried = findRecipient(retry.state, linkId);
   assert.equal(retried?.status, "connecting");
   assert.equal(retried && "error" in retried, false, "error cleared");
-  assert.deepEqual(retry.effects, [{ type: "start", linkId, attempt: A, iceServers: [] }]);
+  assert.deepEqual(retry.effects, [{ type: "start", linkId, attempt: B, iceServers: [] }]);
 });
 
 test("unsendable fails a connecting recipient, frees the link and the next join retries", () => {
@@ -394,6 +653,7 @@ test("unsendable fails a connecting recipient, frees the link and the next join 
     ...original,
     status: "failed",
     bytesSent: 0,
+    ended: A,
     error: TOO_SMALL_FOR_TEXT,
   });
   assert.deepEqual(failed.effects, [
@@ -415,7 +675,7 @@ test("unsendable fails a connecting recipient, frees the link and the next join 
 
 test("events that do not fit the current status are ignored", () => {
   const { state: waiting, linkId } = withRecipient();
-  const outOfPlace: Exclude<SenderAction, { type: "add" | "server-lost" }>[] = [
+  const outOfPlace: Exclude<SenderAction, { type: "add" | "server-lost" | "reset" }>[] = [
     { type: "channel-open", linkId },
     { type: "accepted", linkId },
     { type: "progress", linkId, bytesSent: 10 },
@@ -426,6 +686,7 @@ test("events that do not fit the current status are ignored", () => {
     { type: "declined", linkId },
     { type: "unsendable", linkId },
     { type: "outdated", linkId, older: "sender" },
+    { type: "resume-refused", linkId },
   ];
   for (const action of outOfPlace) {
     const result = update(waiting, action);
@@ -528,7 +789,7 @@ test("an attempt that stalled and ends while connecting under a refused relay ma
     const ended = update(connecting, { type: end, linkId });
     assert.deepEqual(
       findRecipient(ended.state, linkId),
-      { ...findRecipient(s0, linkId), noRelay: true },
+      { ...findRecipient(s0, linkId), ended: A, noRelay: true },
       end,
     );
     assert.deepEqual(
@@ -581,7 +842,7 @@ test("an attempt that ends while connecting under an allowed relay marks the rec
     const ended = update(connecting, { type: end, linkId }).state;
     assert.deepEqual(
       findRecipient(ended, linkId),
-      { ...findRecipient(s0, linkId), noConnect: true },
+      { ...findRecipient(s0, linkId), ended: A, noConnect: true },
       end,
     );
 
@@ -622,7 +883,7 @@ test("a relay path under a refused relay ends the attempt like a timeout", () =>
     const result = update(state, { type: "path", linkId, attempt: A, path: "relay" });
     assert.deepEqual(
       findRecipient(result.state, linkId),
-      { ...findRecipient(s0, linkId), noConnect: true },
+      { ...findRecipient(s0, linkId), ended: A, noConnect: true },
       `after ${steps}`,
     );
     assert.deepEqual(result.effects, [
@@ -639,7 +900,11 @@ test("a relay path under a refused relay ends the attempt like a timeout", () =>
     { type: "channel-open", linkId },
     { type: "path", linkId, attempt: A, path: "relay" },
   );
-  assert.deepEqual(findRecipient(state, linkId), { ...findRecipient(s0, linkId), noRelay: true });
+  assert.deepEqual(findRecipient(state, linkId), {
+    ...findRecipient(s0, linkId),
+    ended: A,
+    noRelay: true,
+  });
 });
 
 test("a relay path only records the path when the relay was allowed or the file delivered", () => {
@@ -725,6 +990,27 @@ test("remove drops a recipient and closes its connection if active", () => {
   ]);
 });
 
+test("reset empties the list and closes only the active connections", () => {
+  const { state: s0, linkId } = withRecipient();
+  const other = createLink(ORIGIN);
+  const two = update(update(s0, joined(linkId, A)).state, {
+    type: "add",
+    link: other,
+    name: "Bo",
+  }).state;
+  const reset = update(two, { type: "reset" });
+  assert.deepEqual(reset.state.recipients, []);
+  assert.deepEqual(reset.effects, [{ type: "close", linkId }]);
+  assert.deepEqual(hostedLinks(reset.state), []);
+
+  const empty = update(reset.state, { type: "reset" });
+  assert.equal(empty.state, reset.state);
+  assert.deepEqual(empty.effects, []);
+
+  const afterReset = update(reset.state, joined(linkId, B));
+  assert.deepEqual(afterReset.effects, [{ type: "refuse", linkId, attempt: B, reason: "unknown" }]);
+});
+
 test("hostedLinks lists every recipient, delivered ones included", () => {
   const a = createLink(ORIGIN);
   const b = createLink(ORIGIN);
@@ -756,20 +1042,21 @@ test("effects never contain a recipient name or secret", () => {
     { type: "channel-open", linkId },
     { type: "declined", linkId },
     joined(linkId, A),
+    joined(linkId, B),
     { type: "channel-open", linkId },
     { type: "accepted", linkId },
     { type: "dropped", linkId },
-    joined(linkId, A, false),
-    { type: "turn-up", linkId, attempt: A },
+    joined(linkId, `${A}1`, false),
+    { type: "turn-up", linkId, attempt: `${A}1` },
     { type: "stalled", linkId },
     { type: "allow", linkId },
-    joined(linkId, A),
+    joined(linkId, `${A}4`),
     { type: "unsendable", linkId },
-    joined(linkId, A),
+    joined(linkId, `${A}2`),
     { type: "channel-open", linkId },
     { type: "accepted", linkId },
     { type: "receipt", linkId, match: false },
-    joined(linkId, A),
+    joined(linkId, `${A}3`),
     { type: "channel-open", linkId },
     { type: "accepted", linkId },
     { type: "receipt", linkId, match: true },
@@ -789,6 +1076,7 @@ test("effects never contain a recipient name or secret", () => {
         refuse: ["attempt", "linkId", "reason", "type"],
         start: ["attempt", "iceServers", "linkId", "type"],
         host: ["type"],
+        restart: ["iceServers", "linkId", "type"],
       }[effect.type as string] ?? ["linkId", "type"],
     );
   }
@@ -904,7 +1192,7 @@ test("a mark makes the recipient's link the one the server emailed; a refusal ke
   assert.equal(recipient?.url, link.url);
 });
 
-test("a link whose email the server refused is not offered for sharing by hand (SIG-237)", () => {
+test("a link whose email the server refused is not offered for sharing by hand (FID-237)", () => {
   for (const status of ["limit", "failed"] as const) {
     const link = createLink(ORIGIN);
     const fresh = createLink(ORIGIN);
@@ -1124,6 +1412,7 @@ test("a stall with no relay up only notes it, and the attempt runs on to its tim
   const ended = update(stalled.state, { type: "timeout", linkId });
   assert.deepEqual(findRecipient(ended.state, linkId), {
     ...findRecipient(s0, linkId),
+    ended: A,
     noRelay: true,
   });
 });
@@ -1146,7 +1435,11 @@ test("a stall with a relay up ends the attempt and asks, without refusing the re
     attempt: A,
   }).state;
   const result = update(connecting, { type: "stalled", linkId });
-  assert.deepEqual(findRecipient(result.state, linkId), { ...findRecipient(s0, linkId), ask: A });
+  assert.deepEqual(findRecipient(result.state, linkId), {
+    ...findRecipient(s0, linkId),
+    ended: A,
+    ask: A,
+  });
   assert.deepEqual(result.effects, [{ type: "close", linkId }]);
   assert.deepEqual(turnLinks(result.state), []);
 
@@ -1161,6 +1454,7 @@ test("allow sets the grant, hosts again and only then refuses the waiting attemp
   const result = update(asking, { type: "allow", linkId });
   assert.deepEqual(findRecipient(result.state, linkId), {
     ...findRecipient(s0, linkId),
+    ended: A,
     relay: true,
   });
   assert.deepEqual(result.effects, [
@@ -1239,7 +1533,11 @@ test("the recipient leaving, our server dropping or a new join takes the ask awa
   const ends: SenderAction[] = [{ type: "left", linkId }, { type: "server-lost" }];
   for (const end of ends) {
     const result = update(asking, end);
-    assert.deepEqual(findRecipient(result.state, linkId), findRecipient(s0, linkId), end.type);
+    assert.deepEqual(
+      findRecipient(result.state, linkId),
+      { ...findRecipient(s0, linkId), ended: A },
+      end.type,
+    );
     assert.deepEqual(result.effects, [], end.type);
     assert.deepEqual(update(result.state, { type: "allow", linkId }).effects, [], end.type);
   }
@@ -1334,13 +1632,13 @@ test("failed checked attempts count, and the fifth locks the link", () => {
   const open: SenderAction = { type: "channel-open", linkId };
   let state = run(
     s0,
-    joined(linkId, A),
+    joined(linkId, `${A}1`),
     { type: "dropped", linkId },
-    joined(linkId, A),
+    joined(linkId, `${A}2`),
     { type: "left", linkId },
-    joined(linkId, A),
+    joined(linkId, `${A}3`),
     { type: "timeout", linkId },
-    joined(linkId, A),
+    joined(linkId, `${A}4`),
     open,
     { type: "check-differs", linkId },
   ).state;
@@ -1376,7 +1674,6 @@ test("every way a checked attempt ends unconfirmed counts", () => {
         { type: "dropped", linkId },
       ],
     ],
-    ["unsendable", (linkId) => [{ type: "unsendable", linkId }]],
     ["a refused relay", (linkId) => [{ type: "path", linkId, attempt: A, path: "relay" }]],
     ["server-lost", () => [{ type: "server-lost" }]],
   ];
@@ -1398,9 +1695,10 @@ test("a stalled, asked attempt counts as a failed check, and the fifth locks the
     );
   let state = s0;
   for (let i = 1; i < CHECK_ATTEMPTS; i++) {
-    const asked = stall(state, A);
+    // Each restart is a new attempt: the sender refuses one that just ended.
+    const asked = stall(state, `${A}${i}`);
     assert.equal(findRecipient(asked.state, linkId)?.checkFailures, i);
-    assert.equal(findRecipient(asked.state, linkId)?.ask, A);
+    assert.equal(findRecipient(asked.state, linkId)?.ask, `${A}${i}`);
     // The grant and the restart it causes lower nothing.
     state = run(asked.state, { type: "allow", linkId }).state;
     assert.equal(findRecipient(state, linkId)?.checkFailures, i);
@@ -1429,7 +1727,7 @@ test("a left, timeout or drop that locks the link refuses and closes it", () => 
   const { state: s0, linkId } = withChecked();
   let state = s0;
   for (let i = 0; i < CHECK_ATTEMPTS - 1; i++) {
-    state = run(state, joined(linkId, A), { type: "left", linkId }).state;
+    state = run(state, joined(linkId, `${A}${i}`), { type: "left", linkId }).state;
   }
   const result = update(run(state, joined(linkId, B)).state, { type: "left", linkId });
   assert.equal(findRecipient(result.state, linkId)?.locked, true);
@@ -1437,6 +1735,45 @@ test("a left, timeout or drop that locks the link refuses and closes it", () => 
     { type: "refuse", linkId, attempt: B, reason: "drop" },
     { type: "close", linkId },
   ]);
+});
+
+test("a check recipient refused as too small after both confirmed doesn't count", () => {
+  const { state: s0, linkId } = withChecked();
+  const checked = run(
+    s0,
+    joined(linkId, A),
+    { type: "channel-open", linkId },
+    { type: "checked", linkId },
+  ).state;
+  const failed = update(checked, { type: "unsendable", linkId });
+  const recipient = findRecipient(failed.state, linkId);
+  assert.equal(recipient?.status, "failed");
+  assert.equal(recipient?.error, TOO_SMALL_FOR_TEXT);
+  assert.equal(recipient?.checkFailures, undefined);
+  assert.deepEqual(failed.effects, [
+    { type: "refuse", linkId, attempt: A, reason: "drop" },
+    { type: "close", linkId },
+  ]);
+  assert.deepEqual(hostedLinks(failed.state), [linkId]);
+
+  const retry = update(failed.state, joined(linkId, B));
+  assert.equal(statusOf(retry.state, linkId), "connecting");
+  assert.equal(findRecipient(retry.state, linkId)?.error, undefined);
+  assert.deepEqual(retry.effects, [{ type: "start", linkId, attempt: B, iceServers: [] }]);
+});
+
+test("a check recipient is never refused as too small before both confirmed", () => {
+  const { state: s0, linkId } = withChecked();
+  const connecting = run(s0, joined(linkId, A)).state;
+  const checking = update(connecting, { type: "channel-open", linkId }).state;
+  for (const [label, state] of [
+    ["connecting", connecting],
+    ["checking", checking],
+  ] as const) {
+    const result = update(state, { type: "unsendable", linkId });
+    assert.equal(result.state, state, label);
+    assert.deepEqual(result.effects, [], label);
+  }
 });
 
 test("a passed check does not count", () => {
@@ -1456,7 +1793,7 @@ test("attempts without the check never count", () => {
   const { state: s0, linkId } = withRecipient();
   let state = s0;
   for (let i = 0; i < CHECK_ATTEMPTS + 1; i++) {
-    state = run(state, joined(linkId, A), { type: "dropped", linkId }).state;
+    state = run(state, joined(linkId, `${A}${i}`), { type: "dropped", linkId }).state;
   }
   assert.equal(statusOf(state, linkId), "waiting");
   assert.equal(findRecipient(state, linkId)?.checkFailures, undefined);
@@ -1493,6 +1830,7 @@ test("outdated fails a connecting recipient with the page that must reload, clos
       ...original,
       status: "failed",
       bytesSent: 0,
+      ended: A,
       error,
     });
     assert.deepEqual(failed.effects, [{ type: "close", linkId }]);
@@ -1512,7 +1850,11 @@ test("an attempt that ends on another frame version doesn't count as a failed ch
   const { state: s0, linkId } = withChecked();
   let state = s0;
   for (let i = 0; i < CHECK_ATTEMPTS + 1; i++) {
-    state = run(state, joined(linkId, A), { type: "outdated", linkId, older: "recipient" }).state;
+    state = run(state, joined(linkId, `${A}${i}`), {
+      type: "outdated",
+      linkId,
+      older: "recipient",
+    }).state;
   }
   const recipient = findRecipient(state, linkId);
   assert.equal(recipient?.checkFailures, undefined);

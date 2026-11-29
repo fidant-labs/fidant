@@ -3,10 +3,12 @@ import {
   type Actor,
   allowClipboard,
   breakableSender,
+  continueToLinks,
   delivered,
   expect,
   type Leaks,
   makeName,
+  openTraces,
   recipientRow,
   test,
 } from "../src/fixtures.ts";
@@ -20,20 +22,27 @@ function makeText(leaks: Leaks, canary: SeededRandom): string {
   return text;
 }
 
-/** Fills the text and the sender's name on /secret, adds a recipient and returns their link, with its secret watched. */
+/** Fills the text and the sender's name on /send/secret, continues to step 2, adds a recipient and returns their link, with its secret watched. */
 async function share(leaks: Leaks, sender: Page, text: string, from: string, name: string) {
   await sender.getByLabel("Your secret").fill(text);
   await expect(sender.getByLabel("Your secret")).toHaveAttribute("writingsuggestions", "false");
   if (from) {
     await sender.locator("#secret-from").fill(from);
   }
+  await continueToLinks(sender);
   return addLink(leaks, sender, name);
 }
 
-/** Adds a recipient on /secret and returns their link, with its secret watched. */
-async function addLink(leaks: Leaks, sender: Page, name: string) {
+/** Adds a recipient on /send/secret and returns their link, with its secret watched. With `check`, the link has the safety number on. */
+async function addLink(leaks: Leaks, sender: Page, name: string, check = false) {
   await sender.locator("#secret-recipient-name").fill(name);
-  await sender.getByRole("button", { name: "Create link", exact: true }).click();
+  await sender.getByRole("radio", { name: check ? "Safety number" : "Link", exact: true }).check();
+  await sender
+    .getByRole("button", {
+      name: check ? "Add recipient with safety number" : "Add recipient",
+      exact: true,
+    })
+    .click();
   const link = (await sender.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
   const secret = new URL(link).hash.slice(1);
   expect(secret, `link secret for ${name}`).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -69,7 +78,7 @@ async function openRecipient(
   return { page, downloads };
 }
 
-test("a text goes from /secret to the recipient, who shows and copies it", async ({
+test("a text goes from /send/secret to the recipient, who shows and copies it", async ({
   actor,
   leaks,
   canary,
@@ -92,7 +101,7 @@ test("a text goes from /secret to the recipient, who shows and copies it", async
     .filter({ visible: true })
     .getByRole("link", { name: "Secret" });
   await entry.click();
-  await expect(sender).toHaveURL(/\/send\?mode=secret$/);
+  await expect(sender).toHaveURL(/\/send\/secret$/);
   await expect(sender).toHaveTitle("Share a secret – Fidant");
   await expect(entry).toHaveAttribute("aria-current", "page");
   const field = sender.getByLabel("Your secret");
@@ -110,19 +119,24 @@ test("a text goes from /secret to the recipient, who shows and copies it", async
     await expect(field).toHaveAttribute(attribute, value);
   }
   const link = await share(leaks, sender, text, from, name);
+  // On its way, so the toggle can't switch to a file until the lock ends below.
+  const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
+  await expect(toggle.getByRole("button", { name: "File" })).toBeDisabled();
   await expect(field).toBeVisible();
   await expect.poll(() => field.evaluate((el) => (el as HTMLTextAreaElement).value)).toBe(text);
-  const senderPanel = sender.getByRole("region", { name: "What our server has right now" });
-  await expect(senderPanel).toContainText("None. The secret goes directly between browsers.");
-  await expect(senderPanel).toContainText("never the part that unlocks the secret");
-  await expect(senderPanel).not.toContainText(/\bfiles?\b/i);
+  // The file page stays mounted and hidden, and the panel the pages share was never opened there,
+  // so the button opens this, the secret page's.
+  const senderTraces = await openTraces(sender);
+  await expect(senderTraces).toContainText("never the part of the link that unlocks it");
+  await expect(senderTraces).not.toContainText(/\bfiles?\b/i);
 
   const { page, downloads } = await openRecipient(actor, link);
-  await expect(page.getByRole("heading", { name: `${from} sent you a secret` })).toBeFocused();
-  const recipientPanel = page.getByRole("region", { name: "What our server has right now" });
-  await expect(recipientPanel).toContainText("None. The secret goes directly between browsers.");
-  await expect(recipientPanel).not.toContainText(/\bfiles?\b/i);
-  await expect(page.getByText("Name typed by the sender, not verified.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeFocused();
+  await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
+  await expect(page.getByText("not verified", { exact: true })).toBeVisible();
+  const recipientTraces = await openTraces(page);
+  await expect(recipientTraces).toContainText(/Connection, [^:]*: Route: direct, /);
+  await expect(recipientTraces).not.toContainText(/\bfiles?\b/i);
   const show = page.getByRole("button", { name: "Show", exact: true });
   await expect(show).toBeVisible();
   await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
@@ -181,14 +195,14 @@ test("a text goes from /secret to the recipient, who shows and copies it", async
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(copied);
 
-  const details = page.locator("details").filter({ hasText: "Technical details" });
-  await details.getByText("Technical details").click();
-  await expect(details.getByText("Encryption", { exact: true })).toBeVisible();
-  await expect(details).not.toContainText("SHA-256");
-  await expect(details).not.toContainText("Size");
-  await expect(details).not.toContainText("bytes");
+  // The connection card says how it is encrypted; a secret has no checksum, size or type to show.
+  await expect(page.getByText("Encryption", { exact: true })).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("SHA-256");
+  await expect(page.locator("main")).not.toContainText("bytes");
 
   await expect(delivered(sender, name)).toBeAttached();
+  // Its only link has delivered, so the one-send-at-a-time lock ends and the toggle leads to a file again.
+  await expect(toggle.getByRole("link", { name: "File" })).toBeVisible();
   expect(await page.evaluate(() => (globalThis as { pickerCalls?: number }).pickerCalls)).toBe(0);
   expect(downloads).toEqual([]);
 });
@@ -201,13 +215,17 @@ test("a pasted text over 10,000 characters stays whole and can't be shared until
   const long = base32Token(canary.fork("long text"), 12_000);
   leaks.watchContent("long text", long);
   const { page: sender } = await actor("sender");
-  await sender.goto("/secret");
+  await sender.goto("/send/secret");
   const field = sender.getByLabel("Your secret");
   const error = sender.locator("#secret-text-error");
   const live = error.locator("[role=status]");
-  const add = sender.getByRole("button", { name: "Create link", exact: true });
+  const add = sender.getByRole("button", { name: "Add recipient", exact: true });
   await expect(live).toBeAttached();
   await expect(live).toBeEmpty();
+  // Step 2 stays once shown, so the secret can grow too long after Continue.
+  await field.fill("x");
+  await continueToLinks(sender);
+  await field.fill("");
 
   await field.focus();
   // The editing path a paste takes; maxlength used to cut it here without a word.
@@ -220,6 +238,8 @@ test("a pasted text over 10,000 characters stays whole and can't be shared until
     "12,000 of 10,000 characters. Shorten the secret to share it. Up to 10,000 characters.",
   );
   await expect(add).toBeDisabled();
+  // Step 1's Continue; step 2's comes after it.
+  await expect(sender.getByRole("button", { name: "Continue" }).first()).toBeDisabled();
   await expect(sender.locator("#secret-recipient-name")).toBeDisabled();
   await expect(sender.locator("#secret-recipient-hint")).toHaveText(
     "Shorten the secret to share it.",
@@ -233,17 +253,59 @@ test("a pasted text over 10,000 characters stays whole and can't be shared until
   await expect(add).toBeEnabled();
 });
 
+test("a long text grows both boxes to two thirds of the window, and a short one keeps six rows", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const random = canary.fork("long lines");
+  const lines = Array.from({ length: 160 }, () => base32Token(random, 64));
+  const long = lines.join("\n").slice(0, 10_000);
+  leaks.watchContent("long text", long);
+  const box = async (locator: ReturnType<Page["locator"]>) =>
+    await locator.evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      line: Number.parseFloat(getComputedStyle(el).lineHeight),
+      window: innerHeight,
+      scrolls: el.scrollHeight > el.clientHeight,
+    }));
+
+  const { page: sender } = await actor("sender");
+  // A phone's window for the sender, a laptop's for the recipient.
+  await sender.setViewportSize({ width: 390, height: 844 });
+  await sender.goto("/send/secret");
+  const field = sender.getByLabel("Your secret");
+  await field.fill("one line");
+  // Six lines, the padding and the border: the height the box had before it grew.
+  const short = await box(field);
+  expect(short.height).toBeCloseTo(6 * short.line + 18, 0);
+  expect(short.scrolls).toBe(false);
+  const link = await share(leaks, sender, long, "", makeName(leaks, canary, "Anna"));
+  const grown = await box(field);
+  expect(grown.height).toBeCloseTo(grown.window * 0.66, 0);
+  expect(grown.scrolls).toBe(true);
+
+  const { page } = await openRecipient(actor, link);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const shown = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(long);
+  const received = await box(shown);
+  expect(received.height).toBeCloseTo(received.window * 0.66, 0);
+  expect(received.scrolls).toBe(true);
+});
+
 test("declining a text keeps the link working", async ({ actor, leaks, canary }) => {
   const text = makeText(leaks, canary);
   const name = makeName(leaks, canary, "Erik");
   const { page: sender } = await actor("sender");
-  await sender.goto("/secret");
+  await sender.goto("/send/secret");
   const link = await share(leaks, sender, text, "", name);
 
   const { page } = await openRecipient(actor, link);
   const offer = page.getByRole("heading", { name: "You've been sent a secret" });
   await expect(offer).toBeFocused();
-  await expect(page.getByText("Name typed by the sender, not verified.")).toHaveCount(0);
+  await expect(page.getByText("From Sender", { exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Decline" }).click();
   await expect(page.getByRole("heading", { name: "You declined the secret" })).toBeFocused();
   await expect(
@@ -269,7 +331,7 @@ test("a recipient who loses the sender during the offer sees the text wording", 
   const text = makeText(leaks, canary);
   const { page: sender } = await actor("sender");
   await sender.addInitScript(breakableSender);
-  await sender.goto("/secret");
+  await sender.goto("/send/secret");
 
   const ida = await share(leaks, sender, text, "", makeName(leaks, canary, "Ida"));
   const { page: cut } = await openRecipient(actor, ida, "ida");
@@ -288,36 +350,49 @@ test("a recipient who loses the sender during the offer sees the text wording", 
   await expect(closed.getByText("The file comes straight from their browser")).toHaveCount(0);
 });
 
-test("a connection too small to carry a text in one chunk fails the card and sends nothing", async ({
-  actor,
-  leaks,
-  canary,
-}) => {
-  const text = makeText(leaks, canary);
-  const name = makeName(leaks, canary, "Hugo");
-  const { page: sender } = await actor("sender");
-  await sender.addInitScript(() => {
-    const g = globalThis as { sent?: number };
-    g.sent = 0;
-    Object.defineProperty(RTCSctpTransport.prototype, "maxMessageSize", { get: () => 32_831 });
-    const send = RTCDataChannel.prototype.send;
-    RTCDataChannel.prototype.send = function (this: RTCDataChannel, ...args: unknown[]) {
-      g.sent = (g.sent ?? 0) + 1;
-      Reflect.apply(send, this, args);
-    } as RTCDataChannel["send"];
-  });
-  await sender.goto("/secret");
-  const link = await share(leaks, sender, text, "", name);
+for (const check of [false, true]) {
+  test(`a connection too small to carry a text in one chunk fails the card and sends ${check ? "only INIT and CHECK, after the check" : "nothing"}`, async ({
+    actor,
+    leaks,
+    canary,
+  }) => {
+    const text = makeText(leaks, canary);
+    const name = makeName(leaks, canary, "Hugo");
+    const { page: sender } = await actor("sender");
+    await sender.addInitScript(() => {
+      const g = globalThis as { sent?: number };
+      g.sent = 0;
+      Object.defineProperty(RTCSctpTransport.prototype, "maxMessageSize", { get: () => 32_831 });
+      const send = RTCDataChannel.prototype.send;
+      RTCDataChannel.prototype.send = function (this: RTCDataChannel, ...args: unknown[]) {
+        g.sent = (g.sent ?? 0) + 1;
+        Reflect.apply(send, this, args);
+      } as RTCDataChannel["send"];
+    });
+    await sender.goto("/send/secret");
+    await sender.getByLabel("Your secret").fill(text);
+    await continueToLinks(sender);
+    const link = await addLink(leaks, sender, name, check);
 
-  const { page } = await openRecipient(actor, link);
-  await expect(
-    recipientRow(sender, name).getByText(
-      `The secret wasn't sent through ${name}'s link, because its length would have shown on this connection. The link still works.`,
-    ),
-  ).toBeVisible();
-  expect(await sender.evaluate(() => (globalThis as { sent?: number }).sent)).toBe(0);
-  await expect(page.getByRole("button", { name: "Show", exact: true })).toHaveCount(0);
-});
+    const { page } = await openRecipient(actor, link);
+    if (check) {
+      // As for a file: INIT goes and the check runs, so the link's holder can't tell a secret from a file before both confirm.
+      await expect(page.getByRole("heading", { name: "Safety number" })).toBeVisible();
+      await sender
+        .getByRole("dialog", { name: `Safety number for ${name}` })
+        .getByRole("button", { name: "It matches" })
+        .click();
+      await page.getByRole("button", { name: "They said it matches" }).click();
+    }
+    await expect(
+      recipientRow(sender, name).getByText(
+        `The secret wasn't sent through ${name}'s link, because its length would have shown on this connection. The link still works.`,
+      ),
+    ).toBeVisible();
+    expect(await sender.evaluate(() => (globalThis as { sent?: number }).sent)).toBe(check ? 2 : 0);
+    await expect(page.getByRole("button", { name: "Show", exact: true })).toHaveCount(0);
+  });
+}
 
 test("a sender who loses the server sees the text wording", async ({ actor }) => {
   const { page: sender } = await actor("sender");
@@ -353,7 +428,7 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
     };
   });
   await sender.clock.install();
-  await sender.goto("/secret");
+  await sender.goto("/send/secret");
   await sender.waitForFunction(() => (globalThis as { serverOpen?: boolean }).serverOpen === true);
   await sender.evaluate(() => (globalThis as { dropServer?: () => void }).dropServer?.());
   await sender.waitForFunction(
@@ -361,9 +436,34 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
   );
   // The page waits LOST_AFTER_MS (10 s) before it says so.
   await sender.clock.fastForward(10_000);
-  await expect(sender.getByRole("alert")).toHaveText(
-    "Lost the connection to the server. Trying to reconnect… Secrets already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
-  );
+  const alert = sender.getByRole("alert");
+  // It is one bar just below the header, and nothing on the page lies under it.
+  const expectOneBar = async () => {
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toHaveAttribute("data-banner", "lost-server");
+    await expect(alert).toHaveText(
+      "Lost the connection to the server. Trying to reconnect… Secrets already on their way can finish. Nobody new can connect until it's back, so keep this page open.",
+    );
+    const header = await sender.getByRole("banner").boundingBox();
+    const bar = await alert.boundingBox();
+    expect(header && bar).toBeTruthy();
+    if (header && bar) {
+      expect(bar.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+      expect(bar.y).toBeLessThanOrEqual(header.y + header.height + 1);
+      expect(bar.width).toBe(header.width);
+    }
+    return bar;
+  };
+  const bar = await expectOneBar();
+  const title = await sender.getByRole("heading", { level: 1 }).boundingBox();
+  expect(bar && title).toBeTruthy();
+  if (bar && title) {
+    expect(title.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  }
+  // Step 2 shows the same bar, still under the header after the glide, and no second copy.
+  await sender.getByLabel("Your secret").fill("x");
+  await continueToLinks(sender);
+  await expectOneBar();
 });
 
 test("a recipient whose browser can't read the received text is told so, with nothing to copy", async ({
@@ -374,7 +474,7 @@ test("a recipient whose browser can't read the received text is told so, with no
   const text = makeText(leaks, canary);
   const name = makeName(leaks, canary, "Jon");
   const { page: sender } = await actor("sender");
-  await sender.goto("/secret");
+  await sender.goto("/send/secret");
   const link = await share(leaks, sender, text, "", name);
 
   const { page } = await openRecipient(actor, link);

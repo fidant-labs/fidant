@@ -70,7 +70,7 @@
 // Writers and readers keep state: await each encrypt or decrypt before
 // starting the next one. A reader stops accepting frames after any failure.
 
-import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@sigill/protocol";
+import { hasForbiddenCharacters, MAX_FROM_LENGTH } from "@fidant/protocol";
 import type { Direction } from "./keys.ts";
 import { Sha256 } from "./sha256.ts";
 
@@ -421,7 +421,7 @@ function parseMeta(value: unknown): FileMeta | undefined {
  * is padded like a 1-byte file, to one full chunk, so it looks like any other
  * small file.
  *
- * Interim: SIG-7 owns the final padding function. Keep it this one exported
+ * Interim: FID-7 owns the final padding function. Keep it this one exported
  * function so the sender and the recipient always agree.
  */
 export function paddedLength(size: number, chunkSize: number = MAX_CHUNK_BYTES): number {

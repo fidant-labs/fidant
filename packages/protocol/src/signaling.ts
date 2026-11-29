@@ -53,7 +53,7 @@ const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 /**
  * Why a sender's page may turn a recipient away. `drop`: the sender gave up on the attempt; the
  * link still works. `turn`: the sender allowed our relay for the link, so join again (decision
- * 0028). The server never logs `turn`.
+ * 0036). The server never logs `turn`.
  */
 export const REFUSE_REASONS = ["used", "busy", "unknown", "drop", "turn"] as const;
 export type RefuseReason = (typeof REFUSE_REASONS)[number];
@@ -103,10 +103,10 @@ export const ERROR_CODES = [
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** Why the server rejects a WebSocket upgrade. */
-export const UPGRADE_REJECT_REASONS = ["path", "origin", "full", "address"] as const;
+export const UPGRADE_REJECT_REASONS = ["path", "origin", "full", "forwarded", "address"] as const;
 export type UpgradeRejectReason = (typeof UPGRADE_REJECT_REASONS)[number];
 
-/** Every value the server may write in a log line's `reason` field. Never `turn` (decision 0028). */
+/** Every value the server may write in a log line's `reason` field. Never `turn` (decision 0036). */
 export type LogReason =
   | Exclude<RefusedReason, "turn">
   | UpgradeRejectReason
@@ -132,6 +132,8 @@ export const LOG_EVENTS = [
   "email",
   "code",
   "verified",
+  "resumed",
+  "resume-refused",
 ] as const;
 export type LogEvent = (typeof LOG_EVENTS)[number];
 
@@ -149,14 +151,16 @@ export type LogFields = {
 /**
  * The sender announces its full list of link IDs, and in `turn` whether recipients who join from
  * now on may use our TURN relay. `turnLinks` lists the links whose recipients may use it even when
- * `turn` is false (decision 0028); each is also in `links`. Re-sent whenever any of them changes.
+ * `turn` is false (decision 0036); each is also in `links`. Re-sent whenever any of them changes.
  * The server never logs `turn` or `turnLinks`.
  */
 export type HostMessage = { t: "host"; links: string[]; turn: boolean; turnLinks?: string[] };
 /**
  * A recipient asks to be connected to the sender hosting a link. `attempt` is a fresh random ID
- * (same shape as a link ID) for this join, so a refusal can name the attempt it refuses. It is
+ * (same shape as a link ID) for this attempt, so a refusal can name the attempt it refuses. It is
  * not secret, but the server never logs it. `token`, the answer to a right code, is never logged.
+ * A bound recipient sends the same message again, on the same socket, to get fresh ICE servers
+ * when its open connection dropped (decision 0031).
  */
 export type JoinMessage = { t: "join"; link: string; attempt: string; token?: string };
 /** An encrypted payload for the other end of a link. */
@@ -189,6 +193,13 @@ export type SendCodeMessage = { t: "send-code"; link: string; mark?: string };
 /** A recipient enters the code it got by email. */
 export type CodeMessage = { t: "code"; link: string; code: string; mark?: string };
 
+/**
+ * A page on a new socket takes its side of an attempt back after its old socket dropped
+ * (decision 0033). `token` is the one the server last gave this page for that attempt and side;
+ * it is never logged.
+ */
+export type ResumeMessage = { t: "resume"; link: string; attempt: string; token: string };
+
 export type ClientMessage =
   | HostMessage
   | JoinMessage
@@ -198,7 +209,8 @@ export type ClientMessage =
   | EmailMessage
   | GateMessage
   | SendCodeMessage
-  | CodeMessage;
+  | CodeMessage
+  | ResumeMessage;
 
 /**
  * A STUN or TURN server for RTCPeerConnection. For TURN, `username` and `credential` are
@@ -212,7 +224,8 @@ export type IceServer =
 /**
  * Pairs a recipient with the sender on a link: sent to the recipient first (its join ack), then
  * to the sender. Both get the ICE servers to use for this one connection, and in `turn` the
- * sender's relay choice as it stood when this recipient joined.
+ * sender's relay choice as it stood when this recipient joined. Sent again, with fresh ICE
+ * servers and the sender's choice as it stands then, each time the recipient repeats its `join`.
  */
 export type JoinedMessage = {
   t: "joined";
@@ -223,12 +236,15 @@ export type JoinedMessage = {
 };
 /**
  * Tells both pages, after a `joined` whose `turn` is false, that a relay is up, so asking the
- * sender to allow it is worth it (decision 0028). Never logged.
+ * sender to allow it is worth it (decision 0036). Never logged.
  */
 export type TurnUpMessage = { t: "turn-up"; link: string; attempt: string };
 /** Tells the sender that the recipient on a link went away. */
 export type LeftMessage = { t: "left"; link: string };
-/** Tells a recipient why it cannot connect. */
+/**
+ * Tells a recipient why it cannot connect. A `busy` that answers a bound recipient's repeated
+ * `join` (over the pairings cap) leaves it bound to the link (0031).
+ */
 export type RefusedMessage = { t: "refused"; reason: RefusedReason };
 /** Tells a recipient that the sender went away. */
 export type HostGoneMessage = { t: "host-gone" };
@@ -242,12 +258,24 @@ export type HelloMessage = { t: "hello"; mail: boolean };
  * request, `mark` is the value it put in the emailed link's fragment; it is never logged.
  */
 export type EmailStatusMessage = { t: "email"; link: string; status: EmailStatus; mark?: string };
-/** Tells a recipient where a link's code goes: a masked address, or "" if it needs no code. */
+/**
+ * Tells a recipient where a link's code goes: a masked address, or "" if it needs no code. A
+ * `gate` that answers a bound recipient's repeated `join` (missing or wrong token) leaves it
+ * bound to the link (0031).
+ */
 export type GateAnswerMessage = { t: "gate"; link: string; to: string };
 /** Answers a recipient's `send-code` or `code`. */
 export type CodeResultMessage = { t: "code"; link: string; result: CodeResult };
 /** Gives a recipient that entered the right code its token for `join`. */
 export type TokenMessage = { t: "token"; link: string; token: string };
+
+/**
+ * Gives a page the token that lets a new socket take its side of an attempt back, once the
+ * attempt's connection opened and again after each takeover, which uses up the old one. Without
+ * `token`, it refuses the page's `resume`, and the page carries on as if it had none (decision
+ * 0033). The token is never logged.
+ */
+export type ResumeAnswerMessage = { t: "resume"; link: string; attempt: string; token?: string };
 
 export type ServerMessage =
   | JoinedMessage
@@ -261,7 +289,8 @@ export type ServerMessage =
   | EmailStatusMessage
   | GateAnswerMessage
   | CodeResultMessage
-  | TokenMessage;
+  | TokenMessage
+  | ResumeAnswerMessage;
 
 type Fields = Record<string, unknown>;
 
@@ -538,6 +567,14 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       }
       return { t: value.t, link: value.link, ...mark };
     }
+    case "resume":
+      if (!hasKeys(value, ["t", "link", "attempt", "token"])) {
+        return undefined;
+      }
+      if (!isLinkId(value.link) || !isLinkId(value.attempt) || !isLinkId(value.token)) {
+        return undefined;
+      }
+      return { t: "resume", link: value.link, attempt: value.attempt, token: value.token };
     case "code": {
       const mark = markOf(value, ["t", "link", "code"]);
       if (!mark || !isLinkId(value.link)) {
@@ -645,6 +682,18 @@ export function parseServerMessage(raw: string): ServerMessage | undefined {
         return undefined;
       }
       return { t: "token", link: value.link, token: value.token };
+    case "resume": {
+      const { link, attempt, token } = value;
+      const keys =
+        token === undefined ? ["t", "link", "attempt"] : ["t", "link", "attempt", "token"];
+      if (!hasKeys(value, keys) || !isLinkId(link) || !isLinkId(attempt)) {
+        return undefined;
+      }
+      if (token === undefined) {
+        return { t: "resume", link, attempt };
+      }
+      return isLinkId(token) ? { t: "resume", link, attempt, token } : undefined;
+    }
     default:
       return undefined;
   }
