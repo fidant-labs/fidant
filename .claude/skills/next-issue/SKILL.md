@@ -123,7 +123,7 @@ If follow-up work came up, create Linear issues for it in the same project and m
 The `Claude review` workflow reviews every push to a pull request into `main` that a maintainer opened from this repository, once it is not a draft, and posts as `github-actions[bot]`: one review with the verdict, with findings on diff lines as inline comments and the rest in its body, or every finding in its body when GitHub refuses the inline comments. Read it before telling the user the PR is ready. Two things make it easy to miss:
 
 - Each run reviews the head commit from scratch. A later run can approve without repeating a blocker an earlier run raised, and that blocker may still hold.
-- The `review` check passes even when the verdict is request changes (FID-52), so a green check says nothing about the verdict.
+- The `review` check fails when the verdict requests changes, at the step `Fail unless approved`, so a red check can still carry a verdict to read.
 
 After opening the PR, and after every later push:
 
@@ -135,7 +135,7 @@ After opening the PR, and after every later push:
    gh run watch <run id> --repo fidant-labs/fidant --exit-status --compact --interval 30
    ```
 
-   Run `gh run watch` in the background. If the list is empty, the run has not started yet; list again after a minute. If it is still empty after a few minutes, or the run ends failed, cancelled or skipped, stop and report: there is no verdict to read.
+   Run `gh run watch` in the background. If the list is empty, the run has not started yet; list again after a minute. If it is still empty after a few minutes, or the run ends cancelled or skipped, or fails at a step before `Fail unless approved` (`gh run view <run id> --repo fidant-labs/fidant --json jobs --jq '.jobs[].steps[] | select(.conclusion == "failure") | .name'`), stop and report: there is no verdict to read. A run that fails only at `Fail unless approved` posted a review that requests changes; read it in 2.
 
 2. Read every bot review and inline comment, on all commits, not only the head:
 

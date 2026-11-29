@@ -88,6 +88,7 @@ jobs:
           [ "$claude_status" -eq 0 ] || exit "$claude_status"
           jq -e .structured_output "$RUNNER_TEMP/result.json" > "$RUNNER_TEMP/review.json"
       - name: Submit review
+        id: submit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
@@ -106,3 +107,9 @@ jobs:
               gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --input - > /dev/null
           }
           post true || post false
+          echo "event=$event" >> "$GITHUB_OUTPUT"
+      - name: Fail unless approved
+        if: steps.submit.outputs.event != 'APPROVE'
+        run: |
+          echo "::error::The review requests changes. Read it on the pull request."
+          exit 1

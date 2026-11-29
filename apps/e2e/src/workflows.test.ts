@@ -49,3 +49,19 @@ test("the Claude review runs only for maintainers' pull requests from this repos
     assert.equal(condition, reviewCondition, `job ${id}`);
   }
 });
+
+test("the Claude review run fails after posting a review that is not an approval", () => {
+  const jobs = parse("claude-review.yml").jobs as Record<
+    string,
+    { steps?: { name?: string; id?: string; if?: unknown; run?: string }[] }
+  >;
+  const steps = jobs.review?.steps ?? [];
+  const submit = steps.findIndex((s) => s.name === "Submit review");
+  assert.ok(submit >= 0, "no Submit review step");
+  assert.equal(steps[submit]?.id, "submit");
+  assert.match(steps[submit]?.run ?? "", /echo "event=\$event" >> "\$GITHUB_OUTPUT"\n$/);
+  const last = steps.at(-1);
+  assert.equal(steps.length, submit + 2, "the failing step comes right after Submit review");
+  assert.equal(last?.if, "steps.submit.outputs.event != 'APPROVE'");
+  assert.match(last?.run ?? "", /\bexit 1\b/);
+});
