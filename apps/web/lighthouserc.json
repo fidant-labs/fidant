@@ -27,7 +27,7 @@
           "error",
           {
             "minScore": 0.9,
-            "aggregationMethod": "median-run"
+            "aggregationMethod": "median"
           }
         ],
         "categories:accessibility": [
