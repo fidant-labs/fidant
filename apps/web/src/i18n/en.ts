@@ -463,7 +463,7 @@ export const en = {
       file: "File",
       secret: "Secret",
       locked:
-        "One send at a time. You can switch when every link here has delivered, or when you remove them.",
+        "You can only send one thing at a time. You can change what you send when every link has delivered, or when you have removed everyone.",
     },
     continue: "Continue",
     title: "Send a file",
