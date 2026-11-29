@@ -21,6 +21,7 @@ import {
   download,
   MiB,
   makeFile,
+  messages,
   openSender,
   receive,
   sha256Hex,
@@ -195,6 +196,7 @@ for (const size of [0, 48 * 1024 - 1, 48 * 1024, 48 * 1024 + 1]) {
 
 test("Send a new file or secret clears both modes, keeps the name, and a new file delivers", async ({
   demo,
+  observed,
   leaks,
   canary,
 }) => {
@@ -218,6 +220,13 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await sender.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   const anna = makeName(leaks, canary, "Anna");
   const firstLink = await addRecipient(leaks, sender, anna);
+  // On the wire, the latest host message for Anna's link asks for the relay.
+  const turnFor = async (link: string) => {
+    const id = new URL(link).pathname.slice("/r/".length);
+    const hosts = await messages(observed, "sender", "host");
+    return hosts.filter((m) => (m.links as string[]).includes(id)).at(-1)?.turn;
+  };
+  await expect.poll(() => turnFor(firstLink)).toBe(true);
   // Step 2 still fills the window, so step 3 waits below the fold.
   const recipients = sender.getByRole("region", { name: "Add recipients" });
   const links = sender.getByRole("heading", { name: "Share the links" });
@@ -308,15 +317,16 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   // The relay choice was for the old send only, so the new one starts with it unticked.
   const options = sender.getByText("Connection options", { exact: true });
   const relayBox = sender.getByLabel("Use our relay if needed");
-  if (!(await relayBox.isVisible())) {
-    await options.press("Enter");
-  }
+  await expect(relayBox).toBeHidden();
+  await options.press("Enter");
   await expect(relayBox).not.toBeChecked();
   // Folded again, so step 2's height below is what a sender sees.
   await options.press("Enter");
   await expect(relayBox).toBeHidden();
   const bo = makeName(leaks, canary, "Bo");
   const secondLink = await addRecipient(leaks, sender, bo);
+  // The host message for Bo's link carries no relay, whatever the checkbox shows.
+  await expect.poll(() => turnFor(secondLink)).toBe(false);
   // A new send's first link brings back the tall step 2, so step 3 waits below the fold again.
   await expect(links).not.toBeInViewport();
   await expect.poll(() => step2Fills(recipients, links)).toBe(true);
