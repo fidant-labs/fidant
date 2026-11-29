@@ -56,10 +56,10 @@ export type Stated =
   | "peerConnection"
   | "attempt";
 
-/** When a trace goes away: seen by this page at `at`, as documented, or never on its own. */
 /** A refusal reason the server writes to its log. */
 export type LoggedRefusal = Exclude<RefusedReason, "turn">;
 
+/** When a trace goes away: seen by this page at `at`, as documented, or never on its own. */
 export type Until =
   | { kind: "seen"; at: number }
   | { kind: "stated"; how: Stated }
