@@ -523,6 +523,8 @@ export async function continueToLinks(page: Page): Promise<void> {
   await expect(barText(page, "Step 2 of 3: Add recipients")).toBeInViewport();
   await expect(page.getByRole("textbox", { name: "Who is it for?" })).toBeFocused();
   await expectStepAtTop(heading);
+  // The whole heading, not just a pixel of it, is on screen.
+  await expect(heading).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
 }
 
