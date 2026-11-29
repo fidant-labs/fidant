@@ -3025,3 +3025,25 @@ test("keeps an emailed link's binding through the sender's takeover (0033)", asy
   assert.notEqual(await gateOf(await connect(url, true), link, mark), "");
   assert.ok(!lines.some((line) => line.includes("host-gone")));
 });
+
+test("hands TURN to a taken-over attempt once the new socket grants it in turnLinks (0033, 0036)", async (t) => {
+  const { url } = await relayUpServer(t);
+  const link = linkId();
+  const host = await connect(url);
+  host.send({ t: "host", links: [link], turn: false });
+  const guest = await connect(url);
+  const attempt = linkId();
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, host], link, attempt, false, true);
+  host.send({ t: "path", link, path: "direct" });
+  const armed = await host.next();
+  assert.ok(armed.t === "resume" && armed.token);
+  assert.equal((await guest.next()).t, "resume");
+  // A new socket takes the sender's side, then allows the relay for this link alone.
+  const back = await connect(url);
+  await resumeWith(back, link, attempt, armed.token);
+  assert.equal(await host.closed, 1006);
+  back.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
+  guest.send({ t: "join", link, attempt });
+  await heardJoined([guest, back], link, attempt, true, false);
+});
