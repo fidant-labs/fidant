@@ -66,7 +66,7 @@ jobs:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile --filter ./apps/infra --ignore-scripts
       - run: pnpm --filter ./apps/infra test
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           # Names each secret directly: an index like secrets[matrix.account] makes GitHub send every secret to the runner.
           role-to-assume: arn:aws:iam::${{ matrix.account == 'FIDANT_DNS_ACCOUNT' && secrets.FIDANT_DNS_ACCOUNT || secrets.FIDANT_POC_ACCOUNT }}:role/fidant-ci-deploy
