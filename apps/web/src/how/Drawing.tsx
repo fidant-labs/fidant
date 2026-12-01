@@ -1,7 +1,16 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../i18n/I18n.tsx";
-import { display, ICONS, Link, useCopyNote } from "../ui.tsx";
+import {
+  ArtAt as At,
+  ArtComputer as Computer,
+  display,
+  ICONS,
+  Link,
+  ArtLockedFile as LockedFile,
+  ArtServer as Server,
+  useCopyNote,
+} from "../ui.tsx";
 
 const run = "group-data-seen/art:[animation-play-state:running] print:animate-none";
 const animate = {
@@ -10,44 +19,6 @@ const animate = {
   travel: `motion-safe:animate-art-travel ${run}`,
   relay: `motion-safe:animate-art-relay ${run}`,
 };
-
-/** A 24-unit icon centred on (x, y) at `s` times its size, its stroke still 2 units wide. */
-function At({
-  x,
-  y,
-  s,
-  class: cls,
-  children,
-}: {
-  x: number;
-  y: number;
-  s: number;
-  class?: string;
-  children: ComponentChildren;
-}) {
-  return (
-    <g
-      transform={`translate(${x - 12 * s} ${y - 12 * s}) scale(${s})`}
-      stroke-width={2 / s}
-      class={cls}
-    >
-      {children}
-    </g>
-  );
-}
-
-function LockedFile({ x, y }: { x: number; y: number }) {
-  return (
-    <g class="fill-background">
-      <At x={x} y={y} s={1.75}>
-        {ICONS.file}
-      </At>
-      <At x={x} y={y + 3.5} s={1.05}>
-        {ICONS.lock}
-      </At>
-    </g>
-  );
-}
 
 function Drawn({ d, class: cls = "" }: { d: string; class?: string }) {
   return <path d={d} pathLength={1} stroke-dasharray="1 2" class={`${animate.draw} ${cls}`} />;
@@ -60,22 +31,6 @@ function Strike({ d }: { d: string }) {
       <Drawn d={d} class="stroke-6 text-background" />
       <Drawn d={d} />
     </>
-  );
-}
-
-function Computer({ x, y }: { x: number; y: number }) {
-  return (
-    <At x={x} y={y} s={4}>
-      {ICONS.computer}
-    </At>
-  );
-}
-
-function Server({ x, y }: { x: number; y: number }) {
-  return (
-    <At x={x} y={y} s={2.5} class="text-muted-foreground">
-      {ICONS.server}
-    </At>
   );
 }
 

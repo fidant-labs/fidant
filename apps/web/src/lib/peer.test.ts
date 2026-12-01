@@ -12,13 +12,16 @@ import {
   errorName,
   markedVersion,
   type PeerCloseReason,
+  PeerError,
   type PeerOpenInfo,
   type PeerOptions,
   parseSignalPayload,
   RECOVERY_TIMEOUT_MS,
   RELAY_FALLBACK_MS,
+  recipientCertificate,
   UNMARKED_VERSION,
   versionMarker,
+  webRtcAvailable,
 } from "./peer.ts";
 
 const candidate = {
@@ -221,6 +224,8 @@ function resetFake(...fingerprints: string[]) {
   FakePeerConnection.localFingerprint = undefined;
   FakePeerConnection.throwOnConstruct = false;
   FakePeerConnection.stats = new Map();
+  FakePeerConnection.statsGate = undefined;
+  FakePeerConnection.generated = 0;
 }
 
 function fakeSdp(...lines: string[]): string {
@@ -242,7 +247,12 @@ class FakePeerConnection {
   static throwOnConstruct = false;
   /** What getStats returns. */
   static stats = new Map<string, object>();
+  /** When set, getStats waits for it. */
+  static statsGate: Promise<void> | undefined;
+  /** How many certificates generateCertificate made. */
+  static generated = 0;
   static async generateCertificate(): Promise<FakeCert> {
+    FakePeerConnection.generated++;
     const value = FakePeerConnection.fingerprints.shift() ?? SENDER_FP;
     return { getFingerprints: () => [{ algorithm: "sha-256", value: value.toLowerCase() }] };
   }
@@ -306,6 +316,7 @@ class FakePeerConnection {
     this.added.push(candidate);
   }
   async getStats() {
+    await FakePeerConnection.statsGate;
     return FakePeerConnection.stats;
   }
   close() {
@@ -324,7 +335,10 @@ async function harness(
   iceServers: RTCIceServer[] = [],
   wait = true,
   marked = wait,
-  callbacks: Pick<PeerOptions, "onStalled" | "onPath"> = {},
+  callbacks: Pick<
+    PeerOptions,
+    "onStalled" | "onDisconnected" | "onPath" | "onRelayAdded" | "certificate"
+  > = {},
 ) {
   const { linkId, secret } = createLink("https://localhost");
   const key = await deriveSignalKey(secret, linkId);
@@ -332,6 +346,7 @@ async function harness(
   const sent: unknown[] = [];
   const closes: Array<{ reason: PeerCloseReason; detail?: string | undefined }> = [];
   const opens: PeerOpenInfo[] = [];
+  const stalls: number[] = [];
   const options = {
     signaling: {
       send(message: { t: string; data?: string }) {
@@ -349,14 +364,20 @@ async function harness(
     ...callbacks,
     onOpen: (_channel: RTCDataChannel, info: PeerOpenInfo) => opens.push(info),
     onClose: (reason: PeerCloseReason, detail?: string) => closes.push({ reason, detail }),
+    onSetupStalled: () => stalls.push(1),
   };
   const peer = side === "s" ? createSenderPeer(options) : createRecipientPeer(options);
   const from = side === "s" ? "r" : "s";
-  const relay = async (payload: unknown) =>
-    peer.handleRelay(await sealSignal(key, linkId, attempt, from, payload));
+  // Signals reach the peer in the order they were relayed, as through the server, even
+  // when a test relays several at once and a later one is sealed first (FID-458).
+  let sealing: Promise<unknown> = Promise.resolve();
+  const relayFrom = (otherAttempt: string, payload: unknown) => {
+    const sealed = sealing.then(() => sealSignal(key, linkId, otherAttempt, from, payload));
+    sealing = sealed.catch(() => {});
+    return sealed.then((data) => peer.handleRelay(data));
+  };
+  const relay = (payload: unknown) => relayFrom(attempt, payload);
   const settle = () => new Promise((resolve) => realSetTimeout(resolve, 10));
-  const relayFrom = async (otherAttempt: string, payload: unknown) =>
-    peer.handleRelay(await sealSignal(key, linkId, otherAttempt, from, payload));
   /** Every signal sent after the version marker so far, once at least `count` of them went out. */
   const signals = async (count = 0) => {
     for (let i = 0; i < 500 && sent.length < count + 1 && closes.length === 0; i++) {
@@ -374,7 +395,7 @@ async function harness(
   if (marked) {
     await relay(versionMarker(FRAME_VERSION));
   }
-  return { peer, relay, relayFrom, signals, closes, opens };
+  return { peer, relay, relayFrom, signals, closes, opens, stalls };
 }
 
 test("the sender offers only after the recipient's commitment, with its check setting", async () => {
@@ -544,6 +565,96 @@ test("a recipient whose certificate has no sha-256 fingerprint closes as unsuppo
   assert.equal(h.closes[0]?.reason, "unsupported");
 });
 
+/** Calls `body` with RTCPeerConnection replaced by `value`, then puts the fake back. */
+async function withRtc(value: unknown, body: () => Promise<void>): Promise<void> {
+  const g = globalThis as { RTCPeerConnection?: unknown };
+  g.RTCPeerConnection = value;
+  try {
+    await body();
+  } finally {
+    g.RTCPeerConnection = FakePeerConnection;
+  }
+}
+
+async function rejectsAsUnsupported(promise: Promise<unknown>): Promise<void> {
+  await assert.rejects(
+    promise,
+    (error: unknown) => error instanceof PeerError && error.reason === "unsupported",
+  );
+}
+
+test("webRtcAvailable needs RTCPeerConnection and its generateCertificate", async () => {
+  assert.equal(webRtcAvailable(), true);
+  await withRtc(undefined, async () => assert.equal(webRtcAvailable(), false));
+  await withRtc(class {}, async () => assert.equal(webRtcAvailable(), false));
+});
+
+test("recipientCertificate rejects as unsupported where WebRTC is missing", async () => {
+  await withRtc(undefined, () => rejectsAsUnsupported(recipientCertificate()));
+  await withRtc(class {}, () => rejectsAsUnsupported(recipientCertificate()));
+});
+
+test("recipientCertificate rejects as unsupported without a sha-256 fingerprint", async () => {
+  resetFake("XX");
+  await rejectsAsUnsupported(recipientCertificate());
+  const sha1Only = class extends FakePeerConnection {
+    static override async generateCertificate(): Promise<FakeCert> {
+      return { getFingerprints: () => [{ algorithm: "sha-1", value: "AB:CD" }] };
+    }
+  };
+  await withRtc(sha1Only, () => rejectsAsUnsupported(recipientCertificate()));
+});
+
+test("recipientCertificate passes on the browser's own error", async () => {
+  const failing = class extends FakePeerConnection {
+    static override async generateCertificate(): Promise<FakeCert> {
+      throw new DOMException("no key", "OperationError");
+    }
+  };
+  await withRtc(failing, () =>
+    assert.rejects(
+      recipientCertificate(),
+      (error: unknown) =>
+        !(error instanceof PeerError) && (error as Error).name === "OperationError",
+    ),
+  );
+});
+
+test("recipientCertificate makes a fresh certificate on each call", async () => {
+  resetFake(RECIPIENT_FP, OTHER_FP);
+  const first = await recipientCertificate();
+  const second = await recipientCertificate();
+  assert.equal(FakePeerConnection.generated, 2);
+  assert.notEqual(first, second);
+  assert.equal(first.getFingerprints()[0]?.value, RECIPIENT_FP.toLowerCase());
+  assert.equal(second.getFingerprints()[0]?.value, OTHER_FP.toLowerCase());
+});
+
+test("a recipient given a certificate uses it and commits to its fingerprint", async () => {
+  resetFake(RECIPIENT_FP);
+  const certificate = await recipientCertificate();
+  FakePeerConnection.fingerprints = [OTHER_FP];
+  FakePeerConnection.generated = 0;
+  const h = await harness("r", undefined, [], true, true, { certificate });
+  assert.equal(FakePeerConnection.generated, 0);
+  assert.equal(lastPc().certificate, certificate);
+  const [commit] = await h.signals(1);
+  assert.deepEqual(commit, { kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  await h.relay({ kind: "offer", sdp: fakeSdp(`a=fingerprint:sha-256 ${SENDER_FP}`), check: true });
+  const [, answer] = (await h.signals(2)) as Array<{ kind: string; sdp: string }>;
+  assert.equal(answer?.kind, "answer");
+  assert.match(answer?.sdp ?? "", new RegExp(RECIPIENT_FP.toLowerCase()));
+  assert.deepEqual(h.closes, []);
+});
+
+test("a recipient without a certificate still makes its own", async () => {
+  resetFake(RECIPIENT_FP);
+  const h = await harness("r");
+  assert.equal(FakePeerConnection.generated, 1);
+  const [commit] = await h.signals(1);
+  assert.deepEqual(commit, { kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+});
+
 test("a connection that will not construct closes as setup-failed, not unsupported", async () => {
   resetFake(SENDER_FP);
   FakePeerConnection.throwOnConstruct = true;
@@ -607,6 +718,38 @@ test("the recipient closes on a signal that does not open, even after its answer
   assert.equal(h.closes[0]?.reason, "bad-signal");
 });
 
+test("neither side describes itself before a getStats round trip", async () => {
+  for (const side of ["s", "r"] as const) {
+    resetFake(side === "s" ? SENDER_FP : RECIPIENT_FP);
+    let open = () => {};
+    FakePeerConnection.statsGate = new Promise((resolve) => {
+      open = resolve;
+    });
+    // Relayed signals wait behind setup, so they are not awaited until the gate opens.
+    const h = await harness(side, undefined, [], true, false);
+    const relayed = Promise.all([
+      h.relay(versionMarker(FRAME_VERSION)),
+      side === "s"
+        ? h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) })
+        : h.relay({
+            kind: "offer",
+            sdp: fakeSdp(`a=fingerprint:sha-256 ${SENDER_FP}`),
+            check: false,
+          }),
+    ]);
+    // Long enough for the relayed signals to reach describe() without the barrier.
+    await new Promise((resolve) => realSetTimeout(resolve, 50));
+    const before = side === "s" ? [] : ["commit"];
+    assert.deepEqual(await kinds(h, before.length), before);
+    assert.equal(lastPc().localDescription, null);
+    open();
+    await relayed;
+    const described = side === "s" ? "offer" : "answer";
+    assert.deepEqual(await kinds(h, before.length + 1), [...before, described]);
+    assert.deepEqual(h.closes, []);
+  }
+});
+
 const stun = "stun:turn.example:3478";
 const relayServers: RTCIceServer[] = [
   { urls: [stun, "turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
@@ -630,20 +773,38 @@ async function kinds(h: { signals(count: number): Promise<unknown[]> }, count: n
   return ((await h.signals(count)) as Array<{ kind: string }>).map((s) => s.kind);
 }
 
+// Each answered helper waits for its own description to go out: the peer seals it after
+// handleRelay returns and drops it if a test closes the peer first.
 /** A sender that took the recipient's commitment and its answer, ICE username fragment "r1". */
-async function answeredSender(servers = relayServers) {
+async function answeredSender(servers = relayServers, onRelayAdded?: () => void) {
   resetFake(SENDER_FP);
-  const h = await harness("s", undefined, servers);
+  const h = await harness(
+    "s",
+    undefined,
+    servers,
+    true,
+    true,
+    onRelayAdded ? { onRelayAdded } : {},
+  );
   await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  await h.signals(1);
   await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
   return { ...h, pc: lastPc() };
 }
 
 /** A recipient that answered an offer with ICE username fragment "s1". */
-async function answeredRecipient(servers = relayServers) {
+async function answeredRecipient(servers = relayServers, onRelayAdded?: () => void) {
   resetFake(RECIPIENT_FP);
-  const h = await harness("r", undefined, servers);
+  const h = await harness(
+    "r",
+    undefined,
+    servers,
+    true,
+    true,
+    onRelayAdded ? { onRelayAdded } : {},
+  );
   await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await h.signals(2);
   return { ...h, pc: lastPc() };
 }
 
@@ -677,6 +838,34 @@ test("the sender adds the relay and restarts ICE once ICE has tried 3 s without 
   await sender.relay({ kind: "restart-answer", sdp: sdpWith(RECIPIENT_FP, "r2") });
   assert.equal(sender.pc.remoteDescription?.sdp, sdpWith(RECIPIENT_FP, "r2"));
   assert.deepEqual(sender.closes, []);
+});
+
+test("each side says when it added the relay, and only when the browser took it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let adds = 0;
+  const added = () => adds++;
+  const sender = await answeredSender(relayServers, added);
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
+  assert.deepEqual(await kinds(sender, 2), ["offer", "restart-offer"]);
+  assert.equal(adds, 1);
+
+  const refused = await answeredSender(relayServers, added);
+  refused.pc.refuseConfiguration = true;
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
+  await refused.relay(ice("r1"));
+  const noTurn = await answeredSender(stunServers, added);
+  t.mock.timers.tick(RELAY_FALLBACK_MS);
+  await noTurn.relay(ice("r1"));
+  assert.equal(adds, 1);
+
+  const recipient = await answeredRecipient(relayServers, added);
+  await recipient.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
+  assert.deepEqual(await kinds(recipient, 3), ["commit", "answer", "restart-answer"]);
+  assert.equal(adds, 2);
+  const stunOnly = await answeredRecipient(stunServers, added);
+  await stunOnly.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
+  assert.deepEqual(await kinds(stunOnly, 3), ["commit", "answer", "restart-answer"]);
+  assert.equal(adds, 2);
 });
 
 test("the sender never restarts without TURN, or once ICE connected", async (t) => {
@@ -775,6 +964,40 @@ function pathUp(pc: FakePeerConnection, how: "open" | "connected" | "completed")
     pc.iceConnectionState = "checking";
   };
 }
+
+const answeredSides = { s: answeredSender, r: answeredRecipient };
+
+test("a peer without TURN says once that nothing connected 3 s after the answer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    const h = await answeredSides[side](stunServers);
+    t.mock.timers.tick(RELAY_FALLBACK_MS - 1);
+    assert.deepEqual(h.stalls, [], side);
+    t.mock.timers.tick(1);
+    assert.deepEqual(h.stalls, [1], side);
+    t.mock.timers.tick(RELAY_FALLBACK_MS);
+    assert.deepEqual(h.stalls, [1], side);
+    assert.deepEqual(h.closes, [], side);
+    assert.equal(h.pc.connectionState, "new", side);
+  }
+});
+
+test("no stall with a TURN URL, a path that is up, or after close()", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    for (const how of ["turn", "open", "connected", "completed", "close"] as const) {
+      const h = await answeredSides[side](how === "turn" ? relayServers : stunServers);
+      if (how === "close") {
+        h.peer.close();
+      } else if (how !== "turn") {
+        pathUp(h.pc, how);
+      }
+      t.mock.timers.tick(RELAY_FALLBACK_MS);
+      await h.signals(1);
+      assert.deepEqual(h.stalls, [], `${side} ${how}`);
+    }
+  }
+});
 
 test("the recipient ignores a restart-offer once its channel is open or ICE connected", async () => {
   for (const how of ["open", "connected", "completed"] as const) {
@@ -1196,6 +1419,37 @@ test("the recipient asks on each drop after its channel opened, and the sender n
   openChannel(lastPc());
   setState(lastPc(), "disconnected");
   assert.equal(stalled, 0);
+});
+
+test("the sender says when its open connection goes disconnected, and only then", async () => {
+  resetFake(SENDER_FP);
+  let disconnected = 0;
+  const sender = await harness("s", undefined, [], true, true, {
+    onDisconnected: () => disconnected++,
+  });
+  await sender.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  await sender.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
+  const pc = lastPc();
+  setState(pc, "disconnected");
+  assert.equal(disconnected, 0, "not before the channel opened");
+  setState(pc, "connected");
+  openChannel(pc);
+  setState(pc, "disconnected");
+  assert.equal(disconnected, 1);
+  setState(pc, "connected");
+  setState(pc, "disconnected");
+  assert.equal(disconnected, 2);
+  assert.deepEqual(sender.closes, []);
+
+  resetFake(RECIPIENT_FP);
+  const recipient = await harness("r", undefined, [], true, true, {
+    onDisconnected: () => disconnected++,
+  });
+  await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  setState(lastPc(), "connected");
+  openChannel(lastPc());
+  setState(lastPc(), "disconnected");
+  assert.equal(disconnected, 2, "never on the recipient");
 });
 
 test("a recipient that has asked answers every restart-offer, with the new STUN URLs only", async (t) => {
