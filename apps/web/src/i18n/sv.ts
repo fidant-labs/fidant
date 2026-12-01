@@ -59,11 +59,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const traces: TraceTexts = {
   title: "Spår",
   button: (left) => (left === 0 ? "Spår" : `Spår, ${left} finns kvar`),
-  note: 'Tiderna är när den här sidan såg varje händelse. "Varade" är hur länge den här sidan såg att ett spår fanns kvar. Alla andra tider är så som vår server, vårt relä och webbläsarna är byggda att bete sig, vilket den här sidan inte kan kontrollera.',
+  note: 'Tiderna är när den här sidan såg varje händelse. "Varade" är hur länge den här sidan såg att ett spår fanns kvar. Alla andra tider är så som vår server, vårt relä, CDN:et och webbläsarna är byggda att bete sig, vilket den här sidan inte kan kontrollera.',
   empty: "Inget ännu.",
   who: {
     server: "Server",
     relay: "Relä",
+    cdn: "CDN",
     sender: "Avsändare",
     recipient: "Mottagare",
     connection: "Anslutning",
@@ -71,6 +72,7 @@ const traces: TraceTexts = {
   where: {
     memory: "Minne",
     log: "Logg",
+    reports: "Rapporter",
     addressBar: "Adressfält",
     disk: "Disk",
   },
@@ -141,6 +143,8 @@ const traces: TraceTexts = {
       "Lades till i anslutningen, så reläet kan se båda webbläsarnas IP-adresser, även om en direkt väg vinner.",
     relayCarries: () =>
       "För krypterad data mellan de två webbläsarna. Reläet kan inte låsa upp den.",
+    cdnPath: ({ link }) =>
+      `Såg den här sidans adress, som innehåller hela länk-ID:t ${id(link)}, och den här webbläsarens IP-adress, aldrig den del av länken som låser upp den. Det sparar ingen logg över förfrågningar. Dess egna rapporter sparar de 150 mest hämtade adresserna för varje dag, utan IP-adresser. Inte kontrollerat än: om de sparar adressen som webbläsaren bad om, med länkens ID, eller namnet på sidan som skickas i stället, som inte innehåller länkens ID.`,
     linkKey: ({ link }) =>
       `Länk ${id(link)} och den del som låser upp den, bara i den här flikens minne.`,
     relayCredentials: () => "Inloggningsuppgifter till reläet, från vår server.",
@@ -169,6 +173,7 @@ const traces: TraceTexts = {
     history: "tills historiken rensas",
     peerConnection: "under anslutningen",
     attempt: "tills överföringen slutar",
+    cdnReports: "upp till 60 dagar i CloudFronts rapporter",
   },
   lasted: (span) => `varade ${span}`,
   stays: "tills den raderas",

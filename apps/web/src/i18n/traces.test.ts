@@ -68,6 +68,7 @@ const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {
   stunSees: [{ kind: "stunSees" }],
   relayAdded: [{ kind: "relayAdded" }],
   relayCarries: [{ kind: "relayCarries" }],
+  cdnPath: [{ kind: "cdnPath", link: "abc123" }],
   linkKey: [{ kind: "linkKey", link: "abc123" }],
   relayCredentials: [{ kind: "relayCredentials" }],
   browserToken: [{ kind: "browserToken", link: "abc123" }],
@@ -96,6 +97,7 @@ const stated: Record<Stated, true> = {
   history: true,
   peerConnection: true,
   attempt: true,
+  cdnReports: true,
 };
 
 const untils: Until[] = [
@@ -154,6 +156,7 @@ test("each documented end reads as a short duration", () => {
       history: "until history is cleared",
       peerConnection: "while connected",
       attempt: "until transfer ends",
+      cdnReports: "up to 60 days in CloudFront's reports",
     },
     sv: {
       connection: "under anslutningen",
@@ -167,6 +170,7 @@ test("each documented end reads as a short duration", () => {
       history: "tills historiken rensas",
       peerConnection: "under anslutningen",
       attempt: "tills överföringen slutar",
+      cdnReports: "upp till 60 dagar i CloudFronts rapporter",
     },
   };
   const what: What = { kind: "connected" };
@@ -257,4 +261,20 @@ test("server log lines are the server's log, its state its memory, and the relay
   assert.deepEqual(placeOf({ kind: "relayCarries" }, "sender"), { who: "relay", where: "memory" });
   assert.deepEqual(placeOf({ kind: "path", path: "relay" }, "sender"), { who: "connection" });
   assert.equal(placeOf({ kind: "newTransfer" }, "sender"), undefined);
+});
+
+test("the CDN's line is in its reports, with the link ID's prefix and the reports' 60 days", () => {
+  const what: What = { kind: "cdnPath", link: "abc123" };
+  const until: Until = { kind: "stated", how: "cdnReports" };
+  assert.deepEqual(placeOf(what, "recipient"), { who: "cdn", where: "reports" });
+  const english = describeTrace({ at: 0, what, until }, "recipient", "en");
+  assert.deepEqual(english.who, { kind: "cdn", text: "CDN" });
+  assert.equal(english.where, "Reports");
+  assert.equal(english.duration, "up to 60 days in CloudFront's reports");
+  assert.match(english.what, /holds the whole link ID abc123…/);
+  assert.match(english.what, /never the part of the link that unlocks it/);
+  const swedish = describeTrace({ at: 0, what, until }, "recipient", "sv");
+  assert.equal(swedish.where, "Rapporter");
+  assert.equal(swedish.duration, "upp till 60 dagar i CloudFronts rapporter");
+  assert.match(swedish.what, /hela länk-ID:t abc123…/);
 });

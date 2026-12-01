@@ -47,6 +47,7 @@ export type Role = "sender" | "recipient";
  * - `history`: until the browser's history is cleared.
  * - `peerConnection`: until the connection between the two browsers closes.
  * - `attempt`: until this transfer attempt ends.
+ * - `cdnReports`: in CloudFront's reports for 60 days, if among the day's 150 most requested addresses.
  */
 export type Stated =
   | "connection"
@@ -59,7 +60,8 @@ export type Stated =
   | "relayAllocation"
   | "history"
   | "peerConnection"
-  | "attempt";
+  | "attempt"
+  | "cdnReports";
 
 /** When a trace goes away: seen by this page at `at`, as documented, or never on its own. */
 export type Until =
@@ -98,6 +100,8 @@ export type What =
   | { kind: "stunSees" }
   | { kind: "relayAdded" }
   | { kind: "relayCarries" }
+  // The CDN
+  | { kind: "cdnPath"; link: string }
   // This browser
   | { kind: "linkKey"; link: string }
   | { kind: "relayCredentials" }
@@ -110,11 +114,11 @@ export type What =
   // The connection
   | { kind: "path"; path: OpenPath };
 
-/** Who holds a trace: our server, our relay, a browser by its role, or the route between the browsers. */
-export type Who = "server" | "relay" | Role | "connection";
+/** Who holds a trace: our server, our relay, the CDN, a browser by its role, or the route between the browsers. */
+export type Who = "server" | "relay" | "cdn" | Role | "connection";
 
-/** Where a holder keeps a trace: in memory, in a log, in the address bar and history, or on disk. */
-export type Where = "memory" | "log" | "addressBar" | "disk";
+/** Where a holder keeps a trace: in memory, in a log, in reports, in the address bar and history, or on disk. */
+export type Where = "memory" | "log" | "reports" | "addressBar" | "disk";
 
 /** A holder relative to the page: this page's browser, or the other one. */
 type Holder = Exclude<Who, Role> | "page" | "peer";
@@ -146,6 +150,7 @@ const PLACES: Record<What["kind"], { holder: Holder; where?: Where } | undefined
   stunSees: { holder: "relay", where: "memory" },
   relayAdded: { holder: "relay", where: "memory" },
   relayCarries: { holder: "relay", where: "memory" },
+  cdnPath: { holder: "cdn", where: "reports" },
   linkKey: { holder: "page", where: "memory" },
   relayCredentials: { holder: "page", where: "memory" },
   browserToken: { holder: "page", where: "memory" },
@@ -240,6 +245,7 @@ export type TraceEvent =
   | { t: "peer-closed"; link?: string }
   | { t: "delivered"; secret: boolean }
   | { t: "address-bar" }
+  | { t: "page-loaded"; link: string }
   | { t: "received"; secret: boolean }
   | { t: "new-transfer" };
 
@@ -562,6 +568,9 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       break;
     case "address-bar":
       add({ kind: "addressBar" }, stated("history"));
+      break;
+    case "page-loaded":
+      add({ kind: "cdnPath", link: prefix(event.link) }, stated("cdnReports"));
       break;
     case "new-transfer":
       close((entry) => entry.what.kind === "linkKey" || entry.what.kind === "browserToken");

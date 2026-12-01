@@ -102,11 +102,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const traces: TraceTexts = {
   title: "Traces",
   button: (left) => (left === 0 ? "Traces" : `Traces, ${left} still kept`),
-  note: 'Times are when this page saw each event. "Lasted" is how long this page saw a trace last. Every other duration is how our server, our relay and the browsers are built to behave, which this page can\'t check.',
+  note: 'Times are when this page saw each event. "Lasted" is how long this page saw a trace last. Every other duration is how our server, our relay, the CDN and the browsers are built to behave, which this page can\'t check.',
   empty: "Nothing yet.",
   who: {
     server: "Server",
     relay: "Relay",
+    cdn: "CDN",
     sender: "Sender",
     recipient: "Recipient",
     connection: "Connection",
@@ -114,6 +115,7 @@ const traces: TraceTexts = {
   where: {
     memory: "Memory",
     log: "Log",
+    reports: "Reports",
     addressBar: "Address bar",
     disk: "Disk",
   },
@@ -183,6 +185,8 @@ const traces: TraceTexts = {
     relayAdded: () =>
       "Added to this connection, so it can see both browsers' IP addresses, even if a direct route wins.",
     relayCarries: () => "Carries the encrypted data between the two browsers. It can't unlock it.",
+    cdnPath: ({ link }) =>
+      `Saw this page's address, which holds the whole link ID ${id(link)}, and this browser's IP address, never the part of the link that unlocks it. It keeps no log of requests. Its own reports keep the 150 most requested addresses of each day, without IP addresses. Not read yet: whether they keep this address as asked, with the link ID, or the name of the page sent in its place, which holds no link ID.`,
     linkKey: ({ link }) =>
       `Link ${id(link)} and the part that unlocks it, only in this tab's memory.`,
     relayCredentials: () => "Relay credentials from our server.",
@@ -211,6 +215,7 @@ const traces: TraceTexts = {
     history: "until history is cleared",
     peerConnection: "while connected",
     attempt: "until transfer ends",
+    cdnReports: "up to 60 days in CloudFront's reports",
   },
   lasted: (span) => `lasted ${span}`,
   stays: "until deleted",

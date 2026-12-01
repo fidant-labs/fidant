@@ -653,6 +653,7 @@ export function PathLine({ path }: { path: OpenPath }) {
 const WHO_CLASSES: Record<Who, string> = {
   server: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
   relay: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200",
+  cdn: "bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200",
   sender: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
   recipient: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
   connection: "bg-muted text-foreground",
