@@ -243,7 +243,7 @@ export type SendPreview = {
   /** The server sends mail, so the form offers the email choice. */
   mail?: boolean;
   useEmail?: boolean;
-  /** The link's verification. Defaults to a safety number when email is chosen, else plain. */
+  /** The link's verification. Defaults to a safety number when email is chosen or the page has `#chat`, else plain. */
   linkKind?: LinkKind;
   from?: string;
   fileError?: ErrorOf<"fileError">;
@@ -256,6 +256,7 @@ export type SendPreview = {
 
 export function SendPage({
   kind,
+  chat,
   locked,
   onStatus,
   newSend,
@@ -264,6 +265,8 @@ export function SendPage({
   shown = true,
 }: {
   kind: "file" | "text";
+  /** The `#chat` marker the page was opened with (lib/chat.ts), or "". With a marker, the toggle starts on the safety number. */
+  chat: string;
   /**
    * A send is held, on its way or delivered and not yet cleared, here or in the other mode
    * (lib/send-lock.ts), so the mode toggle is off.
@@ -294,7 +297,8 @@ export function SendPage({
   const [mail, setMail] = useState(false);
   // Emailing a link is opt-in: until the sender ticks it, there is no email field.
   const [useEmail, setUseEmail] = useState(false);
-  const [linkKind, setLinkKind] = useState<LinkKind>("plain");
+  const startKind: LinkKind = chat ? "check" : "plain";
+  const [linkKind, setLinkKind] = useState<LinkKind>(startKind);
   // Each open check's number, by link ID: on screen only, gone with its connection.
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
   const [emailError, setEmailError] = useState(false);
@@ -876,7 +880,7 @@ export function SendPage({
     setLostServer(preview.lostServer ?? false);
     setMail(preview.mail ?? false);
     setUseEmail(preview.useEmail ?? false);
-    setLinkKind(preview.linkKind ?? (preview.useEmail ? "check" : "plain"));
+    setLinkKind(preview.linkKind ?? (preview.useEmail ? "check" : startKind));
     setFrom(preview.from ?? "");
     setFileError(preview.fileError ?? "");
     setNameError(preview.nameError ?? "");
@@ -1046,7 +1050,7 @@ export function SendPage({
     setFromError("");
     setEmailError(false);
     setUseEmail(false);
-    setLinkKind("plain");
+    setLinkKind(startKind);
     setNotifyAnswer(undefined);
     setContinued(false);
     setCue(null);
@@ -1313,7 +1317,7 @@ export function SendPage({
               ) : (
                 <Link
                   key={mode}
-                  href={mode === "secret" ? SECRET_HREF : FILE_HREF}
+                  href={(mode === "secret" ? SECRET_HREF : FILE_HREF) + chat}
                   aria-current={current ? "page" : undefined}
                   class={look}
                 >
@@ -1699,6 +1703,7 @@ export function SendPage({
             onCheck={onCheck}
             onLater={onLater}
             visible={shown}
+            chat={chat !== ""}
           />
         </section>
       )}
@@ -1747,14 +1752,17 @@ export function SendPage({
           >
             {/* All three texts share one grid cell, the hidden ones keeping their space, so the bar is
               as tall at a step as while sending and when done, whichever text wraps to more lines
-              (see SwapLabel). The text gives way on a narrow phone, hyphenating a long word, or
-              breaking it where the browser can't, so the buttons beside it stay on the screen. */}
+              (see SwapLabel). While every link has delivered, the other two leave the cell, so the
+              narrower text beside Send a new file or secret sets its height alone and fits in three
+              rows at 320 px; a link added then brings them back with the button gone. The text gives
+              way on a narrow phone, hyphenating a long word, or breaking it where the browser can't,
+              so the buttons beside it stay on the screen. */}
             <p
               class="m-0 grid min-w-0 flex-1 text-[0.9rem] leading-snug font-medium hyphens-auto wrap-anywhere"
               aria-hidden="true"
             >
               <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${hasRecipients ? "invisible" : ""}`}
+                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : hasRecipients ? "invisible" : ""}`}
               >
                 <span class="flex size-4 flex-none items-center justify-center">
                   <span class="size-2 rounded-full bg-muted-foreground" />
@@ -1762,7 +1770,7 @@ export function SendPage({
                 <span>{stepText}</span>
               </span>
               <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${unfinished ? "" : "invisible"}`}
+                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "" : "invisible"}`}
               >
                 {/* In a box as wide as the check that replaces it, so the text starts at the same place. */}
                 <span class="flex size-4 flex-none items-center justify-center">
@@ -1774,7 +1782,7 @@ export function SendPage({
                 </span>
               </span>
               <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "" : "invisible"}`}
+                class={`col-start-1 row-start-1 flex items-center gap-2 sm:gap-3 ${allDone ? "" : "invisible"}`}
               >
                 <Icon name="check" class="size-4 flex-none" />
                 <span>
@@ -1828,8 +1836,9 @@ export function SendPage({
                   <Button
                     type="button"
                     size="sm"
-                    // On a phone it wraps to two short rows rather than squeezing the bar's text.
-                    className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-32 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
+                    // On a phone it wraps to two short rows rather than squeezing the bar's text,
+                    // narrow enough that the done text beside it keeps to three rows at 320 px.
+                    className="col-start-1 row-start-1 bg-white text-emerald-800 hover:bg-white/90 focus-visible:border-white focus-visible:ring-white/60 max-sm:h-auto max-sm:max-w-28 max-sm:px-2 max-sm:py-1 max-sm:leading-tight max-sm:whitespace-normal"
                     onClick={onNewSend}
                   >
                     {t.send.newSend}

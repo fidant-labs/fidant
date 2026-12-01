@@ -48,8 +48,11 @@ const STATUS_COLOR: Partial<Record<RecipientStatus, string>> = {
   declined: "text-muted-foreground",
 };
 
-// ponytail: fixed heights, measured at 390 px and 360 px in both languages; a status longer than three lines outgrows them
-const MIN_HEIGHT = { plain: "min-h-55", email: "min-h-61" };
+// ponytail: fixed heights, measured at 390 px and 360 px in both languages, where a chat page's line takes two lines; a status longer than three lines outgrows them
+const MIN_HEIGHT = {
+  plain: { link: "min-h-55", chat: "min-h-64" },
+  email: { link: "min-h-61", chat: "min-h-70" },
+};
 
 const STEPS = ["waiting", "checking", "opened", "receiving", "delivered"] as const;
 type Step = (typeof STEPS)[number];
@@ -134,6 +137,8 @@ type Props = {
   onLater(linkId: string, later: boolean): void;
   /** False while the page is hidden: the dialog stays closed then. */
   visible: boolean;
+  /** The page was opened from a chat: each link is copied and shared after a line that says it is live only. */
+  chat: boolean;
 };
 
 export function RecipientList({
@@ -146,6 +151,7 @@ export function RecipientList({
   onCheck,
   onLater,
   visible,
+  chat,
 }: Props) {
   const { t } = useI18n();
   const titleId = useId();
@@ -231,6 +237,7 @@ export function RecipientList({
                 ? () => onLater(recipient.linkId, false)
                 : undefined
             }
+            chat={chat}
           />
         ))}
       </ul>
@@ -319,6 +326,7 @@ type RowProps = {
   check: CheckView | undefined;
   /** Opens the safety number's dialog again, while the sender has put it off. */
   onCompare: (() => void) | undefined;
+  chat: boolean;
 };
 
 function RecipientRow({
@@ -329,6 +337,7 @@ function RecipientRow({
   onAllow,
   check,
   onCompare,
+  chat,
 }: RowProps) {
   const {
     name,
@@ -355,6 +364,7 @@ function RecipientRow({
   const asked = ask !== undefined;
   const blocked = asked || noRelay || noConnect;
   const lost = open && unbound;
+  const passed = chat ? `${t.send.chatLine}\n${url}` : url;
   const removeButton = (
     <Button
       type="button"
@@ -379,17 +389,26 @@ function RecipientRow({
         {/* The least height fits every state a link passes through on its way to delivered, so the
             cards below never move. Only a
             long error makes a card taller. */}
-        <CardContent className={`flex flex-col ${MIN_HEIGHT[email ? "email" : "plain"]}`}>
+        <CardContent
+          className={`flex flex-col ${MIN_HEIGHT[email ? "email" : "plain"][chat ? "chat" : "link"]}`}
+        >
           <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
           {/* Always under the name, so the card keeps its shape. Not for a link that must not be
               passed on: one the server may still email, one whose email binding died, a locked one. */}
           {!unmarked(recipient) && !unbound && !recipient.locked && (
-            <output
-              class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
-              aria-label={t.send.linkFor(name)}
-            >
-              {url}
-            </output>
+            <>
+              {chat && (
+                <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
+                  {t.send.chatLine}
+                </p>
+              )}
+              <output
+                class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+                aria-label={t.send.linkFor(name)}
+              >
+                {url}
+              </output>
+            </>
           )}
           <Steps
             status={status}
@@ -482,7 +501,7 @@ function RecipientRow({
                 // One main button per card: while the sender is asked, that is the answer.
                 variant={asked ? "outline" : "default"}
                 aria-label={t.send.copyFor(name)}
-                onClick={() => copy(url)}
+                onClick={() => copy(passed)}
               >
                 <SwapLabel
                   idle={t.send.copy}
@@ -496,7 +515,8 @@ function RecipientRow({
                 type="button"
                 variant="outline"
                 aria-label={t.send.shareFor(name)}
-                onClick={() => navigator.share({ url }).catch(() => {})}
+                // One text, not text and url: some share targets keep only the url.
+                onClick={() => navigator.share(chat ? { text: passed } : { url }).catch(() => {})}
               >
                 {t.send.share}
               </Button>

@@ -61,6 +61,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     process.env.FIDANT_E2E_RELAYS_FILE = stack.env.RELAYS_FILE;
     process.env.FIDANT_E2E_RELAY_MASTER_FILE = stack.env.RELAY_MASTER_FILE;
   }
+  if (stack.env.SLACK_SIGNING_SECRET_FILE && stack.env.SLACK_TARGET_KEY_FILE) {
+    process.env.FIDANT_E2E_SLACK_SIGNING_SECRET_FILE = stack.env.SLACK_SIGNING_SECRET_FILE;
+    process.env.FIDANT_E2E_SLACK_TARGET_KEY_FILE = stack.env.SLACK_TARGET_KEY_FILE;
+  }
   // Mailpit's API, set only when it runs, so an email spec can skip without it.
   if (stack.env.MAILPIT_API) {
     process.env.FIDANT_E2E_MAILPIT = stack.env.MAILPIT_API;

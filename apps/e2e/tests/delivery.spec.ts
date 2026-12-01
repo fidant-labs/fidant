@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
 import {
+  allowRelay,
   barText,
   canaryFile,
   canaryKey,
+  choose,
   chooseFile,
   delivered,
   expect,
@@ -16,10 +18,12 @@ import {
 import { base32Token } from "../src/leaks/canary.ts";
 import {
   addRecipient,
+  addressFor,
   type Demo,
   download,
   MiB,
   makeFile,
+  messages,
   openSender,
   receive,
   sha256Hex,
@@ -196,10 +200,26 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   demo,
   leaks,
   canary,
+  observed,
 }) => {
   const first = makeFile(leaks, canary, 1000);
   const from = makeName(leaks, canary, "David");
-  const sender = await openSender(demo, first, from);
+  // A browser that asks, and allows on the first ask, so "Notify me" gets an answer to clear.
+  const sender = await openSender(demo, first, from, (page) =>
+    page.addInitScript(() => {
+      class AskingNotification {
+        static permission: NotificationPermission = "default";
+        static requestPermission(answer?: (permission: NotificationPermission) => void) {
+          AskingNotification.permission = "granted";
+          answer?.("granted");
+          return Promise.resolve<NotificationPermission>("granted");
+        }
+        close() {}
+      }
+      Object.assign(window, { Notification: AskingNotification });
+    }),
+  );
+  const hosts = async () => await messages(observed, "sender", "host");
   // A secret drafted in the other mode, which the new send clears too.
   const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
   const draft = base32Token(canary.fork("draft secret"), 40);
@@ -232,6 +252,9 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     .getByRole("link", { name: "Send", exact: true })
     .locator(".animate-ping");
   await expect(liveDot).toHaveCount(1);
+  // An answer to Notify me, which the new send clears; asked only while a link is on its way.
+  await sender.getByRole("button", { name: "Notify me" }).click();
+  await expect(sender.locator("#notify-answer")).toHaveText("Notifications on");
   const recipient = await demo.open("recipient");
   await recipient.goto(firstLink);
   await download(recipient, first);
@@ -255,6 +278,42 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   ).toBeFocused();
   // Reaching step 3 closes the gap below step 2.
   await expect.poll(() => step2Fills(recipients, links)).toBe(false);
+  // Choices the new send puts back: the relay, ticked here, goes to the server at once.
+  await allowRelay(sender);
+  await expect.poll(async () => (await hosts()).at(-1)?.turn).toBe(true);
+  // A next recipient half entered, which the new send drops.
+  const who = sender.getByLabel("Who is it for?");
+  await who.fill(makeName(leaks, canary, "Carl"));
+  await sender.getByRole("radio", { name: "Safety number" }).check();
+  const useEmail = sender.getByLabel("Email the link for me (less private)");
+  const address = sender.getByLabel("Their email address");
+  // The page offers email only where the server can send it.
+  const mail = Boolean(process.env.FIDANT_E2E_MAILPIT);
+  if (mail) {
+    await useEmail.check();
+    // Never added, so it may show nowhere.
+    const carl = addressFor(canary, "Carl");
+    leaks.watchText("address for Carl", carl);
+    await address.fill(carl);
+  }
+
+  // On a 320 px phone the done text beside the button keeps to three rows, in Swedish too, where the
+  // button's label is longest, so the bar row is no taller than at every other step.
+  const size = sender.viewportSize();
+  await sender.setViewportSize({ width: 320, height: size?.height ?? 720 });
+  const row = sender.locator("[data-bar-row]").filter({ visible: true });
+  const grown = () =>
+    row.evaluate(
+      (el) => el.getBoundingClientRect().height - Number.parseFloat(getComputedStyle(el).minHeight),
+    );
+  await expect.poll(grown).toBeLessThan(1);
+  await choose(sender, "Language", "Svenska");
+  await expect(sender.getByRole("button", { name: "Skicka ny fil eller hemlighet" })).toBeVisible();
+  await expect.poll(grown).toBeLessThan(1);
+  await choose(sender, "Språk", "English");
+  if (size) {
+    await sender.setViewportSize(size);
+  }
 
   // Every frame from the click on, until the old send is gone: none may show it next to a toggle
   // that is already on. A frame callback sees the page as that frame paints it.
@@ -300,8 +359,29 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
+  // Each choice is back to its default.
+  await expect(who).toHaveValue("");
+  await expect(sender.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
+  await expect(useEmail).toHaveCount(mail ? 1 : 0);
+  if (mail) {
+    await expect(useEmail).not.toBeChecked();
+  }
+  await expect(address).toHaveCount(0);
+  await expect(sender.locator("#allow-relay")).not.toBeChecked();
+  const hostsBefore = (await hosts()).length;
   const bo = makeName(leaks, canary, "Bo");
   const secondLink = await addRecipient(leaks, sender, bo);
+  // The new link is hosted with the relay refused, and the browser's earlier answer is gone: it
+  // allowed notifications, so there is nothing to ask and nothing to say.
+  const boId = new URL(secondLink).pathname.slice("/r/".length);
+  await expect.poll(async () => (await hosts()).at(-1)?.links).toEqual([boId]);
+  const added = (await hosts()).slice(hostsBefore);
+  expect(added.at(-1)?.turn).toBe(false);
+  expect(added.map((h) => h.turn)).not.toContain(true);
+  // Nor is the relay allowed for any link alone (`turnLinks`, 0036).
+  expect(added.every((h) => !("turnLinks" in h))).toBe(true);
+  await expect(sender.locator("#notify-answer")).toHaveCount(0);
+  await expect(sender.getByRole("button", { name: "Notify me" })).toBeHidden();
   // A new send's first link brings back the tall step 2, so step 3 waits below the fold again.
   await expect(links).not.toBeInViewport();
   await expect.poll(() => step2Fills(recipients, links)).toBe(true);

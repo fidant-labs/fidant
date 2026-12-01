@@ -13,9 +13,10 @@ Only the current `main` branch gets security fixes. [fidant.se](https://fidant.s
 
 ## Scope
 
-Fidant encrypts files in the sender's browser, and no infrastructure (our servers, relay, hosts or email) should be able to read file content, file names, file metadata or keys. Anything that breaks that promise is in scope, for example:
+Fidant encrypts files in the sender's browser, and no infrastructure (our servers, relay, hosts or email) should be able to read file content, file names, file metadata or keys, except text that someone types by mistake after one of our Slack commands, which Slack sends to our signaling server (see `docs/how-fidant-works.md`, "Starting from Slack"). Anything that breaks that promise is in scope, for example:
 
 - a key, file content, file name or file metadata reaching the server, the relay or a log
+- text typed after one of our Slack commands reaching a log, a response or anywhere but the memory of the signaling server and its load balancer
 - a way to open a transfer without its link
 - a changed or damaged file being saved by the recipient
 - XSS, CSP or header weaknesses in the web client

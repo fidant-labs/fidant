@@ -320,7 +320,7 @@ export const en = {
         heading: "You get a link with the key inside",
         body: [
           "You get one link for each person. Each link works once. You send it yourself, for example by email or chat.",
-          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key.",
+          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands.",
           "Anyone with the link can open the file. Send each link only to the person it is for.",
         ],
       },
@@ -352,7 +352,7 @@ export const en = {
       never: {
         heading: "What is left behind",
         body: [
-          "We never see your file, its name or the key that unlocks it. Our relay never sees the key at all.",
+          "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands. Our relay never sees the key at all.",
           "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The two browsers keep a few traces too, and the recipient keeps the file.",
         ],
       },
@@ -623,6 +623,7 @@ export const en = {
     remove: "Remove",
     removeFor: (name: string) => `Remove ${name}`,
     linkFor: (name: string) => `Link for ${name}`,
+    chatLine: "Open this link now. It works once, and only while the sender's Fidant page is open.",
   },
   receive: {
     connecting: "Connecting to the sender…",
@@ -928,7 +929,7 @@ export const en = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go between browsers, encrypted the whole way. We never have the key, and we never keep it, so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go between browsers, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands, and we never keep it, so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },
@@ -1105,7 +1106,14 @@ export const en = {
           "The text box tells the browser to turn off spell checking, autocorrect, automatic capitals, autocomplete, writing suggestions and translation for it.",
           "The recipient's browser treats an offer as a shared secret only if it has exactly that type and is at most 32 KiB. Anything else is offered as a file. For a shared secret, the recipient sees the sender's typed name but not the size, and chooses Show or Decline. After Decline the link still works.",
           "Show keeps the shared secret in the browser's memory, never in a save dialog or a download. Only once the checks against END pass is it decoded and shown, as plain text with translation off. The page inserts it as text and never reads it as HTML. It isn't in a form field, whose contents a browser can save with the session. The Copy secret button puts it on the clipboard.",
-          "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded from our server, by typing its address, reloading or following a link, our server can see that someone opened it. The page then opens a signaling connection like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, and a connection doesn't say which page opened it. But after a full load, the server can tie the connection that follows from the same address to the visit. It can then infer that this visitor shares a secret, and with how many links. A full load of any other page can give away that the visitor shares a secret too. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, with no page load between them, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. After a full load of the Send a file page, the second connection comes from the Share a secret page. Page visits aren't logged.",
+          "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded from our server, by typing its address, reloading or following a link, our server can see that someone opened it. The page then opens a signaling connection like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. But after a full load, the server can tie the connection that follows from the same address to the visit. It can then infer that this visitor shares a secret, and with how many links. A full load of any other page can give away that the visitor shares a secret too. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, with no page load between them, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. After a full load of the Send a file page, the second connection comes from the Share a secret page. Page visits aren't logged.",
+        ],
+      },
+      slack: {
+        heading: "Starting from Slack",
+        body: [
+          "Our Slack app has three commands: /fidant and /send-secret open the Share a secret page, and /send-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no bot or buttons. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
+          "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
         ],
       },
       site: {
@@ -1159,7 +1167,7 @@ export const en = {
         items: {
           link: {
             heading: "The sender passes it on",
-            body: "The sender copies each link and sends it themselves, for example by chat or email. The key in the link never reaches our server.",
+            body: "The sender copies each link and sends it themselves, for example by chat or email. The key in the link never reaches our server, unless it is pasted after one of our Slack commands.",
           },
         },
       },
@@ -1353,6 +1361,10 @@ export const en = {
               "A link you copy, on your clipboard until you copy something else. Clipboard history, clipboard sync and other apps can keep it longer.",
             ],
             [
+              "",
+              "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key to your file or secret, in this tab's memory until you close it, and in the browser's history until you clear it.",
+            ],
+            [
               "file",
               "Your file stays where it is. The page reads it to encrypt it and copies it nowhere.",
             ],
@@ -1389,18 +1401,20 @@ export const en = {
         channel: {
           name: "Where you paste the link",
           kept: "As long as that service keeps messages",
-          never: "Fidant never sees this message.",
+          never:
+            "Fidant never sees this message, unless you paste the link after one of our Slack commands.",
           lines: [
             [
               "self",
-              "The full link, key included, in the chat, mail or messaging service you send it with. The service's link preview may open the address, but never gets the key, which is after the #.",
+              "The full link, key included, in the chat, mail or messaging service you send it with. The service's link preview may open the address, but never gets the key, which is after the #. If you copy or share it with the card's button on a page opened from a chat command's reply, a fixed line comes before the link, saying it works once and only while your page is open.",
             ],
           ],
         },
         server: {
           name: "Our server, in memory",
           kept: "While the pages are open, and up to a minute after",
-          never: "Your file, its name, size or type, or the secret or its length.",
+          never:
+            "Your file, its name, size or type, or the secret or its length, unless someone types them after one of our Slack commands.",
           lines: [
             ["", "Both IP addresses, the link ID and which page is paired with which link."],
             [
@@ -1672,17 +1686,20 @@ export const en = {
   },
   privacy: {
     title: "Privacy",
-    lede: "We never get your file or shared secret, or its name. We never get the key that unlocks it either. Below is what we see and keep, and for how long.",
+    lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands. Below is what we see and keep, and for how long.",
     neverHeading: "What we never get",
     never: [
-      ["Your file", "Not the contents, not the file name, not its size or type."],
+      [
+        "Your file",
+        "Not the contents, size, type or file name, unless you type them after one of our Slack commands.",
+      ],
       [
         "Your secret",
-        "Not a secret you share from the Share a secret page, and not its length: every shared secret is padded to the same size before it leaves your browser.",
+        "Not a secret you share from the Share a secret page, unless you type it after one of our Slack commands, and not its length: every shared secret is padded to the same size before it leaves your browser.",
       ],
       [
         "The key",
-        "The part of the link that unlocks the file or the shared secret never reaches us.",
+        "The part of the link that unlocks the file or the shared secret never reaches us, unless you paste the link after one of our Slack commands.",
       ],
       ["Recipients' names", "Not the names you give the people you send to."],
     ] as ReadonlyArray<readonly [string, string]>,
@@ -1719,6 +1736,10 @@ export const en = {
       [
         "When a transfer's connection drops",
         "If the connection between the two browsers drops during a transfer, the recipient's page asks our server to help them find a route again. So we see that this transfer's connection dropped, and when. Our log notes it as one more line that a recipient joined or was refused, and the sizes of the new setup messages. We don't see why it dropped or how far the transfer had got. If a page's connection to our server drops too, as when a laptop changes network, the page connects again and takes its place in the transfer back. Then we also see that its new IP address belongs to the same transfer. Our log notes that a page took its place back, or was refused.",
+      ],
+      [
+        "A Slack command",
+        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",

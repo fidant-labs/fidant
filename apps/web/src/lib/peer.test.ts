@@ -368,11 +368,16 @@ async function harness(
   };
   const peer = side === "s" ? createSenderPeer(options) : createRecipientPeer(options);
   const from = side === "s" ? "r" : "s";
-  const relay = async (payload: unknown) =>
-    peer.handleRelay(await sealSignal(key, linkId, attempt, from, payload));
+  // Signals reach the peer in the order they were relayed, as through the server, even
+  // when a test relays several at once and a later one is sealed first (FID-458).
+  let sealing: Promise<unknown> = Promise.resolve();
+  const relayFrom = (otherAttempt: string, payload: unknown) => {
+    const sealed = sealing.then(() => sealSignal(key, linkId, otherAttempt, from, payload));
+    sealing = sealed.catch(() => {});
+    return sealed.then((data) => peer.handleRelay(data));
+  };
+  const relay = (payload: unknown) => relayFrom(attempt, payload);
   const settle = () => new Promise((resolve) => realSetTimeout(resolve, 10));
-  const relayFrom = async (otherAttempt: string, payload: unknown) =>
-    peer.handleRelay(await sealSignal(key, linkId, otherAttempt, from, payload));
   /** Every signal sent after the version marker so far, once at least `count` of them went out. */
   const signals = async (count = 0) => {
     for (let i = 0; i < 500 && sent.length < count + 1 && closes.length === 0; i++) {
@@ -768,6 +773,8 @@ async function kinds(h: { signals(count: number): Promise<unknown[]> }, count: n
   return ((await h.signals(count)) as Array<{ kind: string }>).map((s) => s.kind);
 }
 
+// Each answered helper waits for its own description to go out: the peer seals it after
+// handleRelay returns and drops it if a test closes the peer first.
 /** A sender that took the recipient's commitment and its answer, ICE username fragment "r1". */
 async function answeredSender(servers = relayServers, onRelayAdded?: () => void) {
   resetFake(SENDER_FP);
@@ -780,6 +787,7 @@ async function answeredSender(servers = relayServers, onRelayAdded?: () => void)
     onRelayAdded ? { onRelayAdded } : {},
   );
   await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  await h.signals(1);
   await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
   return { ...h, pc: lastPc() };
 }
@@ -796,6 +804,7 @@ async function answeredRecipient(servers = relayServers, onRelayAdded?: () => vo
     onRelayAdded ? { onRelayAdded } : {},
   );
   await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await h.signals(2);
   return { ...h, pc: lastPc() };
 }
 

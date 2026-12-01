@@ -7,13 +7,18 @@ import { relaySecret } from "../../server/src/relay-secret.ts";
 import {
   type Actor,
   allowRelay,
+  breakableSender,
   canaryFile,
+  canaryKey,
   chooseFile,
   expect,
+  type Leaks,
   type Observed,
   openTraces,
   test,
 } from "../src/fixtures.ts";
+import { holdSignal, type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
+import type { SeededRandom } from "../src/leaks/canary.ts";
 import { coturnLog, serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 
 // Recipients may use only relay candidates, once over UDP and once over TCP; the leak check scans coturn's log.
@@ -126,6 +131,50 @@ async function relayOnly(
   return page;
 }
 
+type Alerts = {
+  beeps: number[];
+  notes: { title: string; body?: string; requireInteraction?: boolean; closed: boolean }[];
+};
+/** Records the page's beeps (oscillator starts per gain node) and notifications; the page is "unfocused" and may notify. */
+function recordAlerts() {
+  const alerts: Alerts = { beeps: [], notes: [] };
+  Object.assign(window, { alerts });
+  document.hasFocus = () => false;
+  class FakeAudio {
+    state = "running";
+    currentTime = 0;
+    destination = {};
+    resume = async () => {};
+    createGain = () => {
+      alerts.beeps.push(0);
+      return { gain: { value: 0 }, connect() {} };
+    };
+    createOscillator = () => ({
+      frequency: { value: 0 },
+      connect() {},
+      start: () => {
+        alerts.beeps.push((alerts.beeps.pop() ?? 0) + 1);
+      },
+      stop() {},
+    });
+  }
+  class FakeNotification {
+    static permission = "granted";
+    onclick: unknown;
+    note: Alerts["notes"][number];
+    constructor(title: string, options: { body?: string; requireInteraction?: boolean } = {}) {
+      this.note = { title, ...options, closed: false };
+      alerts.notes.push(this.note);
+    }
+    close() {
+      this.note.closed = true;
+    }
+  }
+  Object.assign(window, { AudioContext: FakeAudio, Notification: FakeNotification });
+}
+const alertsOf = (page: Page) =>
+  page.evaluate(() => (window as unknown as { alerts: Alerts }).alerts);
+
 for (const transport of ["udp", "tcp"] as const) {
   test(`a transfer forced through the TURN relay over ${transport}`, async ({
     actor,
@@ -139,6 +188,7 @@ for (const transport of ["udp", "tcp"] as const) {
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
 
     const sender = await relayOnly(actor, "sender", transport);
+    await sender.context().addInitScript(recordAlerts);
     await sender.goto("/send");
     await chooseFile(sender, {
       name: file.name,
@@ -195,6 +245,11 @@ for (const transport of ["udp", "tcp"] as const) {
     await expect.poll(() => logged(stdoutStart, '{"event":"path","path":"relay"}')).toBe(true);
     // coturn allocated relay addresses for the browsers.
     expect((await allocations(coturnStart)).length).toBeGreaterThan(0);
+    // The sender ticked the box, so its page never asked: no beep, and no ask among the
+    // notifications (the delivered one is fine).
+    const alerts = await alertsOf(sender);
+    expect(alerts.beeps).toEqual([]);
+    expect(alerts.notes.filter((note) => note.title === "A link is waiting for you")).toEqual([]);
   });
 }
 
@@ -253,66 +308,25 @@ test("the relay list: the wrong secret is down, each relay gets its own sealed s
   }
 });
 
-type Alerts = {
-  beeps: number[];
-  notes: { title: string; body?: string; requireInteraction?: boolean; closed: boolean }[];
-};
-/** Records the page's beeps (oscillator starts per gain node) and notifications; the page is "unfocused" and may notify. */
-function recordAlerts() {
-  const alerts: Alerts = { beeps: [], notes: [] };
-  Object.assign(window, { alerts });
-  document.hasFocus = () => false;
-  class FakeAudio {
-    state = "running";
-    currentTime = 0;
-    destination = {};
-    resume = async () => {};
-    createGain = () => {
-      alerts.beeps.push(0);
-      return { gain: { value: 0 }, connect() {} };
-    };
-    createOscillator = () => ({
-      frequency: { value: 0 },
-      connect() {},
-      start: () => {
-        alerts.beeps.push((alerts.beeps.pop() ?? 0) + 1);
-      },
-      stop() {},
-    });
-  }
-  class FakeNotification {
-    static permission = "granted";
-    onclick: unknown;
-    note: Alerts["notes"][number];
-    constructor(title: string, options: { body?: string; requireInteraction?: boolean } = {}) {
-      this.note = { title, ...options, closed: false };
-      alerts.notes.push(this.note);
-    }
-    close() {
-      this.note.closed = true;
-    }
-  }
-  Object.assign(window, { AudioContext: FakeAudio, Notification: FakeNotification });
-}
-const alertsOf = (page: Page) =>
-  page.evaluate(() => (window as unknown as { alerts: Alerts }).alerts);
-
-test("a sender who is asked and allows the relay: no credentials before, the relay after", async ({
-  actor,
-  observed,
-  leaks,
-  canary,
-  browserName,
-}) => {
-  test.skip(browserName === "firefox", loopbackRelay);
-  const stdoutStart = await sizeOf(serverStdoutLog);
-  const coturnStart = await sizeOf(coturnLog);
+/**
+ * Brings a sender (relay off, alerts recorded, clock faked) and a recipient that may use only
+ * relay candidates to the ask: the recipient waits and the sender's Allow button shows.
+ * `beforeLoad` runs on the sender's page before it loads, to register routes.
+ */
+async function asked(
+  actor: (name: string) => Promise<Actor>,
+  observed: (name: string) => Observed,
+  leaks: Leaks,
+  canary: SeededRandom,
+  beforeLoad?: (sender: Page) => Promise<unknown>,
+) {
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
 
   const { context, page: sender } = await actor("sender");
   await context.addInitScript(watchPeers, null);
   await context.addInitScript(recordAlerts);
   await sender.clock.install();
+  await beforeLoad?.(sender);
   await sender.goto("/send");
   await chooseFile(sender, {
     name: file.name,
@@ -353,6 +367,26 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
     sender.getByRole("list", { name: "Recipients" }).getByText("couldn't connect directly"),
   ).toBeVisible();
   await expect(allow).not.toBeFocused();
+  const linkId = (await hosts()).at(-1)?.links;
+  return { file, sender, recipient, allow, linkId, hosts };
+}
+
+test("a sender who is asked and allows the relay: no credentials before, the relay after", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  const stdoutStart = await sizeOf(serverStdoutLog);
+  const coturnStart = await sizeOf(coturnLog);
+  const { file, sender, recipient, allow, linkId, hosts } = await asked(
+    actor,
+    observed,
+    leaks,
+    canary,
+  );
 
   // The alerts: one beep now, two a minute later, three five minutes after the ask, with fixed text.
   const fixed = {
@@ -404,7 +438,6 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   // Allowing ends the alerts: the open notification closes.
   await expect.poll(async () => (await alertsOf(sender)).notes[2]?.closed).toBe(true);
   // The grant goes out on `host` before the refusal that ends the waiting attempt.
-  const linkId = (await hosts()).at(-1)?.links;
   await expect.poll(async () => (await hosts()).at(-1)?.turnLinks).toEqual(linkId);
   const sent = (await observed("sender").records()).flatMap((record) =>
     record.type === "frame-sent" ? [JSON.parse(record.payload) as Record<string, unknown>] : [],
@@ -424,6 +457,256 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   const log = (await since(serverStdoutLog, stdoutStart)).toString();
   expect(log).toContain('{"event":"path","path":"failed"}');
   expect(log).not.toContain('"reason":"turn"');
+});
+
+test("a sender who allows the relay hears no more alerts, even ten minutes on", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  // The refusal that ends the waiting attempt is held: the recipient would rejoin within
+  // milliseconds of Allow, and the sender's new connection arms its 20 s setup timeout
+  // (SETUP_TIMEOUT_MS) on the faked clock, which the ten-minute jump below would fire.
+  let route: Awaited<ReturnType<typeof holdSignal>> | undefined;
+  const { sender, recipient, allow, linkId, hosts } = await asked(
+    actor,
+    observed,
+    leaks,
+    canary,
+    async (page) => {
+      route = await holdSignal(
+        page,
+        (message, sent) => sent && message.t === "refuse" && message.reason === "turn",
+      );
+    },
+  );
+  await expect.poll(async () => (await alertsOf(sender)).beeps).toEqual([1]);
+
+  await allow.click();
+  await expect(allow).toHaveCount(0);
+  await expect.poll(async () => (await hosts()).at(-1)?.turnLinks).toEqual(linkId);
+  await expect.poll(() => route?.held(), "the held refusal").toBe(1);
+  // The open notification closes. Preact stops the alerts after the next frame, on the faked
+  // clock too, so the jump below waits for that: it fires due timers only once, and a stop
+  // still pending would let the minute's alert go off first.
+  await expect.poll(async () => (await alertsOf(sender)).notes[0]?.closed).toBe(true);
+  // Past the second and third alerts, a minute and five minutes after the ask: neither goes off.
+  await sender.clock.fastForward(600_000);
+  const { beeps, notes } = await alertsOf(sender);
+  expect(beeps).toEqual([1]);
+  expect(notes.length, "notifications").toBe(1);
+
+  route?.release();
+  await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+    timeout: 30_000,
+  });
+});
+
+for (const end of ["leaves", "is removed"] as const) {
+  test(`a sender whose asking recipient ${end} hears no more alerts`, async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    browserName,
+  }) => {
+    test.skip(browserName === "firefox", loopbackRelay);
+    const { sender, recipient, allow } = await asked(actor, observed, leaks, canary);
+    await expect.poll(async () => (await alertsOf(sender)).beeps).toEqual([1]);
+
+    if (end === "leaves") {
+      // Closing the tab closes its socket cleanly, so the server tells the sender `left` at once.
+      await recipient.close();
+    } else {
+      await sender.getByRole("button", { name: "Remove Anna", exact: true }).click();
+    }
+    await expect(allow).toHaveCount(0);
+    // The open notification closes, and the alerts a minute and five minutes on never go off.
+    await expect.poll(async () => (await alertsOf(sender)).notes[0]?.closed).toBe(true);
+    await sender.clock.fastForward(300_000);
+    const { beeps, notes } = await alertsOf(sender);
+    expect(beeps).toEqual([1]);
+    expect(notes.length, "notifications").toBe(1);
+  });
+}
+
+test("a sender who ticks the box after the recipient joined is never asked", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
+
+  const { context, page: sender } = await actor("sender");
+  await context.addInitScript(watchPeers, null);
+  await context.addInitScript(recordAlerts);
+  await sender.clock.install();
+  await sender.goto("/send");
+  await chooseFile(sender, {
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+  await sender.getByLabel("Who is it for?").fill("Anna");
+  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
+  const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
+  leaks.watchKey("link secret", new URL(link).hash.slice(1));
+  const hosts = () => signals(observed("sender"), "frame-sent", "host");
+
+  // The recipient joins with the relay off, and its commit waits, so neither page starts to stall.
+  const recipient = await relayOnly(actor, "recipient", "udp");
+  const route = await holdSignal(recipient, (message, sent) => sent && message.t === "relay");
+  await recipient.goto(link);
+  await expect
+    .poll(async () => (await signals(observed("sender"), "frame-received", "joined")).length)
+    .toBeGreaterThan(0);
+  const [joined] = await signals(observed("sender"), "frame-received", "joined");
+  expect(joined?.turn).toBe(false);
+
+  // The sender allows the relay before the attempt stalls, then the attempt goes on and stalls.
+  await expect.poll(() => route.held(), "the recipient's held signals").toBeGreaterThan(0);
+  await allowRelay(sender);
+  route.release();
+  const refusals = async () =>
+    (await signals(observed("sender"), "frame-sent", "refuse")).filter(
+      (message) => message.reason === "turn",
+    );
+  await expect(async () => {
+    await sender.clock.fastForward(3000);
+    expect((await refusals()).length).toBeGreaterThan(0);
+  }).toPass();
+
+  // The stall ends the attempt with the relay instead of an ask: no button, no beep, no notification.
+  await expect(sender.getByRole("button", { name: /Allow our relay/ })).toHaveCount(0);
+  expect(await alertsOf(sender)).toEqual({ beeps: [], notes: [] });
+  // The grant goes out on `host` before the refusal that ends the stalled attempt.
+  const linkId = (await hosts()).at(-1)?.links;
+  expect((await hosts()).at(-1)?.turnLinks).toEqual(linkId);
+  const sent = (await observed("sender").records()).flatMap((record) =>
+    record.type === "frame-sent" ? [JSON.parse(record.payload) as Record<string, unknown>] : [],
+  );
+  const refusal = sent.findIndex((message) => message.t === "refuse" && message.reason === "turn");
+  expect(refusal).toBeGreaterThan(sent.findIndex((message) => "turnLinks" in message));
+  // The recipient's page joins again with the relay, by itself.
+  await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+    timeout: 30_000,
+  });
+});
+
+test("a recipient whose direct route connects while it waits for the relay leaves the wait", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+
+  const { page: sender } = await actor("sender");
+  await sender.addInitScript(breakableSender);
+  // Without `turn-up` the sender's own stall keeps its connection instead of ending the attempt.
+  // Its `refuse` after the cut is dropped too, so only the dead peer tells the recipient's page.
+  await tamperSignal(sender, (message, sent) =>
+    (sent ? message.t === "refuse" : message.t === "turn-up") ? undefined : message,
+  );
+  await sender.goto("/send");
+  await chooseFile(sender, {
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+  await sender.getByLabel("Who is it for?").fill("Anna");
+  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
+  const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
+  leaks.watchKey("link secret", new URL(link).hash.slice(1));
+
+  const { context, page: recipient } = await actor("recipient");
+  await context.addInitScript(watchPeers, null);
+  await recipient.clock.install();
+  // Both pages' candidates wait, so neither page can reach the other, and the recipient's page
+  // stalls 3 s after its answer. The version markers, the commit, the offer and the answer pass.
+  const opened = signalsOf(link);
+  let attempt = "";
+  const route = await holdSignal(recipient, async (message, sent) => {
+    if (message.t === "join") {
+      attempt ||= message.attempt ?? "";
+    }
+    if (message.t !== "relay") {
+      return false;
+    }
+    const payload = await opened.open(attempt, sent ? "r" : "s", message.data);
+    const candidate = payload.candidate as { candidate?: string } | null | undefined;
+    return payload.kind === "ice" && candidate?.candidate !== "";
+  });
+  await recipient.goto(link);
+  const waiting = recipient.getByText(
+    "Couldn't connect directly. Waiting for the sender to allow our relay.",
+  );
+  await expect(async () => {
+    await recipient.clock.fastForward(3000);
+    await expect(waiting).toBeVisible({ timeout: 500 });
+  }).toPass();
+
+  // The direct route connects late: the waiting text goes, and Download comes with no click.
+  route.release();
+  const download = recipient.getByRole("button", { name: "Download" });
+  await expect(download).toBeVisible({ timeout: 30_000 });
+  await expect(waiting).toHaveCount(0);
+
+  // The page dropped the wait for the connection it got, so losing it says so. (The "connecting"
+  // view that onOpen sets can't be pinned: the next view replaces it at once.) With lost() keeping
+  // the dead peer on `attempt.asking` instead of keepsDeadPeer, this fails.
+  await sender.evaluate(() => {
+    (globalThis as { stalled?: boolean }).stalled = true;
+  });
+  await download.click();
+  await expect(recipient.getByRole("heading", { name: "Downloading…" })).toBeVisible();
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(recipient.getByText("The connection to the sender was lost")).toBeVisible();
+  await expect(recipient.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+// Our server forwards `refused`, so it can forge one with `turn` and make the recipient's page
+// connect again without a click. Each new connection is another guess at the check number
+// (0017-check-number.md), so 0036 bounds these restarts at 4 per click, counted apart from rejoins.
+test("a recipient's page restarts at most 4 times on a forged relay refusal, then needs a click", async ({
+  actor,
+  leaks,
+  canary,
+  baseURL,
+}) => {
+  const secret = canaryKey(canary.fork("secret")).text;
+  leaks.watchKey("link secret", secret);
+  const linkId = canary.fork("link id").bytes(16).toString("base64url");
+  const { page: recipient } = await actor("recipient");
+  // No server behind the socket: every `join` gets a refusal of the relay at once.
+  const joins: string[] = [];
+  await recipient.routeWebSocket("/signal", (ws) => {
+    ws.onMessage((text) => {
+      const message = JSON.parse(text.toString()) as Signal;
+      if (message.t === "join") {
+        joins.push(message.attempt ?? "");
+        ws.send(JSON.stringify({ t: "refused", reason: "turn" }));
+      }
+    });
+  });
+  await recipient.goto(`${baseURL}/r/${linkId}#${secret}`);
+  const failed = recipient.getByText("Couldn't connect to the sender's computer");
+  await expect(failed).toBeVisible();
+  // The first attempt and 4 restarts, each a new attempt.
+  expect(joins.length, "joins before the click").toBe(5);
+  expect(new Set(joins).size, "distinct attempts").toBe(5);
+
+  // A click allows 4 more.
+  await recipient.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => joins.length).toBe(10);
+  await expect(failed).toBeVisible();
+  expect(new Set(joins).size, "distinct attempts").toBe(10);
+  expect(joins.length, "joins after the click").toBe(10);
 });
 
 test("a sender whose setup fails with the relay off shows a failed connection", async ({

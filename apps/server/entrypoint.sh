@@ -7,4 +7,12 @@ if [ "${RELAY_MASTER+set}" != set ]; then
 fi
 printf '%s\n' "$RELAY_MASTER" >"$RELAY_MASTER_FILE"
 unset RELAY_MASTER
+if [ "${SLACK_SIGNING_SECRET+set}" = set ] && [ -n "${SLACK_SIGNING_SECRET_FILE-}" ]; then
+  printf '%s\n' "$SLACK_SIGNING_SECRET" >"$SLACK_SIGNING_SECRET_FILE"
+fi
+unset SLACK_SIGNING_SECRET
+if [ "${SLACK_TARGET_KEY+set}" = set ] && [ -n "${SLACK_TARGET_KEY_FILE-}" ]; then
+  printf '%s\n' "$SLACK_TARGET_KEY" >"$SLACK_TARGET_KEY_FILE"
+fi
+unset SLACK_TARGET_KEY
 exec "$@"
