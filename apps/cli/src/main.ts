@@ -152,7 +152,7 @@ if (sending) {
   // With --browser the page checks it itself.
   const name = basename(path);
   const type = fileType(name);
-  if (hasForbiddenCharacters(name) || hasForbiddenCharacters(type)) {
+  if (hasForbiddenCharacters(name)) {
     fail(
       "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
     );

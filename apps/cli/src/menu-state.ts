@@ -25,7 +25,7 @@ export type Key =
 export const MAX_NAME = 40;
 
 /** The file's META fields, which the sender's name must fit beside. */
-export type FileMeta = { readonly name: string; readonly type: string; readonly size: number };
+type FileMeta = { readonly name: string; readonly type: string; readonly size: number };
 
 export type MenuState = {
   readonly phase: "setup" | "sending";

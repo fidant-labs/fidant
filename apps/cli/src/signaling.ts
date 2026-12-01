@@ -6,12 +6,12 @@
 import { signalingUrlFrom } from "@fidant/transfer/signaling-list";
 import { errorCode, reachProblem } from "./reach.ts";
 
-export const SIGNALS_PATH = "/signals.json";
+const SIGNALS_PATH = "/signals.json";
 /** Far above any real list; a bigger answer is not one. */
 export const MAX_SIGNALS_BYTES = 64 * 1024;
 const TIMEOUT_MS = 10_000;
 
-export type Signaling = { url: string } | { problem: string };
+type Signaling = { url: string } | { problem: string };
 
 /** The signaling address of a page loaded from the origin itself. */
 export function sameHostSignaling(origin: string): string {
