@@ -1284,12 +1284,26 @@ async function rejoin(h: Harness, servers: RTCIceServer[] = freshServers) {
   await h.relay(ice("other"));
 }
 
-/** An open sender, or an open recipient that counts its onStalled calls and collects its onPath values. */
-async function openPeer(side: "s" | "r", servers = relayServers) {
+/**
+ * An open sender, or an open recipient that counts its onStalled calls and collects its onPath
+ * values. `joins` is what the recipient's onStalled returns.
+ */
+async function openPeer(side: "s" | "r", servers = relayServers, joins?: boolean) {
   resetFake(side === "s" ? SENDER_FP : RECIPIENT_FP);
-  const seen = { stalled: 0, paths: [] as string[] };
+  const seen = { stalled: 0, disconnected: 0, paths: [] as string[] };
   const h = await harness(side, undefined, servers, true, true, {
-    ...(side === "r" ? { onStalled: () => seen.stalled++ } : {}),
+    ...(side === "r"
+      ? {
+          onStalled: () => {
+            seen.stalled++;
+            return joins;
+          },
+        }
+      : {
+          onDisconnected: () => {
+            seen.disconnected++;
+          },
+        }),
     onPath: (path) => seen.paths.push(path),
   });
   if (side === "s") {
@@ -1399,7 +1413,11 @@ test("a rejoined sender refuses a restart-answer with another certificate", asyn
 test("the recipient asks on each drop after its channel opened, and the sender never", async () => {
   resetFake(RECIPIENT_FP);
   let stalled = 0;
-  const before = await harness("r", undefined, [], true, true, { onStalled: () => stalled++ });
+  const before = await harness("r", undefined, [], true, true, {
+    onStalled: () => {
+      stalled++;
+    },
+  });
   await before.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
   setState(lastPc(), "disconnected");
   assert.equal(stalled, 0);
@@ -1413,7 +1431,11 @@ test("the recipient asks on each drop after its channel opened, and the sender n
   assert.deepEqual(recipient.closes, []);
 
   resetFake(SENDER_FP);
-  const sender = await harness("s", undefined, [], true, true, { onStalled: () => stalled++ });
+  const sender = await harness("s", undefined, [], true, true, {
+    onStalled: () => {
+      stalled++;
+    },
+  });
   await sender.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
   await sender.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
   openChannel(lastPc());
@@ -1494,20 +1516,26 @@ test("a recipient that took the fallback's restart-offer still answers a recover
   resetFake(RECIPIENT_FP);
   let stalled = 0;
   const recipient = await harness("r", undefined, relayServers, true, true, {
-    onStalled: () => stalled++,
+    onStalled: () => {
+      stalled++;
+    },
   });
   await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
   await recipient.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
   const pc = lastPc();
   setState(pc, "connected");
   openChannel(pc);
+  setState(pc, "disconnected");
+  assert.equal(stalled, 1);
   setState(pc, "failed");
-  assert.equal(stalled, 0, "failed with no deadline closes without asking");
+  assert.equal(stalled, 1, "failed after disconnected with no deadline closes without asking");
   assert.deepEqual(recipient.closes, [{ reason: "connection-failed", detail: undefined }]);
 
   resetFake(RECIPIENT_FP);
   const again = await harness("r", undefined, relayServers, true, true, {
-    onStalled: () => stalled++,
+    onStalled: () => {
+      stalled++;
+    },
   });
   await again.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
   await again.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
@@ -1515,7 +1543,7 @@ test("a recipient that took the fallback's restart-offer still answers a recover
   setState(next, "connected");
   openChannel(next);
   setState(next, "disconnected");
-  assert.equal(stalled, 1);
+  assert.equal(stalled, 2);
   await rejoin(again);
   // This connection had added the relay, so it takes the new TURN servers.
   assert.deepEqual(next.configured, [relayServers, freshServers]);
@@ -1657,6 +1685,78 @@ test("failed with no rejoined closes at once", async (t) => {
     assert.deepEqual(h.closes, [{ reason: "connection-failed", detail: undefined }], side);
     assert.equal(h.seen.stalled, side === "r" ? 1 : 0);
   }
+});
+
+test("a sender whose open connection goes straight to failed closes at once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const sender = await openPeer("s");
+  setState(sender.pc, "failed");
+  assert.deepEqual(sender.closes, [{ reason: "connection-failed", detail: undefined }]);
+  assert.equal(sender.seen.disconnected, 0);
+});
+
+test("a recipient whose open connection goes straight to failed asks, and recovers", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const recipient = await openPeer("r");
+  setState(recipient.pc, "failed");
+  assert.deepEqual(recipient.closes, []);
+  assert.equal(recipient.seen.stalled, 1);
+  await rejoin(recipient);
+  const offer = sdpWith(SENDER_FP, "s2");
+  await recipient.relay({ kind: "restart-offer", sdp: offer });
+  assert.equal(recipient.pc.remoteDescription?.sdp, offer);
+  assert.equal((await kinds(recipient, 3)).at(-1), "restart-answer");
+  setState(recipient.pc, "connected");
+  await recipient.relay(ice("other"));
+  assert.deepEqual(recipient.seen.paths, ["direct"]);
+  t.mock.timers.tick(RECOVERY_TIMEOUT_MS * 2);
+  assert.deepEqual(recipient.closes, []);
+  assert.equal(recipient.seen.stalled, 1);
+
+  // Back at connected, the next straight failed asks again.
+  setState(recipient.pc, "failed");
+  assert.equal(recipient.seen.stalled, 2);
+  assert.deepEqual(recipient.closes, []);
+});
+
+test("a straight failed's deadline counts from that failed, and a rejoined doesn't move it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const recipient = await openPeer("r");
+  setState(recipient.pc, "failed");
+  t.mock.timers.tick(10_000);
+  await rejoin(recipient);
+  t.mock.timers.tick(RECOVERY_TIMEOUT_MS - 10_000 - 1);
+  assert.deepEqual(recipient.closes, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(recipient.closes, [{ reason: "connection-failed", detail: undefined }]);
+  assert.equal(recipient.seen.stalled, 1);
+});
+
+test("a recipient whose page won't join again closes at once on a straight failed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const recipient = await openPeer("r", relayServers, false);
+  // The answer counts only on a straight failed.
+  setState(recipient.pc, "disconnected");
+  setState(recipient.pc, "connected");
+  assert.deepEqual(recipient.closes, []);
+  setState(recipient.pc, "failed");
+  assert.deepEqual(recipient.closes, [{ reason: "connection-failed", detail: undefined }]);
+  assert.equal(recipient.seen.stalled, 2);
+});
+
+test("a recipient that goes straight to failed before its channel opened closes without asking", async () => {
+  resetFake(RECIPIENT_FP);
+  let stalled = 0;
+  const recipient = await harness("r", undefined, [], true, true, {
+    onStalled: () => {
+      stalled++;
+    },
+  });
+  await recipient.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  setState(lastPc(), "connected");
+  setState(lastPc(), "failed");
+  assert.deepEqual(recipient.closes, [{ reason: "connection-failed", detail: undefined }]);
+  assert.equal(stalled, 0);
 });
 
 test("connected ends the deadline, and the next drop gets its own", async (t) => {
