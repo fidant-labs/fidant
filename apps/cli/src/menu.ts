@@ -9,6 +9,7 @@ import { basename } from "node:path";
 import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
+import { printable } from "./printable.ts";
 import { createSender, type Sender, settled } from "./sender.ts";
 
 export type MenuOptions = {
@@ -231,7 +232,7 @@ export async function runMenu(options: MenuOptions): Promise<number> {
     // A summary that stays in the scrollback: names and outcomes, never links.
     for (const recipient of senderState?.recipients ?? []) {
       stdout.write(
-        `${recipient.name}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay)}\n`,
+        `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay)}\n`,
       );
     }
   }

@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const main = fileURLToPath(new URL("./main.ts", import.meta.url));
+
+/** Runs the command without a terminal, so the menu stays closed. */
+function run(args: string[]): Promise<{ code: number | null; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [main, ...args], { timeout: 5000 }, (error, _stdout, stderr) =>
+      resolve({ code: error ? ((error as { code?: number }).code ?? null) : 0, stderr }),
+    );
+  });
+}
+
+// Nothing listens there, so a reach check would fail with another message.
+const UNREACHABLE = ["--origin", "https://127.0.0.1:9"];
+
+test("--browser refuses the sender's own options instead of ignoring them", async () => {
+  for (const [flag, name] of [
+    ["--relay", "--relay"],
+    ["--to=Anna", "--to"],
+    ["-y", "--no-interactive"],
+  ] as const) {
+    const result = await run(["--browser", "--no-open", flag, ...UNREACHABLE, main]);
+    assert.equal(result.code, 1, flag);
+    assert.match(result.stderr, new RegExp(`${name} can't be used with --browser`), flag);
+  }
+});
+
+test("--to without the menu is refused before the server is checked", async () => {
+  const result = await run(["--to", "Anna", ...UNREACHABLE, main]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /--to needs the menu/);
+});

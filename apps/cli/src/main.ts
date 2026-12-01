@@ -9,6 +9,7 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { handoffUrl, startHandoff } from "./handoff.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
+import { printable } from "./printable.ts";
 import { waitMilliseconds } from "./wait.ts";
 
 const usage = `Usage: fidant [options] <file>
@@ -81,6 +82,17 @@ const sending = !values.browser;
 if (files.length !== 1) {
   fail(`name one file.\n\n${usage}`);
 }
+if (values.browser) {
+  // The send page chooses these itself; taking them here would silently drop them.
+  const ignored = [
+    values.to && "--to",
+    values.relay && "--relay",
+    values["no-interactive"] && "--no-interactive",
+  ].filter(Boolean);
+  if (ignored.length > 0) {
+    fail(`${ignored.join(", ")} can't be used with --browser: choose that on the send page.`);
+  }
+}
 
 let origin: string;
 try {
@@ -99,9 +111,16 @@ if (waitMs === undefined) {
 }
 
 const path = resolve(files[0] as string);
-const info = await stat(path).catch(() => fail(`cannot read ${path}`));
+const info = await stat(path).catch(() => fail(`cannot read ${printable(path)}`));
 if (!info.isFile()) {
-  fail(`${path} is not a file`);
+  fail(`${printable(path)} is not a file`);
+}
+
+const relay = values.relay ?? false;
+const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
+const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
+if (sending && !menuOpen && names.length > 0) {
+  fail("--to needs the menu; without it the command makes one link.");
 }
 
 if (sending) {
@@ -110,13 +129,6 @@ if (sending) {
   if (problem) {
     fail(problem);
   }
-}
-
-const relay = values.relay ?? false;
-const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
-const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
-if (sending && !menuOpen && names.length > 0) {
-  fail("--to needs the menu; without it the command makes one link.");
 }
 if (sending && menuOpen) {
   const { runMenu } = await import("./menu.ts");
@@ -137,7 +149,7 @@ const timer = setTimeout(() => {
 if (values["no-open"]) {
   console.log(`Open this address in your browser:\n  ${url}`);
 } else {
-  console.log(`Opening ${origin} in your browser with ${basename(path)}…`);
+  console.log(`Opening ${origin} in your browser with ${printable(basename(path))}…`);
   openBrowser(url);
 }
 

@@ -130,3 +130,24 @@ test("a recipient back to waiting after an error says why, with or without a rel
   );
   assert.match(text({ status: "waiting" }), /Anna\s+waiting for them to open the link/);
 });
+
+test("names, notices and messages reach the terminal without control or format characters", () => {
+  const evil = "a\x1b]52;c;cHduZWQ=\x07b‮c\x9bd";
+  const setup = render({
+    menu: { ...initialMenu([evil], false), notice: `Copied ${evil}'s link.` },
+    file: { name: `${evil}.txt`, size: 1 },
+    style: plain,
+    messages: [`${evil}: the connection closed.`],
+  });
+  const sending = render({
+    menu: { phase: "sending", relay: false, names: [], cursor: 0 },
+    file,
+    style: plain,
+    sender: { recipients: [recipient(evil, {})] },
+  });
+  for (const line of [...setup, ...sending]) {
+    assert.doesNotMatch(line, /[\p{Cc}\p{Cf}]/u, JSON.stringify(line));
+  }
+  assert.ok(setup.some((line) => line.includes("a?]52;c;cHduZWQ=?b?c?d.txt")));
+  assert.ok(sending.some((line) => line.includes("a?]52;c;cHduZWQ=?b?c?d")));
+});

@@ -55,9 +55,11 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function start(relay: boolean): Promise<Harness> {
+async function start(relay: boolean, setupTimeoutMs?: number): Promise<Harness> {
   const sent: ClientMessage[] = [];
   const peers: Harness["peers"] = [];
+  // Wakes a join waiting for its peer, which comes after the signal key's WebCrypto derivation.
+  let peerMade: (() => void) | undefined;
   const configs: RTCConfiguration[] = [];
   const listeners: ((message: ServerMessage) => void)[] = [];
   const opens: (() => void)[] = [];
@@ -84,6 +86,7 @@ async function start(relay: boolean): Promise<Harness> {
     origin: "https://fidant.test",
     relay,
     log() {},
+    ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
     connect: () => client,
     rtc: fakeRtc(configs),
     createPeer(options) {
@@ -104,6 +107,7 @@ async function start(relay: boolean): Promise<Harness> {
           record.closed = true;
         },
       } as unknown as Peer;
+      peerMade?.();
       return peer;
     },
   });
@@ -128,11 +132,16 @@ async function start(relay: boolean): Promise<Harness> {
       const last = hosts.at(-1);
       const turn = last?.t === "host" && (last.turn || (last.turnLinks ?? []).includes(linkId));
       const before = peers.length;
+      const made = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("no peer within 5 s")), 5000);
+        peerMade = () => {
+          clearTimeout(timer);
+          peerMade = undefined;
+          resolve();
+        };
+      });
       receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn });
-      // The signal key is derived before the peer is made.
-      for (let i = 0; i < 50 && peers.length === before; i++) {
-        await new Promise((resolve) => setImmediate(resolve));
-      }
+      await made;
       const peer = peers.at(-1);
       assert.ok(peer && peers.length === before + 1, "a peer was made for the join");
       return peer;
@@ -177,6 +186,7 @@ test("with the relay allowed, a stall grants the link and the next join connects
 
   assert.equal(first.closed, true, "the stalled connection is closed");
   assert.deepEqual(h.sent.slice(before), [
+    { t: "path", link: linkId, path: "failed" },
     { t: "host", links: [linkId], turn: false, turnLinks: [linkId] },
     { t: "refuse", link: linkId, attempt: "a1", reason: "turn" },
   ]);
@@ -187,8 +197,8 @@ test("with the relay allowed, a stall grants the link and the next join connects
   assert.equal(hasTurn(h.configs[1]?.iceServers), true, "TURN from the start");
 });
 
-test("with the relay refused, a stall neither grants nor refuses", async () => {
-  const h = await start(false);
+test("with the relay refused, a stall reports nothing and the deadline reports the path failed", async () => {
+  const h = await start(false, 50);
   h.open();
   const linkId = h.sender.add("Anna");
   assert.ok(linkId);
@@ -197,16 +207,94 @@ test("with the relay refused, a stall neither grants nor refuses", async () => {
   const before = h.sent.length;
   first.onSetupStalled?.();
 
-  const after = h.sent.slice(before);
-  assert.equal(
-    after.some((m) => m.t === "refuse"),
-    false,
-  );
+  // No ask, which the command can't answer: the attempt runs on, marked stalled, and the
+  // path stays unreported, because the direct route can still open before the deadline.
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(first.closed, false);
+  const stalled = h.sender.state().recipients[0];
+  assert.equal(stalled?.status, "connecting");
+  assert.equal(stalled?.stalled, true);
+  assert.equal(stalled?.ask, undefined);
+
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "path", link: linkId, path: "failed" },
+    { t: "refuse", link: linkId, attempt: "a1", reason: "drop" },
+  ]);
+  assert.equal(first.closed, true);
+  const ended = h.sender.state().recipients[0];
+  assert.equal(ended?.status, "waiting");
+  assert.equal(ended?.noRelay, true);
   assert.equal(
     h.sent.some((m) => m.t === "host" && m.turnLinks !== undefined),
     false,
   );
   assert.equal(hasTurn(h.configs[0]?.iceServers), false);
+});
+
+const ATTEMPT = "AAAAAAAAAAAAAAAAAAAAAA";
+
+test("with the relay refused, a direct route that opens after the stall reports its real path", async () => {
+  const h = await start(false, 50);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, ATTEMPT);
+  h.receive({ t: "turn-up", link: linkId, attempt: ATTEMPT });
+  const before = h.sent.length;
+  first.onSetupStalled?.();
+  // An open channel that never answers: the transfer stays in flight past the deadline.
+  const channel = Object.assign(new EventTarget(), {
+    readyState: "open",
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    send() {},
+    close() {},
+  });
+  first.onOpen?.(
+    channel as unknown as RTCDataChannel,
+    {
+      maxMessageSize: 65536,
+      path: Promise.resolve("direct"),
+    } as unknown as Parameters<NonNullable<PeerOptions["onOpen"]>>[1],
+  );
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const after = h.sent.slice(before);
+  assert.deepEqual(
+    after.filter((m) => m.t === "path"),
+    [{ t: "path", link: linkId, path: "direct" }],
+  );
+  assert.equal(
+    after.some((m) => m.t === "refuse"),
+    false,
+  );
+});
+
+test("a stall without a relay up sends nothing and only marks the recipient", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, "a1");
+  const before = h.sent.length;
+  first.onSetupStalled?.();
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(h.sender.state().recipients[0]?.stalled, true);
+});
+
+test("a stall of a replaced connection is ignored", async () => {
+  const h = await start(true);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, "a1");
+  h.receive({ t: "left", link: linkId });
+  await h.join(linkId, "a2");
+  h.receive({ t: "turn-up", link: linkId, attempt: "a2" });
+  const before = h.sent.length;
+  first.onSetupStalled?.();
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
 });
 
 test("a bad-message after a host with turnLinks drops the grants", async () => {

@@ -13,6 +13,7 @@ import {
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
 import { MAX_NAME, type MenuState, setupRows } from "./menu-state.ts";
+import { printable } from "./printable.ts";
 
 export type Style = {
   bold(text: string): string;
@@ -152,7 +153,11 @@ function cursorLine(selected: boolean, text: string, style: Style): string {
 
 export function render(input: ViewInput): string[] {
   const { menu, file, style } = input;
-  const lines = ["", `  ${style.bold(file.name)}  ${style.dim(formatBytes(file.size))}`, ""];
+  const lines = [
+    "",
+    `  ${style.bold(printable(file.name))}  ${style.dim(formatBytes(file.size))}`,
+    "",
+  ];
   const editLine = () =>
     `  ${style.bold("Name:")} ${menu.editing ?? ""}${style.inverse(" ")}  ${style.dim(`(Enter adds, Esc cancels, up to ${MAX_NAME} characters)`)}`;
 
@@ -166,7 +171,7 @@ export function render(input: ViewInput): string[] {
       lines.push(`    ${style.dim("none yet")}`);
     }
     menu.names.forEach((name, i) => {
-      lines.push(cursorLine(menu.cursor === i + 1, `  ${name}`, style));
+      lines.push(cursorLine(menu.cursor === i + 1, `  ${printable(name)}`, style));
     });
     lines.push(
       menu.editing === undefined
@@ -191,7 +196,9 @@ export function render(input: ViewInput): string[] {
         style,
         menu.relay,
       );
-      lines.push(cursorLine(menu.cursor === i, `${pad(recipient.name, width)}${status}`, style));
+      lines.push(
+        cursorLine(menu.cursor === i, `${pad(printable(recipient.name), width)}${status}`, style),
+      );
       if (menu.shown === recipient.linkId) {
         lines.push(`      ${recipient.url}`);
         lines.push(`      ${style.dim("This link holds the key to the file. s hides it.")}`);
@@ -209,10 +216,10 @@ export function render(input: ViewInput): string[] {
     lines.push(`  ${style.dim("↑↓ move · c copy link · s show link · a add · d remove · q quit")}`);
   }
   if (menu.notice) {
-    lines.push("", `  ${menu.notice}`);
+    lines.push("", `  ${printable(menu.notice)}`);
   }
   for (const message of input.messages ?? []) {
-    lines.push(`  ${style.dim(message)}`);
+    lines.push(`  ${style.dim(printable(message))}`);
   }
   return lines;
 }

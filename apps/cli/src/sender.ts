@@ -9,9 +9,11 @@
 // What the page does that this does not, yet (FID-519):
 // - Relay: the command hosts as the page does with its relay box unticked, so
 //   every attempt starts direct, with STUN only and no allocation. When one
-//   stalls (decision 0036) and the run allows the relay, the reducer answers
-//   the ask at once: the link gets a grant (`turnLinks`), the waiting attempt
-//   is refused with "turn" and the recipient's page joins again. The page
+//   stalls (decision 0036) with a relay up, it reports the path `failed`. If the
+//   run allows the relay, the reducer answers the ask at once: the link gets a
+//   grant (`turnLinks`), the waiting attempt is refused with "turn" and the
+//   recipient's page joins again. If not, nobody is asked (FID-535): the attempt
+//   runs into its setup timeout, which refuses it. The page
 //   adds TURN to the stalled connection and restarts ICE instead, which
 //   node-datachannel can't do, so here the new attempt's connection has the
 //   TURN servers from the start. For the same reason there is no recovery
@@ -59,6 +61,8 @@ export type SenderOptions = {
   connect?: (options: { url: string }) => SignalingClient;
   createPeer?: typeof createSenderPeer;
   rtc?: typeof RTCPeerConnection;
+  /** For tests: how long an attempt may take to open. SETUP_TIMEOUT_MS without it. */
+  setupTimeoutMs?: number;
 };
 
 export type Sender = {
@@ -135,6 +139,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createSenderPeer;
   const baseRtc = options.rtc ?? NodeRTC;
+  const setupTimeoutMs = options.setupTimeoutMs ?? SETUP_TIMEOUT_MS;
   const signaling = connect({ url: signalingUrlFor(origin) });
   let connected = false;
   // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
@@ -188,7 +193,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         log(`${nameOf(linkId)}: the connection did not open in time.`);
         dispatch({ type: "timeout", linkId });
       }
-    }, SETUP_TIMEOUT_MS);
+    }, setupTimeoutMs);
 
     const signalKey = await deriveSignalKey(recipient.secret, linkId);
     if (connection.abort.signal.aborted) {
@@ -212,7 +217,21 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       onPath,
       onDisconnected: host,
       onSetupStalled() {
-        dispatch({ type: "stalled", linkId, allowRelay: relay });
+        if (connections.get(linkId) !== connection) {
+          return;
+        }
+        // With the relay allowed the stall ends this attempt, so the direct route has failed:
+        // say so now, as the page does. Refused, the attempt keeps trying until its setup
+        // timeout, which reports `failed` if nothing connects; a late direct open reports its
+        // real path instead.
+        const latest = findRecipient(state, linkId);
+        if (relay && latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
+          sendPath(linkId, connection, "failed");
+        }
+        // With the relay allowed this grants it and refuses the attempt with "turn", so the
+        // recipient's page joins again. Refused, there is no ask, which this command can't
+        // answer (FID-535): the attempt runs into its setup timeout above (`noAsk`).
+        dispatch({ type: "stalled", linkId, allowRelay: relay, noAsk: true });
       },
       onOpen(channel, info) {
         clearTimeout(connection.deadline);

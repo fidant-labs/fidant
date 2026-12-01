@@ -1,6 +1,7 @@
 // The terminal side of `fidant send`: prints the link on stdout and status and
 // progress on stderr, and turns the outcome into an exit code.
 
+import { printable } from "./printable.ts";
 import { send } from "./send.ts";
 
 function megabytes(bytes: number): string {
@@ -14,7 +15,7 @@ export async function runSend(options: {
   waitMs: number;
   relay?: boolean;
 }): Promise<number> {
-  const log = (line: string) => console.error(line);
+  const log = (line: string) => console.error(printable(line));
   let shown = -1;
   const outcome = await send({
     path: options.path,
