@@ -186,7 +186,7 @@ const traces: TraceTexts = {
       "Added to this connection, so it can see both browsers' IP addresses, even if a direct route wins.",
     relayCarries: () => "Carries the encrypted data between the two browsers. It can't unlock it.",
     cdnPath: ({ link }) =>
-      `Saw this page's address, which holds the whole link ID ${id(link)}, and this browser's IP address, never the part of the link that unlocks it. It has its request logs off. Its own reports keep the 150 most requested page addresses of each day, without IP addresses. Not read yet: whether they keep this address as asked, with the link ID, or the name of the stored page file sent in its place, which holds no link ID.`,
+      `Saw this page's address, which holds the whole link ID ${id(link)}, and this browser's IP address, never the part of the link that unlocks it. It has its request logs off. Its own reports keep the 150 most requested page addresses of each day, without IP addresses. Not read yet: whether they keep this address as asked, with the link ID, or the name of the stored page sent in its place, which holds no link ID.`,
     linkKey: ({ link }) =>
       `Link ${id(link)} and the part that unlocks it, only in this tab's memory.`,
     relayCredentials: () => "Relay credentials from our server.",
@@ -1470,7 +1470,7 @@ export const en = {
             ],
             [
               "",
-              "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the stored page files sent in their place, which hold no link ID.",
+              "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the stored pages sent in their place, which hold no link ID.",
             ],
           ],
         },

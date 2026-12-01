@@ -144,7 +144,7 @@ const traces: TraceTexts = {
     relayCarries: () =>
       "För krypterad data mellan de två webbläsarna. Reläet kan inte låsa upp den.",
     cdnPath: ({ link }) =>
-      `Såg den här sidans adress, som innehåller hela länk-ID:t ${id(link)}, och den här webbläsarens IP-adress, aldrig den del av länken som låser upp den. CDN:et har sina loggar över förfrågningar avstängda. Dess egna rapporter sparar de 150 mest hämtade sidadresserna för varje dag, utan IP-adresser. Inte kontrollerat än: om de sparar adressen som webbläsaren bad om, med länk-ID:t, eller namnet på sidfilen i vår lagring som skickas i stället, utan länk-ID.`,
+      `Såg den här sidans adress, som innehåller hela länk-ID:t ${id(link)}, och den här webbläsarens IP-adress, aldrig den del av länken som låser upp den. CDN:et har sina loggar över förfrågningar avstängda. Dess egna rapporter sparar de 150 mest hämtade sidadresserna för varje dag, utan IP-adresser. Inte kontrollerat än: om de sparar adressen som webbläsaren bad om, med länk-ID:t, eller namnet på den lagrade sidan som skickas i stället, utan länk-ID.`,
     linkKey: ({ link }) =>
       `Länk ${id(link)} och den del som låser upp den, bara i den här flikens minne.`,
     relayCredentials: () => "Inloggningsuppgifter till reläet, från vår server.",
@@ -1425,7 +1425,7 @@ export const sv: Messages = {
             ],
             [
               "",
-              "Inte kontrollerat än: om adresserna i de rapporterna är de som webbläsarna bad om, som för en mottagares sida innehåller länk-ID:t, eller namnen på sidfilerna i vår lagring som skickas i stället, som inte innehåller länk-ID:t.",
+              "Inte kontrollerat än: om adresserna i de rapporterna är de som webbläsarna bad om, som för en mottagares sida innehåller länk-ID:t, eller namnen på de lagrade sidorna som skickas i stället, som inte innehåller länk-ID:t.",
             ],
           ],
         },
