@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { en } from "../i18n/en.ts";
 import { sv } from "../i18n/sv.ts";
-import { liftMailto, RELAY_MAX_BYTES, relayFits } from "./relay-limit.ts";
+import { liftMailto, RELAY_MAX_BYTES, relayFits, relayTickable } from "./relay-limit.ts";
 
 const bodyOf = (url: string) =>
   new URLSearchParams(url.slice(url.indexOf("?") + 1)).get("body") ?? "";
@@ -12,6 +12,15 @@ test("relayFits allows up to the limit and anything when exempt", () => {
   assert.equal(relayFits(10_000_000_000, false), true);
   assert.equal(relayFits(10_000_000_001, false), false);
   assert.equal(relayFits(10 ** 12, true), true);
+});
+
+test("relayTickable allows a secret always, and a file only once chosen and while it fits", () => {
+  assert.equal(relayTickable(true, undefined, false), true);
+  assert.equal(relayTickable(false, undefined, false), false);
+  assert.equal(relayTickable(false, undefined, true), false);
+  assert.equal(relayTickable(false, 10_000_000_000, false), true);
+  assert.equal(relayTickable(false, 10_000_000_001, false), false);
+  assert.equal(relayTickable(false, 10_000_000_001, true), true);
 });
 
 test("liftMailto writes to limit@relay.fidant.se and encodes the subject and body", () => {

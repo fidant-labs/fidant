@@ -116,7 +116,7 @@ import {
   notifyPermission,
 } from "../lib/notify.ts";
 import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
-import { liftMailto, relayFits } from "../lib/relay-limit.ts";
+import { liftMailto, relayFits, relayTickable } from "../lib/relay-limit.ts";
 import { hashFile, sendFile } from "../lib/send-file.ts";
 import {
   armedLinks,
@@ -312,6 +312,7 @@ export function SendPage({
   const fitsRelay = (chosen: File | undefined, net: NetworkMessage | undefined) =>
     relayFits(text ? 0 : (chosen?.size ?? 0), net?.relayExempt ?? false);
   const fits = fitsRelay(file, network);
+  const tickable = relayTickable(text, file?.size, network?.relayExempt ?? false);
   const [textLength, setTextLength] = useState(0);
   const [canAskToNotify, setCanAskToNotify] = useState(false);
   // Step 2 appears on Continue and stays: its links outlive any later change to step 1.
@@ -354,13 +355,12 @@ export function SendPage({
   // server after the `host` that carries its grant (decision 0036).
   const heldTurnRefusalsRef = useRef<{ linkId: string; attempt: string }[]>([]);
 
-  // Over 10 GB, never the relay: the server must see what a sender who never allowed it sends.
   const relayFitsNow = () => fitsRelay(fileRef.current?.file, networkRef.current);
-  const relayAllowed = () => allowRelayRef.current && relayFitsNow();
-  const rehostIfRelayChanges = (change: () => void) => {
-    const before = relayAllowed();
-    change();
-    if (relayAllowed() !== before) {
+  // The box is ticked only while the relay fits, so `turn` never needs the size (decision 0039).
+  const untickRelay = () => {
+    if (allowRelayRef.current) {
+      allowRelayRef.current = false;
+      setAllowRelay(false);
       host();
     }
   };
@@ -375,7 +375,7 @@ export function SendPage({
     signalingRef.current?.send({
       t: "host",
       links,
-      turn: relayAllowed(),
+      turn: allowRelayRef.current,
       ...(grants.length > 0 && { turnLinks: grants }),
     });
     const held = heldTurnRefusalsRef.current;
@@ -556,7 +556,7 @@ export function SendPage({
         if (latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
           sendPath(linkId, connection, "failed");
         }
-        dispatch({ type: "stalled", linkId, allowRelay: relayAllowed() });
+        dispatch({ type: "stalled", linkId, allowRelay: allowRelayRef.current });
       },
       onClose(reason, _detail, name) {
         trace({ t: "peer-closed", link: linkId });
@@ -766,7 +766,7 @@ export function SendPage({
             attempt: message.attempt,
             iceServers: message.iceServers,
             turn: message.turn,
-            allowRelay: relayAllowed(),
+            allowRelay: allowRelayRef.current,
           });
           break;
         case "left": {
@@ -815,9 +815,11 @@ export function SendPage({
           setMail(message.mail);
           break;
         case "network":
-          rehostIfRelayChanges(() => {
-            networkRef.current = message;
-          });
+          // Losing the exemption unticks the box whatever the file's size, as a new file does.
+          if (networkRef.current?.relayExempt && !message.relayExempt) {
+            untickRelay();
+          }
+          networkRef.current = message;
           setNetwork(message);
           break;
         case "email":
@@ -928,9 +930,7 @@ export function SendPage({
     hashAbortRef.current = undefined;
     setFile(chosen);
     if (!chosen) {
-      rehostIfRelayChanges(() => {
-        fileRef.current = undefined;
-      });
+      fileRef.current = undefined;
       setHash({ status: "none" });
       return;
     }
@@ -938,9 +938,7 @@ export function SendPage({
     hashAbortRef.current = controller;
     const sha256 = hashFile(chosen, controller.signal);
     // Hashed once; every recipient's transfer awaits the same promise.
-    rehostIfRelayChanges(() => {
-      fileRef.current = { file: chosen, sha256 };
-    });
+    fileRef.current = { file: chosen, sha256 };
     setHash({ status: "preparing" });
     sha256.then(
       (digest) => {
@@ -963,6 +961,8 @@ export function SendPage({
       !!chosen && (hasForbiddenCharacters(chosen.name) || hasForbiddenCharacters(chosen.type));
     const fits = !chosen || (!unsafe && metaFits(chosen));
     setFileError(fits ? "" : unsafe ? "unsafe" : "tooLong");
+    // Any change, of any size: unticking only for a file over 10 GB would tell the server its size.
+    untickRelay();
     // Clear the input so it does not show a file that will not be sent.
     if (!fits) {
       input.value = "";
@@ -1677,15 +1677,15 @@ export function SendPage({
                 type="checkbox"
                 id={id("allow-relay")}
                 class="mt-0.5 size-4 flex-none accent-primary"
-                checked={allowRelay && fits}
-                disabled={!fits}
+                checked={allowRelay}
+                disabled={!tickable}
                 aria-describedby={`${id("allow-relay")}-description`}
                 onChange={(event) => {
                   const checked = event.currentTarget.checked;
                   allowRelayRef.current = checked;
                   setAllowRelay(checked);
                   // Ticking it answers every open ask, so no recipient is left waiting.
-                  if (checked && relayFitsNow()) {
+                  if (checked) {
                     dispatchRef.current({ type: "allow" });
                   }
                   host();

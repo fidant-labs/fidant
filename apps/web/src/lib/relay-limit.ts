@@ -7,6 +7,10 @@ export function relayFits(size: number, exempt: boolean): boolean {
   return exempt || size <= RELAY_MAX_BYTES;
 }
 
+export function relayTickable(secret: boolean, size: number | undefined, exempt: boolean): boolean {
+  return secret || (size !== undefined && relayFits(size, exempt));
+}
+
 export function liftMailto(
   address: string | undefined,
   reason: LiftReason,

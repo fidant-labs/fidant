@@ -600,7 +600,51 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
   });
 });
 
-/** The sender's frames from the first `host` naming the link, through the stall and its alerts. */
+/** The sender's frames since its socket opened, without `relay` frames or attempt IDs, with its link's ID read as `link`. */
+async function sentFrames(seen: Observed, linkId: string) {
+  const named = (ids: unknown) => (ids as string[]).map((id) => (id === linkId ? "link" : id));
+  return (await seen.records()).flatMap((record): Record<string, unknown>[] => {
+    if (record.type !== "frame-sent") {
+      return [];
+    }
+    const { attempt: _attempt, ...m } = JSON.parse(record.payload) as Record<string, unknown>;
+    if (m.t === "relay") {
+      return [];
+    }
+    return [
+      {
+        ...m,
+        ...("link" in m && { link: named([m.link])[0] }),
+        ...("links" in m && { links: named(m.links) }),
+        ...("turnLinks" in m && { turnLinks: named(m.turnLinks) }),
+      },
+    ];
+  });
+}
+
+/** Opens /send and waits for the `host` its socket sends on open, so every step after it reaches the server. */
+async function openSend(sender: Page, seen: Observed) {
+  await sender.goto("/send");
+  await expect
+    .poll(async () => (await signals(seen, "frame-sent", "host")).length)
+    .toBeGreaterThan(0);
+}
+
+/** Chooses another file in step 1, and waits for the frame that focuses the name field, so no later fill lands there. */
+async function replaceFile(sender: Page, file: Parameters<Page["setInputFiles"]>[1]) {
+  await sender.locator("#file").setInputFiles(file);
+  await expect(sender.getByLabel("Your name").filter({ visible: true })).toBeFocused();
+}
+
+/** Clicks "Use our relay if needed" as a sender would, even while it is disabled, and folds its options again. */
+async function tryToTick(sender: Page) {
+  const options = sender.getByText("Connection options", { exact: true });
+  await options.press("Enter");
+  await sender.getByLabel("Use our relay if needed").click({ force: true });
+  await options.press("Enter");
+}
+
+/** The sender's frames since its socket opened, through the stall and its alerts. */
 async function stallFrames(
   actor: (name: string) => Promise<Actor>,
   observed: (name: string) => Observed,
@@ -612,7 +656,7 @@ async function stallFrames(
   await context.addInitScript(watchPeers, null);
   await context.addInitScript(recordAlerts);
   await sender.clock.install();
-  await sender.goto("/send");
+  await openSend(sender, observed(name));
   await pick(sender);
   await sender.getByLabel("Who is it for?").fill("Anna");
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
@@ -639,29 +683,24 @@ async function stallFrames(
   await sender.clock.runFor(300_000);
   await expect(waiting).toBeVisible();
 
-  const sent = (await observed(name).records()).flatMap((record) =>
-    record.type === "frame-sent" ? [JSON.parse(record.payload) as Record<string, unknown>] : [],
-  );
-  const named = (ids: unknown) => (ids as string[]).map((id) => (id === linkId ? "link" : id));
-  const first = sent.findIndex((m) => m.t === "host" && named(m.links).includes("link"));
-  expect(first, "a host naming the link").toBeGreaterThanOrEqual(0);
-  const frames = sent
-    .slice(first)
-    .filter((m) => m.t !== "relay")
-    .map(
-      ({ attempt: _attempt, ...m }): Record<string, unknown> => ({
-        ...m,
-        ...("link" in m && { link: named([m.link])[0] }),
-        ...("links" in m && { links: named(m.links) }),
-        ...("turnLinks" in m && { turnLinks: named(m.turnLinks) }),
-      }),
-    );
-  expect(sent.some((m) => m.t === "relay")).toBe(true);
-  const earlier = sent.slice(0, first).flatMap((m) => (m.t === "host" ? [m.turn] : []));
-  return { sender, card, frames, earlier };
+  expect((await signals(observed(name), "frame-sent", "relay")).length).toBeGreaterThan(0);
+  return { sender, card, frames: await sentFrames(observed(name), linkId) };
 }
 
-test("a link over 10 GB sends what a link whose sender never allowed the relay sends", async ({
+/** A sparse file just over 10 GB in a fresh directory, removed after `use`. */
+async function withFileOver10Gb(use: (path: string) => Promise<void>) {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-e2e-over-10-gb-"));
+  try {
+    const big = join(dir, "over-10-gb.bin");
+    await writeFile(big, "");
+    await truncate(big, 10_000_000_001);
+    await use(big);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test("a sender with a file over 10 GB sends what a sender who never touches the box sends", async ({
   actor,
   observed,
   leaks,
@@ -669,48 +708,106 @@ test("a link over 10 GB sends what a link whose sender never allowed the relay s
   browserName,
 }) => {
   test.skip(browserName !== "chromium", "Only Chromium was checked to take a 10 GB file by path");
-  test.setTimeout(90_000);
-  const dir = await mkdtemp(join(tmpdir(), "fidant-e2e-over-10-gb-"));
-  try {
-    const big = join(dir, "over-10-gb.bin");
-    await writeFile(big, "");
-    await truncate(big, 10_000_000_001);
-    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
-    const small = { name: file.name, mimeType: file.mime, buffer: file.bytes };
-
+  test.setTimeout(120_000);
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+  const small = { name: file.name, mimeType: file.mime, buffer: file.bytes };
+  await withFileOver10Gb(async (big) => {
     const never = await stallFrames(actor, observed, leaks, "never", (sender) =>
       chooseFile(sender, small),
     );
     await expect(
       never.card.getByRole("button", { name: "Allow our relay for Anna" }),
     ).toBeVisible();
+    expect(never.frames.some((m) => (m.t === "host" && m.turn !== false) || "turnLinks" in m)).toBe(
+      false,
+    );
+    expect(never.frames.some((m) => m.reason === "turn")).toBe(false);
 
-    const over = await stallFrames(actor, observed, leaks, "over", async (sender) => {
-      await chooseFile(sender, small);
-      await allowRelay(sender);
-      await sender.locator("#file").setInputFiles(big);
-      const box = sender.getByLabel("Use our relay if needed");
+    // The box can be clicked only once step 2 shows, which takes a file: this one is removed first.
+    const tickedFirst = await stallFrames(
+      actor,
+      observed,
+      leaks,
+      "ticked-first",
+      async (sender) => {
+        await chooseFile(sender, small);
+        await sender.locator("#file").setInputFiles([]);
+        await tryToTick(sender);
+        await replaceFile(sender, big);
+      },
+    );
+    const chosenFirst = await stallFrames(
+      actor,
+      observed,
+      leaks,
+      "chosen-first",
+      async (sender) => {
+        await chooseFile(sender, big);
+        await tryToTick(sender);
+      },
+    );
+
+    expect(tickedFirst.frames).toEqual(never.frames);
+    expect(chosenFirst.frames).toEqual(never.frames);
+    for (const over of [tickedFirst, chosenFirst]) {
+      const box = over.sender.getByLabel("Use our relay if needed");
       await expect(box).not.toBeChecked();
       await expect(box).toBeDisabled();
-    });
-
-    expect(over.frames).toEqual(never.frames);
-    expect(over.frames.some((m) => m.t === "host" && m.turn === true)).toBe(false);
-    expect(over.frames.some((m) => "turnLinks" in m || m.reason === "turn")).toBe(false);
-    expect(never.earlier.every((turn) => turn === false)).toBe(true);
-    // The one size-derived frame: the tick's `turn: true`, then `turn: false` when the big file came.
-    expect(over.earlier.slice(-2)).toEqual([true, false]);
-    await expect(over.card.getByRole("button", { name: /Allow our relay/ })).toHaveCount(0);
-    await expect(over.card.getByText("Our relay carries files up to 10 GB")).toBeVisible();
-    await expect(over.card.getByRole("link", { name: "Ask us to lift the limit" })).toHaveAttribute(
-      "href",
-      /^mailto:limit@relay\.fidant\.se\?/,
-    );
+      await expect(over.card.getByRole("button", { name: /Allow our relay/ })).toHaveCount(0);
+      await expect(over.card.getByText("Our relay carries files up to 10 GB")).toBeVisible();
+      await expect(
+        over.card.getByRole("link", { name: "Ask us to lift the limit" }),
+      ).toHaveAttribute("href", /^mailto:limit@relay\.fidant\.se\?/);
+      expect(await alertsOf(over.sender)).toEqual({ beeps: [], notes: [] });
+    }
     await expect.poll(async () => (await alertsOf(never.sender)).beeps).toEqual([1, 2, 3]);
-    expect(await alertsOf(over.sender)).toEqual({ beeps: [], notes: [] });
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
+});
+
+test("choosing another file unticks the box and sends the same, whatever its size", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Only Chromium was checked to take a 10 GB file by path");
+  const first = leaks.watch(canaryFile(canary.fork("first file"), { size: 1000 }));
+  const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
+  const as = (f: typeof first) => ({ name: f.name, mimeType: f.mime, buffer: f.bytes });
+  await withFileOver10Gb(async (big) => {
+    const replaced = async (name: string, next: string | ReturnType<typeof as>) => {
+      const { page: sender } = await actor(name);
+      await openSend(sender, observed(name));
+      await chooseFile(sender, as(first));
+      await allowRelay(sender);
+      await replaceFile(sender, next);
+      await sender.getByLabel("Who is it for?").fill("Anna");
+      await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
+      const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
+      leaks.watchKey(`${name} link secret`, new URL(link).hash.slice(1));
+      const linkId = new URL(link).pathname.split("/").at(-1) ?? "";
+      await expect
+        .poll(async () => (await signals(observed(name), "frame-sent", "host")).at(-1)?.links)
+        .toEqual([linkId]);
+      return {
+        box: sender.getByLabel("Use our relay if needed"),
+        frames: await sentFrames(observed(name), linkId),
+      };
+    };
+    const smaller = await replaced("smaller", as(second));
+    const bigger = await replaced("bigger", big);
+    expect(bigger.frames).toEqual(smaller.frames);
+    expect(bigger.frames).toEqual([
+      { t: "host", links: [], turn: false },
+      { t: "host", links: [], turn: true },
+      { t: "host", links: [], turn: false },
+      { t: "host", links: ["link"], turn: false },
+    ]);
+    await expect(smaller.box).not.toBeChecked();
+    await expect(bigger.box).not.toBeChecked();
+    await expect(bigger.box).toBeDisabled();
+  });
 });
 
 test("a recipient whose direct route connects while it waits for the relay leaves the wait", async ({
