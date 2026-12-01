@@ -110,6 +110,13 @@ export const signalTargets: Record<string, string> = {
   sto: "fidant-signal-1565593186.eu-north-1.elb.amazonaws.com",
 };
 
+// Copied by hand from FidantPages' outputs ending in DistributionName, one per zone.
+export const pageTargets: Record<string, string> = {
+  "fidant.se": "d3ktv8ndtzlb7g.cloudfront.net",
+  "fidant.eu": "dapuey97z9r8s.cloudfront.net",
+  "fidant.org": "d2mgy0aza1ojnw.cloudfront.net",
+};
+
 // Copied by hand from `aws route53 list-hosted-zones --profile fidant-dns`; FidantDnssec signs these.
 export const hostedZoneIds: Record<string, string> = {
   "fidant.se": "Z09335241R9IEYU9VDLYT",

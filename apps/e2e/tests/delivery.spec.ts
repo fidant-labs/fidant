@@ -175,6 +175,7 @@ test("delivers a file to two recipients with a verified checksum", async ({
   );
   await expect(recipientTraces).toContainText(/Passed on [1-9]\d* encrypted setup messages? \(/);
   await expect(recipientTraces).toContainText(`link ID ${prefix(links[0] ?? "")}`);
+  await expect(recipientTraces).toContainText(/CDN, Reports, [^:]*: Saw this page's address/);
   await expect(recipientTraces).not.toContainText(file.name);
 });
 
