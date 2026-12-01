@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -76,4 +79,19 @@ test("--help lists --signaling", async () => {
   });
   assert.match(result, /--signaling <url>/);
   assert.doesNotMatch(result, /not the pages' list/);
+});
+
+test("a file name the send page would refuse is refused before the server is checked", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-"));
+  try {
+    for (const name of ["three   spaces.txt", "bell\u0007.txt", "right\u202Eto-left.txt"]) {
+      const file = join(dir, name);
+      await writeFile(file, "hello");
+      const result = await run(["-y", ...UNREACHABLE, file]);
+      assert.equal(result.code, 1, name);
+      assert.match(result.stderr, /This file name contains characters that can't be sent/, name);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

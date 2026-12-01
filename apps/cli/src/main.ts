@@ -7,7 +7,9 @@ import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
+import { fileType } from "./file-type.ts";
 import { handoffUrl, startHandoff } from "./handoff.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { printable } from "./printable.ts";
@@ -138,6 +140,18 @@ if (sending && !menuOpen && names.length > 0) {
 }
 
 if (sending) {
+  // As the send page checks a chosen file, before anything goes over the network.
+  // With --browser the page checks it itself.
+  const name = basename(path);
+  const type = fileType(name);
+  if (hasForbiddenCharacters(name) || hasForbiddenCharacters(type)) {
+    fail(
+      "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
+    );
+  }
+  if (!metaFits({ name, type, size: info.size })) {
+    fail("This file name is too long to send. Rename the file and try again.");
+  }
   const { checkReach } = await import("./reach.ts");
   const problem = await checkReach(origin);
   if (problem) {

@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
+import { decodeInit, decodeMeta, FrameReader, SenderKind } from "@fidant/transfer/frames";
+import { deriveFileKey } from "@fidant/transfer/keys";
 import type { Peer, PeerOptions } from "@fidant/transfer/peer";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { createSender, type Sender } from "./sender.ts";
@@ -349,4 +351,46 @@ test("connects to the signaling address it was given and builds links on the ori
   } finally {
     sender.close();
   }
+});
+
+test("META carries the type guessed from the file's extension", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  const frames: Uint8Array[] = [];
+  let gotTwo: () => void = () => {};
+  const two = new Promise<void>((resolve) => {
+    gotTwo = resolve;
+  });
+  // Takes INIT and META and never answers, so nothing else is sent.
+  const channel = Object.assign(new EventTarget(), {
+    readyState: "open",
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    send(data: Uint8Array) {
+      frames.push(data.slice());
+      if (frames.length === 2) {
+        gotTwo();
+      }
+    },
+    close() {},
+  });
+  peer.onOpen?.(
+    channel as unknown as RTCDataChannel,
+    {
+      maxMessageSize: 65536,
+      path: Promise.resolve("direct"),
+    } as unknown as Parameters<NonNullable<PeerOptions["onOpen"]>>[1],
+  );
+  await two;
+  const [init, meta] = frames as [Uint8Array, Uint8Array];
+  const key = await deriveFileKey(secret, decodeInit(init), ATTEMPT);
+  const frame = await new FrameReader(key, "s").decrypt(meta);
+  assert.equal(frame.kind, SenderKind.META);
+  const decoded = decodeMeta(frame.body);
+  assert.equal(decoded.name, "file.txt");
+  assert.equal(decoded.type, "text/plain");
 });

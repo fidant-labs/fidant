@@ -45,6 +45,7 @@ import {
   update,
 } from "@fidant/transfer/sender-state";
 import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
+import { fileType } from "./file-type.ts";
 import { NodeRTC } from "./rtc.ts";
 
 export type SenderOptions = {
@@ -126,7 +127,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const { origin, log } = options;
   const relay = options.relay ?? false;
   const blob = await openAsBlob(options.path);
-  const file = new File([blob], basename(options.path));
+  const name = basename(options.path);
+  // As a browser's File.type: guessed from the extension, "" when unknown.
+  const file = new File([blob], name, { type: fileType(name) });
   const hashing = new AbortController();
   const sha256 = hashFile(file, hashing.signal);
   // Rejections surface through sendFile; this keeps an early one from being unhandled.
