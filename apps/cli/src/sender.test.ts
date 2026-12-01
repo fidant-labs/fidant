@@ -6,7 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
 import type { Peer, PeerOptions } from "@fidant/transfer/peer";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
-import { createSender, type Sender } from "./sender.ts";
+import { createSender, type Sender, signalingUrlFor } from "./sender.ts";
 
 const SERVERS: IceServer[] = [
   { urls: ["stun:turn.example:3478"] },
@@ -155,6 +155,12 @@ async function start(
   harness = h;
   return h;
 }
+
+test("fidant.se signals where its pages do, and any other origin on its own /signal", () => {
+  assert.equal(signalingUrlFor("https://fidant.se"), "wss://sto.signal.fidant.se/signal");
+  assert.equal(signalingUrlFor("https://localhost:8443"), "wss://localhost:8443/signal");
+  assert.equal(signalingUrlFor("https://fidant.eu"), "wss://fidant.eu/signal");
+});
 
 test("hosts with turn false and no turnLinks without a grant", async () => {
   const h = await start(true);

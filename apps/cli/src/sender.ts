@@ -49,6 +49,7 @@ import {
   REHOST_AFTER_MS,
   type SignalingClient,
 } from "@fidant/transfer/signaling-client";
+import signals from "../../web/signals.json" with { type: "json" };
 import { NodeRTC } from "./rtc.ts";
 
 export type SenderOptions = {
@@ -93,7 +94,8 @@ type Connection = {
 };
 
 export function signalingUrlFor(origin: string): string {
-  return `wss://${new URL(origin).host}/signal`;
+  const pages = signals[0]?.url;
+  return origin === "https://fidant.se" && pages ? pages : `wss://${new URL(origin).host}/signal`;
 }
 
 /** True once a recipient can't change any more without a new join. */
