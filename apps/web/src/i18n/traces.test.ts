@@ -147,7 +147,7 @@ test("each documented end reads as a short duration", () => {
     en: {
       connection: "while connected",
       dropped: "about 1 min",
-      log14d: "14 days, usually gone by 17",
+      log14d: "14 days, usually gone by day 17",
       notKept: "not kept",
       tab: "until tab closes",
       credential5m: "5 min",
@@ -161,7 +161,7 @@ test("each documented end reads as a short duration", () => {
     sv: {
       connection: "under anslutningen",
       dropped: "ungefär 1 min",
-      log14d: "14 dagar, oftast borta inom 17",
+      log14d: "14 dagar, oftast borta inom 17 dagar",
       notKept: "sparas inte",
       tab: "tills fliken stängs",
       credential5m: "5 min",
@@ -217,7 +217,7 @@ test("lines show link IDs as their prefix and an ellipsis, and sizes in words", 
   assert.equal(english.what, "Link ID abc123…, never the part of the link that unlocks it.");
   assert.deepEqual(english.who, { kind: "server", text: "Server" });
   assert.equal(english.where, "Memory");
-  assert.equal(english.duration, "14 days, usually gone by 17");
+  assert.equal(english.duration, "14 days, usually gone by day 17");
   const relayed = describeTrace(
     { at, what: { kind: "relayed", link: "abc123", count: 2, bytes: 9200 }, until },
     "recipient",

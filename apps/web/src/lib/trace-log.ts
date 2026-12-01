@@ -47,7 +47,7 @@ export type Role = "sender" | "recipient";
  * - `history`: until the browser's history is cleared.
  * - `peerConnection`: until the connection between the two browsers closes.
  * - `attempt`: until this transfer attempt ends.
- * - `cdnReports`: in CloudFront's reports for 60 days, if among the day's 150 most requested addresses.
+ * - `cdnReports`: in CloudFront's reports for 60 days, if among the day's 150 most requested page addresses.
  */
 export type Stated =
   | "connection"

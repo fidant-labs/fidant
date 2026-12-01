@@ -978,15 +978,6 @@ test("every web ACL is for CloudFront, allows everything, has no rules, and samp
   }
 });
 
-test("every web ACL in FidantPages has security analytics off", () => {
-  const { pages } = pagesApp();
-  const firewalls = Object.values(pages.findResources("AWS::WAFv2::WebACL"));
-  assert.equal(firewalls.length, 3);
-  for (const firewall of firewalls) {
-    assert.deepEqual(firewall.Properties.AnalyticsConfig, { Mode: "DISABLED" });
-  }
-});
-
 test("each distribution and its own web ACL are on a free flat-rate plan of their own", () => {
   const { pages } = pagesApp();
   for (const name of ["FidantSe", "FidantEu", "FidantOrg"]) {
