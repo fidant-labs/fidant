@@ -26,7 +26,8 @@ const contentTypes: Record<string, string> = {
 
 const securityHeaders = {
   "content-security-policy":
-    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    // 127.0.0.1 only for a file the `fidant` command hands the send page (apps/cli).
+    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' http://127.0.0.1:*",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };

@@ -55,6 +55,12 @@ interface Fixtures {
   remoteBrowsers: Record<string, string>;
   /** Put first in this test's remote browsers' `--host-resolver-rules`, where the first match wins. */
   hostRules: string;
+  /**
+   * Lets every actor of this test reach `origin`, a server the test runs on this machine for the
+   * sender's own browser, such as the `fidant` command's file handoff, and marks its responses
+   * `local`, whose headers the leak scan skips (decision 0040). Requests to it are still scanned.
+   */
+  loopback: (origin: string) => void;
   /** Registers this test's secrets. Its teardown fails the test if any of them leaked. */
   leaks: Leaks;
   /**
@@ -64,6 +70,7 @@ interface Fixtures {
   canary: SeededRandom;
   _leakWatch: LeakWatch;
   _recorders: Map<string, Recorder>;
+  _loopback: string[];
   _actorContextOptions: BrowserContextOptions;
   _noUnrecordedContexts: undefined;
 }
@@ -88,6 +95,21 @@ export const test = base.extend<Fixtures>({
 
   leaks: async ({ _leakWatch }, use) => {
     await use(_leakWatch);
+  },
+
+  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads dependencies from the pattern.
+  _loopback: async ({}, use) => {
+    await use([]);
+  },
+
+  loopback: async ({ _loopback }, use) => {
+    await use((origin) => {
+      const { protocol, hostname, port } = new URL(origin);
+      if (protocol !== "http:" || hostname !== "127.0.0.1" || !port) {
+        throw new Error(`loopback takes an http://127.0.0.1:<port> origin, not ${origin}`);
+      }
+      _loopback.push(new URL(origin).origin);
+    });
   },
 
   // biome-ignore lint/correctness/noEmptyPattern: Playwright reads dependencies from the pattern.
@@ -148,8 +170,8 @@ export const test = base.extend<Fixtures>({
     { auto: true },
   ],
 
-  context: async ({ context, _recorders }, use) => {
-    await record(_recorders, "default", context);
+  context: async ({ context, _recorders, _loopback }, use) => {
+    await record(_recorders, "default", context, _loopback);
     await use(context);
   },
 
@@ -229,6 +251,7 @@ export const test = base.extend<Fixtures>({
       hostRules,
       _actorContextOptions,
       _recorders,
+      _loopback,
     },
     use,
   ) => {
@@ -262,7 +285,7 @@ export const test = base.extend<Fixtures>({
       }
       const context = await target.newContext(_actorContextOptions);
       opened.push(context);
-      await record(_recorders, name, context);
+      await record(_recorders, name, context, _loopback);
       return { context, page: await context.newPage() };
     });
     // `_recorders` writes the records once these have closed.
@@ -289,8 +312,13 @@ async function record(
   recorders: Map<string, Recorder>,
   name: string,
   context: BrowserContext,
+  loopback: readonly string[],
 ): Promise<void> {
-  const recorder = new Recorder(name, parseStackOrigins(process.env.FIDANT_E2E_STACK_ORIGINS));
+  const recorder = new Recorder(
+    name,
+    parseStackOrigins(process.env.FIDANT_E2E_STACK_ORIGINS),
+    loopback,
+  );
   recorders.set(name, recorder);
   await recorder.attach(context);
   await context.addInitScript(logPeerFailures);

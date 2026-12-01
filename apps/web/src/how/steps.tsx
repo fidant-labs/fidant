@@ -36,6 +36,7 @@ export const STEPS = [
       { modes: "send", cards: ["file", "secret"] },
       { section: "secret" },
       { section: "slack" },
+      { section: "command" },
     ],
   },
   {

@@ -19,7 +19,20 @@ export interface RequestBody {
  */
 export type ObservationRecord =
   | ({ type: "request"; time: string; method: string; url: string; headers: Headers } & RequestBody)
-  | { type: "response"; time: string; url: string; status: number; headers: Headers }
+  | {
+      type: "response";
+      time: string;
+      url: string;
+      status: number;
+      headers: Headers;
+      /**
+       * Set on a response from a server the test runs on this machine for the sender's own
+       * browser, such as the `fidant` command's handoff, which hands the browser the file and its
+       * name and size in its headers. Like a response body, that is data coming into the browser,
+       * so the scan skips its headers (decision 0040).
+       */
+      local?: true;
+    }
   | { type: "requestfailed"; time: string; url: string; failure: string }
   | { type: "websocket-open"; time: string; url: string }
   | {
