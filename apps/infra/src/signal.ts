@@ -99,6 +99,19 @@ export class SignalStack extends Stack {
       },
     });
 
+    // A maintainer places the real values (0032's runbook); the server ignores this placeholder.
+    const placeholder = {
+      secretStringTemplate: JSON.stringify({ unset: true }),
+      generateStringKey: "placeholder",
+      excludePunctuation: true,
+    };
+    const slackSigningSecret = new secretsmanager.Secret(this, "SlackSigningSecret", {
+      generateSecretString: placeholder,
+    });
+    const slackTargetKey = new secretsmanager.Secret(this, "SlackTargetKey", {
+      generateSecretString: placeholder,
+    });
+
     const task = new ecs.FargateTaskDefinition(this, "Task", {
       family: signalService,
       cpu: 256,
@@ -128,8 +141,14 @@ export class SignalStack extends Stack {
         CERT_DIR: "/run/fidant/certs",
         STUN_URLS: relays.map((relay) => `stun:${relayName(relay.id)}:3478`).join(","),
         HTTP_KEEP_ALIVE_MS: "125000",
+        SLACK_SIGNING_SECRET_FILE: "/run/fidant/slack-signing-secret",
+        SLACK_TARGET_KEY_FILE: "/run/fidant/slack-target-key",
       },
-      secrets: { RELAY_MASTER: ecs.Secret.fromSecretsManager(master) },
+      secrets: {
+        RELAY_MASTER: ecs.Secret.fromSecretsManager(master),
+        SLACK_SIGNING_SECRET: ecs.Secret.fromSecretsManager(slackSigningSecret),
+        SLACK_TARGET_KEY: ecs.Secret.fromSecretsManager(slackTargetKey),
+      },
       logging: ecs.LogDrivers.awsLogs({
         streamPrefix: "signal",
         logGroup: new logs.LogGroup(this, "Logs", {
@@ -167,6 +186,7 @@ export class SignalStack extends Stack {
       assignPublicIp: true,
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
     });
+    service.node.addDependency(task.obtainExecutionRole());
     targets.addTarget(service);
 
     new CfnOutput(this, "LoadBalancerDnsName", { value: balancer.loadBalancerDnsName });

@@ -300,13 +300,16 @@ function container(signal: Template) {
   return definitions[0];
 }
 
-function groupNamed(signal: Template, prefix: string): string {
-  const ids = Object.keys(signal.findResources("AWS::EC2::SecurityGroup")).filter((id) =>
-    id.startsWith(prefix),
-  );
+function idNamed(signal: Template, type: string, prefix: string): string {
+  const ids = Object.keys(signal.findResources(type)).filter((id) => id.startsWith(prefix));
   assert.equal(ids.length, 1, prefix);
   return ids[0] ?? "";
 }
+
+const secretNamed = (signal: Template, prefix: string) =>
+  idNamed(signal, "AWS::SecretsManager::Secret", prefix);
+const groupNamed = (signal: Template, prefix: string) =>
+  idNamed(signal, "AWS::EC2::SecurityGroup", prefix);
 
 test("signaling runs as one Fargate task and never two, with no exec and no scaling", () => {
   const { signal } = signalApp();
@@ -406,7 +409,7 @@ test("the task runs the live image as node on a read-only root, with one writabl
   });
 });
 
-test("the container gets exactly the image's settings, and the relay master only as a secret", () => {
+test("the container gets exactly the image's settings, and the relay master and Slack's two only as secrets", () => {
   const { signal } = signalApp();
   const { Environment, Secrets } = container(signal);
   const subnets: string[] = Object.values(signal.findResources("AWS::EC2::Subnet")).map(
@@ -421,6 +424,8 @@ test("the container gets exactly the image's settings, and the relay master only
     { Name: "CERT_DIR", Value: "/run/fidant/certs" },
     { Name: "STUN_URLS", Value: "stun:sto.relay.fidant.se:3478" },
     { Name: "HTTP_KEEP_ALIVE_MS", Value: "125000" },
+    { Name: "SLACK_SIGNING_SECRET_FILE", Value: "/run/fidant/slack-signing-secret" },
+    { Name: "SLACK_TARGET_KEY_FILE", Value: "/run/fidant/slack-target-key" },
   ]);
   assert.equal(subnets.length, 2);
   for (const range of subnets) {
@@ -429,13 +434,41 @@ test("the container gets exactly the image's settings, and the relay master only
     assert.equal(value % 2 ** (32 - Number(bits)), 0, range);
   }
   assert.deepEqual(Secrets, [
-    { Name: "RELAY_MASTER", ValueFrom: { Ref: onlyOf(signal, "AWS::SecretsManager::Secret").id } },
+    { Name: "RELAY_MASTER", ValueFrom: { Ref: secretNamed(signal, "RelayMaster") } },
+    { Name: "SLACK_SIGNING_SECRET", ValueFrom: { Ref: secretNamed(signal, "SlackSigningSecret") } },
+    { Name: "SLACK_TARGET_KEY", ValueFrom: { Ref: secretNamed(signal, "SlackTargetKey") } },
   ]);
+});
+
+test("Slack's two secrets start as a generated JSON placeholder, which the server takes as unset", () => {
+  const { signal } = signalApp();
+  const secrets = signal.findResources("AWS::SecretsManager::Secret");
+  assert.equal(Object.keys(secrets).length, 3);
+  for (const prefix of ["SlackSigningSecret", "SlackTargetKey"]) {
+    const id = secretNamed(signal, prefix);
+    assert.match(id, new RegExp(`^${prefix}[0-9A-F]{8}$`));
+    assert.deepEqual(secrets[id], {
+      Type: "AWS::SecretsManager::Secret",
+      Properties: {
+        GenerateSecretString: {
+          SecretStringTemplate: '{"unset":true}',
+          GenerateStringKey: "placeholder",
+          ExcludePunctuation: true,
+        },
+      },
+      UpdateReplacePolicy: "Delete",
+      DeletionPolicy: "Delete",
+    });
+  }
 });
 
 test("the relay master is 64 lowercase hex characters that AWS generates, and a new generation is a new secret", () => {
   const { signal } = signalApp();
-  const secret = onlyOf(signal, "AWS::SecretsManager::Secret");
+  const id = secretNamed(signal, "RelayMaster");
+  const secret = {
+    id,
+    properties: signal.findResources("AWS::SecretsManager::Secret")[id]?.Properties,
+  };
   assert.match(secret.id, new RegExp(`^RelayMaster${relayMasterGeneration}[0-9A-F]{8}$`));
   assert.deepEqual(signal.findResources("AWS::SecretsManager::Secret")[secret.id], {
     Type: "AWS::SecretsManager::Secret",
@@ -461,14 +494,27 @@ test("the relay master is 64 lowercase hex characters that AWS generates, and a 
   assert.equal(alphabet.join(""), "0123456789abcdef");
 
   const next = signalApp(relayMasterGeneration + 1).signal;
-  const nextSecret = onlyOf(next, "AWS::SecretsManager::Secret");
-  assert.match(nextSecret.id, new RegExp(`^RelayMaster${relayMasterGeneration + 1}[0-9A-F]{8}$`));
-  assert.deepEqual(container(next).Secrets, [
-    { Name: "RELAY_MASTER", ValueFrom: { Ref: nextSecret.id } },
-  ]);
+  const nextSecret = secretNamed(next, "RelayMaster");
+  assert.match(nextSecret, new RegExp(`^RelayMaster${relayMasterGeneration + 1}[0-9A-F]{8}$`));
+  assert.deepEqual(container(next).Secrets[0], {
+    Name: "RELAY_MASTER",
+    ValueFrom: { Ref: nextSecret },
+  });
+  for (const prefix of ["SlackSigningSecret", "SlackTargetKey"]) {
+    assert.equal(secretNamed(next, prefix), secretNamed(signal, prefix), prefix);
+  }
 });
 
-test("the task role holds nothing, and the start-up role may only pull the image, write the logs and read the master", () => {
+test("the service waits for the start-up role's policy, so a new task can read a secret a deploy grants", () => {
+  const { signal } = signalApp();
+  const policies = Object.keys(signal.findResources("AWS::IAM::Policy"));
+  assert.equal(policies.length, 1);
+  const services = Object.values(signal.findResources("AWS::ECS::Service"));
+  assert.equal(services.length, 1);
+  assert.ok(services[0]?.DependsOn?.includes(policies[0]), JSON.stringify(services[0]?.DependsOn));
+});
+
+test("the task role holds nothing, and the start-up role may only pull the image, write the logs and read the three secrets", () => {
   const { signal } = signalApp();
   const task = onlyOf(signal, "AWS::ECS::TaskDefinition").properties;
   const taskRole = task.TaskRoleArn["Fn::GetAtt"][0];
@@ -517,11 +563,11 @@ test("the task role holds nothing, and the start-up role may only pull the image
       Effect: "Allow",
       Resource: { "Fn::GetAtt": [onlyOf(signal, "AWS::Logs::LogGroup").id, "Arn"] },
     },
-    {
+    ...["RelayMaster", "SlackSigningSecret", "SlackTargetKey"].map((prefix) => ({
       Action: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
       Effect: "Allow",
-      Resource: { Ref: onlyOf(signal, "AWS::SecretsManager::Secret").id },
-    },
+      Resource: { Ref: secretNamed(signal, prefix) },
+    })),
   ]);
 });
 
