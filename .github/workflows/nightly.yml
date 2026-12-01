@@ -64,6 +64,8 @@ jobs:
           echo "84d7fe375ebef25df26758984dc0d5d5e17d8c0734cb2e77be7873b14ab51716  $RUNNER_TEMP/mailpit.tar.gz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/mailpit.tar.gz" -C /usr/local/bin mailpit
       - run: pnpm run build
+        env:
+          FIDANT_E2E_SLACK_KEY: "1"
       - name: Show disk and memory
         run: |
           df -h
