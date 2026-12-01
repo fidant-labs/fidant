@@ -1108,6 +1108,13 @@ export const en = {
           "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded from our server, by typing its address, reloading or following a link, our server can see that someone opened it. The page then opens a signaling connection like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. But after a full load, the server can tie the connection that follows from the same address to the visit. It can then infer that this visitor shares a secret, and with how many links. A full load of any other page can give away that the visitor shares a secret too. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, with no page load between them, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. After a full load of the Send a file page, the second connection comes from the Share a secret page. Page visits aren't logged.",
         ],
       },
+      slack: {
+        heading: "Starting from Slack",
+        body: [
+          "Our Slack app has three commands: /fidant and /send-secret open the Share a secret page, and /send-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no bot or buttons. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, and Slack's address for replying there. Its reply, which only you see, links to the page with those names and that address after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
+          "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
+        ],
+      },
       site: {
         heading: "The site itself",
         body: [
@@ -1722,6 +1729,10 @@ export const en = {
       [
         "When a transfer's connection drops",
         "If the connection between the two browsers drops during a transfer, the recipient's page asks our server to help them find a route again. So we see that this transfer's connection dropped, and when. Our log notes it as one more line that a recipient joined or was refused, and the sizes of the new setup messages. We don't see why it dropped or how far the transfer had got. If a page's connection to our server drops too, as when a laptop changes network, the page connects again and takes its place in the transfer back. Then we also see that its new IP address belongs to the same transfer. Our log notes that a page took its place back, or was refused.",
+      ],
+      [
+        "A Slack command",
+        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names and Slack's address for replying there go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
