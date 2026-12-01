@@ -2,36 +2,39 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idleTimer } from "./idle-timer.ts";
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-test("expires when nobody shows up", async () => {
+test("expires exactly at the deadline when nobody shows up", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   let expired = 0;
-  const timer = idleTimer(20, () => expired++);
-  await sleep(60);
-  timer.stop();
+  const timer = idleTimer(1000, () => expired++);
+  t.mock.timers.tick(999);
+  assert.equal(expired, 0);
+  t.mock.timers.tick(1);
   assert.equal(expired, 1);
+  timer.stop();
 });
 
-test("does not cut off a recipient who is active at the deadline", async () => {
+test("does not cut off a recipient who is active at the deadline", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   let expired = 0;
-  const timer = idleTimer(30, () => expired++);
-  await sleep(10);
+  const timer = idleTimer(1000, () => expired++);
+  t.mock.timers.tick(500);
   timer.update(false);
-  await sleep(80);
+  t.mock.timers.tick(10_000);
   assert.equal(expired, 0);
   timer.stop();
 });
 
-test("waits again, from the start, after the recipient drops", async () => {
+test("waits a full window again after the recipient drops", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   let expired = 0;
-  const timer = idleTimer(40, () => expired++);
-  await sleep(25);
+  const timer = idleTimer(1000, () => expired++);
+  t.mock.timers.tick(700);
   timer.update(false);
-  await sleep(40);
+  t.mock.timers.tick(2000);
   timer.update(true);
-  await sleep(20);
+  t.mock.timers.tick(999);
   assert.equal(expired, 0);
-  await sleep(50);
+  t.mock.timers.tick(1);
   assert.equal(expired, 1);
   timer.stop();
 });
