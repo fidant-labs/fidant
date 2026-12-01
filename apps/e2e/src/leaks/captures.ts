@@ -21,6 +21,10 @@ export function recordCaptures(file: string, records: readonly ObservationRecord
     switch (record.type) {
       case "request":
       case "response":
+        // A local response hands the sender's own browser its file (decision 0040).
+        if (record.type === "response" && record.local) {
+          break;
+        }
         // The name is part of the capture: a header name could carry a secret too.
         for (const [name, value] of Object.entries(record.headers)) {
           add(`headers.${name}`, Buffer.from(`${name}: ${value}`));
