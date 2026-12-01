@@ -1,4 +1,4 @@
-// `fidant send` without the menu: one plain link, sent to the first browser that
+// `fidant <file>` without the menu (-y): one plain link, sent to the first browser that
 // opens it. A view of the sender in sender.ts.
 
 import { CHECKSUM_MISMATCH, findRecipient } from "@fidant/transfer/sender-state";

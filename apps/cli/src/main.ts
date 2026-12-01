@@ -76,10 +76,8 @@ if (values.help) {
   console.log(usage);
   process.exit(0);
 }
-// "send" stays as the spike's spelling; a file named send is ./send.
-const files = positionals[0] === "send" ? positionals.slice(1) : positionals;
 const sending = !values.browser;
-if (files.length !== 1) {
+if (positionals.length !== 1) {
   fail(`name one file.\n\n${usage}`);
 }
 if (!values.browser && values["no-open"]) {
@@ -113,7 +111,7 @@ if (waitMs === undefined) {
   fail("--wait must be a positive number of minutes, at most 35791");
 }
 
-const path = resolve(files[0] as string);
+const path = resolve(positionals[0] as string);
 const info = await stat(path).catch(() => fail(`cannot read ${printable(path)}`));
 if (!info.isFile()) {
   fail(`${printable(path)} is not a file`);

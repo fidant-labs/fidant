@@ -1,4 +1,4 @@
-// The terminal side of `fidant send`: prints the link on stdout and status and
+// The terminal side of `fidant <file>` without the menu (-y): prints the link on stdout and status and
 // progress on stderr, and turns the outcome into an exit code.
 
 import { formatBytes } from "./menu-view.ts";

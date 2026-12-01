@@ -3,7 +3,7 @@
 // own modules: the link, signal sealing and the peer (peer.ts), the frame
 // protocol with its backpressure (send-file.ts) and the sender reducer
 // (sender-state.ts). Only the wiring the page does in SendPage.tsx is repeated
-// here, without its UI. The menu (menu.ts) and `fidant send` (send.ts) are views
+// here, without its UI. The menu (menu.ts) and the send without it (send.ts) are views
 // of this one controller.
 //
 // What the page does that this does not, yet (FID-519):
