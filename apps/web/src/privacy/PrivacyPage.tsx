@@ -62,6 +62,7 @@ export function PrivacyPage() {
         />
         <p class="mt-4">{p.logRetention}</p>
         <p class="mt-4">{p.relayLog}</p>
+        <p class="mt-4">{p.relayMail}</p>
       </section>
 
       <section class={section} aria-labelledby="limits-heading">
