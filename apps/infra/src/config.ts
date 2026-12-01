@@ -97,6 +97,19 @@ export const mail: Mail = {
       name: "em3mbshffy5n5xqfhm4q2hgtdlfzd5ia._domainkey.notify",
       value: "em3mbshffy5n5xqfhm4q2hgtdlfzd5ia.dkim.amazonses.com.",
     },
+    // Copied by hand from the RequestDkim outputs of FidantApp.
+    {
+      name: "zf6cf7t53luzzzybiugkb7xgtm7xlgre._domainkey.relay",
+      value: "zf6cf7t53luzzzybiugkb7xgtm7xlgre.dkim.amazonses.com.",
+    },
+    {
+      name: "iqxjrccbzc744ktlrxvw6wtmp3uwrpka._domainkey.relay",
+      value: "iqxjrccbzc744ktlrxvw6wtmp3uwrpka.dkim.amazonses.com.",
+    },
+    {
+      name: "oeur5bifiupbrgjfdvgicvewg5meq7nl._domainkey.relay",
+      value: "oeur5bifiupbrgjfdvgicvewg5meq7nl.dkim.amazonses.com.",
+    },
   ],
   dmarc: "v=DMARC1; p=reject",
 };
