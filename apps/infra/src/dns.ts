@@ -10,6 +10,7 @@ import {
   mailRegion,
   primaryDomain,
   relayName,
+  requestDomain,
   signalName,
   zoneNames,
 } from "./config.ts";
@@ -63,6 +64,16 @@ function addSesRecords(zone: route53.IHostedZone): void {
     zone,
     recordName: bounce,
     values: ["v=spf1 include:amazonses.com -all"],
+  });
+  new route53.MxRecord(zone, "RequestMx", {
+    zone,
+    recordName: requestDomain,
+    values: [{ priority: 10, hostName: `inbound-smtp.${mailRegion}.amazonaws.com` }],
+  });
+  new route53.TxtRecord(zone, "RequestSpf", {
+    zone,
+    recordName: requestDomain,
+    values: ["v=spf1 -all"],
   });
 }
 
