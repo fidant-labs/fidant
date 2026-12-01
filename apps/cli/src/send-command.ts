@@ -11,6 +11,7 @@ export async function runSend(options: {
   path: string;
   origin: string;
   minutes: number;
+  relay?: boolean;
 }): Promise<number> {
   const timeout = AbortSignal.timeout(options.minutes * 60_000);
   const log = (line: string) => console.error(line);
@@ -18,6 +19,7 @@ export async function runSend(options: {
   const outcome = await send({
     path: options.path,
     origin: options.origin,
+    relay: options.relay ?? false,
     signal: timeout,
     log,
     onLink(url) {
