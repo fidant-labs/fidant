@@ -751,13 +751,13 @@ async function stallFrames(
   return { sender, card, frames: await sentFrames(observed(name), linkId) };
 }
 
-/** A sparse file just over 10 GB in a fresh directory, removed after `use`. */
+/** A sparse file one byte over the relay limit once padded (paddedLength(10_000_000_000) is 10,066,329,600), in a fresh directory, removed after `use`. */
 async function withFileOver10Gb(use: (path: string) => Promise<void>) {
   const dir = await mkdtemp(join(tmpdir(), "fidant-e2e-over-10-gb-"));
   try {
     const big = join(dir, "over-10-gb.bin");
     await writeFile(big, "");
-    await truncate(big, 10_000_000_001);
+    await truncate(big, 10_066_329_601);
     await use(big);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -787,7 +787,7 @@ test("a sender with a file over 10 GB sends what a sender who never touches the 
     );
     expect(never.frames.some((m) => m.reason === "turn")).toBe(false);
 
-    // The box can be clicked only once step 2 shows, which takes a file: this one is removed first.
+    // Ticked on a small file first, then the big one replaces it, which unticks the box.
     const tickedFirst = await stallFrames(
       actor,
       observed,
@@ -795,7 +795,6 @@ test("a sender with a file over 10 GB sends what a sender who never touches the 
       "ticked-first",
       async (sender) => {
         await chooseFile(sender, small);
-        await sender.locator("#file").setInputFiles([]);
         await tryToTick(sender);
         await replaceFile(sender, big);
       },
@@ -811,7 +810,13 @@ test("a sender with a file over 10 GB sends what a sender who never touches the 
       },
     );
 
-    expect(tickedFirst.frames).toEqual(never.frames);
+    // The tick and the untick each send a host frame for the small file; nothing else differs.
+    expect(tickedFirst.frames).toEqual([
+      never.frames[0],
+      { t: "host", links: [], turn: true },
+      { t: "host", links: [], turn: false },
+      ...never.frames.slice(1),
+    ]);
     expect(chosenFirst.frames).toEqual(never.frames);
     for (const over of [tickedFirst, chosenFirst]) {
       const box = over.sender.getByLabel("Use our relay if needed");
@@ -819,9 +824,13 @@ test("a sender with a file over 10 GB sends what a sender who never touches the 
       await expect(box).toBeDisabled();
       await expect(over.card.getByRole("button", { name: /Allow our relay/ })).toHaveCount(0);
       await expect(over.card.getByText("Our relay carries files up to 10 GB")).toBeVisible();
-      await expect(
-        over.card.getByRole("link", { name: "Ask us to lift the limit" }),
-      ).toHaveAttribute("href", /^mailto:limit@relay\.fidant\.se\?/);
+      const href =
+        (await over.card
+          .getByRole("link", { name: "Ask us to lift the limit" })
+          .getAttribute("href")) ?? "";
+      expect(href).toMatch(/^mailto:limit@relay\.fidant\.se\?/);
+      const body = new URLSearchParams(href.slice(href.indexOf("?") + 1)).get("body") ?? "";
+      expect(body.split("\r\n")).toContainEqual(expect.stringMatching(/^Fidant network: \S+$/));
       expect(await alertsOf(over.sender)).toEqual({ beeps: [], notes: [] });
     }
     await expect.poll(async () => (await alertsOf(never.sender)).beeps).toEqual([1, 2, 3]);

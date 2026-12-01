@@ -7,7 +7,9 @@
 
 import { CODE_RESULTS, MAX_LINKS } from "@fidant/protocol";
 import { en } from "../i18n/en.ts";
+import { paddedLength } from "../lib/frames.ts";
 import { createLink, type Link } from "../lib/link.ts";
+import { RELAY_MAX_BYTES } from "../lib/relay-limit.ts";
 import {
   initialSenderState,
   type SenderAction,
@@ -33,7 +35,7 @@ const ATTEMPT = "preview";
 const FILE = new File([], "Annual report 2026.pdf", { type: "application/pdf" });
 Object.defineProperty(FILE, "size", { value: SIZE });
 const BIG = new File([], "Site backup 2026.tar", { type: "application/x-tar" });
-Object.defineProperty(BIG, "size", { value: 10_000_000_001 });
+Object.defineProperty(BIG, "size", { value: paddedLength(RELAY_MAX_BYTES) + 1 });
 
 type Step = (linkId: string) => SenderAction;
 type Person = { name: string; email?: string; check?: boolean; steps?: Step[] };
