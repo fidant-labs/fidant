@@ -83,12 +83,14 @@ export class Recorder {
     return Promise.all(this.#records);
   }
 
-  /** Writes the records as JSON lines to `<dir>/<actor>.jsonl`. */
+  /**
+   * Writes the records as JSON lines to `<dir>/<actor>.jsonl`, with an emailed link's fragment
+   * redacted (`redactEmailedFragment`). The leak checks read the records in memory, unredacted.
+   */
   async write(dir: string): Promise<void> {
     const records = await this.records();
     await mkdir(dir, { recursive: true });
-    const lines = records.map((record) => `${JSON.stringify(record)}\n`).join("");
-    await writeFile(join(dir, `${this.actor}.jsonl`), lines);
+    await writeFile(join(dir, `${this.actor}.jsonl`), recordLines(records));
   }
 
   #add(record: ObservationRecord | Promise<ObservationRecord>): void {
@@ -179,6 +181,50 @@ export async function headersOf(all: Promise<Headers>, provisional: Headers): Pr
   } catch {
     return provisional;
   }
+}
+
+/**
+ * The fields that make up an emailed link's fragment, `e.<mark>.<secret>`. In `@fidant/protocol`
+ * only the messages that carry that fragment (`email`, `gate`, `send-code` and `code`) have them.
+ */
+const fragmentFields = ["mark", "secret"] as const;
+export const redacted = "[redacted]";
+
+/**
+ * The record as CI may upload it: a signaling frame whose message has a `mark` or a `secret` gets
+ * them replaced by `redacted`, since `observations/` is public once uploaded and the two make up an
+ * emailed link's fragment. Every other record is returned as it is.
+ */
+export function redactEmailedFragment(record: ObservationRecord): ObservationRecord {
+  if ((record.type !== "frame-sent" && record.type !== "frame-received") || record.base64) {
+    return record;
+  }
+  let message: unknown;
+  try {
+    message = JSON.parse(record.payload);
+  } catch {
+    return record;
+  }
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    Array.isArray(message) ||
+    !fragmentFields.some((field) => field in message)
+  ) {
+    return record;
+  }
+  const copy: Record<string, unknown> = { ...message };
+  for (const field of fragmentFields) {
+    if (field in copy) {
+      copy[field] = redacted;
+    }
+  }
+  return { ...record, payload: JSON.stringify(copy) };
+}
+
+/** The records as the JSON lines `write()` saves, each redacted by `redactEmailedFragment`. */
+export function recordLines(records: readonly ObservationRecord[]): string {
+  return records.map((record) => `${JSON.stringify(redactEmailedFragment(record))}\n`).join("");
 }
 
 /** A websocket frame as a record. Binary payloads are stored as base64. */
