@@ -1810,7 +1810,7 @@ export const en = {
       ],
       [
         "A Slack command",
-        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends that recipient's link, key included, after a line, straight to Slack, which posts it in the conversation and keeps it. The link never passes through us. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when.",
+        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends that recipient's link, key included, with a short line before it, straight to Slack, which posts it in the conversation and keeps it. The link never passes through us. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
