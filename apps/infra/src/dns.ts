@@ -3,6 +3,7 @@ import * as route53 from "aws-cdk-lib/aws-route53";
 import type { Construct } from "constructs";
 import {
   type DnsRecord,
+  githubDomainVerification,
   type Mail,
   mailDomain,
   mailRegion,
@@ -87,6 +88,11 @@ export class DnsStack extends Stack {
       if (zoneName === primaryDomain) {
         addMail(zone, props.mail);
         addSesRecords(zone);
+        new route53.TxtRecord(zone, "GithubDomainVerification", {
+          zone,
+          recordName: githubDomainVerification.name,
+          values: [githubDomainVerification.value],
+        });
       } else {
         addNoMail(zone);
       }
