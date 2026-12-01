@@ -8,15 +8,15 @@
 //
 // What the page does that this does not, yet (FID-519):
 // - Relay: the command hosts as the page does with its relay box unticked, so
-//   every attempt starts direct, with STUN only and no allocation. When one
-//   stalls (decision 0036) with a relay up, it reports the path `failed`. If the
-//   run allows the relay, the reducer answers the ask at once: the link gets a
-//   grant (`turnLinks`), the waiting attempt is refused with "turn" and the
-//   recipient's page joins again. If not, nobody is asked (FID-535): the attempt
+//   every attempt on a link without a grant starts direct, with STUN only and no
+//   allocation. When one stalls (decision 0036) with a relay up, it reports the
+//   path `failed`. If the run allows the relay, the reducer answers the ask at
+//   once: the link gets a grant (`turnLinks`) until it is delivered, the waiting
+//   attempt is refused with "turn" and the recipient's page joins again. If not, nobody is asked (FID-535): the attempt
 //   runs into its setup timeout, which refuses it. The page
 //   adds TURN to the stalled connection and restarts ICE instead, which
-//   node-datachannel can't do, so here the new attempt's connection has the
-//   TURN servers from the start. For the same reason there is no recovery
+//   node-datachannel can't do, so here the new attempt's connection, and every
+//   later one on that link, has the TURN servers from the start. For the same reason there is no recovery
 //   after a drop (0031, FID-533).
 // - No `resume` (0033): a dropped signaling socket ends the attempts in
 //   progress, as `server-lost` does on a page without tokens.
