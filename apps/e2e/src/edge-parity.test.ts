@@ -183,7 +183,10 @@ test("the edge function answers every case as serveStatic does, but for its one 
       );
       assert.equal(
         shared["content-security-policy"],
-        `${expected.headers["content-security-policy"]}; connect-src 'self' ${signalOrigin}`,
+        expected.headers["content-security-policy"]?.replace(
+          "connect-src 'self'",
+          `connect-src 'self' ${signalOrigin}`,
+        ),
         what,
       );
       assert.equal(got.status, expected.status, what);

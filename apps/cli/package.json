@@ -1,0 +1,16 @@
+{
+  "name": "@fidant/cli",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "fidant": "./src/main.ts"
+  },
+  "scripts": {
+    "fidant": "node src/main.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11"
+  }
+}

@@ -277,6 +277,7 @@ export const sv: Messages = {
         body: [
           "Du väljer en fil i webbläsaren. Den laddas inte upp någonstans.",
           "Webbläsaren låser filen innan den lämnar din dator.",
+          "Om du arbetar i en terminal kan kommandot fidant i stället lämna över en fil till webbläsaren på samma dator. Inte heller då laddas den upp.",
         ],
       },
       link: {
@@ -487,6 +488,7 @@ export const sv: Messages = {
       unsafe:
         "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
+      local: "Filen från kommandot fidant kom inte fram. Kör kommandot igen, eller välj filen här.",
     },
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
     preparing: "Gör i ordning filen…",
@@ -1075,11 +1077,19 @@ export const sv: Messages = {
           "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår lastbalanserare och server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",
         ],
       },
+      command: {
+        heading: "Att börja från kommandot",
+        body: [
+          "På din egen dator lämnar kommandot fidant <fil> över den filen till sidan Skicka en fil i din standardwebbläsare. Det pratar inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen, hämtar filen från den porten med värdet och skickar den som om du hade valt den själv. Kommandot svarar bara Fidants sida, bara med värdet och bara en gång, och avslutas sedan. Det avslutas också efter 5 felaktiga anrop eller 10 minuter.",
+          "Det lämnar spår på din dator. Skalets historik sparar kommandot med filens sökväg. Medan programmet som öppnar webbläsaren körs kan andra användare på samma dator läsa adressen med värdet i listan över program som körs, och skulle kunna hämta filen först. Webbläsarens historik sparar troligen också adressen, med ett värde som slutar fungera när filen har lämnats över. Sidan läser in hela filen i webbläsarens minne innan den skickar den, och en stor fil kan webbläsaren spara som kopia på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Chrome kan också fråga om webbplatsen får nå tjänster på den här enheten, och komma ihåg ditt svar.",
+          "Webbläsaren och filen måste finnas på samma dator, så det fungerar inte över SSH. Vi har bara testat det i Chromium mot en lokal kopia av Fidant, ännu inte mot fidant.se i Chrome, Firefox eller Safari.",
+        ],
+      },
       site: {
         heading: "Själva webbplatsen",
         body: [
           "Webbplatsen levereras bara över HTTPS, och webbläsare får besked om att aldrig använda vanlig HTTP för den. Att skicka och ta emot går inte utan en säker anslutning.",
-          "En Content Security Policy låter sidorna hämta kod, stilar och typsnitt bara från vår egen webbplats och ansluta bara till vår webbplats och vår servers egen adress, och hindrar andra webbplatser från att visa dem i en ram. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
+          "En Content Security Policy låter sidorna hämta kod, stilar och typsnitt bara från vår egen webbplats och ansluta bara till vår egen webbplats, vår servers egen adress och 127.0.0.1 på din egen dator, och hindrar andra webbplatser från att visa dem i en ram. Sidorna använder 127.0.0.1 bara för att hämta en fil som kommandot fidant lämnar över, men regeln skulle låta vår kod nå vilken tjänst som helst på din egen dator som svarar på sådana anrop. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
           "WebSocketen för uppkopplingen nekar anslutningar som öppnas från andra webbplatser. Gränser skyddar servern mot överbelastning: antal anslutningar totalt och per adress, meddelanden per anslutning, kopplingar per länk, länkar per avsändare och storleken på varje meddelande.",
         ],
       },
@@ -1317,7 +1327,8 @@ export const sv: Messages = {
         sender: {
           name: "Din webbläsare",
           kept: "Mest tills du stänger fliken",
-          never: "Fidant sparar ingen fil, hemlighet, länk eller nyckel på din enhet.",
+          never:
+            "Fidant sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över.",
           lines: [
             [
               "",
@@ -1333,7 +1344,15 @@ export const sv: Messages = {
             ],
             [
               "file",
-              "Din fil ligger kvar där den är. Sidan läser den för att kryptera den och kopierar den ingenstans.",
+              "En fil du väljer ligger kvar där den är. Sidan läser den för att kryptera den och kopierar den ingenstans.",
+            ],
+            [
+              "file",
+              "Om kommandot fidant lämnade över filen till den här sidan: hela filen i den här flikens minne, och en stor fil kan webbläsaren spara på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Adressen som kommandot öppnade, med ett värde som slutar fungera när filen har lämnats över, troligen i webbläsarens historik tills du rensar den. I Chrome kanske ditt svar på om webbplatsen får nå tjänster på den här enheten, tills du återställer det.",
+            ],
+            [
+              "file",
+              "Om du körde kommandot fidant: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa.",
             ],
             [
               "secret",

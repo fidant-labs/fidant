@@ -1624,6 +1624,14 @@ test("the committed config keeps fidant.se verified in Google Search Console", (
   });
 });
 
+test("the committed config keeps fidant.se verified for the fidant-labs GitHub organization", () => {
+  committed.hasResourceProperties(recordSet, {
+    Name: "_gh-fidant-labs-o.fidant.se.",
+    Type: "TXT",
+    ResourceRecords: ['"3dce6713e2"'],
+  });
+});
+
 test("the hosted zones survive the stack being deleted", () => {
   const zones = Object.values(dns.findResources("AWS::Route53::HostedZone"));
   assert.equal(zones.length, 3);
