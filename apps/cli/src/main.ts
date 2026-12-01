@@ -162,4 +162,7 @@ await handoff.close();
 if (end === "refused") {
   fail("too many wrong requests; stopped.");
 }
+if (end === "reused") {
+  fail("the address was used twice, so someone else may have read it and taken the file; stopped.");
+}
 console.log("Handed the file to your browser. Send it from there.");

@@ -66,15 +66,30 @@ test("the address puts the port and token in the fragment only", () => {
   );
 });
 
-test("hands the file to the page with its name, once", async () => {
+/** Trades the address token for a session token, as the page does. */
+async function trade(port: number, token: string): Promise<string> {
+  const reply = await send(port, {
+    path: "/session",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.headers["access-control-allow-origin"], ORIGIN);
+  assert.match(reply.body, /^[A-Za-z0-9_-]{43}$/);
+  return reply.body;
+}
+
+test("hands the file to the page with its name, once, for the session token", async () => {
   const handoff = await start();
   try {
-    const auth = { authorization: `Bearer ${handoff.token}` };
-    const preflight = await send(handoff.port, { method: "OPTIONS" });
+    const preflight = await send(handoff.port, { method: "OPTIONS", path: "/session" });
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers["access-control-allow-origin"], ORIGIN);
     assert.equal(preflight.headers["access-control-allow-headers"], "authorization");
+    assert.equal(preflight.headers["access-control-allow-methods"], "GET");
 
+    const session = await trade(handoff.port, handoff.token);
+    assert.notEqual(session, handoff.token);
+    const auth = { authorization: `Bearer ${session}` };
     const reply = await send(handoff.port, { headers: auth });
     assert.equal(reply.status, 200);
     assert.equal(reply.body, CONTENT);
@@ -90,10 +105,52 @@ test("hands the file to the page with its name, once", async () => {
   }
 });
 
+test("the address token never gets the file", async () => {
+  const handoff = await start();
+  try {
+    const before = await send(handoff.port, {
+      headers: { authorization: `Bearer ${handoff.token}` },
+    });
+    assert.equal(before.status, 403);
+    await trade(handoff.port, handoff.token);
+    const after = await send(handoff.port, {
+      headers: { authorization: `Bearer ${handoff.token}` },
+    });
+    assert.equal(after.status, 403);
+    assert.equal(after.body, "");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("a second use of the address token is refused and stops the handoff", async () => {
+  const handoff = await start();
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    // The page's preflight still passes, so its browser sends the second trade.
+    const preflight = await send(handoff.port, { method: "OPTIONS", path: "/session" });
+    assert.equal(preflight.status, 204);
+    const second = await send(handoff.port, {
+      path: "/session",
+      headers: { authorization: `Bearer ${handoff.token}` },
+    });
+    assert.equal(second.status, 403);
+    assert.equal(second.body, "");
+    assert.equal(await handoff.done, "reused");
+    // The first session gets nothing more either.
+    const reply = await send(handoff.port, { headers: { authorization: `Bearer ${session}` } });
+    assert.equal(reply.status, 403);
+    assert.equal(reply.body, "");
+  } finally {
+    await handoff.close();
+  }
+});
+
 test("refuses a wrong token, origin, host or path without the file", async () => {
   const handoff = await start();
   try {
-    const auth = { authorization: `Bearer ${handoff.token}` };
+    const session = await trade(handoff.port, handoff.token);
+    const auth = { authorization: `Bearer ${session}` };
     const wrong = [
       { headers: { authorization: `Bearer ${newToken()}` } },
       { headers: {} },
@@ -110,5 +167,30 @@ test("refuses a wrong token, origin, host or path without the file", async () =>
     assert.equal(await handoff.done, "refused");
   } finally {
     await handoff.close();
+  }
+});
+
+test("each wrong request is refused without the file", async () => {
+  for (const options of [
+    { method: "POST", path: "/file" },
+    { method: "POST", path: "/session" },
+    { method: "GET", path: "/session", origin: "https://evil.test" },
+    { method: "GET", path: "/session", token: newToken() },
+  ]) {
+    const handoff = await start();
+    try {
+      const reply = await send(handoff.port, {
+        method: options.method,
+        path: options.path,
+        headers: {
+          authorization: `Bearer ${options.token ?? handoff.token}`,
+          ...(options.origin ? { origin: options.origin } : {}),
+        },
+      });
+      assert.equal(reply.status, 403, JSON.stringify(options));
+      assert.equal(reply.body, "");
+    } finally {
+      await handoff.close();
+    }
   }
 });

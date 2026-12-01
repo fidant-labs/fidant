@@ -7,7 +7,8 @@ import { canaryFile, continueToLinks, delivered, expect, makeName } from "../src
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant --browser <file>` command (apps/cli) serves one file on 127.0.0.1 and opens the send page with
-// `#local=<port>.<token>`, and the page takes the file from there (decision 0040). Here the
+// `#local=<port>.<token>`, and the page trades the token for a session token and takes the file
+// with that (decisions 0040 and 0042). Here the
 // command runs with --no-open, and the test opens the address it prints in a recorded sender.
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
@@ -85,7 +86,7 @@ test("the fidant command hands a file to the send page, which sends it", async (
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeVisible();
 
-    // The token goes only to the command: in the request's Authorization header, never elsewhere.
+    // The token goes only to the command: in the trade's Authorization header, never elsewhere.
     for (const actor of ["sender", "recipient"]) {
       for (const record of await observed(actor).records()) {
         const seen = JSON.stringify(record);
@@ -95,15 +96,47 @@ test("the fidant command hands a file to the send page, which sends it", async (
         expect(seen, `${actor} ${record.type} ${record.url}`).not.toContain(token);
       }
     }
-    const asked = (await observed("sender").records()).filter(
-      (record) => record.type === "request" && record.url === `http://127.0.0.1:${port}/file`,
+    // The page trades the address's token once, then fetches the file with the session token.
+    const asked = (await observed("sender").records()).flatMap((record) =>
+      record.type === "request" && record.url.startsWith(`http://127.0.0.1:${port}/`)
+        ? [record]
+        : [],
     );
-    expect(asked.map((record) => record.type === "request" && record.method)).toContain("GET");
-    // The handoff's answer, the file's name and size in its headers, is the one the scan skips.
+    const calls = asked.map((record) => `${record.method} ${new URL(record.url).pathname}`);
+    expect(calls.filter((call) => call === "GET /session")).toHaveLength(1);
+    expect(calls).toContain("GET /file");
+    for (const record of asked) {
+      const auth = record.headers.authorization ?? "";
+      const pathname = new URL(record.url).pathname;
+      if (record.method !== "OPTIONS") {
+        expect(auth === `Bearer ${token}`, `${record.method} ${pathname}`).toBe(
+          pathname === "/session",
+        );
+      }
+    }
+    // The session token, too, goes only to the command.
+    const fetched = asked.find((record) => new URL(record.url).pathname === "/file");
+    const session = fetched?.headers.authorization?.replace(/^Bearer /, "") ?? "";
+    expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(session).not.toBe(token);
+    for (const actor of ["sender", "recipient"]) {
+      for (const record of await observed(actor).records()) {
+        if (!record.url.startsWith(`http://127.0.0.1:${port}/`)) {
+          expect(JSON.stringify(record), `${actor} ${record.type} ${record.url}`).not.toContain(
+            session,
+          );
+        }
+      }
+    }
+    // The command's answers, the session token and the file's name and size, are the ones the
+    // scan skips.
     const answers = (await observed("sender").records()).filter(
       (record) => record.type === "response" && record.url.startsWith(`http://127.0.0.1:${port}/`),
     );
-    expect(answers).toEqual([expect.objectContaining({ status: 200, local: true })]);
+    expect(answers).toHaveLength(2);
+    for (const answer of answers) {
+      expect(answer).toEqual(expect.objectContaining({ status: 200, local: true }));
+    }
     for (const record of asked) {
       expect(record.type === "request" && record.headers.referer).toBeFalsy();
       expect(record.type === "request" && record.headers.cookie).toBeFalsy();
