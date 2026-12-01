@@ -265,7 +265,7 @@ export function SendPage({
   shown = true,
 }: {
   kind: "file" | "text";
-  /** The `#chat` marker the page was opened with (lib/chat.ts), or "": the toggle then starts on the safety number. */
+  /** The `#chat` marker the page was opened with (lib/chat.ts), or "". With a marker, the toggle starts on the safety number. */
   chat: string;
   /**
    * A send is held, on its way or delivered and not yet cleared, here or in the other mode
