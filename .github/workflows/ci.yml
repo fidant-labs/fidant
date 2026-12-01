@@ -79,12 +79,16 @@ jobs:
       - run: pnpm e2e
       # Only the observations (recorded traffic, and run/ with the server and coturn logs) are uploaded.
       # Traces, screenshots and the HTML report can contain full link URLs with key fragments,
-      # so they stay local: this repository's artifacts are public.
+      # so they stay local: this repository's artifacts are public. So does the saved mail, in
+      # mail/ under each test's folder and run/, which holds emailed links with their key fragments;
+      # the run-level sweep has read it by the time this step runs.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-observations
-          path: apps/e2e/observations
+          path: |
+            apps/e2e/observations
+            !apps/e2e/observations/**/mail/**
           retention-days: 7
 
   # Browsers, coturn and the server run in Docker (apps/e2e/networks), so nothing is installed on the host.
@@ -114,11 +118,13 @@ jobs:
             }
             core.exportVariable("FIDANT_E2E_GHA_CACHE", "1");
       - run: pnpm e2e:networks
-      # Same rule as the e2e job: only the observations are uploaded. The coturn capture holds
+      # Same rule as the e2e job: only the observations are uploaded, without saved mail. The coturn capture holds
       # STUN/TURN headers and DTLS ciphertext, never file content or keys.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-networks-observations
-          path: apps/e2e/observations
+          path: |
+            apps/e2e/observations
+            !apps/e2e/observations/**/mail/**
           retention-days: 7

@@ -13,7 +13,7 @@ Only the current `main` branch gets security fixes. [fidant.se](https://fidant.s
 
 ## Scope
 
-Fidant encrypts files in the sender's browser, and no infrastructure (our servers, relay, hosts or email) should be able to read file content, file names, file metadata or keys, except text that someone types by mistake after one of our Slack commands, which Slack sends to our signaling server, and a link the sender's browser posts into the Slack conversation the command came from, which Slack keeps (see `docs/how-fidant-works.md`, "Starting from Slack"). Anything that breaks that promise is in scope, for example:
+Fidant encrypts files in the sender's browser, and no infrastructure (our servers, relay, hosts or email) should be able to read file content, file names, file metadata or keys, except through a peer-to-peer link that Fidant emails, which is off until verified transfers need it (see `docs/how-fidant-works.md`, "Emailed links"), text that someone types by mistake after one of our Slack commands, which Slack sends to our signaling server, and a link the sender's browser posts into the Slack conversation the command came from, which Slack keeps (see `docs/how-fidant-works.md`, "Starting from Slack"). Anything that breaks that promise is in scope, for example:
 
 - a key, file content, file name or file metadata reaching the server, the relay or a log
 - text typed after one of our Slack commands reaching a log, a response or anywhere but the memory of the signaling server and its load balancer

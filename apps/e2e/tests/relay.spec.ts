@@ -505,6 +505,70 @@ test("a sender who allows the relay hears no more alerts, even ten minutes on", 
   });
 });
 
+test("a sender whose grant a rolled-back server refuses hosts its links again without it", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName === "firefox", loopbackRelay);
+  // A server from before 0036, as after a rollback, answers a `host` with `turnLinks` with
+  // `bad-message` and closes the socket. This route plays that part and passes the rest on.
+  const sockets: Record<string, unknown>[][] = [];
+  let refusals = 0;
+  const { sender, allow, linkId } = await asked(actor, observed, leaks, canary, (page) =>
+    page.routeWebSocket("/signal", (ws) => {
+      const server = ws.connectToServer();
+      const hosts: Record<string, unknown>[] = [];
+      sockets.push(hosts);
+      let closed = false;
+      ws.onMessage((text) => {
+        // The page's `host` without the grants can still go out on the socket closed below.
+        if (closed) {
+          return;
+        }
+        const message = JSON.parse(text.toString()) as Record<string, unknown>;
+        if (message.t === "host") {
+          hosts.push(message);
+          if ("turnLinks" in message) {
+            refusals += 1;
+            closed = true;
+            ws.send(JSON.stringify({ t: "error", code: "bad-message" }));
+            void ws.close({ code: 1008 });
+            void server.close({ code: 1008 });
+            return;
+          }
+        }
+        server.send(text);
+      });
+      server.onMessage((text) => {
+        if (!closed) {
+          ws.send(text);
+        }
+      });
+    }),
+  );
+  expect(sockets.length, "sockets before the grant").toBe(1);
+
+  await allow.click();
+  await expect.poll(() => refusals).toBe(1);
+  // The page reconnects after its retry delay, on its faked clock, and hosts the same link
+  // without the grant.
+  await expect(async () => {
+    await sender.clock.fastForward(1000);
+    expect(sockets[1]?.length ?? 0).toBeGreaterThan(0);
+  }).toPass();
+  expect(sockets[1]?.[0]).toEqual({ t: "host", links: linkId, turn: false });
+  // No loop: later sockets are never refused again.
+  await sender.clock.fastForward(60_000);
+  expect(refusals).toBe(1);
+  expect(sockets.length, "sockets after the grant").toBe(2);
+  await expect(sender.getByText("Lost the connection to the server", { exact: false })).toHaveCount(
+    0,
+  );
+});
+
 for (const end of ["leaves", "is removed"] as const) {
   test(`a sender whose asking recipient ${end} hears no more alerts`, async ({
     actor,

@@ -560,6 +560,8 @@ export function ReceivePage({
     let resumeToken: string | undefined;
     /** From a close with a token until the server answers the `resume`: no `join` goes out meanwhile. */
     let waiting = false;
+    /** The signaling client was closed for good: no `join` can go out again. */
+    let signalingClosed = false;
     /** From each stall until the connection is connected again: a `join` sent then may have gone onto a dead socket. */
     const restart = createRestartWatch();
     const ask = () => {
@@ -632,6 +634,7 @@ export function ReceivePage({
         case "close":
           // The transfer goes on without the server, which can no longer recover a dropped route.
           waiting = false;
+          signalingClosed = true;
           signaling.close();
           break;
         case "lost":
@@ -769,19 +772,23 @@ export function ReceivePage({
             onRelayAdded: () => trace({ t: "relay-added", link: linkId }),
             // The same `join` again, token included (decision 0031). After `host-gone` it would
             // be a new pairing with the sender's new socket, so then nothing is sent.
+            // False tells the peer that no `join` goes now or later (decision 0039).
             onStalled: () => {
               if (
-                joinsAgain({
+                signalingClosed ||
+                !joinsAgain({
                   current: current(),
                   hostGone: attempt.hostGone,
                   aborted: attempt.abort.signal.aborted,
                 })
               ) {
-                // No socket holds the attempt yet, so the `join` waits for the server's `resume`.
-                if (restart.stalled(waiting)) {
-                  join(joinToken);
-                }
+                return false;
               }
+              // No socket holds the attempt yet, so the `join` waits for the server's `resume`.
+              if (restart.stalled(waiting)) {
+                join(joinToken);
+              }
+              return true;
             },
             onConnected: () => restart.connected(),
             onClose: (reason) => {
