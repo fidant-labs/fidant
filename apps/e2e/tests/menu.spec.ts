@@ -424,6 +424,8 @@ test("the traces sheet and the theme menu open without a CSP violation", async (
   await expect(page.getByRole("menu")).toBeVisible();
   expect(await violations(), "theme menu, open").toEqual([]);
   expect(logged, "theme menu, open").toEqual([]);
+  // Radix moves focus into the menu just after it opens; Escape before that does nothing.
+  await expect(page.getByRole("menu")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
   expect(await violations()).toEqual([]);

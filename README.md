@@ -1,6 +1,6 @@
 # Fidant
 
-Secure file transfer. Files are encrypted in the sender's browser, and no infrastructure (our servers, hosts, relays, email) can read file content, except text that someone types by mistake after a Slack command (see `docs/how-fidant-works.md`, "Starting from Slack"). Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
+Secure file transfer. Files are encrypted in the sender's browser, and no infrastructure (our servers, hosts, relays, email) can read file content, except through a peer-to-peer link that Fidant emails, which is off until verified transfers need it (`docs/decisions/0030-email-off-until-verified-transfers.md`), and text that someone types by mistake after a Slack command (see `docs/how-fidant-works.md`, "Starting from Slack"). Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
 
 This repository is at the first demo: send one file from a browser to named recipients on the same network. BankID, receipts and the audit log come later.
 
@@ -47,11 +47,11 @@ A link works once: after a confirmed delivery, opening it again shows "This link
 
 ## What the server sees
 
-- Random link IDs, and encrypted signaling messages it passes between browsers to set up the connection. It cannot read them, except for a link it emails, so it cannot see or change the connection details (SDP, ICE candidates, DTLS fingerprints).
+- Random link IDs, and encrypted signaling messages it passes between browsers to set up the connection. It cannot read them, except for a link it emails (email is off), so for any other link it cannot see or change the connection details (SDP, ICE candidates, DTLS fingerprints).
 - The IP addresses of the browsers that connect to it, as any web server does.
 - Each request Slack sends when someone runs one of our Slack commands, whole and in memory only while it is answered, with whatever was typed after the command. After Slack's signature check over the whole request, it reads only `command`, `response_url`, `channel_name`, `team_domain` and `ssl_check`, and logs nothing about it (see `docs/how-fidant-works.md`, "Starting from Slack").
 
-It never sees keys, file content, file names, sizes or types, except that for a link it emails it sees that link's key, and that it sees whatever someone types by mistake after one of our Slack commands (see `docs/how-fidant-works.md`). The three points below hold for everything else:
+It never sees keys, file content, file names, sizes or types, with two exceptions. While email is on (it is off, see `docs/decisions/0030-email-off-until-verified-transfers.md`), it sees the key of a link it emails, and with that key it could get that link's file, name, size and type by putting itself between the browsers or opening the link itself, unless the sender compares the safety number with the recipient (see `docs/how-fidant-works.md`, "The safety number"). Second, it sees whatever someone types by mistake after one of our Slack commands (see `docs/how-fidant-works.md`). The three points below hold for everything else:
 
 - Each link's secret is in the URL fragment (the part after `#`). Browsers don't send the fragment to the server.
 - The file, its name, size and type travel only over the encrypted connection between the two browsers.

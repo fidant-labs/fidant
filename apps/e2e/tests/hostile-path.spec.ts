@@ -105,6 +105,8 @@ test.describe("a hostile path", () => {
     leaks,
     canary,
   }) => {
+    // The recipient closes the channel at the flipped CHUNK, while later CHUNKs may still be queued.
+    demo.allowClosedSend();
     const file = makeFile(leaks, canary, 100_001);
     const sender = await openSender(demo, file, "", (page) =>
       page.addInitScript(tamperSender, "flip" as const),

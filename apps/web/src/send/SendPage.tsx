@@ -51,7 +51,7 @@
 //   ticking the checkbox, → reducer `allow`, whose `host` effect sends the
 //   grant before its `refuse` makes the recipient join again. While an ask is
 //   open the page beeps and, where notifications are on, notifies at
-//   ALERT_AFTER_MS.
+//   ALERT_AFTER_MS, timed per ask from when it showed (ask-alerts.ts).
 // - Effects run outside render: `close` tears the peer down, `refuse` tells
 //   the server to refuse the joiner, `host` sends `host` again.
 // - When the server's `hello` says it can send mail, the add form offers an
@@ -106,14 +106,7 @@ import { formatBytes, toHex } from "../lib/format.ts";
 import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "../lib/frames.ts";
 import { deriveSignalKey } from "../lib/keys.ts";
 import { createLink } from "../lib/link.ts";
-import {
-  ALERT_AFTER_MS,
-  armSound,
-  askToNotify,
-  beep,
-  notify,
-  notifyPermission,
-} from "../lib/notify.ts";
+import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
 import { hashFile, sendFile } from "../lib/send-file.ts";
 import {
@@ -144,6 +137,7 @@ import {
   SECRET_HREF,
   TraceDrawer,
 } from "../ui.tsx";
+import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { type CheckView, RecipientList } from "./RecipientList.tsx";
 
 type Hash =
@@ -1131,6 +1125,7 @@ export function SendPage({
   }, [hasRecipients]);
   // One beep when a link asks for the relay, then louder ones, and a notification each time
   // where the sender turned them on. Only fixed text: the system keeps a notification.
+  // Each ask has its own schedule, so one that shows or ends leaves the others' as they are.
   const asking = sender.recipients
     .filter((r) => r.ask !== undefined)
     .map((r) => r.linkId)
@@ -1138,24 +1133,26 @@ export function SendPage({
   // Read when each alert fires, so a language change during an ask doesn't restart its schedule.
   const askTextRef = useRef(t.send);
   askTextRef.current = t.send;
+  const askAlertsRef = useRef<AskAlerts | undefined>(undefined);
   useEffect(() => {
-    if (!asking || preview) {
+    if (preview) {
       return;
     }
-    let close = () => {};
-    const timers = ALERT_AFTER_MS.map((ms, i) =>
-      setTimeout(() => {
-        beep(i + 1);
-        close();
-        close = notify(askTextRef.current.askTitle, askTextRef.current.askBody, {
-          requireInteraction: i === ALERT_AFTER_MS.length - 1,
-        });
-      }, ms),
-    );
+    const alerts = askAlerts((nth, last) => {
+      beep(nth);
+      return notify(askTextRef.current.askTitle, askTextRef.current.askBody, {
+        requireInteraction: last,
+      });
+    });
+    askAlertsRef.current = alerts;
     return () => {
-      timers.forEach(clearTimeout);
-      close();
+      alerts.stop();
+      askAlertsRef.current = undefined;
     };
+  }, [preview]);
+  // Link IDs have no commas (LINK_ID_PATTERN).
+  useEffect(() => {
+    askAlertsRef.current?.set(asking ? asking.split(",") : []);
   }, [asking, preview]);
   const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
   const doneText = (text ? t.secret : t.send).allDone;
