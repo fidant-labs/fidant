@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { otherRun, projectName, serverImage, waitForOtherRun } from "./networks.ts";
+import {
+  otherRun,
+  projectName,
+  serverImage,
+  waitForOtherRun,
+  winningJournald,
+} from "./networks.ts";
 
 const own = "/work/a/apps/e2e/networks/compose.yaml";
 const theirs = "/work/b/apps/e2e/networks/compose.yaml";
@@ -23,6 +29,39 @@ test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .n
   assert.match(
     serverImage,
     new RegExp(`^node:${nodeVersion.trim()}\\.[\\w.-]+@sha256:[0-9a-f]{64}$`),
+  );
+});
+
+test("winningJournald takes the last value read and lists the files", () => {
+  const output = [
+    "# /etc/systemd/journald.conf",
+    "[Journal]",
+    "#ForwardToSyslog=no",
+    "MaxFileSec=1month",
+    "",
+    "# /usr/lib/systemd/journald.conf.d/syslog.conf",
+    "[Journal]",
+    "ForwardToSyslog=yes",
+    "",
+    "# /etc/systemd/journald.conf.d/zz-retention.conf",
+    "[Journal]",
+    "ForwardToSyslog=no",
+    "MaxFileSec=1day",
+    "[Other]",
+    "MaxFileSec=9day",
+  ].join("\n");
+  const { files, settings } = winningJournald(output);
+  assert.deepEqual(files, [
+    "/etc/systemd/journald.conf",
+    "/usr/lib/systemd/journald.conf.d/syslog.conf",
+    "/etc/systemd/journald.conf.d/zz-retention.conf",
+  ]);
+  assert.deepEqual(
+    settings,
+    new Map([
+      ["MaxFileSec", "1day"],
+      ["ForwardToSyslog", "no"],
+    ]),
   );
 });
 

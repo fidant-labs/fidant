@@ -216,6 +216,32 @@ export const inRelay = (...command: string[]) => inService("relay", command);
 /** Runs a command in the signaling container and returns its stdout. */
 export const inSignal = (...command: string[]) => inService("signal", command);
 
+/**
+ * Reads `systemd-analyze cat-config systemd/journald.conf`: the `# /path` header of every file
+ * it printed, and each `[Journal]` key's value, where the last one read wins as in journald.
+ */
+export function winningJournald(catConfig: string): {
+  files: string[];
+  settings: Map<string, string>;
+} {
+  const files: string[] = [];
+  const settings = new Map<string, string>();
+  let journal = false;
+  for (const raw of catConfig.split("\n")) {
+    const line = raw.trim();
+    const header = /^# (\/\S+)$/.exec(line);
+    if (header) {
+      files.push(header[1] as string);
+    } else if (line.startsWith("[")) {
+      journal = line === "[Journal]";
+    } else if (journal && line.includes("=") && !/^[#;]/.test(line)) {
+      const at = line.indexOf("=");
+      settings.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
+    }
+  }
+  return { files, settings };
+}
+
 export async function signalLogs(): Promise<string> {
   const { stdout } = await run("docker", [
     ...compose,

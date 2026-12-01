@@ -60,6 +60,7 @@ import {
   signalHost,
   signalLogs,
   turnIp,
+  winningJournald,
 } from "../src/stack/networks.ts";
 
 // Transfers between browsers in Docker networks behind NAT routers (networks/compose.yaml).
@@ -1116,6 +1117,23 @@ test.describe("the relay box", () => {
       expect(errors, name).toContain(401);
     }
     expect(await inRelay("systemctl", "show", "-p", "NRestarts", "--value", "coturn")).toBe("0\n");
+  });
+
+  test("keeps its journal for 29 days and forwards none of it to syslog", async () => {
+    const { files, settings } = winningJournald(
+      await inRelay("systemd-analyze", "cat-config", "systemd/journald.conf"),
+    );
+    expect(files).toEqual(
+      expect.arrayContaining([
+        "/usr/lib/systemd/journald.conf.d/syslog.conf",
+        "/etc/systemd/journald.conf.d/zz-retention.conf",
+      ]),
+    );
+    expect(Object.fromEntries(settings)).toMatchObject({
+      ForwardToSyslog: "no",
+      MaxRetentionSec: "29day",
+      MaxFileSec: "1day",
+    });
   });
 
   test("keeps certbot's log for 29 days like the journal", async () => {
