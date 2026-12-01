@@ -20,7 +20,7 @@ export type SendOptions = {
   onProgress?(sent: number, size: number): void;
   /**
    * Milliseconds to wait while nobody is on the link or the recipient has yet to press
-   * Download, starting over when they open it; a download under way is never cut off.
+   * Download, starting over once the file is offered; a download under way is never cut off.
    */
   waitMs?: number;
   signal?: AbortSignal;

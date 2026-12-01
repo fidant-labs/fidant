@@ -5,7 +5,7 @@
 // Sending: one row per recipient, then "+ Add recipient". The selected row's
 //          link can be copied (c) or shown (s); d removes the recipient, after
 //          asking once while their transfer is in progress.
-// Only q and ctrl-c quit. Esc cancels the line being typed, a shown link, an
+// Of the keys, only q and ctrl-c quit. Esc cancels the line being typed, a shown link, an
 // ask to quit or remove, and the notice.
 
 export type Key =
