@@ -4,6 +4,18 @@
 import { formatBytes } from "./menu-view.ts";
 import { printable } from "./printable.ts";
 import { send } from "./send.ts";
+import type { SenderSeams } from "./sender.ts";
+
+/** Where the command writes: the link to `out`, everything else to `err`. */
+export type SendIO = {
+  out(line: string): void;
+  err: { write(text: string): void; isTTY?: boolean };
+};
+
+const processIO: SendIO = {
+  out: (line) => console.log(line),
+  err: process.stderr,
+};
 
 export async function runSend(options: {
   path: string;
@@ -11,8 +23,12 @@ export async function runSend(options: {
   /** How long to wait while nobody is on the link, validated by waitMilliseconds. */
   waitMs: number;
   relay?: boolean;
+  /** For tests: stdout and stderr, and the sender's seams. */
+  io?: SendIO;
+  sender?: SenderSeams;
 }): Promise<number> {
-  const log = (line: string) => console.error(printable(line));
+  const { out, err } = options.io ?? processIO;
+  const log = (line: string) => err.write(`${printable(line)}\n`);
   let shown = -1;
   const outcome = await send({
     path: options.path,
@@ -20,26 +36,25 @@ export async function runSend(options: {
     relay: options.relay ?? false,
     waitMs: options.waitMs,
     log,
+    ...(options.sender && { sender: options.sender }),
     onLink(url) {
       // The link carries the recipient's key (FID-516): it goes to stdout only, once.
-      console.log(url);
+      out(url);
       log("Send this link to the recipient. Waiting for them to open it…");
     },
     onProgress(sent, size) {
       const percent = size === 0 ? 100 : Math.floor((sent / size) * 100);
-      if (process.stderr.isTTY) {
+      if (err.isTTY) {
         // \x1b[K clears what a longer line before it left at the end.
-        process.stderr.write(
-          `\rSent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)\x1b[K`,
-        );
+        err.write(`\rSent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)\x1b[K`);
       } else if (percent >= shown + 10 || (percent === 100 && shown !== 100)) {
         shown = percent;
         log(`Sent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)`);
       }
     },
   });
-  if (process.stderr.isTTY) {
-    process.stderr.write("\n");
+  if (err.isTTY) {
+    err.write("\n");
   }
   switch (outcome) {
     case "delivered":
