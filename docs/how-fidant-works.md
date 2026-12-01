@@ -470,7 +470,7 @@ The Slack app, whose manifest is `apps/server/slack-manifest.json`, has three co
 
 In front of the server and the pages (`docs/decisions/0023-hosting-off-the-box.md`):
 
-- AWS's load balancer ends TLS for `sto.signal.fidant.se`, a public name anyone can connect to. It sees each client's IP address and browser details and everything the server sees in signaling, an emailed link's `email`, `code` and `token` messages included, and each Slack command with what was typed after it (see "Starting from Slack"); setup messages stay sealed. No log we can turn on is on: its access, connection and health check logs are off.
+- AWS's load balancer ends TLS for `sto.signal.fidant.se`, a public name anyone can connect to. It sees each client's IP address and browser details and everything the server sees in signaling, an emailed link's `email`, `code` and `token` messages included, and each Slack command with what was typed after it (see "Starting from Slack"); setup messages stay sealed, except an emailed link's, whose key it sees in the `email` message (see "Who can read an emailed link's key"). No log we can turn on is on: its access, connection and health check logs are off.
 - The CDN location that serves a page sees the visitor's IP address, browser details, the path and the query, the path holding the link ID on `/r/<link ID>`, and never the part after `#`. No access log, firewall log or sampled request is on. What CloudFront's reports keep is under "Where traces are kept".
 
 On the relay box (see "The relay box"):
