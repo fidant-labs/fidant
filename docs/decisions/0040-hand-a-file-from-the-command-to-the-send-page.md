@@ -51,7 +51,7 @@ This record amends 0001 (`0001-e2e-tests-and-leak-model.md`): read its "Secret c
 ### The CSP
 
 - The page may connect to its own origin and to `http://127.0.0.1:*`: the server's `Content-Security-Policy` gets `connect-src 'self' http://127.0.0.1:*`, and the edge function's `connect-src 'self' wss://sto.signal.fidant.se http://127.0.0.1:*`. A CSP source can't name a port that is only known when the command starts.
-- That lets Fidant's pages reach any port on the visitor's own loopback, not only the command's. The CSP doesn't decide what the page fetches there; the page's code does, and it fetches only `/file` on the port in a fragment of exactly the form above, with the token from that fragment. A page that ran other code could reach those ports with or without this source, because it could also just send the file to us: the CSP was never a limit on what our own code does, only on what injected code could do. Injected code could now also reach loopback services that answer cross-origin requests.
+- That lets Fidant's pages reach any port on the visitor's own loopback, not only the command's. The CSP doesn't decide what the page fetches there; the page's code does, and it fetches only `/file` on the port in a fragment of exactly the form above, with the token from that fragment. The CSP doesn't limit code we serve, which comes with its own CSP and could send the file to us anyway. It limits code injected into our pages, and such code could now also send requests to any loopback port, and read the answers of services that allow our origin.
 - `127.0.0.1` only, not `localhost`, which a system can resolve elsewhere, and `http:` only, since browsers count `http://127.0.0.1` as a secure context and don't block it as mixed content.
 
 ### The leak checks
