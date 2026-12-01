@@ -60,7 +60,7 @@ test("the script hands aws the private key on stdin only, and prints the public 
   assert.ok(!argv.includes(privateKey));
   assert.deepEqual(argv.trim().split("\n"), [
     ...["secretsmanager", "put-secret-value", "--secret-id", arn],
-    ...["--secret-string", "file:///dev/stdin", "--query", "Name", "--output", "text"],
+    ...["--secret-string", "file:///dev/stdin"],
     ...["--region", "eu-north-1", "--profile", "fidant-poc"],
   ]);
 
@@ -71,7 +71,13 @@ test("the script hands aws the private key on stdin only, and prints the public 
 });
 
 test("the script refuses without the secret's ARN and prints no key", () => {
-  for (const args of [[], ["SlackTargetKey"]]) {
+  const other = "arn:aws:secretsmanager:eu-north-1:000000000000:secret:";
+  for (const args of [
+    [],
+    ["SlackTargetKey"],
+    [`${other}RelayMaster-abc`],
+    [`${other}SlackSigningSecret-abc`],
+  ]) {
     const run = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
     assert.equal(run.status, 1);
     assert.equal(run.stdout, "");

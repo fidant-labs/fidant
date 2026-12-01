@@ -12,7 +12,10 @@ export function newTargetKey(): { privateKey: string; publicKey: string } {
 
 if (import.meta.main) {
   const secretId = process.argv[2];
-  if (!secretId?.startsWith("arn:aws:secretsmanager:eu-north-1:")) {
+  if (
+    secretId === undefined ||
+    !/^arn:aws:secretsmanager:eu-north-1:\d{12}:secret:SlackTargetKey/.test(secretId)
+  ) {
     console.error("Name the ARN of FidantSignal's SlackTargetKey secret.");
     process.exit(1);
   }
@@ -22,7 +25,7 @@ if (import.meta.main) {
       "aws",
       [
         ...["secretsmanager", "put-secret-value", "--secret-id", secretId],
-        ...["--secret-string", "file:///dev/stdin", "--query", "Name", "--output", "text"],
+        ...["--secret-string", "file:///dev/stdin"],
         ...["--region", "eu-north-1", "--profile", "fidant-poc"],
       ],
       { input: key.privateKey, stdio: ["pipe", "ignore", "inherit"] },
