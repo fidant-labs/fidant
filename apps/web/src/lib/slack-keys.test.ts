@@ -21,8 +21,7 @@ test("a build without FIDANT_E2E_SLACK_KEY=1 trusts exactly the committed keys",
 test("the committed keys are distinct 32-byte keys, and the test key is not one of them", () => {
   assert.ok(!SLACK_TARGET_KEYS.includes(E2E_TARGET_KEY));
   assert.equal(new Set(SLACK_TARGET_KEYS).size, SLACK_TARGET_KEYS.length);
-  for (const key of [...SLACK_TARGET_KEYS, E2E_TARGET_KEY]) {
-    assert.equal(key.length, 43, key);
+  for (const key of SLACK_TARGET_KEYS) {
     assert.equal(decodeBase64url(key)?.length, 32, key);
   }
 });

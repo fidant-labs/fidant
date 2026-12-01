@@ -1,4 +1,4 @@
-// Read only by vite.config.ts: the page gets the list as __SLACK_TARGET_KEYS__.
+// No page code imports this: the page gets the list as __SLACK_TARGET_KEYS__.
 
 /** The public halves of the keys that sign post targets, as 0032's Runbook step 2 prints them. */
 export const SLACK_TARGET_KEYS: readonly string[] = [];
