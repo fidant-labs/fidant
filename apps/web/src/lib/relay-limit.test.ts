@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { en } from "../i18n/en.ts";
 import { sv } from "../i18n/sv.ts";
-import { MAX_PADDABLE_SIZE } from "./frames.ts";
+import { MAX_PADDABLE_SIZE, paddedLength } from "./frames.ts";
 import { liftMailto, RELAY_MAX_BYTES, relayFits, relayTickable } from "./relay-limit.ts";
 
 const bodyOf = (url: string) =>
@@ -60,4 +60,10 @@ test("the mail body names the network on one line and gives no reason, in both l
       assert.ok(!/Why|Varför|10 GB|30-day|30 dagar/.test(body));
     }
   }
+});
+
+test("the technical text states the relay edge, paddedLength of the limit", () => {
+  const edge = paddedLength(RELAY_MAX_BYTES);
+  assert.ok(JSON.stringify(en.technical).includes(edge.toLocaleString("en-US")));
+  assert.ok(JSON.stringify(sv.technical).includes(String(edge).replace(/\B(?=(\d{3})+$)/g, " ")));
 });

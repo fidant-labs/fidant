@@ -829,6 +829,14 @@ test("a sender with a file over 10 GB sends what a sender who never touches the 
           .getByRole("link", { name: "Ask us to lift the limit" })
           .getAttribute("href")) ?? "";
       expect(href).toMatch(/^mailto:limit@relay\.fidant\.se\?/);
+      const hint = over.sender.locator("details a[href^='mailto:limit@relay.fidant.se']");
+      for (const link of [
+        over.card.getByRole("link", { name: "Ask us to lift the limit" }),
+        hint,
+      ]) {
+        await expect(link).toHaveAttribute("target", "_blank");
+        await expect(link).toHaveAttribute("rel", /noopener/);
+      }
       const body = new URLSearchParams(href.slice(href.indexOf("?") + 1)).get("body") ?? "";
       expect(body.split("\r\n")).toContainEqual(expect.stringMatching(/^Fidant network: \S+$/));
       expect(await alertsOf(over.sender)).toEqual({ beeps: [], notes: [] });

@@ -422,7 +422,8 @@ function parseMeta(value: unknown): FileMeta | undefined {
  * small file.
  *
  * Interim: FID-7 owns the final padding function. Keep it this one exported
- * function so the sender and the recipient always agree.
+ * function so the sender and the recipient always agree. The relay limit
+ * (relay-limit.ts) and the figure in its technical text depend on it too.
  */
 export function paddedLength(size: number, chunkSize: number = MAX_CHUNK_BYTES): number {
   if (!Number.isSafeInteger(size) || size < 0 || size > MAX_PADDABLE_SIZE) {
