@@ -4,6 +4,10 @@
     "description": "Share a secret or send a file through Fidant instead of pasting it into Slack."
   },
   "features": {
+    "bot_user": {
+      "display_name": "Fidant",
+      "always_online": false
+    },
     "slash_commands": [
       {
         "command": "/fidant",

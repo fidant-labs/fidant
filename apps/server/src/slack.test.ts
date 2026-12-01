@@ -316,7 +316,6 @@ test("the Slack app asks for the commands scope only and has nothing on 0032's n
   const never = [
     manifest.features?.unfurl_domains,
     manifest.features?.shortcuts,
-    manifest.features?.bot_user,
     manifest.settings?.event_subscriptions,
     manifest.settings?.interactivity,
     manifest.oauth_config?.scopes?.user,
@@ -337,6 +336,7 @@ test("the Slack app asks for the commands scope only and has nothing on 0032's n
       description: "Share a secret or send a file through Fidant instead of pasting it into Slack.",
     },
     features: {
+      bot_user: { display_name: "Fidant", always_online: false },
       slash_commands: [
         slash("/fidant", "Share a secret through Fidant"),
         slash("/send-secret", "Share a secret through Fidant"),
