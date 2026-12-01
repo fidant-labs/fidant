@@ -312,9 +312,6 @@ function tag(attempt: string): number {
   return hash;
 }
 
-/** A message the page sent or received, as `onMessage` reports it. */
-export type { SignalMessage };
-
 /**
  * The event for a message, or undefined for one the log leaves out (hello and the email paths).
  * It copies only the fields it names, so a secret, token, credential, address or mark never

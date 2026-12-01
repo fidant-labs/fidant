@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClientMessage, ServerMessage } from "@fidant/protocol";
+import type { SignalMessage } from "@fidant/transfer/signaling-client";
 import {
   createTraceLog,
   fromMessage,
@@ -9,7 +10,6 @@ import {
   type Role,
   record,
   recordAt,
-  type SignalMessage,
   type TraceEntry,
   type TraceEvent,
   type TraceLog,
