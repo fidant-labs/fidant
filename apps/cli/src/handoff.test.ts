@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, open, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { type IncomingMessage, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -59,8 +59,14 @@ function send(
   });
 }
 
-const start = () =>
-  startHandoff({ path, name: "notes ä.txt", size: Buffer.byteLength(CONTENT), origin: ORIGIN });
+/** Opens and measures the file, as the command does, and starts a handoff of it. */
+async function startFor(filePath: string, name: string) {
+  const file = await open(filePath);
+  const { size, mtimeMs } = await file.stat();
+  return startHandoff({ file, name, size, mtimeMs, origin: ORIGIN });
+}
+
+const start = () => startFor(path, "notes ä.txt");
 
 test("a token is 43 base64url characters", () => {
   assert.match(newToken(), HANDOFF_TOKEN_PATTERN);
@@ -337,12 +343,7 @@ test("asking again with the session token during the download doesn't count", {
   const big = Buffer.alloc(32 * 1024 * 1024, 7);
   const bigPath = join(dir, "big.bin");
   await writeFile(bigPath, big);
-  const handoff = await startHandoff({
-    path: bigPath,
-    name: "big.bin",
-    size: big.length,
-    origin: ORIGIN,
-  });
+  const handoff = await startFor(bigPath, "big.bin");
   try {
     const session = await trade(handoff.port, handoff.token);
     const auth = { authorization: `Bearer ${session}` };
@@ -378,5 +379,168 @@ test("asking again with the session token during the download doesn't count", {
   } finally {
     await handoff.close();
     await rm(bigPath, { force: true });
+  }
+});
+
+interface Download {
+  status: number;
+  contentLength: number;
+  body: Buffer;
+  /** Whether the whole body came, as Content-Length announced it. */
+  complete: boolean;
+}
+
+/** GET /file with the session token, keeping whatever body comes, even a cut one. */
+function download(port: number, session: string): Promise<Download> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        host: "127.0.0.1",
+        port,
+        path: HANDOFF_FILE,
+        headers: {
+          host: `127.0.0.1:${port}`,
+          origin: ORIGIN,
+          authorization: `Bearer ${session}`,
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        // A cut body emits "aborted" errors; what came is in the chunks.
+        res.on("error", () => {});
+        res.on("close", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            contentLength: Number(res.headers["content-length"]),
+            body: Buffer.concat(chunks),
+            complete: res.complete,
+          }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+/** Writes a file with a fixed modification time, so a later change shows whatever the clock's grain. */
+async function fileWith(name: string, content: string | Buffer): Promise<string> {
+  const filePath = join(dir, name);
+  await writeFile(filePath, content);
+  await utimes(filePath, 1_000_000, 1_000_000);
+  return filePath;
+}
+
+test("an unchanged file is handed over with every byte", async () => {
+  const content = Buffer.alloc(300_000, 3);
+  const handoff = await startFor(await fileWith("same.bin", content), "same.bin");
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.contentLength, content.length);
+    assert.ok(reply.complete);
+    assert.deepEqual(reply.body, content);
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("an empty file is handed over with no bytes", async () => {
+  const handoff = await startFor(await fileWith("empty.txt", ""), "empty.txt");
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.contentLength, 0);
+    assert.ok(reply.complete);
+    assert.equal(reply.body.length, 0);
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+const changes: [string, (filePath: string) => Promise<void>][] = [
+  ["shrinks", (filePath) => truncate(filePath, 10)],
+  ["grows", (filePath) => appendFile(filePath, "more")],
+  [
+    "is rewritten with the same size",
+    async (filePath) => {
+      await writeFile(filePath, "x".repeat(CONTENT.length));
+      await utimes(filePath, 2_000_000, 2_000_000);
+    },
+  ],
+];
+
+for (const [what, change] of changes) {
+  test(`a file that ${what} after the start is cut off and never handed`, async () => {
+    const filePath = await fileWith("changing.txt", CONTENT);
+    const handoff = await startFor(filePath, "changing.txt");
+    try {
+      await change(filePath);
+      const session = await trade(handoff.port, handoff.token);
+      const reply = await download(handoff.port, session);
+      assert.equal(reply.status, 200);
+      assert.equal(reply.contentLength, CONTENT.length);
+      assert.equal(reply.complete, false);
+      assert.equal(await handoff.done, "changed");
+    } finally {
+      await handoff.close();
+    }
+  });
+}
+
+test("after a download breaks off, the session token gets the whole file again", {
+  timeout: 10_000,
+}, async () => {
+  const content = Buffer.alloc(12 * 1024 * 1024);
+  for (let i = 0; i < content.length; i += 4096) {
+    content[i] = i % 251;
+  }
+  const handoff = await startFor(await fileWith("retry.bin", content), "retry.bin");
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    // The first download drops its connection on the first chunk.
+    await new Promise<void>((resolve, reject) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port: handoff.port,
+          path: HANDOFF_FILE,
+          headers: {
+            host: `127.0.0.1:${handoff.port}`,
+            origin: ORIGIN,
+            authorization: `Bearer ${session}`,
+          },
+        },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          res.once("data", () => {
+            req.destroy();
+            resolve();
+          });
+        },
+      );
+      req.on("error", () => {});
+      req.end();
+      setTimeout(() => reject(new Error("no first chunk")), 5000).unref();
+    });
+    assert.equal(await state(handoff.done), "pending");
+    // The command may not have seen the drop yet; until it has, it answers 403, which never counts.
+    let reply = await download(handoff.port, session);
+    while (reply.status === 403) {
+      await delay(20);
+      reply = await download(handoff.port, session);
+    }
+    assert.equal(reply.status, 200);
+    assert.ok(reply.complete);
+    assert.equal(reply.body.length, content.length);
+    assert.ok(reply.body.equals(content));
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
   }
 });

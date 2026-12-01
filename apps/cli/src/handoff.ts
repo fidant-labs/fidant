@@ -12,9 +12,12 @@
 // page's origin, this server's own Host (against DNS rebinding) and the right
 // token. The server hands the file over once and stops after a few wrong or
 // missing tokens.
+//
+// The command opens the file once and measures it then. The page gets exactly that many bytes,
+// read from that open file, or a cut answer when the file changed in between.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -27,25 +30,32 @@ import {
 /** Wrong or missing tokens the server answers before it gives up on the handoff. */
 export const MAX_REFUSALS = 5;
 
+/** How many bytes of the file the handoff reads at a time. */
+const PIECE = 64 * 1024;
+
 export interface HandoffOptions {
-  path: string;
+  /** The open file. The handoff reads only from it and closes it when it closes. */
+  file: FileHandle;
   name: string;
+  /** The file's size and modification time when the command opened it. */
   size: number;
+  mtimeMs: number;
   /** The Fidant origin whose send page may take the file, like https://fidant.se. */
   origin: string;
 }
 
 /**
- * How a handoff ended: the file was handed over in full, too many wrong or missing tokens came, or the
- * address token was used a second time, which means someone else may have the file.
+ * How a handoff ended: the file was handed over in full, too many wrong or missing tokens came, the
+ * address token was used a second time, which means someone else may have the file, or the file
+ * changed while it was read, so the page got a cut answer instead of it.
  */
-export type HandoffEnd = "handed" | "refused" | "reused";
+export type HandoffEnd = "handed" | "refused" | "reused" | "changed";
 
 export interface Handoff {
   port: number;
   /** The token in the address. It works for one GET /session only. */
   token: string;
-  /** Settles once the file was handed over in full, after too many wrong or missing tokens, or on a reuse. */
+  /** Settles once the file was handed over in full, after too many wrong or missing tokens, on a reuse or a change. */
   done: Promise<HandoffEnd>;
   close(): Promise<void>;
 }
@@ -169,18 +179,65 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       "content-length": String(options.size),
       [HANDOFF_NAME_HEADER]: encodeURIComponent(options.name),
     });
-    const file = createReadStream(options.path);
-    file.on("error", () => res.destroy());
+    // At once, so a page whose file changed always sees this answer cut short, however small.
+    res.flushHeaders();
     res.on("close", () => {
       if (res.writableFinished) {
         end("handed");
       } else {
-        // The download broke off: the holder of the session token may ask again.
+        // The download broke off, or the file changed: the holder of the session token may ask
+        // again, unless the handoff has ended.
         handed = false;
-        file.destroy();
       }
     });
-    file.pipe(res);
+    serve(res).catch(() => res.destroy());
+  }
+
+  /** Waits until the answer takes more bytes or closes. */
+  function writable(res: ServerResponse): Promise<void> {
+    return new Promise((resolve) => {
+      const go = () => {
+        res.off("drain", go);
+        res.off("close", go);
+        resolve();
+      };
+      res.on("drain", go);
+      res.on("close", go);
+    });
+  }
+
+  /**
+   * Sends exactly the bytes measured at the start, read from the file opened then. The last piece
+   * waits until the file proved unchanged, so a changed file never reaches the page in full: the
+   * answer is cut short instead, and the page never takes it as the file.
+   */
+  async function serve(res: ServerResponse) {
+    const { file, size } = options;
+    let position = 0;
+    let last = Buffer.alloc(0);
+    while (position < size && !res.destroyed) {
+      const piece = Buffer.alloc(Math.min(PIECE, size - position));
+      const { bytesRead } = await file.read(piece, 0, piece.length, position);
+      if (bytesRead === 0) {
+        break; // The file shrank.
+      }
+      position += bytesRead;
+      const read = piece.subarray(0, bytesRead);
+      if (position === size) {
+        last = read;
+      } else if (!res.write(read)) {
+        await writable(res);
+      }
+    }
+    const now = await file.stat();
+    if (res.destroyed) {
+      return;
+    }
+    if (position !== size || now.size !== size || now.mtimeMs !== options.mtimeMs) {
+      res.destroy();
+      return end("changed");
+    }
+    res.end(last);
   }
 
   return new Promise((resolve, reject) => {
@@ -191,11 +248,13 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
         port,
         token,
         done,
-        close: () =>
-          new Promise<void>((closed) => {
+        close: async () => {
+          await new Promise<void>((closed) => {
             server.closeAllConnections();
             server.close(() => closed());
-          }),
+          });
+          await options.file.close();
+        },
       });
     });
   });

@@ -4,7 +4,7 @@
 // fidant --browser <file>: opens Fidant's send page with the file chosen (handoff.ts).
 
 import { execFile } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { handoffUrl } from "@fidant/protocol";
@@ -143,7 +143,19 @@ if (sending) {
   process.exit(await runSend({ path, origin, waitMs, relay }));
 }
 
-const handoff = await startHandoff({ path, name: basename(path), size: info.size, origin });
+// Opened once: the handoff serves exactly what it measures now, from this open file.
+const file = await open(path).catch(() => fail(`cannot read ${printable(path)}`));
+const measured = await file.stat();
+if (!measured.isFile()) {
+  fail(`${printable(path)} is not a file`);
+}
+const handoff = await startHandoff({
+  file,
+  name: basename(path),
+  size: measured.size,
+  mtimeMs: measured.mtimeMs,
+  origin,
+});
 const url = handoffUrl(origin, handoff.port, handoff.token);
 const timer = setTimeout(() => {
   console.error("fidant: no browser took the file in time.");
@@ -162,6 +174,9 @@ clearTimeout(timer);
 await handoff.close();
 if (end === "refused") {
   fail("too many wrong or missing tokens; stopped.");
+}
+if (end === "changed") {
+  fail("the file changed while it was being handed over; stopped.");
 }
 if (end === "reused") {
   fail("the address was used twice, so someone else may have read it and taken the file; stopped.");
