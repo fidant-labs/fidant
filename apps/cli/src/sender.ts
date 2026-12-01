@@ -56,6 +56,8 @@ export type SenderOptions = {
   signalingUrl: string;
   /** Whether our relay may carry a transfer that can't connect directly. */
   relay?: boolean;
+  /** The sender's own name, which META carries to every recipient; checked by fromProblem. */
+  from?: string;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
   /** Called after every change to the recipients. */
@@ -242,7 +244,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           channel,
           maxMessageSize: info.maxMessageSize,
           file,
-          from: "",
+          from: options.from ?? "",
           secret: recipient.secret,
           attempt,
           sha256,

@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
+import { fileType } from "./file-type.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
 import { printable } from "./printable.ts";
@@ -20,6 +21,8 @@ export type MenuOptions = {
   relay?: boolean;
   /** Recipients to start with, from --to. */
   names?: readonly string[];
+  /** The sender's own name to start with, from --from, already checked. */
+  from?: string;
 };
 
 /** Copies text to the system clipboard. Resolves false when no clipboard tool works. */
@@ -56,7 +59,10 @@ export async function runMenu(options: MenuOptions): Promise<number> {
   const file = { name: basename(options.path), size: info.size };
   const style = stdout.hasColors?.() ? ansi : plain;
 
-  let menu: MenuState = initialMenu(options.names ?? [], options.relay ?? false);
+  let menu: MenuState = initialMenu(options.names ?? [], options.relay ?? false, {
+    ...(options.from && { from: options.from }),
+    file: { ...file, type: fileType(file.name) },
+  });
   let sender: Sender | undefined;
   let senderState: SenderState | undefined;
   const messages: string[] = [];
@@ -120,6 +126,7 @@ export async function runMenu(options: MenuOptions): Promise<number> {
           origin: options.origin,
           signalingUrl: options.signalingUrl,
           relay: command.relay,
+          from: command.from,
           log,
           onChange(state) {
             senderState = state;

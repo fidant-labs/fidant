@@ -15,6 +15,8 @@ export async function runSend(options: {
   /** How long to wait while nobody is on the link, validated by waitMilliseconds. */
   waitMs: number;
   relay?: boolean;
+  /** The sender's own name, checked by fromProblem. */
+  from?: string;
 }): Promise<number> {
   const log = (line: string) => console.error(printable(line));
   let shown = -1;
@@ -23,6 +25,7 @@ export async function runSend(options: {
     origin: options.origin,
     signalingUrl: options.signalingUrl,
     relay: options.relay ?? false,
+    ...(options.from && { from: options.from }),
     waitMs: options.waitMs,
     log,
     onLink(url) {

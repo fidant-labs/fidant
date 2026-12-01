@@ -95,3 +95,40 @@ test("a file name the send page would refuse is refused before the server is che
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("--from the send page would refuse is refused before the server is checked", async () => {
+  for (const [from, problem] of [
+    ["x".repeat(101), /Your name is too long/],
+    ["right‮to-left", /Your name contains characters that can't be sent/],
+    ["ㅤ", /Your name contains characters that can't be sent/],
+    ["Anna   Berg", /Your name contains characters that can't be sent/],
+  ] as const) {
+    const result = await run(["-y", "--from", from, ...UNREACHABLE, main]);
+    assert.equal(result.code, 1, from);
+    assert.match(result.stderr, problem, from);
+  }
+});
+
+test("--from is trimmed before it is checked", async () => {
+  // Spaces around the name would be three in a row if kept; trimmed, the reach check runs.
+  const result = await run(["-y", "--from", "   Anna   ", ...UNREACHABLE, main]);
+  assert.equal(result.code, 1);
+  assert.doesNotMatch(result.stderr, /Your name/);
+  assert.match(result.stderr, /Can't reach/);
+});
+
+test("--from with --browser is refused", async () => {
+  const result = await run(["--browser", "--no-open", "--from", "Anna", ...UNREACHABLE, main]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /--from can't be used with --browser/);
+});
+
+test("--help lists --from", async () => {
+  const result = await new Promise<string>((resolve) => {
+    execFile(process.execPath, [main, "--help"], { timeout: 5000 }, (_error, stdout) =>
+      resolve(stdout),
+    );
+  });
+  assert.match(result, /--from <name>/);
+  assert.doesNotMatch(result, /No sender's name/);
+});

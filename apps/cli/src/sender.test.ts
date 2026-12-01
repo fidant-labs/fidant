@@ -57,7 +57,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function start(relay: boolean, setupTimeoutMs?: number): Promise<Harness> {
+async function start(relay: boolean, setupTimeoutMs?: number, from?: string): Promise<Harness> {
   const sent: ClientMessage[] = [];
   const peers: Harness["peers"] = [];
   // Wakes a join waiting for its peer, which comes after the signal key's WebCrypto derivation.
@@ -90,6 +90,7 @@ async function start(relay: boolean, setupTimeoutMs?: number): Promise<Harness> 
     relay,
     log() {},
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
+    ...(from !== undefined && { from }),
     connect: () => client,
     rtc: fakeRtc(configs),
     createPeer(options) {
@@ -353,8 +354,8 @@ test("connects to the signaling address it was given and builds links on the ori
   }
 });
 
-test("META carries the type guessed from the file's extension", async () => {
-  const h = await start(false);
+test("META carries the type guessed from the file's extension and the sender's name", async () => {
+  const h = await start(false, undefined, "Anna");
   h.open();
   const linkId = h.sender.add("Anna");
   assert.ok(linkId);
@@ -393,4 +394,5 @@ test("META carries the type guessed from the file's extension", async () => {
   const decoded = decodeMeta(frame.body);
   assert.equal(decoded.name, "file.txt");
   assert.equal(decoded.type, "text/plain");
+  assert.equal(decoded.from, "Anna");
 });

@@ -13,6 +13,7 @@ import { fileType } from "./file-type.ts";
 import { handoffUrl, startHandoff } from "./handoff.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { printable } from "./printable.ts";
+import { fromProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
 const usage = `Usage: fidant [options] <file>
@@ -24,6 +25,7 @@ one link and sends to whoever opens it first.
 
 Options:
   --to <name>          Add a recipient (repeat for more; menu only)
+  --from <name>        Your name, shown to each recipient (not verified)
   --relay              Allow our relay when a direct connection fails
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
@@ -64,6 +66,7 @@ function parse() {
         signaling: { type: "string" },
         wait: { type: "string" },
         to: { type: "string", multiple: true },
+        from: { type: "string" },
         relay: { type: "boolean" },
         "no-interactive": { type: "boolean", short: "y" },
         browser: { type: "boolean" },
@@ -104,6 +107,9 @@ if (values.browser) {
   if (values.signaling !== undefined) {
     fail("--signaling can't be used with --browser: the send page uses its own signaling server.");
   }
+  if (values.from !== undefined) {
+    fail("--from can't be used with --browser: type your name on the send page.");
+  }
 }
 
 let origin: string;
@@ -134,6 +140,8 @@ if (!info.isFile()) {
 
 const relay = values.relay ?? false;
 const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
+// As the send page trims it; one name for the whole run.
+const from = values.from?.trim() ?? "";
 const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
 if (sending && !menuOpen && names.length > 0) {
   fail("--to needs the menu; without it the command makes one link.");
@@ -152,10 +160,14 @@ if (sending) {
   if (!metaFits({ name, type, size: info.size })) {
     fail("This file name is too long to send. Rename the file and try again.");
   }
-  const { checkReach } = await import("./reach.ts");
-  const problem = await checkReach(origin);
+  const problem = fromProblem({ name, type, size: info.size }, from);
   if (problem) {
     fail(problem);
+  }
+  const { checkReach } = await import("./reach.ts");
+  const unreachable = await checkReach(origin);
+  if (unreachable) {
+    fail(unreachable);
   }
   // Links stay on the origin; only the socket goes where its pages connect.
   const { findSignaling } = await import("./signaling.ts");
@@ -166,10 +178,10 @@ if (sending) {
   const signalingUrl = found.url;
   if (menuOpen) {
     const { runMenu } = await import("./menu.ts");
-    process.exit(await runMenu({ path, origin, signalingUrl, relay, names }));
+    process.exit(await runMenu({ path, origin, signalingUrl, relay, names, from }));
   }
   const { runSend } = await import("./send-command.ts");
-  process.exit(await runSend({ path, origin, signalingUrl, waitMs, relay }));
+  process.exit(await runSend({ path, origin, signalingUrl, waitMs, relay, from }));
 }
 
 const handoff = await startHandoff({ path, name: basename(path), size: info.size, origin });
