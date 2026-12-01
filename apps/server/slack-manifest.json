@@ -1,0 +1,38 @@
+{
+  "display_information": {
+    "name": "Fidant",
+    "description": "Share a secret or send a file through Fidant instead of pasting it into Slack."
+  },
+  "features": {
+    "slash_commands": [
+      {
+        "command": "/fidant",
+        "url": "https://sto.signal.fidant.se/slack/command",
+        "description": "Share a secret through Fidant",
+        "should_escape": false
+      },
+      {
+        "command": "/send-secret",
+        "url": "https://sto.signal.fidant.se/slack/command",
+        "description": "Share a secret through Fidant",
+        "should_escape": false
+      },
+      {
+        "command": "/send-file",
+        "url": "https://sto.signal.fidant.se/slack/command",
+        "description": "Send a file through Fidant",
+        "should_escape": false
+      }
+    ]
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": ["commands"]
+    }
+  },
+  "settings": {
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

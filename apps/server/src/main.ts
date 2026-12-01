@@ -9,6 +9,7 @@ import { loadRelays, type Relays, readOrCreateMaster, startRelays } from "./rela
 import { startServer } from "./server.ts";
 import { type SiteSettings, siteSettings } from "./settings.ts";
 import type { Logger } from "./signaling.ts";
+import { loadSlack } from "./slack.ts";
 import { chooseIce, type IceConfig } from "./turn.ts";
 
 let site: SiteSettings;
@@ -128,6 +129,7 @@ const { server, signaling } = await startServer({
   mail,
   startingMs: startingEnv === undefined ? undefined : Number(startingEnv),
   keepAliveMs: site.keepAliveMs,
+  slack: loadSlack(process.env),
 });
 
 const { port } = server.address() as AddressInfo;
