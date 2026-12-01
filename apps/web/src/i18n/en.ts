@@ -186,7 +186,7 @@ const traces: TraceTexts = {
       "Added to this connection, so it can see both browsers' IP addresses, even if a direct route wins.",
     relayCarries: () => "Carries the encrypted data between the two browsers. It can't unlock it.",
     cdnPath: ({ link }) =>
-      `Saw this page's address, which holds the whole link ID ${id(link)}, and this browser's IP address, never the part of the link that unlocks it. It has its request logs off. Its own reports keep the 150 most requested page addresses of each day, without IP addresses. Not read yet: whether they keep this address as asked, with the link ID, or the name of the file sent in its place, which holds no link ID.`,
+      `Saw this page's address, which holds the whole link ID ${id(link)}, and this browser's IP address, never the part of the link that unlocks it. It has its request logs off. Its own reports keep the 150 most requested page addresses of each day, without IP addresses. Not read yet: whether they keep this address as asked, with the link ID, or the name of the stored page file sent in its place, which holds no link ID.`,
     linkKey: ({ link }) =>
       `Link ${id(link)} and the part that unlocks it, only in this tab's memory.`,
     relayCredentials: () => "Relay credentials from our server.",
@@ -1113,7 +1113,7 @@ export const en = {
           "The text box tells the browser to turn off spell checking, autocorrect, automatic capitals, autocomplete, writing suggestions and translation for it.",
           "The recipient's browser treats an offer as a shared secret only if it has exactly that type and is at most 32 KiB. Anything else is offered as a file. For a shared secret, the recipient sees the sender's typed name but not the size, and chooses Show or Decline. After Decline the link still works.",
           "Show keeps the shared secret in the browser's memory, never in a save dialog or a download. Only once the checks against END pass is it decoded and shown, as plain text with translation off. The page inserts it as text and never reads it as HTML. It isn't in a form field, whose contents a browser can save with the session. The Copy secret button puts it on the clipboard.",
-          "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded, by typing its address, reloading or following a link, the CDN that delivers it sees that someone opened it, and from which IP address. Our server sees no page loads. The page then opens a signaling connection to our server like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. But AWS runs both the CDN and our load balancer, and sees both. After a full load, it could tie the connection that follows from the same address to the visit, and infer that this visitor shares a secret, and with how many links. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. The CDN and its firewall have their request logs off, AWS's security analytics included, but CloudFront's own reports keep each day's most requested page addresses, which can include this page's, with no IP addresses. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
+          "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded, by typing its address, reloading or following a link, the CDN that delivers it sees that someone opened it, and from which IP address. Our server sees no page loads. The page then opens a signaling connection to our server like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. But AWS runs both the CDN and our load balancer, and sees both. After a full load, it could tie the connection that follows from the same address to the visit, and infer that this visitor shares a secret, and with how many links. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. The CDN, its firewall and our load balancer have their request logs off, AWS's security analytics included, but CloudFront's own reports keep each day's most requested page addresses, which can include this page's, with no IP addresses. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
         ],
       },
       slack: {
@@ -1449,7 +1449,7 @@ export const en = {
         },
         cdn: {
           name: "Amazon CloudFront, which serves our pages",
-          kept: "No log of requests. Any security analytics logs from the minutes of our move on 1 December 2026: 30 days. Reports: 60 days. Counts: up to 15 months. Counts of automated and other requests: not stated by AWS",
+          kept: "Request logs off. Any security analytics logs from the minutes of our move on 1 December 2026: 30 days. Reports: 60 days. Counts: up to 15 months. Counts of automated and other requests: not stated by AWS",
           never: "The part of the link after #, which browsers never send.",
           lines: [
             [
@@ -1470,7 +1470,7 @@ export const en = {
             ],
             [
               "",
-              "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the files sent in their place, which hold no link ID.",
+              "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the stored page files sent in their place, which hold no link ID.",
             ],
           ],
         },
