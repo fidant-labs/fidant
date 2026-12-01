@@ -35,6 +35,7 @@ export const STEPS = [
       { section: "parts", art: "parts" },
       { modes: "send", cards: ["file", "secret"] },
       { section: "secret" },
+      { section: "slack" },
     ],
   },
   {
