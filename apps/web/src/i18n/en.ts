@@ -624,6 +624,14 @@ export const en = {
     removeFor: (name: string) => `Remove ${name}`,
     linkFor: (name: string) => `Link for ${name}`,
     chatLine: "Open this link now. It works once, and only while the sender's Fidant page is open.",
+    /** "Post in #channel" on a page opened from a Slack command. `where` is `#general (acme)`: the channel and the workspace. */
+    post: {
+      to: (where: string) => `Post in ${where}`,
+      toFor: (where: string, name: string) => `Post in ${where}, link for ${name}`,
+      posted: (where: string) => `Posted in ${where}.`,
+      failed: (where: string) => `Couldn't post in ${where}. Copy the link instead.`,
+      over: "Slack takes no more posts from this command. Copy the link instead.",
+    },
   },
   receive: {
     connecting: "Connecting to the sender…",

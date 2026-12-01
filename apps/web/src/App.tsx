@@ -9,8 +9,16 @@ import { LandingPage } from "./landing/LandingPage.tsx";
 import { chatMarker } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
 import { type SendMode, sendLock, sendRoute } from "./lib/send-lock.ts";
+import {
+  builtTargetKeys,
+  POSTS_PER_TARGET,
+  postToSlack,
+  type SlackTarget,
+  slackTarget,
+} from "./lib/slack-target.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import { ReceivePage, type ReceivePreview } from "./receive/ReceivePage.tsx";
+import type { ChatPost } from "./send/RecipientList.tsx";
 import { SendPage, type SendPreview } from "./send/SendPage.tsx";
 import { pageUrl } from "./site-files.ts";
 import { applyTheme, type Theme } from "./theme.ts";
@@ -146,6 +154,38 @@ export function App({
       ? chatMarker(location.hash)
       : "";
   });
+  // Both modes share one target and its five posts (decision 0032).
+  const [target, setTarget] = useState<SlackTarget | undefined>(undefined);
+  const [posts, setPosts] = useState(0);
+  const postsSent = useRef(0);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (chat) {
+      slackTarget(chat, builtTargetKeys(), Date.now()).then(setTarget);
+    }
+  }, []);
+  useEffect(() => {
+    if (target) {
+      const timer = setTimeout(() => setExpired(true), target.until - Date.now());
+      return () => clearTimeout(timer);
+    }
+  }, [target]);
+  const post: ChatPost | undefined = target && {
+    where: `#${target.channel} (${target.team})`,
+    open: !expired && posts < POSTS_PER_TARGET,
+    send: (text) => {
+      if (Date.now() >= target.until) {
+        setExpired(true);
+        return undefined;
+      }
+      if (postsSent.current >= POSTS_PER_TARGET) {
+        return undefined;
+      }
+      postsSent.current += 1;
+      setPosts(postsSent.current);
+      return postToSlack(target, text);
+    },
+  };
   const [theme, setTheme] = useState(startTheme);
   const chooseTheme = (next: Theme) => {
     applyTheme(next);
@@ -332,6 +372,7 @@ export function App({
               <SendPage
                 kind="file"
                 chat={chat}
+                post={post}
                 locked={lock !== undefined}
                 onStatus={setSendStatus}
                 newSend={newSends}
@@ -346,6 +387,7 @@ export function App({
               <SendPage
                 kind="text"
                 chat={chat}
+                post={post}
                 locked={lock !== undefined}
                 onStatus={setSecretStatus}
                 newSend={newSends}

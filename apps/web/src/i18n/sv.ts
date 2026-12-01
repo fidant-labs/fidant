@@ -578,6 +578,13 @@ export const sv: Messages = {
     linkFor: (name: string) => `Länk till ${name}`,
     chatLine:
       "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.",
+    post: {
+      to: (where: string) => `Posta i ${where}`,
+      toFor: (where: string, name: string) => `Posta i ${where}, länken till ${name}`,
+      posted: (where: string) => `Postad i ${where}.`,
+      failed: (where: string) => `Det gick inte att posta i ${where}. Kopiera länken i stället.`,
+      over: "Slack tar inte emot fler inlägg från det här kommandot. Kopiera länken i stället.",
+    },
   },
   receive: {
     connecting: "Ansluter till avsändaren…",
