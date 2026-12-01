@@ -12,7 +12,7 @@ In this record, 0006 is `docs/decisions/0006-signaling-limits-and-turn-credentia
 
 - 0021 closes the relay ports when the month's estimated overage reaches 20 USD. That bounds the bill, but not who uses the pool. One person can use the whole pool, and the relay is then closed for everyone until the 1st (UTC).
 - Anyone can pair with themselves and get relay credentials (0006). Starting a relayed transfer costs nothing. A limit on the size of one transfer, wherever it is enforced, only makes a deliberate abuser start more transfers. A limit that stops a deliberate abuser has to count something the abuser can't make for free. Without accounts, that is the network address.
-- Our server never learns a file's size (Invariants in `AGENTS.md`), and the relay sees only encrypted packets. Only the sender's page knows the size. A modified page can skip any check there.
+- Our server never learns a file's size (Invariants in `AGENTS.md`), nor anything computed from it (0001's derived-value rule, `docs/decisions/0001-e2e-tests-and-leak-model.md`). Before the connection, only the sender's page knows the size, and the relay sees roughly the size of a file it carries. So a check in the page must not change what the page sends the server, and a modified page can skip it.
 - coturn has no byte limit per session or per client address. It has a speed limit per session (`max-bps`), a total speed limit (`bps-capacity`) and limits on concurrent allocations (`user-quota`, `total-quota`), checked with `turnserver --help` on coturn from Homebrew, not yet on the relay's Ubuntu 24.04 package. Its usernames are the credential's expiry second, shared by every pairing minted in that second (0007), so `user-quota` doesn't count per sender either.
 - After FID-264 deletes the app box, the pool is the relay box's 2 TB a month, in and out. A relayed byte counts twice, so that is about 1 TB of relayed files, and 0021's cap closes the relay at about 1.1 TB relayed (2 TB plus the 222 GB the budget pays for, halved).
 - FID-219 decided (2026-11-25) that each relayed transfer is free up to a size, and that per-address counts may be kept for heavy-use warnings: a keyed hash per day, the day's key deleted with its counts after at most 30 days, the counts on the relay box's disk so they survive a reboot. A replaced relay box starts from zero (FID-219, proposed, leaning yes).
@@ -34,7 +34,7 @@ In this record, 0006 is `docs/decisions/0006-signaling-limits-and-turn-credentia
 
 Three limits, from the softest to the hardest:
 
-1. **10 GB per relayed transfer, in the sender's page.** The page doesn't offer the relay for a link whose transfer is over 10 GB, and says why. The transfer still arrives when the two browsers can connect without the relay.
+1. **10 GB per relayed transfer, in the sender's page.** The page never allows the relay for a link whose transfer is over 10 GB, and sends the server what it sends for a link whose sender never allowed the relay. When such a link can't connect directly, its card says why. The transfer still arrives when the two browsers can connect without the relay.
 2. **A share of 100 GB per address per 30 days, at pairing.** When an address has relayed 100 GB or more in the last 30 days, the server leaves the relay out of that side's `joined` and that side's page says why.
 3. **A hard cut at 150 GB per address per 30 days, on the relay box.** The relay box drops that address's relayed traffic.
 
@@ -87,7 +87,9 @@ Three limits, from the softest to the hardest:
 
 ### The size check in the sender's page
 
-- The size is the size the link sends. A link over 10 GB is sent with the relay off and the card says why. Under pull request #192 (relay off by default, FID-338), that link gets no relay ask. This record works with or without #192.
+- The size is the size the link sends. The relay is off by default and asked for per link (0036, `docs/decisions/0036-relay-off-by-default.md`). A link over 10 GB never gets it: `host` carries `turn: false` and leaves the link out of `turnLinks`, whatever the sender's box says, and the page shows no question. At a stall with `turn-up`, the page does what 0036 says for a question nobody answers: it reports `path` with `failed`, sends no `refuse`, and the recipient waits. So from the first `host` that names it, the link sends what a link whose sender never allowed the relay sends.
+- The box shows unticked and can't be ticked while such a file is chosen. If it was ticked before the file was chosen, the page sends `host` with `turn: false` when the file is chosen, as unticking the box does.
+- Instead of the question, the card says that our relay carries files up to 10 GB, so this file arrives only if the two browsers can connect directly, with the email link below and no sound or notification. It says so only when the attempt has no direct route.
 - A link that continues after a drop checks the whole size, not the rest.
 
 ### Exemptions
@@ -129,15 +131,17 @@ Three limits, from the softest to the hardest:
 - Everyone behind one carrier or office address shares 100 GB. A network that reaches it gets a message, not failed transfers, unless it skips the page.
 - A forged UDP source can raise another address's count, because the kernel counts packets before coturn checks them. A forger who sends 100 GB at our relay can make one network lose the relay, never anything else, for up to 30 days, and that traffic counts toward our pool like any other inbound flood. Counting only what coturn accepts needs coturn's own counts per session, which this record leaves for later.
 - An address that crossed 100 GB inside one transfer is on the over list from the next run. Its next pairing gets the message.
-- The relay box now keeps per-address counts for 30 days. `/privacy`, `docs/how-fidant-works.md` (the relay's traces, "Every path and its traces" and the `/how/traces` explorer) and the `technical` text in `apps/web/src/i18n/en.ts` and `sv.ts` change in the pull requests that build it. 0007's "keeps no log" stays true: the counts are not a log, and the record says what they are.
-- The server now keeps, in memory, the match hashes of the networks over their share. That changes what `docs/how-fidant-works.md` says the server keeps.
-- The server sends two new messages, `network` and `relay-share`, and takes the lift's two. Pages from before this record ignore the server's new messages, so no existing message changes shape.
-- The change to `apps/infra/relay/install.sh` replaces the relay box. The new box makes a new key pair, so the relay is offered nowhere until a pull request commits its public key and that merge is promoted (0013).
+- From FID-398, the relay box keeps per-address counts for 30 days. `/privacy`, `docs/how-fidant-works.md` (the relay's traces, "Every path and its traces" and the `/how/traces` explorer) and the `technical` text in `apps/web/src/i18n/en.ts` and `sv.ts` change in the pull requests that build it. 0007's "keeps no log" stays true: the counts are not a log, and the record says what they are.
+- From FID-395, the server keeps, in memory, the match hashes of the networks over their share. That changes what `docs/how-fidant-works.md` says the server keeps.
+- The server sends a new message, `network`, and from FID-395 a second, `relay-share`, and takes the lift's two. Pages from before this record ignore the server's new messages, so no existing message changes shape.
+- FID-398's change to `apps/infra/relay/install.sh` replaces the relay box. The new box makes a new key pair, so the relay is offered nowhere until a pull request commits its public key and that merge is promoted (0013).
 - An exemption covers everyone on that network, guest Wi-Fi included, and anyone who later gets one of its addresses, until its end date.
 - An entry with no share can use the whole pool, and 0021's cap then closes the relay for everyone until the 1st. Whoever adds such an entry also decides whether to raise `relayOverageBudgetUsd`.
 - An exempt network has no limit per file, so a large transfer that starts near an entry's share can pass its hard cut and be cut half way. A side that isn't exempt and relays a large file from an exempt sender through its own allocation is charged for it, and can reach its own hard cut half way. The server never learns a link's size, so it can't keep that side off the relay.
 - From FID-397, `/privacy` says that exempt companies' address ranges are kept in AWS while their entry runs, and on the relay box.
 - FID-219's three windows and escalating steps wait for verified accounts. This record has one window and one step.
+- The recipient of a link over 10 GB that has no direct route waits, as for a question nobody answers, until the sender removes it or leaves. Anything the page sent to end that wait would differ from what a sender who never allows the relay sends.
+- A sender who ticks the box and then chooses a file over 10 GB sends `host` with `turn: false` at that moment. It looks like unticking the box, but it is sent because of the size, so 0001's derived-value rule counts it as the size's class.
 - 0021's cap, its alarms and its budget don't change. The month running out still closes the relay until the 1st (FID-124 question 3).
 
 ### Replacements to 0006, 0007 and 0013
@@ -156,3 +160,4 @@ The rows below hold from the merge that the row names. Rows for 0023's `/relay-s
 - The wording of both messages, in English and Swedish.
 - The order of the pull requests.
 - The JSON shape of an exemption entry, and the runbook to add, change and remove an entry, with checks as `docs/decisions/README.md` asks.
+- The `host` a ticked box sends when a file over 10 GB is chosen (see Consequences): either choosing any file unticks the box, so that `host` no longer depends on the size, or this record amends 0001 to accept it.

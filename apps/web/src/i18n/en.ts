@@ -1087,7 +1087,7 @@ export const en = {
           "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
           "To use the relay a browser needs credentials, which our server creates only while the sender allows the relay: each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, sealed so that only the relay can open it.",
           "Browsers reach the relay over UDP, or over TLS on port 443 where a network allows only web traffic. The relay forwards only over UDP, and only from its own address. It refuses to forward to other machines on private or internal networks, with one accepted exception: the relay's own box (see decision 0007). It also limits how many relayed connections run at once.",
-          "Our relay carries files up to 10 GB. For a bigger file the sender's page doesn't offer the relay, says so, and the file arrives only if the two browsers can connect directly. Before the connection, only the sender's page knows the size, so it is the page that checks, and a modified page can skip the check. The page then offers a link that opens the sender's own mail program with a message to relay@fidant.se, with the network's public address filled in, to ask us to lift the limit. Nothing is sent until the sender sends it.",
+          "Our relay carries files up to 10 GB. For a bigger file the sender's page never allows the relay and doesn't ask, even with the box ticked, and the file arrives only if the two browsers can connect directly. When such a link can't connect directly, its card says why. Before the connection, only the sender's page knows the size, so it is the page that checks, and a modified page can skip the check. The page then offers a link that opens the sender's own mail program with a message to relay@fidant.se, with the network's public address filled in, to ask us to lift the limit. Nothing is sent until the sender sends it.",
           "Once the estimated cost of our traffic for the month reaches our budget, the relay and our STUN service switch off. They stay off until the month ends, unless we switch them on again sooner, for example by raising the budget. Until then, a new transfer connects only where it can without them, for example on the same local network, and often fails elsewhere.",
         ],
       },
@@ -1741,7 +1741,7 @@ export const en = {
       ],
       [
         "The sender's relay choice",
-        "Whether the sender allows our relay, for the whole send or for single links, so we only give recipients access to it when the sender does. We forget it within a minute after the sender's page closes, and never write it to our logs.",
+        "Whether the sender allows our relay, for the whole send or for single links, so we only give recipients access to it when the sender does. For a file over 10 GB the sender's page never allows it, which looks to us like a sender who doesn't allow it or unticks the box. We forget it within a minute after the sender's page closes, and never write it to our logs.",
       ],
       [
         "How each connection went",

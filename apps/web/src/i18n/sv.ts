@@ -593,7 +593,7 @@ export const sv: Messages = {
     connecting: "Ansluter till avsändaren…",
     askingRelay: "Det gick inte att ansluta direkt. Väntar på att avsändaren tillåter vårt relä.",
     verify: {
-      title: "Bekräfta din e-postadress för att öppna länken",
+      title: "Bekräfta din mejladress för att öppna länken",
       body: (to: string) => `Vi mejlar en kod till ${to}.`,
       send: "Skicka en kod till mig",
       sending: "Skickar en kod…",
@@ -1039,7 +1039,7 @@ export const sv: Messages = {
           "Reläet för vidare krypterade paket. Det kan inte dekryptera dem och sparar dem inte.",
           "För att använda reläet behöver en webbläsare inloggningsuppgifter, som vår server skapar bara medan avsändaren tillåter reläet: varje gång den kopplar ihop två sidor, och på nytt varje gång en mottagares sida frågar igen efter en bruten väg, och bara ger till de två ihopkopplade sidorna. Med dem kan en reläanslutning starta i 5 minuter, och den kan sedan pågå längre. Vår server kontrollerar varje minut att reläet kan föra vidare trafik och erbjuder det när en kontroll lyckas. Servern slutar erbjuda det efter två misslyckade kontroller i rad. Reläet får hemligheten bakom inloggningsuppgifterna från vår server, förseglad så att bara reläet kan öppna den.",
           "Webbläsare når reläet över UDP, eller över TLS på port 443 där ett nätverk bara släpper igenom webbtrafik. Reläet skickar bara vidare över UDP, och bara från sin egen adress. Det vägrar skicka till andra datorer på privata eller interna nätverk, med ett godtaget undantag: reläets egen server (se beslut 0007). Det begränsar också hur många anslutningar som går via det samtidigt.",
-          "Vårt relä tar filer upp till 10 GB. För en större fil erbjuder avsändarens sida inte reläet och säger det, och filen kommer bara fram om de två webbläsarna kan ansluta direkt. Före anslutningen känner bara avsändarens sida till storleken, så det är sidan som kontrollerar, och en modifierad sida kan hoppa över kontrollen. Sidan visar sedan en länk som öppnar avsändarens eget mejlprogram med ett meddelande till relay@fidant.se, med nätverkets offentliga adress ifylld, för att be oss häva gränsen. Inget skickas förrän avsändaren skickar det.",
+          "Vårt relä tar filer upp till 10 GB. För en större fil tillåter avsändarens sida aldrig reläet och frågar inte, inte ens med rutan ibockad, och filen kommer bara fram om de två webbläsarna kan ansluta direkt. När en sådan länk inte kan ansluta direkt säger kortet varför. Före anslutningen känner bara avsändarens sida till storleken, så det är sidan som kontrollerar, och en modifierad sida kan hoppa över kontrollen. Sidan visar sedan en länk som öppnar avsändarens eget mejlprogram med ett meddelande till relay@fidant.se, med nätverkets offentliga adress ifylld, för att be oss häva gränsen. Inget skickas förrän avsändaren skickar det.",
           "När den uppskattade kostnaden för vår trafik under månaden når vår budget stängs reläet och vår STUN-tjänst av. De förblir avstängda till månadens slut, om vi inte slår på dem igen tidigare, till exempel genom att höja budgeten. Till dess kan en ny överföring bara ansluta där den klarar sig utan dem, till exempel på samma lokala nätverk, och misslyckas ofta annars.",
         ],
       },
@@ -1691,7 +1691,7 @@ export const sv: Messages = {
     sees: [
       [
         "Din IP-adress och uppgifter om din webbläsare",
-        "Liksom alla webbplatser du besöker ser vi dem och vilken sida du öppnar. Sidans adress visar vilket språk du har valt. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. Vår server skickar också din sida dess egen adress, så att sidan kan fylla i den om du ber oss häva relägränsen. Vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
+        "Liksom alla webbplatser du besöker ser vi dem och vilken sida du öppnar. Sidans adress visar vilket språk du har valt. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. Vår server skickar också din sida sin egen adress, så att sidan kan fylla i den om du ber oss häva relägränsen. Vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
       ],
       [
         "Ett länk-ID",
@@ -1703,7 +1703,7 @@ export const sv: Messages = {
       ],
       [
         "Avsändarens val om reläet",
-        "Om avsändaren tillåter vårt relä, för hela sändningen eller för enskilda länkar, så att vi bara ger mottagare tillgång till det när avsändaren gör det. Vi glömmer det inom en minut efter att avsändarens sida har stängts, och skriver aldrig in det i våra loggar.",
+        "Om avsändaren tillåter vårt relä, för hela sändningen eller för enskilda länkar, så att vi bara ger mottagare tillgång till det när avsändaren gör det. För en fil över 10 GB tillåter avsändarens sida det aldrig, vilket för oss ser ut som en avsändare som inte tillåter det eller som bockar ur rutan. Vi glömmer det inom en minut efter att avsändarens sida har stängts, och skriver aldrig in det i våra loggar.",
       ],
       [
         "Hur varje anslutning gick",
