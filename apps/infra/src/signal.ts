@@ -186,6 +186,7 @@ export class SignalStack extends Stack {
       assignPublicIp: true,
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
     });
+    service.node.addDependency(task.obtainExecutionRole());
     targets.addTarget(service);
 
     new CfnOutput(this, "LoadBalancerDnsName", { value: balancer.loadBalancerDnsName });

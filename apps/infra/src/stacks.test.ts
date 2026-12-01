@@ -300,21 +300,16 @@ function container(signal: Template) {
   return definitions[0];
 }
 
-function secretNamed(signal: Template, prefix: string): string {
-  const ids = Object.keys(signal.findResources("AWS::SecretsManager::Secret")).filter((id) =>
-    id.startsWith(prefix),
-  );
+function idNamed(signal: Template, type: string, prefix: string): string {
+  const ids = Object.keys(signal.findResources(type)).filter((id) => id.startsWith(prefix));
   assert.equal(ids.length, 1, prefix);
   return ids[0] ?? "";
 }
 
-function groupNamed(signal: Template, prefix: string): string {
-  const ids = Object.keys(signal.findResources("AWS::EC2::SecurityGroup")).filter((id) =>
-    id.startsWith(prefix),
-  );
-  assert.equal(ids.length, 1, prefix);
-  return ids[0] ?? "";
-}
+const secretNamed = (signal: Template, prefix: string) =>
+  idNamed(signal, "AWS::SecretsManager::Secret", prefix);
+const groupNamed = (signal: Template, prefix: string) =>
+  idNamed(signal, "AWS::EC2::SecurityGroup", prefix);
 
 test("signaling runs as one Fargate task and never two, with no exec and no scaling", () => {
   const { signal } = signalApp();
@@ -508,6 +503,15 @@ test("the relay master is 64 lowercase hex characters that AWS generates, and a 
   for (const prefix of ["SlackSigningSecret", "SlackTargetKey"]) {
     assert.equal(secretNamed(next, prefix), secretNamed(signal, prefix), prefix);
   }
+});
+
+test("the service waits for the start-up role's policy, so a new task can read a secret a deploy grants", () => {
+  const { signal } = signalApp();
+  const policies = Object.keys(signal.findResources("AWS::IAM::Policy"));
+  assert.equal(policies.length, 1);
+  const services = Object.values(signal.findResources("AWS::ECS::Service"));
+  assert.equal(services.length, 1);
+  assert.ok(services[0]?.DependsOn?.includes(policies[0]), JSON.stringify(services[0]?.DependsOn));
 });
 
 test("the task role holds nothing, and the start-up role may only pull the image, write the logs and read the three secrets", () => {
