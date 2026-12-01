@@ -359,7 +359,7 @@ export const en = {
         heading: "What is left behind",
         body: [
           "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands. Our relay never sees the key at all.",
-          "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The CDN that delivers our pages and the load balancer in front of our server keep no logs of requests. AWS keeps counts of their requests. The CDN's own reports keep summaries of page loads for 60 days, such as the most requested addresses, with no IP addresses. Not read yet: what the CDN's flat-rate plan keeps about visitors in its own dashboards. The two browsers keep a few traces too, and the recipient keeps the file.",
+          "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The CDN that delivers our pages and the load balancer in front of our server keep no logs of requests. AWS keeps counts of their requests. The CDN's own reports keep summaries of page loads for 60 days, such as the most requested addresses, with no IP addresses. The CDN's plan also counts each hour how many requests look automated and how many don't, and shows those counts over the last 14 days. What we can see of them holds no IP address, page address or browser details. The two browsers keep a few traces too, and the recipient keeps the file.",
         ],
       },
       encryption: {
@@ -1113,7 +1113,7 @@ export const en = {
           "The text box tells the browser to turn off spell checking, autocorrect, automatic capitals, autocomplete, writing suggestions and translation for it.",
           "The recipient's browser treats an offer as a shared secret only if it has exactly that type and is at most 32 KiB. Anything else is offered as a file. For a shared secret, the recipient sees the sender's typed name but not the size, and chooses Show or Decline. After Decline the link still works.",
           "Show keeps the shared secret in the browser's memory, never in a save dialog or a download. Only once the checks against END pass is it decoded and shown, as plain text with translation off. The page inserts it as text and never reads it as HTML. It isn't in a form field, whose contents a browser can save with the session. The Copy secret button puts it on the clipboard.",
-          "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded, by typing its address, reloading or following a link, the CDN that delivers it sees that someone opened it, and from which IP address. Our server sees no page loads. The page then opens a signaling connection to our server like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. The CDN keeps no log of page loads, but CloudFront's own reports keep each day's most requested addresses, which can include this page's, with no IP addresses. Not read yet: what CloudFront's flat-rate plan keeps about visitors in its own dashboards.",
+          "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded, by typing its address, reloading or following a link, the CDN that delivers it sees that someone opened it, and from which IP address. Our server sees no page loads. The page then opens a signaling connection to our server like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. The CDN keeps no log of page loads, but CloudFront's own reports keep each day's most requested addresses, which can include this page's, with no IP addresses. CloudFront's plan also counts each hour how many requests look automated and how many don't, and shows those counts over the last 14 days. What we can see of them holds no IP address, page address or browser details.",
         ],
       },
       slack: {
@@ -1449,7 +1449,7 @@ export const en = {
         },
         cdn: {
           name: "Amazon CloudFront, which serves our pages",
-          kept: "No log of requests. Reports: 60 days. Counts: up to 15 months. The plan's dashboards: not read yet",
+          kept: "No log of requests. Reports: 60 days. Counts: up to 15 months. Counts of automated and other requests: shown for the last 14 days",
           never: "The part of the link after #, which browsers never send.",
           lines: [
             [
@@ -1458,7 +1458,7 @@ export const en = {
             ],
             [
               "",
-              "Its access and firewall logs are off, and its firewall keeps no sample of requests.",
+              "Its access and firewall logs are off, and its firewall is set to keep no sample of requests. Even so, CloudFront's plan counts each hour how many requests look automated and how many don't, and shows those counts over the last 14 days. What we can see of them holds no IP address, page address or browser details.",
             ],
             [
               "",
@@ -1470,7 +1470,7 @@ export const en = {
             ],
             [
               "",
-              "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the files sent in their place, which hold no link ID. Also not read yet: what CloudFront's flat-rate plan keeps about visitors in its own dashboards.",
+              "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the files sent in their place, which hold no link ID.",
             ],
           ],
         },
@@ -1778,7 +1778,7 @@ export const en = {
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
-    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals and what AWS itself counts and reports. The totals count all traffic in and out of our relay and our old app box, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened. AWS counts the CDN's and the load balancer's traffic, such as requests and errors, and keeps the counts for up to 15 months. CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address. Not read yet: what CloudFront's flat-rate plan keeps about visitors in its own dashboards.",
+    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals and what AWS itself counts and reports. The totals count all traffic in and out of our relay and our old app box, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened. AWS counts the CDN's and the load balancer's traffic, such as requests and errors, and keeps the counts for up to 15 months. CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address. CloudFront's plan also counts each hour how many requests look automated and how many don't, and shows those counts over the last 14 days. What we can see of them holds no IP address, page address or browser details.",
     logFields,
     logRetention:
       "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. Lines from before we moved our server off our old app box, on 1 December 2026, stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first.",

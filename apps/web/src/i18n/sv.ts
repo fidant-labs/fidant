@@ -316,7 +316,7 @@ export const sv: Messages = {
         heading: "Det här lämnas kvar",
         body: [
           "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon. Vårt relä ser aldrig nyckeln alls.",
-          "Vår server och vårt relä har det de ser i minnet eller i korta loggar, förutom månatliga trafiksummor. CDN:et som levererar våra sidor och lastbalanseraren framför vår server för inga loggar över förfrågningar. AWS sparar hur många förfrågningar de har haft. CDN:ets egna rapporter sparar sammanfattningar av sidladdningar i 60 dagar, till exempel de mest hämtade adresserna, utan IP-adresser. Inte kontrollerat än: vad CDN:ets fastprisabonnemang sparar om besökare i sina egna översikter. Några spår finns också kvar i de två webbläsarna, och mottagaren har filen.",
+          "Vår server och vårt relä har det de ser i minnet eller i korta loggar, förutom månatliga trafiksummor. CDN:et som levererar våra sidor och lastbalanseraren framför vår server för inga loggar över förfrågningar. AWS sparar hur många förfrågningar de har haft. CDN:ets egna rapporter sparar sammanfattningar av sidladdningar i 60 dagar, till exempel de mest hämtade adresserna, utan IP-adresser. CDN:ets abonnemang räknar också varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det, och visar de antalen för de senaste 14 dagarna. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter. Några spår finns också kvar i de två webbläsarna, och mottagaren har filen.",
         ],
       },
       encryption: {
@@ -1065,7 +1065,7 @@ export const sv: Messages = {
           "Textrutan säger åt webbläsaren att stänga av stavningskontroll, autokorrigering, automatisk stor bokstav, autofyll, skrivförslag och översättning för den.",
           "Mottagarens webbläsare behandlar ett erbjudande som en delad hemlighet bara om det har exakt den typen och är högst 32 KiB. Allt annat erbjuds som en fil. För en delad hemlighet ser mottagaren namnet som avsändaren skrev men inte storleken, och väljer Visa eller Tacka nej. Efter Tacka nej fungerar länken fortfarande.",
           "Visa håller den delade hemligheten i webbläsarens minne, aldrig i en sparadialog eller en nedladdning. Först när kontrollerna mot END stämmer avkodas den och visas, som ren text med översättning avstängd. Sidan lägger in den som text och tolkar den aldrig som HTML. Den ligger inte i ett formulärfält, vars innehåll en webbläsare kan spara med sessionen. Knappen Kopiera hemligheten lägger den i urklippet.",
-          "Vår server och vårt relä hanterar en delad hemlighet som vilken fil som helst. När sidan Dela en hemlighet laddas, genom att någon skriver adressen, laddar om sidan eller följer en länk, ser CDN:et som levererar den att någon har öppnat den, och från vilken IP-adress. Vår server ser inga sidladdningar. Sidan öppnar sedan en signaleringsanslutning till vår server som varje avsändarsida gör, och när man går till den inne i appen öppnas också en. Servern får aldrig den delade hemligheten eller dess längd, om inte någon skriver den efter ett av våra Slack-kommandon, som Slack skickar till oss. En anslutning säger inte vilken sida som öppnade den. Varje avsändarsida ansluter när den visas första gången och förblir ansluten medan fliken är öppen. Om två avsändaranslutningar är öppna samtidigt från samma adress har besökaren alltså troligen öppnat både sidan Skicka en fil och sidan Dela en hemlighet i samma flik. CDN:et för ingen logg över sidladdningar, men CloudFronts egna rapporter sparar varje dags mest hämtade adresser, där den här sidans adress kan finnas med, utan IP-adresser. Inte kontrollerat än: vad CloudFronts fastprisabonnemang sparar om besökare i sina egna översikter.",
+          "Vår server och vårt relä hanterar en delad hemlighet som vilken fil som helst. När sidan Dela en hemlighet laddas, genom att någon skriver adressen, laddar om sidan eller följer en länk, ser CDN:et som levererar den att någon har öppnat den, och från vilken IP-adress. Vår server ser inga sidladdningar. Sidan öppnar sedan en signaleringsanslutning till vår server som varje avsändarsida gör, och när man går till den inne i appen öppnas också en. Servern får aldrig den delade hemligheten eller dess längd, om inte någon skriver den efter ett av våra Slack-kommandon, som Slack skickar till oss. En anslutning säger inte vilken sida som öppnade den. Varje avsändarsida ansluter när den visas första gången och förblir ansluten medan fliken är öppen. Om två avsändaranslutningar är öppna samtidigt från samma adress har besökaren alltså troligen öppnat både sidan Skicka en fil och sidan Dela en hemlighet i samma flik. CDN:et för ingen logg över sidladdningar, men CloudFronts egna rapporter sparar varje dags mest hämtade adresser, där den här sidans adress kan finnas med, utan IP-adresser. CloudFronts abonnemang räknar också varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det, och visar de antalen för de senaste 14 dagarna. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
         ],
       },
       slack: {
@@ -1404,7 +1404,7 @@ export const sv: Messages = {
         },
         cdn: {
           name: "Amazon CloudFront, som levererar våra sidor",
-          kept: "Ingen logg över förfrågningar. Rapporter: 60 dagar. Antal: upp till 15 månader. Abonnemangets översikter: inte kontrollerat än",
+          kept: "Ingen logg över förfrågningar. Rapporter: 60 dagar. Antal: upp till 15 månader. Antal automatiserade och andra förfrågningar: visas för de senaste 14 dagarna",
           never: "Delen av länken efter #, som webbläsare aldrig skickar.",
           lines: [
             [
@@ -1413,7 +1413,7 @@ export const sv: Messages = {
             ],
             [
               "",
-              "Dess åtkomst- och brandväggsloggar är avstängda, och dess brandvägg sparar inga stickprov av förfrågningar.",
+              "Dess åtkomst- och brandväggsloggar är avstängda, och dess brandvägg är inställd på att inte spara några stickprov av förfrågningar. Ändå räknar CloudFronts abonnemang varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det, och visar de antalen för de senaste 14 dagarna. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
             ],
             [
               "",
@@ -1425,7 +1425,7 @@ export const sv: Messages = {
             ],
             [
               "",
-              "Inte kontrollerat än: om adresserna i de rapporterna är de som webbläsarna bad om, som för en mottagares sida innehåller länkens ID, eller namnen på filerna som skickas i stället, som inte innehåller länkens ID. Inte heller kontrollerat än: vad CloudFronts fastprisabonnemang sparar om besökare i sina egna översikter.",
+              "Inte kontrollerat än: om adresserna i de rapporterna är de som webbläsarna bad om, som för en mottagares sida innehåller länkens ID, eller namnen på filerna som skickas i stället, som inte innehåller länkens ID.",
             ],
           ],
         },
@@ -1740,7 +1740,7 @@ export const sv: Messages = {
       ],
     ],
     keepHeading: "Vad vi sparar",
-    keep: "Vi har inga konton, ingen databas över personer eller överföringar, inga cookies och ingen spårning. När avsändarens sida har stängts sparas ingenting om dig, inom högst två minuter, förutom loggraderna nedan, en relälogg medan vi åtgärdar ett fel eller stoppar missbruk, våra månatliga trafiksummor och det som AWS själv räknar och rapporterar. Summorna räknar ihop all trafik in och ut genom vårt relä och vår gamla appmaskin, och vi sparar dem i upp till 15 månader. De pekar inte ut någon överföring. Men vi sparar en ny summa var 5:e minut, så på ett lugnt relä kan skillnaden mellan två summor visa ungefär hur stor en överföring var och när den skedde. AWS räknar CDN:ets och lastbalanserarens trafik, till exempel förfrågningar och fel, och sparar antalen i upp till 15 månader. CloudFronts egna rapporter, som ingen inställning stänger av, sparar i 60 dagar de 150 mest hämtade adresserna för varje dag, besökarnas länder, webbläsare, operativsystem och enheter, och de webbplatser som skickar flest besökare. Ingen av dem innehåller en IP-adress. Inte kontrollerat än: vad CloudFronts fastprisabonnemang sparar om besökare i sina egna översikter.",
+    keep: "Vi har inga konton, ingen databas över personer eller överföringar, inga cookies och ingen spårning. När avsändarens sida har stängts sparas ingenting om dig, inom högst två minuter, förutom loggraderna nedan, en relälogg medan vi åtgärdar ett fel eller stoppar missbruk, våra månatliga trafiksummor och det som AWS själv räknar och rapporterar. Summorna räknar ihop all trafik in och ut genom vårt relä och vår gamla appmaskin, och vi sparar dem i upp till 15 månader. De pekar inte ut någon överföring. Men vi sparar en ny summa var 5:e minut, så på ett lugnt relä kan skillnaden mellan två summor visa ungefär hur stor en överföring var och när den skedde. AWS räknar CDN:ets och lastbalanserarens trafik, till exempel förfrågningar och fel, och sparar antalen i upp till 15 månader. CloudFronts egna rapporter, som ingen inställning stänger av, sparar i 60 dagar de 150 mest hämtade adresserna för varje dag, besökarnas länder, webbläsare, operativsystem och enheter, och de webbplatser som skickar flest besökare. Ingen av dem innehåller en IP-adress. CloudFronts abonnemang räknar också varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det, och visar de antalen för de senaste 14 dagarna. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
     logFields,
     logRetention:
       "Loggraderna sparas i 14 dagar, och sedan raderar AWS dem, oftast inom 72 timmar. Rader från innan vi flyttade vår server från vår gamla appmaskin, den 1 december 2026, ligger kvar i den maskinens systemjournal i upp till 30 dagar, eller tills vi raderar maskinen, om det sker först.",
