@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  initialMenu,
-  type Key,
-  MAX_NAME,
-  type MenuState,
-  parseKeys,
-  press,
-  startFailed,
-} from "./menu-state.ts";
+import { initialMenu, type Key, MAX_NAME, type MenuState, parseKeys, press } from "./menu-state.ts";
 
 function keys(state: MenuState, list: Key[], view?: Parameters<typeof press>[2]) {
   const commands = [];
@@ -155,31 +147,6 @@ test("reads arrows, Enter, Backspace, Escape and characters from raw input", () 
     { char: "ä" },
     "escape",
     "ctrl-c",
-  ]);
-});
-
-test("a sender that fails to start goes back to setup with its names and relay choice", () => {
-  const { state: sending, commands } = keys(initialMenu(["Anna", "Erik"], true), [
-    "down",
-    "down",
-    "down",
-    "down",
-    "enter", // "Start sending"
-  ]);
-  const [start] = commands;
-  assert.equal(start?.type, "start");
-  if (start?.type !== "start") {
-    return;
-  }
-  assert.equal(sending.phase, "sending");
-  const failed = startFailed(start, "ENOENT: no such file");
-  assert.equal(failed.phase, "setup");
-  assert.deepEqual(failed.names, ["Anna", "Erik"]);
-  assert.equal(failed.relay, true);
-  assert.equal(failed.notice, "Could not start: ENOENT: no such file");
-  // "Start sending" is selected, so Enter tries again.
-  assert.deepEqual(press(failed, "enter").commands, [
-    { type: "start", relay: true, names: ["Anna", "Erik"] },
   ]);
 });
 

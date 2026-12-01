@@ -44,7 +44,11 @@ import {
   turnLinks,
   update,
 } from "@fidant/transfer/sender-state";
-import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
+import {
+  connectSignaling,
+  REHOST_AFTER_MS,
+  type SignalingClient,
+} from "@fidant/transfer/signaling-client";
 import { hashBlob } from "./hash.ts";
 import { NodeRTC } from "./rtc.ts";
 
@@ -64,6 +68,8 @@ export type SenderOptions = {
   rtc?: typeof RTCPeerConnection;
   /** For tests: how long an attempt may take to open. SETUP_TIMEOUT_MS without it. */
   setupTimeoutMs?: number;
+  /** For tests: how long to wait before hosting again after `already-hosted`. REHOST_AFTER_MS without it. */
+  rehostAfterMs?: number;
 };
 
 /** The seams a test replaces: the signaling client, the peer, its connection class and the setup timeout. */
@@ -140,12 +146,17 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const createPeer = options.createPeer ?? createSenderPeer;
   const baseRtc = options.rtc ?? NodeRTC;
   const setupTimeoutMs = options.setupTimeoutMs ?? SETUP_TIMEOUT_MS;
+  const rehostAfterMs = options.rehostAfterMs ?? REHOST_AFTER_MS;
   const signaling = connect({ url: signalingUrlFor(origin) });
   let connected = false;
   // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
   let grantsSent = false;
+  // The one pending re-host after `already-hosted`. Any `host` replaces it: its answer decides again.
+  let rehost: ReturnType<typeof setTimeout> | undefined;
 
   const host = () => {
+    clearTimeout(rehost);
+    rehost = undefined;
     if (connected) {
       const grants = turnLinks(state);
       // As the page's `host` with its relay box unticked, plus the links a stall granted.
@@ -365,6 +376,12 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         break;
       case "error":
         log(`The server reported an error: ${message.code}.`);
+        // After a reconnect the server may not have noticed the old socket close yet, and holds
+        // its links for up to about a minute: host again, as the page does, until it lets go.
+        if (message.code === "already-hosted") {
+          clearTimeout(rehost);
+          rehost = setTimeout(host, rehostAfterMs);
+        }
         // A server from before 0036 refuses `turnLinks` and closes the socket. Drop the
         // grants, so the reconnect hosts the links without them (FID-449).
         if (message.code === "bad-message" && grantsSent) {
@@ -414,6 +431,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       dispatch({ type: "remove", linkId });
     },
     close() {
+      clearTimeout(rehost);
+      rehost = undefined;
       hashing.abort();
       for (const linkId of [...connections.keys()]) {
         closeConnection(linkId);
