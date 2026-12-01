@@ -5,10 +5,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
-import { HANDOFF_PAGE } from "@fidant/protocol";
+import { HANDOFF_PAGES } from "@fidant/protocol";
 // ponytail: relative import, not a workspace dependency on the server, for two functions.
 import { serveRelays, serveStatic } from "../../server/src/server.ts";
-import { type EdgeAnswer, edgeAnswer, edgePages, edgeSendPage, viewerRequest } from "./edge.ts";
+import { type EdgeAnswer, edgeAnswer, edgePages, edgeSendPages, viewerRequest } from "./edge.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fidant-edge-"));
 const files: Record<string, string> = {
@@ -165,7 +165,7 @@ const cases: [string, Record<string, string>?][] = [
   ...edgePages.map((page): [string] => [page]),
 ];
 
-// The send page alone may reach the `fidant` command on 127.0.0.1 (decision 0040).
+// The send-a-file page, in both languages, alone may reach the `fidant` command on 127.0.0.1 (decision 0040).
 const loopback = " http://127.0.0.1:*";
 const sendPage = new Set([
   "/send/file",
@@ -173,10 +173,11 @@ const sendPage = new Set([
   "/se%6Ed/file",
   "/send/./file",
   "/send/file?x=1",
+  "/sv/skicka/fil",
 ]);
 
-test("the function's send page is the page the `fidant` command opens", () => {
-  assert.equal(edgeSendPage, HANDOFF_PAGE);
+test("the function's send pages are the pages the `fidant` command's address can reach", () => {
+  assert.deepEqual(edgeSendPages, HANDOFF_PAGES);
 });
 
 test("the edge function answers every case as serveStatic does, but for its one CSP source", async () => {

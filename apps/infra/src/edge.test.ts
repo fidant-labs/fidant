@@ -398,9 +398,16 @@ test("/relay-secret/ passes only a relay id, unchanged, and anything else is a 4
 const loopback = `${securityHeaders["content-security-policy"]} http://127.0.0.1:*`;
 
 test("only the send page's answer may reach 127.0.0.1, whichever request the event carries", () => {
-  for (const target of ["/send/file", "/send/fil%65", "/se%6Ed/file", "/send/./file"]) {
+  for (const target of [
+    "/send/file",
+    "/send/fil%65",
+    "/se%6Ed/file",
+    "/send/./file",
+    "/sv/skicka/fil",
+  ]) {
     const forwarded = onRequest(target);
-    assert.equal(forwarded.uri, "/pages/send/file/index.html", target);
+    const page = target === "/sv/skicka/fil" ? target : "/send/file";
+    assert.equal(forwarded.uri, `/pages${page}/index.html`, target);
     assert.equal(forwarded.headers["x-fidant-page"]?.value, "send", target);
     for (const request of [forwarded, viewer(target)]) {
       const answer = onResponse(request, 200, fields({ "cache-control": "no-cache" }));
@@ -419,7 +426,7 @@ test("only the send page's answer may reach 127.0.0.1, whichever request the eve
   }
   for (const target of [
     "/send",
-    "/sv/skicka/fil",
+    "/sv/skicka/hemlighet",
     "/send/secret",
     "/r/x",
     "/assets/app.js",

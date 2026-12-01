@@ -56,8 +56,10 @@ const PAGES = [
   "/sv/sakerhet",
   "/sv/villkor",
 ];
-// HANDOFF_PAGE in @fidant/protocol: the one page that may reach the `fidant` command on 127.0.0.1.
+// HANDOFF_PAGE and HANDOFF_PAGE_SV in @fidant/protocol: the two pages that may reach the `fidant`
+// command on 127.0.0.1 (a Swedish browser is sent from the first to the second with its fragment).
 const SEND_PAGE = "/send/file";
+const SEND_PAGE_SV = "/sv/skicka/fil";
 const LOOPBACK = " http://127.0.0.1:*";
 const RELAY_SECRET = "/relay-secret/";
 const KINDS = ["receive", "page", "send"];
@@ -152,7 +154,7 @@ function decide(uri) {
       return { kind: "moved", location: target };
     }
     return {
-      kind: target === SEND_PAGE ? "send" : "page",
+      kind: target === SEND_PAGE || target === SEND_PAGE_SV ? "send" : "page",
       uri: target === "/" ? "/pages/index.html" : `/pages${target}/index.html`,
     };
   }

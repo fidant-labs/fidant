@@ -5,7 +5,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { createServer, type Server } from "node:https";
 import { type BlockList, isIP } from "node:net";
 import { extname, join, resolve, sep } from "node:path";
-import { HANDOFF_PAGE } from "@fidant/protocol";
+import { HANDOFF_PAGES } from "@fidant/protocol";
 import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
 import { attachSignaling, type Logger } from "./signaling.ts";
@@ -34,7 +34,7 @@ const securityHeaders = {
   "x-content-type-options": "nosniff",
 };
 
-/** The send page alone may reach 127.0.0.1, for a file the `fidant` command hands it (apps/cli). */
+/** The send-a-file page, in English and Swedish, alone may reach 127.0.0.1, for a file the `fidant` command hands it (apps/cli). */
 const sendPageHeaders = {
   ...securityHeaders,
   "content-security-policy": `${csp} http://127.0.0.1:*`,
@@ -130,7 +130,7 @@ export function serveStatic(root: string) {
       const target = moved[path] ?? path;
       if (await isFile(join(base, pageFile(target)))) {
         if (target === pathname) {
-          const security = target === HANDOFF_PAGE ? sendPageHeaders : securityHeaders;
+          const security = HANDOFF_PAGES.includes(target) ? sendPageHeaders : securityHeaders;
           await send(res, 200, join(base, pageFile(target)), {}, security);
         } else {
           res.writeHead(301, { location: target + url.search, ...securityHeaders }).end();

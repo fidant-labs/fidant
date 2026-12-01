@@ -11,7 +11,7 @@ import { startHandoff } from "./handoff.ts";
 import { errorReason, printable } from "./printable.ts";
 
 /** Opens the address in the default browser, or says to open it by hand. */
-export function openBrowser(url: string, err: (line: string) => void = console.error) {
+function openBrowser(url: string, err: (line: string) => void = console.error) {
   const [command, args] =
     process.platform === "darwin"
       ? ["open", [url]]

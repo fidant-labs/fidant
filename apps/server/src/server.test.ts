@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { HANDOFF_PAGE, parseServerMessage } from "@fidant/protocol";
+import { HANDOFF_PAGE, HANDOFF_PAGE_SV, parseServerMessage } from "@fidant/protocol";
 import { WebSocket as WsClient } from "ws";
 import { relaySecret } from "./relay-secret.ts";
 import { type Relay, startRelays } from "./relays.ts";
@@ -95,6 +95,8 @@ test("lets only the send page's answer reach 127.0.0.1, for the `fidant` command
   const csp = (headers: IncomingHttpHeaders) => String(headers["content-security-policy"]);
   for (const path of [
     HANDOFF_PAGE,
+    HANDOFF_PAGE_SV,
+    "/sv/skicka/fi%6C",
     "/send/fil%65",
     "/se%6Ed/file",
     "/send/./file",
@@ -109,7 +111,7 @@ test("lets only the send page's answer reach 127.0.0.1, for the `fidant` command
   assert.ok(head.headers.get("content-security-policy")?.endsWith(loopback));
   for (const [path, status] of [
     ["/send", 200],
-    ["/sv/skicka/fil", 200],
+    ["/sv/skicka/hemlighet", 200],
     ["/send/secret", 200],
     ["/", 200],
     ["/r/abc", 200],

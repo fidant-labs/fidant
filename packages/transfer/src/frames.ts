@@ -345,7 +345,7 @@ export function metaFits(file: { name: string; type: string; size: number }, fro
 }
 
 /** Why a file can't be offered as it is: "unsafe" for characters META refuses, "tooLong" when META can't hold it. */
-export type FileProblem = "" | "unsafe" | "tooLong";
+type FileProblem = "" | "unsafe" | "tooLong";
 
 /**
  * Why a file with this name, type and size can't be offered, or "" when it can. The send page

@@ -7,6 +7,7 @@ import {
   HANDOFF_FILE,
   HANDOFF_FRAGMENT,
   HANDOFF_PAGE,
+  HANDOFF_PAGE_SV,
   HANDOFF_SESSION,
   HANDOFF_TOKEN_PATTERN,
   parseHandoffFragment,
@@ -257,4 +258,42 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     command.child.kill();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test.describe("in a Swedish browser", () => {
+  test.use({ locale: "sv-SE" });
+
+  test("the page's script sends the address on to the Swedish page, which takes the file", async ({
+    demo,
+    leaks,
+    canary,
+    baseURL,
+    loopback,
+  }) => {
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+    const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const origin = new URL(baseURL ?? "").origin;
+    const command = await startCommand(origin, path);
+    try {
+      const { port, token } = parseHandoffFragment(new URL(command.address).hash) ?? {};
+      expect(token, "the handoff token").toBeTruthy();
+      loopback(`http://127.0.0.1:${port}`);
+
+      const sender = await demo.open("sender");
+      await sender.goto(command.address);
+      // prepaint.js moves the address, fragment and all, to the Swedish page, a full load whose
+      // answer must still let the page reach the command.
+      await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE_SV}`);
+      await expect(sender.getByRole("status").filter({ hasText: "Vald fil:" })).toHaveText(
+        `Vald fil: ${file.name}, 100 KB`,
+      );
+      const ended = await command.exited;
+      expect(ended.code, ended.output).toBe(0);
+    } finally {
+      command.child.kill();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

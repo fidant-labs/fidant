@@ -8,6 +8,14 @@
 
 /** The send page the command opens. */
 export const HANDOFF_PAGE = "/send/file";
+/**
+ * Its Swedish twin, which the page's own script sends a Swedish browser to, with the fragment, so
+ * the command's address can end up here. Apps/web's `SWEDISH_PATHS` names it too, and a test
+ * checks the two agree.
+ */
+export const HANDOFF_PAGE_SV = "/sv/skicka/fil";
+/** The pages whose answer may connect to the command on 127.0.0.1. */
+export const HANDOFF_PAGES: readonly string[] = [HANDOFF_PAGE, HANDOFF_PAGE_SV];
 /** The command's path that trades the address token for a session token. */
 export const HANDOFF_SESSION = "/session";
 /** The command's path that answers the file to the session token. */

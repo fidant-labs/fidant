@@ -10,14 +10,17 @@ type Forwarded = { uri: string; headers: Fields };
 const code = readFileSync(new URL("../../infra/edge/site.js", import.meta.url), "utf8");
 // CloudFront runs functions in strict mode.
 const site = runInNewContext(
-  `"use strict";\n${code}\n;({ handler, PAGES, SEND_PAGE })`,
+  `"use strict";\n${code}\n;({ handler, PAGES, SEND_PAGE, SEND_PAGE_SV })`,
   Object.create(null),
 );
 const handler = site.handler as (event: unknown) => Generated | Forwarded;
 
 export const edgePages: readonly string[] = [...(site.PAGES as string[])];
-/** The one page whose answer the function lets reach 127.0.0.1. */
-export const edgeSendPage = site.SEND_PAGE as string;
+/** The pages whose answer the function lets reach 127.0.0.1. */
+export const edgeSendPages: readonly string[] = [
+  site.SEND_PAGE as string,
+  site.SEND_PAGE_SV as string,
+];
 
 // Must match the cache rule the release's upload sets.
 export function uploadCacheControl(key: string): string {
