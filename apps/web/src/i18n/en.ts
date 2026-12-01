@@ -1525,7 +1525,7 @@ export const en = {
             ],
             [
               "direct",
-              "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses. When the fidant command sends with the relay allowed, the recipient joins again after such a stall, and that attempt, and later ones on that link until the file is delivered, reserves a relay address from its start.",
+              "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses. When the fidant command sends with the relay allowed, the recipient joins again after such a stall, and on that attempt, and later ones on that link until the file is delivered, only the command reserves a relay address, from its start. A recipient that can reach the relay only over TCP can't connect then.",
             ],
             [
               "relay",
