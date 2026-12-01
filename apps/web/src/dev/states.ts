@@ -32,6 +32,8 @@ const ATTEMPT = "preview";
 /** A file that says it is `size` bytes without holding them. */
 const FILE = new File([], "Annual report 2026.pdf", { type: "application/pdf" });
 Object.defineProperty(FILE, "size", { value: SIZE });
+const BIG = new File([], "Site backup 2026.tar", { type: "application/x-tar" });
+Object.defineProperty(BIG, "size", { value: 10_000_000_001 });
 
 type Step = (linkId: string) => SenderAction;
 type Person = { name: string; email?: string; check?: boolean; steps?: Step[] };
@@ -241,6 +243,15 @@ export const STATES: readonly DevState[] = [
   ),
   send("Asked to allow the relay", () =>
     sending([{ name: "Anna", steps: [joined(false), turnUp, on("stalled")] }]),
+  ),
+  send("Over 10 GB, couldn't connect directly", () =>
+    sending(
+      [
+        { name: "Anna", steps: [joined(false), turnUp, on("stalled")] },
+        { name: "Björn (no relay up)", steps: [joined(false), on("stalled"), on("timeout")] },
+      ],
+      { file: BIG },
+    ),
   ),
   send("Offered", () => sending([{ name: "Anna", steps: OPEN }])),
   send("Sending", () => sending([{ name: "Anna", steps: SENDING }], { from: "Anna Lind" })),
