@@ -25,12 +25,21 @@ export type MenuOptions = {
   from?: string;
 };
 
-/** Copies text to the system clipboard. Resolves false when no clipboard tool works. */
-function copyToClipboard(text: string): Promise<boolean> {
+/**
+ * Copies `text` with the first clipboard tool that works. Each tool's attempt settles once: a
+ * missing tool can emit both `error` and `close`, which would otherwise run the next tool
+ * twice. Writing to a tool that never started fails with EPIPE on its stdin, which is ignored
+ * so it can't crash the menu in the alternate screen.
+ */
+export function copyToClipboard(
+  text: string,
+  platform: NodeJS.Platform = process.platform,
+  run: typeof spawn = spawn,
+): Promise<boolean> {
   const tools: [string, string[]][] =
-    process.platform === "darwin"
+    platform === "darwin"
       ? [["pbcopy", []]]
-      : process.platform === "win32"
+      : platform === "win32"
         ? [["clip", []]]
         : [
             ["wl-copy", []],
@@ -43,10 +52,18 @@ function copyToClipboard(text: string): Promise<boolean> {
       return Promise.resolve(false);
     }
     return new Promise((resolve) => {
-      const child = spawn(tool[0], tool[1], { stdio: ["pipe", "ignore", "ignore"] });
-      child.on("error", () => resolve(attempt(index + 1)));
-      child.on("close", (code) => resolve(code === 0 ? true : attempt(index + 1)));
-      child.stdin.end(text);
+      let done = false;
+      const settle = (ok: boolean) => {
+        if (!done) {
+          done = true;
+          resolve(ok ? true : attempt(index + 1));
+        }
+      };
+      const child = run(tool[0], tool[1], { stdio: ["pipe", "ignore", "ignore"] });
+      child.on("error", () => settle(false));
+      child.on("close", (code) => settle(code === 0));
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(text);
     });
   };
   return attempt(0);

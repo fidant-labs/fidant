@@ -115,7 +115,11 @@ import {
   turnLinks,
   update,
 } from "@fidant/transfer/sender-state";
-import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
+import {
+  connectSignaling,
+  REHOST_AFTER_MS,
+  type SignalingClient,
+} from "@fidant/transfer/signaling-client";
 import {
   MAX_TEXT_BYTES,
   MAX_TEXT_LENGTH,
@@ -187,8 +191,6 @@ type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
-/** How long to wait before hosting again when the server still holds a link for our old socket. */
-const REHOST_AFTER_MS = 5000;
 
 const fieldError = "m-0 text-destructive";
 const hint = "text-[0.9rem] text-muted-foreground";
