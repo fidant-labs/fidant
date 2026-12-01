@@ -3,6 +3,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  HANDOFF_FILE,
+  HANDOFF_FRAGMENT,
+  HANDOFF_PAGE,
+  HANDOFF_SESSION,
+  HANDOFF_TOKEN_PATTERN,
+  parseHandoffFragment,
+} from "@fidant/protocol";
 import { canaryFile, continueToLinks, delivered, expect, makeName } from "../src/fixtures.ts";
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
@@ -29,7 +37,9 @@ async function startCommand(origin: string, path: string) {
   const address = await new Promise<string>((resolve, reject) => {
     const onData = (data: Buffer) => {
       output += data.toString();
-      const found = /https:\S+#local=\S+/.exec(output)?.[0];
+      const found = output
+        .split(/\s+/)
+        .find((word) => word.startsWith("https:") && word.includes(HANDOFF_FRAGMENT));
       if (found) {
         resolve(found);
       }
@@ -59,15 +69,15 @@ test("the fidant command hands a file to the send page, which sends it", async (
   try {
     const handoff = new URL(command.address);
     expect(handoff.origin).toBe(origin);
-    expect(handoff.pathname).toBe("/send/file");
-    const [, port, token] = /^#local=(\d+)\.([A-Za-z0-9_-]{43})$/.exec(handoff.hash) ?? [];
+    expect(handoff.pathname).toBe(HANDOFF_PAGE);
+    const { port, token } = parseHandoffFragment(handoff.hash) ?? {};
     expect(token, "the handoff token").toBeTruthy();
     loopback(`http://127.0.0.1:${port}`);
 
     const sender = await demo.open("sender");
     await sender.goto(command.address);
     // The page takes the token out of the address at once.
-    await expect(sender).toHaveURL(`${origin}/send/file`);
+    await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
     await expect(sender.getByRole("status").filter({ hasText: "File chosen:" })).toHaveText(
       `File chosen: ${file.name}, 300 KB`,
     );
@@ -103,21 +113,21 @@ test("the fidant command hands a file to the send page, which sends it", async (
         : [],
     );
     const calls = asked.map((record) => `${record.method} ${new URL(record.url).pathname}`);
-    expect(calls.filter((call) => call === "GET /session")).toHaveLength(1);
+    expect(calls.filter((call) => call === `GET ${HANDOFF_SESSION}`)).toHaveLength(1);
     expect(calls).toContain("GET /file");
     for (const record of asked) {
       const auth = record.headers.authorization ?? "";
       const pathname = new URL(record.url).pathname;
       if (record.method !== "OPTIONS") {
         expect(auth === `Bearer ${token}`, `${record.method} ${pathname}`).toBe(
-          pathname === "/session",
+          pathname === HANDOFF_SESSION,
         );
       }
     }
     // The session token, too, goes only to the command.
-    const fetched = asked.find((record) => new URL(record.url).pathname === "/file");
+    const fetched = asked.find((record) => new URL(record.url).pathname === HANDOFF_FILE);
     const session = fetched?.headers.authorization?.replace(/^Bearer /, "") ?? "";
-    expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(session).toMatch(HANDOFF_TOKEN_PATTERN);
     expect(session).not.toBe(token);
     for (const actor of ["sender", "recipient"]) {
       for (const record of await observed(actor).records()) {

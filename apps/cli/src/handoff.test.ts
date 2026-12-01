@@ -4,7 +4,13 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { handoffUrl, MAX_REFUSALS, newToken, startHandoff } from "./handoff.ts";
+import {
+  HANDOFF_FILE,
+  HANDOFF_NAME_HEADER,
+  HANDOFF_SESSION,
+  HANDOFF_TOKEN_PATTERN,
+} from "@fidant/protocol";
+import { MAX_REFUSALS, newToken, startHandoff } from "./handoff.ts";
 
 const ORIGIN = "https://fidant.test";
 const CONTENT = "hello from the terminal\n";
@@ -35,7 +41,7 @@ function send(
         host: "127.0.0.1",
         port,
         method: options.method ?? "GET",
-        path: options.path ?? "/file",
+        path: options.path ?? HANDOFF_FILE,
         headers: { host: `127.0.0.1:${port}`, origin: ORIGIN, ...options.headers },
       },
       (res) => {
@@ -56,32 +62,25 @@ const start = () =>
   startHandoff({ path, name: "notes ä.txt", size: Buffer.byteLength(CONTENT), origin: ORIGIN });
 
 test("a token is 43 base64url characters", () => {
-  assert.match(newToken(), /^[A-Za-z0-9_-]{43}$/);
-});
-
-test("the address puts the port and token in the fragment only", () => {
-  assert.equal(
-    handoffUrl("https://fidant.se", 4321, "t"),
-    "https://fidant.se/send/file#local=4321.t",
-  );
+  assert.match(newToken(), HANDOFF_TOKEN_PATTERN);
 });
 
 /** Trades the address token for a session token, as the page does. */
 async function trade(port: number, token: string): Promise<string> {
   const reply = await send(port, {
-    path: "/session",
+    path: HANDOFF_SESSION,
     headers: { authorization: `Bearer ${token}` },
   });
   assert.equal(reply.status, 200);
   assert.equal(reply.headers["access-control-allow-origin"], ORIGIN);
-  assert.match(reply.body, /^[A-Za-z0-9_-]{43}$/);
+  assert.match(reply.body, HANDOFF_TOKEN_PATTERN);
   return reply.body;
 }
 
 test("hands the file to the page with its name, once, for the session token", async () => {
   const handoff = await start();
   try {
-    const preflight = await send(handoff.port, { method: "OPTIONS", path: "/session" });
+    const preflight = await send(handoff.port, { method: "OPTIONS", path: HANDOFF_SESSION });
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers["access-control-allow-origin"], ORIGIN);
     assert.equal(preflight.headers["access-control-allow-headers"], "authorization");
@@ -89,7 +88,7 @@ test("hands the file to the page with its name, once, for the session token", as
 
     const session = await trade(handoff.port, handoff.token);
     // The page's second request needs its own preflight.
-    const filePreflight = await send(handoff.port, { method: "OPTIONS", path: "/file" });
+    const filePreflight = await send(handoff.port, { method: "OPTIONS", path: HANDOFF_FILE });
     assert.equal(filePreflight.status, 204);
     assert.equal(filePreflight.headers["access-control-allow-origin"], ORIGIN);
     assert.notEqual(session, handoff.token);
@@ -98,7 +97,7 @@ test("hands the file to the page with its name, once, for the session token", as
     assert.equal(reply.status, 200);
     assert.equal(reply.body, CONTENT);
     assert.equal(reply.headers["access-control-allow-origin"], ORIGIN);
-    assert.equal(decodeURIComponent(String(reply.headers["x-fidant-name"])), "notes ä.txt");
+    assert.equal(decodeURIComponent(String(reply.headers[HANDOFF_NAME_HEADER])), "notes ä.txt");
     assert.equal(await handoff.done, "handed");
 
     const again = await send(handoff.port, { headers: auth });
@@ -134,10 +133,10 @@ test("a second use of the address token is refused and stops the handoff", {
   try {
     const session = await trade(handoff.port, handoff.token);
     // The page's preflight still passes, so its browser sends the second trade.
-    const preflight = await send(handoff.port, { method: "OPTIONS", path: "/session" });
+    const preflight = await send(handoff.port, { method: "OPTIONS", path: HANDOFF_SESSION });
     assert.equal(preflight.status, 204);
     const second = await send(handoff.port, {
-      path: "/session",
+      path: HANDOFF_SESSION,
       headers: { authorization: `Bearer ${handoff.token}` },
     });
     assert.equal(second.status, 403);
@@ -178,10 +177,10 @@ test("refuses a wrong token, origin, host or path without the file", async () =>
 
 test("each wrong request is refused without the file", async () => {
   for (const options of [
-    { method: "POST", path: "/file" },
-    { method: "POST", path: "/session" },
-    { method: "GET", path: "/session", origin: "https://evil.test" },
-    { method: "GET", path: "/session", token: newToken() },
+    { method: "POST", path: HANDOFF_FILE },
+    { method: "POST", path: HANDOFF_SESSION },
+    { method: "GET", path: HANDOFF_SESSION, origin: "https://evil.test" },
+    { method: "GET", path: HANDOFF_SESSION, token: newToken() },
   ]) {
     const handoff = await start();
     try {

@@ -17,6 +17,12 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import {
+  HANDOFF_FILE,
+  HANDOFF_NAME_HEADER,
+  HANDOFF_SESSION,
+  HANDOFF_TOKEN_BYTES,
+} from "@fidant/protocol";
 
 /** Wrong requests the server answers before it gives up on the handoff. */
 export const MAX_REFUSALS = 5;
@@ -44,14 +50,9 @@ export interface Handoff {
   close(): Promise<void>;
 }
 
-/** 32 random bytes as unpadded base64url: 43 characters. */
+/** HANDOFF_TOKEN_BYTES random bytes as unpadded base64url: 43 characters. */
 export function newToken(): string {
-  return randomBytes(32).toString("base64url");
-}
-
-/** The send page's address with the handoff in its fragment. */
-export function handoffUrl(origin: string, port: number, token: string): string {
-  return `${origin}/send/file#local=${port}.${token}`;
+  return randomBytes(HANDOFF_TOKEN_BYTES).toString("base64url");
 }
 
 function sameToken(given: string, token: string): boolean {
@@ -98,7 +99,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
     if (req.headers.host !== `127.0.0.1:${port}`) {
       return refuse(res, 421);
     }
-    const known = req.url === "/session" || req.url === "/file";
+    const known = req.url === HANDOFF_SESSION || req.url === HANDOFF_FILE;
     if (!known || req.headers.origin !== options.origin || ended) {
       return refuse(res, known ? 403 : 404);
     }
@@ -122,7 +123,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       return;
     }
     const given = bearer(req);
-    if (req.url === "/session") {
+    if (req.url === HANDOFF_SESSION) {
       if (req.method !== "GET" || !sameToken(given, token)) {
         return refuse(res, 403);
       }
@@ -143,10 +144,10 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
     handed = true;
     res.writeHead(200, {
       ...cors,
-      "access-control-expose-headers": "x-fidant-name",
+      "access-control-expose-headers": HANDOFF_NAME_HEADER,
       "content-type": "application/octet-stream",
       "content-length": String(options.size),
-      "x-fidant-name": encodeURIComponent(options.name),
+      [HANDOFF_NAME_HEADER]: encodeURIComponent(options.name),
     });
     const file = createReadStream(options.path);
     file.on("error", () => res.destroy());
