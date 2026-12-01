@@ -4,7 +4,7 @@
 - Date: 2026-11-27
 - Linear: FID-124
 
-This record amends 0001 and 0004 from FID-401's merge, which starts receiving request mail: read 0001 with the replacements under "Text written in a request mail", and 0004 with the one under "The request bucket". It amends 0006 and 0007 from FID-394's merge, 0013 from FID-398's, and 0023 when FID-396 ships: read each with its replacement under "Replacements to 0006, 0007 and 0013", from the merge of the pull request named in the row.
+This record merges as Proposed with FID-401's pull request, which starts receiving request mail, and amends 0001 and 0004 from that merge: read 0001 with the replacements under "Text written in a request mail", and 0004 with the one under "The request bucket". It amends 0006 and 0007 from FID-394's merge, 0013 from FID-398's, and 0023 when FID-396 ships: read each with its replacement under "Replacements to 0006, 0007 and 0013", from the merge of the pull request named in the row.
 
 ## Context
 
@@ -50,7 +50,7 @@ Three limits, from the softest to the hardest:
 
 ### Which pull request builds what
 
-Only receiving request mail is built, from FID-401's merge. Everything else here is decided and not built yet, and each part takes effect with the merge of the issue that builds it:
+Only receiving request mail is built, from FID-401's merge. Everything else here is decided and not built yet, and each part takes effect with the merge of its pull request:
 
 - FID-401: receiving mail at `limit@relay.fidant.se` and storing it in the request bucket.
 - FID-394: the `network` message, the 10 GB limit in the sender's page and the "Ask us to lift the limit" link.
