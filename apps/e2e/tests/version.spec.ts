@@ -13,7 +13,7 @@ import {
 import { type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
 import type { CanaryFile } from "../src/leaks/canary.ts";
 
-// Each page gets the other's version marker (apps/web/src/lib/peer.ts) resealed one version off, as a page of another release would send it.
+// Each page gets the other's version marker (packages/transfer/src/peer.ts) resealed one version off, as a page of another release would send it.
 
 type Keys = ReturnType<typeof signalsOf>;
 type Payload = Awaited<ReturnType<Keys["open"]>>;
@@ -29,7 +29,7 @@ function markerVersion(payload: Payload): number | undefined {
   return digits === undefined ? undefined : Number(digits);
 }
 
-/** FRAME_VERSION in apps/web/src/lib/frames.ts. */
+/** FRAME_VERSION in packages/transfer/src/frames.ts. */
 const FRAME_VERSION = 4;
 
 const marker = (version: number): Payload => ({

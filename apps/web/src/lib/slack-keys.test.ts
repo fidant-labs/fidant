@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeBase64url } from "./base64url.ts";
+import { decodeBase64url } from "@fidant/transfer/base64url";
 import { E2E_TARGET_KEY, SLACK_TARGET_KEYS, trustedKeys } from "./slack-keys.ts";
 
 test("a build without FIDANT_E2E_SLACK_KEY=1 trusts exactly the committed keys", () => {

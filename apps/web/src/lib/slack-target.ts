@@ -1,6 +1,6 @@
 // docs/decisions/0032-slack-and-mattermost-commands.md, "The post target" and "The post".
 
-import { decodeBase64url } from "./base64url.ts";
+import { decodeBase64url } from "@fidant/transfer/base64url";
 
 /** Where a valid target posts, and until when (ms since 1970). */
 export type SlackTarget = { responseUrl: string; channel: string; team: string; until: number };

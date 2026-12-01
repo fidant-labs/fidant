@@ -24,6 +24,7 @@ import {
   certificateRecords,
   hostedZoneIds,
   mailFrom,
+  pageTargets,
   relayAddresses,
   relayMasterGeneration,
   relayName,
@@ -42,6 +43,11 @@ import { renderRelayUserData, renderUserData } from "./user-data.ts";
 const account = "111111111111";
 const dnsAccount = "222222222222";
 const pocAccount = "333333333333";
+const fixturePages: Record<string, string> = {
+  "fidant.se": "d1se.cloudfront.net",
+  "fidant.eu": "d2eu.cloudfront.net",
+  "fidant.org": "d3org.cloudfront.net",
+};
 
 const dns = Template.fromStack(
   new DnsStack(new App(), "Dns", {
@@ -55,6 +61,7 @@ const dns = Template.fromStack(
     boxAddress: "192.0.2.10",
     relayAddresses: { sto: "198.51.100.7", fra: "198.51.100.8" },
     signalTargets: { sto: "fidant-signal-1.eu-north-1.elb.amazonaws.com" },
+    pageTargets: fixturePages,
     certificateRecords: [],
   }),
 );
@@ -957,6 +964,7 @@ test("every web ACL is for CloudFront, allows everything, has no rules, and samp
     assert.deepEqual(pages.toJSON().Resources[`${name}Firewall`], {
       Type: "AWS::WAFv2::WebACL",
       Properties: {
+        AnalyticsConfig: { Mode: "DISABLED" },
         DefaultAction: { Allow: {} },
         Rules: [],
         Scope: "CLOUDFRONT",
@@ -1162,20 +1170,37 @@ test("any other account gets no stacks", () => {
 const recordSet = "AWS::Route53::RecordSet";
 const committed = Template.fromStack(stacksFor(dnsAccount)[0] as Stack);
 
-test("the committed config points every site name and the relay at the box, over IPv4 only", () => {
-  assert.equal(isIP(boxAddress), 4);
-  for (const [name, ttl] of [
-    ...siteNames.map((site) => [site, "60"]),
-    ["turn.fidant.se", "1800"],
-  ]) {
-    committed.hasResourceProperties(recordSet, {
-      Name: `${name}.`,
-      Type: "A",
-      ResourceRecords: [boxAddress],
-      TTL: ttl,
-    });
-    committed.resourcePropertiesCountIs(recordSet, { Name: `${name}.`, Type: "AAAA" }, 0);
+test("the committed config names one distribution per zone, copied from FidantPages' outputs", () => {
+  assert.deepEqual(Object.keys(pageTargets).sort(), [...zoneNames].sort());
+  for (const zoneName of zoneNames) {
+    assert.match(pageTargets[zoneName] ?? "", /^d[a-z0-9]+\.cloudfront\.net$/, zoneName);
   }
+  assert.equal(new Set(Object.values(pageTargets)).size, zoneNames.length);
+});
+
+test("the committed config points every site name at its zone's distribution over IPv4 and IPv6, and only the relay name at the box", () => {
+  assert.equal(isIP(boxAddress), 4);
+  for (const zoneName of zoneNames) {
+    for (const name of [zoneName, `www.${zoneName}`]) {
+      for (const type of ["A", "AAAA"]) {
+        committed.hasResourceProperties(recordSet, {
+          Name: `${name}.`,
+          Type: type,
+          AliasTarget: { DNSName: pageTargets[zoneName], HostedZoneId: "Z2FDTNDATAQYW2" },
+          ResourceRecords: Match.absent(),
+          TTL: Match.absent(),
+        });
+      }
+    }
+  }
+  const onBox = Object.values(committed.findResources(recordSet)).filter((record) =>
+    JSON.stringify(record.Properties.ResourceRecords ?? []).includes(boxAddress),
+  );
+  assert.deepEqual(
+    onBox.map(({ Properties: p }) => [p.Name, p.Type, p.ResourceRecords, p.TTL]),
+    [["turn.fidant.se.", "A", [boxAddress], "1800"]],
+  );
+  committed.resourcePropertiesCountIs(recordSet, { Name: "turn.fidant.se.", Type: "AAAA" }, 0);
   committed.hasResourceProperties(recordSet, {
     Name: "sto.relay.fidant.se.",
     Type: "A",
@@ -1712,16 +1737,72 @@ test("fidant.se holds the SES records for notify with SPF and MX, and no other z
   }
 });
 
-test("every site name points at the box over IPv4 only, with a 60-second lifetime", () => {
-  for (const name of siteNames) {
-    dns.hasResourceProperties("AWS::Route53::RecordSet", {
-      Name: `${name}.`,
-      Type: "A",
-      ResourceRecords: ["192.0.2.10"],
-      TTL: "60",
-    });
+test("every site name gets an A and an AAAA alias to its zone's distribution, with no lifetime of its own", () => {
+  for (const zoneName of zoneNames) {
+    for (const name of [zoneName, `www.${zoneName}`]) {
+      for (const type of ["A", "AAAA"]) {
+        const records = Object.values(dns.findResources(recordSet)).filter(
+          (record) => record.Properties.Name === `${name}.` && record.Properties.Type === type,
+        );
+        assert.deepEqual(
+          records.map(({ Properties: p }) => [
+            p.HostedZoneId,
+            p.AliasTarget,
+            p.ResourceRecords,
+            p.TTL,
+          ]),
+          [
+            [
+              zoneRef(zoneName),
+              { DNSName: fixturePages[zoneName], HostedZoneId: "Z2FDTNDATAQYW2" },
+              undefined,
+              undefined,
+            ],
+          ],
+          `${name} ${type}`,
+        );
+      }
+    }
   }
-  dns.resourcePropertiesCountIs("AWS::Route53::RecordSet", { Type: "AAAA" }, 0);
+  const aaaa = Object.values(dns.findResources(recordSet, { Properties: { Type: "AAAA" } }));
+  assert.deepEqual(
+    aaaa.map(({ Properties: p }) => p.Name).sort(),
+    siteNames.map((name) => `${name}.`).sort(),
+  );
+});
+
+test("the site names keep their construct IDs, so their A records update in place", () => {
+  const ids = Object.entries(dns.findResources(recordSet, { Properties: { Type: "A" } }))
+    .filter(([, record]) => siteNames.includes(String(record.Properties.Name).replace(/\.$/, "")))
+    .map(([id]) => id)
+    .sort();
+  assert.deepEqual(
+    ids,
+    [
+      "fidanteufidanteuADA050B3B",
+      "fidanteuwwwfidanteuA0D39984D",
+      "fidantorgfidantorgADD05F5B5",
+      "fidantorgwwwfidantorgAB4983E84",
+      "fidantsefidantseAB88C468C",
+      "fidantsewwwfidantseA27B9424D",
+    ].sort(),
+  );
+});
+
+test("a zone with no distribution in pageTargets stops the synth", () => {
+  assert.throws(
+    () =>
+      new DnsStack(new App(), "Dns", {
+        env: { account, region: "eu-north-1" },
+        mail: { apexTxt: [], mx: [], cnames: [], dmarc: undefined },
+        boxAddress: "192.0.2.10",
+        relayAddresses: {},
+        signalTargets: {},
+        pageTargets: { "fidant.se": "d1se.cloudfront.net", "fidant.eu": "d2eu.cloudfront.net" },
+        certificateRecords: [],
+      }),
+    /pageTargets has no distribution for fidant\.org\./,
+  );
 });
 
 test("only fidant.se gets the relay name, pointing at the box over IPv4", () => {
@@ -2198,7 +2279,7 @@ test("the relay cap checks the app box's and the relay box's pooled traffic ever
   assert.equal(variables.BUDGET_USD, "20");
   assert.equal(variables.USD_PER_GB, "0.09");
   assert.equal(variables.RELAYS, '["sto"]');
-  assert.equal(variables.STATUS_URL, "https://fidant.se/relay-status");
+  assert.equal(variables.STATUS_URL, "https://sto.signal.fidant.se/relay-status");
   assert.deepEqual(sdkCall(variables.BOXES), [
     { box: `{Ref:${appId}}`, openPorts: camelPorts, cappedPorts: camelPorts.slice(0, 3) },
     {

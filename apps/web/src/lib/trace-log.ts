@@ -5,7 +5,7 @@
 // message it sends or receives, and what its peer connection does. Each event adds lines that say
 // who holds what, and until when. A line for something that lasts stays open until the
 // event that ends it, which closes it with the time this page saw that; otherwise its end is what
-// the server or relay is documented to do (apps/server/src/signaling.ts, docs/how-fidant-works.md).
+// the server, relay or CDN is documented to do (apps/server/src/signaling.ts, docs/how-fidant-works.md).
 //
 // The log lives only in page memory and this module uses no network or storage API. It keeps link
 // IDs only as the server logs them, their first 6 characters, and reads each message field by
@@ -19,7 +19,8 @@ import type {
   RefusedReason,
   ServerMessage,
 } from "@fidant/protocol";
-import type { OpenPath } from "./peer.ts";
+import type { OpenPath } from "@fidant/transfer/peer";
+import type { SignalMessage } from "@fidant/transfer/signaling-client";
 
 /**
  * The most lines that have ended a log keeps; the oldest ended lines are dropped first. A line that
@@ -38,7 +39,7 @@ export type Role = "sender" | "recipient";
  * What a holder is documented to do with a trace:
  * - `connection`: until this page's connection to the server closes, at once when it closes cleanly.
  * - `dropped`: the connection dropped, so the server lets go within a minute, and keeps a transfer's place up to 30 s.
- * - `log30d`: in our server's log for 30 days.
+ * - `log14d`: in our server's log, kept 14 days, after which AWS deletes it, typically within 72 hours.
  * - `notKept`: passed on or made, and not kept.
  * - `tab`: while the tab is open.
  * - `credential5m`: usable for 5 minutes to start a relayed connection.
@@ -47,11 +48,12 @@ export type Role = "sender" | "recipient";
  * - `history`: until the browser's history is cleared.
  * - `peerConnection`: until the connection between the two browsers closes.
  * - `attempt`: until this transfer attempt ends.
+ * - `cdnReports`: in CloudFront's reports for 60 days, if among the day's 150 most requested page addresses.
  */
 export type Stated =
   | "connection"
   | "dropped"
-  | "log30d"
+  | "log14d"
   | "notKept"
   | "tab"
   | "credential5m"
@@ -59,7 +61,8 @@ export type Stated =
   | "relayAllocation"
   | "history"
   | "peerConnection"
-  | "attempt";
+  | "attempt"
+  | "cdnReports";
 
 /** When a trace goes away: seen by this page at `at`, as documented, or never on its own. */
 export type Until =
@@ -98,6 +101,8 @@ export type What =
   | { kind: "stunSees" }
   | { kind: "relayAdded" }
   | { kind: "relayCarries" }
+  // The CDN
+  | { kind: "cdnPath"; link: string }
   // This browser
   | { kind: "linkKey"; link: string }
   | { kind: "relayCredentials" }
@@ -110,11 +115,11 @@ export type What =
   // The connection
   | { kind: "path"; path: OpenPath };
 
-/** Who holds a trace: our server, our relay, a browser by its role, or the route between the browsers. */
-export type Who = "server" | "relay" | Role | "connection";
+/** Who holds a trace: our server, our relay, the CDN, a browser by its role, or the route between the browsers. */
+export type Who = "server" | "relay" | "cdn" | Role | "connection";
 
-/** Where a holder keeps a trace: in memory, in a log, in the address bar and history, or on disk. */
-export type Where = "memory" | "log" | "addressBar" | "disk";
+/** Where a holder keeps a trace: in memory, in a log, in reports, in the address bar and history, or on disk. */
+export type Where = "memory" | "log" | "reports" | "addressBar" | "disk";
 
 /** A holder relative to the page: this page's browser, or the other one. */
 type Holder = Exclude<Who, Role> | "page" | "peer";
@@ -146,6 +151,7 @@ const PLACES: Record<What["kind"], { holder: Holder; where?: Where } | undefined
   stunSees: { holder: "relay", where: "memory" },
   relayAdded: { holder: "relay", where: "memory" },
   relayCarries: { holder: "relay", where: "memory" },
+  cdnPath: { holder: "cdn", where: "reports" },
   linkKey: { holder: "page", where: "memory" },
   relayCredentials: { holder: "page", where: "memory" },
   browserToken: { holder: "page", where: "memory" },
@@ -240,6 +246,7 @@ export type TraceEvent =
   | { t: "peer-closed"; link?: string }
   | { t: "delivered"; secret: boolean }
   | { t: "address-bar" }
+  | { t: "page-loaded"; link: string }
   | { t: "received"; secret: boolean }
   | { t: "new-transfer" };
 
@@ -312,7 +319,7 @@ function tag(attempt: string): number {
 }
 
 /** A message the page sent or received, as `onMessage` reports it. */
-export type SignalMessage = ["sent", ClientMessage] | ["received", ServerMessage];
+export type { SignalMessage };
 
 /**
  * The event for a message, or undefined for one the log leaves out (hello and the email paths).
@@ -448,7 +455,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
   /** The sender's server line for a link whose recipient it tells that the sender is gone. */
   const hostGone = (link: string, later: boolean) => {
     if (unpair(link)) {
-      add({ kind: "logHostGone", link, later }, stated("log30d"));
+      add({ kind: "logHostGone", link, later }, stated("log14d"));
     }
   };
 
@@ -470,7 +477,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         // After `already-hosted` the server holds only some of the links, and possibly none.
         add(
           { kind: "logHostClosed", links: uncertain ? undefined : hosted.length },
-          stated("log30d"),
+          stated("log14d"),
         );
       }
       // The server tells a link's recipient that the sender is gone when it unhosts the link: at
@@ -478,7 +485,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       for (const link of hosted ?? []) {
         const pair = entries.find((entry) => entry.open === `pair:${link}`);
         if (pair) {
-          add({ kind: "logHostGone", link, later: held && armed.includes(link) }, stated("log30d"));
+          add({ kind: "logHostGone", link, later: held && armed.includes(link) }, stated("log14d"));
         }
       }
       if (log.role === "recipient") {
@@ -489,7 +496,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
             entry.what.kind === "paired" &&
             !(held && armed.includes(entry.what.link))
           ) {
-            add({ kind: "logLeft", link: entry.what.link, later: false }, stated("log30d"));
+            add({ kind: "logLeft", link: entry.what.link, later: false }, stated("log14d"));
           }
         }
         // A held recipient is let go after the hold, unless this page takes its place back.
@@ -500,7 +507,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
               entry.what.kind === "paired" &&
               armed.includes(entry.what.link)
             ) {
-              add({ kind: "logLeft", link: entry.what.link, later: true }, stated("log30d"));
+              add({ kind: "logLeft", link: entry.what.link, later: true }, stated("log14d"));
             }
           }
         }
@@ -563,6 +570,9 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
     case "address-bar":
       add({ kind: "addressBar" }, stated("history"));
       break;
+    case "page-loaded":
+      add({ kind: "cdnPath", link: prefix(event.link) }, stated("cdnReports"));
+      break;
     case "new-transfer":
       close((entry) => entry.what.kind === "linkKey" || entry.what.kind === "browserToken");
       attempts = {};
@@ -597,7 +607,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
           next.length !== before.length ||
           next.some((link) => !before.includes(link));
         if (changed) {
-          add({ kind: "logHost", links: next.length }, stated("log30d"));
+          add({ kind: "logHost", links: next.length }, stated("log14d"));
         }
         lastHost = { fresh, logged: changed };
         uncertain = false;
@@ -610,11 +620,11 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         refusing = without(refusing, message.link);
         restarting = without(restarting, message.link);
         if (isOpen(key)) {
-          add({ kind: "rejoined", link: message.link }, stated("log30d"));
+          add({ kind: "rejoined", link: message.link }, stated("log14d"));
         } else {
           add({ kind: "paired", link: message.link }, stated("connection"), key);
         }
-        add({ kind: "logJoined", link: message.link }, stated("log30d"));
+        add({ kind: "logJoined", link: message.link }, stated("log14d"));
         if (message.turn) {
           add({ kind: "credentials" }, stated("notKept"));
           add({ kind: "relayCredentials" }, stated("credential5m"));
@@ -643,7 +653,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
           if (message.reason !== "turn") {
             add(
               { kind: "logRefused", reason: message.reason, link: message.link },
-              stated("log30d"),
+              stated("log14d"),
             );
             refusing = [...without(refusing, message.link), message.link];
           }
@@ -662,7 +672,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
           }
           refusing = without(refusing, message.link);
         }
-        add({ kind: "logLeft", link: message.link, later: false }, stated("log30d"));
+        add({ kind: "logLeft", link: message.link, later: false }, stated("log14d"));
         break;
       }
       case "refused":
@@ -679,7 +689,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
             }
           }
           if (link !== undefined && message.reason !== "turn") {
-            add({ kind: "logRefused", reason: message.reason, link }, stated("log30d"));
+            add({ kind: "logRefused", reason: message.reason, link }, stated("log14d"));
           }
         }
         break;
@@ -689,12 +699,12 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
           lastJoin ?? entries.find((entry) => entry.open?.startsWith("pair:"))?.open?.slice(5);
         if (link !== undefined) {
           unpair(link);
-          add({ kind: "logHostGone", link, later: false }, stated("log30d"));
+          add({ kind: "logHostGone", link, later: false }, stated("log14d"));
         }
         break;
       }
       case "error":
-        add({ kind: "logError", code: message.code }, stated("log30d"));
+        add({ kind: "logError", code: message.code }, stated("log14d"));
         if (message.code === "already-hosted") {
           add({ kind: "alreadyHosted" }, stated("notKept"));
           if (lastHost) {
@@ -712,7 +722,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
             if (at) {
               entries[index] = { ...at, what: { kind: "logHost", links: undefined } };
             } else {
-              add({ kind: "logHost", links: undefined }, stated("log30d"));
+              add({ kind: "logHost", links: undefined }, stated("log14d"));
             }
             lastHost = undefined;
             uncertain = true;
@@ -720,7 +730,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         }
         break;
       case "path":
-        add({ kind: "logPath", path: message.path }, stated("log30d"));
+        add({ kind: "logPath", path: message.path }, stated("log14d"));
         break;
       case "resume":
         closeKey(`token:${message.link}`);
@@ -729,7 +739,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       case "resume-answer": {
         const asked = resuming.includes(message.link);
         if (asked) {
-          add({ kind: "logResume", link: message.link, refused: !message.token }, stated("log30d"));
+          add({ kind: "logResume", link: message.link, refused: !message.token }, stated("log14d"));
         }
         if (message.token) {
           if (!armed.includes(message.link)) {
@@ -814,7 +824,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       return;
     }
     add({ kind: "relayed", link, count: 1, bytes }, stated("notKept"));
-    add({ kind: "logRelay", link, count: 1, bytes }, stated("log30d"));
+    add({ kind: "logRelay", link, count: 1, bytes }, stated("log14d"));
   }
 
   return {

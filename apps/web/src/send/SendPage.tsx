@@ -2,7 +2,7 @@
 // one), add named recipients, share each one's link, and send it to every
 // recipient who opens their link.
 //
-// Wiring (see lib/peer.ts and lib/sender-state.ts):
+// Wiring (see @fidant/transfer/peer and @fidant/transfer/sender-state):
 // - On mount, connect to the signaling server and host every link ID on the
 //   list, with whether recipients may use our TURN relay and the links the
 //   sender allowed it for (`turnLinks`); re-host the full
@@ -37,7 +37,7 @@
 // - A peer that closes or fails before delivery → `dropped`; a data channel
 //   that has not opened SETUP_TIMEOUT_MS after the join, or a safety number
 //   not confirmed CHECK_TIMEOUT_MS after it opened → `timeout`. Both refuse
-//   the joiner so the server unbinds it (see sender-state.ts).
+//   the joiner so the server unbinds it (see @fidant/transfer/sender-state).
 // - Each connection reports its path to the server once: direct, stun or
 //   relay when the channel opens, failed on an ICE failure or a timeout. A
 //   relay path on an active attempt whose relay the sender refused
@@ -96,22 +96,11 @@ import {
   MAX_ADDRESS,
   MAX_LINKS,
 } from "@fidant/protocol";
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
-import { Alert, AlertDescription } from "#components/ui/alert";
-import { Button, buttonVariants } from "#components/ui/button";
-import { Input } from "#components/ui/input";
-import { Label } from "#components/ui/label";
-import type { Messages } from "../i18n/en.ts";
-import { useI18n } from "../i18n/I18n.tsx";
-import type { TransferStatus } from "../lib/favicon.ts";
-import { formatBytes, toHex } from "../lib/format.ts";
-import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "../lib/frames.ts";
-import { deriveSignalKey } from "../lib/keys.ts";
-import { createLink } from "../lib/link.ts";
-import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
-import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
-import { hashFile, sendFile } from "../lib/send-file.ts";
-import type { SendReport } from "../lib/send-lock.ts";
+import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "@fidant/transfer/frames";
+import { deriveSignalKey } from "@fidant/transfer/keys";
+import { createLink } from "@fidant/transfer/link";
+import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
+import { hashFile, sendFile } from "@fidant/transfer/send-file";
 import {
   armedLinks,
   CHECK_TIMEOUT_MS,
@@ -125,9 +114,31 @@ import {
   type SenderState,
   turnLinks,
   update,
-} from "../lib/sender-state.ts";
-import { connectSignaling, type SignalingClient } from "../lib/signaling-client.ts";
-import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, textFile, textFitsOneChunk } from "../lib/text-secret.ts";
+} from "@fidant/transfer/sender-state";
+import {
+  connectSignaling,
+  REHOST_AFTER_MS,
+  type SignalingClient,
+} from "@fidant/transfer/signaling-client";
+import {
+  MAX_TEXT_BYTES,
+  MAX_TEXT_LENGTH,
+  textFile,
+  textFitsOneChunk,
+} from "@fidant/transfer/text-secret";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
+import { Alert, AlertDescription } from "#components/ui/alert";
+import { Button, buttonVariants } from "#components/ui/button";
+import { Input } from "#components/ui/input";
+import { Label } from "#components/ui/label";
+import type { Messages } from "../i18n/en.ts";
+import { useI18n } from "../i18n/I18n.tsx";
+import type { TransferStatus } from "../lib/favicon.ts";
+import { formatBytes, toHex } from "../lib/format.ts";
+import { fetchLocalFile, parseLocalHandoff, takesHandoff } from "../lib/local-file.ts";
+import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
+import type { SendReport } from "../lib/send-lock.ts";
+import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import {
   FILE_HREF,
@@ -180,8 +191,6 @@ type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
-/** How long to wait before hosting again when the server still holds a link for our old socket. */
-const REHOST_AFTER_MS = 5000;
 
 const fieldError = "m-0 text-destructive";
 const hint = "text-[0.9rem] text-muted-foreground";
@@ -687,6 +696,7 @@ export function SendPage({
       return;
     }
     const signaling = connectSignaling({
+      url: defaultSignalingUrl(),
       onMessage: (...args) => {
         const event = fromMessage(...args);
         if (event) {
@@ -943,27 +953,72 @@ export function SendPage({
     );
   };
 
-  const onFileChange = (event: Event) => {
-    const input = event.currentTarget as HTMLInputElement;
-    const chosen = input.files?.[0];
+  /** Takes a chosen file, from the picker or the `fidant` command. False when it can't be sent. */
+  const choose = (chosen: File | undefined): boolean => {
     const unsafe =
       !!chosen && (hasForbiddenCharacters(chosen.name) || hasForbiddenCharacters(chosen.type));
     const fits = !chosen || (!unsafe && metaFits(chosen));
     setFileError(fits ? "" : unsafe ? "unsafe" : "tooLong");
-    // Clear the input so it does not show a file that will not be sent.
-    if (!fits) {
-      input.value = "";
-    }
     prepare(fits ? chosen : undefined);
     setCue(fits && chosen ? { kind: "file", name: chosen.name, size: chosen.size } : null);
     if (fits && chosen) {
       // The name is the next field of this step; Continue leads on to the links.
       requestAnimationFrame(() => document.getElementById(id("from"))?.focus());
     }
+    return fits;
   };
+
+  // The pending handoff's controller. A file the person picks, a link they add or a new send wins.
+  const handoffRef = useRef<AbortController | undefined>(undefined);
+  const dropHandoff = () => {
+    handoffRef.current?.abort(new Error("the person acted first"));
+    handoffRef.current = undefined;
+  };
+
+  const onFileChange = (event: Event) => {
+    dropHandoff();
+    const input = event.currentTarget as HTMLInputElement;
+    // Clear the input so it does not show a file that will not be sent.
+    if (!choose(input.files?.[0])) {
+      input.value = "";
+    }
+  };
+
+  // A file handed over by the `fidant <file>` command (lib/local-file.ts). The token is
+  // single use, so it leaves the address at once.
+  useEffect(() => {
+    const handoff = text || preview ? undefined : parseLocalHandoff(location.hash);
+    if (!handoff) {
+      return;
+    }
+    history.replaceState(history.state, "", location.pathname + location.search);
+    const controller = new AbortController();
+    handoffRef.current = controller;
+    setFileError("");
+    fetchLocalFile(handoff, controller.signal).then(
+      (handed) => {
+        if (
+          takesHandoff({
+            aborted: controller.signal.aborted,
+            hasRecipients: senderRef.current.recipients.length > 0,
+            hasFile: !!fileRef.current,
+          })
+        ) {
+          choose(handed);
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) {
+          setFileError("local");
+        }
+      },
+    );
+    return () => controller.abort(new Error("the send page closed"));
+  }, []);
 
   const onAdd = (event: Event) => {
     event.preventDefault();
+    dropHandoff();
     // A click or a key press: from here on the page may beep when a link needs an answer.
     armSound();
     const form = event.currentTarget as HTMLFormElement;
@@ -1046,6 +1101,7 @@ export function SendPage({
   // off, clears this page, from either mode. Like Remove on every card: each link stops being hosted.
   // The name stays, now unlocked.
   const startOver = () => {
+    dropHandoff();
     const hadRecipients = senderRef.current.recipients.length > 0;
     // Back to its default, unticked (decision 0036). Set before the reset, so a page that still
     // hosted links re-hosts with the relay refused again. A page that hosts none sends nothing: its

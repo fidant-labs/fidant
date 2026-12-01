@@ -8,7 +8,7 @@
 // number of chunks so every chunk on the wire has the same size. An empty file
 // is padded like a 1-byte file, to one full chunk.
 //
-// Same rule as paddedLength in apps/web/src/lib/frames.ts, but the chunk size
+// Same rule as paddedLength in packages/transfer/src/frames.ts, but the chunk size
 // is not capped at 48 KiB: the bench also tries 256 KiB, 1 MiB and 4 MiB.
 
 /** Largest file size whose padded length is still a safe integer (2^52 bytes, 4 PiB). */

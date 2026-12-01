@@ -1,0 +1,345 @@
+// The interactive menu (FID-522): runs in the terminal's alternate screen, so
+// nothing it shows, a link included, stays in the scrollback after it quits.
+// Keys go through menu-state.ts, drawing through menu-view.ts, and the sending
+// through sender.ts.
+
+import { spawn } from "node:child_process";
+import { stat } from "node:fs/promises";
+import { basename } from "node:path";
+import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
+import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
+import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
+import { printable } from "./printable.ts";
+import { createSender, type Sender, settled } from "./sender.ts";
+
+export type MenuOptions = {
+  path: string;
+  origin: string;
+  relay?: boolean;
+  /** Recipients to start with, from --to. */
+  names?: readonly string[];
+};
+
+/**
+ * Copies `text` with the first clipboard tool that works. Each tool's attempt settles once: a
+ * missing tool can emit both `error` and `close`, which would otherwise run the next tool
+ * twice. Writing to a tool that never started fails with EPIPE on its stdin, which is ignored
+ * so it can't crash the menu in the alternate screen.
+ */
+export function copyToClipboard(
+  text: string,
+  platform: NodeJS.Platform = process.platform,
+  run: typeof spawn = spawn,
+): Promise<boolean> {
+  const tools: [string, string[]][] =
+    platform === "darwin"
+      ? [["pbcopy", []]]
+      : platform === "win32"
+        ? [["clip", []]]
+        : [
+            ["wl-copy", []],
+            ["xclip", ["-selection", "clipboard"]],
+            ["xsel", ["--clipboard", "--input"]],
+          ];
+  const attempt = (index: number): Promise<boolean> => {
+    const tool = tools[index];
+    if (!tool) {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      let done = false;
+      const settle = (ok: boolean) => {
+        if (!done) {
+          done = true;
+          resolve(ok ? true : attempt(index + 1));
+        }
+      };
+      const child = run(tool[0], tool[1], { stdio: ["pipe", "ignore", "ignore"] });
+      child.on("error", () => settle(false));
+      child.on("close", (code) => settle(code === 0));
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(text);
+    });
+  };
+  return attempt(0);
+}
+
+/** The terminal, the process and the sender the menu uses; tests pass their own. */
+export type MenuIo = {
+  stdin: Pick<NodeJS.ReadStream, "on" | "off" | "setRawMode" | "resume" | "pause">;
+  stdout: Pick<NodeJS.WriteStream, "write" | "on" | "off" | "hasColors">;
+  stderr: Pick<NodeJS.WriteStream, "write">;
+  /** Where the signal and crash handlers go. */
+  events: Pick<NodeJS.Process, "once" | "off">;
+  exit(code: number): void;
+  createSender: typeof createSender;
+};
+
+/** Exit codes after a signal, as a shell reports them: 128 and the signal's number. */
+const SIGNAL_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Runs the menu until the person quits. Returns the exit code. */
+export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): Promise<number> {
+  const {
+    stdin = process.stdin,
+    stdout = process.stdout,
+    stderr = process.stderr,
+    events = process,
+    exit = (code: number) => process.exit(code),
+  } = io;
+  const makeSender = io.createSender ?? createSender;
+  const info = await stat(options.path);
+  const file = { name: basename(options.path), size: info.size };
+  const style = stdout.hasColors?.() ? ansi : plain;
+
+  let menu: MenuState = initialMenu(options.names ?? [], options.relay ?? false);
+  let sender: Sender | undefined;
+  let senderState: SenderState | undefined;
+  const messages: string[] = [];
+  const speeds = new Map<string, number>();
+  const samples = new Map<string, { at: number; bytes: number }>();
+  /** Why the menu ended early, written to stderr once the terminal is restored. */
+  let failure: string | undefined;
+  let finish: (code: number) => void = () => {};
+  const finished = new Promise<number>((resolve) => {
+    finish = resolve;
+  });
+
+  let drawn = false;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const draw = () => {
+    pending = undefined;
+    const lines = render({
+      menu,
+      file,
+      style,
+      speeds,
+      messages,
+      ...(senderState ? { sender: senderState } : {}),
+    });
+    // Home, then each line cleared to its end, then everything below.
+    stdout.write(`\x1b[H${lines.map((line) => `${line}\x1b[K`).join("\r\n")}\x1b[J`);
+    drawn = true;
+  };
+  const redraw = (now = false) => {
+    if (now || !drawn) {
+      clearTimeout(pending);
+      draw();
+    } else {
+      pending ??= setTimeout(draw, 100);
+    }
+  };
+  const log = (line: string) => {
+    messages.push(line);
+    messages.splice(0, messages.length - 3);
+    redraw();
+  };
+
+  const sampler = setInterval(() => {
+    const now = Date.now();
+    for (const recipient of senderState?.recipients ?? []) {
+      const last = samples.get(recipient.linkId);
+      if (last && recipient.status === "receiving") {
+        const seconds = (now - last.at) / 1000;
+        speeds.set(recipient.linkId, Math.max(0, (recipient.bytesSent - last.bytes) / seconds));
+      } else {
+        speeds.delete(recipient.linkId);
+      }
+      samples.set(recipient.linkId, { at: now, bytes: recipient.bytesSent });
+    }
+    redraw();
+  }, 1000);
+
+  const startSender = (relay: boolean) =>
+    makeSender({
+      path: options.path,
+      origin: options.origin,
+      relay,
+      log,
+      onChange(state) {
+        senderState = state;
+        if (settled(state) && state.recipients.every((r) => r.status === "delivered")) {
+          menu = { ...menu, notice: "Every recipient has the file. a adds another, q quits." };
+        }
+        redraw();
+      },
+    });
+
+  const run = async (command: MenuCommand) => {
+    switch (command.type) {
+      case "start": {
+        try {
+          sender = await startSender(command.relay);
+        } catch (error) {
+          // No sender to show: quit rather than leave the menu sending nothing.
+          failure = `Could not start sending: ${message(error)}`;
+          finish(1);
+          break;
+        }
+        for (const name of command.names) {
+          sender.add(name);
+        }
+        senderState = sender.state();
+        menu = {
+          ...menu,
+          notice: "Select a recipient and press c to copy their link, or s to show it.",
+        };
+        redraw(true);
+        break;
+      }
+      case "add": {
+        const linkId = sender?.add(command.name);
+        senderState = sender?.state();
+        if (!linkId) {
+          menu = { ...menu, notice: "No more links can be added." };
+        } else {
+          menu = { ...menu, cursor: (senderState?.recipients.length ?? 1) - 1 };
+          const added = senderState && findRecipient(senderState, linkId);
+          menu = {
+            ...menu,
+            notice: `Press c to copy ${added?.name ?? "the new recipient"}'s link.`,
+          };
+        }
+        redraw(true);
+        break;
+      }
+      case "remove":
+        sender?.remove(command.linkId);
+        senderState = sender?.state();
+        redraw(true);
+        break;
+      case "copy":
+        await copy(command.linkId);
+        redraw(true);
+        break;
+      case "quit":
+        finish(
+          senderState &&
+            settled(senderState) &&
+            senderState.recipients.every((r) => r.status === "delivered")
+            ? 0
+            : 1,
+        );
+        break;
+    }
+  };
+
+  async function copy(linkId: string): Promise<void> {
+    const recipient = senderState && findRecipient(senderState, linkId);
+    if (!recipient) {
+      return;
+    }
+    menu = {
+      ...menu,
+      notice: (await copyToClipboard(recipient.url))
+        ? `Copied ${recipient.name}'s link. It holds the key to the file: send it only to them.`
+        : "No clipboard tool found. Press s to show the link instead.",
+    };
+  }
+
+  let queue = Promise.resolve();
+  const onData = (data: Buffer) => {
+    for (const key of parseKeys(data.toString("utf8"))) {
+      const view = senderState
+        ? {
+            linkIds: senderState.recipients.map((r) => r.linkId),
+            busy: senderState.recipients.some(isActive),
+          }
+        : undefined;
+      const next = press(menu, key, view);
+      menu = next.state;
+      for (const command of next.commands) {
+        // In order, so a command never races the next key.
+        queue = queue
+          .then(() => run(command))
+          .catch((error: unknown) => {
+            log(`Something went wrong: ${(error as Error).message}`);
+          });
+      }
+    }
+    redraw(true);
+  };
+
+  const onResize = () => redraw(true);
+  let restored = false;
+  /** Leaves the alternate screen and gives the terminal back as it was. Runs once. */
+  const restore = () => {
+    if (restored) {
+      return;
+    }
+    restored = true;
+    clearInterval(sampler);
+    clearTimeout(pending);
+    stdin.off("data", onData);
+    stdout.off("resize", onResize);
+    try {
+      stdin.setRawMode(false);
+    } catch {
+      // The terminal may be gone (SIGHUP); still try to give the rest back.
+    }
+    try {
+      stdin.pause();
+      stdout.write("\x1b[?25h\x1b[?1049l");
+    } catch {
+      // Nothing left to write to.
+    }
+  };
+  // A signal or a crash would otherwise leave the terminal in raw mode on the alternate screen.
+  // In raw mode ctrl-c arrives as a key, but `kill -INT` still sends SIGINT.
+  const onSignal = (signal: NodeJS.Signals) =>
+    end(SIGNAL_CODES[signal as keyof typeof SIGNAL_CODES] ?? 1);
+  const onCrash = (error: unknown) => end(1, error);
+  const end = (code: number, error?: unknown) => {
+    try {
+      unlisten();
+      restore();
+    } finally {
+      try {
+        sender?.close();
+      } finally {
+        if (error !== undefined) {
+          stderr.write(`${printable(message(error))}\n`);
+        }
+        exit(code);
+      }
+    }
+  };
+  const unlisten = () => {
+    for (const signal of Object.keys(SIGNAL_CODES)) {
+      events.off(signal, onSignal);
+    }
+    events.off("uncaughtException", onCrash);
+    events.off("unhandledRejection", onCrash);
+  };
+  for (const signal of Object.keys(SIGNAL_CODES)) {
+    events.once(signal, onSignal);
+  }
+  events.once("uncaughtException", onCrash);
+  events.once("unhandledRejection", onCrash);
+
+  stdout.write("\x1b[?1049h\x1b[?25l");
+  stdin.setRawMode(true);
+  stdin.resume();
+  stdin.on("data", onData);
+  stdout.on("resize", onResize);
+  redraw(true);
+
+  try {
+    return await finished;
+  } finally {
+    unlisten();
+    restore();
+    if (failure) {
+      stderr.write(`${printable(failure)}\n`);
+    }
+    sender?.close();
+    // A summary that stays in the scrollback: names and outcomes, never links.
+    for (const recipient of senderState?.recipients ?? []) {
+      stdout.write(
+        `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay)}\n`,
+      );
+    }
+  }
+}

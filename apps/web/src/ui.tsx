@@ -1,5 +1,6 @@
 // Pieces shared by the pages.
 
+import type { OpenPath } from "@fidant/transfer/peer";
 import { cn } from "cn";
 import type { AnchorHTMLAttributes, ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
@@ -11,7 +12,6 @@ import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "#comp
 import { useI18n } from "./i18n/I18n.tsx";
 import { LANGUAGE_NAMES, type Lang, localizedPath } from "./i18n/language.ts";
 import { describeTrace } from "./lib/format.ts";
-import type { OpenPath } from "./lib/peer.ts";
 import { type SendLock, sendRoute } from "./lib/send-lock.ts";
 import { type TraceLog as Log, tracesLeft, type Who } from "./lib/trace-log.ts";
 import type { Theme } from "./theme.ts";
@@ -653,6 +653,7 @@ export function PathLine({ path }: { path: OpenPath }) {
 const WHO_CLASSES: Record<Who, string> = {
   server: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
   relay: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200",
+  cdn: "bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200",
   sender: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
   recipient: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200",
   connection: "bg-muted text-foreground",

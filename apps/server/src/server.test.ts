@@ -93,7 +93,7 @@ test("serves the front page with security headers", async () => {
 
 test("only the send page's addresses may connect to https://hooks.slack.com", async () => {
   const csp =
-    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' http://127.0.0.1:*";
   for (const path of [
     "/send",
     "/send/file",
@@ -105,11 +105,7 @@ test("only the send page's addresses may connect to https://hooks.slack.com", as
   ]) {
     const res = await rawGet(path);
     assert.equal(res.status, 200, path);
-    assert.equal(
-      res.headers["content-security-policy"],
-      `${csp}; connect-src 'self' https://hooks.slack.com`,
-      path,
-    );
+    assert.equal(res.headers["content-security-policy"], `${csp} https://hooks.slack.com`, path);
   }
   for (const path of [
     "/",

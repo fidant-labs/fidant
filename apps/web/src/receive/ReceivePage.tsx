@@ -1,7 +1,7 @@
 // The recipient page: open a link, see what is offered, accept it, and save
 // the file, or show the text, once its checksum is verified.
 //
-// One attempt (see lib/peer.ts and lib/receive-file.ts):
+// One attempt (see @fidant/transfer/peer and lib/receive-file.ts):
 // - A browser without WebRTC ends the attempt as "browser" before anything
 //   else, opening no socket. Otherwise connect to the signaling server, derive
 //   the link's signal key and make this attempt's certificate. Once all three
@@ -113,6 +113,19 @@
 // sent anywhere.
 
 import { type CodeResult, isLinkId } from "@fidant/protocol";
+import { encodeBase64url } from "@fidant/transfer/base64url";
+import { deriveSignalKey } from "@fidant/transfer/keys";
+import { LINK_ID_BYTES, parseRecipientLocation } from "@fidant/transfer/link";
+import {
+  createRecipientPeer,
+  type OpenPath,
+  type Peer,
+  type PeerOpenInfo,
+  recipientCertificate,
+  webRtcAvailable,
+} from "@fidant/transfer/peer";
+import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
+import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
 import { cn } from "cn";
 import { type ComponentChildren, Fragment, type VNode } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -121,7 +134,6 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import type { Messages } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
-import { encodeBase64url } from "../lib/base64url.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
 import {
   displayName,
@@ -131,17 +143,7 @@ import {
   formatTimeLeft,
   toHex,
 } from "../lib/format.ts";
-import { deriveSignalKey } from "../lib/keys.ts";
-import { LINK_ID_BYTES, parseRecipientLocation } from "../lib/link.ts";
 import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
-import {
-  createRecipientPeer,
-  type OpenPath,
-  type Peer,
-  type PeerOpenInfo,
-  recipientCertificate,
-  webRtcAvailable,
-} from "../lib/peer.ts";
 import type { FileOffer, Resumable } from "../lib/receive-file.ts";
 import { ReceiveError, receiveFile } from "../lib/receive-file.ts";
 import {
@@ -163,7 +165,7 @@ import {
   turnRefused,
   waitsForRelay,
 } from "../lib/receive-problem.ts";
-import { connectSignaling, type SignalingClient } from "../lib/signaling-client.ts";
+import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import {
   BLOB_WARN_BYTES,
   BlobSink,
@@ -172,7 +174,6 @@ import {
   isPickerCancel,
   type Sink,
 } from "../lib/sink.ts";
-import { decodeText, isTextOffer } from "../lib/text-secret.ts";
 import {
   createTraceLog,
   fromMessage,
@@ -461,6 +462,7 @@ export function ReceivePage({
     // A fresh ID per attempt, so the sender's refusal can name the attempt it refuses.
     const attemptId = encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
     const signaling = connectSignaling({
+      url: defaultSignalingUrl(),
       onMessage: (...args) => {
         const event = fromMessage(...args);
         if (event) {
@@ -1031,6 +1033,7 @@ export function ReceivePage({
     }
     if (link) {
       trace({ t: "address-bar" });
+      trace({ t: "page-loaded", link: link.linkId });
     }
     start();
     // Once the page is really going, close the peer so the sender hears it now, not when ICE

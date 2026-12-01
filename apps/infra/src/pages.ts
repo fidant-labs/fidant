@@ -44,6 +44,7 @@ export class PagesStack extends Stack {
           metricName: `${name}Firewall`,
         },
       });
+      firewall.addPropertyOverride("AnalyticsConfig", { Mode: "DISABLED" });
       const viewerRequest = {
         function: edge,
         eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
