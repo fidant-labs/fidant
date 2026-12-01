@@ -761,7 +761,7 @@ test("FidantPages holds only the bucket, its policy and per zone a function, a w
   assert.doesNotMatch(JSON.stringify(pages.toJSON()), /Fn::ImportValue/);
 });
 
-test("the pages bucket is private, versioned, encrypted, kept, logs nothing and is the one the release role writes", () => {
+test("the pages bucket is private, versioned, encrypted, kept, logs nothing and is one of the two the release role writes", () => {
   const { pages } = pagesApp();
   const bucket = onlyOf(pages, "AWS::S3::Bucket");
   assert.deepEqual(bucket.properties, {
@@ -789,11 +789,19 @@ test("the pages bucket is private, versioned, encrypted, kept, logs nothing and 
       [statement.Action].flat().some((a) => a.startsWith("s3:")),
   );
   assert.deepEqual(
-    writes.map((statement: { Action: string; Resource: string }) => [
+    writes.map((statement: { Action: string; Resource: string[] }) => [
       statement.Action,
       statement.Resource,
     ]),
-    [["s3:PutObject", `arn:aws:s3:::${bucket.properties.BucketName}/*`]],
+    [
+      [
+        "s3:PutObject",
+        [
+          `arn:aws:s3:::${bucket.properties.BucketName}/*`,
+          `arn:aws:s3:::${onlyOf(pagesBucketTemplate(), "AWS::S3::Bucket").properties.BucketName}/*`,
+        ],
+      ],
+    ],
   );
 });
 
@@ -1181,7 +1189,7 @@ test("only a job of release-jobs.yml on main, in the app environment, can assume
   });
 });
 
-test("the release role may only push the one image, move its tags, redeploy the one service, write the one bucket and read the signaling and pages stacks' status", () => {
+test("the release role may only push the one image, move its tags, redeploy the one service, write the two pages buckets and read the signaling and pages stacks' status", () => {
   const ci = ciTemplate(pocAccount);
   const [roleId] = roleNamed(ci, "fidant-release");
   assert.deepEqual(roleStatements(ci, roleId), [
@@ -1212,7 +1220,10 @@ test("the release role may only push the one image, move its tags, redeploy the 
     {
       Action: "s3:PutObject",
       Effect: "Allow",
-      Resource: `arn:aws:s3:::fidant-pages-${pocAccount}/*`,
+      Resource: [
+        `arn:aws:s3:::fidant-pages-${pocAccount}/*`,
+        `arn:aws:s3:::fidant-pages-${pocAccount}-eu-north-1/*`,
+      ],
       Condition: { StringEquals: { "s3:ResourceAccount": pocAccount } },
     },
     {
@@ -1221,6 +1232,7 @@ test("the release role may only push the one image, move its tags, redeploy the 
       Resource: [
         `arn:aws:cloudformation:eu-north-1:${pocAccount}:stack/FidantSignal/*`,
         `arn:aws:cloudformation:us-east-1:${pocAccount}:stack/FidantPages/*`,
+        `arn:aws:cloudformation:eu-north-1:${pocAccount}:stack/FidantPagesBucket/*`,
       ],
     },
   ]);
