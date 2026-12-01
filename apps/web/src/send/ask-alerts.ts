@@ -17,14 +17,14 @@ export type AskAlerts = {
   stop(): void;
 };
 
-export function askAlerts(fire: FireAlert, afterMs: readonly number[] = ALERT_AFTER_MS): AskAlerts {
+export function askAlerts(fire: FireAlert): AskAlerts {
   const open = new Map<string, () => void>();
   const start = (linkId: string) => {
     let close = () => {};
-    const timers = afterMs.map((ms, i) =>
+    const timers = ALERT_AFTER_MS.map((ms, i) =>
       setTimeout(() => {
         close();
-        close = fire(i + 1, i === afterMs.length - 1);
+        close = fire(i + 1, i === ALERT_AFTER_MS.length - 1);
       }, ms),
     );
     open.set(linkId, () => {
