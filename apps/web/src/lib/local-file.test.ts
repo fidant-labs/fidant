@@ -71,8 +71,7 @@ test("rejects a refused trade, a bad session token, a refusal or a reply without
   await assert.rejects(fetchLocalFile({ port: 1, token: TOKEN }, undefined, refused));
   const badSession = (async () => new Response("not a token")) as typeof fetch;
   await assert.rejects(fetchLocalFile({ port: 1, token: TOKEN }, undefined, badSession));
-  const asked: Asked[] = [];
-  const nameless = command(asked, () => new Response("data"));
+  const nameless = command([], () => new Response("data"));
   await assert.rejects(fetchLocalFile({ port: 1, token: TOKEN }, undefined, nameless));
   const fileRefused = command([], () => new Response(null, { status: 403 }));
   await assert.rejects(fetchLocalFile({ port: 1, token: TOKEN }, undefined, fileRefused));

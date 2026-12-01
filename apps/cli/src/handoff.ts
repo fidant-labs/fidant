@@ -154,7 +154,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       if (res.writableFinished) {
         end("handed");
       } else {
-        // The page went away mid-way: it may ask again.
+        // The download broke off: the holder of the session token may ask again.
         handed = false;
         file.destroy();
       }

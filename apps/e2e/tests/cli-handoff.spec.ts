@@ -75,7 +75,7 @@ test("the fidant command hands a file to the send page, which sends it", async (
     await continueToLinks(sender);
     const ended = await command.exited;
     expect(ended.code, ended.output).toBe(0);
-    expect(ended.output).toContain("Handed the file to your browser.");
+    expect(ended.output).toContain("Handed the file to the page that asked for it.");
 
     const name = makeName(leaks, canary, "Anna");
     const link = await addRecipient(leaks, sender, name);

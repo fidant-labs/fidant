@@ -88,6 +88,10 @@ test("hands the file to the page with its name, once, for the session token", as
     assert.equal(preflight.headers["access-control-allow-methods"], "GET");
 
     const session = await trade(handoff.port, handoff.token);
+    // The page's second request needs its own preflight.
+    const filePreflight = await send(handoff.port, { method: "OPTIONS", path: "/file" });
+    assert.equal(filePreflight.status, 204);
+    assert.equal(filePreflight.headers["access-control-allow-origin"], ORIGIN);
     assert.notEqual(session, handoff.token);
     const auth = { authorization: `Bearer ${session}` };
     const reply = await send(handoff.port, { headers: auth });
@@ -123,7 +127,9 @@ test("the address token never gets the file", async () => {
   }
 });
 
-test("a second use of the address token is refused and stops the handoff", async () => {
+test("a second use of the address token is refused and stops the handoff", {
+  timeout: 5000,
+}, async () => {
   const handoff = await start();
   try {
     const session = await trade(handoff.port, handoff.token);
