@@ -23,7 +23,8 @@ Options:
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
   --origin <url>       Fidant to use (default https://fidant.se)
-  --wait <min>         Minutes to wait without the menu (default 10)
+  --wait <min>         Minutes to wait without the menu (default 10;
+                       at least 1 second, at most 35791 minutes)
   --no-open            With --browser: print the address instead of opening it
   -h, --help           Show this help
 
@@ -94,7 +95,7 @@ try {
 
 const waitMs = waitMilliseconds(values.wait ?? "10");
 if (waitMs === undefined) {
-  fail("--wait must be a positive number of minutes, at most 35791");
+  fail("--wait must be at least 1 second and at most 35791 minutes");
 }
 
 const path = resolve(files[0] as string);
