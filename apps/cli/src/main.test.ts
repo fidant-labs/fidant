@@ -34,3 +34,9 @@ test("--to without the menu is refused before the server is checked", async () =
   assert.equal(result.code, 1);
   assert.match(result.stderr, /--to needs the menu/);
 });
+
+test("--no-open without --browser is refused before the server is checked", async () => {
+  const result = await run(["--no-open", ...UNREACHABLE, main]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /--no-open only applies with --browser/);
+});

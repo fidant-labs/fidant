@@ -161,7 +161,8 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
     return { state: rest, commands: [] };
   }
   if (isChar(key, "a") || (state.cursor === add && (key === "enter" || key === "space"))) {
-    return { state: { ...calm, cursor: add, editing: "" }, commands: [] };
+    const { shown: ____, ...rest } = calm;
+    return { state: { ...rest, cursor: add, editing: "" }, commands: [] };
   }
   if (!selected) {
     return { state: calm, commands: [] };

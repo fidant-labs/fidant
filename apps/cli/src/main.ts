@@ -82,6 +82,9 @@ const sending = !values.browser;
 if (files.length !== 1) {
   fail(`name one file.\n\n${usage}`);
 }
+if (!values.browser && values["no-open"]) {
+  fail("--no-open only applies with --browser.");
+}
 if (values.browser) {
   // The send page chooses these itself; taking them here would silently drop them.
   const ignored = [

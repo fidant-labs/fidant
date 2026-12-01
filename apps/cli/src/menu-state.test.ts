@@ -69,6 +69,7 @@ test("while sending: copy, show, remove and add act on the selected recipient", 
   ]);
   assert.equal(keys(sending, [{ char: "s" }], view).state.shown, "l1");
   assert.equal(keys(sending, [{ char: "s" }, { char: "s" }], view).state.shown, undefined);
+  assert.equal(keys(sending, [{ char: "s" }, { char: "a" }], view).state.shown, undefined);
   assert.deepEqual(keys(sending, [{ char: "d" }], view).commands, [
     { type: "remove", linkId: "l1" },
   ]);
