@@ -297,7 +297,7 @@ export const en = {
     neverHeading: "Our server never gets",
     seesHeading: "Our server sees",
     relayNote:
-      "If the two browsers can't connect directly, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. The relay then sees roughly how big the file is, and can't unlock it. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
+      "If the two browsers can't connect directly, the sender can allow our relay, which carries files up to 10 GB. If the relay is available, the file then passes through it instead, still encrypted. The relay then sees roughly how big the file is, and can't unlock it. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
     caveat: "The catch: since nothing is stored, keep your tab open until the file has arrived.",
     tryHeading: "Try it on yourself",
     tryBody:
@@ -344,7 +344,7 @@ export const en = {
         heading: "Sometimes it goes through our relay",
         body: [
           "Some networks can't connect directly to each other. This is common on mobile data and office networks.",
-          "Then the sender can allow our relay in Stockholm. If the relay is available, the file goes through it instead, still locked.",
+          "Then the sender can allow our relay in Stockholm, which carries files up to 10 GB. If the relay is available, the file goes through it instead, still locked.",
           "The relay can't open the file and doesn't keep it.",
           "It sees the internet address of each device and roughly how big the file is.",
         ],
@@ -964,7 +964,7 @@ export const en = {
         heading: "How the file is protected",
         body: [
           "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server.",
-          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
+          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay, which carries files up to 10 GB. If the relay is available, the file then passes through it instead, still encrypted. Between the browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
         ],
         link: ["How it works, step by step", "/how"],
@@ -1087,15 +1087,16 @@ export const en = {
           "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
           "To use the relay a browser needs credentials, which our server creates only while the sender allows the relay: each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, sealed so that only the relay can open it.",
           "Browsers reach the relay over UDP, or over TLS on port 443 where a network allows only web traffic. The relay forwards only over UDP, and only from its own address. It refuses to forward to other machines on private or internal networks, with one accepted exception: the relay's own box (see decision 0007). It also limits how many relayed connections run at once.",
-          "Our relay carries files up to 10 GB. For a bigger file the sender's page never allows the relay and doesn't ask, even with the box ticked, and the file arrives only if the two browsers can connect directly. When such a link can't connect directly, its card says why. Before the connection, only the sender's page knows the size, so it is the page that checks, and a modified page can skip the check. The page then offers a link that opens the sender's own mail program with a message to limit@relay.fidant.se, with the network's public address filled in, to ask us to lift the limit. Nothing is sent until the sender sends it. Amazon's mail service receives the mail and deletes it after 30 days, and Amazon can read it.",
+          "Our relay carries files up to 10 GB. For a bigger file the box can't be ticked and the sender's page doesn't ask, so the relay is never allowed and the file arrives only if the two browsers can connect directly. When such a link can't connect directly, its card says why. Before the connection, only the sender's page knows the size, so it is the page that checks, and a modified page can skip the check. The page then offers a link that opens the sender's own mail program with a message to limit@relay.fidant.se, with the network's public address filled in, to ask us to lift the limit. Nothing is sent until the sender sends it. Amazon's mail service receives the mail and deletes it after 30 days, and Amazon can read it.",
           "Once the estimated cost of our traffic for the month reaches our budget, the relay and our STUN service switch off. They stay off until the month ends, unless we switch them on again sooner, for example by raising the budget. Until then, a new transfer connects only where it can without them, for example on the same local network, and often fails elsewhere.",
         ],
       },
       norelay: {
         heading: "Allowing the relay",
         body: [
-          'The relay is off unless the sender allows it. Ticking "Use our relay if needed" before sending allows it for that whole send. Otherwise our server gives the send no relay credentials, only the STUN address, so an unmodified browser can\'t use the relay.',
-          "When a link hasn't connected 3 seconds after the recipient answers and the relay is available, the sender's page asks the sender to allow the relay for that one link, with a sound and, if notifications are on, a notification. If the sender has ticked the box by then, the page allows the relay at once instead of asking. Our server told both pages that the relay is available, so the recipient's page waits instead of giving up. When the sender allows it, the page tells our server which link, the recipient's page connects again by itself, and that new connection gets relay credentials. Our server keeps the allowed links in memory while the sender's page is connected and never logs them.",
+          "The relay is off unless the sender allows it. Ticking \"Use our relay if needed\" before sending allows it for that whole send. Choosing another file unticks it, whatever the file's size. Otherwise our server gives the send no relay credentials, only the STUN address, so an unmodified browser can't use the relay.",
+          "When a link hasn't connected 3 seconds after the recipient answers and the relay is available, the sender's page asks the sender to allow the relay for that one link, unless the file is over 10 GB. It asks with a sound and, if notifications are on, a notification. If the sender has ticked the box by then, the page allows the relay at once instead of asking. Our server told both pages that the relay is available, so the recipient's page waits instead of giving up. When the sender allows it, the page tells our server which link, the recipient's page connects again by itself, and that new connection gets relay credentials. Our server keeps the allowed links in memory while the sender's page is connected and never logs them.",
+          "For a file over 10 GB the box can't be ticked either, so the recipient's page waits as it does for a question nobody answers, and the sender's card says why. What the page tells our server about the relay never depends on the file's size.",
           "The sender's browser also enforces the choice itself: it starts the connection without relay credentials, whatever our server sends. As a backstop, if the sender's browser still sees a relayed connection, it ends it. The backstop is best effort: a modified recipient can hide that its side goes through a relay.",
           "The limit: a modified recipient can still send its side through our relay with credentials from another pairing, or through any public relay. That recipient has the key anyway. The choice decides which infrastructure carries the encrypted traffic, not who can read the file.",
         ],
@@ -1199,7 +1200,7 @@ export const en = {
           },
           norelay: {
             heading: "Relay not allowed",
-            body: "The relay is off unless the sender allows it, for the whole send or for one link when asked. Until then our server gives no relay credentials. A connection with no direct route then waits for the sender to allow the relay if it is available, and fails if not.",
+            body: "The relay is off unless the sender allows it, for the whole send or for one link when asked. Until then our server gives no relay credentials. A connection with no direct route then waits for the sender to allow the relay if it is available, and fails if not. A file over 10 GB never gets the relay and its sender isn't asked, so where the relay is available such a connection waits until the sender removes the link or leaves.",
           },
         },
       },
