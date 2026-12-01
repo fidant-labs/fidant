@@ -66,7 +66,7 @@ export function slackAnswer(
   slack: Slack,
   headers: IncomingHttpHeaders,
   body: Buffer,
-  origin: string | undefined,
+  origin: string,
   nowMs: number,
 ): { status: number; json?: string } {
   if (!signedBySlack(slack.signingSecret, headers, body, nowMs)) {
@@ -77,10 +77,10 @@ export function slackAnswer(
     return { status: 200 };
   }
   const page = pages.get(form.get("command") ?? "");
-  if (page === undefined || origin === undefined) {
+  const fields = ["response_url", "channel_name", "team_domain"].map((f) => form.get(f) ?? "");
+  if (page === undefined || fields.some((field) => !field)) {
     return { status: 400 };
   }
-  const fields = ["response_url", "channel_name", "team_domain"].map((f) => form.get(f) ?? "");
   const address = `${origin}${page.path}`;
   const link = `<${address}#chat.${postTarget(slack.targetKey, fields, nowMs)}|${address}>`;
   return {

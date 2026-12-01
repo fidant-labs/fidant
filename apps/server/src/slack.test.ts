@@ -3,7 +3,7 @@ import { createHmac, generateKeyPairSync, type KeyObject, randomBytes } from "no
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { request as httpsRequest } from "node:https";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -158,6 +158,14 @@ test("a signed command gets an ephemeral, unpreviewed reply with the page and it
     const [link = "", target = ""] = (match?.[1] ?? "").split("#chat.");
     assert.equal(link, address, name);
     assert.ok(await verifies(target, publicKey), name);
+    const decoded = JSON.parse(Buffer.from(target.split(".")[1] ?? "", "base64url").toString());
+    assert.deepEqual(decoded, [
+      "https://hooks.slack.com/commands/T0001/1/abc",
+      "general",
+      "example",
+      decoded[3],
+    ]);
+    assert.ok(Math.abs(decoded[3] - now()) <= 5, name);
     assert.equal(
       reply.text,
       `${lead}\n<${address}#chat.${target}|${address}>\n\nNever type a secret, a file name or a link after the command: Slack sends it to us.`,
@@ -185,6 +193,34 @@ test("an unsigned, wrongly signed or stale request gets 401 and nothing else", a
   }
   const res = await post(`${body}&x=1`, headers);
   assert.equal(res.status, 401, "a body that isn't the one signed");
+});
+
+test("a signed command missing or with an empty response_url, channel_name or team_domain gets 400", async () => {
+  for (const field of ["response_url", "channel_name", "team_domain"]) {
+    for (const drop of [true, false]) {
+      const form = new URLSearchParams(command("/fidant"));
+      if (drop) {
+        form.delete(field);
+      } else {
+        form.set(field, "");
+      }
+      const res = await post(form.toString());
+      assert.equal(res.status, 400, `${field} ${drop ? "missing" : "empty"}`);
+      assert.equal(await res.text(), "");
+    }
+  }
+});
+
+test("a body that stalls is cut off at the read deadline", async (t) => {
+  const quick = createServer(serveSlack(slack, "https://fidant.example", () => {}, 150));
+  await new Promise<void>((done) => quick.listen(0, done));
+  t.after(() => quick.close());
+  const socket = connect((quick.address() as AddressInfo).port, "localhost");
+  t.after(() => socket.destroy());
+  socket.write("POST /slack/command HTTP/1.1\r\nhost: x\r\ncontent-length: 100\r\n\r\nabc");
+  const started = Date.now();
+  await new Promise((done) => socket.once("close", done));
+  assert.ok(Date.now() - started < 3000);
 });
 
 test("a signed request with another command gets 400, and a signed ssl_check an empty 200", async () => {
@@ -227,12 +263,12 @@ test("the route takes only POST, on its own path, and passes every other path on
   }
 });
 
-test("without both secrets, /slack/command is a path like any other, and SIGNALING_ONLY answers it", async (t) => {
+test("without both secrets and PUBLIC_ORIGIN, /slack/command is a path like any other, and SIGNALING_ONLY answers it", async (t) => {
   const next = () => {};
   assert.equal(serveSlack(undefined, undefined, next), next);
   const certDir = join(dir, "certs");
   const ca = ensureCert(certDir, ["localhost"]).cert;
-  for (const options of [{}, { slack }]) {
+  for (const options of [{}, { slack }, { slack, siteOrigin: "https://fidant.example" }]) {
     const { server: bare } = await startServer({
       port: 0,
       root: undefined,
@@ -263,9 +299,9 @@ test("without both secrets, /slack/command is a path like any other, and SIGNALI
       );
       req.on("error", fail).end(body);
     });
-    if ("slack" in options) {
+    if ("siteOrigin" in options) {
       assert.equal(res.status, 200);
-      assert.ok(res.body.includes(`<https://localhost:${port}/send/file#chat.1.`));
+      assert.ok(res.body.includes("<https://fidant.example/send/file#chat.1."));
     } else {
       assert.equal(res.status, 404);
       assert.equal(res.body, "");

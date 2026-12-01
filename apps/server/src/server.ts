@@ -169,8 +169,16 @@ export function serveRelays(relays: Relays | undefined, next: RequestListener): 
   };
 }
 
-function readCapped(req: IncomingMessage, cap: number): Promise<Buffer | undefined> {
-  return new Promise((done) => {
+function readCapped(req: IncomingMessage, cap: number, ms: number): Promise<Buffer | undefined> {
+  return new Promise((finish) => {
+    const timer = setTimeout(() => {
+      req.destroy();
+      done(undefined);
+    }, ms);
+    const done = (body: Buffer | undefined) => {
+      clearTimeout(timer);
+      finish(body);
+    };
     const chunks: Buffer[] = [];
     let size = 0;
     const onData = (chunk: Buffer) => {
@@ -188,13 +196,14 @@ function readCapped(req: IncomingMessage, cap: number): Promise<Buffer | undefin
   });
 }
 
-/** Answers POST /slack/command while both Slack secrets are set, and passes the rest to `next`. */
+/** Answers POST /slack/command while both Slack secrets and PUBLIC_ORIGIN are set, and passes the rest to `next`. */
 export function serveSlack(
   slack: Slack | undefined,
   origin: string | undefined,
   next: RequestListener,
+  readMs = 10_000,
 ): RequestListener {
-  if (slack === undefined) {
+  if (slack === undefined || origin === undefined) {
     return next;
   }
   return (req, res) => {
@@ -207,16 +216,17 @@ export function serveSlack(
       res.writeHead(405, { allow: "POST", ...headers }).end();
       return;
     }
-    readCapped(req, slackBodyCap).then((body) => {
-      if (body === undefined) {
-        res.writeHead(413, { connection: "close", ...headers }).end();
-        return;
-      }
-      const host = origin ?? URL.parse(`https://${req.headers.host}`)?.origin;
-      const { status, json } = slackAnswer(slack, req.headers, body, host, Date.now());
-      res.writeHead(status, json ? { "content-type": "application/json", ...headers } : headers);
-      res.end(json);
-    });
+    readCapped(req, slackBodyCap, readMs)
+      .then((body) => {
+        if (body === undefined) {
+          res.writeHead(413, { connection: "close", ...headers }).end();
+          return;
+        }
+        const { status, json } = slackAnswer(slack, req.headers, body, origin, Date.now());
+        res.writeHead(status, json ? { "content-type": "application/json", ...headers } : headers);
+        res.end(json);
+      })
+      .catch(() => res.destroy());
   };
 }
 
