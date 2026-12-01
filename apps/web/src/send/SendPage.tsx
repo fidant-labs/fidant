@@ -108,6 +108,7 @@ import { formatBytes, toHex } from "../lib/format.ts";
 import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "../lib/frames.ts";
 import { deriveSignalKey } from "../lib/keys.ts";
 import { createLink } from "../lib/link.ts";
+import { fetchLocalFile, parseLocalHandoff } from "../lib/local-file.ts";
 import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
 import { hashFile, sendFile } from "../lib/send-file.ts";
@@ -940,24 +941,53 @@ export function SendPage({
     );
   };
 
-  const onFileChange = (event: Event) => {
-    const input = event.currentTarget as HTMLInputElement;
-    const chosen = input.files?.[0];
+  /** Takes a chosen file, from the picker or the `fidant` command. False when it can't be sent. */
+  const choose = (chosen: File | undefined): boolean => {
     const unsafe =
       !!chosen && (hasForbiddenCharacters(chosen.name) || hasForbiddenCharacters(chosen.type));
     const fits = !chosen || (!unsafe && metaFits(chosen));
     setFileError(fits ? "" : unsafe ? "unsafe" : "tooLong");
-    // Clear the input so it does not show a file that will not be sent.
-    if (!fits) {
-      input.value = "";
-    }
     prepare(fits ? chosen : undefined);
     setCue(fits && chosen ? { kind: "file", name: chosen.name, size: chosen.size } : null);
     if (fits && chosen) {
       // The name is the next field of this step; Continue leads on to the links.
       requestAnimationFrame(() => document.getElementById(id("from"))?.focus());
     }
+    return fits;
   };
+
+  const onFileChange = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    // Clear the input so it does not show a file that will not be sent.
+    if (!choose(input.files?.[0])) {
+      input.value = "";
+    }
+  };
+
+  // A file handed over by the `fidant <file>` command (lib/local-file.ts). The token is
+  // single use, so it leaves the address at once.
+  useEffect(() => {
+    const handoff = text || preview ? undefined : parseLocalHandoff(location.hash);
+    if (!handoff) {
+      return;
+    }
+    history.replaceState(history.state, "", location.pathname + location.search);
+    const controller = new AbortController();
+    setFileError("");
+    fetchLocalFile(handoff, controller.signal).then(
+      (handed) => {
+        if (!controller.signal.aborted) {
+          choose(handed);
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) {
+          setFileError("local");
+        }
+      },
+    );
+    return () => controller.abort(new Error("the send page closed"));
+  }, []);
 
   const onAdd = (event: Event) => {
     event.preventDefault();

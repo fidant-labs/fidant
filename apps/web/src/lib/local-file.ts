@@ -1,0 +1,45 @@
+// A file handed to the send page by the `fidant <file>` command (apps/cli).
+//
+// The command serves the file on 127.0.0.1 and opens /send/file#local=<port>.<token>.
+// The fragment never reaches Fidant's server. The page fetches the file from
+// that port with the token and treats it as the file the person chose.
+
+export interface LocalHandoff {
+  port: number;
+  token: string;
+}
+
+const HANDOFF = /^#local=([1-9]\d{0,4})\.([A-Za-z0-9_-]{43})$/;
+
+/** The handoff in a page's fragment, or undefined when it holds none. */
+export function parseLocalHandoff(hash: string): LocalHandoff | undefined {
+  const match = HANDOFF.exec(hash);
+  const port = Number(match?.[1]);
+  if (!match?.[2] || port > 65535) {
+    return undefined;
+  }
+  return { port, token: match[2] };
+}
+
+/** Fetches the handed-over file. Rejects when the command isn't running or refuses. */
+export async function fetchLocalFile(
+  handoff: LocalHandoff,
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch,
+): Promise<File> {
+  const res = await fetcher(`http://127.0.0.1:${handoff.port}/file`, {
+    headers: { authorization: `Bearer ${handoff.token}` },
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    signal: signal ?? null,
+  });
+  if (!res.ok) {
+    throw new Error(`the command answered ${res.status}`);
+  }
+  const name = decodeURIComponent(res.headers.get("x-fidant-name") ?? "");
+  if (!name) {
+    throw new Error("the command sent no file name");
+  }
+  return new File([await res.blob()], name);
+}

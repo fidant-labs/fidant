@@ -527,6 +527,8 @@ export const en = {
       unsafe:
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
       tooLong: "This file name is too long to send. Rename the file and try again.",
+      local:
+        "The file from the fidant command didn't arrive. Run the command again, or choose the file here.",
     },
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
     preparing: "Getting the file ready…",

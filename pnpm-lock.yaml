@@ -24,6 +24,12 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  apps/cli:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+
   apps/e2e:
     dependencies:
       '@fidant/protocol':

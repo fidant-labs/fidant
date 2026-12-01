@@ -481,6 +481,7 @@ export const sv: Messages = {
       unsafe:
         "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
+      local: "Filen från kommandot fidant kom inte fram. Kör kommandot igen, eller välj filen här.",
     },
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
     preparing: "Gör i ordning filen…",
