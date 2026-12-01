@@ -203,8 +203,14 @@ async function post(page: Page, lang: Lang, name: string): Promise<void> {
   const words = WORDS[lang];
   const button = page.getByRole("button", { name: words.postFor(name), exact: true });
   await expect(button).toHaveText(words.post);
+  await expect(card(page, name).locator("p[aria-live]:not([data-status])")).toHaveJSProperty(
+    "childNodes.length",
+    0,
+  );
   await button.click();
-  await expect(card(page, name).getByText(words.posted, { exact: true })).toBeFocused();
+  const note = card(page, name).getByText(words.posted, { exact: true });
+  await expect(note).toBeFocused();
+  await expect(note).toHaveAttribute("aria-live", "polite");
   await expect(button).toHaveCount(0);
   await expect(page.getByRole("button", { name: words.copyFor(name) })).toBeVisible();
 }

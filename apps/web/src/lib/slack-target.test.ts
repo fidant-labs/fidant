@@ -147,14 +147,18 @@ test("the post sends Slack the text as text/plain JSON, and only a 200 counts as
 
 test("a target whose channel names no conversation is refused, a group message is not", async () => {
   for (const channel of ["directmessage", "privategroup"]) {
-    assert.equal(await check(marker(now, signer.privateKey, [url, channel, "acme"])), undefined);
+    assert.equal(
+      await check(marker(now, signer.privateKey, [url, channel, "acme"])),
+      undefined,
+      channel,
+    );
   }
   for (const channel of ["mpdm-a--b-1", "general"]) {
     assert.ok(await check(marker(now, signer.privateKey, [url, channel, "acme"])), channel);
   }
 });
 
-test("a post Slack never answers fails once the timeout passes", async () => {
+test("a post Slack never answers fails once the timeout passes", { timeout: 2000 }, async () => {
   const target = { responseUrl: url, channel: "general", team: "acme", until: now };
   globalThis.fetch = (_input, init) =>
     new Promise((_resolve, reject) => {

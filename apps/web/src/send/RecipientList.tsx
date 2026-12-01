@@ -526,9 +526,9 @@ function RecipientRow({
               ref={noteRef}
               tabIndex={-1}
               aria-live="polite"
-              class={`mt-1 mb-0 text-[0.9rem] wrap-anywhere outline-none empty:hidden ${postState === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+              class={`mt-1 mb-0 text-[0.9rem] wrap-anywhere outline-none empty:sr-only ${postState === "failed" ? "text-destructive" : "text-muted-foreground"}`}
             >
-              {postNote}
+              {postNote || null}
             </p>
           )}
           {path && <PathNote path={path} />}
