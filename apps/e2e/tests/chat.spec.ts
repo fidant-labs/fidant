@@ -240,6 +240,35 @@ for (const { lang, mode, hash } of NOT_OPENED) {
   });
 }
 
+test("the marker counts only when a send page loads with it, and holds after the address drops it", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const words = WORDS.en;
+  const header = (page: Page, name: string) =>
+    page.locator("header nav").getByRole("link", { name, exact: true });
+  const shown = async (page: Page) =>
+    await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+
+  const fromHow = await openSender(actor, "en", "/how#chat");
+  await header(fromHow, "Send").click();
+  await expectAddress(fromHow, "/send", "");
+  await shown(fromHow);
+  await fillAndContinue(fromHow, "en", "file", leaks, canary);
+  await expect(fromHow.getByRole("radio", { name: words.kinds.plain, exact: true })).toBeChecked();
+
+  const { page: back } = await actor("back");
+  await back.goto("/send/secret#chat");
+  await header(back, "How it works").click();
+  await shown(back);
+  await header(back, "Send").click();
+  await expectAddress(back, "/send", "");
+  await shown(back);
+  await fillAndContinue(back, "en", "file", leaks, canary);
+  await expect(back.getByRole("radio", { name: words.kinds.check })).toBeChecked();
+});
+
 test("the lock and a new send keep the marker, and the new send starts on the safety number again", async ({
   actor,
   leaks,
