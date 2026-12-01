@@ -964,6 +964,7 @@ test("every web ACL is for CloudFront, allows everything, has no rules, and samp
     assert.deepEqual(pages.toJSON().Resources[`${name}Firewall`], {
       Type: "AWS::WAFv2::WebACL",
       Properties: {
+        AnalyticsConfig: { Mode: "DISABLED" },
         DefaultAction: { Allow: {} },
         Rules: [],
         Scope: "CLOUDFRONT",
@@ -974,6 +975,15 @@ test("every web ACL is for CloudFront, allows everything, has no rules, and samp
         },
       },
     });
+  }
+});
+
+test("every web ACL in FidantPages has security analytics off", () => {
+  const { pages } = pagesApp();
+  const firewalls = Object.values(pages.findResources("AWS::WAFv2::WebACL"));
+  assert.equal(firewalls.length, 3);
+  for (const firewall of firewalls) {
+    assert.deepEqual(firewall.Properties.AnalyticsConfig, { Mode: "DISABLED" });
   }
 });
 
