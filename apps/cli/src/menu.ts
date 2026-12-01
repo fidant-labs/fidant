@@ -205,7 +205,8 @@ export async function runMenu(options: MenuOptions): Promise<number> {
       const view = senderState
         ? {
             linkIds: senderState.recipients.map((r) => r.linkId),
-            busy: senderState.recipients.some(isActive),
+            names: senderState.recipients.map((r) => r.name),
+            active: senderState.recipients.filter(isActive).map((r) => r.linkId),
           }
         : undefined;
       const next = press(menu, key, view);

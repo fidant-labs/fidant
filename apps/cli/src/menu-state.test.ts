@@ -71,7 +71,7 @@ test("a name keeps printable characters only, trims spaces and stops at the limi
 
 test("while sending: copy, show, remove and add act on the selected recipient", () => {
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
-  const view = { linkIds: ["l1", "l2"], busy: false };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: [] };
   assert.deepEqual(keys(sending, ["down", { char: "c" }], view).commands, [
     { type: "copy", linkId: "l2" },
   ]);
@@ -88,14 +88,62 @@ test("while sending: copy, show, remove and add act on the selected recipient", 
 
 test("quitting while a transfer runs asks once more", () => {
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
-  const busy = { linkIds: ["l1"], busy: true };
+  const busy = { linkIds: ["l1"], names: ["Anna"], active: ["l1"] };
   assert.deepEqual(keys(sending, [{ char: "q" }], busy).commands, []);
   assert.deepEqual(keys(sending, [{ char: "q" }, { char: "q" }], busy).commands, [
     { type: "quit" },
   ]);
-  assert.deepEqual(keys(sending, ["ctrl-c"], { linkIds: ["l1"], busy: false }).commands, [
-    { type: "quit" },
+  assert.deepEqual(
+    keys(sending, ["ctrl-c"], { linkIds: ["l1"], names: ["Anna"], active: [] }).commands,
+    [{ type: "quit" }],
+  );
+});
+
+test("removing a recipient whose transfer is in progress asks first, naming them", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: ["l1"] };
+  const asked = keys(sending, [{ char: "d" }], view);
+  assert.deepEqual(asked.commands, []);
+  assert.equal(asked.state.removing, "l1");
+  assert.equal(
+    asked.state.notice,
+    "Anna's transfer is in progress. Press d again to stop it and remove them.",
+  );
+  // A second d, or Backspace, on the same row removes them.
+  assert.deepEqual(keys(sending, [{ char: "d" }, { char: "d" }], view).commands, [
+    { type: "remove", linkId: "l1" },
   ]);
+  assert.deepEqual(keys(sending, [{ char: "d" }, "backspace"], view).commands, [
+    { type: "remove", linkId: "l1" },
+  ]);
+});
+
+test("any other key drops the ask to remove an active recipient", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: ["l1", "l2"] };
+  for (const other of [{ char: "s" }, { char: "c" }, "escape", "down", { char: "x" }] as Key[]) {
+    const { state } = keys(sending, [{ char: "d" }, other], view);
+    assert.equal(state.removing, undefined);
+    assert.doesNotMatch(state.notice ?? "", /in progress/);
+  }
+  // Moving to the other active row and pressing d asks about them, not removes.
+  const moved = keys(sending, [{ char: "d" }, "down", { char: "d" }], view);
+  assert.deepEqual(moved.commands, []);
+  assert.equal(moved.state.removing, "l2");
+  assert.match(moved.state.notice ?? "", /^Erik's/);
+  // q asks about quitting instead.
+  const quit = keys(sending, [{ char: "d" }, { char: "q" }], view);
+  assert.equal(quit.state.removing, undefined);
+  assert.equal(quit.state.quitting, true);
+});
+
+test("a recipient with no transfer in progress is removed at once", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 1 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: ["l1"] };
+  const { state, commands } = keys(sending, ["backspace"], view);
+  assert.deepEqual(commands, [{ type: "remove", linkId: "l2" }]);
+  assert.equal(state.removing, undefined);
+  assert.equal(state.cursor, 0);
 });
 
 test("reads arrows, Enter, Backspace, Escape and characters from raw input", () => {
