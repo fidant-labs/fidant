@@ -11,6 +11,8 @@ export const TARGET_LIFE_MS = 30 * 60_000;
 // The sender's clock may run behind the container's; Slack allows its own timestamps five minutes.
 const SKEW_MS = 5 * 60_000;
 const ORIGIN = "https://hooks.slack.com";
+// Slack names a direct message or a private channel by these words, which tell the sender nothing.
+const NO_LABEL = new Set(["directmessage", "privategroup"]);
 
 declare const __SLACK_TARGET_KEYS__: readonly string[];
 
@@ -77,6 +79,7 @@ export async function slackTarget(
     typeof channel !== "string" ||
     typeof team !== "string" ||
     !channel ||
+    NO_LABEL.has(channel) ||
     !team ||
     typeof seconds !== "number" ||
     !Number.isSafeInteger(seconds)
@@ -94,7 +97,11 @@ export async function slackTarget(
 }
 
 /** Posts `text` into the target's conversation for everyone in it. True only when Slack answered 200. */
-export async function postToSlack(target: SlackTarget, text: string): Promise<boolean> {
+export async function postToSlack(
+  target: SlackTarget,
+  text: string,
+  timeoutMs = 15_000,
+): Promise<boolean> {
   try {
     const res = await fetch(target.responseUrl, {
       method: "POST",
@@ -108,6 +115,7 @@ export async function postToSlack(target: SlackTarget, text: string): Promise<bo
         text,
       }),
       redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
     });
     return res.status === 200;
   } catch {

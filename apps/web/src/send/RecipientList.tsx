@@ -414,7 +414,7 @@ function RecipientRow({
     }
     const sent = post.send(passed);
     if (!sent) {
-      noteTakesFocus.current = true;
+      noteTakesFocus.current = document.activeElement === button;
       return;
     }
     setPosting({ url, state: "sending" });
@@ -521,11 +521,12 @@ function RecipientRow({
               {t.send.mail[lost ? "lost" : mail](maskAddress(email))}
             </p>
           )}
-          {postNote && (
+          {post && (
             <p
               ref={noteRef}
               tabIndex={-1}
-              class={`mt-1 mb-0 text-[0.9rem] wrap-anywhere outline-none ${postState === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+              aria-live="polite"
+              class={`mt-1 mb-0 text-[0.9rem] wrap-anywhere outline-none empty:hidden ${postState === "failed" ? "text-destructive" : "text-muted-foreground"}`}
             >
               {postNote}
             </p>
