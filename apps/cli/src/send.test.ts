@@ -121,6 +121,19 @@ test("an offer the recipient hasn't taken times out a full wait after it opens",
   assert.equal(await settledYet(r.outcome), "timeout");
 });
 
+test("an offer that drops back to waiting starts a full new wait", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = await run();
+  const peer = await r.f.join(r.linkId, ATTEMPT);
+  peer.onOpen?.(silentChannel(), openInfo());
+  t.mock.timers.tick(WAIT_MS - 1);
+  peer.onClose?.("channel-closed");
+  t.mock.timers.tick(WAIT_MS - 1);
+  assert.equal(await settledYet(r.outcome), "pending");
+  t.mock.timers.tick(1);
+  assert.equal(await settledYet(r.outcome), "timeout");
+});
+
 test("a recipient who is receiving is never cut off by the wait", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let receiving: () => void = () => {};

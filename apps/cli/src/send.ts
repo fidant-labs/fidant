@@ -65,7 +65,10 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
       }
       if (recipient.status !== status) {
         status = recipient.status;
-        // Idle while nobody is on the link or the recipient has yet to press Download.
+        // Idle while nobody is on the link or the recipient has yet to press Download. Every
+        // change of status starts the window over: a drop first stops it, so that an idle
+        // status after it gets a full new one.
+        timer?.update(false);
         timer?.update(status === "waiting" || status === "offered");
         if (status === "connecting") {
           options.log("The recipient opened the link. Connecting…");
