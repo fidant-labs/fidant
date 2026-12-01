@@ -96,23 +96,11 @@ import {
   MAX_ADDRESS,
   MAX_LINKS,
 } from "@fidant/protocol";
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
-import { Alert, AlertDescription } from "#components/ui/alert";
-import { Button, buttonVariants } from "#components/ui/button";
-import { Input } from "#components/ui/input";
-import { Label } from "#components/ui/label";
-import type { Messages } from "../i18n/en.ts";
-import { useI18n } from "../i18n/I18n.tsx";
-import type { TransferStatus } from "../lib/favicon.ts";
-import { formatBytes, toHex } from "../lib/format.ts";
-import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "../lib/frames.ts";
-import { deriveSignalKey } from "../lib/keys.ts";
-import { createLink } from "../lib/link.ts";
-import { fetchLocalFile, parseLocalHandoff } from "../lib/local-file.ts";
-import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
-import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
-import { hashFile, sendFile } from "../lib/send-file.ts";
-import type { SendReport } from "../lib/send-lock.ts";
+import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "@fidant/transfer/frames";
+import { deriveSignalKey } from "@fidant/transfer/keys";
+import { createLink } from "@fidant/transfer/link";
+import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
+import { hashFile, sendFile } from "@fidant/transfer/send-file";
 import {
   armedLinks,
   CHECK_TIMEOUT_MS,
@@ -126,9 +114,27 @@ import {
   type SenderState,
   turnLinks,
   update,
-} from "../lib/sender-state.ts";
-import { connectSignaling, type SignalingClient } from "../lib/signaling-client.ts";
-import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, textFile, textFitsOneChunk } from "../lib/text-secret.ts";
+} from "@fidant/transfer/sender-state";
+import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
+import {
+  MAX_TEXT_BYTES,
+  MAX_TEXT_LENGTH,
+  textFile,
+  textFitsOneChunk,
+} from "@fidant/transfer/text-secret";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
+import { Alert, AlertDescription } from "#components/ui/alert";
+import { Button, buttonVariants } from "#components/ui/button";
+import { Input } from "#components/ui/input";
+import { Label } from "#components/ui/label";
+import type { Messages } from "../i18n/en.ts";
+import { useI18n } from "../i18n/I18n.tsx";
+import type { TransferStatus } from "../lib/favicon.ts";
+import { formatBytes, toHex } from "../lib/format.ts";
+import { fetchLocalFile, parseLocalHandoff } from "../lib/local-file.ts";
+import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
+import type { SendReport } from "../lib/send-lock.ts";
+import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import {
   FILE_HREF,
@@ -685,6 +691,7 @@ export function SendPage({
       return;
     }
     const signaling = connectSignaling({
+      url: defaultSignalingUrl(),
       onMessage: (...args) => {
         const event = fromMessage(...args);
         if (event) {

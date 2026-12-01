@@ -23,8 +23,6 @@ import {
   SERVICE_RESTART,
   type ServerMessage,
 } from "@fidant/protocol";
-import { signalingUrl } from "./signaling-list.ts";
-import type { SignalMessage } from "./trace-log.ts";
 
 export type SignalingClose = {
   /** WebSocket close code (1006 when the connection dropped). */
@@ -46,12 +44,8 @@ export type SignalingClient = {
   close(): void;
 };
 
-declare const __SIGNALING_URL__: string;
-
-/** The signaling endpoint the build named, else the one on the server that served this page. */
-export function defaultSignalingUrl(): string {
-  return signalingUrl(__SIGNALING_URL__, location.host);
-}
+/** A message as an observer sees it: one the client sent or one it received. */
+export type SignalMessage = ["sent", ClientMessage] | ["received", ServerMessage];
 
 const RETRY_BASE_MS = 1000;
 // A socket that stayed open this long was healthy; a faster close counts as a failure.
@@ -63,7 +57,8 @@ export function retryDelay(failures: number, random = Math.random): number {
 }
 
 export type SignalingOptions = {
-  url?: string;
+  /** Like wss://fidant.se/signal. The web client's default is defaultSignalingUrl in its signaling-list.ts. */
+  url: string;
   /**
    * Called with each message sent, and each valid message received before the subscribers see
    * it. For in-page observers such as the trace log only: the messages carry link IDs and tokens.
@@ -71,10 +66,7 @@ export type SignalingOptions = {
   onMessage?: (...args: SignalMessage) => void;
 };
 
-export function connectSignaling({
-  url = defaultSignalingUrl(),
-  onMessage,
-}: SignalingOptions = {}): SignalingClient {
+export function connectSignaling({ url, onMessage }: SignalingOptions): SignalingClient {
   const messageListeners = new Set<(message: ServerMessage) => void>();
   const openListeners = new Set<() => void>();
   const closeListeners = new Set<(info: SignalingClose) => void>();

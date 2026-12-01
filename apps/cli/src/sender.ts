@@ -20,10 +20,10 @@
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
 import type { ConnectionPath, IceServer, ServerMessage } from "@fidant/protocol";
-import { deriveSignalKey } from "../../web/src/lib/keys.ts";
-import { createLink } from "../../web/src/lib/link.ts";
-import { createSenderPeer, type OpenPath, type Peer } from "../../web/src/lib/peer.ts";
-import { hashFile, sendFile } from "../../web/src/lib/send-file.ts";
+import { deriveSignalKey } from "@fidant/transfer/keys";
+import { createLink } from "@fidant/transfer/link";
+import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
+import { hashFile, sendFile } from "@fidant/transfer/send-file";
 import {
   findRecipient,
   hostedLinks,
@@ -35,8 +35,8 @@ import {
   type SenderEffect,
   type SenderState,
   update,
-} from "../../web/src/lib/sender-state.ts";
-import { connectSignaling } from "../../web/src/lib/signaling-client.ts";
+} from "@fidant/transfer/sender-state";
+import { connectSignaling } from "@fidant/transfer/signaling-client";
 import { NodeRTC } from "./rtc.ts";
 
 export type SenderOptions = {

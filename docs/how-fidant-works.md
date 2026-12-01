@@ -32,7 +32,7 @@ Emailing a link is offered only when the server has a mail service and `MAIL_ENA
 
 ## The link
 
-`apps/web/src/lib/link.ts`, `apps/web/src/lib/chat.ts`
+`packages/transfer/src/link.ts`, `apps/web/src/lib/chat.ts`
 
 For each recipient the sender's browser creates a link:
 
@@ -47,7 +47,7 @@ Both come from `crypto.getRandomValues`. Every recipient gets their own link ID 
 
 ## Keys
 
-`apps/web/src/lib/keys.ts`
+`packages/transfer/src/keys.ts`
 
 Two keys are derived from the secret with HKDF-SHA-256. Both are AES-256-GCM `CryptoKey`s, non-extractable, usable only to encrypt and decrypt.
 
@@ -60,7 +60,7 @@ Each side puts a fresh random value of its own into the file key's salt: the sen
 
 ## Connecting the two browsers
 
-`apps/web/src/lib/peer.ts`, `apps/web/src/lib/signaling-client.ts`, `apps/server/src/signaling.ts`, `packages/protocol/src/signaling.ts`
+`packages/transfer/src/peer.ts`, `packages/transfer/src/signaling-client.ts`, `apps/server/src/signaling.ts`, `packages/protocol/src/signaling.ts`
 
 ```
 server    → each page  hello {mail}
@@ -97,7 +97,7 @@ recipient → server     join {link, attempt}                 the same again, on
 
 ### Recovering a dropped route
 
-`apps/web/src/lib/peer.ts`, `apps/web/src/receive/ReceivePage.tsx`, `apps/web/src/lib/sender-state.ts`, `apps/web/src/send/SendPage.tsx`, `apps/server/src/signaling.ts`, `docs/decisions/0031-ice-restart-recovery.md`, `docs/decisions/0039-straight-to-failed-recovery.md`
+`packages/transfer/src/peer.ts`, `apps/web/src/receive/ReceivePage.tsx`, `packages/transfer/src/sender-state.ts`, `apps/web/src/send/SendPage.tsx`, `apps/server/src/signaling.ts`, `docs/decisions/0031-ice-restart-recovery.md`, `docs/decisions/0039-straight-to-failed-recovery.md`
 
 When the route between the two browsers drops after the data channel opened, the pages try to get a route back by an ICE restart on the same connection (0031). The data channel, both certificates, the file key and the safety number stay the same, frames go on from the next sequence number, and the pages show no new text: progress stops and then goes on. It is the same for a file and a shared secret, at any point after the channel opened.
 
@@ -122,12 +122,12 @@ both                   relay seal({ice, candidate})        trickle
 - **What the server learns.** Before 0031 the server saw nothing of a pairing after the sender's `path` report, until a socket closed or the sender sent `refuse`. Now the repeated `join` tells it that this pairing's route dropped, and when the recipient's browser noticed. It logs that as a second `joined` line for the link's first 6 characters, or a `refused` line with `busy` past the cap, or `unverified` when its token doesn't fit, or, when the `join` crossed the sender's refusal, a `joined` line and a second `refused` line with `drop`, and as `relay` lines for the `restart-offer`, the `restart-answer` and the new candidates (see "Where traces are kept"). It learns neither why the route dropped nor on whose side, nor how far the transfer had got, nor whether the recovery worked: a recovery that fails shows only as the `refused` with `drop` that ends any dropped attempt, and one that works shows as nothing more. A drop the browsers get through before the recipient's browser reports `disconnected` or `failed` leaves no trace.
 - **What the server can do with it.** On any link it can send a `joined` nobody asked for. The sender then restarts ICE. A recipient whose connection has reported no drop ignores both the `joined` and the `restart-offer`, so the sender gets no answer and stays on its route; one that has reported a drop answers, and the restart completes. Once the pages apply more than one restart signal, it can also replay a sealed `restart-offer` or `restart-answer` of this attempt. The worst either does is end the transfer, which the server can already do by dropping messages or replaying a first `offer`. It can't read or change the file: every restart SDP must name the two first certificates. On an emailed link the holder of the signal key, our server, can seal a `restart-offer` of its own once the recipient's connection has reported a drop, and so move the encrypted stream onto a route through an address it picks, mid-transfer. It could already pick the route at setup. It then sees what a relay sees: both IP addresses, sizes and times, and ciphertext under DTLS keys it doesn't have. The certificates stay pinned, so a safety number still covers the connection.
 - **What was measured.** `apps/e2e/tests/networks.spec.ts` ("a route cut mid-transfer", in `pnpm e2e:networks`) cuts UDP between the two sites mid-transfer, on a direct path with the relay refused, and restores it once the recipient has asked. In six timed runs on 2026-11-27 with the suite's Chromium, the route was cut for about 6 to 8 s. The recipient's browser reported `disconnected` 5.3 to 7.5 s after the cut, its `join` went out within 10 ms, and `joined` came back 140 to 190 ms later, once about 600 ms. The offer and answer of the restart completed on both pages while the route was still cut, and the recipient was `connected` again 300 to 400 ms after the route came back. The file arrived with a matching SHA-256 on one `RTCPeerConnection` per page, with a new ICE password on both, and no frame was lost. With the sender's restart turned off, the route also came back by itself in that test, so Chromium gets through a cut that short without the restart too.
-- **Not measured.** When a browser reports `failed`, and when it goes there straight from `connected`, which 0039 reads from libwebrtc's source (a closed TURN socket, a TURN error, a closed ICE-TCP pair, a network thread that stalls for 15 s or more, a DTLS failure) and FID-512 is to test in the networks suite; a repeated `join` on `failed`; an outage longer than about 8 s; the 30 s deadline in a browser (a unit test with mock timers covers it, `apps/web/src/lib/peer.test.ts`); a second repeated `joined` before the first restart's answer; a recovery on a relayed connection, and whether a restart then makes new relay allocations; which route carries the data after a recovery; Firefox and WebKit. Nothing here was run in a second browser engine.
+- **Not measured.** When a browser reports `failed`, and when it goes there straight from `connected`, which 0039 reads from libwebrtc's source (a closed TURN socket, a TURN error, a closed ICE-TCP pair, a network thread that stalls for 15 s or more, a DTLS failure) and FID-512 is to test in the networks suite; a repeated `join` on `failed`; an outage longer than about 8 s; the 30 s deadline in a browser (a unit test with mock timers covers it, `packages/transfer/src/peer.test.ts`); a second repeated `joined` before the first restart's answer; a recovery on a relayed connection, and whether a restart then makes new relay allocations; which route carries the data after a recovery; Firefox and WebKit. Nothing here was run in a second browser engine.
 - **Older pages and servers.** A recipient page from before 0031 never asks, and one from before 0039 closes at once on a `failed` straight from `connected`. A sender page from before 0031 refuses the repeated `joined` with `busy`: the server unbinds the recipient, whose page ignores the refusal, and with no restart the transfer ends when a browser reports `failed`, or when the recipient's deadline runs out, unless the route came back by itself. A server from before 0031 answers `already-joined`, which the recipient's page ignores.
 
 ### Taking an attempt back on a new socket
 
-`apps/server/src/signaling.ts`, `apps/web/src/lib/receive-guards.ts`, `apps/web/src/receive/ReceivePage.tsx`, `apps/web/src/lib/sender-state.ts`, `apps/web/src/send/SendPage.tsx`, `docs/decisions/0033-signal-socket-takeover.md`
+`apps/server/src/signaling.ts`, `apps/web/src/lib/receive-guards.ts`, `apps/web/src/receive/ReceivePage.tsx`, `packages/transfer/src/sender-state.ts`, `apps/web/src/send/SendPage.tsx`, `docs/decisions/0033-signal-socket-takeover.md`
 
 A real change of network, such as a laptop moving from Wi-Fi to a phone's hotspot, changes the page's IP address. That drops the route between the browsers and the page's signaling socket too. Once a transfer's connection has opened, the page connects again and takes its place back in the same attempt with a resume token (0033). The route is then recovered as above, on the same connection, with the same attempt ID, certificates and safety number, and the pages show no new text.
 
@@ -156,7 +156,7 @@ server    → both       joined {link, attempt, iceServers, turn}   only as belo
 
 ## The safety number
 
-`apps/web/src/lib/check.ts`, `apps/web/src/lib/peer.ts`, `apps/web/src/lib/send-file.ts`, `apps/web/src/lib/sender-state.ts`, `apps/web/src/receive/ReceivePage.tsx`, `docs/decisions/0017-check-number.md`, `docs/decisions/0024-safety-number-buttons.md`, `docs/decisions/0034-verification-toggle.md`
+`packages/transfer/src/check.ts`, `packages/transfer/src/peer.ts`, `packages/transfer/src/send-file.ts`, `packages/transfer/src/sender-state.ts`, `apps/web/src/receive/ReceivePage.tsx`, `docs/decisions/0017-check-number.md`, `docs/decisions/0024-safety-number-buttons.md`, `docs/decisions/0034-verification-toggle.md`
 
 The sender chooses per recipient, when adding them, with a "Verification" toggle above "Who is it for?": "Link" or "Safety number". One Add button follows it, labelled "Add recipient", "Add recipient with safety number", "Add recipient and email link" or "Add recipient and email link with safety number", and Enter adds the kind the toggle holds. The toggle starts on "Link", or on "Safety number" on a send page opened with the `#chat` marker (see "The link"), in either mode and again after "Send a new file or secret", and stays where the sender sets it between adds. Ticking "Email the link for me (less private)" switches it to "Safety number", and the sender can switch it back to "Link". In Swedish the number is called "kontrollnummer". With it on, both pages show a six-digit number from that exact connection before anything about the file goes. The recipient reads theirs aloud and the sender compares it with their own screen.
 
@@ -179,7 +179,7 @@ WebRTC encrypts the data channel with DTLS. Fidant doesn't rely on that: every f
 
 ## Frames
 
-`apps/web/src/lib/frames.ts`
+`packages/transfer/src/frames.ts`
 
 ```
 frame  = header(10) ‖ body
@@ -209,9 +209,9 @@ iv     = direction(1: 0 sender, 1 recipient) ‖ 00 00 00 ‖ seq(8)
 
 ## The transfer
 
-`apps/web/src/lib/send-file.ts`, `apps/web/src/lib/receive-file.ts`
+`packages/transfer/src/send-file.ts`, `apps/web/src/lib/receive-file.ts`
 
-1. When the file is chosen, or each time a shared secret changes, the sender's browser computes its SHA-256 (`apps/web/src/lib/sha256.ts`, streamed in 4 MiB slices).
+1. When the file is chosen, or each time a shared secret changes, the sender's browser computes its SHA-256 (`packages/transfer/src/sha256.ts`, streamed in 4 MiB slices).
 2. INIT, then, with the safety number on, CHECK from each side once its person compared the numbers (see "The safety number"), then META. The recipient sees the name, size, type and the sender's typed name (for a shared secret, only the sender's name), and chooses.
 3. The recipient sends ACCEPT or DECLINE, encrypted. ACCEPT carries the offset to start from: 0, or the CHUNK bytes a dropped attempt kept (see "Continuing after a drop"). It also proves that the recipient holds the key. No file data is sent before it. After DECLINE the link still works.
 4. CHUNK frames from the offset on, `chunkSize = min(48 KiB, maxMessageSize − 64)` (64 is `FRAME_OVERHEAD_BYTES` in `frames.ts`: the 26-byte header and tag, with margin), sent while the channel buffer holds at most 4 MiB (`bufferedAmount`) and only within the recipient's credit: right after ACCEPT the recipient sends CREDIT for 128 chunks (`CREDIT_WINDOW_CHUNKS` in `receive-file.ts`), and every 64 chunks its sink writes it raises the credit to 128 past what is written. The sender sends this attempt's CHUNK i (counting from 0 at the offset) only while i is below the highest CREDIT. END needs no credit.
@@ -264,7 +264,7 @@ An observer learns a file's size only roughly, plus the chunk size, which follow
 
 ## Sharing a secret
 
-`apps/web/src/lib/text-secret.ts`, `apps/web/src/send/SendPage.tsx`, `apps/web/src/receive/ReceivePage.tsx`
+`packages/transfer/src/text-secret.ts`, `apps/web/src/send/SendPage.tsx`, `apps/web/src/receive/ReceivePage.tsx`
 
 The send page in secret mode (`/send/secret`) sends a secret the sender types or pastes instead of a file, over the transfer above unchanged: the same keys, frames, checks, RECEIPT and one-time links. A shared secret is never kept after a drop, though: every attempt starts over. The server, the relay and the signaling messages are the same as for a file, and so is emailing the link (see "Emailed links").
 
@@ -279,7 +279,7 @@ The send page in secret mode (`/send/secret`) sends a secret the sender types or
 
 ## How the file travels
 
-`apps/web/src/lib/peer.ts`, `apps/server/src/turn.ts`, `apps/server/src/relays.ts`, `apps/server/relays.json`, `apps/infra/relay/install.sh`, `apps/infra/box/turnserver.conf`, `apps/infra/box/user-data.sh`, `docs/decisions/0007-turn-relay.md`, `docs/decisions/0010-turn-tls-443.md`, `docs/decisions/0015-relay-switch.md`, `docs/decisions/0019-relay-only-as-fallback.md`
+`packages/transfer/src/peer.ts`, `apps/server/src/turn.ts`, `apps/server/src/relays.ts`, `apps/server/relays.json`, `apps/infra/relay/install.sh`, `apps/infra/box/turnserver.conf`, `apps/infra/box/user-data.sh`, `docs/decisions/0007-turn-relay.md`, `docs/decisions/0010-turn-tls-443.md`, `docs/decisions/0015-relay-switch.md`, `docs/decisions/0019-relay-only-as-fallback.md`
 
 WebRTC tries the paths in this order, and the sender's page shows which one each connection took:
 
@@ -346,7 +346,7 @@ The relay is off unless the sender allows it. The send page has "Use our relay i
 
 ## Several recipients and one-time links
 
-`apps/web/src/lib/sender-state.ts`
+`packages/transfer/src/sender-state.ts`
 
 - One send can go to up to 256 recipients (`MAX_LINKS`). Each has their own link, key, connection and transfer.
 - A link is used only after a matching RECEIPT, which a modified recipient page can send without taking any CHUNK (see step 6 of "The transfer"). A later join on it is refused with `used`, or with `unknown` once "Send a new file or secret" has dropped it from the page's list (see "Used, busy, unknown link"). A second page on a link that is already connected is refused with `busy`, and so is every join past the link's 10 pairings in a 30-second window, until the window ends. The recipient's own repeated join during a transfer counts toward the 10; refused past them, it keeps its binding and its transfer.
@@ -580,7 +580,7 @@ Pull requests are checked against this section. The `Claude review` workflow wal
 | Server restart                                                               | All memory is gone, emailed bindings included. Open data channels keep running, but a route that drops after the restart is not recovered: the new server knows no resume token, so it refuses each page's `resume`, and the recipient's page then closes its signaling client. A page that held no token goes on as before 0033. On SIGTERM the server first closes every signaling socket with close code 4012 (service restart, decision 0025). A sender's page reconnects at once on 4012, and on 1012 from an older server.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `resume-refused` for each page that held a token; otherwise none beyond the journal                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Tampered, replayed or reflected frame or signal                              | The reader stops for good; the sink discards what was written, a part kept from an earlier attempt included. Once the sender has accepted the answer, it ignores a signal that doesn't open or has the wrong shape instead of ending the connection, so a later visitor on the link (whose commit is sealed for another attempt) can't end a connection the sender already accepted; nothing after the answer can change the certificates the connection checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
-Checked by `apps/e2e/tests/delivery.spec.ts` ("refuses used, unknown and malformed links"), `apps/e2e/tests/interruptions.spec.ts` ("a transfer dropped halfway sends only the rest on Try again", "a lost sender says whether the download can continue", "a sender whose connection setup fails logs why and lets the recipient try again", "a declined offer shows as declined, and the link can be reopened", "a recipient whose browser has no WebRTC is told so"), `apps/e2e/tests/server-restart.spec.ts`, `apps/e2e/tests/hostile-path.spec.ts`, `apps/e2e/tests/safety-number.spec.ts`, `apps/e2e/tests/secret.spec.ts`, `apps/e2e/tests/version.spec.ts` for pages of different versions, for the relay backstop and the safety number's attempt count `apps/web/src/lib/sender-state.test.ts`, for which setup failures count as an unsupported browser and for the recovery's restart rules and deadline `apps/web/src/lib/peer.test.ts`, for a route cut mid-transfer, and for a recipient whose public address changes mid-transfer, `apps/e2e/tests/networks.spec.ts` (Chromium only, in `pnpm e2e:networks`), for a page that loses its signaling socket mid-transfer and takes its attempt back `apps/e2e/tests/takeover.spec.ts`, for the pages' rules on taking an attempt back `apps/web/src/lib/receive-guards.test.ts` and `apps/web/src/lib/sender-state.test.ts`, for the server's answer to a repeated join and its hold, takeover and refusal rules `apps/server/src/signaling.test.ts`, for the link's pairings per window `apps/server/src/signaling.test.ts` ("refuses a link's joins as busy past its pairings per window, so a guest cannot spend the host's limit"), for what a dropped download keeps and when it continues `apps/web/src/lib/receive-file.test.ts` and `apps/web/src/lib/receive-problem.test.ts`, and for the offsets the sender refuses `apps/web/src/lib/send-file.test.ts`.
+Checked by `apps/e2e/tests/delivery.spec.ts` ("refuses used, unknown and malformed links"), `apps/e2e/tests/interruptions.spec.ts` ("a transfer dropped halfway sends only the rest on Try again", "a lost sender says whether the download can continue", "a sender whose connection setup fails logs why and lets the recipient try again", "a declined offer shows as declined, and the link can be reopened", "a recipient whose browser has no WebRTC is told so"), `apps/e2e/tests/server-restart.spec.ts`, `apps/e2e/tests/hostile-path.spec.ts`, `apps/e2e/tests/safety-number.spec.ts`, `apps/e2e/tests/secret.spec.ts`, `apps/e2e/tests/version.spec.ts` for pages of different versions, for the relay backstop and the safety number's attempt count `packages/transfer/src/sender-state.test.ts`, for which setup failures count as an unsupported browser and for the recovery's restart rules and deadline `packages/transfer/src/peer.test.ts`, for a route cut mid-transfer, and for a recipient whose public address changes mid-transfer, `apps/e2e/tests/networks.spec.ts` (Chromium only, in `pnpm e2e:networks`), for a page that loses its signaling socket mid-transfer and takes its attempt back `apps/e2e/tests/takeover.spec.ts`, for the pages' rules on taking an attempt back `apps/web/src/lib/receive-guards.test.ts` and `packages/transfer/src/sender-state.test.ts`, for the server's answer to a repeated join and its hold, takeover and refusal rules `apps/server/src/signaling.test.ts`, for the link's pairings per window `apps/server/src/signaling.test.ts` ("refuses a link's joins as busy past its pairings per window, so a guest cannot spend the host's limit"), for what a dropped download keeps and when it continues `apps/web/src/lib/receive-file.test.ts` and `apps/web/src/lib/receive-problem.test.ts`, and for the offsets the sender refuses `packages/transfer/src/send-file.test.ts`.
 
 ### Every signaling message
 
@@ -609,7 +609,7 @@ Checked by `apps/e2e/tests/delivery.spec.ts` ("refuses used, unknown and malform
 | `resume`    | page → server        | `link`, `attempt`, `token`                     | failures and refusals | `token` is a bearer value, never logged                    |
 | `resume`    | server → page        | `link`, `attempt`, `token` (none if refused)   | all                   | `token` is a bearer value, never logged                    |
 
-The sealed `data` of a `relay` message is a `commit`, an `offer`, an `answer`, an `ice` candidate (each page's first is its version marker) or, when the relay is added or a dropped route is recovered, a `restart-offer` or a `restart-answer` (`apps/web/src/lib/peer.ts`).
+The sealed `data` of a `relay` message is a `commit`, an `offer`, an `answer`, an `ice` candidate (each page's first is its version marker) or, when the relay is added or a dropped route is recovered, a `restart-offer` or a `restart-answer` (`packages/transfer/src/peer.ts`).
 
 A `join` can come again from the socket the server has already bound to that link, with the same attempt ID: the recipient's page sends it when its open connection drops (see "Recovering a dropped route"). The server checks its token again, counts it toward the link's pairings and answers with `joined` to both pages, or with `refused` (`busy`) or `gate`, which leave the binding as it is. So one attempt can get more than one `joined`, each with ICE servers and `turn` made at that moment. Any other `join` on a bound socket gets `error` with `already-joined`. After a takeover, the repeated `join` comes from the socket that took the recipient's side, which the server has bound in the old one's place. Once its data channel is open, the recipient's page ignores `refused` with `busy`, any `refused` after `host-gone`, `gate` and `error`.
 

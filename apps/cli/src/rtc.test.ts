@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { sdpFingerprint } from "@fidant/transfer/check";
 import { cleanup } from "node-datachannel";
-import { sdpFingerprint } from "../../web/src/lib/check.ts";
 import { NodeRTC } from "./rtc.ts";
 
 // libdatachannel's threads keep the process alive until cleaned up.

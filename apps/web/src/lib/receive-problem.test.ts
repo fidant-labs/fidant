@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PeerError } from "./peer.ts";
+import { PeerError } from "@fidant/transfer/peer";
 import {
   certificateProblem,
   keepsDeadPeer,

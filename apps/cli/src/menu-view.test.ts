@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Recipient } from "../../web/src/lib/sender-state.ts";
+import type { Recipient } from "@fidant/transfer/sender-state";
 import { initialMenu } from "./menu-state.ts";
 import { formatBytes, plain, render } from "./menu-view.ts";
 

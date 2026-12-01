@@ -29,6 +29,9 @@ importers:
       '@fidant/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@fidant/transfer':
+        specifier: workspace:*
+        version: link:../../packages/transfer
       node-datachannel:
         specifier: 0.33.6
         version: 0.33.6
@@ -96,6 +99,9 @@ importers:
       '@fidant/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@fidant/transfer':
+        specifier: workspace:*
+        version: link:../../packages/transfer
       '@fontsource-variable/geist':
         specifier: ^5.3.0
         version: 5.3.0
@@ -149,7 +155,21 @@ importers:
         specifier: ^26.6.11
         version: 26.6.11
 
+  packages/transfer:
+    dependencies:
+      '@fidant/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+
   spikes/split-key:
+    dependencies:
+      '@fidant/transfer':
+        specifier: workspace:*
+        version: link:../../packages/transfer
     devDependencies:
       '@playwright/test':
         specifier: 'catalog:'

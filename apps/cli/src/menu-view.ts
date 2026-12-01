@@ -1,6 +1,6 @@
 // Draws the menu as lines of text, with no terminal: menu.ts writes them out.
 
-import type { Recipient, SenderState } from "../../web/src/lib/sender-state.ts";
+import type { Recipient, SenderState } from "@fidant/transfer/sender-state";
 import { MAX_NAME, type MenuState, setupRows } from "./menu-state.ts";
 
 export type Style = {

@@ -30,7 +30,7 @@ type Tamper = "flip" | "other";
  * the frames the sender's data channels send, as a hostile path would deliver them. The server
  * and a TURN relay only see DTLS records, which they can't alter into well-formed frames, so
  * tampering below the app's AES-GCM layer, in the sender, stands in for a broken or hostile
- * transport. It reads only the plaintext header: byte 1 is the kind (see apps/web/src/lib/frames.ts).
+ * transport. It reads only the plaintext header: byte 1 is the kind (see packages/transfer/src/frames.ts).
  * `other` records the first channel that reaches END and, instead of sending that END, closes the
  * channel, so the transfer is never delivered and the link stays usable. On each later channel it sends the recorded frame at
  * the same index in place of its own, except INIT: an earlier transfer's META, CHUNKs and END

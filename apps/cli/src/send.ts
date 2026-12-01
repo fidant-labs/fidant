@@ -1,7 +1,7 @@
 // `fidant send` without the menu: one plain link, sent to the first browser that
 // opens it. A view of the sender in sender.ts.
 
-import { CHECKSUM_MISMATCH, findRecipient } from "../../web/src/lib/sender-state.ts";
+import { CHECKSUM_MISMATCH, findRecipient } from "@fidant/transfer/sender-state";
 import { createSender, settled } from "./sender.ts";
 
 export type SendOutcome = "delivered" | "declined" | "mismatch" | "failed";

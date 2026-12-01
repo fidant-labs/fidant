@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
-import { findRecipient, isActive, type SenderState } from "../../web/src/lib/sender-state.ts";
+import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
 import { createSender, type Sender, settled } from "./sender.ts";
