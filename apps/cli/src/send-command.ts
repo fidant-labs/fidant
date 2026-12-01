@@ -10,10 +10,11 @@ function megabytes(bytes: number): string {
 export async function runSend(options: {
   path: string;
   origin: string;
-  minutes: number;
+  /** How long to wait for the recipient, validated by waitMilliseconds. */
+  waitMs: number;
   relay?: boolean;
 }): Promise<number> {
-  const timeout = AbortSignal.timeout(options.minutes * 60_000);
+  const timeout = AbortSignal.timeout(options.waitMs);
   const log = (line: string) => console.error(line);
   let shown = -1;
   const outcome = await send({

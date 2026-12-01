@@ -9,6 +9,7 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { handoffUrl, startHandoff } from "./handoff.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
+import { waitMilliseconds } from "./wait.ts";
 
 const usage = `Usage: fidant [options] <file>
 
@@ -92,9 +93,9 @@ try {
   fail("--origin must be an https:// origin, like https://fidant.se");
 }
 
-const minutes = Number(values.wait ?? "10");
-if (!Number.isFinite(minutes) || minutes <= 0) {
-  fail("--wait must be a positive number of minutes");
+const waitMs = waitMilliseconds(values.wait ?? "10");
+if (waitMs === undefined) {
+  fail("--wait must be a positive number of minutes, at most 35791");
 }
 
 const path = resolve(files[0] as string);
@@ -119,7 +120,7 @@ if (sending && !values["no-interactive"] && process.stdin.isTTY && process.stdou
 }
 if (sending) {
   const { runSend } = await import("./send-command.ts");
-  process.exit(await runSend({ path, origin, minutes, relay }));
+  process.exit(await runSend({ path, origin, waitMs, relay }));
 }
 
 const handoff = await startHandoff({ path, name: basename(path), size: info.size, origin });
@@ -127,7 +128,7 @@ const url = handoffUrl(origin, handoff.port, handoff.token);
 const timer = setTimeout(() => {
   console.error("fidant: no browser took the file in time.");
   void handoff.close().then(() => process.exit(1));
-}, minutes * 60_000);
+}, waitMs);
 
 if (values["no-open"]) {
   console.log(`Open this address in your browser:\n  ${url}`);

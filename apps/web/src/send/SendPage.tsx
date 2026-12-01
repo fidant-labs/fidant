@@ -131,7 +131,7 @@ import type { Messages } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
-import { fetchLocalFile, parseLocalHandoff } from "../lib/local-file.ts";
+import { fetchLocalFile, parseLocalHandoff, takesHandoff } from "../lib/local-file.ts";
 import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
@@ -963,7 +963,15 @@ export function SendPage({
     return fits;
   };
 
+  // The pending handoff's controller. A file the person picks, a link they add or a new send wins.
+  const handoffRef = useRef<AbortController | undefined>(undefined);
+  const dropHandoff = () => {
+    handoffRef.current?.abort(new Error("the person acted first"));
+    handoffRef.current = undefined;
+  };
+
   const onFileChange = (event: Event) => {
+    dropHandoff();
     const input = event.currentTarget as HTMLInputElement;
     // Clear the input so it does not show a file that will not be sent.
     if (!choose(input.files?.[0])) {
@@ -980,10 +988,17 @@ export function SendPage({
     }
     history.replaceState(history.state, "", location.pathname + location.search);
     const controller = new AbortController();
+    handoffRef.current = controller;
     setFileError("");
     fetchLocalFile(handoff, controller.signal).then(
       (handed) => {
-        if (!controller.signal.aborted) {
+        if (
+          takesHandoff({
+            aborted: controller.signal.aborted,
+            hasRecipients: senderRef.current.recipients.length > 0,
+            hasFile: !!fileRef.current,
+          })
+        ) {
           choose(handed);
         }
       },
@@ -998,6 +1013,7 @@ export function SendPage({
 
   const onAdd = (event: Event) => {
     event.preventDefault();
+    dropHandoff();
     // A click or a key press: from here on the page may beep when a link needs an answer.
     armSound();
     const form = event.currentTarget as HTMLFormElement;
@@ -1080,6 +1096,7 @@ export function SendPage({
   // off, clears this page, from either mode. Like Remove on every card: each link stops being hosted.
   // The name stays, now unlocked.
   const startOver = () => {
+    dropHandoff();
     const hadRecipients = senderRef.current.recipients.length > 0;
     // Back to its default, unticked (decision 0036). Set before the reset, so a page that still
     // hosted links re-hosts with the relay refused again. A page that hosts none sends nothing: its
