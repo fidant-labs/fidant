@@ -13,7 +13,7 @@
 // inputs and gives each key its own label. Keys are AES-GCM-256 CryptoKeys,
 // non-extractable, used only for encrypt and decrypt.
 
-import { decodeBase64url, encodeBase64url } from "../../../apps/web/src/lib/base64url.ts";
+import { decodeBase64url, encodeBase64url } from "@fidant/transfer/base64url";
 
 export const HALF_BYTES = 32;
 export const TRANSFER_ID_BYTES = 16;

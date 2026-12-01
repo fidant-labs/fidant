@@ -159,7 +159,9 @@
 //   server keeps the recipient bound while the sender is asked. It counts as a
 //   failed check like any other end while connecting, and one that locks the
 //   link refuses and closes it with no ask. Without `turn-up` the attempt runs
-//   on and only notes `stalled`.
+//   on and only notes `stalled`, and so does a stall with `noAsk` and the relay
+//   refused: a sender that can't answer an ask (the `fidant` command) lets the
+//   attempt run into its setup timeout instead.
 // - `allow` answers the ask: the recipient gets `relay`, the grant, which
 //   lasts for the link and which no reset clears (`grants-refused` and a
 //   replaced link drop it), and the effects are `host`
@@ -320,8 +322,11 @@ export type SenderAction =
   /** The server refused to give a link's attempt back to our new socket, or never answered. */
   | { type: "resume-refused"; linkId: string }
   | { type: "turn-up"; linkId: string; attempt: string }
-  /** `allowRelay`: the sender's relay checkbox when the attempt stalled. Ticked, an ask is answered at once. */
-  | { type: "stalled"; linkId: string; allowRelay?: boolean }
+  /**
+   * `allowRelay`: the sender's relay checkbox when the attempt stalled. Ticked, an ask is answered at once.
+   * `noAsk`: the sender can't answer an ask (the `fidant` command), so a refused relay only notes the stall.
+   */
+  | { type: "stalled"; linkId: string; allowRelay?: boolean; noAsk?: boolean }
   /** The sender allows our relay for the asking link, or without `linkId` for every asking link. */
   | { type: "allow"; linkId?: string }
   /** The server refused a `host` that carried `turnLinks`: every grant is dropped. */
@@ -649,7 +654,7 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       if (current.status !== "connecting" || current.turn !== false || attempt === undefined) {
         return { state, effects: [] };
       }
-      if (!current.turnUp) {
+      if (!current.turnUp || (action.noAsk && !action.allowRelay)) {
         return { state: replace(state, { ...current, stalled: true }), effects: [] };
       }
       const next = failedCheck(current, { ...reset(current, "waiting"), ask: attempt });

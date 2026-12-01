@@ -22,7 +22,7 @@
 // The salt is 32 random bytes. Without it, C cannot be used to confirm a guess
 // about the file, which is why the salt sits in SEALED and not in META.
 //
-// Differences from apps/web/src/lib/frames.ts:
+// Differences from packages/transfer/src/frames.ts:
 // - META is binary with length prefixes, not length-prefixed JSON. Fields are
 //   fixed, so a parser with a fixed layout is shorter and rejects more.
 // - META drops size and type (now in SEALED) and adds C and paddedLength.
@@ -31,8 +31,8 @@
 //   length.
 // - The plain SHA-256 in END is replaced by C, checked after decryption.
 
-import { hasForbiddenCharacters } from "../../../apps/web/src/lib/frames.ts";
-import { Sha256 } from "../../../apps/web/src/lib/sha256.ts";
+import { hasForbiddenCharacters } from "@fidant/transfer/frames";
+import { Sha256 } from "@fidant/transfer/sha256";
 import { deriveMetaKey } from "./keys.ts";
 import { chunkCount, paddedLength } from "./padding.ts";
 import {

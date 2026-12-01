@@ -1383,6 +1383,31 @@ function withAsk(name = "Anna") {
   return { state, s0, linkId, link };
 }
 
+test("a stall with noAsk and the relay refused only notes it, and the timeout sets noRelay", () => {
+  const { state: s0, linkId } = withRecipient();
+  const up = run(s0, joined(linkId, A, false), { type: "turn-up", linkId, attempt: A }).state;
+  const stalled = update(up, { type: "stalled", linkId, noAsk: true });
+  assert.deepEqual(stalled.effects, []);
+  const recipient = findRecipient(stalled.state, linkId);
+  assert.equal(recipient?.status, "connecting");
+  assert.equal(recipient?.stalled, true);
+  assert.equal(recipient?.ask, undefined);
+
+  const ended = update(stalled.state, { type: "timeout", linkId });
+  assert.equal(findRecipient(ended.state, linkId)?.noRelay, true);
+  assert.deepEqual(ended.effects, [
+    { type: "refuse", linkId, attempt: A, reason: "drop" },
+    { type: "close", linkId },
+  ]);
+
+  // With the relay allowed, noAsk changes nothing: the grant goes out at once.
+  const allowed = update(up, { type: "stalled", linkId, noAsk: true, allowRelay: true });
+  assert.deepEqual(
+    allowed.effects.map((e) => e.type),
+    ["close", "host", "refuse"],
+  );
+});
+
 test("turn-up is kept only for the current attempt while it is connecting", () => {
   const { state: s0, linkId } = withRecipient();
   const up: SenderAction = { type: "turn-up", linkId, attempt: A };

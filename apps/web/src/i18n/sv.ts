@@ -271,7 +271,7 @@ export const sv: Messages = {
         body: [
           "Du väljer en fil i webbläsaren. Den laddas inte upp någonstans.",
           "Webbläsaren låser filen innan den lämnar din dator.",
-          "Om du arbetar i en terminal kan kommandot fidant i stället lämna över en fil till webbläsaren på samma dator. Inte heller då laddas den upp.",
+          "Om du arbetar i en terminal kan kommandot fidant skicka en fil direkt därifrån, eller lämna över den till webbläsaren på samma dator. Inget av dem laddar upp den.",
         ],
       },
       link: {
@@ -883,7 +883,7 @@ export const sv: Messages = {
       {
         heading: "Dina filer är dina",
         body: [
-          "Filerna går mellan webbläsare, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon, och vi sparar den aldrig, så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
+          "Filerna går från avsändarens webbläsare, eller kommandot fidant, till mottagarens webbläsare, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon, och vi sparar den aldrig, så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
           "Använd inte Fidant till något olagligt.",
         ],
       },
@@ -907,8 +907,8 @@ export const sv: Messages = {
       {
         heading: "Så skyddas filen",
         body: [
-          "Din webbläsare krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server.",
-          "Filen går direkt mellan de två webbläsarna. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan webbläsarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem.",
+          "Din webbläsare, eller kommandot fidant när det själv skickar filen, krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server.",
+          "Filen går direkt mellan de två ändarna: de två webbläsarna, eller kommandot fidant och mottagarens webbläsare. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan de två ändarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem.",
           "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
         ],
         link: ["Så fungerar det, steg för steg", "/how"],
@@ -942,7 +942,7 @@ export const sv: Messages = {
       parts: {
         heading: "Delarna",
         body: [
-          "Fidant har tre delar. Webbappen körs i avsändarens och mottagarens webbläsare och sköter all kryptering. Vår server i Stockholm levererar webbappen och skickar vidare meddelanden för att koppla upp de två webbläsarna, över en WebSocket. Vårt relä, på en egen maskin i Stockholm, talar om för webbläsare vilken offentlig adress de har (STUN). Om avsändaren tillåter det och reläet är tillgängligt skickar reläet också vidare krypterad trafik (TURN). Det sker när två webbläsare inte har nått varandra direkt 3 sekunder efter att mottagaren har svarat.",
+          "Fidant har tre delar. Webbappen körs i avsändarens och mottagarens webbläsare och sköter all kryptering, utom när kommandot fidant själv skickar filen och då sköter avsändarens sida på den egna datorn. Vår server i Stockholm levererar webbappen och skickar vidare meddelanden för att koppla upp avsändare och mottagare, över en WebSocket. Vårt relä, på en egen maskin i Stockholm, talar om för båda sidor vilken offentlig adress de har (STUN). Om avsändaren tillåter det och reläet är tillgängligt skickar reläet också vidare krypterad trafik (TURN). Det sker när de två sidorna inte har nått varandra direkt 3 sekunder efter att mottagaren har svarat.",
           "Det finns inga konton, ingen fillagring och ingen databas över personer eller överföringar. Servern har det den vet om sidor och överföringar bara i minnet. På disk har servern egna hemligheter, bland dem den som reläets hemlighet kommer från. Reläet har sin nuvarande och sin förra hemlighet i en liten databasfil.",
           "Allt är öppen källkod, så varje påstående på den här sidan går att kontrollera mot koden.",
         ],
@@ -961,7 +961,7 @@ export const sv: Messages = {
         body: [
           "Två nycklar tas fram ur hemligheten med HKDF-SHA-256. Båda är AES-256-GCM-nycklar som webbläsaren markerar som icke-exporterbara: sidan kan använda dem men inte läsa ut dem.",
           "Signalnyckeln krypterar meddelandena för uppkopplingen. Dess salt är länk-ID:t.",
-          "Filnyckeln krypterar varje ram mellan webbläsarna utom den första, INIT, som bara innehåller det slumpmässiga överförings-ID:t. Filnyckelns salt består av två slumpmässiga värden: det överförings-ID:t, som avsändaren väljer för varje försök, och ett försöks-ID som mottagarens sida väljer för varje ny anslutning. Därför använder varken en omstartad överföring eller en återuppspelad första ram samma nyckel och nonce två gånger.",
+          "Filnyckeln krypterar varje ram mellan de två ändarna utom den första, INIT, som bara innehåller det slumpmässiga överförings-ID:t. Filnyckelns salt består av två slumpmässiga värden: det överförings-ID:t, som avsändaren väljer för varje försök, och ett försöks-ID som mottagarens sida väljer för varje ny anslutning. Därför använder varken en omstartad överföring eller en återuppspelad första ram samma nyckel och nonce två gånger.",
         ],
       },
       signal: {
@@ -980,7 +980,7 @@ export const sv: Messages = {
       layers: {
         heading: "Två lager kryptering",
         body: [
-          "WebRTC krypterar anslutningen mellan webbläsarna med DTLS. Fidant litar inte bara på det: varje ram efter INIT krypteras också med AES-256-GCM under filnyckeln, som bara de två webbläsarna har.",
+          "WebRTC krypterar anslutningen mellan de två ändarna med DTLS. Fidant litar inte bara på det: varje ram efter INIT krypteras också med AES-256-GCM under filnyckeln, som bara de två ändarna har: webbläsarna, eller kommandot fidant och mottagarens webbläsare.",
           "Varje ram börjar med ett huvud på 10 byte med version, typ och löpnummer. Huvudet autentiseras tillsammans med ramen, och nonce byggs av riktningen och löpnumret, så de två riktningarna delar aldrig nonce. En webbläsare tar bara emot nästa löpnummer, så en ram som tappas, kastas om, upprepas eller ändras stoppar överföringen.",
         ],
       },
@@ -1073,7 +1073,9 @@ export const sv: Messages = {
       command: {
         heading: "Att börja från kommandot",
         body: [
-          "På din egen dator lämnar kommandot fidant <fil> över den filen till sidan Skicka en fil i din standardwebbläsare. Det pratar inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen, hämtar filen från den porten med värdet och skickar den som om du hade valt den själv. Kommandot svarar bara Fidants sida, bara med värdet och bara en gång, och avslutas sedan. Det avslutas också efter 5 felaktiga anrop eller 10 minuter.",
+          "Kommandot fidant <fil> skickar själv en fil från din egen dator, med samma kod som sidan Skicka en fil: samma länkar, nycklar och kryptering, över en direkt anslutning till mottagarens webbläsare, eller, om du tillåter det och ingen direkt väg ansluter, genom vårt relä. Mottagaren öppnar länken på den vanliga sidan. Vår server ser det den ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare. I en terminal öppnar det en meny där du väljer relä, lägger till mottagare och följer varje överföring. Det kopierar en mottagares länk till urklipp när du trycker på c och visar den när du trycker på s, tills du trycker på s igen eller går vidare. När du avslutar sparar terminalen bara mottagarnas namn och hur det gick. Utan terminal skriver det ut en länk.",
+          "Det lämnar spår på din dator: kommandot med filens sökväg och mottagarnas namn i skalets historik och, medan det körs, i listan över program som körs, som andra användare på samma dator kan läsa; en kopierad länk, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare; utan menyn den utskrivna länken där utdata hamnar. Kommandot kan ännu inte rädda en överföring vars anslutning bryts, och några saker som sidan gör saknas fortfarande. fidant --help listar dem.",
+          "Med fidant --browser <fil> lämnar kommandot i stället över den filen till sidan Skicka en fil i din standardwebbläsare. Det pratar inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen, hämtar filen från den porten med värdet och skickar den som om du hade valt den själv. Kommandot svarar bara Fidants sida, bara med värdet och bara en gång, och avslutas sedan. Det avslutas också efter 5 felaktiga anrop eller 10 minuter.",
           "Det lämnar spår på din dator. Skalets historik sparar kommandot med filens sökväg. Medan programmet som öppnar webbläsaren körs kan andra användare på samma dator läsa adressen med värdet i listan över program som körs, och skulle kunna hämta filen först. Webbläsarens historik sparar troligen också adressen, med ett värde som slutar fungera när filen har lämnats över. Sidan läser in hela filen i webbläsarens minne innan den skickar den, och en stor fil kan webbläsaren spara som kopia på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Chrome kan också fråga om webbplatsen får nå tjänster på den här enheten, och komma ihåg ditt svar.",
           "Webbläsaren och filen måste finnas på samma dator, så det fungerar inte över SSH. Vi har bara testat det i Chromium mot en lokal kopia av Fidant, ännu inte mot fidant.se i Chrome, Firefox eller Safari.",
         ],
@@ -1240,7 +1242,7 @@ export const sv: Messages = {
       rows: [
         [
           "Vår server eller vårt värdföretag läser filen",
-          "Filen krypteras i din webbläsare med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot).",
+          "Filen krypteras i din webbläsare, eller i kommandot fidant när det själv skickar filen, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot), eller, när kommandot fidant skickar, på koden i din egen kopia av det och dess beroenden.",
         ],
         [
           "Vår server ställer sig mellan de två webbläsarna",
@@ -1248,7 +1250,7 @@ export const sv: Messages = {
         ],
         [
           "Nätverken på vägen eller vårt relä läser trafiken",
-          "Två lager kryptering: WebRTC:s DTLS, och AES-256-GCM under en filnyckel som bara de två webbläsarna har, ny för varje försök.",
+          "Två lager kryptering: WebRTC:s DTLS, och AES-256-GCM under en filnyckel som bara de två ändarna har, ny för varje försök.",
         ],
         [
           "Trafiken avslöjar filnamnet, den exakta storleken eller en hemlighets längd",
@@ -1337,7 +1339,11 @@ export const sv: Messages = {
             ],
             [
               "file",
-              "Om du körde kommandot fidant: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa.",
+              "Om du skickade med kommandot fidant: kommandot med filens sökväg och mottagarnas namn i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. Utan menyn den utskrivna länken där utdata hamnade.",
+            ],
+            [
+              "file",
+              "Om du körde fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa.",
             ],
             [
               "secret",
@@ -1477,7 +1483,7 @@ export const sv: Messages = {
             ],
             [
               "direct",
-              "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen.",
+              "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen. När kommandot fidant skickar och reläet är tillåtet ansluter mottagaren på nytt efter ett sådant stopp, och i det försöket och senare försök på samma länk, tills filen är levererad, är det bara kommandot som reserverar en reläadress, redan från början. En mottagare som bara når reläet över TCP kan då inte ansluta.",
             ],
             [
               "relay",

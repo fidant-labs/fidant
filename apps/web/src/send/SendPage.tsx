@@ -2,7 +2,7 @@
 // one), add named recipients, share each one's link, and send it to every
 // recipient who opens their link.
 //
-// Wiring (see lib/peer.ts and lib/sender-state.ts):
+// Wiring (see @fidant/transfer/peer and @fidant/transfer/sender-state):
 // - On mount, connect to the signaling server and host every link ID on the
 //   list, with whether recipients may use our TURN relay and the links the
 //   sender allowed it for (`turnLinks`); re-host the full
@@ -37,7 +37,7 @@
 // - A peer that closes or fails before delivery → `dropped`; a data channel
 //   that has not opened SETUP_TIMEOUT_MS after the join, or a safety number
 //   not confirmed CHECK_TIMEOUT_MS after it opened → `timeout`. Both refuse
-//   the joiner so the server unbinds it (see sender-state.ts).
+//   the joiner so the server unbinds it (see @fidant/transfer/sender-state).
 // - Each connection reports its path to the server once: direct, stun or
 //   relay when the channel opens, failed on an ICE failure or a timeout. A
 //   relay path on an active attempt whose relay the sender refused
@@ -96,23 +96,11 @@ import {
   MAX_ADDRESS,
   MAX_LINKS,
 } from "@fidant/protocol";
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
-import { Alert, AlertDescription } from "#components/ui/alert";
-import { Button, buttonVariants } from "#components/ui/button";
-import { Input } from "#components/ui/input";
-import { Label } from "#components/ui/label";
-import type { Messages } from "../i18n/en.ts";
-import { useI18n } from "../i18n/I18n.tsx";
-import type { TransferStatus } from "../lib/favicon.ts";
-import { formatBytes, toHex } from "../lib/format.ts";
-import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "../lib/frames.ts";
-import { deriveSignalKey } from "../lib/keys.ts";
-import { createLink } from "../lib/link.ts";
-import { fetchLocalFile, parseLocalHandoff, takesHandoff } from "../lib/local-file.ts";
-import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
-import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
-import { hashFile, sendFile } from "../lib/send-file.ts";
-import type { SendReport } from "../lib/send-lock.ts";
+import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "@fidant/transfer/frames";
+import { deriveSignalKey } from "@fidant/transfer/keys";
+import { createLink } from "@fidant/transfer/link";
+import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
+import { hashFile, sendFile } from "@fidant/transfer/send-file";
 import {
   armedLinks,
   CHECK_TIMEOUT_MS,
@@ -126,9 +114,31 @@ import {
   type SenderState,
   turnLinks,
   update,
-} from "../lib/sender-state.ts";
-import { connectSignaling, type SignalingClient } from "../lib/signaling-client.ts";
-import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, textFile, textFitsOneChunk } from "../lib/text-secret.ts";
+} from "@fidant/transfer/sender-state";
+import {
+  connectSignaling,
+  REHOST_AFTER_MS,
+  type SignalingClient,
+} from "@fidant/transfer/signaling-client";
+import {
+  MAX_TEXT_BYTES,
+  MAX_TEXT_LENGTH,
+  textFile,
+  textFitsOneChunk,
+} from "@fidant/transfer/text-secret";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
+import { Alert, AlertDescription } from "#components/ui/alert";
+import { Button, buttonVariants } from "#components/ui/button";
+import { Input } from "#components/ui/input";
+import { Label } from "#components/ui/label";
+import type { Messages } from "../i18n/en.ts";
+import { useI18n } from "../i18n/I18n.tsx";
+import type { TransferStatus } from "../lib/favicon.ts";
+import { formatBytes, toHex } from "../lib/format.ts";
+import { fetchLocalFile, parseLocalHandoff, takesHandoff } from "../lib/local-file.ts";
+import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
+import type { SendReport } from "../lib/send-lock.ts";
+import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import {
   FILE_HREF,
@@ -181,8 +191,6 @@ type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
-/** How long to wait before hosting again when the server still holds a link for our old socket. */
-const REHOST_AFTER_MS = 5000;
 
 const fieldError = "m-0 text-destructive";
 const hint = "text-[0.9rem] text-muted-foreground";
@@ -685,6 +693,7 @@ export function SendPage({
       return;
     }
     const signaling = connectSignaling({
+      url: defaultSignalingUrl(),
       onMessage: (...args) => {
         const event = fromMessage(...args);
         if (event) {

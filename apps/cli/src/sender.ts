@@ -1,0 +1,443 @@
+// The command's sender: hosts any number of links on the signaling server and
+// sends the file over WebRTC to each browser that opens one, with the send page's
+// own modules: the link, signal sealing and the peer (peer.ts), the frame
+// protocol with its backpressure (send-file.ts) and the sender reducer
+// (sender-state.ts). Only the wiring the page does in SendPage.tsx is repeated
+// here, without its UI. The menu (menu.ts) and `fidant send` (send.ts) are views
+// of this one controller.
+//
+// What the page does that this does not, yet (FID-519):
+// - Relay: the command hosts as the page does with its relay box unticked, so
+//   every attempt starts direct, with STUN only and no allocation. When one
+//   stalls (decision 0036) with a relay up, it reports the path `failed`. If the
+//   run allows the relay, the reducer answers the ask at once: the link gets a
+//   grant (`turnLinks`), the waiting attempt is refused with "turn" and the
+//   recipient's page joins again. If not, nobody is asked (FID-535): the attempt
+//   runs into its setup timeout, which refuses it. The page
+//   adds TURN to the stalled connection and restarts ICE instead, which
+//   node-datachannel can't do, so here the new attempt's connection has the
+//   TURN servers from the start. For the same reason there is no recovery
+//   after a drop (0031, FID-533).
+// - No `resume` (0033): a dropped signaling socket ends the attempts in
+//   progress, as `server-lost` does on a page without tokens.
+// - No safety number and no email: every link is a plain one.
+//
+// Nothing here prints the file's content or a key. The links carry their
+// secrets; the views decide what to do with them (FID-516).
+
+import { openAsBlob } from "node:fs";
+import { basename } from "node:path";
+import type { ConnectionPath, IceServer, ServerMessage } from "@fidant/protocol";
+import { deriveSignalKey } from "@fidant/transfer/keys";
+import { createLink } from "@fidant/transfer/link";
+import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
+import { hashFile, sendFile } from "@fidant/transfer/send-file";
+import {
+  findRecipient,
+  hostedLinks,
+  initialSenderState,
+  refusesRelay,
+  SETUP_TIMEOUT_MS,
+  type SenderAction,
+  type SenderEffect,
+  type SenderState,
+  turnLinks,
+  update,
+} from "@fidant/transfer/sender-state";
+import {
+  connectSignaling,
+  REHOST_AFTER_MS,
+  type SignalingClient,
+} from "@fidant/transfer/signaling-client";
+import { NodeRTC } from "./rtc.ts";
+
+export type SenderOptions = {
+  path: string;
+  /** Like https://fidant.se. Links are built on it. */
+  origin: string;
+  /** Whether our relay may carry a transfer that can't connect directly. */
+  relay?: boolean;
+  /** Status lines for a person; never file content or keys. */
+  log(line: string): void;
+  /** Called after every change to the recipients. */
+  onChange?(state: SenderState): void;
+  /** For tests: the signaling client, the peer and the peer connection class. */
+  connect?: (options: { url: string }) => SignalingClient;
+  createPeer?: typeof createSenderPeer;
+  rtc?: typeof RTCPeerConnection;
+  /** For tests: how long an attempt may take to open. SETUP_TIMEOUT_MS without it. */
+  setupTimeoutMs?: number;
+  /** For tests: how long to wait before hosting again after `already-hosted`. REHOST_AFTER_MS without it. */
+  rehostAfterMs?: number;
+};
+
+export type Sender = {
+  readonly file: { name: string; size: number };
+  state(): SenderState;
+  /** Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. */
+  add(name: string): string | undefined;
+  /** Stops a recipient's transfer and drops its link. */
+  remove(linkId: string): void;
+  close(): void;
+};
+
+type Connection = {
+  abort: AbortController;
+  peer?: Peer;
+  /** Relay data that came before the peer existed. */
+  early: string[];
+  deadline?: ReturnType<typeof setTimeout>;
+  pathSent?: boolean;
+  /** Resolves once the path was read and reported, so the socket can close after it. */
+  pathDone?: Promise<void>;
+};
+
+export function signalingUrlFor(origin: string): string {
+  return `wss://${new URL(origin).host}/signal`;
+}
+
+/** True once a recipient can't change any more without a new join. */
+export function settled(state: SenderState): boolean {
+  return (
+    state.recipients.length > 0 &&
+    state.recipients.every(
+      (r) => r.status === "delivered" || r.status === "failed" || r.status === "declined",
+    )
+  );
+}
+
+const isTurn = (url: string) => url.startsWith("turn:") || url.startsWith("turns:");
+
+/**
+ * The peer connection class for one connection. peer.ts makes every
+ * connection with STUN only and adds TURN after a stall by restarting ICE,
+ * which node-datachannel can't do. The reducer gives a start effect TURN
+ * servers only for a link with a grant, whose attempt exists because the
+ * direct route failed, so that connection gets them from the start.
+ */
+function rtcFor(base: typeof RTCPeerConnection, iceServers: IceServer[]): typeof RTCPeerConnection {
+  if (!iceServers.some((server) => server.urls.some(isTurn))) {
+    return base;
+  }
+  const Base = base as unknown as new (config?: RTCConfiguration) => RTCPeerConnection;
+  class WithRelay extends Base {
+    constructor(config: RTCConfiguration = {}) {
+      super({ ...config, iceServers });
+    }
+  }
+  return Object.assign(WithRelay, {
+    generateCertificate: base.generateCertificate,
+  }) as unknown as typeof RTCPeerConnection;
+}
+
+export async function createSender(options: SenderOptions): Promise<Sender> {
+  const { origin, log } = options;
+  const relay = options.relay ?? false;
+  const blob = await openAsBlob(options.path);
+  const file = new File([blob], basename(options.path));
+  const hashing = new AbortController();
+  const sha256 = hashFile(file, hashing.signal);
+  // Rejections surface through sendFile; this keeps an early one from being unhandled.
+  sha256.catch(() => {});
+
+  let state = initialSenderState;
+  const connections = new Map<string, Connection>();
+  const connect = options.connect ?? connectSignaling;
+  const createPeer = options.createPeer ?? createSenderPeer;
+  const baseRtc = options.rtc ?? NodeRTC;
+  const setupTimeoutMs = options.setupTimeoutMs ?? SETUP_TIMEOUT_MS;
+  const rehostAfterMs = options.rehostAfterMs ?? REHOST_AFTER_MS;
+  const signaling = connect({ url: signalingUrlFor(origin) });
+  let connected = false;
+  // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
+  let grantsSent = false;
+  // The one pending re-host after `already-hosted`. Any `host` replaces it: its answer decides again.
+  let rehost: ReturnType<typeof setTimeout> | undefined;
+
+  const host = () => {
+    clearTimeout(rehost);
+    rehost = undefined;
+    if (connected) {
+      const grants = turnLinks(state);
+      // As the page's `host` with its relay box unticked, plus the links a stall granted.
+      const sent = signaling.send({
+        t: "host",
+        links: hostedLinks(state),
+        turn: false,
+        ...(grants.length > 0 && { turnLinks: grants }),
+      });
+      grantsSent ||= sent && grants.length > 0;
+    }
+  };
+
+  const sendPath = (linkId: string, connection: Connection, path: ConnectionPath) => {
+    if (!connection.pathSent) {
+      connection.pathSent = true;
+      signaling.send({ t: "path", link: linkId, path });
+    }
+  };
+
+  const closeConnection = (linkId: string) => {
+    const connection = connections.get(linkId);
+    if (!connection) {
+      return;
+    }
+    connections.delete(linkId);
+    clearTimeout(connection.deadline);
+    connection.abort.abort(new Error("connection closed"));
+    connection.peer?.close();
+  };
+
+  const nameOf = (linkId: string) => findRecipient(state, linkId)?.name || "The recipient";
+
+  const startConnection = async (linkId: string, attempt: string, iceServers: IceServer[]) => {
+    const recipient = findRecipient(state, linkId);
+    if (!recipient) {
+      return;
+    }
+    closeConnection(linkId);
+    const connection: Connection = { abort: new AbortController(), early: [] };
+    connections.set(linkId, connection);
+    connection.deadline = setTimeout(() => {
+      if (connections.get(linkId) === connection) {
+        sendPath(linkId, connection, "failed");
+        log(`${nameOf(linkId)}: the connection did not open in time.`);
+        dispatch({ type: "timeout", linkId });
+      }
+    }, setupTimeoutMs);
+
+    const signalKey = await deriveSignalKey(recipient.secret, linkId);
+    if (connection.abort.signal.aborted) {
+      return;
+    }
+    const onPath = (path: OpenPath) => {
+      const latest = findRecipient(state, linkId);
+      if (latest) {
+        sendPath(linkId, connection, refusesRelay(latest, attempt, path) ? "failed" : path);
+        dispatch({ type: "path", linkId, attempt, path });
+      }
+    };
+    connection.peer = createPeer({
+      signaling,
+      linkId,
+      attempt,
+      signalKey,
+      iceServers,
+      check: false,
+      rtc: rtcFor(baseRtc, iceServers),
+      onPath,
+      onDisconnected: host,
+      onSetupStalled() {
+        if (connections.get(linkId) !== connection) {
+          return;
+        }
+        // With the relay allowed the stall ends this attempt, so the direct route has failed:
+        // say so now, as the page does. Refused, the attempt keeps trying until its setup
+        // timeout, which reports `failed` if nothing connects; a late direct open reports its
+        // real path instead.
+        const latest = findRecipient(state, linkId);
+        if (relay && latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
+          sendPath(linkId, connection, "failed");
+        }
+        // With the relay allowed this grants it and refuses the attempt with "turn", so the
+        // recipient's page joins again. Refused, there is no ask, which this command can't
+        // answer (FID-535): the attempt runs into its setup timeout above (`noAsk`).
+        dispatch({ type: "stalled", linkId, allowRelay: relay, noAsk: true });
+      },
+      onOpen(channel, info) {
+        clearTimeout(connection.deadline);
+        connection.pathDone = info.path.then(onPath);
+        dispatch({ type: "channel-open", linkId });
+        sendFile({
+          channel,
+          maxMessageSize: info.maxMessageSize,
+          file,
+          from: "",
+          secret: recipient.secret,
+          attempt,
+          sha256,
+          signal: connection.abort.signal,
+          onAccepted: () => dispatch({ type: "accepted", linkId }),
+          onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
+        }).then(
+          async (result) => {
+            if (result.type === "receipt") {
+              // Report the path before the socket closes, as the page does for a short transfer.
+              await connection.pathDone;
+              dispatch({ type: "receipt", linkId, match: result.match });
+            } else if (result.type === "declined") {
+              dispatch({ type: "declined", linkId });
+            } else {
+              dispatch({ type: "dropped", linkId });
+            }
+          },
+          () => {
+            if (!connection.abort.signal.aborted) {
+              dispatch({ type: "dropped", linkId });
+            }
+          },
+        );
+      },
+      onClose(reason, _detail, name) {
+        // `_detail` can quote SDP: never print it.
+        log(`${nameOf(linkId)}: the connection closed (${reason}${name ? `, ${name}` : ""}).`);
+        if (reason === "connection-failed") {
+          sendPath(linkId, connection, "failed");
+        }
+        if (reason === "outdated" || reason === "peer-outdated") {
+          dispatch({
+            type: "outdated",
+            linkId,
+            older: reason === "outdated" ? "sender" : "recipient",
+          });
+          return;
+        }
+        dispatch({ type: "dropped", linkId });
+      },
+    });
+    for (const data of connection.early.splice(0)) {
+      void connection.peer.handleRelay(data);
+    }
+  };
+
+  const runEffect = (effect: SenderEffect) => {
+    switch (effect.type) {
+      case "start":
+        void startConnection(effect.linkId, effect.attempt, effect.iceServers);
+        break;
+      case "restart":
+        // node-datachannel can't restart ICE, so the peer ignores this (see rtc.ts).
+        connections.get(effect.linkId)?.peer?.rejoined(effect.iceServers);
+        break;
+      case "close":
+        closeConnection(effect.linkId);
+        break;
+      case "refuse":
+        signaling.send({
+          t: "refuse",
+          link: effect.linkId,
+          attempt: effect.attempt,
+          reason: effect.reason,
+        });
+        break;
+      case "host":
+        host();
+        break;
+    }
+  };
+
+  const hosting = (s: SenderState) => `${hostedLinks(s)} ${turnLinks(s)}`;
+
+  function dispatch(action: SenderAction): void {
+    const hosted = hosting(state);
+    const next = update(state, action);
+    state = next.state;
+    for (const effect of next.effects) {
+      runEffect(effect);
+    }
+    // Adding, removing and a delivery (which ends a grant) change what to host. A `host` effect already sent it.
+    if (hosting(state) !== hosted && !next.effects.some((e) => e.type === "host")) {
+      host();
+    }
+    options.onChange?.(state);
+  }
+
+  const onMessage = (message: ServerMessage) => {
+    switch (message.t) {
+      case "joined":
+        dispatch({
+          type: "joined",
+          linkId: message.link,
+          attempt: message.attempt,
+          iceServers: message.iceServers,
+          turn: message.turn,
+          // As the page with its box unticked: only a grant lets a join have TURN.
+          // The run's choice answers the ask at a stall instead.
+          allowRelay: false,
+        });
+        break;
+      case "relay": {
+        const connection = connections.get(message.link);
+        if (!connection) {
+          break;
+        }
+        if (connection.peer) {
+          void connection.peer.handleRelay(message.data);
+        } else {
+          connection.early.push(message.data);
+        }
+        break;
+      }
+      case "left":
+        dispatch({ type: "left", linkId: message.link });
+        break;
+      case "turn-up":
+        dispatch({ type: "turn-up", linkId: message.link, attempt: message.attempt });
+        break;
+      case "error":
+        log(`The server reported an error: ${message.code}.`);
+        // After a reconnect the server may not have noticed the old socket close yet, and holds
+        // its links for up to about a minute: host again, as the page does, until it lets go.
+        if (message.code === "already-hosted") {
+          clearTimeout(rehost);
+          rehost = setTimeout(host, rehostAfterMs);
+        }
+        // A server from before 0036 refuses `turnLinks` and closes the socket. Drop the
+        // grants, so the reconnect hosts the links without them (FID-449).
+        if (message.code === "bad-message" && grantsSent) {
+          dispatch({ type: "grants-refused" });
+        }
+        break;
+      // TODO(FID-519): keep `resume` tokens and take the attempt back on a new socket (0033).
+      default:
+        break;
+    }
+  };
+
+  signaling.subscribe(onMessage);
+  // Said once per outage, not once per reconnect attempt.
+  let lost = false;
+  signaling.onOpen(() => {
+    connected = true;
+    grantsSent = false;
+    if (lost) {
+      lost = false;
+      log("Reconnected to the server.");
+    }
+    host();
+  });
+  signaling.onClose((info) => {
+    connected = false;
+    if (!info.byClient) {
+      if (!lost) {
+        lost = true;
+        log("Lost the server. Reconnecting…");
+      }
+      dispatch({ type: "server-lost" });
+    }
+  });
+
+  return {
+    file: { name: file.name, size: file.size },
+    state: () => state,
+    add(name) {
+      const link = createLink(origin);
+      // Hosts the new link: dispatch hosts on any change to the hosted links.
+      dispatch({ type: "add", link, name });
+      return findRecipient(state, link.linkId) ? link.linkId : undefined;
+    },
+    remove(linkId) {
+      // The reducer closes an active recipient's connection, and dispatch hosts the rest.
+      dispatch({ type: "remove", linkId });
+    },
+    close() {
+      clearTimeout(rehost);
+      rehost = undefined;
+      hashing.abort();
+      for (const linkId of [...connections.keys()]) {
+        closeConnection(linkId);
+      }
+      signaling.close();
+    },
+  };
+}

@@ -9,7 +9,7 @@
 // generator cost stays out of the AES-GCM numbers. Keys are fresh random
 // halves that never leave the worker.
 
-import { Sha256 } from "../../../../apps/web/src/lib/sha256.ts";
+import { Sha256 } from "@fidant/transfer/sha256";
 import { createTransferId, deriveContentKey, generateHalves } from "../keys.ts";
 import { StreamReader, StreamWriter } from "../stream.ts";
 import { SeededBytes } from "./generator.ts";
