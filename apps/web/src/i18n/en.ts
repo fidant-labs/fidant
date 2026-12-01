@@ -1122,8 +1122,8 @@ export const en = {
       command: {
         heading: "Starting from the command",
         body: [
-          "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. In a terminal it opens a menu where you choose the relay, can give your name, which the recipient sees as on the page, not verified, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again or move on. When you quit, the terminal keeps only the recipients' names and outcomes. Without a terminal it prints one link.",
-          "This leaves traces on your computer: the command with the file's path, the recipients' names and your own name if you gave it with --from in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; without the menu, the printed link wherever its output goes. The command can't yet recover a transfer whose connection drops, and a few things the page does are still missing. fidant --help lists them.",
+          "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. With --signaling you can name another signaling server, ours or anyone's, which then sees that instead; a link connects only when the recipient's page uses the same server. In a terminal it opens a menu where you choose the relay, can give your name, which the recipient sees as on the page, not verified, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again or move on. When you quit, the terminal keeps only the recipients' names and outcomes. Without a terminal it prints one link.",
+          "This leaves traces on your computer: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; without the menu, the printed link wherever its output goes. The command can't yet recover a transfer whose connection drops, and a few things the page does are still missing. fidant --help lists them.",
           "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. It talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once, fetches the file from that port with the token, and sends it as if you had picked it. The command answers only Fidant's page, only with the token and only once, then stops. It also stops after 5 wrong requests or 10 minutes.",
           "This leaves traces on your computer. Your shell's history keeps the command with the file's path. While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could take the file first. Your browser's history probably keeps the address too, with a token that stops working once the file is handed over. The page reads the whole file into the browser's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Chrome may also ask whether the site may reach services on this device, and remember your answer.",
           "The browser and the file must be on the same computer, so it doesn't work over SSH. We have tested it only in Chromium against a local copy of Fidant, not yet against fidant.se in Chrome, Firefox or Safari.",
@@ -1388,7 +1388,7 @@ export const en = {
             ],
             [
               "file",
-              "If you sent with the fidant command: the command with the file's path, the recipients' names and your own name if you gave it with --from in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. Without the menu, the printed link wherever the output went.",
+              "If you sent with the fidant command: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. Without the menu, the printed link wherever the output went.",
             ],
             [
               "file",
@@ -1456,6 +1456,10 @@ export const en = {
               "",
               "Once the browsers' connection opens: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. The tokens are never logged.",
             ],
+            [
+              "file",
+              "If you sent with the fidant command and named a signaling server with --signaling: that server, ours or anyone's, gets these traces instead of this one, your IP address included. If it is our second signaling server, sto.signal.fidant.se, which until our move to it serves only Slack's commands and commands that name it, the load balancer in front of it also sees, in memory only, your IP address and every message your command sends, with setup messages still encrypted. A link connects only when the recipient's page uses the same server.",
+            ],
           ],
         },
         proxy: {
@@ -1511,6 +1515,10 @@ export const en = {
             [
               "",
               "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose.",
+            ],
+            [
+              "file",
+              "If you sent with the fidant command and named our second signaling server, sto.signal.fidant.se, with --signaling: the lines your command leaves there, such as that a sender registered with how many links and that it closed, go to that server's own log instead of this one, kept 14 days, typically 17 at most.",
             ],
           ],
         },

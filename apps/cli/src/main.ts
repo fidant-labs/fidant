@@ -31,7 +31,8 @@ Options:
   --browser            Open Fidant's send page with the file chosen instead
   --origin <url>       Fidant to use (default https://fidant.se)
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal
-                       (default: the one the origin's pages name)
+                       (default: the one the origin's pages name). Links
+                       connect only if the recipients' pages use it too
   --wait <min>         Minutes to wait without the menu (default 10)
   --no-open            With --browser: print the address instead of opening it
   -h, --help           Show this help

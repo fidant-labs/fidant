@@ -1073,8 +1073,8 @@ export const sv: Messages = {
       command: {
         heading: "Att börja från kommandot",
         body: [
-          "Kommandot fidant <fil> skickar själv en fil från din egen dator, med samma kod som sidan Skicka en fil: samma länkar, nycklar och kryptering, över en direkt anslutning till mottagarens webbläsare, eller, om du tillåter det och ingen direkt väg ansluter, genom vårt relä. Mottagaren öppnar länken på den vanliga sidan. Vår server ser det den ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare. I en terminal öppnar det en meny där du väljer relä, kan ange ditt namn, som mottagaren ser som på sidan, utan att det är verifierat, lägger till mottagare och följer varje överföring. Det kopierar en mottagares länk till urklipp när du trycker på c och visar den när du trycker på s, tills du trycker på s igen eller går vidare. När du avslutar sparar terminalen bara mottagarnas namn och hur det gick. Utan terminal skriver det ut en länk.",
-          "Det lämnar spår på din dator: kommandot med filens sökväg, mottagarnas namn och ditt eget namn om du angav det med --from i skalets historik och, medan det körs, i listan över program som körs, som andra användare på samma dator kan läsa; en kopierad länk, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare; utan menyn den utskrivna länken där utdata hamnar. Kommandot kan ännu inte rädda en överföring vars anslutning bryts, och några saker som sidan gör saknas fortfarande. fidant --help listar dem.",
+          "Kommandot fidant <fil> skickar själv en fil från din egen dator, med samma kod som sidan Skicka en fil: samma länkar, nycklar och kryptering, över en direkt anslutning till mottagarens webbläsare, eller, om du tillåter det och ingen direkt väg ansluter, genom vårt relä. Mottagaren öppnar länken på den vanliga sidan. Vår server ser det den ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare. Med --signaling kan du ange en annan signalserver, vår eller någon annans, som då ser det i stället; en länk ansluter bara om mottagarens sida använder samma server. I en terminal öppnar det en meny där du väljer relä, kan ange ditt namn, som mottagaren ser som på sidan, utan att det är verifierat, lägger till mottagare och följer varje överföring. Det kopierar en mottagares länk till urklipp när du trycker på c och visar den när du trycker på s, tills du trycker på s igen eller går vidare. När du avslutar sparar terminalen bara mottagarnas namn och hur det gick. Utan terminal skriver det ut en länk.",
+          "Det lämnar spår på din dator: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik och, medan det körs, i listan över program som körs, som andra användare på samma dator kan läsa; en kopierad länk, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare; utan menyn den utskrivna länken där utdata hamnar. Kommandot kan ännu inte rädda en överföring vars anslutning bryts, och några saker som sidan gör saknas fortfarande. fidant --help listar dem.",
           "Med fidant --browser <fil> lämnar kommandot i stället över den filen till sidan Skicka en fil i din standardwebbläsare. Det pratar inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen, hämtar filen från den porten med värdet och skickar den som om du hade valt den själv. Kommandot svarar bara Fidants sida, bara med värdet och bara en gång, och avslutas sedan. Det avslutas också efter 5 felaktiga anrop eller 10 minuter.",
           "Det lämnar spår på din dator. Skalets historik sparar kommandot med filens sökväg. Medan programmet som öppnar webbläsaren körs kan andra användare på samma dator läsa adressen med värdet i listan över program som körs, och skulle kunna hämta filen först. Webbläsarens historik sparar troligen också adressen, med ett värde som slutar fungera när filen har lämnats över. Sidan läser in hela filen i webbläsarens minne innan den skickar den, och en stor fil kan webbläsaren spara som kopia på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Chrome kan också fråga om webbplatsen får nå tjänster på den här enheten, och komma ihåg ditt svar.",
           "Webbläsaren och filen måste finnas på samma dator, så det fungerar inte över SSH. Vi har bara testat det i Chromium mot en lokal kopia av Fidant, ännu inte mot fidant.se i Chrome, Firefox eller Safari.",
@@ -1339,7 +1339,7 @@ export const sv: Messages = {
             ],
             [
               "file",
-              "Om du skickade med kommandot fidant: kommandot med filens sökväg, mottagarnas namn och ditt eget namn om du angav det med --from i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. Utan menyn den utskrivna länken där utdata hamnade.",
+              "Om du skickade med kommandot fidant: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. Utan menyn den utskrivna länken där utdata hamnade.",
             ],
             [
               "file",
@@ -1410,6 +1410,10 @@ export const sv: Messages = {
               "",
               "När webbläsarnas anslutning öppnas: ett slumpmässigt värde för varje sida, så att en sida vars anslutning till vår server bryts kan ta tillbaka sin plats i överföringen. Om en sidas anslutning bryts utan att stängas: sidans plats, i upp till 30 sekunder. Värdena skrivs aldrig till loggen.",
             ],
+            [
+              "file",
+              "Om du skickade med kommandot fidant och angav en signalserver med --signaling: den servern, vår eller någon annans, får de här spåren i stället för den här, din IP-adress medräknad. Är det vår andra signalserver, sto.signal.fidant.se, som fram till flytten dit bara tar emot Slack-kommandon och kommandon som anger den, ser också lastbalanseraren framför den, bara i minnet, din IP-adress och varje meddelande som kommandot skickar, med uppkopplingsmeddelandena fortfarande krypterade. En länk ansluter bara om mottagarens sida använder samma server.",
+            ],
           ],
         },
         proxy: {
@@ -1468,6 +1472,10 @@ export const sv: Messages = {
             [
               "",
               "Om en sidas anslutning till vår server bryts under överföringen och sidan ansluter igen: en rad om att den tog tillbaka sin plats, eller om att den nekades. Den visar att en sidas anslutning bröts, och när, men inte vems.",
+            ],
+            [
+              "file",
+              "Om du skickade med kommandot fidant och angav vår andra signalserver, sto.signal.fidant.se, med --signaling: raderna som kommandot lämnar där, till exempel att en avsändare registrerade sig med hur många länkar och att den stängde, hamnar i den serverns egen logg i stället för i den här, och sparas i 14 dagar, oftast högst 17.",
             ],
           ],
         },
