@@ -17,7 +17,7 @@ import type { Peer, PeerOptions } from "@fidant/transfer/peer";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import type { SenderSeams } from "./sender.ts";
 
-export const SERVERS: IceServer[] = [
+const SERVERS: IceServer[] = [
   { urls: ["stun:turn.example:3478"] },
   { urls: ["turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
 ];
