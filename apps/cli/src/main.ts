@@ -205,4 +205,10 @@ await handoff.close();
 if (end === "refused") {
   fail("too many wrong requests; stopped.");
 }
-console.log("Handed the file to your browser. Send it from there.");
+if (end === "reused") {
+  fail("the address was used twice, so someone else may have read it and taken the file; stopped.");
+}
+// The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
+console.log(
+  "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.",
+);
