@@ -1354,6 +1354,10 @@ export const en = {
               "A link you copy, on your clipboard until you copy something else. Clipboard history, clipboard sync and other apps can keep it longer.",
             ],
             [
+              "",
+              "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key, in this tab's memory until you close it, and in the browser's history until you clear it.",
+            ],
+            [
               "file",
               "Your file stays where it is. The page reads it to encrypt it and copies it nowhere.",
             ],
@@ -1394,7 +1398,7 @@ export const en = {
           lines: [
             [
               "self",
-              "The full link, key included, in the chat, mail or messaging service you send it with. The service's link preview may open the address, but never gets the key, which is after the #.",
+              "The full link, key included, in the chat, mail or messaging service you send it with. The service's link preview may open the address, but never gets the key, which is after the #. On a page opened from a chat command's reply, a fixed line comes before the link, saying it works once and only while your page is open.",
             ],
           ],
         },
