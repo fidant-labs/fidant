@@ -31,6 +31,7 @@ import {
   relays,
   signalName,
   signals,
+  siteDistributionId,
   siteNames,
   zoneNames,
 } from "./config.ts";
@@ -102,7 +103,7 @@ test("the committed config names the hosted zone that FidantDnssec signs for eve
   }
 });
 
-test("the fidant-poc account gets the CI, app box and certificate stacks, and pages and signaling once their certificates are", () => {
+test("the fidant-poc account gets the CI, app box, certificate and pages bucket stacks, and pages and signaling once their certificates are", () => {
   const stacks = stacksFor(pocAccount);
   assert.deepEqual(
     stacks.map((stack) => [stack.stackName, stack.region]),
@@ -114,6 +115,7 @@ test("the fidant-poc account gets the CI, app box and certificate stacks, and pa
       ...(zoneNames.every((zone) => certificateIds.pages[zone])
         ? [["FidantPages", "us-east-1"]]
         : []),
+      ["FidantPagesBucket", "eu-north-1"],
       ...(certificateIds.signal.sto ? [["FidantSignal", "eu-north-1"]] : []),
     ],
   );
@@ -1014,6 +1016,72 @@ test("FidantPages outputs only the three distributions' names", () => {
       },
     ]),
   );
+});
+
+function pagesBucketTemplate(): Template {
+  const stack = stacksFor(pocAccount).find((child) => child.stackName === "FidantPagesBucket");
+  return Template.fromStack(stack as Stack);
+}
+
+test("FidantPagesBucket holds only a private, versioned, encrypted, kept bucket that logs nothing, and its policy", () => {
+  const template = pagesBucketTemplate();
+  const types = Object.values(template.toJSON().Resources as Record<string, { Type: string }>)
+    .map((resource) => resource.Type)
+    .sort();
+  assert.deepEqual(types, ["AWS::S3::Bucket", "AWS::S3::BucketPolicy"]);
+  assert.equal(template.toJSON().Outputs, undefined);
+  assert.deepEqual(onlyOf(template, "AWS::S3::Bucket").properties, {
+    ...onlyOf(pagesApp().pages, "AWS::S3::Bucket").properties,
+    BucketName: `fidant-pages-${pocAccount}-eu-north-1`,
+  });
+  template.hasResource("AWS::S3::Bucket", {
+    DeletionPolicy: "RetainExceptOnCreate",
+    UpdateReplacePolicy: "Retain",
+  });
+});
+
+test("only the fidant.se distribution may read FidantPagesBucket's bucket, over TLS, and its policy grants nothing else", () => {
+  const template = pagesBucketTemplate();
+  const id = onlyOf(template, "AWS::S3::Bucket").id;
+  const bucket = { "Fn::GetAtt": [id, "Arn"] };
+  const objects = { "Fn::Join": ["", [bucket, "/*"]] };
+  const policy = onlyOf(template, "AWS::S3::BucketPolicy").properties;
+  assert.deepEqual(policy.Bucket, { Ref: id });
+  assert.deepEqual(policy.PolicyDocument.Statement, [
+    {
+      Action: "s3:*",
+      Condition: { Bool: { "aws:SecureTransport": "false" } },
+      Effect: "Deny",
+      Principal: { AWS: "*" },
+      Resource: [bucket, objects],
+    },
+    {
+      Action: ["s3:GetObject", "s3:ListBucket"],
+      Condition: {
+        StringEquals: {
+          "AWS:SourceArn": {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                { Ref: "AWS::Partition" },
+                ":cloudfront::",
+                { Ref: "AWS::AccountId" },
+                `:distribution/${siteDistributionId}`,
+              ],
+            ],
+          },
+        },
+      },
+      Effect: "Allow",
+      Principal: { Service: "cloudfront.amazonaws.com" },
+      Resource: [objects, bucket],
+    },
+  ]);
+});
+
+test("the committed config names the fidant.se distribution by an ID of CloudFront's form", () => {
+  assert.match(siteDistributionId, /^E[0-9A-Z]{12,14}$/);
 });
 
 function ciTemplate(currentAccount: string): Template {
