@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// fidant <file>: opens Fidant's send page in the default browser with the file chosen.
-// fidant send <file>: sends the file itself over WebRTC (spike, FID-519; see send.ts).
+// fidant <file>: sends the file itself over WebRTC, from a menu in an interactive
+//   terminal (menu.ts, FID-522) or with one printed link otherwise (send.ts).
+// fidant --browser <file>: opens Fidant's send page with the file chosen (handoff.ts).
 
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
@@ -9,19 +10,21 @@ import { parseArgs } from "node:util";
 import { handoffUrl, startHandoff } from "./handoff.ts";
 
 const usage = `Usage: fidant [options] <file>
-       fidant send [options] <file>
 
-Opens Fidant's send page in your browser with the file already chosen.
-The file goes from this machine to your browser only; you send it from there.
-
-With "send" (experimental), this command is the sender: it prints a link,
-and sends the file straight to the browser that opens it.
+Sends the file straight from this machine to each recipient's browser.
+In a terminal it opens a menu: choose the relay, add recipients, copy each
+recipient's link and follow the transfers. Elsewhere, or with -y, it prints
+one link and sends to whoever opens it first.
 
 Options:
-  --origin <url>   Fidant to use (default https://fidant.se)
-  --wait <min>     Minutes to wait for the browser or recipient (default 10)
-  --no-open        Print the address instead of opening a browser
-  -h, --help       Show this help`;
+  --to <name>          Add a recipient (repeat for more)
+  --relay              Allow our relay when a direct connection fails
+  -y, --no-interactive Don't open the menu
+  --browser            Open Fidant's send page with the file chosen instead
+  --origin <url>       Fidant to use (default https://fidant.se)
+  --wait <min>         Minutes to wait without the menu (default 10)
+  --no-open            With --browser: print the address instead of opening it
+  -h, --help           Show this help`;
 
 function fail(message: string): never {
   console.error(`fidant: ${message}`);
@@ -48,6 +51,10 @@ function parse() {
       options: {
         origin: { type: "string" },
         wait: { type: "string" },
+        to: { type: "string", multiple: true },
+        relay: { type: "boolean" },
+        "no-interactive": { type: "boolean", short: "y" },
+        browser: { type: "boolean" },
         "no-open": { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
@@ -63,8 +70,9 @@ if (values.help) {
   console.log(usage);
   process.exit(0);
 }
-const sending = positionals[0] === "send";
-const files = sending ? positionals.slice(1) : positionals;
+// "send" stays as the spike's spelling; a file named send is ./send.
+const files = positionals[0] === "send" ? positionals.slice(1) : positionals;
+const sending = !values.browser;
 if (files.length !== 1) {
   fail(`name one file.\n\n${usage}`);
 }
@@ -91,9 +99,15 @@ if (!info.isFile()) {
   fail(`${path} is not a file`);
 }
 
+const relay = values.relay ?? false;
+const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
+if (sending && !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY) {
+  const { runMenu } = await import("./menu.ts");
+  process.exit(await runMenu({ path, origin, relay, names }));
+}
 if (sending) {
   const { runSend } = await import("./send-command.ts");
-  process.exit(await runSend({ path, origin, minutes }));
+  process.exit(await runSend({ path, origin, minutes, relay }));
 }
 
 const handoff = await startHandoff({ path, name: basename(path), size: info.size, origin });
