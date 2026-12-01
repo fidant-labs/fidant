@@ -63,3 +63,70 @@ test("a stalled recipient with the relay off says why", () => {
     /no direct route, and the relay is off/,
   );
 });
+
+test("the relay fallback reads as such", () => {
+  const menu = { phase: "sending" as const, relay: true, names: [], cursor: 0 };
+  const text = (fields: Partial<Recipient>) =>
+    render({ menu, file, sender: { recipients: [recipient("Anna", fields)] }, style: plain }).join(
+      "\n",
+    );
+  assert.match(text({ status: "connecting" }), /Anna\s+connecting…/);
+  assert.match(text({ status: "connecting", turn: false, stalled: true }), /the relay is down/);
+  assert.match(text({ status: "waiting", relay: true }), /connect through the relay/);
+  assert.match(
+    text({ status: "connecting", turn: true, relay: true }),
+    /connecting through the relay…/,
+  );
+  assert.match(text({ status: "waiting", relay: true, noConnect: true }), /couldn't connect/);
+});
+
+test("a failed recipient reads in the command's words, not the page's", async () => {
+  const sst = await import("@fidant/transfer/sender-state");
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const errors = [
+    sst.INTERRUPTED,
+    sst.CHECKSUM_MISMATCH,
+    sst.TOO_SMALL_FOR_TEXT,
+    sst.CHECK_DIFFERS,
+    sst.CHECK_LIMIT,
+    sst.CHECK_EXPIRED,
+    sst.SENDER_OUTDATED,
+    sst.RECIPIENT_OUTDATED,
+  ] as const;
+  for (const error of errors) {
+    const sender = { recipients: [recipient("Anna", { status: "failed", error })] };
+    const text = render({ menu, file, sender, style: plain }).join("\n");
+    assert.doesNotMatch(text, /This page|this page|The recipient's page runs/);
+    assert.doesNotMatch(text, /Anna\s+failed$/m, error);
+    assert.ok(!text.includes(error), error);
+  }
+  const outdated = {
+    recipients: [recipient("Anna", { status: "failed", error: sst.SENDER_OUTDATED })],
+  };
+  assert.match(
+    render({ menu, file, sender: outdated, style: plain }).join("\n"),
+    /this command is older/,
+  );
+});
+
+test("a recipient back to waiting after an error says why, with or without a relay grant", async () => {
+  const sst = await import("@fidant/transfer/sender-state");
+  const menu = { phase: "sending" as const, relay: true, names: [], cursor: 0 };
+  const text = (fields: Partial<Recipient>) =>
+    render({ menu, file, sender: { recipients: [recipient("Anna", fields)] }, style: plain }).join(
+      "\n",
+    );
+  const dropped =
+    /the connection ended while the file was on its way; waiting for them to try again/;
+  assert.match(text({ status: "waiting", relay: true, error: sst.INTERRUPTED }), dropped);
+  assert.match(text({ status: "waiting", error: sst.INTERRUPTED }), dropped);
+  assert.doesNotMatch(
+    text({ status: "waiting", relay: true, error: sst.INTERRUPTED }),
+    /through the relay/,
+  );
+  assert.match(
+    text({ status: "waiting", error: sst.CHECK_DIFFERS }),
+    /safety numbers didn't match.*waiting for them to try again/,
+  );
+  assert.match(text({ status: "waiting" }), /Anna\s+waiting for them to open the link/);
+});

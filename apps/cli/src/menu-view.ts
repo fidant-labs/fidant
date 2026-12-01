@@ -1,6 +1,17 @@
 // Draws the menu as lines of text, with no terminal: menu.ts writes them out.
 
-import type { Recipient, SenderState } from "@fidant/transfer/sender-state";
+import {
+  CHECK_DIFFERS,
+  CHECK_EXPIRED,
+  CHECK_LIMIT,
+  CHECKSUM_MISMATCH,
+  INTERRUPTED,
+  RECIPIENT_OUTDATED,
+  type Recipient,
+  SENDER_OUTDATED,
+  type SenderState,
+  TOO_SMALL_FOR_TEXT,
+} from "@fidant/transfer/sender-state";
 import { MAX_NAME, type MenuState, setupRows } from "./menu-state.ts";
 
 export type Style = {
@@ -50,6 +61,18 @@ function pad(text: string, width: number): string {
 
 const PATHS: Record<string, string> = { direct: "direct", stun: "direct", relay: "relayed" };
 
+// The reducer words its errors for the send page; this is the command's wording.
+const ERRORS: Record<string, string> = {
+  [INTERRUPTED]: "the connection ended while the file was on its way",
+  [CHECKSUM_MISMATCH]: "their checksum did not match",
+  [TOO_SMALL_FOR_TEXT]: "the connection can't carry a text",
+  [CHECK_DIFFERS]: "the safety numbers didn't match, so nothing was sent",
+  [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
+  [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
+  [SENDER_OUTDATED]: "this command is older than the recipient's page; update it",
+  [RECIPIENT_OUTDATED]: "the recipient's page is older; they should reload it",
+};
+
 /** One recipient's state in words, with a bar while the file is on its way. */
 export function recipientStatus(
   recipient: Recipient,
@@ -61,6 +84,11 @@ export function recipientStatus(
   const path = recipient.path ? `, ${PATHS[recipient.path] ?? recipient.path}` : "";
   switch (recipient.status) {
     case "waiting":
+      // A drop or a failed check puts the recipient back to waiting with the
+      // reason in `error`; the link still works, so say both.
+      if (recipient.error && ERRORS[recipient.error]) {
+        return style.red(`${ERRORS[recipient.error]}; waiting for them to try again`);
+      }
       if (recipient.noRelay || recipient.stalled) {
         return style.red(
           relay
@@ -68,12 +96,25 @@ export function recipientStatus(
             : "no direct route, and the relay is off",
         );
       }
+      if (recipient.noConnect) {
+        return style.red("couldn't connect; waiting for them to try again");
+      }
+      // A stall granted the relay: their page joins again (sender.ts).
+      if (recipient.relay) {
+        return style.dim("no direct route; waiting for them to connect through the relay");
+      }
       return style.dim("waiting for them to open the link");
     case "connecting":
+      // An attempt with the relay's servers exists only after a stall granted it.
+      if (recipient.turn) {
+        return "connecting through the relay…";
+      }
       return recipient.stalled
-        ? relay
-          ? "connecting through the relay…"
-          : style.red("no direct route, and the relay is off")
+        ? style.red(
+            relay
+              ? "no direct route, and the relay is down"
+              : "no direct route, and the relay is off",
+          )
         : "connecting…";
     case "checking":
       return "checking…";
@@ -89,7 +130,7 @@ export function recipientStatus(
     case "declined":
       return style.red("declined");
     case "failed":
-      return style.red(recipient.error ?? "failed");
+      return style.red(recipient.error ? (ERRORS[recipient.error] ?? "failed") : "failed");
   }
 }
 

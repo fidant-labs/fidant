@@ -13,8 +13,10 @@ export type Gap = {
 
 /** Keyed "action:<SenderAction type>" or "message:<client message t>". */
 export const GAPS: Readonly<Record<string, Gap>> = {
-  "action:allow": { issue: "FID-535", why: "The relay is allowed per run, not asked per link." },
-  "action:grants-refused": { issue: "FID-535", why: "No per-link relay grants (turnLinks)." },
+  "action:allow": {
+    issue: "FID-535",
+    why: "The relay is allowed per run; there is no per-link ask in the menu.",
+  },
   "action:checked": { issue: "FID-517", why: "No safety number." },
   "action:check-differs": { issue: "FID-517", why: "No safety number." },
   "action:email": {
@@ -33,7 +35,10 @@ export const GAPS: Readonly<Record<string, Gap>> = {
 
 /** Gaps the reading of the code can't see. Listed for people; each names its issue. */
 export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
-  { issue: "FID-533", why: "No recovery after a drop: the polyfill can't restart ICE (0031)." },
+  {
+    issue: "FID-533",
+    why: "No recovery after a drop: the polyfill can't restart ICE (0031). The relay fallback after a stall is a new join instead, one round slower than the page's restart.",
+  },
   { issue: "FID-537", why: "Signaling is wss://<origin>/signal, not the pages' list." },
   { issue: "FID-537", why: "No sender's name, and no file type." },
 ];

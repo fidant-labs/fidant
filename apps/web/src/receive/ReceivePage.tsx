@@ -1,7 +1,7 @@
 // The recipient page: open a link, see what is offered, accept it, and save
 // the file, or show the text, once its checksum is verified.
 //
-// One attempt (see lib/peer.ts and lib/receive-file.ts):
+// One attempt (see @fidant/transfer/peer and lib/receive-file.ts):
 // - A browser without WebRTC ends the attempt as "browser" before anything
 //   else, opening no socket. Otherwise connect to the signaling server, derive
 //   the link's signal key and make this attempt's certificate. Once all three

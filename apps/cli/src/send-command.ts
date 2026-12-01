@@ -10,18 +10,17 @@ function megabytes(bytes: number): string {
 export async function runSend(options: {
   path: string;
   origin: string;
-  /** How long to wait for the recipient, validated by waitMilliseconds. */
+  /** How long to wait while nobody is on the link, validated by waitMilliseconds. */
   waitMs: number;
   relay?: boolean;
 }): Promise<number> {
-  const timeout = AbortSignal.timeout(options.waitMs);
   const log = (line: string) => console.error(line);
   let shown = -1;
   const outcome = await send({
     path: options.path,
     origin: options.origin,
     relay: options.relay ?? false,
-    signal: timeout,
+    waitMs: options.waitMs,
     log,
     onLink(url) {
       // The link carries the recipient's key (FID-516): it goes to stdout only, once.
@@ -51,8 +50,11 @@ export async function runSend(options: {
     case "mismatch":
       log("The recipient's checksum did not match.");
       return 1;
+    case "timeout":
+      log("Nobody took the file in time.");
+      return 1;
     case "failed":
-      log(timeout.aborted ? "Nobody took the file in time." : "The transfer failed.");
+      log("The transfer failed.");
       return 1;
   }
 }

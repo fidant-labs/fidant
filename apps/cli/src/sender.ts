@@ -7,9 +7,15 @@
 // of this one controller.
 //
 // What the page does that this does not, yet (FID-519):
-// - Relay: allowed links get their TURN servers when the connection is made,
-//   not after a stall as on the page, because node-datachannel can't restart
-//   ICE. For the same reason there is no recovery after a drop (0031).
+// - Relay: the command hosts as the page does with its relay box unticked, so
+//   every attempt starts direct, with STUN only and no allocation. When one
+//   stalls (decision 0036) and the run allows the relay, the reducer answers
+//   the ask at once: the link gets a grant (`turnLinks`), the waiting attempt
+//   is refused with "turn" and the recipient's page joins again. The page
+//   adds TURN to the stalled connection and restarts ICE instead, which
+//   node-datachannel can't do, so here the new attempt's connection has the
+//   TURN servers from the start. For the same reason there is no recovery
+//   after a drop (0031, FID-533).
 // - No `resume` (0033): a dropped signaling socket ends the attempts in
 //   progress, as `server-lost` does on a page without tokens.
 // - No safety number and no email: every link is a plain one.
@@ -28,29 +34,31 @@ import {
   findRecipient,
   hostedLinks,
   initialSenderState,
-  isActive,
   refusesRelay,
   SETUP_TIMEOUT_MS,
   type SenderAction,
   type SenderEffect,
   type SenderState,
+  turnLinks,
   update,
 } from "@fidant/transfer/sender-state";
-import { connectSignaling } from "@fidant/transfer/signaling-client";
+import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
 import { NodeRTC } from "./rtc.ts";
 
 export type SenderOptions = {
   path: string;
   /** Like https://fidant.se. Links are built on it. */
   origin: string;
-  /** Defaults to wss://<origin's host>/signal. */
-  signalingUrl?: string;
   /** Whether our relay may carry a transfer that can't connect directly. */
   relay?: boolean;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
   /** Called after every change to the recipients. */
   onChange?(state: SenderState): void;
+  /** For tests: the signaling client, the peer and the peer connection class. */
+  connect?: (options: { url: string }) => SignalingClient;
+  createPeer?: typeof createSenderPeer;
+  rtc?: typeof RTCPeerConnection;
 };
 
 export type Sender = {
@@ -88,23 +96,27 @@ export function settled(state: SenderState): boolean {
   );
 }
 
+const isTurn = (url: string) => url.startsWith("turn:") || url.startsWith("turns:");
+
 /**
- * The peer connection class for one connection. With the relay allowed it
- * starts with every server the join named, TURN included: the page adds TURN
- * only after a stall and restarts ICE, which node-datachannel can't do.
+ * The peer connection class for one connection. peer.ts makes every
+ * connection with STUN only and adds TURN after a stall by restarting ICE,
+ * which node-datachannel can't do. The reducer gives a start effect TURN
+ * servers only for a link with a grant, whose attempt exists because the
+ * direct route failed, so that connection gets them from the start.
  */
-function rtcFor(iceServers: IceServer[], relay: boolean): typeof RTCPeerConnection {
-  if (!relay) {
-    return NodeRTC;
+function rtcFor(base: typeof RTCPeerConnection, iceServers: IceServer[]): typeof RTCPeerConnection {
+  if (!iceServers.some((server) => server.urls.some(isTurn))) {
+    return base;
   }
-  const Base = NodeRTC as unknown as new (config?: RTCConfiguration) => RTCPeerConnection;
+  const Base = base as unknown as new (config?: RTCConfiguration) => RTCPeerConnection;
   class WithRelay extends Base {
     constructor(config: RTCConfiguration = {}) {
       super({ ...config, iceServers });
     }
   }
   return Object.assign(WithRelay, {
-    generateCertificate: NodeRTC.generateCertificate,
+    generateCertificate: base.generateCertificate,
   }) as unknown as typeof RTCPeerConnection;
 }
 
@@ -120,12 +132,25 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
 
   let state = initialSenderState;
   const connections = new Map<string, Connection>();
-  const signaling = connectSignaling({ url: options.signalingUrl ?? signalingUrlFor(origin) });
+  const connect = options.connect ?? connectSignaling;
+  const createPeer = options.createPeer ?? createSenderPeer;
+  const baseRtc = options.rtc ?? NodeRTC;
+  const signaling = connect({ url: signalingUrlFor(origin) });
   let connected = false;
+  // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
+  let grantsSent = false;
 
   const host = () => {
     if (connected) {
-      signaling.send({ t: "host", links: hostedLinks(state), turn: relay });
+      const grants = turnLinks(state);
+      // As the page's `host` with its relay box unticked, plus the links a stall granted.
+      const sent = signaling.send({
+        t: "host",
+        links: hostedLinks(state),
+        turn: false,
+        ...(grants.length > 0 && { turnLinks: grants }),
+      });
+      grantsSent ||= sent && grants.length > 0;
     }
   };
 
@@ -176,15 +201,14 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         dispatch({ type: "path", linkId, attempt, path });
       }
     };
-    const allowed = relay && recipient.turn !== false;
-    connection.peer = createSenderPeer({
+    connection.peer = createPeer({
       signaling,
       linkId,
       attempt,
       signalKey,
       iceServers,
       check: false,
-      rtc: rtcFor(iceServers, allowed),
+      rtc: rtcFor(baseRtc, iceServers),
       onPath,
       onDisconnected: host,
       onSetupStalled() {
@@ -272,11 +296,18 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     }
   };
 
+  const hosting = (s: SenderState) => `${hostedLinks(s)} ${turnLinks(s)}`;
+
   function dispatch(action: SenderAction): void {
+    const hosted = hosting(state);
     const next = update(state, action);
     state = next.state;
     for (const effect of next.effects) {
       runEffect(effect);
+    }
+    // Adding, removing and a delivery (which ends a grant) change what to host. A `host` effect already sent it.
+    if (hosting(state) !== hosted && !next.effects.some((e) => e.type === "host")) {
+      host();
     }
     options.onChange?.(state);
   }
@@ -290,7 +321,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           attempt: message.attempt,
           iceServers: message.iceServers,
           turn: message.turn,
-          allowRelay: relay,
+          // As the page with its box unticked: only a grant lets a join have TURN.
+          // The run's choice answers the ask at a stall instead.
+          allowRelay: false,
         });
         break;
       case "relay": {
@@ -313,6 +346,11 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         break;
       case "error":
         log(`The server reported an error: ${message.code}.`);
+        // A server from before 0036 refuses `turnLinks` and closes the socket. Drop the
+        // grants, so the reconnect hosts the links without them (FID-449).
+        if (message.code === "bad-message" && grantsSent) {
+          dispatch({ type: "grants-refused" });
+        }
         break;
       // TODO(FID-519): keep `resume` tokens and take the attempt back on a new socket (0033).
       default:
@@ -325,6 +363,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   let lost = false;
   signaling.onOpen(() => {
     connected = true;
+    grantsSent = false;
     if (lost) {
       lost = false;
       log("Reconnected to the server.");
@@ -347,20 +386,13 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     state: () => state,
     add(name) {
       const link = createLink(origin);
+      // Hosts the new link: dispatch hosts on any change to the hosted links.
       dispatch({ type: "add", link, name });
-      if (!findRecipient(state, link.linkId)) {
-        return undefined;
-      }
-      host();
-      return link.linkId;
+      return findRecipient(state, link.linkId) ? link.linkId : undefined;
     },
     remove(linkId) {
-      const recipient = findRecipient(state, linkId);
-      if (recipient && isActive(recipient)) {
-        closeConnection(linkId);
-      }
+      // The reducer closes an active recipient's connection, and dispatch hosts the rest.
       dispatch({ type: "remove", linkId });
-      host();
     },
     close() {
       hashing.abort();

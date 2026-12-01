@@ -2,16 +2,15 @@
 // opens it. A view of the sender in sender.ts.
 
 import { CHECKSUM_MISMATCH, findRecipient } from "@fidant/transfer/sender-state";
+import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { createSender, settled } from "./sender.ts";
 
-export type SendOutcome = "delivered" | "declined" | "mismatch" | "failed";
+export type SendOutcome = "delivered" | "declined" | "mismatch" | "failed" | "timeout";
 
 export type SendOptions = {
   path: string;
   /** Like https://fidant.se. The link is built on it. */
   origin: string;
-  /** Defaults to wss://<origin's host>/signal. */
-  signalingUrl?: string;
   relay?: boolean;
   /** Called once with the recipient's link, which carries its secret. */
   onLink(url: string): void;
@@ -19,6 +18,8 @@ export type SendOptions = {
   log(line: string): void;
   /** File bytes the recipient has taken so far, out of `size`. */
   onProgress?(sent: number, size: number): void;
+  /** Milliseconds to wait while no recipient is on the link; a transfer is never cut off. */
+  waitMs?: number;
   signal?: AbortSignal;
 };
 
@@ -31,10 +32,10 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   let linkId = "";
   let status = "";
   let sent = -1;
+  let timer: IdleTimer | undefined;
   const sender = await createSender({
     path: options.path,
     origin: options.origin,
-    ...(options.signalingUrl === undefined ? {} : { signalingUrl: options.signalingUrl }),
     relay: options.relay ?? false,
     log: options.log,
     onChange(state) {
@@ -44,6 +45,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
       }
       if (recipient.status !== status) {
         status = recipient.status;
+        timer?.update(status === "waiting");
         if (status === "connecting") {
           options.log("The recipient opened the link. Connecting…");
         } else if (status === "receiving") {
@@ -69,6 +71,9 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   });
   linkId = sender.add("") ?? "";
   const recipient = findRecipient(sender.state(), linkId);
+  if (options.waitMs !== undefined) {
+    timer = idleTimer(options.waitMs, () => finish("timeout"));
+  }
   const onAbort = () => finish("failed");
   options.signal?.addEventListener("abort", onAbort, { once: true });
   if (recipient) {
@@ -79,6 +84,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   try {
     return await finished;
   } finally {
+    timer?.stop();
     options.signal?.removeEventListener("abort", onAbort);
     sender.close();
   }

@@ -14,7 +14,6 @@ import { createSender, type Sender, settled } from "./sender.ts";
 export type MenuOptions = {
   path: string;
   origin: string;
-  signalingUrl?: string;
   relay?: boolean;
   /** Recipients to start with, from --to. */
   names?: readonly string[];
@@ -116,7 +115,6 @@ export async function runMenu(options: MenuOptions): Promise<number> {
         sender = await createSender({
           path: options.path,
           origin: options.origin,
-          ...(options.signalingUrl === undefined ? {} : { signalingUrl: options.signalingUrl }),
           relay: command.relay,
           log,
           onChange(state) {
@@ -131,12 +129,9 @@ export async function runMenu(options: MenuOptions): Promise<number> {
           sender.add(name);
         }
         senderState = sender.state();
-        const copied = await copyFirst();
         menu = {
           ...menu,
-          notice: copied
-            ? `Copied ${copied}'s link. Send it to them, then c copies the next one.`
-            : "Select a recipient and press c to copy their link, or s to show it.",
+          notice: "Select a recipient and press c to copy their link, or s to show it.",
         };
         redraw(true);
         break;
@@ -148,7 +143,11 @@ export async function runMenu(options: MenuOptions): Promise<number> {
           menu = { ...menu, notice: "No more links can be added." };
         } else {
           menu = { ...menu, cursor: (senderState?.recipients.length ?? 1) - 1 };
-          await copy(linkId);
+          const added = senderState && findRecipient(senderState, linkId);
+          menu = {
+            ...menu,
+            notice: `Press c to copy ${added?.name ?? "the new recipient"}'s link.`,
+          };
         }
         redraw(true);
         break;
@@ -173,12 +172,6 @@ export async function runMenu(options: MenuOptions): Promise<number> {
         break;
     }
   };
-
-  /** Copies the first recipient's link at the start, so the first one is one paste away. */
-  async function copyFirst(): Promise<string | undefined> {
-    const first = senderState?.recipients[0];
-    return first && (await copyToClipboard(first.url)) ? first.name : undefined;
-  }
 
   async function copy(linkId: string): Promise<void> {
     const recipient = senderState && findRecipient(senderState, linkId);
@@ -205,7 +198,7 @@ export async function runMenu(options: MenuOptions): Promise<number> {
       const next = press(menu, key, view);
       menu = next.state;
       for (const command of next.commands) {
-        // In order, so an add that copies never races the next key.
+        // In order, so a command never races the next key.
         queue = queue
           .then(() => run(command))
           .catch((error: unknown) => {

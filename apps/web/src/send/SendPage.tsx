@@ -2,7 +2,7 @@
 // one), add named recipients, share each one's link, and send it to every
 // recipient who opens their link.
 //
-// Wiring (see lib/peer.ts and lib/sender-state.ts):
+// Wiring (see @fidant/transfer/peer and @fidant/transfer/sender-state):
 // - On mount, connect to the signaling server and host every link ID on the
 //   list, with whether recipients may use our TURN relay and the links the
 //   sender allowed it for (`turnLinks`); re-host the full
@@ -37,7 +37,7 @@
 // - A peer that closes or fails before delivery → `dropped`; a data channel
 //   that has not opened SETUP_TIMEOUT_MS after the join, or a safety number
 //   not confirmed CHECK_TIMEOUT_MS after it opened → `timeout`. Both refuse
-//   the joiner so the server unbinds it (see sender-state.ts).
+//   the joiner so the server unbinds it (see @fidant/transfer/sender-state).
 // - Each connection reports its path to the server once: direct, stun or
 //   relay when the channel opens, failed on an ICE failure or a timeout. A
 //   relay path on an active attempt whose relay the sender refused

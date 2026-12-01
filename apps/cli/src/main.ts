@@ -19,7 +19,7 @@ recipient's link and follow the transfers. Elsewhere, or with -y, it prints
 one link and sends to whoever opens it first.
 
 Options:
-  --to <name>          Add a recipient (repeat for more)
+  --to <name>          Add a recipient (repeat for more; menu only)
   --relay              Allow our relay when a direct connection fails
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
@@ -114,7 +114,11 @@ if (sending) {
 
 const relay = values.relay ?? false;
 const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
-if (sending && !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY) {
+const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
+if (sending && !menuOpen && names.length > 0) {
+  fail("--to needs the menu; without it the command makes one link.");
+}
+if (sending && menuOpen) {
   const { runMenu } = await import("./menu.ts");
   process.exit(await runMenu({ path, origin, relay, names }));
 }

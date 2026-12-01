@@ -1,6 +1,6 @@
 // Receiving one file from the sender over an open data channel.
 //
-// Frames on the channel (see frames.ts and send-file.ts):
+// Frames on the channel (see @fidant/transfer/frames and @fidant/transfer/send-file):
 //
 //   sender → recipient   INIT(transferId)                     plaintext
 //   both directions      CHECK(matches)                       only with the safety number on
