@@ -102,11 +102,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const traces: TraceTexts = {
   title: "Traces",
   button: (left) => (left === 0 ? "Traces" : `Traces, ${left} still kept`),
-  note: 'Times are when this page saw each event. "Lasted" is how long this page saw a trace last. Every other duration is how our server, our relay and the browsers are built to behave, which this page can\'t check.',
+  note: 'Times are when this page saw each event. "Lasted" is how long this page saw a trace last. Every other duration is how our server, our relay, the CDN and the browsers are built to behave, which this page can\'t check.',
   empty: "Nothing yet.",
   who: {
     server: "Server",
     relay: "Relay",
+    cdn: "CDN",
     sender: "Sender",
     recipient: "Recipient",
     connection: "Connection",
@@ -114,6 +115,7 @@ const traces: TraceTexts = {
   where: {
     memory: "Memory",
     log: "Log",
+    reports: "Reports",
     addressBar: "Address bar",
     disk: "Disk",
   },
@@ -183,6 +185,8 @@ const traces: TraceTexts = {
     relayAdded: () =>
       "Added to this connection, so it can see both browsers' IP addresses, even if a direct route wins.",
     relayCarries: () => "Carries the encrypted data between the two browsers. It can't unlock it.",
+    cdnPath: ({ link }) =>
+      `Saw this page's address, which holds the whole link ID ${id(link)}, and this browser's IP address, never the part of the link that unlocks it. It has its request logs off. Its own reports keep the 150 most requested page addresses of each day, without IP addresses. Not read yet: whether they keep this address as asked, with the link ID, or the name of the stored page sent in its place, which holds no link ID.`,
     linkKey: ({ link }) =>
       `Link ${id(link)} and the part that unlocks it, only in this tab's memory.`,
     relayCredentials: () => "Relay credentials from our server.",
@@ -202,7 +206,7 @@ const traces: TraceTexts = {
   stated: {
     connection: "while connected",
     dropped: "about 1 min",
-    log30d: "30 days",
+    log14d: "14 days, usually gone by day 17",
     notKept: "not kept",
     tab: "until tab closes",
     credential5m: "5 min",
@@ -211,6 +215,7 @@ const traces: TraceTexts = {
     history: "until history is cleared",
     peerConnection: "while connected",
     attempt: "until transfer ends",
+    cdnReports: "up to 60 days in CloudFront's reports",
   },
   lasted: (span) => `lasted ${span}`,
   stays: "until deleted",
@@ -282,7 +287,8 @@ export const en = {
     how: "Read how it works",
     noAccount: "No account. Nothing stored.",
     linkHeading: "The whole trick is in the link",
-    linkId: "Link ID. Our server sees this and uses it to connect the two browsers.",
+    linkId:
+      "Link ID. Our server uses it to connect the two browsers. The CDN that delivers our pages sees it too.",
     linkKey: "Key. Browsers never send what comes after # to any server.",
     stepsHeading: "What happens",
     steps: [
@@ -293,9 +299,9 @@ export const en = {
         "When they open it, the file goes from your browser to theirs, encrypted the whole way.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
-    serverHeading: "What our server knows",
+    serverHeading: "What our server and the CDN know",
     neverHeading: "Our server never gets",
-    seesHeading: "Our server sees",
+    seesHeading: "Our server and the CDN see",
     relayNote:
       "If the two browsers can't connect directly, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. The relay then sees roughly how big the file is, and can't unlock it. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
     caveat: "The catch: since nothing is stored, keep your tab open until the file has arrived.",
@@ -354,7 +360,7 @@ export const en = {
         heading: "What is left behind",
         body: [
           "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
-          "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The two browsers keep a few traces too, and the recipient keeps the file.",
+          "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The CDN that delivers our pages and the load balancer in front of our server have their request logs off, and the CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days. AWS keeps counts of the CDN's and the load balancer's requests. The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses. The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. The two browsers keep a few traces too, and the recipient keeps the file.",
         ],
       },
       encryption: {
@@ -399,7 +405,7 @@ export const en = {
         ],
       },
     },
-    more: "Want the details? The privacy page says exactly what our server sees and what it logs.",
+    more: "Want the details? The privacy page says what our server and the CDN see, and what is logged and kept.",
     moreLink: "Read the privacy page",
     readMore: "Read more",
     steps: "Steps",
@@ -968,7 +974,7 @@ export const en = {
           "Anyone who gets hold of a link can open the file. Send each link only to the person it is for, over a channel you trust.",
           "The sender's name is typed by the sender and not verified.",
           "The two browsers see each other's IP address, the same as on a video call. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together, even when the file goes directly. When the file goes through the relay, it also sees roughly how big the file is.",
-          "Your browser runs the code our server sends it. A server that sent different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
+          "Your browser runs the code we serve it, from our storage at AWS through its CDN. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "A computer that is already compromised can read the file before it is encrypted or after it is unlocked.",
           "Fidant has not been independently audited yet.",
         ],
@@ -991,8 +997,9 @@ export const en = {
       parts: {
         heading: "The parts",
         body: [
-          "Fidant has three parts. The web app runs in the sender's and the recipient's browsers and does all the encryption, except when the fidant command sends the file itself, which then does the sender's side on their own computer. Our server, in Stockholm, serves the web app and passes setup messages between sender and recipient over a WebSocket. Our relay, on a machine of its own in Stockholm, tells both ends their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when the two ends haven't reached each other directly 3 seconds after the recipient answers.",
-          "There are no accounts, no file storage and no database of people or transfers, apart from mail you send to limit@relay.fidant.se, which is deleted after 30 days. The server holds what it knows about pages and transfers only in memory. On disk the server keeps secrets of its own, among them the one the relay's secret comes from. The relay keeps its current and previous secret in a small database file.",
+          "The web app runs in the sender's and the recipient's browsers and does all the encryption, except when the fidant command sends the file itself, which then does the sender's side on their own computer. Amazon CloudFront, the content delivery network (CDN) of Amazon Web Services (AWS), delivers the web app's files from a location near each visitor. Our server, in Stockholm, passes setup messages between sender and recipient over a WebSocket and serves no pages. It runs at AWS, behind an AWS load balancer that decrypts the connection to our server and passes it on. Our relay, on a machine of its own in Stockholm, tells both ends their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when the two ends haven't reached each other directly 3 seconds after the recipient answers.",
+          "There are no accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se, which is deleted after 30 days. The web app's files are kept in storage at AWS that holds nothing else. The server holds what it knows about pages and transfers only in memory. The secret that the relay's secret comes from is kept in AWS's service for secrets, which hands it to the server each time it starts, and the server keeps it only in memory. The relay keeps its current and previous secret in a small database file.",
+          "Until we moved them, the site and our server ran on a machine of their own in Stockholm, our old app box. It stays, with the app stopped, until we delete it.",
           "All of it is open source, so every statement on this page can be checked against the code.",
         ],
         link: ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
@@ -1001,7 +1008,7 @@ export const en = {
         heading: "The link",
         body: [
           "For each recipient, the sender's browser creates a link of the form https://fidant.se/r/<link ID>#<secret>. The link ID is 16 random bytes and the secret 32 random bytes, both from the browser's cryptographic random number generator.",
-          "The link ID only names the link: our server uses it to pair the sender with the recipient. The secret is in the fragment, the part after #, which browsers don't send to servers. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere. It only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
+          "The link ID only names the link: our server uses it to pair the sender with the recipient, and the CDN sees it in the address of the recipient's page. The secret is in the fragment, the part after #, which browsers don't send to servers. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere. It only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
           "Every recipient gets their own link ID and secret, so one recipient's link says nothing about another's.",
         ],
       },
@@ -1078,9 +1085,9 @@ export const en = {
           "When no direct route works, which is common on mobile data and office networks, the traffic can go through our TURN relay in Stockholm. The relay is off unless the sender allows it. The browsers add the relay only if the sender allowed it before that connection started, the relay is available and nothing has connected 3 seconds after the recipient answers. A page opened before we began adding the relay this way still reserves relay addresses from the start, until it is reloaded.",
           "To add the relay, the browsers start the connection setup again, with a new offer and answer, encrypted just like the first. A direct route can still win after that. So a connection that needs the relay starts about 3 seconds later. A direct route that is still connecting 3 seconds after the recipient answers, for example on a network that loses many packets, may end up on the relay when the sender allowed it.",
           "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
-          "To use the relay a browser needs credentials, which our server creates only while the sender allows the relay: each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, sealed so that only the relay can open it.",
+          "To use the relay a browser needs credentials, which our server creates only while the sender allows the relay: each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, through the CDN and the load balancer, sealed so that only the relay can open it.",
           "Browsers reach the relay over UDP, or over TLS on port 443 where a network allows only web traffic. The relay forwards only over UDP, and only from its own address. It refuses to forward to other machines on private or internal networks, with one accepted exception: the relay's own box (see decision 0007). It also limits how many relayed connections run at once.",
-          "Once the estimated cost of our traffic for the month reaches our budget, the relay and our STUN service switch off. They stay off until the month ends, unless we switch them on again sooner, for example by raising the budget. Until then, a new transfer connects only where it can without them, for example on the same local network, and often fails elsewhere.",
+          "Once the estimated cost of the month's traffic through our relay and our old app box reaches our budget, the relay and our STUN service switch off. They stay off until the month ends, unless we switch them on again sooner, for example by raising the budget. Until then, a new transfer connects only where it can without them, for example on the same local network, and often fails elsewhere.",
         ],
       },
       norelay: {
@@ -1109,7 +1116,7 @@ export const en = {
           "The text box tells the browser to turn off spell checking, autocorrect, automatic capitals, autocomplete, writing suggestions and translation for it.",
           "The recipient's browser treats an offer as a shared secret only if it has exactly that type and is at most 32 KiB. Anything else is offered as a file. For a shared secret, the recipient sees the sender's typed name but not the size, and chooses Show or Decline. After Decline the link still works.",
           "Show keeps the shared secret in the browser's memory, never in a save dialog or a download. Only once the checks against END pass is it decoded and shown, as plain text with translation off. The page inserts it as text and never reads it as HTML. It isn't in a form field, whose contents a browser can save with the session. The Copy secret button puts it on the clipboard.",
-          "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded from our server, by typing its address, reloading or following a link, our server can see that someone opened it. The page then opens a signaling connection like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. But after a full load, the server can tie the connection that follows from the same address to the visit. It can then infer that this visitor shares a secret, and with how many links. A full load of any other page can give away that the visitor shares a secret too. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, with no page load between them, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. After a full load of the Send a file page, the second connection comes from the Share a secret page. Page visits aren't logged.",
+          "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded, by typing its address, reloading or following a link, the CDN that delivers it sees that someone opened it, and from which IP address. Our server sees no page loads. The page then opens a signaling connection to our server like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. But AWS runs both the CDN and our load balancer, and sees both. After a full load, it could tie the connection that follows from the same address to the visit, and infer that this visitor shares a secret, and with how many links. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. The CDN, its firewall and our load balancer have their request logs off, AWS's security analytics included, but CloudFront's own reports keep each day's most requested page addresses, which can include this page's, with no IP addresses. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
         ],
       },
       slack: {
@@ -1133,7 +1140,7 @@ export const en = {
         heading: "The site itself",
         body: [
           "The site is served only over HTTPS, and browsers are told never to use plain HTTP for it. Sending and receiving refuse to run without a secure connection.",
-          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and to 127.0.0.1 on your own computer, and stops other sites from showing them in a frame. The pages use 127.0.0.1 only to fetch a file the fidant command hands them, but the policy would let our code reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
+          "A Content Security Policy lets the pages load code, styles and fonts only from our own site and connect only to our own site, our server's own address and 127.0.0.1 on your own computer, and stops other sites from showing them in a frame. The pages use 127.0.0.1 only to fetch a file the fidant command hands them, but the policy would let our code reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
           "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender and the size of each setup message.",
         ],
       },
@@ -1141,9 +1148,9 @@ export const en = {
         heading: "What it doesn't protect against",
         body: [
           "The link is the key. Anyone who gets a link can open the file or shared secret behind it until the link has been used. Send each link only to the person it is for, over a channel you trust.",
-          "Your browser runs the code our server sends it. A server that sent different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
+          "Your browser runs the code we serve it, from our storage at AWS through its CDN. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "The sender's name is typed by the sender and not verified.",
-          "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. So it learns who sends to whom, though not what.",
+          "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page. So our server learns who sends to whom, though not what.",
           "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
           "When the recipient copies a shared secret, it goes to the device's clipboard, where clipboard history, clipboard sync to other devices and other apps can read it. Once a shared secret has been shown, Fidant can't reach it: it can't take it back or delete it.",
           "Fidant has not been independently audited yet.",
@@ -1218,6 +1225,14 @@ export const en = {
       websocket: [
         "WebSocket",
         "A lasting two-way connection between a page and a server. Fidant's pages keep one open to our server to pass the setup messages.",
+      ],
+      cdn: [
+        "CDN",
+        "A content delivery network: a service with machines around the world that delivers a site's files from one near each visitor. Fidant's pages come from Amazon CloudFront, AWS's CDN. It sees which pages each IP address loads, but never the part of a link after #.",
+      ],
+      balancer: [
+        "Load balancer",
+        "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted.",
       ],
       sdp: [
         "Offer and answer",
@@ -1323,7 +1338,7 @@ export const en = {
         ],
         [
           "Data left behind on our machines",
-          "No accounts, file storage or database of people or transfers, apart from mail you send to limit@relay.fidant.se. Amazon SES stores it raw, with your address, name, text, attachments and headers, in AWS's Stockholm region. A maintainer reads it by hand, and so can Amazon. It is deleted 30 days after it arrives, and S3 removes it after that. Daily totals of how much mail is stored, and how many, stay in AWS for up to 15 months. The server holds what it knows about pages only in memory, and forgets a page within a minute after the page disconnects. The server's logs have fixed fields and never hold names, keys, file data or IP addresses. They are deleted after 30 days. The relay keeps no log of the traffic by default. While the relay renews its certificate, it logs the addresses that reach it on port 80, never browsers', and keeps them for about five weeks.",
+          "No accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se. Amazon SES stores it raw, with your address, name, text, attachments and headers, in AWS's Stockholm region. A maintainer reads it by hand, and so can Amazon. It is deleted 30 days after it arrives, and S3 removes it after that. Daily totals of how much mail is stored, and how many, stay in AWS for up to 15 months. The server holds what it knows about pages only in memory, and forgets a page within a minute after the page disconnects. The server's logs have fixed fields and never hold names, keys, file data or IP addresses. Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. Lines from before we moved our server off our old app box stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included. What AWS still keeps about them is under What is left behind. The relay keeps no log of the traffic by default. While the relay renews its certificate, it logs the addresses that reach it on port 80, never browsers', and keeps them for about five weeks.",
         ],
         [
           "Tracking, or code from other sites",
@@ -1458,36 +1473,52 @@ export const en = {
             ],
           ],
         },
-        proxy: {
-          name: "Our front proxy",
-          kept: "While any connection from it is open, and up to 2 minutes after the last one closes",
-          never:
-            "Anything it carries: it passes the traffic on without decrypting it. It logs nothing.",
-          lines: [
-            [
-              "",
-              "Each source IP address (for IPv6, its /64 block) and how many connections it has, in memory.",
-            ],
-          ],
-        },
-        caddy: {
-          name: "Our web server (Caddy)",
-          kept: "No access log. Its own log: 30 days",
+        cdn: {
+          name: "Amazon CloudFront, which serves our pages",
+          kept: "Request logs off. Any security analytics logs from the minutes of our move on 1 December 2026: 30 days. Reports: 60 days. Counts: up to 15 months. Counts of automated and other requests: not stated by AWS",
           never: "The part of the link after #, which browsers never send.",
           lines: [
             [
               "",
-              "It decrypts HTTPS, so it sees, in memory only, each request's path (such as /r/ with the link ID), each browser's IP address and every message the pages send our server. Setup messages stay encrypted.",
+              "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID.",
             ],
             [
               "",
-              "Its own log, about starting up, goes to the system journal. It keeps no access log, and its error and TLS logs are off.",
+              "Its access and firewall logs are off, its firewall is set to keep no sample of requests, and the firewall's security analytics, which AWS turns on by default and which keeps full request logs, is off. Even so, CloudFront's plan has counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. Requests in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days.",
+            ],
+            [
+              "",
+              "CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested page addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address.",
+            ],
+            [
+              "",
+              "AWS also keeps how many requests, bytes and errors it has had, for up to 15 months.",
+            ],
+            [
+              "",
+              "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the stored pages sent in their place, which hold no link ID.",
+            ],
+          ],
+        },
+        balancer: {
+          name: "AWS's load balancer in front of our server",
+          kept: "No log of requests. Counts: up to 15 months",
+          never:
+            "Your file, its name, size or type, or the secret or its length, unless someone types them after one of our Slack commands.",
+          lines: [
+            [
+              "",
+              "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted.",
+            ],
+            [
+              "",
+              "Its access and connection logs are off. AWS keeps how many requests, connections and errors it has had, for up to 15 months.",
             ],
           ],
         },
         log: {
           name: "Our server log",
-          kept: "30 days",
+          kept: "14 days, then AWS deletes them, usually within 72 hours",
           never: "Names, keys, IP addresses or file data.",
           lines: [
             [
@@ -1511,6 +1542,10 @@ export const en = {
             [
               "",
               "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose.",
+            ],
+            [
+              "",
+              "Lines from before we moved our server off our old app box stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first.",
             ],
           ],
         },
@@ -1554,17 +1589,17 @@ export const en = {
         },
         relayCap: {
           name: "Our monthly traffic count",
-          kept: "Up to 15 months; at our host, 455 days",
+          kept: "Up to 15 months; at Amazon Lightsail, 455 days",
           never:
             "Which transfer the traffic belongs to, IP addresses, the key, the file or the secret.",
           lines: [
             [
               "",
-              "The pages your browser loads, the messages it exchanges with our server and its requests to our relay. They are counted together with all other traffic through them, so that we can switch the relay off when the estimated cost reaches our budget.",
+              "Your browser's requests to our relay. They are counted together with all other traffic through our relay and our old app box, so that we can switch the relay off when the estimated cost reaches our budget.",
             ],
             [
               "relay",
-              "Your transfer's encrypted size, rounded up, is counted in the traffic of the relay that carried it. We save the month's totals for our server and our relay every 5 minutes, so on a quiet relay, the step between two saved values can match your transfer's size and time.",
+              "Your transfer's encrypted size, rounded up, is counted in the traffic of the relay that carried it. We save the month's totals for our relay and our old app box every 5 minutes, so on a quiet relay, the step between two saved values can match your transfer's size and time.",
             ],
             [
               "",
@@ -1576,7 +1611,7 @@ export const en = {
             ],
             [
               "",
-              "Our host, Amazon Lightsail, keeps how much traffic our server and our relay carry, for 455 days.",
+              "Amazon Lightsail, which runs our relay and our old app box, keeps how much traffic each carries, for 455 days.",
             ],
           ],
         },
@@ -1640,14 +1675,14 @@ export const en = {
     data: {
       heading: "Step by step",
       body: [
-        "The same facts in the order a transfer happens: what our server sees, keeps and logs at each step, and what our relay sees. A shared secret goes through the same steps as a file.",
+        "The same facts in the order a transfer happens: what our server sees, keeps and logs at each step, and what our relay sees. A shared secret goes through the same steps as a file. The CDN delivers every page and sees each page load, with the IP address, browser details and the page's address, which on a recipient's page holds the link ID. AWS's load balancer in front of our server sees, in memory only, what our server sees.",
       ],
       columns: ["Step", "Our server sees", "Our server keeps", "Our server logs", "Our relay"],
       rows: [
         [
           "You open the site",
-          "Your IP address and browser details, like any website.",
-          "Nothing. A send page also opens a connection to our server, which the server holds in memory while the page is open.",
+          "Not the page load, which the CDN sees. A send page then connects to our server, which sees your IP address and browser details.",
+          "A send page's connection, in memory, while the page is open.",
           "Nothing.",
           "Nothing.",
         ],
@@ -1704,7 +1739,7 @@ export const en = {
           "Afterwards",
           "Nothing.",
           "Nothing.",
-          "Log lines are deleted after 30 days.",
+          "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. Lines from before we moved our server off our old app box stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first.",
           "No log of the traffic. We turn one on only to fix a fault or stop abuse, for at most 7 days, with connection times, IP addresses and data volumes. While it renews its certificate, it also logs the addresses that reach it on port 80, never browsers', for about five weeks.",
         ],
       ],
@@ -1732,15 +1767,15 @@ export const en = {
         "Not the names you give the people you send to, unless you put them in a mail to limit@relay.fidant.se.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
-    seesHeading: "What our server sees",
+    seesHeading: "What our server and the CDN see",
     sees: [
       [
         "Your IP address and browser details",
-        "Like any website you visit, we see them, along with which page you open. That page's address names the language you chose. We use them to show you this page, connect you and limit abuse. Our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
+        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Our server sees them when a send or receive page connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
       ],
       [
         "A link ID",
-        "Each link has a random ID, like a ticket number, so the right two browsers can find each other. It can't unlock anything. We forget it within a minute after the sender's page closes, apart from its first few characters in our log lines.",
+        "Each link has a random ID, like a ticket number, so the right two browsers can find each other. It can't unlock anything. The address of the recipient's page holds it, so the CDN sees it too. Our server forgets it within a minute after the sender's page closes, apart from its first few characters in our log lines. CloudFront's reports of each day's most requested page addresses can list it for 60 days.",
       ],
       [
         "Setup messages",
@@ -1772,9 +1807,10 @@ export const en = {
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
-    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals, and any mail you send to limit@relay.fidant.se (see below). The totals count all traffic in and out of our server and relay, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened.",
+    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals, what AWS itself counts and reports, any security analytics logs from our move, and any mail you send to limit@relay.fidant.se, described below. The totals count all traffic in and out of our relay and our old app box, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened. AWS counts the CDN's and the load balancer's traffic, such as requests and errors, and keeps the counts for up to 15 months. CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested page addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address. The CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs, with each visitor's IP address and the page's address. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in those logs until AWS deletes them after 30 days. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
     logFields,
-    logRetention: "Log lines are deleted after 30 days.",
+    logRetention:
+      "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. Lines from before we moved our server off our old app box, on 1 December 2026, stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first.",
     relayLog:
       "Our relay, which can carry the locked file when two browsers can't connect directly, keeps no log of the traffic. We turn one on only to fix a fault or stop abuse. The log then records, for each relayed connection, both IP addresses and ports, when the connection started and ended, and how much data passed through. Never names, keys or file data. We turn it off and delete it within 7 days. Separately, while the relay renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. Those are Let's Encrypt's checks and internet scanners, never browsers, and they are deleted within about five weeks.",
     relayMail:
@@ -1782,8 +1818,8 @@ export const en = {
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",
-      "Your browser runs the code our server sends it. A server that sent different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
-      "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. So it learns who sends to whom, though not what.",
+      "Your browser runs the code we serve it, from our storage at AWS through its CDN. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
+      "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page. So our server learns who sends to whom, though not what.",
       "Each browser asks our relay for its public address, so the relay sees each IP address and can usually tell which two belong together. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",
     ],
     limitsLink: ["Every risk, and what Fidant does about it", "/how/protection"] as readonly [

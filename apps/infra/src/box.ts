@@ -22,11 +22,12 @@ import {
   imageRepository,
   mailDomain,
   overageUsdPerGb,
-  primaryDomain,
   relayOverageBudgetUsd,
   relays,
   requestAddress,
   requestDomain,
+  signalName,
+  signals,
 } from "./config.ts";
 import { RelayBox, ports as relayBoxPorts } from "./relay.ts";
 import { renderUserData } from "./user-data.ts";
@@ -118,7 +119,7 @@ export class BoxStack extends Stack {
         BUDGET_USD: String(relayOverageBudgetUsd),
         USD_PER_GB: String(overageUsdPerGb),
         RELAYS: JSON.stringify(relays.map((relay) => relay.id)),
-        STATUS_URL: `https://${primaryDomain}/relay-status`,
+        STATUS_URL: `https://${signalName(signals[0]?.id ?? "")}/relay-status`,
       },
     });
     fn.addToRolePolicy(

@@ -9,6 +9,7 @@ import {
   certificateRecords,
   hostedZoneIds,
   mail,
+  pageTargets,
   relayAddresses,
   relayMasterGeneration,
   signalName,
@@ -42,6 +43,7 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
       boxAddress,
       relayAddresses,
       signalTargets,
+      pageTargets,
       certificateRecords,
     });
     new CiStack(app, "FidantCi", { env: { account, region: "eu-north-1" } });
