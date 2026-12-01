@@ -1033,6 +1033,7 @@ export function ReceivePage({
     }
     if (link) {
       trace({ t: "address-bar" });
+      trace({ t: "page-loaded", link: link.linkId });
     }
     start();
     // Once the page is really going, close the peer so the sender hears it now, not when ICE

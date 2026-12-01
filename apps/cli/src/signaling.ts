@@ -1,9 +1,10 @@
 // Finds the signaling server the origin's pages use. A release build publishes
-// its checked signaling list at /signals.json; a build without one (fidant.se
-// on the box, the local server) answers 404 there, and its pages connect to
-// their own host's /signal. The request carries nothing but the path.
+// its checked signaling list at /signals.json; a build without one (the local
+// server) answers 404 there, and its pages connect to their own host's /signal.
+// The request carries nothing but the path.
 
 import { signalingUrlFrom } from "@fidant/transfer/signaling-list";
+import signals from "../../web/signals.json" with { type: "json" };
 import { errorCode, reachProblem } from "./reach.ts";
 
 const SIGNALS_PATH = "/signals.json";
@@ -13,9 +14,14 @@ const TIMEOUT_MS = 10_000;
 
 type Signaling = { url: string } | { problem: string };
 
-/** The signaling address of a page loaded from the origin itself. */
-export function sameHostSignaling(origin: string): string {
-  return `wss://${new URL(origin).host}/signal`;
+/**
+ * The address when the origin publishes no list. fidant.se's pages, served from
+ * the CDN since the cutover, use the committed list's first entry, even before a
+ * release has uploaded /signals.json; any other origin's pages use its own /signal.
+ */
+export function fallbackSignaling(origin: string): string {
+  const pages = signals[0]?.url;
+  return origin === "https://fidant.se" && pages ? pages : `wss://${new URL(origin).host}/signal`;
 }
 
 const useFlag = "Name the signaling server with --signaling wss://<host>/signal.";
@@ -65,7 +71,7 @@ export async function findSignaling(
     }
     if (response.status === 404) {
       await response.body?.cancel();
-      return { url: sameHostSignaling(origin) };
+      return { url: fallbackSignaling(origin) };
     }
     if (response.status !== 200) {
       await response.body?.cancel();

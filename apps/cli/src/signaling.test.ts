@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findSignaling, MAX_SIGNALS_BYTES, sameHostSignaling } from "./signaling.ts";
+import { fallbackSignaling, findSignaling, MAX_SIGNALS_BYTES } from "./signaling.ts";
 
 const ORIGIN = "https://fidant.test";
 const LIST = JSON.stringify([{ id: "sto", url: "wss://sto.signal.fidant.test/signal" }]);
@@ -37,12 +37,15 @@ test("a published list gives its first entry, from one GET of /signals.json that
   assert.equal(calls[0]?.init?.body, undefined);
 });
 
-test("no list (404) means the origin's own /signal", async () => {
+test("no list (404) means the origin's own /signal, except fidant.se's committed list", async () => {
   const { fetcher } = fake(() => new Response("<html>not found</html>", { status: 404 }));
   assert.deepEqual(await findSignaling("https://localhost:8443", fetcher), {
     url: "wss://localhost:8443/signal",
   });
-  assert.equal(sameHostSignaling("https://fidant.se"), "wss://fidant.se/signal");
+  assert.deepEqual(await findSignaling("https://fidant.se", fetcher), {
+    url: "wss://sto.signal.fidant.se/signal",
+  });
+  assert.equal(fallbackSignaling("https://fidant.eu"), "wss://fidant.eu/signal");
 });
 
 test("any other status stops and suggests --signaling", async () => {
