@@ -52,8 +52,11 @@
 //   The page reports that attempt's path as failed. The card's button, or
 //   ticking the checkbox, → reducer `allow`, whose `host` effect sends the
 //   grant before its `refuse` makes the recipient join again. While an ask is
-//   open the page beeps and, where notifications are on, notifies at
-//   ALERT_AFTER_MS, timed per ask from when it showed (ask-alerts.ts).
+//   open for a file within the relay limit the page beeps and, where
+//   notifications are on, notifies at ALERT_AFTER_MS, timed per ask from when
+//   it showed (ask-alerts.ts); over the limit it shows the reason instead.
+//   The server's `network` says whether the network is exempt; any file
+//   change unticks the relay box.
 // - Effects run outside render: `close` tears the peer down, `refuse` tells
 //   the server to refuse the joiner, `host` sends `host` again.
 // - When the server's `hello` says it can send mail, the add form offers an
@@ -1726,7 +1729,12 @@ export function SendPage({
                   ) : (
                     <>
                       {t.send.relayTooLarge}{" "}
-                      <a class="underline" href={liftMailto(network?.address, t.send.liftMail)}>
+                      <a
+                        class="underline"
+                        href={liftMailto(network?.address, t.send.liftMail)}
+                        target="_blank"
+                        rel="noopener"
+                      >
                         {t.send.liftLimit}
                       </a>
                     </>
