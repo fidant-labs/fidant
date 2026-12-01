@@ -283,7 +283,7 @@ export const en = {
     noAccount: "No account. Nothing stored.",
     linkHeading: "The whole trick is in the link",
     linkId: "Link ID. Our server sees this and uses it to connect the two browsers.",
-    linkKey: "Key. Browsers never send what comes after # to any server.",
+    linkKey: "Key. Browsers never send what comes after # to a server when they open the link.",
     stepsHeading: "What happens",
     steps: [
       ["Choose a file", "It stays on your computer. Nothing is uploaded."],
@@ -961,7 +961,7 @@ export const en = {
       {
         heading: "How the file is protected",
         body: [
-          "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server, unless you post the link into Slack from a page opened from one of our Slack commands.",
+          "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link.",
           "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
           "The pages may connect only to our own site. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands.",
@@ -1258,7 +1258,7 @@ export const en = {
       ],
       fragment: [
         "Fragment",
-        "The part of an address after the # sign. Browsers don't send it to servers, so that is where the link keeps its secret.",
+        "The part of an address after the # sign. Browsers don't send it to servers when they open the address, so that is where the link keeps its secret.",
       ],
       padme: [
         "Padmé",
@@ -1288,7 +1288,7 @@ export const en = {
       rows: [
         [
           "Our server or our host reads the file",
-          "The file is encrypted in your browser with a key from the part of the link after #, which browsers never send to a server, unless you post the link into Slack from a page opened from one of our Slack commands. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against).",
+          "The file is encrypted in your browser with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against).",
         ],
         [
           "Our server puts itself between the two browsers",
@@ -1457,7 +1457,7 @@ export const en = {
         caddy: {
           name: "Our web server (Caddy)",
           kept: "No access log. Its own log: 30 days",
-          never: "The part of the link after #, which browsers never send.",
+          never: "The part of the link after #, which browsers never send when they open it.",
           lines: [
             [
               "",
@@ -1749,7 +1749,7 @@ export const en = {
       ],
       [
         "A Slack command",
-        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends that recipient's link, key included, after a line, straight to Slack, which posts it in the conversation and keeps it. It never passes through us.",
+        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends that recipient's link, key included, after a line, straight to Slack, which posts it in the conversation and keeps it. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when. It never passes through us.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
