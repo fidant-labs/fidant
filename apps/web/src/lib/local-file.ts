@@ -43,3 +43,16 @@ export async function fetchLocalFile(
   }
   return new File([await res.blob()], name);
 }
+
+/**
+ * Whether a handed-over file may become the chosen file. Not once the person has acted: a file
+ * they picked, a link they added or a new send they started wins, and a late handoff never
+ * replaces a file that links already use.
+ */
+export function takesHandoff(state: {
+  aborted: boolean;
+  hasRecipients: boolean;
+  hasFile: boolean;
+}): boolean {
+  return !state.aborted && !state.hasRecipients && !state.hasFile;
+}

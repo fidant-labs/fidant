@@ -23,7 +23,6 @@ export interface HandoffOptions {
   size: number;
   /** The Fidant origin whose send page may take the file, like https://fidant.se. */
   origin: string;
-  token?: string;
 }
 
 export type HandoffEnd = "handed" | "refused";
@@ -53,7 +52,7 @@ function sameToken(given: string, token: string): boolean {
 }
 
 export function startHandoff(options: HandoffOptions): Promise<Handoff> {
-  const token = options.token ?? newToken();
+  const token = newToken();
   let refusals = 0;
   let handed = false;
   let settle: (end: HandoffEnd) => void = () => {};

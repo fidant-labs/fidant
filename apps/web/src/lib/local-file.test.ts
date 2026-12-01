@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchLocalFile, parseLocalHandoff } from "./local-file.ts";
+import { fetchLocalFile, parseLocalHandoff, takesHandoff } from "./local-file.ts";
 
 const TOKEN = `${"a".repeat(42)}_`;
 
@@ -42,4 +42,11 @@ test("rejects a refusal or a reply without a name", async () => {
   await assert.rejects(fetchLocalFile({ port: 1, token: TOKEN }, undefined, refused));
   const nameless = (async () => new Response("data")) as typeof fetch;
   await assert.rejects(fetchLocalFile({ port: 1, token: TOKEN }, undefined, nameless));
+});
+
+test("a handoff is taken only while the person has not acted", () => {
+  assert.equal(takesHandoff({ aborted: false, hasRecipients: false, hasFile: false }), true);
+  assert.equal(takesHandoff({ aborted: true, hasRecipients: false, hasFile: false }), false);
+  assert.equal(takesHandoff({ aborted: false, hasRecipients: true, hasFile: false }), false);
+  assert.equal(takesHandoff({ aborted: false, hasRecipients: false, hasFile: true }), false);
 });
