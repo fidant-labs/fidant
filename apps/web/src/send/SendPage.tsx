@@ -111,6 +111,7 @@ import { createLink } from "../lib/link.ts";
 import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
 import { hashFile, sendFile } from "../lib/send-file.ts";
+import type { SendReport } from "../lib/send-lock.ts";
 import {
   armedLinks,
   CHECK_TIMEOUT_MS,
@@ -270,10 +271,18 @@ export function SendPage({
   locked: boolean;
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
-  /** Told "active" while any recipient is unfinished, the same test that guards closing the tab, and "done" once all have the file or text. */
-  onStatus(status: TransferStatus): void;
-  /** Changes each time the sender starts a new send, from either mode: the page then clears itself. */
-  newSend: number;
+  /**
+   * Told "active" while any recipient is unfinished, the same test that guards closing the tab, and
+   * "done" once all have the file or text, each time with the new send the page had cleared up to
+   * (lib/send-lock.ts).
+   */
+  onStatus(report: SendReport): void;
+  /**
+   * The sender's new sends (App). `count` changes each time the sender starts one, from either
+   * mode: the page then clears itself. `opens` is true while this page is the one the latest new
+   * send opened, on that new send's own place: the page then takes focus.
+   */
+  newSend: { count: number; opens: boolean };
   /** "Send a new file or secret": clears both modes' pages and opens file mode (App). */
   onNewSend(): void;
   preview?: SendPreview | undefined;
@@ -1060,38 +1069,41 @@ export function SendPage({
     setNotifyAnswer(undefined);
     setContinued(false);
     setCue(null);
-    const box = document.getElementById("secret-text");
+    const box = document.getElementById(id("text"));
     if (text && box instanceof HTMLTextAreaElement) {
       box.value = "";
       setTextLength(0);
     }
-    if (text) {
-      return;
-    }
+  };
+  // The page a new send opened glides to its top and focuses its file picker or text box.
+  const takeFocus = () => {
     // After the render that brings back the picker and drops steps 2 and 3, and after App has moved
     // focus to the page's heading. Preact runs App's effects in a task it queues from the next frame,
     // from a frame callback asked for before this one, so a task queued from this one comes after.
     requestAnimationFrame(() =>
       setTimeout(() => {
-        const top = document.getElementById("choose");
+        const top = document.getElementById(id("choose"));
         if (top) {
           glideTo(top);
         }
-        document.getElementById("file")?.focus({ preventScroll: true });
+        document.getElementById(id(text ? "text" : "file"))?.focus({ preventScroll: true });
       }),
     );
   };
-  // Only a new send after the page mounted clears it. The file page is the exception: a new send
-  // opens it, so when it mounts with a count above 0 the new send is what mounted it, and it still
-  // takes focus. Before paint: the click's render already ends the lock, so a clear after it would
-  // show the old send for a frame next to a toggle that is on.
-  const seenNewSend = useRef(text ? newSend : 0);
+  // Only a new send after the page mounted clears it: a page that mounts during one has nothing to
+  // clear. Before paint: the click's render already ends the lock, so a clear after it would show
+  // the old send for a frame next to a toggle that is on. The page that new send opened takes focus,
+  // whether it was mounted already or the new send mounted it, and only on that new send's place.
+  const [cleared, setCleared] = useState(newSend.count);
   useLayoutEffect(() => {
-    if (newSend !== seenNewSend.current) {
-      seenNewSend.current = newSend;
+    if (newSend.count !== cleared) {
+      setCleared(newSend.count);
       startOver();
     }
-  }, [newSend]);
+    if (newSend.opens) {
+      takeFocus();
+    }
+  }, [newSend.count, newSend.opens]);
 
   const hasRecipients = sender.recipients.length > 0;
   // A label while the file can still be changed, plain text once the list locks it.
@@ -1128,7 +1140,11 @@ export function SendPage({
       0,
     ) / Math.max(sender.recipients.length, 1);
   const status: TransferStatus = unfinished ? "active" : allDone ? "done" : "idle";
-  useEffect(() => onStatus(status), [onStatus, status]);
+  // The page is the only writer of its status: App never sets it. Each report carries the new send
+  // this render had cleared up to, taken from render state, never from a ref read inside the
+  // effect, so even if the effect ran in the render where App bumps the count, it would report the
+  // old one and App would read it as idle.
+  useEffect(() => onStatus({ status, newSend: cleared }), [onStatus, status, cleared]);
   // Asked only once there is a link to wait for, and never during prerender.
   useEffect(() => {
     if (hasRecipients) {
