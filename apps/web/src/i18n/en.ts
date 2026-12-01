@@ -1355,7 +1355,7 @@ export const en = {
             ],
             [
               "",
-              "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key, in this tab's memory until you close it, and in the browser's history until you clear it.",
+              "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key to your file or secret, in this tab's memory until you close it, and in the browser's history until you clear it.",
             ],
             [
               "file",
@@ -1398,7 +1398,7 @@ export const en = {
           lines: [
             [
               "self",
-              "The full link, key included, in the chat, mail or messaging service you send it with. The service's link preview may open the address, but never gets the key, which is after the #. On a page opened from a chat command's reply, a fixed line comes before the link, saying it works once and only while your page is open.",
+              "The full link, key included, in the chat, mail or messaging service you send it with. The service's link preview may open the address, but never gets the key, which is after the #. If you copy or share it with the card's button on a page opened from a chat command's reply, a fixed line comes before the link, saying it works once and only while your page is open.",
             ],
           ],
         },
