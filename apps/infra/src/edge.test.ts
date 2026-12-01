@@ -65,21 +65,12 @@ function onResponse(request: unknown, statusCode = 200, headers: Fields = {}): R
 const values = (headers: Fields) =>
   Object.fromEntries(Object.entries(headers).map(([name, field]) => [name, field.value]));
 
-const caddyHsts =
-  /\(hsts\) \{\n\theader Strict-Transport-Security "([^"]+)"\n\}/.exec(
-    readFileSync(new URL("../box/user-data.sh", import.meta.url), "utf8"),
-  )?.[1] ?? "";
-
 const securityHeaders = {
   "content-security-policy": `default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://${signalName(signals[0]?.id ?? "")} http://127.0.0.1:*`,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
-  "strict-transport-security": caddyHsts,
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
 };
-
-test("the box's Caddyfile still names the HSTS the function sends", () => {
-  assert.equal(caddyHsts, "max-age=31536000; includeSubDomains");
-});
 
 test("every other host goes to https://fidant.se with the same path and query, and HSTS", () => {
   for (const host of [...siteNames.filter((name) => name !== "fidant.se"), "d1.cloudfront.net"]) {

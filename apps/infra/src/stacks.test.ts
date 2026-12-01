@@ -1287,23 +1287,46 @@ test("relay user data sets the relay's inputs, carries no secret and fits Lights
   assert.ok(Buffer.byteLength(userData) < 16 * 1024);
 });
 
-test("the relay keeps the app box's coturn hardening and peer denials, and no static secret", () => {
+test("the relay's coturn keeps its hardening and peer denials, and no static secret", () => {
   const deny = (lines: string[]) => lines.filter((line) => line.startsWith("denied-peer-ip="));
   const userData = renderRelayUserData({ id: "sto" });
   const start = userData.indexOf('\ncat >>"$tmp" <<EOF\n');
   assert.ok(start > 0);
   assert.doesNotMatch(userData, /(turnserver\.conf|\$conf)\.(?!XXXXXX)[A-Za-z]/);
   const relay = userData.slice(start, userData.indexOf("\nEOF\n", start)).split("\n").slice(2);
-  const box = readFileSync(new URL("../box/turnserver.conf", import.meta.url), "utf8").split("\n");
-  assert.equal(deny(box).length, 13);
-  assert.deepEqual(deny(relay), deny(box));
-  const siteSpecific = /^(#|$|listening-port=|tls-listening-port=|realm=|cert=|pkey=)/;
-  const hardening = box.filter((line) => !siteSpecific.test(line));
-  assert.equal(hardening.length, 24);
-  const relayOnly = /^(userdb=|relay-ip=|tls-listening-port=|realm=|cert=|pkey=)/;
-  const shared = relay.filter(
-    (line) => !/^(#|$|listening-port=)/.test(line) && !relayOnly.test(line),
-  );
+  const denials = [
+    "denied-peer-ip=0.0.0.0-0.255.255.255",
+    "denied-peer-ip=10.0.0.0-10.255.255.255",
+    "denied-peer-ip=100.64.0.0-100.127.255.255",
+    "denied-peer-ip=127.0.0.0-127.255.255.255",
+    "denied-peer-ip=169.254.0.0-169.254.255.255",
+    "denied-peer-ip=172.16.0.0-172.31.255.255",
+    "denied-peer-ip=192.168.0.0-192.168.255.255",
+    "denied-peer-ip=::1",
+    "denied-peer-ip=::ffff:0.0.0.0-::ffff:255.255.255.255",
+    "denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff",
+    "denied-peer-ip=2002::-2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+  ];
+  assert.deepEqual(deny(relay), denials);
+  const hardening = [
+    "min-port=49152",
+    "max-port=65535",
+    "use-auth-secret",
+    "total-quota=200",
+    "no-dtls",
+    "no-cli",
+    "no-multicast-peers",
+    "no-tcp-relay",
+    "no-stdout-log",
+    "simple-log",
+    "log-file=/dev/null",
+    ...denials,
+  ];
+  const siteSpecific =
+    /^(#|$|listening-port=|tls-listening-port=|userdb=|relay-ip=|realm=|cert=|pkey=)/;
+  const shared = relay.filter((line) => !siteSpecific.test(line));
   assert.deepEqual([...shared].sort(), [...hardening].sort());
   assert.ok(!relay.some((line) => line.startsWith("static-auth-secret")));
 });
