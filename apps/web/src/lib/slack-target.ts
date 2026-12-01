@@ -87,7 +87,7 @@ export async function slackTarget(
     return undefined;
   }
   const made = seconds * 1000;
-  if (!URL.canParse(responseUrl) || new URL(responseUrl).origin !== ORIGIN) {
+  if (!responseUrl.startsWith(`${ORIGIN}/`) || !URL.canParse(responseUrl)) {
     return undefined;
   }
   if (made > now + SKEW_MS || now - made >= TARGET_LIFE_MS) {

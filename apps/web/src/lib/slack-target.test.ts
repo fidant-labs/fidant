@@ -75,7 +75,17 @@ test("a target that posts anywhere but https://hooks.slack.com is refused", asyn
     "https://evil.example/https://hooks.slack.com/x",
     "https://slack.com/x",
     "https://hooks.slack.com:8443/x",
+    "https://a:b@hooks.slack.com/commands/x",
+    "https://a@hooks.slack.com/commands/x",
     "hooks.slack.com/x",
+    "blob:https://hooks.slack.com/commands/x",
+    "blob:https://a@hooks.slack.com/commands/x",
+    "https:hooks.slack.com/commands/x",
+    "https:/hooks.slack.com/commands/x",
+    "https:\\hooks.slack.com/commands/x",
+    "https://:b@hooks.slack.com/commands/x",
+    "HTTPS://HOOKS.SLACK.COM/commands/x",
+    "https://hooks.slack.com:443/commands/x",
     "",
   ]) {
     assert.equal(
