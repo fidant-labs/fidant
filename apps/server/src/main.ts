@@ -39,7 +39,7 @@ if (relayCheckEnv !== undefined && !/^[1-9]\d{3,8}$/.test(relayCheckEnv)) {
 // The messages name no secret.
 let relays: Relays | undefined;
 try {
-  const list = loadRelays(process.env, existsSync("/var/lib/fidant"));
+  const list = loadRelays(process.env);
   relays =
     list &&
     startRelays(
