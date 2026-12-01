@@ -475,6 +475,8 @@ export const sv: Messages = {
     ask: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt. Den väntar på att du tillåter vårt relä.`,
     allowRelayFor: (name: string) => `Tillåt vårt relä för ${name}`,
+    tooLarge: (name: string) =>
+      `Länken till ${name} öppnades men kunde inte ansluta direkt. Vårt relä tar filer upp till 10 GB, så den här filen kommer bara fram om enheterna kan ansluta direkt.`,
     askTitle: "En länk väntar på dig",
     askBody: "Den kunde inte ansluta direkt. Öppna Fidant för att tillåta vårt relä.",
     fromError: {

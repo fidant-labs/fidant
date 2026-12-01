@@ -309,7 +309,9 @@ export function SendPage({
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(false);
   const [network, setNetwork] = useState<NetworkMessage | undefined>(undefined);
-  const fits = relayFits(text ? 0 : (file?.size ?? 0), network?.relayExempt ?? false);
+  const fitsRelay = (chosen: File | undefined, net: NetworkMessage | undefined) =>
+    relayFits(text ? 0 : (chosen?.size ?? 0), net?.relayExempt ?? false);
+  const fits = fitsRelay(file, network);
   const [textLength, setTextLength] = useState(0);
   const [canAskToNotify, setCanAskToNotify] = useState(false);
   // Step 2 appears on Continue and stays: its links outlive any later change to step 1.
@@ -352,12 +354,16 @@ export function SendPage({
   // server after the `host` that carries its grant (decision 0036).
   const heldTurnRefusalsRef = useRef<{ linkId: string; attempt: string }[]>([]);
 
-  const relayAllowed = () =>
-    allowRelayRef.current &&
-    relayFits(
-      text ? 0 : (fileRef.current?.file.size ?? 0),
-      networkRef.current?.relayExempt ?? false,
-    );
+  // Over 10 GB, never the relay: the server must see what a sender who never allowed it sends.
+  const relayFitsNow = () => fitsRelay(fileRef.current?.file, networkRef.current);
+  const relayAllowed = () => allowRelayRef.current && relayFitsNow();
+  const rehostIfRelayChanges = (change: () => void) => {
+    const before = relayAllowed();
+    change();
+    if (relayAllowed() !== before) {
+      host();
+    }
+  };
 
   const host = () => {
     // The last answer to a `resume` hosts, once the server said which links it gave back.
@@ -550,7 +556,7 @@ export function SendPage({
         if (latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
           sendPath(linkId, connection, "failed");
         }
-        dispatch({ type: "stalled", linkId, allowRelay: allowRelayRef.current });
+        dispatch({ type: "stalled", linkId, allowRelay: relayAllowed() });
       },
       onClose(reason, _detail, name) {
         trace({ t: "peer-closed", link: linkId });
@@ -666,6 +672,9 @@ export function SendPage({
   };
 
   const onAllow = (linkId: string) => {
+    if (!relayFitsNow()) {
+      return;
+    }
     dispatchRef.current({ type: "allow", linkId });
     // The button is gone with the ask; its card's status line takes the focus it held.
     requestAnimationFrame(() =>
@@ -806,9 +815,10 @@ export function SendPage({
           setMail(message.mail);
           break;
         case "network":
-          networkRef.current = message;
+          rehostIfRelayChanges(() => {
+            networkRef.current = message;
+          });
           setNetwork(message);
-          host();
           break;
         case "email":
           dispatch({
@@ -918,11 +928,9 @@ export function SendPage({
     hashAbortRef.current = undefined;
     setFile(chosen);
     if (!chosen) {
-      const before = relayAllowed();
-      fileRef.current = undefined;
-      if (relayAllowed() !== before) {
-        host();
-      }
+      rehostIfRelayChanges(() => {
+        fileRef.current = undefined;
+      });
       setHash({ status: "none" });
       return;
     }
@@ -930,11 +938,9 @@ export function SendPage({
     hashAbortRef.current = controller;
     const sha256 = hashFile(chosen, controller.signal);
     // Hashed once; every recipient's transfer awaits the same promise.
-    const before = relayAllowed();
-    fileRef.current = { file: chosen, sha256 };
-    if (relayAllowed() !== before) {
-      host();
-    }
+    rehostIfRelayChanges(() => {
+      fileRef.current = { file: chosen, sha256 };
+    });
     setHash({ status: "preparing" });
     sha256.then(
       (digest) => {
@@ -1157,7 +1163,7 @@ export function SendPage({
   // One beep when a link asks for the relay, then louder ones, and a notification each time
   // where the sender turned them on. Only fixed text: the system keeps a notification.
   const asking = sender.recipients
-    .filter((r) => r.ask !== undefined)
+    .filter((r) => fits && r.ask !== undefined)
     .map((r) => r.linkId)
     .join();
   // Read when each alert fires, so a language change during an ask doesn't restart its schedule.
@@ -1679,7 +1685,7 @@ export function SendPage({
                   allowRelayRef.current = checked;
                   setAllowRelay(checked);
                   // Ticking it answers every open ask, so no recipient is left waiting.
-                  if (checked) {
+                  if (checked && relayFitsNow()) {
                     dispatchRef.current({ type: "allow" });
                   }
                   host();
@@ -1737,6 +1743,7 @@ export function SendPage({
             statusText={text ? { ...t.send.status, ...t.secret.status } : t.send.status}
             onRemove={onRemove}
             onAllow={onAllow}
+            liftHref={fits ? undefined : liftMailto(network?.address, "size", t.send.liftMail)}
             checks={checks}
             onCheck={onCheck}
             onLater={onLater}

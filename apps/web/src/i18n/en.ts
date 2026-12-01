@@ -521,6 +521,8 @@ export const en = {
     ask: (name: string) =>
       `${name}'s link was opened but couldn't connect directly. It is waiting for you to allow our relay.`,
     allowRelayFor: (name: string) => `Allow our relay for ${name}`,
+    tooLarge: (name: string) =>
+      `${name}'s link was opened but couldn't connect directly. Our relay carries files up to 10 GB, so this file arrives only if the two devices can connect directly.`,
     askTitle: "A link is waiting for you",
     askBody: "It couldn't connect directly. Open Fidant to allow our relay.",
     fromError: {

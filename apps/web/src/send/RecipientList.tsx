@@ -16,7 +16,7 @@
 
 import { maskAddress } from "@fidant/protocol";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button } from "#components/ui/button";
+import { Button, buttonVariants } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import type { Messages } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -129,6 +129,8 @@ type Props = {
   onRemove(linkId: string): void;
   /** The sender allows our relay for the asking link. */
   onAllow(linkId: string): void;
+  /** Set when the file is too large for our relay: a link that can't connect directly says why, with this mailto link. */
+  liftHref: string | undefined;
   /** Open checks by link ID. */
   checks: Readonly<Record<string, CheckView>>;
   /** The sender said the numbers match, or differ. */
@@ -147,6 +149,7 @@ export function RecipientList({
   statusText,
   onRemove,
   onAllow,
+  liftHref,
   checks,
   onCheck,
   onLater,
@@ -231,6 +234,7 @@ export function RecipientList({
             statusText={statusText}
             onRemove={onRemove}
             onAllow={onAllow}
+            liftHref={liftHref}
             check={checks[recipient.linkId]}
             onCompare={
               unanswered(recipient) && checks[recipient.linkId]?.later
@@ -323,6 +327,7 @@ type RowProps = {
   statusText: StatusText;
   onRemove(linkId: string): void;
   onAllow(linkId: string): void;
+  liftHref: string | undefined;
   check: CheckView | undefined;
   /** Opens the safety number's dialog again, while the sender has put it off. */
   onCompare: (() => void) | undefined;
@@ -335,6 +340,7 @@ function RecipientRow({
   statusText,
   onRemove,
   onAllow,
+  liftHref,
   check,
   onCompare,
   chat,
@@ -362,6 +368,8 @@ function RecipientRow({
   const shareable = open && !unmarked(recipient) && !unbound && !recipient.locked;
   const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
   const asked = ask !== undefined;
+  const tooLarge = liftHref !== undefined && (asked || noRelay);
+  const allowable = asked && !tooLarge;
   const blocked = asked || noRelay || noConnect;
   const lost = open && unbound;
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
@@ -433,27 +441,29 @@ function RecipientRow({
             )}
             {status === "declined" && !blocked && <Icon name="declined" />}
             <span>
-              {asked
-                ? t.send.ask(name)
-                : noRelay
-                  ? t.send.noRelay(name)
-                  : noConnect
-                    ? t.send.noConnect(name)
-                    : error === INTERRUPTED
-                      ? statusText.interrupted(name)
-                      : error === TOO_SMALL_FOR_TEXT
-                        ? t.secret.unsendable(name)
-                        : error === CHECK_DIFFERS
-                          ? t.send.check.differed
-                          : error === CHECK_EXPIRED
-                            ? t.send.check.expired
-                            : error === CHECK_LIMIT
-                              ? t.send.check.limit(CHECK_ATTEMPTS)
-                              : error === SENDER_OUTDATED
-                                ? statusText.senderOutdated(name)
-                                : error === RECIPIENT_OUTDATED
-                                  ? statusText.recipientOutdated(name)
-                                  : statusText[status](name)}
+              {tooLarge
+                ? t.send.tooLarge(name)
+                : asked
+                  ? t.send.ask(name)
+                  : noRelay
+                    ? t.send.noRelay(name)
+                    : noConnect
+                      ? t.send.noConnect(name)
+                      : error === INTERRUPTED
+                        ? statusText.interrupted(name)
+                        : error === TOO_SMALL_FOR_TEXT
+                          ? t.secret.unsendable(name)
+                          : error === CHECK_DIFFERS
+                            ? t.send.check.differed
+                            : error === CHECK_EXPIRED
+                              ? t.send.check.expired
+                              : error === CHECK_LIMIT
+                                ? t.send.check.limit(CHECK_ATTEMPTS)
+                                : error === SENDER_OUTDATED
+                                  ? statusText.senderOutdated(name)
+                                  : error === RECIPIENT_OUTDATED
+                                    ? statusText.recipientOutdated(name)
+                                    : statusText[status](name)}
             </span>
           </p>
           {email && mail && (
@@ -485,10 +495,15 @@ function RecipientRow({
           {/* Every button in one row at the card's lower right. Reversed, so the main one
               stays first for the keyboard and sits outermost for the thumb. */}
           <div class="mt-auto flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
-            {asked && (
+            {allowable && (
               <Button type="button" onClick={() => onAllow(linkId)}>
                 {t.send.allowRelayFor(name)}
               </Button>
+            )}
+            {tooLarge && (
+              <a class={buttonVariants({ variant: "link" })} href={liftHref}>
+                {t.send.liftLimit}
+              </a>
             )}
             {onCompare && (
               <Button type="button" aria-label={t.send.check.compareFor(name)} onClick={onCompare}>
@@ -499,7 +514,7 @@ function RecipientRow({
               <Button
                 type="button"
                 // One main button per card: while the sender is asked, that is the answer.
-                variant={asked ? "outline" : "default"}
+                variant={allowable ? "outline" : "default"}
                 aria-label={t.send.copyFor(name)}
                 onClick={() => copy(passed)}
               >

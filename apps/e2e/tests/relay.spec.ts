@@ -1,5 +1,6 @@
 import { constants, createHash, privateDecrypt } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 // ponytail: relative import, not a workspace dependency on the server, for one small function.
@@ -597,6 +598,122 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
   await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
     timeout: 30_000,
   });
+});
+
+/**
+ * Brings a sender (alerts recorded, clock faked) and a relay-only recipient to the stall, then on
+ * past the last alert. Returns the sender's frames from the first `host` that names the link,
+ * without signals, with the link's ID as "link" and no attempt IDs.
+ */
+async function stallFrames(
+  actor: (name: string) => Promise<Actor>,
+  observed: (name: string) => Observed,
+  leaks: Leaks,
+  name: string,
+  pick: (sender: Page) => Promise<void>,
+) {
+  const { context, page: sender } = await actor(name);
+  await context.addInitScript(watchPeers, null);
+  await context.addInitScript(recordAlerts);
+  await sender.clock.install();
+  await sender.goto("/send");
+  await pick(sender);
+  await sender.getByLabel("Who is it for?").fill("Anna");
+  await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
+  const link = (await sender.getByLabel("Link for Anna", { exact: true }).textContent()) ?? "";
+  leaks.watchKey(`${name} link secret`, new URL(link).hash.slice(1));
+  const linkId = new URL(link).pathname.split("/").at(-1) ?? "";
+
+  const recipient = await relayOnly(actor, `${name}-recipient`, "udp");
+  await recipient.clock.install();
+  await recipient.goto(link);
+  const waiting = recipient.getByText(
+    "Couldn't connect directly. Waiting for the sender to allow our relay.",
+  );
+  await expect(async () => {
+    await recipient.clock.fastForward(3000);
+    await expect(waiting).toBeVisible({ timeout: 500 });
+  }).toPass();
+  const card = sender.getByRole("list", { name: "Recipients" });
+  await expect(async () => {
+    await sender.clock.fastForward(3000);
+    await expect(card.getByText("couldn't connect directly")).toBeVisible({ timeout: 500 });
+  }).toPass();
+  // Past the alerts at 1 and 5 minutes: runFor fires every timer due on the way, in order.
+  await sender.clock.runFor(300_000);
+  await expect(waiting).toBeVisible();
+
+  const sent = (await observed(name).records()).flatMap((record) =>
+    record.type === "frame-sent" ? [JSON.parse(record.payload) as Record<string, unknown>] : [],
+  );
+  const named = (ids: unknown) => (ids as string[]).map((id) => (id === linkId ? "link" : id));
+  const first = sent.findIndex((m) => m.t === "host" && named(m.links).includes("link"));
+  expect(first, "a host naming the link").toBeGreaterThanOrEqual(0);
+  const frames = sent
+    .slice(first)
+    .filter((m) => m.t !== "relay")
+    .map(
+      ({ attempt: _attempt, ...m }): Record<string, unknown> => ({
+        ...m,
+        ...("link" in m && { link: named([m.link])[0] }),
+        ...("links" in m && { links: named(m.links) }),
+        ...("turnLinks" in m && { turnLinks: named(m.turnLinks) }),
+      }),
+    );
+  expect(sent.some((m) => m.t === "relay")).toBe(true);
+  return { sender, card, frames };
+}
+
+test("a link over 10 GB sends what a link whose sender never allowed the relay sends", async ({
+  actor,
+  observed,
+  leaks,
+  canary,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Only Chromium was checked to take a 10 GB file by path");
+  test.setTimeout(90_000);
+  const dir = await mkdtemp(join(tmpdir(), "fidant-e2e-over-10-gb-"));
+  try {
+    // Sparse, so it takes no disk. Nothing of it is sent: the attempt never connects.
+    const big = join(dir, "over-10-gb.bin");
+    await writeFile(big, "");
+    await truncate(big, 10_000_000_001);
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+    const small = { name: file.name, mimeType: file.mime, buffer: file.bytes };
+
+    const never = await stallFrames(actor, observed, leaks, "never", (sender) =>
+      chooseFile(sender, small),
+    );
+    await expect(
+      never.card.getByRole("button", { name: "Allow our relay for Anna" }),
+    ).toBeVisible();
+
+    // The box ticked for a small file, then a file over 10 GB in its place.
+    const over = await stallFrames(actor, observed, leaks, "over", async (sender) => {
+      await chooseFile(sender, small);
+      await allowRelay(sender);
+      await sender.locator("#file").setInputFiles(big);
+      const box = sender.getByLabel("Use our relay if needed");
+      await expect(box).not.toBeChecked();
+      await expect(box).toBeDisabled();
+    });
+
+    expect(over.frames).toEqual(never.frames);
+    expect(over.frames.some((m) => m.t === "host" && m.turn === true)).toBe(false);
+    expect(over.frames.some((m) => "turnLinks" in m || m.reason === "turn")).toBe(false);
+    // The card says why instead of asking, and nothing beeps or notifies.
+    await expect(over.card.getByRole("button", { name: /Allow our relay/ })).toHaveCount(0);
+    await expect(over.card.getByText("Our relay carries files up to 10 GB")).toBeVisible();
+    await expect(over.card.getByRole("link", { name: "Ask us to lift the limit" })).toHaveAttribute(
+      "href",
+      /^mailto:/,
+    );
+    await expect.poll(async () => (await alertsOf(never.sender)).beeps).toEqual([1, 2, 3]);
+    expect(await alertsOf(over.sender)).toEqual({ beeps: [], notes: [] });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("a recipient whose direct route connects while it waits for the relay leaves the wait", async ({
