@@ -5,7 +5,7 @@
 // message it sends or receives, and what its peer connection does. Each event adds lines that say
 // who holds what, and until when. A line for something that lasts stays open until the
 // event that ends it, which closes it with the time this page saw that; otherwise its end is what
-// the server or relay is documented to do (apps/server/src/signaling.ts, docs/how-fidant-works.md).
+// the server, relay or CDN is documented to do (apps/server/src/signaling.ts, docs/how-fidant-works.md).
 //
 // The log lives only in page memory and this module uses no network or storage API. It keeps link
 // IDs only as the server logs them, their first 6 characters, and reads each message field by

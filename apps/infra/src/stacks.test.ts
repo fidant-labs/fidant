@@ -1717,17 +1717,21 @@ test("every site name gets an A and an AAAA alias to its zone's distribution, wi
 });
 
 test("the site names keep their construct IDs, so their A records update in place", () => {
-  const ids = Object.keys(dns.findResources(recordSet, { Properties: { Type: "A" } }));
-  for (const zoneName of zoneNames) {
-    for (const name of [zoneName, `www.${zoneName}`]) {
-      const prefix = `${zoneName}${name}A`.replaceAll(".", "");
-      assert.equal(
-        ids.filter((id) => new RegExp(`^${prefix}[0-9A-F]{8}$`).test(id)).length,
-        1,
-        name,
-      );
-    }
-  }
+  const ids = Object.entries(dns.findResources(recordSet, { Properties: { Type: "A" } }))
+    .filter(([, record]) => siteNames.includes(String(record.Properties.Name).replace(/\.$/, "")))
+    .map(([id]) => id)
+    .sort();
+  assert.deepEqual(
+    ids,
+    [
+      "fidanteufidanteuADA050B3B",
+      "fidanteuwwwfidanteuA0D39984D",
+      "fidantorgfidantorgADD05F5B5",
+      "fidantorgwwwfidantorgAB4983E84",
+      "fidantsefidantseAB88C468C",
+      "fidantsewwwfidantseA27B9424D",
+    ].sort(),
+  );
 });
 
 test("a zone with no distribution in pageTargets stops the synth", () => {

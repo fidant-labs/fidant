@@ -161,7 +161,7 @@ test("each documented end reads as a short duration", () => {
     sv: {
       connection: "under anslutningen",
       dropped: "ungefär 1 min",
-      log14d: "14 dagar, oftast borta efter 17",
+      log14d: "14 dagar, oftast borta inom 17",
       notKept: "sparas inte",
       tab: "tills fliken stängs",
       credential5m: "5 min",
