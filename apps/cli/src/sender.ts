@@ -66,6 +66,9 @@ export type SenderOptions = {
   setupTimeoutMs?: number;
 };
 
+/** The seams a test replaces: the signaling client, the peer, its connection class and the setup timeout. */
+export type SenderSeams = Pick<SenderOptions, "connect" | "createPeer" | "rtc" | "setupTimeoutMs">;
+
 export type Sender = {
   readonly file: { name: string; size: number };
   state(): SenderState;
@@ -89,16 +92,6 @@ type Connection = {
 
 export function signalingUrlFor(origin: string): string {
   return `wss://${new URL(origin).host}/signal`;
-}
-
-/** True once a recipient can't change any more without a new join. */
-export function settled(state: SenderState): boolean {
-  return (
-    state.recipients.length > 0 &&
-    state.recipients.every(
-      (r) => r.status === "delivered" || r.status === "failed" || r.status === "declined",
-    )
-  );
 }
 
 /** True once there is a recipient and every one has the file. */

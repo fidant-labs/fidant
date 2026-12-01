@@ -1,9 +1,9 @@
 // `fidant <file>` without the menu (-y): one plain link, sent to the first browser that
 // opens it. A view of the sender in sender.ts.
 
-import { CHECKSUM_MISMATCH, findRecipient } from "@fidant/transfer/sender-state";
+import { CHECKSUM_MISMATCH, findRecipient, type Recipient } from "@fidant/transfer/sender-state";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
-import { createSender, settled } from "./sender.ts";
+import { createSender, type SenderSeams } from "./sender.ts";
 
 export type SendOutcome = "delivered" | "declined" | "mismatch" | "failed" | "timeout";
 
@@ -21,7 +21,23 @@ export type SendOptions = {
   /** Milliseconds to wait while no recipient is on the link; a transfer is never cut off. */
   waitMs?: number;
   signal?: AbortSignal;
+  /** For tests: the sender's seams (sender.ts). */
+  sender?: SenderSeams;
 };
+
+/** How a recipient's transfer ended, or undefined while it can still change. */
+export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
+  switch (recipient.status) {
+    case "delivered":
+      return "delivered";
+    case "declined":
+      return "declined";
+    case "failed":
+      return recipient.error === CHECKSUM_MISMATCH ? "mismatch" : "failed";
+    default:
+      return undefined;
+  }
+}
 
 /** Sends the file at `path` to the first browser that opens the link. */
 export async function send(options: SendOptions): Promise<SendOutcome> {
@@ -34,6 +50,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   let sent = -1;
   let timer: IdleTimer | undefined;
   const sender = await createSender({
+    ...options.sender,
     path: options.path,
     origin: options.origin,
     relay: options.relay ?? false,
@@ -56,16 +73,9 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
         sent = recipient.bytesSent;
         options.onProgress?.(sent, sender.file.size);
       }
-      if (settled(state)) {
-        finish(
-          recipient.status === "delivered"
-            ? "delivered"
-            : recipient.status === "declined"
-              ? "declined"
-              : recipient.error === CHECKSUM_MISMATCH
-                ? "mismatch"
-                : "failed",
-        );
+      const outcome = outcomeOf(recipient);
+      if (outcome) {
+        finish(outcome);
       }
     },
   });
