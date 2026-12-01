@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
 import { load } from "js-yaml";
 
@@ -12,6 +12,7 @@ const parse = (name: string): Record<string, unknown> => {
 const safeEvents = ["push", "pull_request", "schedule", "workflow_dispatch"];
 const reviewCondition = [
   "github.event.pull_request.head.repo.full_name == github.repository &&",
+  "github.event.pull_request.base.ref == 'main' &&",
   `contains(fromJSON('[633855,12341157]'), github.event.pull_request.user.id) &&`,
   "github.event.pull_request.draft == false",
 ].join(" ");
@@ -38,7 +39,7 @@ test("every workflow runs only on push, pull_request, schedule or workflow_dispa
   }
 });
 
-test("the Claude review runs only for maintainers' pull requests from this repository", () => {
+test("the Claude review runs only for maintainers' pull requests from this repository into main", () => {
   const jobs = Object.entries(
     (parse("claude-review.yml").jobs ?? {}) as Record<string, { if?: unknown }>,
   );
@@ -46,5 +47,80 @@ test("the Claude review runs only for maintainers' pull requests from this repos
   for (const [id, job] of jobs) {
     const condition = typeof job.if === "string" ? job.if.replace(/\s+/g, " ").trim() : job.if;
     assert.equal(condition, reviewCondition, `job ${id}`);
+  }
+});
+
+test("the Claude review run fails after posting a review that is not an approval", () => {
+  const jobs = parse("claude-review.yml").jobs as Record<
+    string,
+    { steps?: { name?: string; id?: string; if?: unknown; run?: string }[] }
+  >;
+  const steps = jobs.review?.steps ?? [];
+  const submit = steps.findIndex((s) => s.name === "Submit review");
+  assert.ok(submit >= 0, "no Submit review step");
+  assert.equal(steps[submit]?.id, "submit");
+  assert.match(steps[submit]?.run ?? "", /echo "event=\$event" >> "\$GITHUB_OUTPUT"\n$/);
+  const last = steps.at(-1);
+  assert.equal(steps.length, submit + 2, "the failing step comes right after Submit review");
+  assert.equal(last?.if, "steps.submit.outputs.event != 'APPROVE'");
+  assert.match(last?.run ?? "", /\bexit 1\b/);
+});
+
+test("every nightly leg runs the suite with FIDANT_E2E_LEAK_FULL=1 passed through env -i, and ci.yml never sets it", () => {
+  const jobs = Object.entries(
+    parse("nightly.yml").jobs as Record<
+      string,
+      { env?: Record<string, unknown>; steps?: { name?: string; run?: string }[] }
+    >,
+  );
+  const suites = jobs.filter(([, job]) =>
+    (job.steps ?? []).some((s) => /playwright" test\b/.test(s.run ?? "")),
+  );
+  assert.ok(suites.length > 0, "no nightly job runs the suite");
+  for (const [id, job] of suites) {
+    assert.equal(job.env?.FIDANT_E2E_LEAK_FULL, "1", `job ${id}`);
+    const runs = (job.steps ?? []).filter((s) => /playwright" test\b/.test(s.run ?? ""));
+    for (const step of runs) {
+      const run = step.run ?? "";
+      assert.match(run, /\benv -i\b/, `job ${id}: ${step.name}`);
+      assert.match(
+        run,
+        / FIDANT_E2E_LEAK_FULL="\$FIDANT_E2E_LEAK_FULL" /,
+        `job ${id}: ${step.name} drops FIDANT_E2E_LEAK_FULL at env -i`,
+      );
+    }
+  }
+  assert.doesNotMatch(
+    readFileSync(new URL("ci.yml", dir), "utf8"),
+    /FIDANT_E2E_LEAK_FULL/,
+    "pull request runs stay on the capped base64 needles",
+  );
+});
+
+test("deploy-infra.yml skips a push that changes only Markdown under apps/infra, and no infra code reads Markdown", () => {
+  assert.deepEqual(parse("deploy-infra.yml").on, {
+    push: {
+      branches: ["main"],
+      paths: [
+        "apps/infra/**",
+        "!apps/infra/**/*.md",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        ".node-version",
+        ".github/workflows/deploy-infra.yml",
+      ],
+    },
+  });
+  const infra = new URL("../../infra/", import.meta.url);
+  const files = readdirSync(infra, { recursive: true, encoding: "utf8" }).filter(
+    (path) =>
+      !/(^|\/)(node_modules|cdk\.out)(\/|$)/.test(path) &&
+      !path.endsWith(".md") &&
+      statSync(new URL(path, infra)).isFile(),
+  );
+  assert.ok(files.includes("src/app.ts"), "the walk found no infra code");
+  for (const path of files) {
+    assert.doesNotMatch(readFileSync(new URL(path, infra), "utf8"), /\.md["'`]/i, path);
   }
 });

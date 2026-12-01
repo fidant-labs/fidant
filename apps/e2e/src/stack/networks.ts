@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 // ponytail: relative import, not a workspace dependency on the server, for two small functions.
 import { relaySecret, sealRelaySecret } from "../../../server/src/relay-secret.ts";
@@ -18,10 +19,11 @@ import type { RunningService, Service } from "./service.ts";
 // The simulated networks of networks/compose.yaml, and the server on their public network.
 
 const run = promisify(execFile);
+const composeFile = join(e2eDir, "networks", "compose.yaml");
 const compose = [
   "compose",
   "-f",
-  join(e2eDir, "networks", "compose.yaml"),
+  composeFile,
   ...(process.env.FIDANT_E2E_GHA_CACHE
     ? ["-f", join(e2eDir, "networks", "compose.gha-cache.yaml")]
     : []),
@@ -45,7 +47,10 @@ export const pagesIp = "198.51.100.60";
 export const signalHost = new URL(
   JSON.parse(readFileSync(join(repoRoot, "apps", "web", "signals.json"), "utf8"))[0].url,
 ).hostname;
-/** The node stage of networks/box/Dockerfile, so Dependabot moves the server and the box together. */
+/**
+ * The node stage of networks/box/Dockerfile, so Dependabot moves the server and the box together.
+ * The pages container runs it too, and compose's pull fetches it.
+ */
 export const serverImage =
   /^FROM (\S+) AS node$/m.exec(
     readFileSync(join(e2eDir, "networks", "box", "Dockerfile"), "utf8"),
@@ -70,7 +75,7 @@ export async function routerMode(router: "router-a" | "router-b", mode: RouterMo
 }
 
 /** router-a's address on the public network, which site B sees site A's browsers at. */
-const routerAIp = "198.51.100.2";
+export const routerAIp = "198.51.100.2";
 
 /**
  * Drops UDP between site B and router-a, both ways, as when the route between two browsers goes
@@ -83,6 +88,41 @@ export async function cutRoute(): Promise<void> {
 /** Undoes cutRoute. Does nothing when the route is not cut. */
 export async function restoreRoute(): Promise<void> {
   await run("docker", [...compose, "exec", "-T", "router-b", "/net/router.sh", "uncut", routerAIp]);
+}
+
+/** router-b's address on the public network, which every other site sees site B's browser at. */
+export const routerBIp = "198.51.100.3";
+/** The address renumberSiteB moves router-b to. Free on the public network (compose.yaml). */
+export const routerBNewIp = "198.51.100.4";
+
+/**
+ * Moves router-b to routerBNewIp and flushes its NAT mappings, as when site B's ISP hands out a
+ * new address. b1's open TCP connections and UDP flows go on from the new address with their old
+ * ports, where nothing expects them. router-b keeps its mode.
+ */
+export async function renumberSiteB(): Promise<void> {
+  await run("docker", [
+    ...compose,
+    "exec",
+    "-T",
+    "router-b",
+    "/net/router.sh",
+    "renumber",
+    routerBNewIp,
+  ]);
+}
+
+/** Undoes renumberSiteB, flushing the NAT mappings again. Safe when site B was not renumbered. */
+export async function restoreSiteB(): Promise<void> {
+  await run("docker", [
+    ...compose,
+    "exec",
+    "-T",
+    "router-b",
+    "/net/router.sh",
+    "renumber",
+    routerBIp,
+  ]);
 }
 
 /** Freezes coturn, so STUN and TURN get no answer, as if the relay were down. */
@@ -125,16 +165,16 @@ export async function sendToRelay(payload: Uint8Array): Promise<void> {
 const edgePcap = "/tmp/edge.pcap";
 
 /**
- * Starts capturing every packet on router-a's outside interface, site A's edge. `stop` ends the
+ * Starts capturing every packet on a router's outside interface, its site's edge. `stop` ends the
  * capture and waits for tcpdump to exit; call it from a `finally`, it is safe to call twice.
  * `read` prints the packets that match a tcpdump filter, one per line, once it has stopped.
  */
-export async function captureSiteA(): Promise<{
+export async function captureEdge(router: "router-a" | "router-b"): Promise<{
   stop: () => Promise<void>;
   read: (filter: string) => Promise<string[]>;
 }> {
   const inRouter = (...command: string[]) =>
-    run("docker", [...compose, "exec", "-T", "router-a", ...command]);
+    run("docker", [...compose, "exec", "-T", router, ...command]);
   const stop = () =>
     inRouter(
       "sh",
@@ -143,15 +183,7 @@ export async function captureSiteA(): Promise<{
     ).then(() => undefined);
   // A file left from an earlier capture would pass the wait below before tcpdump starts.
   await inRouter("rm", "-f", edgePcap);
-  await run("docker", [
-    ...compose,
-    "exec",
-    "-d",
-    "router-a",
-    "/net/router.sh",
-    "capture",
-    edgePcap,
-  ]);
+  await run("docker", [...compose, "exec", "-d", router, "/net/router.sh", "capture", edgePcap]);
   // tcpdump writes the file's header once it is capturing.
   try {
     await inRouter(
@@ -295,6 +327,102 @@ export function assertDocker(): void {
   }
 }
 
+// Must match `name:` in networks/compose.yaml (networks.test.ts checks).
+export const projectName = "fidant-e2e";
+
+/** One row of `docker compose ls --all --format json`. */
+type Project = { Name: string; Status: string; ConfigFiles: string };
+
+/**
+ * Another checkout's networks run that has containers: its compose file, and whether all of them
+ * are stopped. `Status` counts containers per state, like `running(9)`, `created(9)` while compose
+ * creates them, or `running(2), exited(7)`. The server container needs no check of its own: it
+ * starts after the project is up and stops before it.
+ */
+export function otherRun(
+  projects: Project[],
+  ownFile: string,
+): { file: string; stopped: boolean } | undefined {
+  const project = projects.find((p) => p.Name === projectName);
+  const files = project?.ConfigFiles.split(",") ?? [];
+  if (project && !files.includes(ownFile)) {
+    const states = project.Status.split(",").map((state) => state.trim().replace(/\(\d+\)$/, ""));
+    const stopped = states.every((state) => state === "exited" || state === "dead");
+    return { file: files[0] || "an unknown checkout", stopped };
+  }
+  return undefined;
+}
+
+const removeCommand = `\`docker rm -f ${serverName}; docker compose -p ${projectName} down --remove-orphans\``;
+
+/**
+ * Waits while another checkout's networks run is going, and fails when one has only stopped
+ * containers on two checks in a row, a dead run's, or still runs after `timeoutMs`. One check
+ * isn't enough: a run's own teardown passes through stopped containers on its way out. Runs can't
+ * overlap: they share container and network names, subnets and host ports, and setup removes what
+ * it finds, which would kill the other run. This checkout's own leftovers are a killed run's, and
+ * setup removes them. A run still building its images has no containers yet, so two runs started
+ * together, or two waiting for the same run, can still both go ahead.
+ */
+export async function waitForOtherRun({
+  list = listProjects,
+  log = (line: string) => console.log(line),
+  intervalMs = 10_000,
+  logEveryMs = 30_000,
+  timeoutMs = 15 * 60_000,
+}: {
+  list?: () => Project[];
+  log?: (line: string) => void;
+  intervalMs?: number;
+  logEveryMs?: number;
+  timeoutMs?: number;
+} = {}): Promise<void> {
+  const start = Date.now();
+  let logged: number | undefined;
+  let stoppedChecks = 0;
+  for (;;) {
+    const other = otherRun(list(), composeFile);
+    const waited = Date.now() - start;
+    if (!other) {
+      if (logged !== undefined) {
+        log(
+          `The other pnpm e2e:networks run ended after ${Math.round(waited / 1000)} s; starting.`,
+        );
+      }
+      return;
+    }
+    stoppedChecks = other.stopped ? stoppedChecks + 1 : 0;
+    if (stoppedChecks >= 2) {
+      throw new Error(
+        `A pnpm e2e:networks run from ${other.file} left stopped containers, on two checks ${Math.round(intervalMs / 1000)} s apart, and runs on one machine can't overlap. Remove them with ${removeCommand}.`,
+      );
+    }
+    if (waited >= timeoutMs) {
+      throw new Error(
+        `Another pnpm e2e:networks run, from ${other.file}, still runs after ${Math.round(timeoutMs / 60_000)} min of waiting. If it no longer runs, remove its containers with ${removeCommand}.`,
+      );
+    }
+    if (logged === undefined || Date.now() - logged >= logEveryMs) {
+      log(
+        `Waiting for another pnpm e2e:networks run, from ${other.file}, to end: runs on one machine can't overlap (${Math.round(waited / 1000)} s so far, gives up after ${Math.round(timeoutMs / 60_000)} min).`,
+      );
+      logged = Date.now();
+    }
+    await sleep(intervalMs);
+  }
+}
+
+function listProjects(): Project[] {
+  return (
+    JSON.parse(
+      execFileSync("docker", ["compose", "ls", "--all", "--format", "json"], {
+        encoding: "utf8",
+        timeout: 15_000,
+      }) || "[]",
+    ) ?? []
+  );
+}
+
 /** Removes the server container and everything compose made. Synchronous, so it can run on exit. */
 function down(): void {
   execFileSync("docker", ["rm", "-f", serverName], { stdio: "ignore" });
@@ -389,6 +517,7 @@ async function startNetworks(): Promise<RunningService> {
     FIDANT_E2E_PAGES_DIR: pagesDir,
     FIDANT_E2E_UID: String(process.getuid?.() ?? 1000),
     FIDANT_E2E_GID: String(process.getgid?.() ?? 1000),
+    FIDANT_E2E_NODE_IMAGE: serverImage,
     // Workers start after global setup and inherit it, like FIDANT_E2E_BASE_URL.
     FIDANT_E2E_TURN_SPKI: createHash("sha256").update(spki).digest("base64"),
   });
@@ -418,7 +547,8 @@ async function startNetworks(): Promise<RunningService> {
   ];
   const relaysFile = join(dir, "relays.json");
   try {
-    // Left over from a run that was killed.
+    // Left over from a run of this checkout that was killed: global setup's waitForOtherRun has
+    // waited out any other checkout's run, or refused it.
     down();
     await Promise.all([fetchImages(), timed("web build", buildPages(pagesDir))]);
     await timed(
@@ -450,6 +580,9 @@ async function startNetworks(): Promise<RunningService> {
       TURN_SECRET_FILE: secretFile,
       RELAYS_FILE: relaysFile,
       RELAY_MASTER_FILE: masterFile,
+      // Test knob: check the relays every 5 s (a check of a relay that doesn't answer takes 5 s more),
+      // so a paused relay counts as down within half a minute.
+      RELAY_CHECK_MS: "5000",
     },
     stop,
   };
@@ -488,12 +621,6 @@ async function fetchImages(): Promise<void> {
       run("docker", [...compose, "pull", "--policy", "missing", "--ignore-buildable", "--quiet"]),
     ),
     timed(
-      "server image pull",
-      run("docker", ["image", "inspect", serverImage]).catch(() =>
-        run("docker", ["pull", "--quiet", serverImage]),
-      ),
-    ),
-    timed(
       "image build",
       run("docker", [...compose, "build"], { maxBuffer: 64 * 1024 * 1024 }),
     ).catch(async (error: { stdout?: string }) => {
@@ -519,7 +646,7 @@ export const dockerServer: Service = {
         const secretDir = dirname(env.TURN_SECRET_FILE ?? "");
         // --init: as PID 1 the server would ignore any signal it has no handler for, such as
         // SIGTERM before it listens, so tini takes PID 1 and forwards docker's signals to it.
-        // ponytail: one server container at a time; a second run on this machine replaces it.
+        // ponytail: one server container at a time; waitForOtherRun holds back a second checkout's run.
         return [
           "docker",
           "run",
@@ -557,6 +684,8 @@ export const dockerServer: Service = {
           "RELAYS_FILE",
           "-e",
           "RELAY_MASTER_FILE",
+          "-e",
+          "RELAY_CHECK_MS",
           serverImage,
           "node",
         ];

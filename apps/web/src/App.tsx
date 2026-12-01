@@ -6,7 +6,9 @@ import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
+import { chatMarker } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
+import { type SendMode, sendLock, sendRoute } from "./lib/send-lock.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import { ReceivePage, type ReceivePreview } from "./receive/ReceivePage.tsx";
 import { SendPage, type SendPreview } from "./send/SendPage.tsx";
@@ -23,6 +25,7 @@ import {
   Page,
   Problem,
   type Route,
+  redirectLinks,
   SECRET_HREF,
 } from "./ui.tsx";
 
@@ -113,8 +116,8 @@ export function App({
     send?: SendPreview;
     secret?: SendPreview;
     receive?: ReceivePreview;
-    /** The page whose state was picked last. */
-    page?: "send" | "secret" | "receive";
+    /** The send mode whose state was picked last: it shows even while the other mode holds a send. */
+    pinned?: SendMode | undefined;
   };
 }) {
   const { t, lang } = useI18n();
@@ -136,6 +139,13 @@ export function App({
   const [place, setPlace] = useState<Place>(() =>
     prerender === undefined ? where() : { path: prerender, hash: "" },
   );
+  // Read once at load, apart from `where`, which keeps fragments out: it holds after the address drops it.
+  const [chat] = useState(() => {
+    const loaded = routeOf(place.path);
+    return prerender === undefined && (loaded === "send" || loaded === "secret")
+      ? chatMarker(location.hash)
+      : "";
+  });
   const [theme, setTheme] = useState(startTheme);
   const chooseTheme = (next: Theme) => {
     applyTheme(next);
@@ -145,36 +155,84 @@ export function App({
   const [sendStatus, setSendStatus] = useState<TransferStatus>("idle");
   const [secretStatus, setSecretStatus] = useState<TransferStatus>("idle");
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
+  // Bumped by "Send a new file or secret": each send page clears itself when it changes.
+  const [newSends, setNewSends] = useState(0);
   const sendOpen = sendStatus === "active";
   const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
-  // One send at a time: while a file or a secret is on its way, both modes' addresses lead to it.
-  const lockedTo = sendOpen === secretOpen ? undefined : sendOpen ? "send" : "secret";
-  const shown = routeOf(place.path);
-  const path =
-    lockedTo &&
-    (shown === "send" || shown === "secret") &&
-    shown !== lockedTo &&
-    // The dev panel shows the page it picked, whatever the other one holds.
-    shown !== preview?.page
-      ? lockedTo === "send"
-        ? FILE_HREF
-        : SECRET_HREF
-      : place.path;
+  // One send at a time (lib/send-lock.ts): computed here once, for the address, the header and both
+  // pages. It holds until a finished send is cleared; the header's live dot shows only while one is on
+  // its way.
+  const lock = sendLock({ send: sendStatus, secret: secretStatus });
+  /** The path an English path shows under the lock. */
+  const locked = (to: string) => {
+    const shown = routeOf(to);
+    if (shown !== "send" && shown !== "secret") {
+      return to;
+    }
+    const routed = sendRoute(shown, lock, preview?.pinned);
+    return routed === shown ? to : routed === "send" ? FILE_HREF : SECRET_HREF;
+  };
+  const path = locked(place.path);
   const route = routeOf(path);
+  // How many times the lock has led to the send it holds, from a link or from Back and Forward, so
+  // each time is announced, not just the first.
+  const [rerouted, setRerouted] = useState(0);
+  // A lock that ends starts the count over, so the next send announces nothing until it redirects.
+  useEffect(() => {
+    if (lock === undefined) {
+      setRerouted(0);
+    }
+  }, [lock]);
+  // A link into the mode that isn't open leads to the open one before its history entry is made,
+  // so following it from that page adds no second entry for the same page.
+  useLayoutEffect(() => {
+    redirectLinks((href) => {
+      const target = new URL(href, location.href);
+      const bare = barePath(target.pathname);
+      const to = locked(bare);
+      if (to === bare) {
+        return href;
+      }
+      setRerouted((n) => n + 1);
+      return route === routeOf(to) ? location.href : localizedPath(to, lang) + chat;
+    });
+    return () => redirectLinks((href) => href);
+  }, [lock, route, lang, preview?.pinned]);
   // Before paint, so the address never shows the mode that didn't open.
   useLayoutEffect(() => {
     if (path !== place.path) {
-      history.replaceState(history.state, "", localizedPath(path, lang));
+      history.replaceState(history.state, "", localizedPath(path, lang) + chat);
       setPlace(where());
+      setRerouted((n) => n + 1);
     }
   }, [path, place]);
-  const status = overallStatus([sendStatus, secretStatus, receiveStatus]);
+  // Offered once every link of the held send has delivered: clears both send pages and opens file
+  // mode. Both statuses go idle here, so the lock ends in the same render that shows the file page.
+  const startNewSend = () => {
+    if (sendStatus === "active" || secretStatus === "active") {
+      return;
+    }
+    setSendStatus("idle");
+    setSecretStatus("idle");
+    setNewSends((n) => n + 1);
+    if (route !== "send") {
+      // Past navigate(): its link rule still holds the lock that this render ends.
+      history.pushState(null, "", localizedPath(FILE_HREF, lang) + chat);
+      setPlace(where());
+    }
+  };
+  // Without Web Crypto the send, secret and receive pages show only the secure-connection screen.
+  const holdsTransfer = route === "send" || route === "secret" || route === "receive";
+  const insecureShown = !secure && holdsTransfer;
+  const icon = insecureShown
+    ? "insecure"
+    : overallStatus([sendStatus, secretStatus, receiveStatus]);
   useEffect(() => {
     document
       .querySelector('link[rel="icon"][type="image/svg+xml"]')
-      ?.setAttribute("href", faviconHref(status));
-  }, [status]);
+      ?.setAttribute("href", faviconHref(icon, theme));
+  }, [icon, theme]);
   // Holds the key, so it stays out of the DOM: the link back shows only the path.
   const receiveUrl = useRef("");
   const away =
@@ -199,7 +257,7 @@ export function App({
   }, [lang]);
 
   useEffect(() => {
-    document.title = pageTitle(t, path);
+    document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path);
     const description = pageDescription(t, path);
     document.querySelector('meta[name="description"]')?.setAttribute("content", description);
     if (route !== "receive" && route !== "notFound") {
@@ -210,7 +268,7 @@ export function App({
       set('link[rel="alternate"][hreflang="sv"]', "sv");
       set('link[rel="alternate"][hreflang="x-default"]', "en");
     }
-  }, [path, route, t, lang]);
+  }, [path, route, t, lang, insecureShown]);
 
   // A page change hides the focused link, so focus moves to the new page's or section's heading.
   const firstRoute = useRef(true);
@@ -236,7 +294,6 @@ export function App({
     heading.focus({ preventScroll: target !== null });
   }, [place]);
 
-  const holdsTransfer = route === "send" || route === "secret" || route === "receive";
   if (holdsTransfer) {
     kept.current.add(route);
   }
@@ -246,44 +303,70 @@ export function App({
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
-      <Header current={route} open={{ send: sendOpen, secret: secretOpen }} />
-      <div class="flex-1">
-        {route === "landing" && <LandingPage />}
-        {/* The privacy page uses no crypto, so it opens even without a secure connection. */}
-        {route === "privacy" && <PrivacyPage />}
-        {route === "how" && <HowPage path={path} />}
-        {(route === "about" || route === "terms" || route === "security") && (
-          <InfoPage page={route} />
-        )}
-        {route === "notFound" && <NotFoundPage />}
-        {!secure && holdsTransfer && <InsecurePage />}
-        {secure && kept.current.has("receive") && (
-          <div id="receive" hidden={route !== "receive"}>
-            <ReceivePage onStatus={setReceiveStatus} preview={preview?.receive} />
-          </div>
-        )}
-        {secure && kept.current.has("send") && (
-          <div hidden={route !== "send"} inert={prerender !== undefined}>
-            <SendPage
-              kind="file"
-              onStatus={setSendStatus}
-              preview={preview?.send}
-              shown={route === "send"}
-            />
-          </div>
-        )}
-        {secure && kept.current.has("secret") && (
-          <div hidden={route !== "secret"} inert={prerender !== undefined}>
-            <SendPage
-              kind="text"
-              onStatus={setSecretStatus}
-              preview={preview?.secret}
-              shown={route === "secret"}
-            />
-          </div>
-        )}
+      <Header current={route} lock={lock} live={sendOpen || secretOpen} />
+      {/* From lg, an open traces panel (TraceDrawer) sits in the slot beside the pages, in the
+          page's flow above the footer. The pages run under it only as far as their column must to clear
+          it (styles.css), so on a wide enough screen the column stays where it was. */}
+      <div class="flex-1 lg:flex">
+        <div class="min-w-0 lg:flex-1">
+          {route === "landing" && <LandingPage />}
+          {/* The privacy page uses no crypto, so it opens even without a secure connection. */}
+          {route === "privacy" && <PrivacyPage />}
+          {route === "how" && <HowPage path={path} />}
+          {(route === "about" || route === "terms" || route === "security") && (
+            <InfoPage page={route} />
+          )}
+          {route === "notFound" && <NotFoundPage />}
+          {insecureShown && <InsecurePage />}
+          {secure && kept.current.has("receive") && (
+            <div id="receive" hidden={route !== "receive"}>
+              <ReceivePage
+                onStatus={setReceiveStatus}
+                preview={preview?.receive}
+                shown={route === "receive"}
+              />
+            </div>
+          )}
+          {secure && kept.current.has("send") && (
+            <div hidden={route !== "send"} inert={prerender !== undefined}>
+              <SendPage
+                kind="file"
+                chat={chat}
+                locked={lock !== undefined}
+                onStatus={setSendStatus}
+                newSend={newSends}
+                onNewSend={startNewSend}
+                preview={preview?.send}
+                shown={route === "send"}
+              />
+            </div>
+          )}
+          {secure && kept.current.has("secret") && (
+            <div hidden={route !== "secret"} inert={prerender !== undefined}>
+              <SendPage
+                kind="text"
+                chat={chat}
+                locked={lock !== undefined}
+                onStatus={setSecretStatus}
+                newSend={newSends}
+                onNewSend={startNewSend}
+                preview={preview?.secret}
+                shown={route === "secret"}
+              />
+            </div>
+          )}
+        </div>
+        <div
+          id="traces-slot"
+          class="hidden overflow-x-clip lg:w-[24rem] lg:flex-none lg:has-[>*]:block"
+        />
       </div>
       <Footer theme={theme} onTheme={chooseTheme} />
+      {/* Someone who picked the other mode lands back on this send; say why instead of seeming to
+          ignore the click. A new node each time, so a repeat is announced too. */}
+      <p class="sr-only" role="status">
+        {lock !== undefined && rerouted > 0 && <span key={rerouted}>{t.send.mode.locked}</span>}
+      </p>
       <div
         role="status"
         data-pill-wrap

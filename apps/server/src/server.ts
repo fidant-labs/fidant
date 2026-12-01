@@ -8,7 +8,8 @@ import { extname, join, resolve, sep } from "node:path";
 import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
 import { attachSignaling, type Logger } from "./signaling.ts";
-import { type IceConfig, iceServersFor } from "./turn.ts";
+import { type Slack, slackAnswer, slackBodyCap } from "./slack.ts";
+import { hasTurn, type IceConfig, iceServersFor } from "./turn.ts";
 
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -168,6 +169,67 @@ export function serveRelays(relays: Relays | undefined, next: RequestListener): 
   };
 }
 
+function readCapped(req: IncomingMessage, cap: number, ms: number): Promise<Buffer | undefined> {
+  return new Promise((finish) => {
+    const timer = setTimeout(() => {
+      req.destroy();
+      done(undefined);
+    }, ms);
+    const done = (body: Buffer | undefined) => {
+      clearTimeout(timer);
+      finish(body);
+    };
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const onData = (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > cap) {
+        req.off("data", onData);
+        done(undefined);
+        return;
+      }
+      chunks.push(chunk);
+    };
+    req.on("data", onData);
+    req.once("end", () => done(Buffer.concat(chunks)));
+    req.once("error", () => done(undefined));
+  });
+}
+
+/** Answers POST /slack/command while both Slack secrets and PUBLIC_ORIGIN are set, and passes the rest to `next`. */
+export function serveSlack(
+  slack: Slack | undefined,
+  origin: string | undefined,
+  next: RequestListener,
+  readMs = 10_000,
+): RequestListener {
+  if (slack === undefined || origin === undefined) {
+    return next;
+  }
+  return (req, res) => {
+    if (URL.parse(req.url ?? "/", "https://localhost")?.pathname !== "/slack/command") {
+      next(req, res);
+      return;
+    }
+    const headers = { "cache-control": "no-store", ...securityHeaders };
+    if (req.method !== "POST") {
+      res.writeHead(405, { allow: "POST", ...headers }).end();
+      return;
+    }
+    readCapped(req, slackBodyCap, readMs)
+      .then((body) => {
+        if (body === undefined) {
+          res.writeHead(413, { connection: "close", ...headers }).end();
+          return;
+        }
+        const { status, json } = slackAnswer(slack, req.headers, body, origin, Date.now());
+        res.writeHead(status, json ? { "content-type": "application/json", ...headers } : headers);
+        res.end(json);
+      })
+      .catch(() => res.destroy());
+  };
+}
+
 export function ensureCert(dir: string, hosts: string[]): { key: Buffer; cert: Buffer } {
   const keyPath = join(dir, "key.pem");
   const certPath = join(dir, "cert.pem");
@@ -212,6 +274,7 @@ export function startServer(options: {
   proxies?: BlockList | undefined;
   startingMs?: number | undefined;
   keepAliveMs?: number | undefined;
+  slack?: Slack | undefined;
 }): Promise<{ server: Server; signaling: { close(): void } }> {
   const ms = options.keepAliveMs;
   const server = createServer(
@@ -219,12 +282,20 @@ export function startServer(options: {
       ...ensureCert(options.certDir, options.hosts),
       ...(ms === undefined ? {} : { keepAliveTimeout: ms, headersTimeout: ms + 1000 }),
     },
-    serveRelays(options.relays, options.root === undefined ? notFound : serveStatic(options.root)),
+    serveSlack(
+      options.slack,
+      options.siteOrigin,
+      serveRelays(
+        options.relays,
+        options.root === undefined ? notFound : serveStatic(options.root),
+      ),
+    ),
   );
   const signaling = attachSignaling(server, {
     log: options.log ?? (() => {}),
     iceServers: (turn) =>
       options.relays ? options.relays.ice(turn) : iceServersFor(options.ice, Date.now(), turn),
+    relayUp: () => (options.relays ? options.relays.up() : hasTurn(options.ice)),
     mail: options.mail,
     siteOrigin: options.siteOrigin,
     proxies: options.proxies,

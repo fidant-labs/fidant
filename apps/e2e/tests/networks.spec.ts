@@ -16,9 +16,11 @@ import { LIMITS } from "../../server/src/signaling.ts";
 import { turnCredentials } from "../../server/src/turn.ts";
 import {
   type Actor,
+  allowRelay,
   canaryFile,
   canaryKey,
   chooseFile,
+  continueToLinks,
   delivered as deliveredRow,
   expect,
   type Leaks,
@@ -35,7 +37,7 @@ import {
   albIp,
   applyRelaySecret,
   boxOrigin,
-  captureSiteA,
+  captureEdge,
   clientAddresses,
   cutRoute,
   inBox,
@@ -47,8 +49,12 @@ import {
   relayHost,
   relayIp,
   remoteBrowsers,
+  renumberSiteB,
   restoreRoute,
+  restoreSiteB,
   resumeRelay,
+  routerAIp,
+  routerBNewIp,
   routerMode,
   sendToRelay,
   serverIp,
@@ -83,6 +89,8 @@ interface Scenario {
   progress?: true;
   /** Share a secret from /send/secret instead of a file. Not with `progress`. */
   secret?: true;
+  /** Leave the relay unticked: the pages ask, the sender allows, and the recipient joins again alone. */
+  ask?: true;
   /** Both browsers are in site A: check that only signaling and STUN crossed its edge. */
   staysInSite?: true;
 }
@@ -109,6 +117,14 @@ const scenarios: Scenario[] = [
     recipient: "b1",
     routerB: "symmetric",
     path: /relay/,
+  },
+  {
+    title: "symmetric NAT, relay off until the sender allows it",
+    sender: "a1",
+    recipient: "b1",
+    routerB: "symmetric",
+    path: /relay/,
+    ask: true,
   },
   {
     title: "UDP blocked",
@@ -241,6 +257,20 @@ async function expectHonestProgress(
 
 const sizeOf = async (file: string) => (await readFile(file).catch(() => Buffer.alloc(0))).length;
 
+/** Whether the server counts any relay as up. It checks them every 5 s here (RELAY_CHECK_MS), and a check of a relay that doesn't answer takes 5 s more. */
+const someRelayUp = async () =>
+  (
+    JSON.parse(
+      await inRelay("curl", "-sk", "--max-time", "10", `https://${serverIp}/relay-status`),
+    ) as { id: string; up: boolean }[]
+  ).some((relay) => relay.up);
+
+/** Resumes coturn and waits until the server offers a relay again, so the next test finds one. */
+const relayBack = async () => {
+  await resumeRelay();
+  await expect.poll(someRelayUp, { timeout: 30_000, intervals: [1_000] }).toBe(true);
+};
+
 test.describe.configure({ timeout: 90_000 });
 
 test("the leak scan sees what reaches coturn", async ({ leaks, canary }) => {
@@ -268,7 +298,7 @@ for (const row of scenarios) {
     const path = row.path;
     if (path === "none") {
       // Paused, not stopped: coturn keeps its address, so packets to it go unanswered.
-      test.afterEach(resumeRelay);
+      test.afterEach(relayBack);
 
       test("says it couldn't connect, and nothing goes another way", async ({
         actor,
@@ -278,7 +308,6 @@ for (const row of scenarios) {
         baseURL,
       }) => {
         await routerMode("router-b", row.routerB);
-        await pauseRelay();
         const stdoutStart = await sizeOf(serverStdoutLog);
         const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
         const name = makeName(leaks, canary, "Anna");
@@ -291,8 +320,9 @@ for (const row of scenarios) {
           mimeType: file.mime,
           buffer: file.bytes,
         });
+        await allowRelay(sender.page);
         await sender.page.getByLabel("Who is it for?").fill(name);
-        await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
+        await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
         const link =
           (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
         leaks.watchKey("link secret", new URL(link).hash.slice(1));
@@ -301,8 +331,36 @@ for (const row of scenarios) {
         await recordPeerConnections(recipient.context);
         let downloads = 0;
         recipient.page.on("download", () => downloads++);
+        // Paused only now: the server still counts the relay as up when the recipient joins, so
+        // `joined` offers a relay that doesn't answer. Two failed checks, 10 s or more, take it down.
+        await pauseRelay();
+        const pausedAt = Date.now();
         await recipient.page.goto(link);
-        // Exact: "Couldn't connect" alone also matches the server panel.
+        // The sender's page makes its connection on `joined`.
+        await expect
+          .poll(async () => (await readPeerConnections(sender.page)).length, { timeout: 5_000 })
+          .toBeGreaterThan(0);
+        // The row needs a `joined` that offered the paused relay. That is a race this test can lose
+        // if the page loads slowly (FID-357), so a loss says how long the pause had lasted.
+        const joined = (await observed("recipient").records()).flatMap((record) => {
+          if (record.type !== "frame-received") {
+            return [];
+          }
+          const message = JSON.parse(record.payload) as {
+            t?: string;
+            iceServers?: { urls: string[] }[];
+          };
+          return message.t === "joined" ? [{ at: Date.parse(record.time), message }] : [];
+        })[0];
+        expect(joined, "the recipient got no `joined`").toBeDefined();
+        const relayUrls = (joined?.message.iceServers ?? [])
+          .flatMap((server) => server.urls)
+          .filter((url) => /^turns?:/.test(url));
+        expect(
+          relayUrls.length,
+          `\`joined\` came ${(((joined?.at ?? pausedAt) - pausedAt) / 1000).toFixed(1)} s after coturn was paused and offered no relay: the server had already counted it down (two failed checks, 10 s or more), so the page loaded too slowly for this row.`,
+        ).toBeGreaterThan(0);
+        // Exact: the problem's title alone, not a longer text that contains it.
         await expect(
           recipient.page.getByText("Couldn't connect to the sender's computer", { exact: true }),
         ).toBeVisible({ timeout: 45_000 });
@@ -342,7 +400,7 @@ for (const row of scenarios) {
       // ponytail: 512 KiB: SCTP over this link moves about 50 KB/s, and it still shows 10 steps.
       const size = row.progress ? 512 * 1024 + 1 : 300_001;
       const name = makeName(leaks, canary, "Anna");
-      const edge = row.staysInSite ? await captureSiteA() : undefined;
+      const edge = row.staysInSite ? await captureEdge("router-a") : undefined;
 
       try {
         const sender = await actor("sender");
@@ -354,6 +412,7 @@ for (const row of scenarios) {
           leaks.watchContent("text", sent);
           await sender.page.goto("/send/secret");
           await sender.page.getByLabel("Your secret").fill(sent);
+          await continueToLinks(sender.page);
         } else {
           const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
           sent = sha256Hex(file.bytes);
@@ -364,8 +423,11 @@ for (const row of scenarios) {
             buffer: file.bytes,
           });
         }
+        if (!row.ask) {
+          await allowRelay(sender.page);
+        }
         await sender.page.getByLabel("Who is it for?").fill(name);
-        await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
+        await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
         const link =
           (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
         leaks.watchKey("link secret", new URL(link).hash.slice(1));
@@ -373,6 +435,19 @@ for (const row of scenarios) {
         const recipient = await actor("recipient");
         await recordPeerConnections(recipient.context);
         await recipient.page.goto(link);
+        if (row.ask) {
+          // Real timers: both pages give up on a direct path 3 s after the answer.
+          await expect(
+            recipient.page.getByText(
+              "Couldn't connect directly. Waiting for the sender to allow our relay.",
+            ),
+          ).toBeVisible({ timeout: 30_000 });
+          await expect(recipient.page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+          await sender.page
+            .getByRole("button", { name: `Allow our relay for ${name}`, exact: true })
+            .click({ timeout: 30_000 });
+          // From here the recipient presses nothing before Download.
+        }
         if (row.secret) {
           const show = recipient.page.getByRole("button", { name: "Show", exact: true });
           await expect(show).toBeVisible({ timeout: 45_000 });
@@ -435,6 +510,72 @@ for (const row of scenarios) {
   });
 }
 
+// No relay up: the server stops offering one only after its checks fail twice in a row, so this
+// waits for that and then for the checks to find coturn again.
+test.describe("no relay up", () => {
+  test.use({
+    remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
+  });
+
+  test("shows no ask, and both pages say the relay wasn't used", async ({
+    actor,
+    leaks,
+    canary,
+  }) => {
+    test.setTimeout(150_000);
+    let failure: unknown;
+    try {
+      await routerMode("router-b", "symmetric");
+      await pauseRelay();
+      await expect.poll(someRelayUp, { timeout: 40_000, intervals: [1_000] }).toBe(false);
+      const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
+      const name = makeName(leaks, canary, "Anna");
+
+      const sender = await actor("sender");
+      await sender.page.goto("/send");
+      await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+      await sender.page.getByLabel("Who is it for?").fill(name);
+      await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
+      const link =
+        (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+      leaks.watchKey("link secret", new URL(link).hash.slice(1));
+
+      const recipient = await actor("recipient");
+      await recipient.page.goto(link);
+      // The sender's 20 s setup timeout ends the attempt.
+      await expect(
+        sender.page
+          .getByRole("list", { name: "Recipients" })
+          .getByText(
+            `${name}'s link was opened but couldn't connect directly, and our relay isn't available right now.`,
+          ),
+      ).toBeVisible({ timeout: 45_000 });
+      await expect(
+        recipient.page.getByText("Couldn't connect directly to the sender", { exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(
+        sender.page.getByRole("button", { name: `Allow our relay for ${name}`, exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        recipient.page.getByText("Waiting for the sender to allow our relay."),
+      ).toHaveCount(0);
+    } catch (error) {
+      failure = error;
+      throw error;
+    } finally {
+      // An error thrown here would replace the test's own, so a relay that stays down keeps both.
+      await relayBack().catch((relayError: unknown) => {
+        throw failure === undefined
+          ? relayError
+          : new AggregateError(
+              [failure, relayError],
+              `${String(failure)}\n\nThen the relay didn't come back: ${String(relayError)}`,
+            );
+      });
+    }
+  });
+});
+
 // Decision 0031: a route that drops mid-transfer and comes back is recovered by an ICE restart on
 // the same connection. The sender refuses the relay, so only the restored route can carry the file.
 test.describe("a route cut mid-transfer", () => {
@@ -456,10 +597,8 @@ test.describe("a route cut mid-transfer", () => {
     await recordPeerConnections(sender.context);
     await sender.page.goto("/send");
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
-    await sender.page.getByText("Connection options", { exact: true }).press("Enter");
-    await sender.page.getByLabel("Use our relay if needed").uncheck();
     await sender.page.getByLabel("Who is it for?").fill(name);
-    await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
+    await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link =
       (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
     leaks.watchKey("link secret", new URL(link).hash.slice(1));
@@ -565,6 +704,219 @@ test.describe("a route cut mid-transfer", () => {
   });
 });
 
+// Decision 0033: site B's public address changes mid-transfer, so b1's signaling socket and its
+// peer-to-peer flow both die at once. Its page takes its attempt back on a new socket, and the
+// sender's ICE restart (0031) finds the new address. On the pages of the edge function, so b1's
+// socket goes through alb, the stand-in for the load balancer, as it will on fidant.se.
+test.describe("a public address that changes mid-transfer", () => {
+  test.use({
+    baseURL: boxOrigin,
+    hostRules: `MAP fidant.se ${pagesIp}`,
+    remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
+  });
+
+  test("is recovered by a socket takeover and an ICE restart, without starting over", async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    await routerMode("router-b", "lossy");
+    // As in the route cut: about 20 s over `lossy`, so the change lands mid-transfer, and the
+    // outage still fits the 60 s download wait and expectHonestProgress's deadline.
+    const size = 1024 * 1024 + 1;
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
+    const name = makeName(leaks, canary, "Anna");
+
+    const sender = await actor("sender");
+    await recordPeerConnections(sender.context);
+    await sender.page.goto("/send");
+    await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
+    // Only the new address can carry the rest of the file: the relay is off by default.
+    await sender.page.getByLabel("Who is it for?").fill(name);
+    await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
+    const link =
+      (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
+    leaks.watchKey("link secret", new URL(link).hash.slice(1));
+
+    const recipient = await actor("recipient");
+    await recordPeerConnections(recipient.context);
+    await recipient.page.goto(link);
+    const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
+    const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+    await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+    await downloadButton.click();
+
+    const frames = async (who: string, direction: "frame-sent" | "frame-received") =>
+      (await observed(who).records()).flatMap((record) =>
+        record.type === direction && !record.base64
+          ? [JSON.parse(record.payload) as Record<string, unknown> & { t: string }]
+          : [],
+      );
+    const sockets = async (who: string) =>
+      (await observed(who).records()).filter((record) => record.type === "websocket-open");
+    const received = async () =>
+      (
+        await recipient.page
+          .getByLabel("Download progress", { exact: true })
+          .evaluateAll((els) => els.map((el) => (el as HTMLProgressElement).value))
+      )[0] ?? 0;
+
+    const progress = expectHonestProgress(sender.page, recipient.page, size, name);
+    // Awaited below, once the file is in.
+    progress.catch(() => {});
+    await expect.poll(received, { timeout: 30_000 }).toBeGreaterThan(0);
+    expect(await sockets("recipient")).toHaveLength(1);
+
+    // The routers are shared across the run, so site B gets its address back whatever happens.
+    const edge = await captureEdge("router-b");
+    let stalled = 0;
+    try {
+      await renumberSiteB();
+      // A new socket from the new address, which took the attempt back.
+      await expect
+        .poll(async () => (await sockets("recipient")).length, { timeout: 45_000 })
+        .toBe(2);
+      stalled = await received();
+      await expect
+        .poll(
+          async () =>
+            (await frames("recipient", "frame-sent")).filter((m) => m.t === "resume").length,
+          {
+            timeout: 15_000,
+          },
+        )
+        .toBe(1);
+      // The rest of the file arrives over the new address, on top of what came before.
+      await expect.poll(received, { timeout: 45_000 }).toBeGreaterThan(stalled);
+      await progress;
+      await edge.stop();
+
+      // 0033's assumption: the old TCP connection's next segment, now from the new address,
+      // matched nothing at alb and got a reset (RFC 9293, section 3.10.7.1).
+      expect(
+        await edge.read(
+          `tcp and src host ${albIp} and src port 443 and dst host ${routerBNewIp} and tcp[tcpflags] & tcp-rst != 0`,
+        ),
+        "a reset from alb to the new address",
+      ).not.toEqual([]);
+      // The new socket and the peer-to-peer flow left from the new address.
+      expect(
+        await edge.read(`tcp and src host ${routerBNewIp} and dst host ${albIp} and dst port 443`),
+        "signaling from the new address",
+      ).not.toEqual([]);
+      expect(
+        await edge.read(`udp and src host ${routerBNewIp} and dst host ${routerAIp}`),
+        "peer-to-peer from the new address",
+      ).not.toEqual([]);
+
+      // Checked before site B gets its address back: the recipient's page keeps its connection
+      // open for a few seconds after the file, and the restore would break its route again.
+      await expect(recipient.page.getByText(verifiedText)).toBeVisible();
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+      await expect(recipient.page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+      await expect(
+        sender.page.getByText(`The transfer through ${name}'s link was interrupted`),
+      ).toHaveCount(0);
+      for (const who of ["sender", "recipient"]) {
+        const hosts = new Set((await sockets(who)).map((record) => new URL(record.url).host));
+        expect([...hosts], `${who} socket hosts`).toEqual([signalHost]);
+      }
+      expect(await sockets("sender"), "sender sockets").toHaveLength(1);
+
+      // One attempt: every join is the first one again, and every message names one attempt.
+      const sentByRecipient = await frames("recipient", "frame-sent");
+      const joins = sentByRecipient.filter((m) => m.t === "join").map((m) => JSON.stringify(m));
+      expect(new Set(joins).size, "every join is the first one again").toBe(1);
+      const got = {
+        sender: await frames("sender", "frame-received"),
+        recipient: await frames("recipient", "frame-received"),
+      };
+      expect(
+        got.recipient.filter((m) => m.t === "host-gone"),
+        "host-gone",
+      ).toHaveLength(0);
+      const attempts = new Set(
+        [...got.sender, ...got.recipient, ...sentByRecipient]
+          .filter((m) => ["join", "joined", "resume"].includes(m.t))
+          .map((m) => m.attempt),
+      );
+      expect([...attempts], "attempt IDs").toHaveLength(1);
+
+      for (const [who, page] of [
+        ["sender", sender.page],
+        ["recipient", recipient.page],
+      ] as const) {
+        // One connection per page, which got a new ICE password: the restart, not a new attempt.
+        const connections = await readPeerConnections(page);
+        expect(connections.length, `${who} peer connections`).toBe(1);
+        const events = connections[0]?.events ?? [];
+        const before = events.find((event) => event.state === "connected")?.pwd;
+        const after = events.at(-1);
+        expect(before, `${who} ICE password before the change`).toBeTruthy();
+        expect(after?.state, `${who} ends connected`).toBe("connected");
+        expect(after?.pwd, `${who} ICE password after the change`).toBeTruthy();
+        expect(after?.pwd, `${who} ICE password after the change`).not.toBe(before);
+        for (const pwd of new Set(events.map((event) => event.pwd))) {
+          if (pwd) {
+            leaks.watchKey(`${who} ICE pwd`, pwd);
+          }
+        }
+        expect(
+          connections.flatMap((pc) => pc.gathered),
+          `${who} gathered`,
+        ).not.toContain("relay");
+      }
+      await expect
+        .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
+        .toMatch(/^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/);
+    } finally {
+      try {
+        await edge.stop();
+      } finally {
+        await restoreSiteB();
+      }
+    }
+
+    // Each resume token may appear only in the `resume` frames about its link, and the signaling
+    // container logs a `resumed` line but never a token.
+    const tokens = [
+      ...(await frames("sender", "frame-received")),
+      ...(await frames("recipient", "frame-received")),
+    ].flatMap((m) =>
+      m.t === "resume" && typeof m.token === "string"
+        ? [{ token: m.token, link: String(m.link) }]
+        : [],
+    );
+    expect(tokens, "resume tokens handed out").toHaveLength(3);
+    let lines: string[] = [];
+    await expect
+      .poll(async () => {
+        const logs = await signalLogs();
+        await writeFile(signalLog, logs);
+        lines = logs.split("\n").filter(Boolean);
+        return lines.some((line) => line.startsWith('{"event":"resumed"'));
+      })
+      .toBe(true);
+    expect(checkServerLog(lines, serverLogAllowlist)).toEqual([]);
+    for (const [index, { token, link: id }] of tokens.entries()) {
+      leaks.watchKey(`resume token ${index}`, token, "K", {
+        link: id,
+        frames: ["received resume", "sent resume"],
+      });
+      expect(
+        lines.some((line) => line.includes(token)),
+        `resume token ${index} in the log`,
+      ).toBe(false);
+    }
+    await expectSignaling(observed, baseURL);
+  });
+});
+
 /**
  * One `journalctl -o json --all` entry. MESSAGE is a byte array when it is not valid UTF-8 text;
  * without --all it would also be null when over 4096 bytes.
@@ -615,8 +967,9 @@ test.describe("the box", () => {
       mimeType: file.mime,
       buffer: file.bytes,
     });
+    await allowRelay(sender.page);
     await sender.page.getByLabel("Who is it for?").fill(name);
-    await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
+    await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link =
       (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
     leaks.watchKey("link secret", new URL(link).hash.slice(1));
@@ -736,7 +1089,7 @@ test.describe("the box", () => {
 /** The types of the candidates a page gathers with `server`, and the codes of its candidate errors. */
 function gather(page: Page, server: RTCIceServer): Promise<{ types: string[]; errors: number[] }> {
   return page.evaluate(async (iceServer) => {
-    // A certificate of our own: see relayedChannel.
+    // A certificate of our own, and the wait for it: see relayedChannel.
     const certificates = [
       await RTCPeerConnection.generateCertificate({
         name: "ECDSA",
@@ -744,6 +1097,7 @@ function gather(page: Page, server: RTCIceServer): Promise<{ types: string[]; er
       } as EcKeyGenParams),
     ];
     const pc = new RTCPeerConnection({ iceServers: [iceServer], certificates });
+    await pc.getStats();
     const types: string[] = [];
     const errors: number[] = [];
     pc.addEventListener("icecandidate", ({ candidate }) => {
@@ -790,9 +1144,10 @@ async function relayedChannel(
 ): Promise<{ path: string; echoed: boolean }> {
   const config: RTCConfiguration = { iceServers: [ice], iceTransportPolicy: "relay" };
   // Each callback runs in a page, so it repeats the helpers it needs.
-  // Each connection gets a certificate made beforehand, which WebRTC applies in the constructor.
-  // Without one, Chromium makes it asynchronously, and in CI an offer was once set before the
-  // certificate reached the transport: "Fingerprint provided but no identity available" (FID-274).
+  // Each connection gets a certificate made beforehand and waits for a getStats round trip before
+  // its first description. Chromium hands even a supplied certificate to the transport
+  // asynchronously, and an offer set before it arrives fails with "Fingerprint provided but no
+  // identity available" (FID-274, FID-194).
   const offer = await sender.evaluate(async (config) => {
     const certificates = [
       await RTCPeerConnection.generateCertificate({
@@ -801,6 +1156,7 @@ async function relayedChannel(
       } as EcKeyGenParams),
     ];
     const pc = new RTCPeerConnection({ ...config, certificates });
+    await pc.getStats();
     (globalThis as RelayGlobals).relay = { pc, channel: pc.createDataChannel("relay") };
     await pc.setLocalDescription();
     while (pc.iceGatheringState !== "complete") {
@@ -817,6 +1173,7 @@ async function relayedChannel(
         } as EcKeyGenParams),
       ];
       const pc = new RTCPeerConnection({ ...config, certificates });
+      await pc.getStats();
       const received = new Promise<string>((resolve) => {
         pc.addEventListener("datachannel", ({ channel }) => {
           channel.binaryType = "arraybuffer";
@@ -1318,6 +1675,15 @@ test.describe("the relay box", () => {
       }
     });
 
+    // The relay's timer can't verify the server's self-signed certificate, so pin it.
+    const pinServerCertificate = () =>
+      inRelay(
+        "sh",
+        "-c",
+        `timeout 5 openssl s_client -connect ${serverIp}:443 </dev/null 2>/dev/null \
+          | openssl x509 >/tmp/app.pem`,
+      );
+
     test("takes its secret from the server's hand-out, which then finds it up", async () => {
       test.setTimeout(240_000);
       const master = await readFile(
@@ -1334,13 +1700,7 @@ test.describe("the relay box", () => {
         ) as { id: string; up: boolean }[];
       const marker = randomBytes(8).toString("hex");
       try {
-        // The relay's timer can't verify the server's self-signed certificate, so pin it.
-        await inRelay(
-          "sh",
-          "-c",
-          `timeout 5 openssl s_client -connect ${serverIp}:443 </dev/null 2>/dev/null \
-            | openssl x509 >/tmp/app.pem`,
-        );
+        await pinServerCertificate();
         expect(await inRelay("cat", "/var/lib/fidant-relay/current")).toBe(`${secret}\n`);
         expect(await status()).toContainEqual({ id: "sto", up: false });
 
@@ -1355,9 +1715,9 @@ test.describe("the relay box", () => {
         expect(await inRelay("sha256sum", "/var/lib/fidant-relay/current")).toBe(
           `${hash}  /var/lib/fidant-relay/current\n`,
         );
-        // The server checks each relay once a minute.
+        // The server checks each relay every 5 s here (RELAY_CHECK_MS).
         await expect
-          .poll(status, { timeout: 150_000, intervals: [5_000] })
+          .poll(status, { timeout: 30_000, intervals: [1_000] })
           .toContainEqual({ id: "sto", up: true });
 
         let lines: string[] = [];
@@ -1377,8 +1737,181 @@ test.describe("the relay box", () => {
         await applyRelaySecret(secret);
       }
     });
+
+    // After the hand-out test, which expects the relay down at its start.
+    test("ends a leaked secret only through record 0038's gate", async () => {
+      test.setTimeout(150_000);
+      const { save, gate, check } = await runbook();
+      const master = await readFile(
+        join(process.env.FIDANT_E2E_COTURN_DIR ?? "", "relay-master"),
+        "utf8",
+      );
+      const derived = relaySecret(master.trim(), "sto");
+      const derivedHash = sha256Hex(Buffer.from(`${derived}\n`));
+      const dir = "/var/lib/fidant-relay";
+      const dropIn = "/run/systemd/system/fidant-relay-secret.service.d";
+      // With `trust`, a plain start of the service fetches the server's secret, as the runbook's
+      // does. `limit`: the test starts it more often than systemd's default limit, 5 in 10 s.
+      const trust = ["ca.conf", "[Service]\\nEnvironment=CURL_CA_BUNDLE=/tmp/app.pem\\n"] as const;
+      const limit = ["limit.conf", "[Unit]\\nStartLimitIntervalSec=0\\n"] as const;
+      const dropIns = (...files: (readonly [string, string])[]) =>
+        inRelay(
+          "sh",
+          "-c",
+          [
+            `rm -rf ${dropIn}`,
+            `mkdir -p ${dropIn}`,
+            ...files.map(([name, body]) => `printf '${body}' >${dropIn}/${name}`),
+            "systemctl daemon-reload",
+          ].join(" && "),
+        );
+      const fetch = "systemctl start fidant-relay-secret.service";
+      // A new random secret sealed on the relay, as a hand-out of it, so no value is in argv.
+      const handOutNew = `openssl rand -hex 32 | tr -d '\\n' | openssl pkeyutl -encrypt -pubin \
+        -inkey /etc/fidant-relay/relay.pub -pkeyopt rsa_padding_mode:oaep \
+        -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 | base64 -w0 | fidant-relay-apply-secret`;
+      const leak = () => applyRelaySecret(randomBytes(32).toString("hex"));
+      const stored = async () =>
+        sha256Hex(
+          Buffer.from(await inRelay("sqlite3", `${dir}/turndb`, "SELECT value FROM turn_secret")),
+        );
+      const current = async () => sha256Hex(Buffer.from(await inRelay("cat", `${dir}/current`)));
+      try {
+        await pinServerCertificate();
+        await inRelay("systemctl", "stop", "fidant-relay-secret.timer");
+        // A timer run that started before the stop goes on: let it end before the drop-in.
+        await expect
+          .poll(() =>
+            inRelay(
+              "systemctl",
+              "show",
+              "-p",
+              "ActiveState",
+              "--value",
+              "fidant-relay-secret.service",
+            ),
+          )
+          .not.toBe("activating\n");
+        await dropIns(limit, trust);
+
+        // The runbook in one shell, under dash and bash: the new secret arrives between the steps.
+        for (const shell of ["sh", "bash"]) {
+          await leak();
+          const pid = await coturnPid();
+          expect(await inRelay(shell, "-c", [save, fetch, gate].join("\n")), shell).toBe(
+            "saved\nrestarted\n",
+          );
+          expect(await coturnPid(), shell).not.toBe(pid);
+          expect(await stored(), shell).toBe(derivedHash);
+          expect(await current(), shell).toBe(derivedHash);
+          expect(await inRelay(shell, "-c", check), shell).toBe("clean\n");
+        }
+
+        // Step 1 after the new secret arrived saves the new one, which the gate refuses.
+        await leak();
+        const pid = await coturnPid();
+        expect(await inRelay("sh", "-c", [fetch, save, gate].join("\n"))).toBe(
+          "saved\ncurrent unchanged\n",
+        );
+        expect(await coturnPid()).toBe(pid);
+
+        // The server's secret leaked, and a hand-out of it comes after the new one: here the
+        // gate's own fetch brings it back as current, beside the new one in the database.
+        await inRelay("sh", "-c", fetch);
+        expect(await inRelay("sh", "-c", [save, handOutNew, gate, gate].join("\n"))).toBe(
+          "saved\ndatabase differs from current\ncurrent unchanged\n",
+        );
+        expect(await current()).toBe(derivedHash);
+        expect(await coturnPid()).toBe(pid);
+
+        // A hand-out of the leaked secret that lands inside the gate's own service run, after the
+        // gate read `current`: the run ends with the leaked secret as the database's only row
+        // and as `current`, which only the gate's hash of what it read refuses.
+        await inRelay("sh", "-c", fetch);
+        const racePid = await coturnPid();
+        await dropIns(limit, trust, [
+          "race.conf",
+          `[Service]\nExecStartPost=/bin/sh -c "rm -f ${dir}/previous ${dir}/previous-since; /usr/local/bin/fidant-relay-secret"\n`,
+        ]);
+        expect(await inRelay("sh", "-c", [save, handOutNew, gate].join("\n"))).toBe(
+          "saved\ndatabase differs from current\n",
+        );
+        expect(await stored()).toBe(derivedHash);
+        expect(await current()).toBe(derivedHash);
+        expect(await coturnPid()).toBe(racePid);
+        await dropIns(limit, trust);
+
+        // A hand-out whose database write failed during the gate leaves the database as the gate
+        // expects and the files changed: first a `previous`, then a different `current`.
+        for (const [name, change] of [
+          ["previous", `cp -p ${dir}/current ${dir}/previous`],
+          ["current", `openssl rand -hex 32 >${dir}/current`],
+        ] as const) {
+          await leak();
+          const failPid = await coturnPid();
+          // The drop-in goes in after the plain fetch, so only the gate's own run has the fault.
+          const fault = [
+            `printf '[Service]\\nExecStartPost=/bin/sh -c "${change}"\\n' >${dropIn}/fail.conf`,
+            "systemctl daemon-reload",
+          ];
+          expect(await inRelay("sh", "-c", [save, fetch, ...fault, gate].join("\n")), name).toBe(
+            "saved\ndatabase differs from current\n",
+          );
+          expect(await stored(), name).toBe(derivedHash);
+          expect(await coturnPid(), name).toBe(failPid);
+          await dropIns(limit, trust);
+        }
+
+        // Step 3 in another shell than step 1 holds no hash.
+        await leak();
+        expect(await inRelay("sh", "-c", save)).toBe("saved\n");
+        expect(await inRelay("sh", "-c", gate)).toBe("nothing saved\n");
+        // And as another user than root.
+        expect(
+          await inRelay(
+            ..."setpriv --reuid=65534 --regid=65534 --clear-groups sh -c".split(" "),
+            gate,
+          ),
+        ).toBe("not root\n");
+
+        // A fetch that fails leaves the leaked secret current.
+        await dropIns(limit);
+        expect(await inRelay("sh", "-c", [save, fetch, gate].join("\n"))).toBe(
+          "saved\ncurrent unchanged\n",
+        );
+        expect(await coturnPid()).toBe(pid);
+      } finally {
+        try {
+          await dropIns();
+          await inRelay("rmdir", dropIn);
+          await inRelay("systemctl", "reset-failed", "fidant-relay-secret.service");
+          // As the hand-out test left it: the group's secret current and the server's previous.
+          await inRelay("rm", "-f", `${dir}/previous`, `${dir}/previous-since`);
+          await applyRelaySecret(derived);
+          await applyRelaySecret(secret);
+        } finally {
+          await inRelay("systemctl", "start", "fidant-relay-secret.timer");
+        }
+      }
+    });
   });
 });
+
+/** The three commands of record 0038's runbook, read from the record so the two can't drift. */
+async function runbook(): Promise<{ save: string; gate: string; check: string }> {
+  const record = await readFile(
+    new URL("../../../docs/decisions/0038-leaked-relay-secret.md", import.meta.url),
+    "utf8",
+  );
+  const blocks = [...record.matchAll(/^```sh\n([\s\S]*?)^```$/gm)].map(([, body]) => body ?? "");
+  expect(blocks).toHaveLength(3);
+  const find = (marker: string) => {
+    const found = blocks.filter((block) => block.includes(marker));
+    expect(found, marker).toHaveLength(1);
+    return found[0] ?? "";
+  };
+  return { save: find("echo saved"), gate: find("echo restarted"), check: find("echo clean") };
+}
 
 // The signaling image (apps/server/Dockerfile) behind the load balancer stand-in (networks/alb).
 test.describe("the signaling image", () => {
@@ -1517,7 +2050,7 @@ test.describe("pages from the edge function", () => {
     );
     await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
     await sender.page.getByLabel("Who is it for?").fill(name);
-    await sender.page.getByRole("button", { name: "Create link", exact: true }).click();
+    await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
     const link =
       (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
     leaks.watchKey("link secret", new URL(link).hash.slice(1));

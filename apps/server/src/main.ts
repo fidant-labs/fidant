@@ -9,6 +9,7 @@ import { loadRelays, type Relays, readOrCreateMaster, startRelays } from "./rela
 import { startServer } from "./server.ts";
 import { type SiteSettings, siteSettings } from "./settings.ts";
 import type { Logger } from "./signaling.ts";
+import { loadSlack } from "./slack.ts";
 import { chooseIce, type IceConfig } from "./turn.ts";
 
 let site: SiteSettings;
@@ -28,11 +29,26 @@ if (site.pages) {
   }
 }
 
+// For tests only: how often the relays are checked (default 60 s, docs/decisions/0015-relay-switch.md),
+// so the networks suite needn't wait minutes for a relay to count as down and up again.
+const relayCheckEnv = process.env.RELAY_CHECK_MS;
+// At most 9 digits: setInterval runs a delay over 2^31 - 1 ms every millisecond instead.
+if (relayCheckEnv !== undefined && !/^[1-9]\d{3,8}$/.test(relayCheckEnv)) {
+  console.error("RELAY_CHECK_MS must be a whole number of milliseconds from 1000 to 999999999.");
+  process.exit(1);
+}
+
 // A relay list that isn't empty replaces TURN_URLS. The messages name no secret.
 let relays: Relays | undefined;
 try {
   const list = loadRelays(process.env, existsSync("/var/lib/fidant"));
-  relays = list && startRelays(list.relays, readOrCreateMaster(list.masterFile));
+  relays =
+    list &&
+    startRelays(
+      list.relays,
+      readOrCreateMaster(list.masterFile),
+      relayCheckEnv === undefined ? {} : { intervalMs: Number(relayCheckEnv) },
+    );
 } catch (error) {
   console.error((error as Error).message);
   process.exit(1);
@@ -113,6 +129,7 @@ const { server, signaling } = await startServer({
   mail,
   startingMs: startingEnv === undefined ? undefined : Number(startingEnv),
   keepAliveMs: site.keepAliveMs,
+  slack: loadSlack(process.env),
 });
 
 const { port } = server.address() as AddressInfo;

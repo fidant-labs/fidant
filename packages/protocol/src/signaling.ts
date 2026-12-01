@@ -50,8 +50,12 @@ const CODE_PATTERN = /^[0-9]{6}$/;
 
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
 
-/** Why a sender's page may turn a recipient away. `drop`: the sender gave up on the attempt; the link still works. */
-export const REFUSE_REASONS = ["used", "busy", "unknown", "drop"] as const;
+/**
+ * Why a sender's page may turn a recipient away. `drop`: the sender gave up on the attempt; the
+ * link still works. `turn`: the sender allowed our relay for the link, so join again (decision
+ * 0036). The server never logs `turn`.
+ */
+export const REFUSE_REASONS = ["used", "busy", "unknown", "drop", "turn"] as const;
 export type RefuseReason = (typeof REFUSE_REASONS)[number];
 
 /**
@@ -61,6 +65,8 @@ export type RefuseReason = (typeof REFUSE_REASONS)[number];
  */
 export const REFUSED_REASONS = [...REFUSE_REASONS, "starting"] as const;
 export type RefusedReason = (typeof REFUSED_REASONS)[number];
+/** A refusal reason the server writes to its log: every one but `turn` (decision 0036). */
+export type LoggedRefusal = Exclude<RefusedReason, "turn">;
 
 /**
  * How a sender's connection to a recipient ended up: directly, directly through a STUN-found
@@ -99,11 +105,11 @@ export const ERROR_CODES = [
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
 /** Why the server rejects a WebSocket upgrade. */
-export const UPGRADE_REJECT_REASONS = ["path", "origin", "full", "address"] as const;
+export const UPGRADE_REJECT_REASONS = ["path", "origin", "full", "forwarded", "address"] as const;
 export type UpgradeRejectReason = (typeof UPGRADE_REJECT_REASONS)[number];
 
-/** Every value the server may write in a log line's `reason` field. */
-export type LogReason = RefusedReason | UpgradeRejectReason | CodeResult | "unverified";
+/** Every value the server may write in a log line's `reason` field. Never `turn` (decision 0036). */
+export type LogReason = LoggedRefusal | UpgradeRejectReason | CodeResult | "unverified";
 
 /** The only events a log line may name. */
 export const LOG_EVENTS = [
@@ -124,6 +130,8 @@ export const LOG_EVENTS = [
   "email",
   "code",
   "verified",
+  "resumed",
+  "resume-refused",
 ] as const;
 export type LogEvent = (typeof LOG_EVENTS)[number];
 
@@ -140,9 +148,11 @@ export type LogFields = {
 
 /**
  * The sender announces its full list of link IDs, and in `turn` whether recipients who join from
- * now on may use our TURN relay. Re-sent whenever either changes.
+ * now on may use our TURN relay. `turnLinks` lists the links whose recipients may use it even when
+ * `turn` is false (decision 0036); each is also in `links`. Re-sent whenever any of them changes.
+ * The server never logs `turn` or `turnLinks`.
  */
-export type HostMessage = { t: "host"; links: string[]; turn: boolean };
+export type HostMessage = { t: "host"; links: string[]; turn: boolean; turnLinks?: string[] };
 /**
  * A recipient asks to be connected to the sender hosting a link. `attempt` is a fresh random ID
  * (same shape as a link ID) for this attempt, so a refusal can name the attempt it refuses. It is
@@ -181,6 +191,13 @@ export type SendCodeMessage = { t: "send-code"; link: string; mark?: string };
 /** A recipient enters the code it got by email. */
 export type CodeMessage = { t: "code"; link: string; code: string; mark?: string };
 
+/**
+ * A page on a new socket takes its side of an attempt back after its old socket dropped
+ * (decision 0033). `token` is the one the server last gave this page for that attempt and side;
+ * it is never logged.
+ */
+export type ResumeMessage = { t: "resume"; link: string; attempt: string; token: string };
+
 export type ClientMessage =
   | HostMessage
   | JoinMessage
@@ -190,7 +207,8 @@ export type ClientMessage =
   | EmailMessage
   | GateMessage
   | SendCodeMessage
-  | CodeMessage;
+  | CodeMessage
+  | ResumeMessage;
 
 /**
  * A STUN or TURN server for RTCPeerConnection. For TURN, `username` and `credential` are
@@ -214,6 +232,11 @@ export type JoinedMessage = {
   iceServers: IceServer[];
   turn: boolean;
 };
+/**
+ * Tells both pages, after a `joined` whose `turn` is false, that a relay is up, so asking the
+ * sender to allow it is worth it (decision 0036). Never logged.
+ */
+export type TurnUpMessage = { t: "turn-up"; link: string; attempt: string };
 /** Tells the sender that the recipient on a link went away. */
 export type LeftMessage = { t: "left"; link: string };
 /**
@@ -246,8 +269,17 @@ export type CodeResultMessage = { t: "code"; link: string; result: CodeResult };
 /** Gives a recipient that entered the right code its token for `join`. */
 export type TokenMessage = { t: "token"; link: string; token: string };
 
+/**
+ * Gives a page the token that lets a new socket take its side of an attempt back, once the
+ * attempt's connection opened and again after each takeover, which uses up the old one. Without
+ * `token`, it refuses the page's `resume`, and the page carries on as if it had none (decision
+ * 0033). The token is never logged.
+ */
+export type ResumeAnswerMessage = { t: "resume"; link: string; attempt: string; token?: string };
+
 export type ServerMessage =
   | JoinedMessage
+  | TurnUpMessage
   | LeftMessage
   | RelayMessage
   | RefusedMessage
@@ -258,7 +290,8 @@ export type ServerMessage =
   | EmailStatusMessage
   | GateAnswerMessage
   | CodeResultMessage
-  | TokenMessage;
+  | TokenMessage
+  | ResumeAnswerMessage;
 
 type Fields = Record<string, unknown>;
 
@@ -454,10 +487,12 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
   }
   switch (value.t) {
     case "host": {
-      if (!hasKeys(value, ["t", "links", "turn"]) || typeof value.turn !== "boolean") {
+      const { links, turn, turnLinks } = value;
+      const keys =
+        turnLinks === undefined ? ["t", "links", "turn"] : ["t", "links", "turn", "turnLinks"];
+      if (!hasKeys(value, keys) || typeof turn !== "boolean") {
         return undefined;
       }
-      const links = value.links;
       if (!Array.isArray(links) || links.length > MAX_LINKS) {
         return undefined;
       }
@@ -467,7 +502,17 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       if (new Set(links).size !== links.length) {
         return undefined;
       }
-      return { t: "host", links: [...links], turn: value.turn };
+      if (turnLinks === undefined) {
+        return { t: "host", links: [...links], turn };
+      }
+      if (!Array.isArray(turnLinks) || new Set(turnLinks).size !== turnLinks.length) {
+        return undefined;
+      }
+      // Each is one of `links`, so the list is link IDs and at most MAX_LINKS long.
+      if (!turnLinks.every((id) => links.includes(id))) {
+        return undefined;
+      }
+      return { t: "host", links: [...links], turn, turnLinks: [...turnLinks] };
     }
     case "join": {
       const { link, attempt, token } = value;
@@ -523,6 +568,14 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       }
       return { t: value.t, link: value.link, ...mark };
     }
+    case "resume":
+      if (!hasKeys(value, ["t", "link", "attempt", "token"])) {
+        return undefined;
+      }
+      if (!isLinkId(value.link) || !isLinkId(value.attempt) || !isLinkId(value.token)) {
+        return undefined;
+      }
+      return { t: "resume", link: value.link, attempt: value.attempt, token: value.token };
     case "code": {
       const mark = markOf(value, ["t", "link", "code"]);
       if (!mark || !isLinkId(value.link)) {
@@ -564,6 +617,14 @@ export function parseServerMessage(raw: string): ServerMessage | undefined {
         turn: value.turn,
       };
     }
+    case "turn-up":
+      if (!hasKeys(value, ["t", "link", "attempt"])) {
+        return undefined;
+      }
+      if (!isLinkId(value.link) || !isLinkId(value.attempt)) {
+        return undefined;
+      }
+      return { t: "turn-up", link: value.link, attempt: value.attempt };
     case "left":
       if (!hasKeys(value, ["t", "link"]) || !isLinkId(value.link)) {
         return undefined;
@@ -633,6 +694,18 @@ export function parseServerMessage(raw: string): ServerMessage | undefined {
         return undefined;
       }
       return { t: "token", link: value.link, token: value.token };
+    case "resume": {
+      const { link, attempt, token } = value;
+      const keys =
+        token === undefined ? ["t", "link", "attempt"] : ["t", "link", "attempt", "token"];
+      if (!hasKeys(value, keys) || !isLinkId(link) || !isLinkId(attempt)) {
+        return undefined;
+      }
+      if (token === undefined) {
+        return { t: "resume", link, attempt };
+      }
+      return isLinkId(token) ? { t: "resume", link, attempt, token } : undefined;
+    }
     default:
       return undefined;
   }

@@ -4,6 +4,10 @@
 // for the next, so a click meant for one check can never answer another. Its answer buttons stay dead
 // for a moment after it shows a recipient, so a click already on its way cannot answer the new one.
 //
+// A link that couldn't connect directly while a relay is up asks the sender to allow our relay
+// (decision 0036): the status line says so, and the button sits outside it, so a screen reader
+// hears the sentence once. Focus stays where the sender has it.
+//
 // Only the status sentence, the email line, the safety number and the check's
 // confirmation sit in live regions, so screen readers hear "Sending through
 // Anna's link", "Email sent to a***@example.se" and so on, not every progress tick. Each status names the link or the masked
@@ -31,7 +35,7 @@ import {
   TOO_SMALL_FOR_TEXT,
   unmarked,
 } from "../lib/sender-state.ts";
-import { CheckNumber, Icon, PathLine, SwapLabel, useCopyNote } from "../ui.tsx";
+import { CheckNumber, Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
@@ -44,8 +48,11 @@ const STATUS_COLOR: Partial<Record<RecipientStatus, string>> = {
   declined: "text-muted-foreground",
 };
 
-// ponytail: fixed heights, measured at 390 px and 360 px in both languages; a status longer than three lines outgrows them
-const MIN_HEIGHT = { plain: "min-h-55", email: "min-h-61" };
+// ponytail: fixed heights, measured at 390 px and 360 px in both languages, where a chat page's line takes two lines; a status longer than three lines outgrows them
+const MIN_HEIGHT = {
+  plain: { link: "min-h-55", chat: "min-h-64" },
+  email: { link: "min-h-61", chat: "min-h-70" },
+};
 
 const STEPS = ["waiting", "checking", "opened", "receiving", "delivered"] as const;
 type Step = (typeof STEPS)[number];
@@ -119,8 +126,9 @@ type Props = {
   recipients: readonly Recipient[];
   fileSize: number;
   statusText: StatusText;
-  summary(done: number, total: number): string;
   onRemove(linkId: string): void;
+  /** The sender allows our relay for the asking link. */
+  onAllow(linkId: string): void;
   /** Open checks by link ID. */
   checks: Readonly<Record<string, CheckView>>;
   /** The sender said the numbers match, or differ. */
@@ -129,18 +137,21 @@ type Props = {
   onLater(linkId: string, later: boolean): void;
   /** False while the page is hidden: the dialog stays closed then. */
   visible: boolean;
+  /** The page was opened from a chat: each link is copied and shared after a line that says it is live only. */
+  chat: boolean;
 };
 
 export function RecipientList({
   recipients,
   fileSize,
   statusText,
-  summary,
   onRemove,
+  onAllow,
   checks,
   onCheck,
   onLater,
   visible,
+  chat,
 }: Props) {
   const { t } = useI18n();
   const titleId = useId();
@@ -210,9 +221,6 @@ export function RecipientList({
   const ordered = [...recipients.filter((r) => r.status !== "delivered"), ...done];
   return (
     <>
-      {recipients.length > 1 && (
-        <p class="mt-6 mb-0 font-semibold">{summary(done.length, recipients.length)}</p>
-      )}
       <ul class="mt-3 mb-4 grid gap-3" aria-label={t.send.recipients}>
         {ordered.map((recipient) => (
           <RecipientRow
@@ -222,12 +230,14 @@ export function RecipientList({
             fileSize={fileSize}
             statusText={statusText}
             onRemove={onRemove}
+            onAllow={onAllow}
             check={checks[recipient.linkId]}
             onCompare={
               unanswered(recipient) && checks[recipient.linkId]?.later
                 ? () => onLater(recipient.linkId, false)
                 : undefined
             }
+            chat={chat}
           />
         ))}
       </ul>
@@ -312,12 +322,23 @@ type RowProps = {
   fileSize: number;
   statusText: StatusText;
   onRemove(linkId: string): void;
+  onAllow(linkId: string): void;
   check: CheckView | undefined;
   /** Opens the safety number's dialog again, while the sender has put it off. */
   onCompare: (() => void) | undefined;
+  chat: boolean;
 };
 
-function RecipientRow({ recipient, fileSize, statusText, onRemove, check, onCompare }: RowProps) {
+function RecipientRow({
+  recipient,
+  fileSize,
+  statusText,
+  onRemove,
+  onAllow,
+  check,
+  onCompare,
+  chat,
+}: RowProps) {
   const {
     name,
     url,
@@ -325,6 +346,7 @@ function RecipientRow({ recipient, fileSize, statusText, onRemove, check, onComp
     bytesSent,
     linkId,
     path,
+    ask,
     noRelay,
     noConnect,
     error,
@@ -339,8 +361,10 @@ function RecipientRow({ recipient, fileSize, statusText, onRemove, check, onComp
   // A link the server may still email, or whose email binding died, is not to be shared.
   const shareable = open && !unmarked(recipient) && !unbound && !recipient.locked;
   const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
-  const blocked = noRelay || noConnect;
+  const asked = ask !== undefined;
+  const blocked = asked || noRelay || noConnect;
   const lost = open && unbound;
+  const passed = chat ? `${t.send.chatLine}\n${url}` : url;
   const removeButton = (
     <Button
       type="button"
@@ -365,17 +389,26 @@ function RecipientRow({ recipient, fileSize, statusText, onRemove, check, onComp
         {/* The least height fits every state a link passes through on its way to delivered, so the
             cards below never move. Only a
             long error makes a card taller. */}
-        <CardContent className={`flex flex-col ${MIN_HEIGHT[email ? "email" : "plain"]}`}>
+        <CardContent
+          className={`flex flex-col ${MIN_HEIGHT[email ? "email" : "plain"][chat ? "chat" : "link"]}`}
+        >
           <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
           {/* Always under the name, so the card keeps its shape. Not for a link that must not be
               passed on: one the server may still email, one whose email binding died, a locked one. */}
           {!unmarked(recipient) && !unbound && !recipient.locked && (
-            <output
-              class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
-              aria-label={t.send.linkFor(name)}
-            >
-              {url}
-            </output>
+            <>
+              {chat && (
+                <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
+                  {t.send.chatLine}
+                </p>
+              )}
+              <output
+                class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+                aria-label={t.send.linkFor(name)}
+              >
+                {url}
+              </output>
+            </>
           )}
           <Steps
             status={status}
@@ -400,25 +433,27 @@ function RecipientRow({ recipient, fileSize, statusText, onRemove, check, onComp
             )}
             {status === "declined" && !blocked && <Icon name="declined" />}
             <span>
-              {noRelay
-                ? t.send.noRelay(name)
-                : noConnect
-                  ? t.send.noConnect(name)
-                  : error === INTERRUPTED
-                    ? statusText.interrupted(name)
-                    : error === TOO_SMALL_FOR_TEXT
-                      ? t.secret.unsendable(name)
-                      : error === CHECK_DIFFERS
-                        ? t.send.check.differed
-                        : error === CHECK_EXPIRED
-                          ? t.send.check.expired
-                          : error === CHECK_LIMIT
-                            ? t.send.check.limit(CHECK_ATTEMPTS)
-                            : error === SENDER_OUTDATED
-                              ? statusText.senderOutdated(name)
-                              : error === RECIPIENT_OUTDATED
-                                ? statusText.recipientOutdated(name)
-                                : statusText[status](name)}
+              {asked
+                ? t.send.ask(name)
+                : noRelay
+                  ? t.send.noRelay(name)
+                  : noConnect
+                    ? t.send.noConnect(name)
+                    : error === INTERRUPTED
+                      ? statusText.interrupted(name)
+                      : error === TOO_SMALL_FOR_TEXT
+                        ? t.secret.unsendable(name)
+                        : error === CHECK_DIFFERS
+                          ? t.send.check.differed
+                          : error === CHECK_EXPIRED
+                            ? t.send.check.expired
+                            : error === CHECK_LIMIT
+                              ? t.send.check.limit(CHECK_ATTEMPTS)
+                              : error === SENDER_OUTDATED
+                                ? statusText.senderOutdated(name)
+                                : error === RECIPIENT_OUTDATED
+                                  ? statusText.recipientOutdated(name)
+                                  : statusText[status](name)}
             </span>
           </p>
           {email && mail && (
@@ -429,7 +464,7 @@ function RecipientRow({ recipient, fileSize, statusText, onRemove, check, onComp
               {t.send.mail[lost ? "lost" : mail](maskAddress(email))}
             </p>
           )}
-          {path && <PathLine path={path} plain />}
+          {path && <PathNote path={path} />}
           {status === "checking" && (
             <p class="mt-2 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
               {check?.said && t.send.check.waiting}
@@ -450,13 +485,24 @@ function RecipientRow({ recipient, fileSize, statusText, onRemove, check, onComp
           {/* Every button in one row at the card's lower right. Reversed, so the main one
               stays first for the keyboard and sits outermost for the thumb. */}
           <div class="mt-auto flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
+            {asked && (
+              <Button type="button" onClick={() => onAllow(linkId)}>
+                {t.send.allowRelayFor(name)}
+              </Button>
+            )}
             {onCompare && (
               <Button type="button" aria-label={t.send.check.compareFor(name)} onClick={onCompare}>
                 {t.send.check.compare}
               </Button>
             )}
             {shareable && (
-              <Button type="button" aria-label={t.send.copyFor(name)} onClick={() => copy(url)}>
+              <Button
+                type="button"
+                // One main button per card: while the sender is asked, that is the answer.
+                variant={asked ? "outline" : "default"}
+                aria-label={t.send.copyFor(name)}
+                onClick={() => copy(passed)}
+              >
                 <SwapLabel
                   idle={t.send.copy}
                   active={t.send.copyNote.copied}
@@ -469,7 +515,8 @@ function RecipientRow({ recipient, fileSize, statusText, onRemove, check, onComp
                 type="button"
                 variant="outline"
                 aria-label={t.send.shareFor(name)}
-                onClick={() => navigator.share({ url }).catch(() => {})}
+                // One text, not text and url: some share targets keep only the url.
+                onClick={() => navigator.share(chat ? { text: passed } : { url }).catch(() => {})}
               >
                 {t.send.share}
               </Button>

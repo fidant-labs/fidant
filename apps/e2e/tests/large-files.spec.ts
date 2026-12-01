@@ -34,13 +34,12 @@ for (const { gb, minutes } of [
       const { page: sender } = await actor("sender");
       await sender.goto("/send");
       await chooseFile(sender, file.path);
-      await sender.getByRole("button", { name: "Technical details" }).click();
+      await sender.getByRole("button", { name: /^Traces/ }).click();
       await expect(sender.getByText(sha256)).toBeVisible({ timeout: gb * 2 * 60_000 });
-      // The drawer covers the page until it is closed.
       await sender.getByRole("button", { name: "Close" }).click();
       const name = makeName(leaks, canary, "Anna");
       await sender.getByLabel("Who is it for?").fill(name);
-      await sender.getByRole("button", { name: "Create link", exact: true }).click();
+      await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
       const link =
         (await sender.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
       leaks.watchKey("link secret", new URL(link).hash.slice(1));
@@ -72,7 +71,6 @@ for (const { gb, minutes } of [
       expect(await recipient.evaluate(() => (globalThis as { written?: number }).written)).toBe(
         file.size,
       );
-      await recipient.getByText("Technical details").click();
       await expect(recipient.getByText(sha256)).toBeVisible();
       await expect(delivered(sender, name)).toBeAttached();
       expect(memory.baselineBytes).toBeGreaterThan(0);
