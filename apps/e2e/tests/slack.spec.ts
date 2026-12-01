@@ -40,7 +40,6 @@ test("a signed Slack command gets its reply, and what was typed after it reaches
   canary,
   baseURL,
 }) => {
-  test.skip(!signingFile || !keyFile, "needs the stack's Slack secrets");
   const secret = (await readFile(signingFile, "utf8")).trim();
   const typed = base32Token(canary.fork("typed"), 40);
   leaks.watchContent("secret typed after the command", typed);
