@@ -6,6 +6,7 @@ import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
+import { chatMarker } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
 import { type SendMode, sendLock, sendRoute } from "./lib/send-lock.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
@@ -138,6 +139,13 @@ export function App({
   const [place, setPlace] = useState<Place>(() =>
     prerender === undefined ? where() : { path: prerender, hash: "" },
   );
+  // Read once at load, apart from `where`, which keeps fragments out: it holds after the address drops it.
+  const [chat] = useState(() => {
+    const loaded = routeOf(place.path);
+    return prerender === undefined && (loaded === "send" || loaded === "secret")
+      ? chatMarker(location.hash)
+      : "";
+  });
   const [theme, setTheme] = useState(startTheme);
   const chooseTheme = (next: Theme) => {
     applyTheme(next);
@@ -187,14 +195,14 @@ export function App({
         return href;
       }
       setRerouted((n) => n + 1);
-      return route === routeOf(to) ? location.pathname : localizedPath(to, lang);
+      return route === routeOf(to) ? location.href : localizedPath(to, lang) + chat;
     });
     return () => redirectLinks((href) => href);
   }, [lock, route, lang, preview?.pinned]);
   // Before paint, so the address never shows the mode that didn't open.
   useLayoutEffect(() => {
     if (path !== place.path) {
-      history.replaceState(history.state, "", localizedPath(path, lang));
+      history.replaceState(history.state, "", localizedPath(path, lang) + chat);
       setPlace(where());
       setRerouted((n) => n + 1);
     }
@@ -210,7 +218,7 @@ export function App({
     setNewSends((n) => n + 1);
     if (route !== "send") {
       // Past navigate(): its link rule still holds the lock that this render ends.
-      history.pushState(null, "", localizedPath(FILE_HREF, lang));
+      history.pushState(null, "", localizedPath(FILE_HREF, lang) + chat);
       setPlace(where());
     }
   };
@@ -323,6 +331,7 @@ export function App({
             <div hidden={route !== "send"} inert={prerender !== undefined}>
               <SendPage
                 kind="file"
+                chat={chat}
                 locked={lock !== undefined}
                 onStatus={setSendStatus}
                 newSend={newSends}
@@ -336,6 +345,7 @@ export function App({
             <div hidden={route !== "secret"} inert={prerender !== undefined}>
               <SendPage
                 kind="text"
+                chat={chat}
                 locked={lock !== undefined}
                 onStatus={setSecretStatus}
                 newSend={newSends}

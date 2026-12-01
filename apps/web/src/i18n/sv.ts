@@ -576,6 +576,8 @@ export const sv: Messages = {
     remove: "Ta bort",
     removeFor: (name: string) => `Ta bort ${name}`,
     linkFor: (name: string) => `Länk till ${name}`,
+    chatLine:
+      "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.",
   },
   receive: {
     connecting: "Ansluter till avsändaren…",
@@ -1304,6 +1306,10 @@ export const sv: Messages = {
               "En länk du kopierar, i ditt urklipp tills du kopierar något annat. Urklippshistorik, synkade urklipp och andra appar kan spara den längre.",
             ],
             [
+              "",
+              "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
+            ],
+            [
               "file",
               "Din fil ligger kvar där den är. Sidan läser den för att kryptera den och kopierar den ingenstans.",
             ],
@@ -1341,7 +1347,7 @@ export const sv: Messages = {
           lines: [
             [
               "self",
-              "Hela länken, nyckeln också, i den chatt-, mejl- eller meddelandetjänst du skickar den med. Tjänstens förhandsvisning av länken kan öppna adressen men får aldrig nyckeln, som står efter #.",
+              "Hela länken, nyckeln också, i den chatt-, mejl- eller meddelandetjänst du skickar den med. Tjänstens förhandsvisning av länken kan öppna adressen men får aldrig nyckeln, som står efter #. Om du kopierar eller delar den med kortets knapp på en sida som öppnats från svaret på ett chattkommando står en fast rad före länken. Raden säger att länken fungerar en gång och bara medan din sida är öppen.",
             ],
           ],
         },
