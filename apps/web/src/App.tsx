@@ -8,7 +8,13 @@ import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
 import { chatMarker } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
-import { type SendMode, sendLock, sendRoute } from "./lib/send-lock.ts";
+import {
+  heldStatus,
+  type SendMode,
+  type SendReport,
+  sendLock,
+  sendRoute,
+} from "./lib/send-lock.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import { ReceivePage, type ReceivePreview } from "./receive/ReceivePage.tsx";
 import { SendPage, type SendPreview } from "./send/SendPage.tsx";
@@ -152,11 +158,20 @@ export function App({
     setTheme(next);
   };
   const kept = useRef(new Set<Route>());
-  const [sendStatus, setSendStatus] = useState<TransferStatus>("idle");
-  const [secretStatus, setSecretStatus] = useState<TransferStatus>("idle");
+  // Each send page is the only writer of its report (lib/send-lock.ts): App never sets a status.
+  const [sendReport, setSendReport] = useState<SendReport>({ status: "idle", newSend: 0 });
+  const [secretReport, setSecretReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
-  // Bumped by "Send a new file or secret": each send page clears itself when it changes.
-  const [newSends, setNewSends] = useState(0);
+  // "Send a new file or secret": `count` is bumped each time, so each send page clears itself and a
+  // report from before it reads as idle. `opens` is the mode it opens and `at` the place it opens
+  // it on; any later navigation makes a new place, so that page no longer counts as opened by it.
+  const [newSend, setNewSend] = useState<{
+    count: number;
+    opens: SendMode;
+    at: Place | undefined;
+  }>({ count: 0, opens: "send", at: undefined });
+  const sendStatus = heldStatus(sendReport, newSend.count);
+  const secretStatus = heldStatus(secretReport, newSend.count);
   const sendOpen = sendStatus === "active";
   const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
@@ -208,19 +223,20 @@ export function App({
     }
   }, [path, place]);
   // Offered once every link of the held send has delivered: clears both send pages and opens file
-  // mode. Both statuses go idle here, so the lock ends in the same render that shows the file page.
+  // mode. Bumping the count makes both pages' reports read as idle, so the lock ends in the same
+  // render that shows the file page.
   const startNewSend = () => {
     if (sendStatus === "active" || secretStatus === "active") {
       return;
     }
-    setSendStatus("idle");
-    setSecretStatus("idle");
-    setNewSends((n) => n + 1);
+    let at = place;
     if (route !== "send") {
       // Past navigate(): its link rule still holds the lock that this render ends.
       history.pushState(null, "", localizedPath(FILE_HREF, lang) + chat);
-      setPlace(where());
+      at = where();
+      setPlace(at);
     }
+    setNewSend((last) => ({ count: last.count + 1, opens: "send", at }));
   };
   // Without Web Crypto the send, secret and receive pages show only the secure-connection screen.
   const holdsTransfer = route === "send" || route === "secret" || route === "receive";
@@ -333,8 +349,11 @@ export function App({
                 kind="file"
                 chat={chat}
                 locked={lock !== undefined}
-                onStatus={setSendStatus}
-                newSend={newSends}
+                onStatus={setSendReport}
+                newSend={{
+                  count: newSend.count,
+                  opens: newSend.opens === "send" && newSend.at === place,
+                }}
                 onNewSend={startNewSend}
                 preview={preview?.send}
                 shown={route === "send"}
@@ -347,8 +366,11 @@ export function App({
                 kind="text"
                 chat={chat}
                 locked={lock !== undefined}
-                onStatus={setSecretStatus}
-                newSend={newSends}
+                onStatus={setSecretReport}
+                newSend={{
+                  count: newSend.count,
+                  opens: newSend.opens === "secret" && newSend.at === place,
+                }}
                 onNewSend={startNewSend}
                 preview={preview?.secret}
                 shown={route === "secret"}
