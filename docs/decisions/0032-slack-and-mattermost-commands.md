@@ -130,11 +130,11 @@ Option 2 in the first table, option 3 in the second, option 1 in the third, opti
   - a direct message and a private channel: what `channel_name` holds there, and whether the post works
   - whether Slack signs its `ssl_check` requests, which decides whether they get a 200 or a 401
   - that a real command's body fits under the 16 KB cap
-- **The manifest.** The Slack app's manifest is committed to the repository. It asks for the `commands` scope only and declares the three commands. FID-337 adds the OAuth redirect URL. A test fails when the manifest gains anything on the list below.
+- **The manifest.** The Slack app's manifest is committed to the repository. It asks for the `commands` scope only and declares the three commands. It also declares the bot user that Slack requires for slash commands (Slack refused a manifest without one on 2026-12-01), with nothing but its name. FID-337 adds the OAuth redirect URL. A test fails when the manifest gains anything on the list below.
 - **What the app never has.** Each of these would send our server more than the command, show the command to others, or need a token. Items 2 and 9 would put a link's key in our servers' hands, item 4 would through message events, and item 1 might:
   1. unfurl domains, which bring `link_shared`
   2. a message shortcut
-  3. a bot user or a bot token, apart from the one the fallback install below drops at once
+  3. a bot user other than the one that only gives the app its name (`display_name` "Fidant", `always_online` false; Slack's "Slash Commands requires bot_user", 2026-12-01), or any use of a bot: no bot token kept or used, apart from the one the fallback install below drops at once, and nothing that would let the app read or post
   4. event subscriptions, or any scope beyond `commands`
   5. an `in_channel` reply to the command itself, which also shows the user's command to everyone in the channel
   6. a query string on the reply's link (anything the page needs goes after `#`)
