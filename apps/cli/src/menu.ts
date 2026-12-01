@@ -64,9 +64,32 @@ export function copyToClipboard(
   return attempt(0);
 }
 
+/** The terminal, the process and the sender the menu uses; tests pass their own. */
+export type MenuIo = {
+  stdin: Pick<NodeJS.ReadStream, "on" | "off" | "setRawMode" | "resume" | "pause">;
+  stdout: Pick<NodeJS.WriteStream, "write" | "on" | "off" | "hasColors">;
+  stderr: Pick<NodeJS.WriteStream, "write">;
+  /** Where the signal and crash handlers go. */
+  events: Pick<NodeJS.Process, "once" | "off">;
+  exit(code: number): void;
+  createSender: typeof createSender;
+};
+
+/** Exit codes after a signal, as a shell reports them: 128 and the signal's number. */
+const SIGNAL_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 /** Runs the menu until the person quits. Returns the exit code. */
-export async function runMenu(options: MenuOptions): Promise<number> {
-  const { stdin, stdout } = process;
+export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): Promise<number> {
+  const {
+    stdin = process.stdin,
+    stdout = process.stdout,
+    stderr = process.stderr,
+    events = process,
+    exit = (code: number) => process.exit(code),
+  } = io;
+  const makeSender = io.createSender ?? createSender;
   const info = await stat(options.path);
   const file = { name: basename(options.path), size: info.size };
   const style = stdout.hasColors?.() ? ansi : plain;
@@ -77,6 +100,8 @@ export async function runMenu(options: MenuOptions): Promise<number> {
   const messages: string[] = [];
   const speeds = new Map<string, number>();
   const samples = new Map<string, { at: number; bytes: number }>();
+  /** Why the menu ended early, written to stderr once the terminal is restored. */
+  let failure: string | undefined;
   let finish: (code: number) => void = () => {};
   const finished = new Promise<number>((resolve) => {
     finish = resolve;
@@ -127,22 +152,32 @@ export async function runMenu(options: MenuOptions): Promise<number> {
     redraw();
   }, 1000);
 
+  const startSender = (relay: boolean) =>
+    makeSender({
+      path: options.path,
+      origin: options.origin,
+      relay,
+      log,
+      onChange(state) {
+        senderState = state;
+        if (settled(state) && state.recipients.every((r) => r.status === "delivered")) {
+          menu = { ...menu, notice: "Every recipient has the file. a adds another, q quits." };
+        }
+        redraw();
+      },
+    });
+
   const run = async (command: MenuCommand) => {
     switch (command.type) {
       case "start": {
-        sender = await createSender({
-          path: options.path,
-          origin: options.origin,
-          relay: command.relay,
-          log,
-          onChange(state) {
-            senderState = state;
-            if (settled(state) && state.recipients.every((r) => r.status === "delivered")) {
-              menu = { ...menu, notice: "Every recipient has the file. a adds another, q quits." };
-            }
-            redraw();
-          },
-        });
+        try {
+          sender = await startSender(command.relay);
+        } catch (error) {
+          // No sender to show: quit rather than leave the menu sending nothing.
+          failure = `Could not start sending: ${message(error)}`;
+          finish(1);
+          break;
+        }
         for (const name of command.names) {
           sender.add(name);
         }
@@ -227,24 +262,78 @@ export async function runMenu(options: MenuOptions): Promise<number> {
     redraw(true);
   };
 
+  const onResize = () => redraw(true);
+  let restored = false;
+  /** Leaves the alternate screen and gives the terminal back as it was. Runs once. */
+  const restore = () => {
+    if (restored) {
+      return;
+    }
+    restored = true;
+    clearInterval(sampler);
+    clearTimeout(pending);
+    stdin.off("data", onData);
+    stdout.off("resize", onResize);
+    try {
+      stdin.setRawMode(false);
+    } catch {
+      // The terminal may be gone (SIGHUP); still try to give the rest back.
+    }
+    try {
+      stdin.pause();
+      stdout.write("\x1b[?25h\x1b[?1049l");
+    } catch {
+      // Nothing left to write to.
+    }
+  };
+  // A signal or a crash would otherwise leave the terminal in raw mode on the alternate screen.
+  // In raw mode ctrl-c arrives as a key, but `kill -INT` still sends SIGINT.
+  const onSignal = (signal: NodeJS.Signals) =>
+    end(SIGNAL_CODES[signal as keyof typeof SIGNAL_CODES] ?? 1);
+  const onCrash = (error: unknown) => end(1, error);
+  const end = (code: number, error?: unknown) => {
+    try {
+      unlisten();
+      restore();
+    } finally {
+      try {
+        sender?.close();
+      } finally {
+        if (error !== undefined) {
+          stderr.write(`${printable(message(error))}\n`);
+        }
+        exit(code);
+      }
+    }
+  };
+  const unlisten = () => {
+    for (const signal of Object.keys(SIGNAL_CODES)) {
+      events.off(signal, onSignal);
+    }
+    events.off("uncaughtException", onCrash);
+    events.off("unhandledRejection", onCrash);
+  };
+  for (const signal of Object.keys(SIGNAL_CODES)) {
+    events.once(signal, onSignal);
+  }
+  events.once("uncaughtException", onCrash);
+  events.once("unhandledRejection", onCrash);
+
   stdout.write("\x1b[?1049h\x1b[?25l");
   stdin.setRawMode(true);
   stdin.resume();
   stdin.on("data", onData);
-  const onResize = () => redraw(true);
   stdout.on("resize", onResize);
   redraw(true);
 
   try {
     return await finished;
   } finally {
-    clearInterval(sampler);
-    clearTimeout(pending);
-    stdin.off("data", onData);
-    stdout.off("resize", onResize);
-    stdin.setRawMode(false);
-    stdin.pause();
-    stdout.write("\x1b[?25h\x1b[?1049l");
+    unlisten();
+    restore();
+    if (failure) {
+      stderr.write(`${printable(failure)}\n`);
+    }
     sender?.close();
     // A summary that stays in the scrollback: names and outcomes, never links.
     for (const recipient of senderState?.recipients ?? []) {

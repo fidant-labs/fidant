@@ -4,7 +4,7 @@
 - Date: 2026-12-01
 - Linear: FID-519
 
-This record covers FID-519 (the command sends over WebRTC) and FID-522 (its menu). It amends the invariant "Keys live only in the URL fragment or in browser memory" in `AGENTS.md`; the replacement is under Decision.
+This record covers FID-519 (the command sends over WebRTC) and FID-522 (its menu). It amends the invariant "Keys live only in the URL fragment or in browser memory" in `AGENTS.md`; the replacement is under Decision. It also amends 0001 (`0001-e2e-tests-and-leak-model.md`): read its "Secret classes and where each may appear" with "Where content and keys may appear" below, and its "Observation points" with "The leak checks" below.
 
 ## Context
 
@@ -30,6 +30,20 @@ This record covers FID-519 (the command sends over WebRTC) and FID-522 (its menu
 - Before it starts, the command checks that the origin answers over HTTPS, so a wrong address or an untrusted certificate gets a message instead of a socket that keeps reconnecting.
 - The page and the command stay on par: a change to how a file is sent lands in both, or in `apps/cli/src/parity.ts` as a gap with its issue (`AGENTS.md`, "Feature parity"), which `apps/cli/src/parity.test.ts` enforces.
 - The invariant in `AGENTS.md` now reads: keys live only in the URL fragment, in browser memory, or in the memory of the `fidant` command on the sender's own machine, which, like the page, hands a link only to the sender.
+
+### Where content and keys may appear
+
+With `fidant <file>`, the command is the sender, so 0001's classes C and K, which allow content only in the sender's and recipients' browsers and keys nowhere, read with these additions:
+
+- **C, content**: also in the memory of the `fidant` process on the sender's own machine, which reads the file from disk, including the native `node-datachannel` code that runs in it.
+- **K, keys**: every link's secret and every key derived from it, also in the memory of the `fidant` process. A link, its secret included, may also go to the sender's system clipboard when they press `c`, to their screen when they press `s`, and to stdout without the menu. All three are the sender's own, like the address bar of the sender's browser.
+- Neither may appear anywhere else: never in the server, a relay, a log, the command's own status lines on stderr, the summary the menu leaves in the scrollback, or any other infrastructure. What the server and relays see is what they see from the page.
+
+### The leak checks
+
+- The command is a Node process, not a browser, so the harness can't record its signaling socket the way it records a page's. What the other observation points see is the server's stdout and stderr, coturn, and the recipient's recorded traffic, which holds every message the server relays from the command.
+- Accepted gap: the command's own signaling frames that the server consumes and doesn't relay (`host` with `turnLinks`, `refuse`, `path`) reach no recorded observation point and get no protocol shape check. A recording proxy for the command's socket closes it (FID-566).
+- `apps/e2e/tests/cli-send.spec.ts` runs `fidant -y --origin <the stack's origin> <file>` with a canary file, trusting the stack's self-signed certificate through `NODE_EXTRA_CA_CERTS`, opens the link it prints in a recorded recipient, downloads the file and checks its SHA-256 and that the command exits 0 with "Delivered". The file and the link's secret are watched, so the usual leak checks run over the server's logs and the recipient's traffic. It also checks that the link appears on stdout once and that the link's secret is absent from stderr. That is the only check of the command's stderr: the record's rule that no content or key may appear in its status lines is not scanned in full, and scanning stdout and stderr fully is part of FID-566.
 
 ## Consequences
 
