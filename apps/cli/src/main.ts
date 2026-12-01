@@ -3,11 +3,11 @@
 //   terminal (menu.ts, FID-522) or with one printed link otherwise (send.ts).
 // fidant --browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 
-import { stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
-import { printable } from "./printable.ts";
+import { errorReason, printable } from "./printable.ts";
 import { waitMilliseconds } from "./wait.ts";
 
 const usage = `Usage: fidant [options] <file>
@@ -98,10 +98,17 @@ if (waitMs === undefined) {
 }
 
 const path = resolve(files[0] as string);
-const info = await stat(path).catch(() => fail(`cannot read ${printable(path)}`));
+const cannotRead = (error: unknown) =>
+  fail(`cannot read ${printable(path)}: ${errorReason(error)}`);
+const info = await stat(path).catch(cannotRead);
 if (!info.isFile()) {
   fail(`${printable(path)} is not a file`);
 }
+// stat needs no read permission: open it once, so an unreadable file is refused now, in every mode,
+// and not after the address or link is out. Only after the file check, since a FIFO would block.
+await open(path)
+  .then((handle) => handle.close())
+  .catch(cannotRead);
 
 const relay = values.relay ?? false;
 const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);

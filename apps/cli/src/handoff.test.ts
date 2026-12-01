@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdtemp, open, rm, truncate, utimes, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  type FileHandle,
+  mkdtemp,
+  open,
+  rm,
+  truncate,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { type IncomingMessage, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -540,6 +549,29 @@ test("after a download breaks off, the session token gets the whole file again",
     assert.equal(reply.body.length, content.length);
     assert.ok(reply.body.equals(content));
     assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("a read error while handing the file over ends the handoff as failed", async () => {
+  const real = await open(path);
+  const { size, mtimeMs } = await real.stat();
+  await real.close();
+  // A file that measures fine but whose read fails, as a disk error would.
+  const file = {
+    read: () => Promise.reject(Object.assign(new Error("i/o error"), { code: "EIO" })),
+    stat: () => Promise.resolve({ size, mtimeMs }),
+    close: () => Promise.resolve(),
+  } as unknown as FileHandle;
+  const handoff = await startHandoff({ file, name: "notes.txt", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.complete, false);
+    assert.equal(await handoff.done, "failed");
+    assert.deepEqual(handoff.failure, { during: "read", reason: "EIO" });
   } finally {
     await handoff.close();
   }

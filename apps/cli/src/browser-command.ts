@@ -7,7 +7,7 @@ import { open as openFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { handoffUrl } from "@fidant/protocol";
 import { startHandoff } from "./handoff.ts";
-import { printable } from "./printable.ts";
+import { errorReason, printable } from "./printable.ts";
 
 /** Opens the address in the default browser, or says to open it by hand. */
 export function openBrowser(url: string, err: (line: string) => void = console.error) {
@@ -58,21 +58,34 @@ export async function runBrowser(options: {
   let file: Awaited<ReturnType<typeof openFile>>;
   try {
     file = await openFile(path);
-  } catch {
-    return fail(`cannot read ${printable(path)}`);
+  } catch (error) {
+    return fail(`cannot read ${printable(path)}: ${errorReason(error)}`);
   }
-  const measured = await file.stat();
+  let measured: Awaited<ReturnType<typeof file.stat>>;
+  try {
+    measured = await file.stat();
+  } catch (error) {
+    await file.close().catch(() => {});
+    return fail(`cannot read ${printable(path)}: ${errorReason(error)}`);
+  }
   if (!measured.isFile()) {
     await file.close();
     return fail(`${printable(path)} is not a file`);
   }
-  const handoff = await start({
-    file,
-    name: basename(path),
-    size: measured.size,
-    mtimeMs: measured.mtimeMs,
-    origin,
-  });
+  let handoff: Awaited<ReturnType<typeof startHandoff>>;
+  try {
+    handoff = await start({
+      file,
+      name: basename(path),
+      size: measured.size,
+      mtimeMs: measured.mtimeMs,
+      origin,
+    });
+  } catch (error) {
+    // Said in one line, like EADDRINUSE, without a stack trace.
+    await file.close().catch(() => {});
+    return fail(`could not listen on 127.0.0.1: ${errorReason(error)}`);
+  }
   const url = handoffUrl(origin, handoff.port, handoff.token);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((resolve) => {
@@ -96,6 +109,12 @@ export async function runBrowser(options: {
       return fail("too many wrong or missing tokens; stopped.");
     case "changed":
       return fail("the file changed while it was being handed over; stopped.");
+    case "failed":
+      return fail(
+        handoff.failure?.during === "server"
+          ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped.`
+          : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped.`,
+      );
     case "reused":
       return fail(
         "the address was used twice, so someone else may have read it and taken the file; stopped.",

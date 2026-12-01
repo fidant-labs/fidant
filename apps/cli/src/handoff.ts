@@ -26,6 +26,7 @@ import {
   HANDOFF_SESSION,
   HANDOFF_TOKEN_BYTES,
 } from "@fidant/protocol";
+import { errorReason } from "./printable.ts";
 
 /** Wrong or missing tokens the server answers before it gives up on the handoff. */
 export const MAX_REFUSALS = 5;
@@ -46,17 +47,26 @@ export interface HandoffOptions {
 
 /**
  * How a handoff ended: the file was handed over in full, too many wrong or missing tokens came, the
- * address token was used a second time, which means someone else may have the file, or the file
- * changed while it was read, so the page got a cut answer instead of it.
+ * address token was used a second time, which means someone else may have the file, the file
+ * changed while it was read, so the page got a cut answer instead of it, or reading the file or the
+ * server itself failed (`Handoff.failure` says which and why).
  */
-export type HandoffEnd = "handed" | "refused" | "reused" | "changed";
+export type HandoffEnd = "handed" | "refused" | "reused" | "changed" | "failed";
+
+/** Why a handoff ended "failed": reading the file, or the server after it listened, and the error's code. */
+export interface HandoffFailure {
+  during: "read" | "server";
+  reason: string;
+}
 
 export interface Handoff {
   port: number;
   /** The token in the address. It works for one GET /session only. */
   token: string;
-  /** Settles once the file was handed over in full, after too many wrong or missing tokens, on a reuse or a change. */
+  /** Settles once the file was handed over in full, after too many wrong or missing tokens, on a reuse, a change or a failure. */
   done: Promise<HandoffEnd>;
+  /** Set when the handoff ended "failed". */
+  readonly failure: HandoffFailure | undefined;
   close(): Promise<void>;
 }
 
@@ -78,6 +88,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   let refusals = 0;
   let handed = false;
   let ended = false;
+  let failure: HandoffFailure | undefined;
   let settle: (end: HandoffEnd) => void = () => {};
   const done = new Promise<HandoffEnd>((resolve) => {
     settle = resolve;
@@ -88,6 +99,13 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   function end(how: HandoffEnd) {
     ended = true;
     settle(how);
+  }
+
+  function fail(during: HandoffFailure["during"], error: unknown) {
+    if (!ended) {
+      failure = { during, reason: errorReason(error) };
+      end("failed");
+    }
   }
 
   /** An empty answer that doesn't count toward the refusals. */
@@ -190,7 +208,11 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
         handed = false;
       }
     });
-    serve(res).catch(() => res.destroy());
+    // Only the file can make this fail: a page that breaks off the download just stops the loop.
+    serve(res).catch((error: unknown) => {
+      res.destroy();
+      fail("read", error);
+    });
   }
 
   /** Waits until the answer takes more bytes or closes. */
@@ -243,11 +265,17 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      // From now on a server error ends the handoff instead of crashing the command.
+      server.on("error", (error) => fail("server", error));
       const { port } = server.address() as AddressInfo;
       resolve({
         port,
         token,
         done,
+        get failure() {
+          return failure;
+        },
         close: async () => {
           await new Promise<void>((closed) => {
             server.closeAllConnections();
