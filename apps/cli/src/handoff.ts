@@ -240,6 +240,9 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
     while (position < size && !res.destroyed) {
       const piece = Buffer.alloc(Math.min(PIECE, size - position));
       const { bytesRead } = await file.read(piece, 0, piece.length, position);
+      if (res.destroyed) {
+        return; // The page broke off during the read: its answer already closed.
+      }
       if (bytesRead === 0) {
         break; // The file shrank.
       }
