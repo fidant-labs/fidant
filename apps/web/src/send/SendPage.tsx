@@ -9,7 +9,9 @@
 //   list whenever the hosted links change (an add, a remove, a new send, a link the check locked, or a
 //   link replaced after a refused email), whenever the allowed links change, every change of
 //   the relay checkbox and every reconnect, and again REHOST_AFTER_MS after `already-hosted` while
-//   the server still holds the old socket. When the socket drops, recipients
+//   the server still holds the old socket. A `bad-message` on a socket that got `turnLinks` is
+//   taken as a server from before 0036 refusing them: reducer `grants-refused` drops every
+//   grant, so the reconnect hosts the links without the field. When the socket drops, recipients
 //   still connecting go back to waiting (reducer `server-lost`, which never
 //   blames the relay); the page says the server is gone
 //   only after LOST_AFTER_MS without it.
@@ -51,7 +53,7 @@
 //   ticking the checkbox, → reducer `allow`, whose `host` effect sends the
 //   grant before its `refuse` makes the recipient join again. While an ask is
 //   open the page beeps and, where notifications are on, notifies at
-//   ALERT_AFTER_MS.
+//   ALERT_AFTER_MS, timed per ask from when it showed (ask-alerts.ts).
 // - Effects run outside render: `close` tears the peer down, `refuse` tells
 //   the server to refuse the joiner, `host` sends `host` again.
 // - When the server's `hello` says it can send mail, the add form offers an
@@ -107,17 +109,11 @@ import { formatBytes, toHex } from "../lib/format.ts";
 import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "../lib/frames.ts";
 import { deriveSignalKey } from "../lib/keys.ts";
 import { createLink } from "../lib/link.ts";
-import {
-  ALERT_AFTER_MS,
-  armSound,
-  askToNotify,
-  beep,
-  notify,
-  notifyPermission,
-} from "../lib/notify.ts";
+import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
 import { liftMailto, relayFits, relayTickable } from "../lib/relay-limit.ts";
 import { hashFile, sendFile } from "../lib/send-file.ts";
+import type { SendReport } from "../lib/send-lock.ts";
 import {
   armedLinks,
   CHECK_TIMEOUT_MS,
@@ -146,6 +142,7 @@ import {
   SECRET_HREF,
   TraceDrawer,
 } from "../ui.tsx";
+import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
 import { type CheckView, RecipientList } from "./RecipientList.tsx";
 
 type Hash =
@@ -276,10 +273,18 @@ export function SendPage({
   locked: boolean;
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
-  /** Told "active" while any recipient is unfinished, the same test that guards closing the tab, and "done" once all have the file or text. */
-  onStatus(status: TransferStatus): void;
-  /** Changes each time the sender starts a new send, from either mode: the page then clears itself. */
-  newSend: number;
+  /**
+   * Told "active" while any recipient is unfinished, the same test that guards closing the tab, and
+   * "done" once all have the file or text, each time with the new send the page had cleared up to
+   * (lib/send-lock.ts).
+   */
+  onStatus(report: SendReport): void;
+  /**
+   * The sender's new sends (App). `count` changes each time the sender starts one, from either
+   * mode: the page then clears itself. `opens` is true while this page is the one the latest new
+   * send opened, on that new send's own place: the page then takes focus.
+   */
+  newSend: { count: number; opens: boolean };
   /** "Send a new file or secret": clears both modes' pages and opens file mode (App). */
   onNewSend(): void;
   preview?: SendPreview | undefined;
@@ -354,6 +359,9 @@ export function SendPage({
   // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
   // server after the `host` that carries its grant (decision 0036).
   const heldTurnRefusalsRef = useRef<{ linkId: string; attempt: string }[]>([]);
+  // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
+  // Once set, it stays set until the next socket opens, also when a later `host` leaves the field out.
+  const grantsSentRef = useRef(false);
 
   const relayFitsNow = () => fitsRelay(fileRef.current?.file, networkRef.current);
   // The box is ticked only while the relay fits, so `turn` never needs the size (decision 0039).
@@ -372,12 +380,13 @@ export function SendPage({
     }
     const grants = turnLinks(senderRef.current);
     const links = hostedLinks(senderRef.current);
-    signalingRef.current?.send({
+    const sent = signalingRef.current?.send({
       t: "host",
       links,
       turn: allowRelayRef.current,
       ...(grants.length > 0 && { turnLinks: grants }),
     });
+    grantsSentRef.current ||= sent === true && grants.length > 0;
     const held = heldTurnRefusalsRef.current;
     heldTurnRefusalsRef.current = [];
     // A link that stopped being hosted meanwhile has no recipient left to refuse.
@@ -722,6 +731,7 @@ export function SendPage({
       clearTimeout(lost);
       lost = undefined;
       setLostServer(false);
+      grantsSentRef.current = false;
       // Take back each held attempt before `host`, which then names its link on this socket too.
       const tokens = tokensRef.current;
       const armed = armedLinks(senderRef.current, tokens);
@@ -849,6 +859,11 @@ export function SendPage({
           if (message.code === "already-hosted") {
             clearTimeout(rehost);
             rehost = setTimeout(host, REHOST_AFTER_MS);
+          }
+          // A server from before 0036, as after a rollback, refuses `turnLinks` and closes the
+          // socket. Drop the grants, so the reconnect hosts the links without them (FID-449).
+          if (message.code === "bad-message" && grantsSentRef.current) {
+            dispatch({ type: "grants-refused" });
           }
           break;
         default:
@@ -1085,38 +1100,41 @@ export function SendPage({
     setNotifyAnswer(undefined);
     setContinued(false);
     setCue(null);
-    const box = document.getElementById("secret-text");
+    const box = document.getElementById(id("text"));
     if (text && box instanceof HTMLTextAreaElement) {
       box.value = "";
       setTextLength(0);
     }
-    if (text) {
-      return;
-    }
+  };
+  // The page a new send opened glides to its top and focuses its file picker or text box.
+  const takeFocus = () => {
     // After the render that brings back the picker and drops steps 2 and 3, and after App has moved
     // focus to the page's heading. Preact runs App's effects in a task it queues from the next frame,
     // from a frame callback asked for before this one, so a task queued from this one comes after.
     requestAnimationFrame(() =>
       setTimeout(() => {
-        const top = document.getElementById("choose");
+        const top = document.getElementById(id("choose"));
         if (top) {
           glideTo(top);
         }
-        document.getElementById("file")?.focus({ preventScroll: true });
+        document.getElementById(id(text ? "text" : "file"))?.focus({ preventScroll: true });
       }),
     );
   };
-  // Only a new send after the page mounted clears it. The file page is the exception: a new send
-  // opens it, so when it mounts with a count above 0 the new send is what mounted it, and it still
-  // takes focus. Before paint: the click's render already ends the lock, so a clear after it would
-  // show the old send for a frame next to a toggle that is on.
-  const seenNewSend = useRef(text ? newSend : 0);
+  // Only a new send after the page mounted clears it: a page that mounts during one has nothing to
+  // clear. Before paint: the click's render already ends the lock, so a clear after it would show
+  // the old send for a frame next to a toggle that is on. The page that new send opened takes focus,
+  // whether it was mounted already or the new send mounted it, and only on that new send's place.
+  const [cleared, setCleared] = useState(newSend.count);
   useLayoutEffect(() => {
-    if (newSend !== seenNewSend.current) {
-      seenNewSend.current = newSend;
+    if (newSend.count !== cleared) {
+      setCleared(newSend.count);
       startOver();
     }
-  }, [newSend]);
+    if (newSend.opens) {
+      takeFocus();
+    }
+  }, [newSend.count, newSend.opens]);
 
   const hasRecipients = sender.recipients.length > 0;
   // A label while the file can still be changed, plain text once the list locks it.
@@ -1153,7 +1171,11 @@ export function SendPage({
       0,
     ) / Math.max(sender.recipients.length, 1);
   const status: TransferStatus = unfinished ? "active" : allDone ? "done" : "idle";
-  useEffect(() => onStatus(status), [onStatus, status]);
+  // The page is the only writer of its status: App never sets it. Each report carries the new send
+  // this render had cleared up to, taken from render state, never from a ref read inside the
+  // effect, so even if the effect ran in the render where App bumps the count, it would report the
+  // old one and App would read it as idle.
+  useEffect(() => onStatus({ status, newSend: cleared }), [onStatus, status, cleared]);
   // Asked only once there is a link to wait for, and never during prerender.
   useEffect(() => {
     if (hasRecipients) {
@@ -1162,6 +1184,7 @@ export function SendPage({
   }, [hasRecipients]);
   // One beep when a link asks for the relay, then louder ones, and a notification each time
   // where the sender turned them on. Only fixed text: the system keeps a notification.
+  // Each ask has its own schedule, so one that shows or ends leaves the others' as they are.
   const asking = sender.recipients
     .filter((r) => fits && r.ask !== undefined)
     .map((r) => r.linkId)
@@ -1169,24 +1192,26 @@ export function SendPage({
   // Read when each alert fires, so a language change during an ask doesn't restart its schedule.
   const askTextRef = useRef(t.send);
   askTextRef.current = t.send;
+  const askAlertsRef = useRef<AskAlerts | undefined>(undefined);
   useEffect(() => {
-    if (!asking || preview) {
+    if (preview) {
       return;
     }
-    let close = () => {};
-    const timers = ALERT_AFTER_MS.map((ms, i) =>
-      setTimeout(() => {
-        beep(i + 1);
-        close();
-        close = notify(askTextRef.current.askTitle, askTextRef.current.askBody, {
-          requireInteraction: i === ALERT_AFTER_MS.length - 1,
-        });
-      }, ms),
-    );
+    const alerts = askAlerts((nth, last) => {
+      beep(nth);
+      return notify(askTextRef.current.askTitle, askTextRef.current.askBody, {
+        requireInteraction: last,
+      });
+    });
+    askAlertsRef.current = alerts;
     return () => {
-      timers.forEach(clearTimeout);
-      close();
+      alerts.stop();
+      askAlertsRef.current = undefined;
     };
+  }, [preview]);
+  // Link IDs have no commas (LINK_ID_PATTERN).
+  useEffect(() => {
+    askAlertsRef.current?.set(asking ? asking.split(",") : []);
   }, [asking, preview]);
   const sendingText = t.send.sendingBar(delivered, sender.recipients.length);
   const doneText = (text ? t.secret : t.send).allDone;

@@ -19,8 +19,9 @@
 //
 // Recovering a dropped route (decision 0031), only after the channel opened:
 //
-//   recipient            connectionState "disconnected", or "failed" while a
-//                        deadline runs → onStalled()   ("failed" with none closes)
+//   recipient            connectionState "disconnected", "failed" straight from
+//                        "connected", or "failed" while a deadline runs
+//                        → onStalled()   (any other "failed" with none closes)
 //   recipient → server   the same join again   (the page, from onStalled)
 //   server → both        joined, with new ICE servers → the page calls rejoined(iceServers)
 //   sender → recipient   relay seal_s({kind:"restart-offer", sdp})   after restartIce()
@@ -44,7 +45,11 @@
 // connected starts again in full when the connection next leaves "connected".
 // While it runs, the browser's "failed" doesn't close the peer; when it runs
 // out and the connection is not connected, the peer closes with
-// "connection-failed". Without it, "failed" closes at once.
+// "connection-failed". Without it, "failed" closes at once, except on a
+// recipient whose connection goes straight from "connected" to "failed" (a
+// TURN socket that closes, decision 0039): it asks as on "disconnected" and
+// starts the deadline itself, so the deadline counts from its own "failed".
+// The sender still closes at once there: its other side may be gone.
 //
 // The version marker is an `ice` signal whose empty candidate has the username
 // fragment "fidant-v<FRAME_VERSION>". The sender reads the recipient's before the
@@ -103,7 +108,7 @@ const PATH_RECHECK_MS = 1000;
 /** How long ICE gets without the relay: from the sender applying the answer, or the recipient sending it. */
 export const RELAY_FALLBACK_MS = 3000;
 
-/** How long a dropped connection gets to come back, from the first rejoined of the drop. */
+/** How long a dropped connection gets to come back, from the first rejoined of the drop, or from a recipient's straight "failed" (0039). */
 export const RECOVERY_TIMEOUT_MS = 30_000;
 
 export type PeerCloseReason =
@@ -174,13 +179,16 @@ export type PeerOptions = {
    */
   onSetupStalled?(): void;
   /**
-   * Recipient only: the connection went "disconnected", or "failed" while a
-   * recovery deadline runs, after the channel opened, and the peer stays open.
-   * A "failed" with no deadline closes the peer instead. Send the same `join`
-   * again. Called once per such state change, never on a timer: each join is a
-   * pairing on the server.
+   * Recipient only: the connection went "disconnected", "failed" straight
+   * from "connected", or "failed" while a recovery deadline runs, after the
+   * channel opened, and the peer stays open. Any other "failed" with no
+   * deadline closes the peer instead. Send the same `join` again. Called once
+   * per such state change, never on a timer: each join is a pairing on the
+   * server. Return false when no join goes now or later: on a straight
+   * "failed" the peer then closes with "connection-failed". The return value
+   * counts only there.
    */
-  onStalled?(): void;
+  onStalled?(): boolean | void;
   /**
    * Sender only: the connection went "disconnected" after the channel opened.
    * Called once per such state change; the recipient's onStalled starts the recovery.
@@ -517,10 +525,12 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
    * tag offers and answers with a counter if that matters.
    */
   let recoveryOffered = false;
-  /** Runs from the first rejoined of a drop until the connection is connected. */
+  /** Runs from the first rejoined of a drop, or from a recipient's straight "failed", until the connection is connected. */
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The deadline started while the connection was connected: no drop needed it yet, so leaving "connected" starts it again. */
   let deadlineEarly = false;
+  /** The connection left "connected" ("disconnected" or "failed") and has not come back. */
+  let dropped = false;
   /** Counts path reads, so that one a newer read overtook reports nothing stale. */
   let pathReads = 0;
   let newestPath: Promise<OpenPath> | undefined;
@@ -976,6 +986,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       if (state === "closed") {
         fail("connection-closed");
       } else if (state === "connected") {
+        dropped = false;
         clearTimeout(recoveryTimer);
         recoveryTimer = undefined;
         deadlineEarly = false;
@@ -996,7 +1007,23 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         if (deadlineEarly) {
           startDeadline(false);
         }
-        if (state === "failed" && recoveryTimer === undefined) {
+        // Straight from "connected" to "failed": the recipient asks, and its own deadline runs.
+        const straight =
+          state === "failed" &&
+          !dropped &&
+          side === "r" &&
+          opened &&
+          options.onStalled !== undefined &&
+          recoveryTimer === undefined;
+        dropped = true;
+        if (straight) {
+          recovers = true;
+          if (options.onStalled?.() === false) {
+            fail("connection-failed");
+          } else {
+            startDeadline(false);
+          }
+        } else if (state === "failed" && recoveryTimer === undefined) {
           // No repeated joined in this drop: the other page is gone.
           fail("connection-failed");
         } else if (side === "r" && opened && options.onStalled) {

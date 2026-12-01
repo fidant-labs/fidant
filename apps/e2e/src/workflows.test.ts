@@ -124,3 +124,30 @@ test("deploy-infra.yml skips a push that changes only Markdown under apps/infra,
     assert.doesNotMatch(readFileSync(new URL(path, infra), "utf8"), /\.md["'`]/i, path);
   }
 });
+
+test("every upload of the e2e observations leaves out saved mail, whose links carry key fragments", () => {
+  const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
+  let uploads = 0;
+  for (const name of names) {
+    const jobs = (parse(name).jobs ?? {}) as Record<
+      string,
+      { steps?: { uses?: unknown; with?: { path?: unknown } }[] }
+    >;
+    for (const [id, job] of Object.entries(jobs)) {
+      for (const step of job.steps ?? []) {
+        const path = step.with?.path;
+        if (typeof path !== "string" || !path.includes("observations")) {
+          continue;
+        }
+        assert.match(String(step.uses), /^actions\/upload-artifact@/, `${name} ${id}`);
+        assert.deepEqual(
+          path.trim().split("\n"),
+          ["apps/e2e/observations", "!apps/e2e/observations/**/mail/**"],
+          `${name} ${id}`,
+        );
+        uploads++;
+      }
+    }
+  }
+  assert.equal(uploads, 3, "ci.yml's e2e and e2e-networks jobs and nightly.yml's legs");
+});
