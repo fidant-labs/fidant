@@ -8,7 +8,13 @@ import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
 import { chatMarker } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
-import { type SendMode, sendLock, sendRoute } from "./lib/send-lock.ts";
+import {
+  heldStatus,
+  type SendMode,
+  type SendReport,
+  sendLock,
+  sendRoute,
+} from "./lib/send-lock.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import { ReceivePage, type ReceivePreview } from "./receive/ReceivePage.tsx";
 import { SendPage, type SendPreview } from "./send/SendPage.tsx";
@@ -152,11 +158,15 @@ export function App({
     setTheme(next);
   };
   const kept = useRef(new Set<Route>());
-  const [sendStatus, setSendStatus] = useState<TransferStatus>("idle");
-  const [secretStatus, setSecretStatus] = useState<TransferStatus>("idle");
+  // Each send page is the only writer of its report (lib/send-lock.ts): App never sets a status.
+  const [sendReport, setSendReport] = useState<SendReport>({ status: "idle", newSend: 0 });
+  const [secretReport, setSecretReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
-  // Bumped by "Send a new file or secret": each send page clears itself when it changes.
+  // Bumped by "Send a new file or secret": each send page clears itself when it changes, and a
+  // report from before it reads as idle.
   const [newSends, setNewSends] = useState(0);
+  const sendStatus = heldStatus(sendReport, newSends);
+  const secretStatus = heldStatus(secretReport, newSends);
   const sendOpen = sendStatus === "active";
   const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
@@ -208,13 +218,12 @@ export function App({
     }
   }, [path, place]);
   // Offered once every link of the held send has delivered: clears both send pages and opens file
-  // mode. Both statuses go idle here, so the lock ends in the same render that shows the file page.
+  // mode. Bumping the count makes both pages' reports read as idle, so the lock ends in the same
+  // render that shows the file page.
   const startNewSend = () => {
     if (sendStatus === "active" || secretStatus === "active") {
       return;
     }
-    setSendStatus("idle");
-    setSecretStatus("idle");
     setNewSends((n) => n + 1);
     if (route !== "send") {
       // Past navigate(): its link rule still holds the lock that this render ends.
@@ -333,7 +342,7 @@ export function App({
                 kind="file"
                 chat={chat}
                 locked={lock !== undefined}
-                onStatus={setSendStatus}
+                onStatus={setSendReport}
                 newSend={newSends}
                 onNewSend={startNewSend}
                 preview={preview?.send}
@@ -347,7 +356,7 @@ export function App({
                 kind="text"
                 chat={chat}
                 locked={lock !== undefined}
-                onStatus={setSecretStatus}
+                onStatus={setSecretReport}
                 newSend={newSends}
                 onNewSend={startNewSend}
                 preview={preview?.secret}

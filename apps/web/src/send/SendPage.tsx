@@ -116,6 +116,7 @@ import {
 } from "../lib/notify.ts";
 import { createSenderPeer, type OpenPath, type Peer } from "../lib/peer.ts";
 import { hashFile, sendFile } from "../lib/send-file.ts";
+import type { SendReport } from "../lib/send-lock.ts";
 import {
   armedLinks,
   CHECK_TIMEOUT_MS,
@@ -274,8 +275,12 @@ export function SendPage({
   locked: boolean;
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
-  /** Told "active" while any recipient is unfinished, the same test that guards closing the tab, and "done" once all have the file or text. */
-  onStatus(status: TransferStatus): void;
+  /**
+   * Told "active" while any recipient is unfinished, the same test that guards closing the tab, and
+   * "done" once all have the file or text, each time with the new send the page had cleared up to
+   * (lib/send-lock.ts).
+   */
+  onStatus(report: SendReport): void;
   /** Changes each time the sender starts a new send, from either mode: the page then clears itself. */
   newSend: number;
   /** "Send a new file or secret": clears both modes' pages and opens file mode (App). */
@@ -1079,10 +1084,10 @@ export function SendPage({
   // opens it, so when it mounts with a count above 0 the new send is what mounted it, and it still
   // takes focus. Before paint: the click's render already ends the lock, so a clear after it would
   // show the old send for a frame next to a toggle that is on.
-  const seenNewSend = useRef(text ? newSend : 0);
+  const [cleared, setCleared] = useState(text ? newSend : 0);
   useLayoutEffect(() => {
-    if (newSend !== seenNewSend.current) {
-      seenNewSend.current = newSend;
+    if (newSend !== cleared) {
+      setCleared(newSend);
       startOver();
     }
   }, [newSend]);
@@ -1122,7 +1127,11 @@ export function SendPage({
       0,
     ) / Math.max(sender.recipients.length, 1);
   const status: TransferStatus = unfinished ? "active" : allDone ? "done" : "idle";
-  useEffect(() => onStatus(status), [onStatus, status]);
+  // The page is the only writer of its status: App never sets it. Each report carries the new send
+  // this render had cleared up to, taken from render state, never from a ref read inside the
+  // effect, so even if the effect ran in the render where App bumps the count, it would report the
+  // old one and App would read it as idle.
+  useEffect(() => onStatus({ status, newSend: cleared }), [onStatus, status, cleared]);
   // Asked only once there is a link to wait for, and never during prerender.
   useEffect(() => {
     if (hasRecipients) {
