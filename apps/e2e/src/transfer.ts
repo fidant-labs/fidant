@@ -28,11 +28,33 @@ export interface Demo {
   open(name: string): Promise<Page>;
 }
 
-export const test = harness.extend<{ demo: Demo }>({
-  demo: async ({ actor, observed }, use, testInfo) => {
+/** The `demo` fixture: a Demo whose pages' uncaught errors fail the test. */
+export interface RecordedDemo extends Demo {
+  /**
+   * Lets the page error that WebKit reports when the other side closed a data channel while
+   * frames were still queued on it, for a test where the recipient closes on purpose mid-send.
+   * See {@link closedSendError}.
+   */
+  allowClosedSend(): void;
+}
+
+/**
+ * WebKit's send() queues a binary frame and returns; when the queue hands it on after the channel
+ * closed underneath, WebKit logs this text as a console error instead of throwing, so no page code
+ * can catch it. Playwright's WebKit driver reports every console error from JavaScript as a page
+ * error (FID-509).
+ */
+export const closedSendError = "Error sending binary data through RTCDataChannel.";
+
+export const test = harness.extend<{ demo: RecordedDemo }>({
+  demo: async ({ actor, observed, browserName }, use, testInfo) => {
     const names: string[] = [];
-    const pageErrors: string[] = [];
+    let pageErrors: string[] = [];
+    let closedSend = false;
     await use({
+      allowClosedSend() {
+        closedSend = true;
+      },
       async open(name) {
         const { context, page } = await actor(name);
         names.push(name);
@@ -74,6 +96,9 @@ export const test = harness.extend<{ demo: Demo }>({
       frames.some((f) => f.type === "frame-received"),
       "captured received frames",
     ).toBe(true);
+    if (closedSend && browserName === "webkit") {
+      pageErrors = pageErrors.filter((error) => !error.endsWith(`: ${closedSendError}`));
+    }
     expect(pageErrors, "uncaught page errors").toEqual([]);
   },
 });
