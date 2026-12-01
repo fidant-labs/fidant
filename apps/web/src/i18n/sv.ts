@@ -469,8 +469,8 @@ export const sv: Messages = {
     liftLimit: "Be oss häva gränsen",
     liftMail: {
       subject: "Relägräns",
-      body: (address: string | undefined, reason: "size" | "share") =>
-        `Häv gärna relägränsen för mitt nätverk.\n\n${address === undefined ? "" : `Fidant network: ${address}\n`}Varför: ${reason === "size" ? "en fil över 10 GB" : "nätverket har nått sin andel för 30 dagar"}\n\nVilka vi är och vad vi skickar:\n`,
+      body: (address: string | undefined) =>
+        `Häv gärna relägränsen för mitt nätverk.\n\n${address === undefined ? "" : `Fidant network: ${address}\n\n`}Vilka vi är och vad vi skickar:\n`,
     },
     ask: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta direkt. Den väntar på att du tillåter vårt relä.`,
@@ -1734,7 +1734,7 @@ export const sv: Messages = {
     relayLog:
       "Vårt relä, som kan föra den låsta filen vidare när två webbläsare inte kan ansluta direkt, för ingen logg över trafiken. Vi slår bara på en för att åtgärda ett fel eller stoppa missbruk. Loggen sparar då för varje vidarebefordrad anslutning båda IP-adresserna och portarna, när anslutningen började och slutade och hur mycket data som gick igenom. Aldrig namn, nycklar eller fildata. Vi stänger av den och raderar den inom 7 dagar. Dessutom loggar reläet adresserna som når det på port 80 medan det förnyar sitt certifikat, några sekunder ungefär varannan månad. Det är Let's Encrypts kontroller och skannrar på internet, aldrig webbläsare, och de raderas inom ungefär fem veckor.",
     relayMail:
-      "Vårt relä tar filer upp till 10 GB. För en större fil erbjuder vår sändarsida en länk för att be oss häva gränsen. Den öppnar ditt eget mejlprogram med ett meddelande till limit@relay.fidant.se, med ditt nätverks offentliga IP-adress ifylld, och inget skickas förrän du skickar det. Mejlet innehåller din e-postadress, ditt nätverks offentliga IP-adress, skälet, till exempel en fil över 10 GB, och det du själv skriver, och din egen mejlleverantör sparar en kopia i din skickat-mapp. Amazons mejltjänst (SES) tar emot det i Stockholm, kontrollerar det mot skräppost och virus och sparar det krypterat i vila. Det är inte totalkrypterat, så Amazon kan läsa det. Det raderas 30 dagar efter att det kom fram. Vår server skickar eller läser inte det här mejlet, och inget svarar på det automatiskt. Vi kan läsa det och svara från vår egen mejl.",
+      "Vårt relä tar filer upp till 10 GB. För en större fil erbjuder vår sändarsida en länk för att be oss häva gränsen. Den öppnar ditt eget mejlprogram med ett meddelande till limit@relay.fidant.se, med ditt nätverks offentliga IP-adress ifylld, och inget skickas förrän du skickar det. Mejlet innehåller din e-postadress, ditt nätverks offentliga IP-adress och det du själv skriver, och din egen mejlleverantör sparar en kopia i din skickat-mapp. Amazons mejltjänst (SES) tar emot det i Stockholm, kontrollerar det mot skräppost och virus och sparar det krypterat i vila. Det är inte totalkrypterat, så Amazon kan läsa det. Det raderas 30 dagar efter att det kom fram. Vår server skickar eller läser inte det här mejlet, och inget svarar på det automatiskt. Vi kan läsa det och svara från vår egen mejl.",
     limitsHeading: "Det här kan vi inte skydda dig mot",
     limits: [
       "Den som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",

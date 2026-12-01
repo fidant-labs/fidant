@@ -515,8 +515,8 @@ export const en = {
     liftLimit: "Ask us to lift the limit",
     liftMail: {
       subject: "Relay limit",
-      body: (address: string | undefined, reason: "size" | "share") =>
-        `Please lift the relay limit for my network.\n\n${address === undefined ? "" : `Fidant network: ${address}\n`}Why: ${reason === "size" ? "a file over 10 GB" : "our network is over its 30-day share"}\n\nWho we are and what we send:\n`,
+      body: (address: string | undefined) =>
+        `Please lift the relay limit for my network.\n\n${address === undefined ? "" : `Fidant network: ${address}\n\n`}Who we are and what we send:\n`,
     },
     ask: (name: string) =>
       `${name}'s link was opened but couldn't connect directly. It is waiting for you to allow our relay.`,
@@ -1772,7 +1772,7 @@ export const en = {
     relayLog:
       "Our relay, which can carry the locked file when two browsers can't connect directly, keeps no log of the traffic. We turn one on only to fix a fault or stop abuse. The log then records, for each relayed connection, both IP addresses and ports, when the connection started and ended, and how much data passed through. Never names, keys or file data. We turn it off and delete it within 7 days. Separately, while the relay renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. Those are Let's Encrypt's checks and internet scanners, never browsers, and they are deleted within about five weeks.",
     relayMail:
-      "Our relay carries files up to 10 GB. For a bigger file our send page offers a link to ask us to lift the limit. It opens your own mail program with a message to limit@relay.fidant.se, with your network's public IP address filled in, and nothing is sent until you send it. The mail holds your mail address, your network's public IP address, the reason, such as a file over 10 GB, and whatever you add, and your own mail provider keeps a copy in your Sent folder. Amazon's mail service (SES) receives it in Stockholm, checks it for spam and viruses, and stores it encrypted at rest. It isn't end-to-end encrypted, so Amazon can read it. It is deleted 30 days after it arrives. Our server doesn't send or read this mail, and nothing replies to it automatically. We may read it and answer from our own mail.",
+      "Our relay carries files up to 10 GB. For a bigger file our send page offers a link to ask us to lift the limit. It opens your own mail program with a message to limit@relay.fidant.se, with your network's public IP address filled in, and nothing is sent until you send it. The mail holds your mail address, your network's public IP address and whatever you add, and your own mail provider keeps a copy in your Sent folder. Amazon's mail service (SES) receives it in Stockholm, checks it for spam and viruses, and stores it encrypted at rest. It isn't end-to-end encrypted, so Amazon can read it. It is deleted 30 days after it arrives. Our server doesn't send or read this mail, and nothing replies to it automatically. We may read it and answer from our own mail.",
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",

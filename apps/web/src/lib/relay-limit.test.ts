@@ -25,25 +25,29 @@ test("relayTickable allows a secret always, and a file only once chosen and whil
 
 test("liftMailto writes to limit@relay.fidant.se and encodes the subject and body", () => {
   const copy = en.send.liftMail;
-  const url = liftMailto("203.0.113.7", "size", copy);
+  const url = liftMailto("203.0.113.7", copy);
   assert.equal(
     url,
-    `mailto:limit@relay.fidant.se?subject=${encodeURIComponent(copy.subject)}&body=${encodeURIComponent(copy.body("203.0.113.7", "size"))}`,
+    `mailto:limit@relay.fidant.se?subject=${encodeURIComponent(copy.subject)}&body=${encodeURIComponent(copy.body("203.0.113.7"))}`,
   );
 });
 
 // The lift reads exactly one such line, whatever the language (decision 0039).
-test("the mail body names the network on one line, the same in both languages", () => {
+test("the mail body names the network on one line and gives no reason, in both languages", () => {
   for (const { send } of [en, sv]) {
-    for (const reason of ["size", "share"] as const) {
-      const lines = bodyOf(liftMailto("203.0.113.7", reason, send.liftMail)).split("\n");
-      assert.deepEqual(
-        lines.filter((line) => line.includes("Fidant network")),
-        ["Fidant network: 203.0.113.7"],
-      );
-      const without = bodyOf(liftMailto(undefined, reason, send.liftMail));
-      assert.ok(!without.includes("Fidant network"));
-      assert.ok(!without.includes("undefined"));
+    const lines = bodyOf(liftMailto("203.0.113.7", send.liftMail)).split("\n");
+    assert.deepEqual(
+      lines.filter((line) => line.includes("Fidant network")),
+      ["Fidant network: 203.0.113.7"],
+    );
+    assert.equal(lines.length, 6);
+    assert.equal(lines[1], "");
+    assert.equal(lines[3], "");
+    const without = bodyOf(liftMailto(undefined, send.liftMail));
+    assert.ok(!without.includes("Fidant network"));
+    assert.ok(!without.includes("undefined"));
+    for (const body of [lines.join("\n"), without]) {
+      assert.ok(!/Why|Varför|10 GB|30-day|30 dagar/.test(body));
     }
   }
 });

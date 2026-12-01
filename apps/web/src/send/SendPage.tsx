@@ -1701,10 +1701,7 @@ export function SendPage({
                   ) : (
                     <>
                       {t.send.relayTooLarge}{" "}
-                      <a
-                        class="underline"
-                        href={liftMailto(network?.address, "size", t.send.liftMail)}
-                      >
+                      <a class="underline" href={liftMailto(network?.address, t.send.liftMail)}>
                         {t.send.liftLimit}
                       </a>
                     </>
@@ -1743,7 +1740,7 @@ export function SendPage({
             statusText={text ? { ...t.send.status, ...t.secret.status } : t.send.status}
             onRemove={onRemove}
             onAllow={onAllow}
-            liftHref={fits ? undefined : liftMailto(network?.address, "size", t.send.liftMail)}
+            liftHref={fits ? undefined : liftMailto(network?.address, t.send.liftMail)}
             checks={checks}
             onCheck={onCheck}
             onLater={onLater}
