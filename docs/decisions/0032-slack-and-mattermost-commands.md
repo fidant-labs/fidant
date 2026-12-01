@@ -250,7 +250,7 @@ Run it only once the release and the infra deploy of FID-335's merge have ended:
 id=$(aws cloudformation describe-stack-resources --stack-name FidantSignal --region eu-north-1 --profile fidant-poc --query "StackResources[?starts_with(LogicalResourceId, 'SlackSigningSecret')].PhysicalResourceId" --output text) && [ -n "$id" ] && printf 'Signing secret: ' && IFS= read -rs s && echo && printf '%s' "$s" | aws secretsmanager put-secret-value --secret-id "$id" --secret-string file:///dev/stdin --region eu-north-1 --profile fidant-poc --query Name --output text; unset s id
 ```
 
-- It must print one line that starts with `SlackSigningSecret`. If it doesn't, nothing was stored: run it again.
+- It must print one line, the secret's name, which holds `SlackSigningSecret`. If it doesn't, nothing was stored: run it again.
 - `read -s` shows nothing as it reads, in bash and zsh, and the command line holds no secret, so the history doesn't either. `printf` is a builtin, so the secret is in no program's arguments, and `aws` reads it from its standard input through `file:///dev/stdin`.
 
 **Step 2: the target key.**
