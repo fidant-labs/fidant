@@ -11,6 +11,7 @@ function megabytes(bytes: number): string {
 export async function runSend(options: {
   path: string;
   origin: string;
+  signalingUrl: string;
   /** How long to wait while nobody is on the link, validated by waitMilliseconds. */
   waitMs: number;
   relay?: boolean;
@@ -20,6 +21,7 @@ export async function runSend(options: {
   const outcome = await send({
     path: options.path,
     origin: options.origin,
+    signalingUrl: options.signalingUrl,
     relay: options.relay ?? false,
     waitMs: options.waitMs,
     log,

@@ -11,6 +11,8 @@ export type SendOptions = {
   path: string;
   /** Like https://fidant.se. The link is built on it. */
   origin: string;
+  /** The signaling server to host the link on. */
+  signalingUrl: string;
   relay?: boolean;
   /** Called once with the recipient's link, which carries its secret. */
   onLink(url: string): void;
@@ -36,6 +38,7 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   const sender = await createSender({
     path: options.path,
     origin: options.origin,
+    signalingUrl: options.signalingUrl,
     relay: options.relay ?? false,
     log: options.log,
     onChange(state) {

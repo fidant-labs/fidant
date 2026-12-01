@@ -84,6 +84,7 @@ async function start(relay: boolean, setupTimeoutMs?: number): Promise<Harness> 
   const sender = await createSender({
     path: join(dir, "file.txt"),
     origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
     relay,
     log() {},
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
@@ -320,4 +321,32 @@ test("removing an active recipient closes its connection once and drops its link
   assert.equal(peer.closed, true);
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
   assert.equal(h.sender.state().recipients.length, 0);
+});
+
+test("connects to the signaling address it was given and builds links on the origin", async () => {
+  let url = "";
+  const client = {
+    send: () => true,
+    subscribe: () => () => {},
+    onOpen: () => () => {},
+    onClose: () => () => {},
+    close() {},
+  } as unknown as SignalingClient;
+  const sender = await createSender({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://sto.signal.fidant.test/signal",
+    log() {},
+    connect(options) {
+      url = options.url;
+      return client;
+    },
+  });
+  try {
+    sender.add("Anna");
+    assert.equal(url, "wss://sto.signal.fidant.test/signal");
+    assert.match(sender.state().recipients[0]?.url ?? "", /^https:\/\/fidant\.test\/r\//);
+  } finally {
+    sender.close();
+  }
 });

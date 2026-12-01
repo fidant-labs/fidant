@@ -40,3 +40,40 @@ test("--no-open without --browser is refused before the server is checked", asyn
   assert.equal(result.code, 1);
   assert.match(result.stderr, /--no-open only applies with --browser/);
 });
+
+test("--signaling that isn't a plain wss:// /signal address is refused before the server is checked", async () => {
+  for (const value of [
+    "ws://fidant.se/signal",
+    "wss://fidant.se/other",
+    "wss://fidant.se:443/signal",
+    "https://fidant.se/signal",
+    "nonsense",
+  ]) {
+    const result = await run(["-y", "--signaling", value, ...UNREACHABLE, main]);
+    assert.equal(result.code, 1, value);
+    assert.match(result.stderr, /--signaling must be a wss:\/\/ address/, value);
+  }
+});
+
+test("--signaling with --browser is refused", async () => {
+  const result = await run([
+    "--browser",
+    "--no-open",
+    "--signaling",
+    "wss://fidant.se/signal",
+    ...UNREACHABLE,
+    main,
+  ]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /--signaling can't be used with --browser/);
+});
+
+test("--help lists --signaling", async () => {
+  const result = await new Promise<string>((resolve) => {
+    execFile(process.execPath, [main, "--help"], { timeout: 5000 }, (_error, stdout) =>
+      resolve(stdout),
+    );
+  });
+  assert.match(result, /--signaling <url>/);
+  assert.doesNotMatch(result, /not the pages' list/);
+});

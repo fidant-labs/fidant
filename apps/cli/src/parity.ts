@@ -39,6 +39,5 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     issue: "FID-533",
     why: "No recovery after a drop: the polyfill can't restart ICE (0031). The relay fallback after a stall is a new join instead, one round slower than the page's restart.",
   },
-  { issue: "FID-537", why: "Signaling is wss://<origin>/signal, not the pages' list." },
   { issue: "FID-537", why: "No sender's name, and no file type." },
 ];

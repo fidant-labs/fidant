@@ -15,6 +15,8 @@ import { createSender, type Sender, settled } from "./sender.ts";
 export type MenuOptions = {
   path: string;
   origin: string;
+  /** The signaling server to host the links on. */
+  signalingUrl: string;
   relay?: boolean;
   /** Recipients to start with, from --to. */
   names?: readonly string[];
@@ -116,6 +118,7 @@ export async function runMenu(options: MenuOptions): Promise<number> {
         sender = await createSender({
           path: options.path,
           origin: options.origin,
+          signalingUrl: options.signalingUrl,
           relay: command.relay,
           log,
           onChange(state) {

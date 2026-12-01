@@ -51,6 +51,8 @@ export type SenderOptions = {
   path: string;
   /** Like https://fidant.se. Links are built on it. */
   origin: string;
+  /** Like wss://fidant.se/signal: the signaling server the origin's pages use (signaling.ts). */
+  signalingUrl: string;
   /** Whether our relay may carry a transfer that can't connect directly. */
   relay?: boolean;
   /** Status lines for a person; never file content or keys. */
@@ -85,10 +87,6 @@ type Connection = {
   /** Resolves once the path was read and reported, so the socket can close after it. */
   pathDone?: Promise<void>;
 };
-
-export function signalingUrlFor(origin: string): string {
-  return `wss://${new URL(origin).host}/signal`;
-}
 
 /** True once a recipient can't change any more without a new join. */
 export function settled(state: SenderState): boolean {
@@ -140,7 +138,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const createPeer = options.createPeer ?? createSenderPeer;
   const baseRtc = options.rtc ?? NodeRTC;
   const setupTimeoutMs = options.setupTimeoutMs ?? SETUP_TIMEOUT_MS;
-  const signaling = connect({ url: signalingUrlFor(origin) });
+  const signaling = connect({ url: options.signalingUrl });
   let connected = false;
   // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
   let grantsSent = false;

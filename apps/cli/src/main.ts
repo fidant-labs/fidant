@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { handoffUrl, startHandoff } from "./handoff.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { printable } from "./printable.ts";
@@ -25,6 +26,8 @@ Options:
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
   --origin <url>       Fidant to use (default https://fidant.se)
+  --signaling <url>    Signaling server to use, like wss://fidant.se/signal
+                       (default: the one the origin's pages name)
   --wait <min>         Minutes to wait without the menu (default 10)
   --no-open            With --browser: print the address instead of opening it
   -h, --help           Show this help
@@ -56,6 +59,7 @@ function parse() {
     return parseArgs({
       options: {
         origin: { type: "string" },
+        signaling: { type: "string" },
         wait: { type: "string" },
         to: { type: "string", multiple: true },
         relay: { type: "boolean" },
@@ -95,6 +99,9 @@ if (values.browser) {
   if (ignored.length > 0) {
     fail(`${ignored.join(", ")} can't be used with --browser: choose that on the send page.`);
   }
+  if (values.signaling !== undefined) {
+    fail("--signaling can't be used with --browser: the send page uses its own signaling server.");
+  }
 }
 
 let origin: string;
@@ -106,6 +113,10 @@ try {
   origin = url.origin;
 } catch {
   fail("--origin must be an https:// origin, like https://fidant.se");
+}
+
+if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
+  fail("--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal");
 }
 
 const waitMs = waitMilliseconds(values.wait ?? "10");
@@ -132,14 +143,19 @@ if (sending) {
   if (problem) {
     fail(problem);
   }
-}
-if (sending && menuOpen) {
-  const { runMenu } = await import("./menu.ts");
-  process.exit(await runMenu({ path, origin, relay, names }));
-}
-if (sending) {
+  // Links stay on the origin; only the socket goes where its pages connect.
+  const { findSignaling } = await import("./signaling.ts");
+  const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
+  if ("problem" in found) {
+    fail(found.problem);
+  }
+  const signalingUrl = found.url;
+  if (menuOpen) {
+    const { runMenu } = await import("./menu.ts");
+    process.exit(await runMenu({ path, origin, signalingUrl, relay, names }));
+  }
   const { runSend } = await import("./send-command.ts");
-  process.exit(await runSend({ path, origin, waitMs, relay }));
+  process.exit(await runSend({ path, origin, signalingUrl, waitMs, relay }));
 }
 
 const handoff = await startHandoff({ path, name: basename(path), size: info.size, origin });
