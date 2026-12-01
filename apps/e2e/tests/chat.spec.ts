@@ -309,3 +309,57 @@ test("the lock and a new send keep the marker, and the new send starts on the sa
   await continueToLinks(sender);
   await expect(sender.getByRole("radio", { name: words.kinds.check })).toBeChecked();
 });
+
+/** Opens `/send/secret#chat.x`, holds the secret lock with one link, then leaves to /how and, when `bare`, returns through the header's bare "Send". */
+async function lockedAndLeft(
+  actor: (name: string) => Promise<Actor>,
+  leaks: Leaks,
+  canary: SeededRandom,
+  hash: string,
+  bare: boolean,
+): Promise<Page> {
+  const sender = await openSender(actor, "en", `/send/secret${hash}`);
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  await sender.getByLabel(WORDS.en.secret).fill(text);
+  await continueToLinks(sender);
+  await addWithEnter(sender, "en", leaks, makeName(leaks, canary, "Anna"));
+  const header = (name: string) =>
+    sender.locator("header nav").getByRole("link", { name, exact: true });
+  await header("How it works").click();
+  await expectAddress(sender, "/how", "");
+  if (bare) {
+    await header("Send").click();
+    await expectAddress(sender, "/send/secret", "");
+  }
+  return sender;
+}
+
+test("a link to the mode that isn't open replaces the entry when the address lost the marker", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const sender = await lockedAndLeft(
+    actor,
+    leaks,
+    canary,
+    `#chat.${makeTarget(leaks, canary)}`,
+    true,
+  );
+  const entries = await sender.evaluate(() => history.length);
+  await sender.locator("footer").getByRole("link", { name: "Send a file" }).click();
+  await expectAddress(sender, "/send/secret", "");
+  expect(await sender.evaluate(() => history.length)).toBe(entries);
+});
+
+test("a link from another page to the mode that isn't open leads to the open one with the marker", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const hash = `#chat.${makeTarget(leaks, canary)}`;
+  const sender = await lockedAndLeft(actor, leaks, canary, hash, false);
+  await sender.locator("footer").getByRole("link", { name: "Send a file" }).click();
+  await expectAddress(sender, "/send/secret", hash);
+});

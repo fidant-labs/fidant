@@ -195,7 +195,7 @@ export function App({
         return href;
       }
       setRerouted((n) => n + 1);
-      return (route === routeOf(to) ? location.pathname : localizedPath(to, lang)) + chat;
+      return route === routeOf(to) ? location.href : localizedPath(to, lang) + chat;
     });
     return () => redirectLinks((href) => href);
   }, [lock, route, lang, preview?.pinned]);
