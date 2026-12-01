@@ -99,6 +99,14 @@ if (!info.isFile()) {
   fail(`${path} is not a file`);
 }
 
+if (sending) {
+  const { checkReach } = await import("./reach.ts");
+  const problem = await checkReach(origin);
+  if (problem) {
+    fail(problem);
+  }
+}
+
 const relay = values.relay ?? false;
 const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
 if (sending && !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY) {

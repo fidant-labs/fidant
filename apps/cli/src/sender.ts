@@ -321,14 +321,23 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   };
 
   signaling.subscribe(onMessage);
+  // Said once per outage, not once per reconnect attempt.
+  let lost = false;
   signaling.onOpen(() => {
     connected = true;
+    if (lost) {
+      lost = false;
+      log("Reconnected to the server.");
+    }
     host();
   });
   signaling.onClose((info) => {
     connected = false;
     if (!info.byClient) {
-      log("Lost the server. Reconnecting…");
+      if (!lost) {
+        lost = true;
+        log("Lost the server. Reconnecting…");
+      }
       dispatch({ type: "server-lost" });
     }
   });
