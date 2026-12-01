@@ -4,7 +4,7 @@
 - Date: 2026-12-01
 - Linear: FID-386
 
-This record amends 0031. Read it with the replacements under Decision.
+This record amends 0031 and 0033. Read them with the replacements under Decision.
 
 ## Context
 
@@ -89,6 +89,14 @@ Read on 2026-12-01 from libwebrtc at commit `db2fab0f9df9c556dee402ada2004c44c9c
 | Replacements to 0019: "That holds until the recipient's connection has reported `disconnected` after its channel opened, which is when its page sends a repeated `join`."                                                    | That holds until the recipient's connection has reported `disconnected`, or `failed` straight from `connected` (0039), after its channel opened, which is when its page sends a repeated `join`.                                                                                                                                                                                                                                |
 | Replacements to 0019: "Until the recipient's open connection has reported `disconnected`, and for `restart-answer` until the sender has got a repeated `joined` with its channel open"                                       | Until the recipient's open connection has reported `disconnected`, or `failed` straight from `connected` (0039), and for `restart-answer` until the sender has got a repeated `joined` with its channel open                                                                                                                                                                                                                    |
 | Consequences: "That transfer fails when a page's deadline runs out: 30 s after the repeated `joined`, or, on a page whose connection was still `connected` then, 30 s after its own drop."                                   | That transfer fails when a page's deadline runs out: 30 s after the repeated `joined`, or, on a page whose connection was still `connected` then, 30 s after its own drop, or, on a recipient whose connection went straight from `connected` to `failed`, 30 s after that `failed` (0039).                                                                                                                                     |
+
+### Replacements to 0033
+
+0033 is not superseded. Read it with this replacement.
+
+| Where it says                                                                                                                               | Read instead                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "A recipient whose connection reported `disconnected` while it had no socket sends its repeated `join` (0031) once the takeover succeeded." | A recipient whose connection reported `disconnected`, or `failed` straight from `connected` (0039), while it had no socket sends its repeated `join` (0031) once the takeover succeeded. |
 
 ## Consequences
 

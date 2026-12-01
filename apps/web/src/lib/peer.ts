@@ -108,7 +108,7 @@ const PATH_RECHECK_MS = 1000;
 /** How long ICE gets without the relay: from the sender applying the answer, or the recipient sending it. */
 export const RELAY_FALLBACK_MS = 3000;
 
-/** How long a dropped connection gets to come back, from the first rejoined of the drop. */
+/** How long a dropped connection gets to come back, from the first rejoined of the drop, or from a recipient's straight "failed" (0039). */
 export const RECOVERY_TIMEOUT_MS = 30_000;
 
 export type PeerCloseReason =
@@ -525,7 +525,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
    * tag offers and answers with a counter if that matters.
    */
   let recoveryOffered = false;
-  /** Runs from the first rejoined of a drop until the connection is connected. */
+  /** Runs from the first rejoined of a drop, or from a recipient's straight "failed", until the connection is connected. */
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   /** The deadline started while the connection was connected: no drop needed it yet, so leaving "connected" starts it again. */
   let deadlineEarly = false;
