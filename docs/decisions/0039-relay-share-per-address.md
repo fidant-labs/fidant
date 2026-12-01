@@ -1,4 +1,4 @@
-# 0033: A share of the relay per address, and a size limit per relayed file
+# 0039: A share of the relay per address, and a size limit per relayed file
 
 - Status: Proposed
 - Date: 2026-11-27
@@ -146,9 +146,9 @@ The rows below hold from the merge that the row names. Rows for 0023's `/relay-s
 
 | Where it says                                                                               | Read                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0006: "The address is only a key in an in-memory count. It is never logged."                | The address is a key in in-memory counts, and the server sends each socket its own address in `network`. It is never logged. From FID-395, the server also matches it against relays' over lists as a keyed hash (0033).                                                                                         |
-| 0013: "So the relay box keeps no log of relayed transfers, but it does keep certbot's log." | So the relay box keeps no log of relayed transfers, but it does keep certbot's log. From FID-398, it also keeps for 30 days its per-address counts, over list and lifts as keyed hashes (0033).                                                                                                                  |
-| 0007: "A bandwidth cap waits until transfers through the relay have been measured."         | Each relayed transfer is at most 10 GB, checked by the sender's page. From FIDs 395 and 398, each address may relay 100 GB in 30 days before the relay isn't offered to it, and 150 GB before the relay box drops its relayed traffic. From FID-397, a maintainer can exempt a network from these limits (0033). |
+| 0006: "The address is only a key in an in-memory count. It is never logged."                | The address is a key in in-memory counts, and the server sends each socket its own address in `network`. It is never logged. From FID-395, the server also matches it against relays' over lists as a keyed hash (0039).                                                                                         |
+| 0013: "So the relay box keeps no log of relayed transfers, but it does keep certbot's log." | So the relay box keeps no log of relayed transfers, but it does keep certbot's log. From FID-398, it also keeps for 30 days its per-address counts, over list and lifts as keyed hashes (0039).                                                                                                                  |
+| 0007: "A bandwidth cap waits until transfers through the relay have been measured."         | Each relayed transfer is at most 10 GB, checked by the sender's page. From FIDs 395 and 398, each address may relay 100 GB in 30 days before the relay isn't offered to it, and 150 GB before the relay box drops its relayed traffic. From FID-397, a maintainer can exempt a network from these limits (0039). |
 
 ### Left to the pull requests that build it
 
