@@ -12,7 +12,7 @@ This record amends 0041 (`0041-send-from-the-command-line.md`) and 0023 (`0023-h
 ## Context
 
 - Under 0041 the command opened its signaling socket at `wss://<origin's host>/signal`. The pages can name another server: a release build bakes the first entry of `apps/web/signals.json` (`sto.signal.fidant.se`) into the page. Since the cutover (FID-263) fidant.se's pages come from the CDN and signal at `sto.signal.fidant.se`, and `https://fidant.se/signal` answers 404. Signaling state lives in one server, so the command must use the server the recipient's page uses. The cutover's stopgap (0023) maps `https://fidant.se` to the committed list's first entry in the command, and any other origin to its own `/signal`, so the command follows the checkout it runs from, not the live site.
-- Under 0041 the command sends an empty sender's name and an empty file type in META. The page lets the sender type a name the recipient sees, and a browser's `File.type` gives the type from the extension.
+- Under 0041 the command sent an empty sender's name and an empty file type in META. The page lets the sender type a name the recipient sees, and a browser's `File.type` gives the type from the extension.
 
 ## Options considered
 
