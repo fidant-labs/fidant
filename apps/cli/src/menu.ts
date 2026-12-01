@@ -10,6 +10,7 @@ import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from 
 import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
 import { printable } from "./printable.ts";
 import { allDelivered, createSender, type Sender } from "./sender.ts";
+import { enterScreen } from "./terminal.ts";
 
 export type MenuOptions = {
   path: string;
@@ -204,8 +205,7 @@ export async function runMenu(options: MenuOptions): Promise<number> {
     redraw(true);
   };
 
-  stdout.write("\x1b[?1049h\x1b[?25l");
-  stdin.setRawMode(true);
+  const leaveScreen = enterScreen(stdin, stdout);
   stdin.resume();
   stdin.on("data", onData);
   const onResize = () => redraw(true);
@@ -219,9 +219,8 @@ export async function runMenu(options: MenuOptions): Promise<number> {
     clearTimeout(pending);
     stdin.off("data", onData);
     stdout.off("resize", onResize);
-    stdin.setRawMode(false);
+    leaveScreen();
     stdin.pause();
-    stdout.write("\x1b[?25h\x1b[?1049l");
     sender?.close();
     // A summary that stays in the scrollback: names and outcomes, never links.
     for (const recipient of senderState?.recipients ?? []) {
