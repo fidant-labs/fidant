@@ -243,7 +243,7 @@ export type SendPreview = {
   /** The server sends mail, so the form offers the email choice. */
   mail?: boolean;
   useEmail?: boolean;
-  /** The link's verification. Defaults to a safety number when email is chosen, else plain. */
+  /** The link's verification. Defaults to a safety number when email is chosen or the page has `#chat`, else plain. */
   linkKind?: LinkKind;
   from?: string;
   fileError?: ErrorOf<"fileError">;
@@ -256,6 +256,7 @@ export type SendPreview = {
 
 export function SendPage({
   kind,
+  chat,
   locked,
   onStatus,
   newSend,
@@ -264,6 +265,8 @@ export function SendPage({
   shown = true,
 }: {
   kind: "file" | "text";
+  /** The `#chat` marker the page was opened with (lib/chat.ts), or "". With a marker, the toggle starts on the safety number. */
+  chat: string;
   /**
    * A send is held, on its way or delivered and not yet cleared, here or in the other mode
    * (lib/send-lock.ts), so the mode toggle is off.
@@ -294,7 +297,8 @@ export function SendPage({
   const [mail, setMail] = useState(false);
   // Emailing a link is opt-in: until the sender ticks it, there is no email field.
   const [useEmail, setUseEmail] = useState(false);
-  const [linkKind, setLinkKind] = useState<LinkKind>("plain");
+  const startKind: LinkKind = chat ? "check" : "plain";
+  const [linkKind, setLinkKind] = useState<LinkKind>(startKind);
   // Each open check's number, by link ID: on screen only, gone with its connection.
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
   const [emailError, setEmailError] = useState(false);
@@ -876,7 +880,7 @@ export function SendPage({
     setLostServer(preview.lostServer ?? false);
     setMail(preview.mail ?? false);
     setUseEmail(preview.useEmail ?? false);
-    setLinkKind(preview.linkKind ?? (preview.useEmail ? "check" : "plain"));
+    setLinkKind(preview.linkKind ?? (preview.useEmail ? "check" : startKind));
     setFrom(preview.from ?? "");
     setFileError(preview.fileError ?? "");
     setNameError(preview.nameError ?? "");
@@ -1046,7 +1050,7 @@ export function SendPage({
     setFromError("");
     setEmailError(false);
     setUseEmail(false);
-    setLinkKind("plain");
+    setLinkKind(startKind);
     setNotifyAnswer(undefined);
     setContinued(false);
     setCue(null);
@@ -1313,7 +1317,7 @@ export function SendPage({
               ) : (
                 <Link
                   key={mode}
-                  href={mode === "secret" ? SECRET_HREF : FILE_HREF}
+                  href={(mode === "secret" ? SECRET_HREF : FILE_HREF) + chat}
                   aria-current={current ? "page" : undefined}
                   class={look}
                 >
@@ -1699,6 +1703,7 @@ export function SendPage({
             onCheck={onCheck}
             onLater={onLater}
             visible={shown}
+            chat={chat !== ""}
           />
         </section>
       )}

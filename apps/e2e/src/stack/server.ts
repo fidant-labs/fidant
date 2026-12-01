@@ -42,8 +42,8 @@ export async function startServer(
   const stdoutLog = createWriteStream(serverStdoutLog);
   const stderrLog = createWriteStream(serverStderrLog);
   const [command, ...args] = [...(wrapper?.command(certDir) ?? [process.execPath]), serverMain];
-  // Emailed links name the server's origin, which it needs at start, so with mail it gets a port.
-  const requested = stackEnv.MAIL_SMTP_URL ? await freePort() : 0;
+  // Emailed links and Slack replies name the server's origin, which it needs at start, so it gets a port.
+  const requested = stackEnv.MAIL_SMTP_URL || stackEnv.SLACK_TARGET_KEY_FILE ? await freePort() : 0;
   const origin = requested
     ? { PUBLIC_ORIGIN: `https://${wrapper?.host ?? "localhost"}:${requested}` }
     : {};

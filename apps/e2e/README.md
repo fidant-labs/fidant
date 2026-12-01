@@ -17,6 +17,8 @@ coturn is the TURN relay (`brew install coturn` on macOS, the `coturn` package o
 
 Mailpit catches the server's mail (`brew install mailpit` on macOS, the release binary on Linux). Its SMTP and HTTP API listen on 127.0.0.1 only, on two free ports, and it never sends mail on. The server gets `MAIL_ENABLED=1`, `MAIL_SMTP_URL`, `MAIL_FROM` and `PUBLIC_ORIGIN` (its own `https://localhost:<port>`), so `hello` says mail is on and emailed links point at the stack. Without `mailpit` on PATH the stack starts without mail; with `CI` set, that fails the run instead. Global setup sets `FIDANT_E2E_MAILPIT` to the API's URL only when Mailpit runs, so an email spec can skip on it. Its output (errors only) goes to `observations/run/mailpit.log`. `pnpm e2e:networks` runs no Mailpit.
 
+The stack also writes a Slack signing secret and a target key for each run, gives the server their paths as `SLACK_SIGNING_SECRET_FILE` and `SLACK_TARGET_KEY_FILE`, and sets `PUBLIC_ORIGIN` to the server's own `https://localhost:<port>` even without Mailpit, because the server answers `/slack/command` only with all three. Global setup sets `FIDANT_E2E_SLACK_SIGNING_SECRET_FILE` and `FIDANT_E2E_SLACK_TARGET_KEY_FILE` for `tests/slack.spec.ts`. `pnpm e2e:networks` runs no Slack route.
+
 ## Large files
 
 ```sh
