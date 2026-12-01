@@ -36,10 +36,7 @@ async function startCoturn(): Promise<RunningService> {
   const masterFile = join(dir, "relay-master");
   await writeFile(masterFile, `${master}\n`, { mode: 0o600 });
   const secret = relaySecret(master, "loc");
-  const secretFile = join(dir, "secret");
   const config = join(dir, "turnserver.conf");
-  await writeFile(secretFile, secret, { mode: 0o600 });
-  // The same shape as production's TURN_URLS (apps/infra/box/user-data.sh).
   const urls = [
     `stun:${host}:${port}`,
     `turn:${host}:${port}?transport=udp`,
@@ -102,8 +99,6 @@ async function startCoturn(): Promise<RunningService> {
     name: "coturn",
     port,
     env: {
-      TURN_URLS: urls.join(","),
-      TURN_SECRET_FILE: secretFile,
       RELAYS_FILE: listFile,
       RELAY_MASTER_FILE: masterFile,
     },

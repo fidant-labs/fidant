@@ -276,8 +276,8 @@ test("a relay starts down, comes up on a success and goes down after two failure
   assert.deepEqual(ups, [false, true, true, true, true, false, false, true]);
 });
 
-test("on the app box the committed list replaces TURN_URLS", () => {
-  const loaded = loadRelays({ TURN_URLS: "turn:turn.fidant.se:3478?transport=udp" }, true);
+test("on the app box the committed list is the relay list", () => {
+  const loaded = loadRelays({}, true);
   assert.deepEqual(
     loaded?.relays.map(({ id }) => id),
     ["sto"],
@@ -285,7 +285,7 @@ test("on the app box the committed list replaces TURN_URLS", () => {
   assert.equal(loaded?.masterFile, boxMaster);
 });
 
-test("a relay list in RELAYS_FILE that isn't empty replaces TURN_URLS", () => {
+test("a relay list in RELAYS_FILE that isn't empty is the relay list", () => {
   const file = join(dir, "one-relay.json");
   writeFileSync(file, list(relay()));
   assert.deepEqual(loadRelays({ RELAYS_FILE: file, RELAY_MASTER_FILE: "/run/master" }, false), {
@@ -294,11 +294,10 @@ test("a relay list in RELAYS_FILE that isn't empty replaces TURN_URLS", () => {
   });
 });
 
-test("rolling back to an empty list, or having no list, leaves TURN_URLS in charge", () => {
+test("rolling back to an empty list, or having no list, leaves no relay list", () => {
   const file = join(dir, "no-relays.json");
   writeFileSync(file, "[]\n");
-  const turnUrls = "turn:turn.fidant.se:3478?transport=udp";
-  assert.equal(loadRelays({ RELAYS_FILE: file, TURN_URLS: turnUrls }, true), undefined);
+  assert.equal(loadRelays({ RELAYS_FILE: file }, true), undefined);
   assert.equal(loadRelays({}, false), undefined);
 });
 

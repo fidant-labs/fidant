@@ -457,8 +457,6 @@ async function startNetworks(): Promise<RunningService> {
   const masterFile = join(dir, "relay-master");
   await writeFile(masterFile, `${master}\n`, { mode: 0o600 });
   const secret = relaySecret(master, "net");
-  const secretFile = join(dir, "secret");
-  await writeFile(secretFile, secret, { mode: 0o600 });
   // net's key only lets the list parse: nothing fetches net's hand-out.
   const netKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
     .publicKey.export({ type: "spki", format: "pem" })
@@ -580,10 +578,7 @@ async function startNetworks(): Promise<RunningService> {
     // Not the stack's server, which is serverImage's container; only an origin the browser may reach.
     url: pagesOrigin,
     origins: [`https://${signalHost}`],
-    // The server ignores TURN_* while the list has relays; they stay as its fallback without one.
     env: {
-      TURN_URLS: turnUrls.join(","),
-      TURN_SECRET_FILE: secretFile,
       RELAYS_FILE: relaysFile,
       RELAY_MASTER_FILE: masterFile,
       // Test knob: check the relays every 5 s (a check of a relay that doesn't answer takes 5 s more),
@@ -648,8 +643,8 @@ export const dockerServer: Service = {
       host: serverIp,
       command: (certDir) => {
         const user = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
-        // Holds the TURN secret, the relay list and the relay master, which the server reads.
-        const secretDir = dirname(env.TURN_SECRET_FILE ?? "");
+        // Holds the relay list and the relay master, which the server reads.
+        const secretDir = dirname(env.RELAY_MASTER_FILE ?? "");
         // --init: as PID 1 the server would ignore any signal it has no handler for, such as
         // SIGTERM before it listens, so tini takes PID 1 and forwards docker's signals to it.
         // ponytail: one server container at a time; waitForOtherRun holds back a second checkout's run.
@@ -682,10 +677,6 @@ export const dockerServer: Service = {
           "PORT=443",
           "-e",
           "CERT_DIR",
-          "-e",
-          "TURN_URLS",
-          "-e",
-          "TURN_SECRET_FILE",
           "-e",
           "RELAYS_FILE",
           "-e",
