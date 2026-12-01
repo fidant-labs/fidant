@@ -314,7 +314,7 @@ export const en = {
         body: [
           "You choose a file in your browser. It is not uploaded anywhere.",
           "Your browser locks it before it leaves your computer.",
-          "If you work in a terminal, the fidant command can hand a file to your browser on the same computer instead. That doesn't upload it either.",
+          "If you work in a terminal, the fidant command can send a file straight from there, or hand it to your browser on the same computer. Neither uploads it.",
         ],
       },
       link: {
@@ -1122,7 +1122,9 @@ export const en = {
       command: {
         heading: "Starting from the command",
         body: [
-          "On your own computer, the command fidant <file> hands that file to the Send a file page in your default browser. It talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once, fetches the file from that port with the token, and sends it as if you had picked it. The command answers only Fidant's page, only with the token and only once, then stops. It also stops after 5 wrong requests or 10 minutes.",
+          "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or through our relay if you allow it. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. In a terminal it opens a menu where you choose the relay, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it only while you press s. When you quit, the terminal keeps only the recipients' names and outcomes. Without a terminal it prints one link.",
+          "This leaves traces on your computer: the command with the file's path and the recipients' names in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; without the menu, the printed link wherever its output goes. The command can't yet recover a transfer whose connection drops, and a few things the page does are still missing. fidant --help lists them.",
+          "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. It talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once, fetches the file from that port with the token, and sends it as if you had picked it. The command answers only Fidant's page, only with the token and only once, then stops. It also stops after 5 wrong requests or 10 minutes.",
           "This leaves traces on your computer. Your shell's history keeps the command with the file's path. While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could take the file first. Your browser's history probably keeps the address too, with a token that stops working once the file is handed over. The page reads the whole file into the browser's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Chrome may also ask whether the site may reach services on this device, and remember your answer.",
           "The browser and the file must be on the same computer, so it doesn't work over SSH. We have tested it only in Chromium against a local copy of Fidant, not yet against fidant.se in Chrome, Firefox or Safari.",
         ],
@@ -1386,7 +1388,11 @@ export const en = {
             ],
             [
               "file",
-              "If you ran the fidant command: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read.",
+              "If you sent with the fidant command: the command with the file's path and the recipients' names in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. Without the menu, the printed link wherever the output went.",
+            ],
+            [
+              "file",
+              "If you ran fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read.",
             ],
             [
               "secret",
