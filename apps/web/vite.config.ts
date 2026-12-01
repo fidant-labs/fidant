@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { signalingUrlFrom } from "@fidant/transfer/signaling-list";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
 import {
@@ -10,7 +11,6 @@ import {
   SWEDISH_PATHS,
 } from "./src/i18n/language.ts";
 import { pageHtml } from "./src/i18n/preview.ts";
-import { signalingUrlFrom } from "./src/lib/signaling-list.ts";
 import { llmsTxt, pageUrl, sitemap } from "./src/site-files.ts";
 
 const signalsFile = process.env.SIGNALS_FILE;
