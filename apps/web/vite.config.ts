@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { signalingUrlFrom } from "@fidant/transfer/signaling-list";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
 import {
@@ -11,6 +10,7 @@ import {
   SWEDISH_PATHS,
 } from "./src/i18n/language.ts";
 import { pageHtml } from "./src/i18n/preview.ts";
+import { buildSignals } from "./src/lib/signaling-list.ts";
 import { llmsTxt, pageUrl, sitemap } from "./src/site-files.ts";
 
 const signalsFile = process.env.SIGNALS_FILE;
@@ -23,7 +23,7 @@ function readSignals(file: string): string {
   }
 }
 
-const signalingUrl = signalsFile ? signalingUrlFrom(readSignals(signalsFile)) : "";
+const signals = buildSignals(signalsFile ? readSignals(signalsFile) : undefined);
 
 const latinGeist = /^assets\/geist-latin-wght-normal-[\w-]+\.woff2$/;
 const LANGS = ["en", "sv"] as const;
@@ -31,7 +31,7 @@ const LANGS = ["en", "sv"] as const;
 let root = "";
 
 export default defineConfig({
-  define: { __SIGNALING_URL__: JSON.stringify(signalingUrl) },
+  define: { __SIGNALING_URL__: JSON.stringify(signals.url) },
   plugins: [
     tailwindcss(),
     {
@@ -110,6 +110,10 @@ export default defineConfig({
           }
           emit("sitemap.xml", sitemap(sections.flatMap((s) => s.pages.map((p) => p.url))));
           emit("llms.txt", llmsTxt(MESSAGES.en.footer.tagline, sections));
+          // The `fidant` command reads it to open its WebSocket where these pages open theirs.
+          if (signals.file !== undefined) {
+            emit("signals.json", signals.file);
+          }
         } finally {
           await server.close();
         }
