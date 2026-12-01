@@ -1,12 +1,9 @@
 // The terminal side of `fidant send`: prints the link on stdout and status and
 // progress on stderr, and turns the outcome into an exit code.
 
+import { formatBytes } from "./menu-view.ts";
 import { printable } from "./printable.ts";
 import { send } from "./send.ts";
-
-function megabytes(bytes: number): string {
-  return `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
 
 export async function runSend(options: {
   path: string;
@@ -31,10 +28,13 @@ export async function runSend(options: {
     onProgress(sent, size) {
       const percent = size === 0 ? 100 : Math.floor((sent / size) * 100);
       if (process.stderr.isTTY) {
-        process.stderr.write(`\rSent ${megabytes(sent)} of ${megabytes(size)} (${percent}%)`);
+        // \x1b[K clears what a longer line before it left at the end.
+        process.stderr.write(
+          `\rSent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)\x1b[K`,
+        );
       } else if (percent >= shown + 10 || (percent === 100 && shown !== 100)) {
         shown = percent;
-        log(`Sent ${megabytes(sent)} of ${megabytes(size)} (${percent}%)`);
+        log(`Sent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)`);
       }
     },
   });
