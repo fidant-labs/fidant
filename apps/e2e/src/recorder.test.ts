@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { frameRecord, headersOf, requestBody, withCookies } from "./recorder.ts";
+import {
+  frameRecord,
+  headersOf,
+  recordLines,
+  redactEmailedFragment,
+  redacted,
+  requestBody,
+  withCookies,
+} from "./recorder.ts";
 
 const url = "wss://localhost:51234/signal";
 
@@ -93,4 +101,57 @@ test("adds the jar's cookies when the headers have none", () => {
   assert.deepEqual(withCookies({ host: "h" }, jar), { host: "h", cookie: "a=1; b=2" });
   assert.deepEqual(withCookies({ cookie: "x=9" }, jar), { cookie: "x=9" });
   assert.deepEqual(withCookies({ host: "h" }, []), { host: "h" });
+});
+
+const mark = "m".repeat(22);
+const secret = "s".repeat(43);
+
+test("redacts the mark and secret of every message that carries an emailed link's fragment", () => {
+  const messages = [
+    { t: "email", link: "abc", to: "a@example.test", secret, from: "Anna", lang: "sv" },
+    { t: "email", link: "abc", status: "sent", mark },
+    { t: "gate", link: "abc", mark },
+    { t: "send-code", link: "abc", mark },
+    { t: "code", link: "abc", code: "123456", mark },
+  ];
+  for (const message of messages) {
+    for (const type of ["frame-sent", "frame-received"] as const) {
+      const record = redactEmailedFragment(frameRecord(type, url, JSON.stringify(message)));
+      assert.ok(record.type === type);
+      const payload = (record as { payload: string }).payload;
+      assert.doesNotMatch(payload, new RegExp(`${mark}|${secret}`), payload);
+      const parsed = JSON.parse(payload) as Record<string, unknown>;
+      for (const field of ["mark", "secret"]) {
+        assert.equal(parsed[field], field in message ? redacted : undefined, payload);
+      }
+      assert.deepEqual(
+        { ...parsed, mark: undefined, secret: undefined },
+        { ...message, mark: undefined, secret: undefined },
+      );
+    }
+  }
+});
+
+test("leaves every other record as it is", () => {
+  const records = [
+    frameRecord("frame-sent", url, JSON.stringify({ t: "gate", link: "abc" })),
+    frameRecord("frame-sent", url, `{"t":"email","secret":"${secret}"`),
+    frameRecord("frame-received", url, JSON.stringify(["email", secret])),
+    frameRecord("frame-received", url, Buffer.from(JSON.stringify({ t: "email", secret }))),
+    { type: "console" as const, time: "", url: "", text: JSON.stringify({ t: "email", secret }) },
+  ];
+  for (const record of records) {
+    assert.equal(redactEmailedFragment(record), record);
+  }
+});
+
+test("saves the records with the emailed fragment redacted, one JSON line each", () => {
+  const gate = frameRecord("frame-sent", url, JSON.stringify({ t: "gate", link: "abc", mark }));
+  const hello = frameRecord("frame-received", url, '{"type":"hello"}');
+  const lines = recordLines([gate, hello]).split("\n");
+  assert.equal(lines.pop(), "");
+  assert.deepEqual(
+    lines.map((line) => JSON.parse(line)),
+    [{ ...gate, payload: JSON.stringify({ t: "gate", link: "abc", mark: redacted }) }, hello],
+  );
 });

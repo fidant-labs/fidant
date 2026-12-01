@@ -45,6 +45,12 @@ export const certificateIds: { pages: Record<string, string>; signal: Record<str
 
 export type DnsRecord = { name: string; value: string };
 
+// Verifies fidant.se for the fidant-labs GitHub organization (Settings → Verified and approved domains).
+export const githubDomainVerification: DnsRecord = {
+  name: "_gh-fidant-labs-o",
+  value: "3dce6713e2",
+};
+
 export type Mail = {
   apexTxt: string[];
   mx: { priority: number; hostName: string }[];

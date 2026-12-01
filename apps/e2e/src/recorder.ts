@@ -25,17 +25,26 @@ export class Recorder {
   context: BrowserContext | undefined;
   #records: Promise<ObservationRecord>[] = [];
   #stackOrigins: readonly string[];
+  #loopback: readonly string[];
 
-  constructor(actor: string, stackOrigins: readonly string[]) {
+  /**
+   * `loopback` lists origins of servers the test itself runs on this machine for the sender's
+   * own browser, such as the `fidant` command's file handoff (decision 0040). The list may grow
+   * after `attach()`. Their requests go through, and their responses are marked `local`.
+   */
+  constructor(actor: string, stackOrigins: readonly string[], loopback: readonly string[] = []) {
     this.actor = actor;
     this.#stackOrigins = stackOrigins;
+    this.#loopback = loopback;
   }
 
   /** Attaches the listeners and routes. Call it before the context opens any page. */
   async attach(context: BrowserContext): Promise<void> {
     this.context = context;
     context.on("request", (request) => this.#add(requestRecord(request, context)));
-    context.on("response", (response) => this.#add(responseRecord(response)));
+    context.on("response", (response) =>
+      this.#add(responseRecord(response, this.#isLoopback(response.url()))),
+    );
     context.on("requestfailed", (request) =>
       this.#add({
         type: "requestfailed",
@@ -59,7 +68,7 @@ export class Recorder {
 
     await context.route("**/*", async (route) => {
       const url = route.request().url();
-      if (isStackHost(url, this.#stackOrigins)) {
+      if (isStackHost(url, this.#stackOrigins) || this.#isLoopback(url)) {
         return route.continue();
       }
       this.#block(url, "http");
@@ -83,12 +92,18 @@ export class Recorder {
     return Promise.all(this.#records);
   }
 
-  /** Writes the records as JSON lines to `<dir>/<actor>.jsonl`. */
+  /**
+   * Writes the records as JSON lines to `<dir>/<actor>.jsonl`, with an emailed link's fragment
+   * redacted (`redactEmailedFragment`). The leak checks read the records in memory, unredacted.
+   */
   async write(dir: string): Promise<void> {
     const records = await this.records();
     await mkdir(dir, { recursive: true });
-    const lines = records.map((record) => `${JSON.stringify(record)}\n`).join("");
-    await writeFile(join(dir, `${this.actor}.jsonl`), lines);
+    await writeFile(join(dir, `${this.actor}.jsonl`), recordLines(records));
+  }
+
+  #isLoopback(url: string): boolean {
+    return URL.canParse(url) && this.#loopback.includes(new URL(url).origin);
   }
 
   #add(record: ObservationRecord | Promise<ObservationRecord>): void {
@@ -161,7 +176,7 @@ export function withCookies(headers: Headers, cookies: { name: string; value: st
   return { ...headers, cookie: cookies.map(({ name, value }) => `${name}=${value}`).join("; ") };
 }
 
-async function responseRecord(response: Response): Promise<ObservationRecord> {
+async function responseRecord(response: Response, local: boolean): Promise<ObservationRecord> {
   const time = now();
   return {
     type: "response",
@@ -169,6 +184,7 @@ async function responseRecord(response: Response): Promise<ObservationRecord> {
     url: stripFragment(response.url()),
     status: response.status(),
     headers: await headersOf(response.allHeaders(), response.headers()),
+    ...(local ? { local: true as const } : {}),
   };
 }
 
@@ -179,6 +195,50 @@ export async function headersOf(all: Promise<Headers>, provisional: Headers): Pr
   } catch {
     return provisional;
   }
+}
+
+/**
+ * The fields that make up an emailed link's fragment, `e.<mark>.<secret>`. In `@fidant/protocol`
+ * only the messages that carry that fragment (`email`, `gate`, `send-code` and `code`) have them.
+ */
+const fragmentFields = ["mark", "secret"] as const;
+export const redacted = "[redacted]";
+
+/**
+ * The record as CI may upload it: a signaling frame whose message has a `mark` or a `secret` gets
+ * them replaced by `redacted`, since `observations/` is public once uploaded and the two make up an
+ * emailed link's fragment. Every other record is returned as it is.
+ */
+export function redactEmailedFragment(record: ObservationRecord): ObservationRecord {
+  if ((record.type !== "frame-sent" && record.type !== "frame-received") || record.base64) {
+    return record;
+  }
+  let message: unknown;
+  try {
+    message = JSON.parse(record.payload);
+  } catch {
+    return record;
+  }
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    Array.isArray(message) ||
+    !fragmentFields.some((field) => field in message)
+  ) {
+    return record;
+  }
+  const copy: Record<string, unknown> = { ...message };
+  for (const field of fragmentFields) {
+    if (field in copy) {
+      copy[field] = redacted;
+    }
+  }
+  return { ...record, payload: JSON.stringify(copy) };
+}
+
+/** The records as the JSON lines `write()` saves, each redacted by `redactEmailedFragment`. */
+export function recordLines(records: readonly ObservationRecord[]): string {
+  return records.map((record) => `${JSON.stringify(redactEmailedFragment(record))}\n`).join("");
 }
 
 /** A websocket frame as a record. Binary payloads are stored as base64. */

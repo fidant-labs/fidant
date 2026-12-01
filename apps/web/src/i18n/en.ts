@@ -314,6 +314,7 @@ export const en = {
         body: [
           "You choose a file in your browser. It is not uploaded anywhere.",
           "Your browser locks it before it leaves your computer.",
+          "If you work in a terminal, the fidant command can hand a file to your browser on the same computer instead. That doesn't upload it either.",
         ],
       },
       link: {
@@ -527,6 +528,8 @@ export const en = {
       unsafe:
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
       tooLong: "This file name is too long to send. Rename the file and try again.",
+      local:
+        "The file from the fidant command didn't arrive. Run the command again, or choose the file here.",
     },
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
     preparing: "Getting the file ready…",
@@ -1112,15 +1115,23 @@ export const en = {
       slack: {
         heading: "Starting from Slack",
         body: [
-          "Our Slack app has three commands: /fidant and /send-secret open the Share a secret page, and /send-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no bot or buttons. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
+          "Our Slack app has three commands: /fidant and /send-secret open the Share a secret page, and /send-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no buttons. Its bot user, which Slack requires for commands, only gives it a name in Slack, and nobody can send it messages there. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
           "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
+        ],
+      },
+      command: {
+        heading: "Starting from the command",
+        body: [
+          "On your own computer, the command fidant <file> hands that file to the Send a file page in your default browser. It talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once, fetches the file from that port with the token, and sends it as if you had picked it. The command answers only Fidant's page, only with the token and only once, then stops. It also stops after 5 wrong requests or 10 minutes.",
+          "This leaves traces on your computer. Your shell's history keeps the command with the file's path. While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could take the file first. Your browser's history probably keeps the address too, with a token that stops working once the file is handed over. The page reads the whole file into the browser's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Chrome may also ask whether the site may reach services on this device, and remember your answer.",
+          "The browser and the file must be on the same computer, so it doesn't work over SSH. We have tested it only in Chromium against a local copy of Fidant, not yet against fidant.se in Chrome, Firefox or Safari.",
         ],
       },
       site: {
         heading: "The site itself",
         body: [
           "The site is served only over HTTPS, and browsers are told never to use plain HTTP for it. Sending and receiving refuse to run without a secure connection.",
-          "A Content Security Policy lets the pages load code, styles, fonts and connections only from our own site, and stops other sites from showing them in a frame. There are no cookies, no third-party scripts and no trackers.",
+          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and to 127.0.0.1 on your own computer, and stops other sites from showing them in a frame. The pages use 127.0.0.1 only to fetch a file the fidant command hands them, but the policy would let our code reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
           "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender and the size of each setup message.",
         ],
       },
@@ -1350,7 +1361,8 @@ export const en = {
         sender: {
           name: "Your browser",
           kept: "Mostly until you close the tab",
-          never: "Fidant saves no file, secret, link or key on your device.",
+          never:
+            "Fidant saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it.",
           lines: [
             [
               "",
@@ -1366,7 +1378,15 @@ export const en = {
             ],
             [
               "file",
-              "Your file stays where it is. The page reads it to encrypt it and copies it nowhere.",
+              "A file you pick stays where it is. The page reads it to encrypt it and copies it nowhere.",
+            ],
+            [
+              "file",
+              "If the fidant command handed the file to this page: the whole file in this tab's memory, which for a large file a browser can keep on disk in its profile until the page drops it or the browser restarts. The address the command opened, with a token that stops working once the file is handed over, probably in the browser's history until you clear it. In Chrome, maybe your answer to whether the site may reach services on this device, until you reset it.",
+            ],
+            [
+              "file",
+              "If you ran the fidant command: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read.",
             ],
             [
               "secret",
