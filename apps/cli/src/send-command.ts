@@ -1,0 +1,55 @@
+// The terminal side of `fidant send`: prints the link on stdout and status and
+// progress on stderr, and turns the outcome into an exit code.
+
+import { send } from "./send.ts";
+
+function megabytes(bytes: number): string {
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+export async function runSend(options: {
+  path: string;
+  origin: string;
+  minutes: number;
+}): Promise<number> {
+  const timeout = AbortSignal.timeout(options.minutes * 60_000);
+  const log = (line: string) => console.error(line);
+  let shown = -1;
+  const outcome = await send({
+    path: options.path,
+    origin: options.origin,
+    signal: timeout,
+    log,
+    onLink(url) {
+      // The link carries the recipient's key (FID-516): it goes to stdout only, once.
+      console.log(url);
+      log("Send this link to the recipient. Waiting for them to open it…");
+    },
+    onProgress(sent, size) {
+      const percent = size === 0 ? 100 : Math.floor((sent / size) * 100);
+      if (process.stderr.isTTY) {
+        process.stderr.write(`\rSent ${megabytes(sent)} of ${megabytes(size)} (${percent}%)`);
+      } else if (percent >= shown + 10 || (percent === 100 && shown !== 100)) {
+        shown = percent;
+        log(`Sent ${megabytes(sent)} of ${megabytes(size)} (${percent}%)`);
+      }
+    },
+  });
+  if (process.stderr.isTTY) {
+    process.stderr.write("\n");
+  }
+  switch (outcome) {
+    case "delivered":
+      log("Delivered: the recipient's checksum matches.");
+      return 0;
+    case "declined":
+      log("The recipient declined the file.");
+      return 1;
+    case "mismatch":
+      log("The recipient's checksum did not match.");
+      return 1;
+    case "failed":
+      log(timeout.aborted ? "Nobody took the file in time." : "The transfer failed.");
+      return 1;
+  }
+}

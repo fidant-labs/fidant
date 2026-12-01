@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // fidant <file>: opens Fidant's send page in the default browser with the file chosen.
+// fidant send <file>: sends the file itself over WebRTC (spike, FID-519; see send.ts).
 
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
@@ -8,13 +9,17 @@ import { parseArgs } from "node:util";
 import { handoffUrl, startHandoff } from "./handoff.ts";
 
 const usage = `Usage: fidant [options] <file>
+       fidant send [options] <file>
 
 Opens Fidant's send page in your browser with the file already chosen.
 The file goes from this machine to your browser only; you send it from there.
 
+With "send" (experimental), this command is the sender: it prints a link,
+and sends the file straight to the browser that opens it.
+
 Options:
   --origin <url>   Fidant to use (default https://fidant.se)
-  --wait <min>     Minutes to wait for the browser (default 10)
+  --wait <min>     Minutes to wait for the browser or recipient (default 10)
   --no-open        Print the address instead of opening a browser
   -h, --help       Show this help`;
 
@@ -58,7 +63,9 @@ if (values.help) {
   console.log(usage);
   process.exit(0);
 }
-if (positionals.length !== 1) {
+const sending = positionals[0] === "send";
+const files = sending ? positionals.slice(1) : positionals;
+if (files.length !== 1) {
   fail(`name one file.\n\n${usage}`);
 }
 
@@ -78,10 +85,15 @@ if (!Number.isFinite(minutes) || minutes <= 0) {
   fail("--wait must be a positive number of minutes");
 }
 
-const path = resolve(positionals[0] as string);
+const path = resolve(files[0] as string);
 const info = await stat(path).catch(() => fail(`cannot read ${path}`));
 if (!info.isFile()) {
   fail(`${path} is not a file`);
+}
+
+if (sending) {
+  const { runSend } = await import("./send-command.ts");
+  process.exit(await runSend({ path, origin, minutes }));
 }
 
 const handoff = await startHandoff({ path, name: basename(path), size: info.size, origin });
