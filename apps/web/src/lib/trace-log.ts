@@ -19,7 +19,8 @@ import type {
   RefusedReason,
   ServerMessage,
 } from "@fidant/protocol";
-import type { OpenPath } from "./peer.ts";
+import type { OpenPath } from "@fidant/transfer/peer";
+import type { SignalMessage } from "@fidant/transfer/signaling-client";
 
 /**
  * The most lines that have ended a log keeps; the oldest ended lines are dropped first. A line that
@@ -318,7 +319,7 @@ function tag(attempt: string): number {
 }
 
 /** A message the page sent or received, as `onMessage` reports it. */
-export type SignalMessage = ["sent", ClientMessage] | ["received", ServerMessage];
+export type { SignalMessage };
 
 /**
  * The event for a message, or undefined for one the log leaves out (hello and the email paths).

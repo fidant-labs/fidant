@@ -2,19 +2,19 @@
 // the real page draws it (see `preview` on SendPage and ReceivePage).
 //
 // Sender states are built by running actions through the real reducer
-// (lib/sender-state.ts), so a state the reducer cannot reach cannot be shown.
+// (@fidant/transfer/sender-state), so a state the reducer cannot reach cannot be shown.
 // A name keeps its link from state to state, so its card changes in place.
 
 import { CODE_RESULTS, MAX_LINKS } from "@fidant/protocol";
-import { en } from "../i18n/en.ts";
-import { createLink, type Link } from "../lib/link.ts";
+import { createLink, type Link } from "@fidant/transfer/link";
 import {
   initialSenderState,
   type SenderAction,
   type SenderState,
   update,
-} from "../lib/sender-state.ts";
-import { MAX_TEXT_LENGTH, textFile } from "../lib/text-secret.ts";
+} from "@fidant/transfer/sender-state";
+import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
+import { en } from "../i18n/en.ts";
 import type { ReceivePreview, View } from "../receive/ReceivePage.tsx";
 import type { SendPreview } from "../send/SendPage.tsx";
 

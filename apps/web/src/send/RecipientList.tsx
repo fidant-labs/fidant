@@ -15,12 +15,6 @@
 // it was made for.
 
 import { maskAddress } from "@fidant/protocol";
-import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button } from "#components/ui/button";
-import { Card, CardContent } from "#components/ui/card";
-import type { Messages } from "../i18n/en.ts";
-import { useI18n } from "../i18n/I18n.tsx";
-import { formatProgress } from "../lib/format.ts";
 import {
   CHECK_ATTEMPTS,
   CHECK_DIFFERS,
@@ -34,7 +28,13 @@ import {
   SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
   unmarked,
-} from "../lib/sender-state.ts";
+} from "@fidant/transfer/sender-state";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { Button } from "#components/ui/button";
+import { Card, CardContent } from "#components/ui/card";
+import type { Messages } from "../i18n/en.ts";
+import { useI18n } from "../i18n/I18n.tsx";
+import { formatProgress } from "../lib/format.ts";
 import { CheckNumber, Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";

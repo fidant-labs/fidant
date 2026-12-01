@@ -21,7 +21,7 @@ test("the command rejects a --wait the timer would overflow", async () => {
   const result = await new Promise<{ code: number | null; stderr: string }>((resolve) => {
     execFile(
       process.execPath,
-      [main, "--no-open", "--wait", "40000", main],
+      [main, "--browser", "--no-open", "--wait", "40000", main],
       { timeout: 5000 },
       (error, _stdout, stderr) =>
         resolve({ code: error ? ((error as { code?: number }).code ?? null) : 0, stderr }),

@@ -7,7 +7,7 @@ import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import { display, Icon, Link, SECRET_HREF } from "../ui.tsx";
 
-// Made-up, but the real shape: a 16-byte link ID and a 32-byte secret, both base64url (lib/link.ts).
+// Made-up, but the real shape: a 16-byte link ID and a 32-byte secret, both base64url (`@fidant/transfer/link`).
 const EXAMPLE_ID = "q7Hc2mXa9pLr0VbN3tYw8g";
 const EXAMPLE_KEY = "Zt4kP0x9QmR2sV7bN1cL8hJ5wE3yA6uD0fG4iK2oT9c"; // gitleaks:allow (made up, see above)
 

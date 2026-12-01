@@ -1,5 +1,6 @@
 // Pieces shared by the pages.
 
+import type { OpenPath } from "@fidant/transfer/peer";
 import { cn } from "cn";
 import type { AnchorHTMLAttributes, ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
@@ -11,7 +12,6 @@ import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "#comp
 import { useI18n } from "./i18n/I18n.tsx";
 import { LANGUAGE_NAMES, type Lang, localizedPath } from "./i18n/language.ts";
 import { describeTrace } from "./lib/format.ts";
-import type { OpenPath } from "./lib/peer.ts";
 import { type SendLock, sendRoute } from "./lib/send-lock.ts";
 import { type TraceLog as Log, tracesLeft, type Who } from "./lib/trace-log.ts";
 import type { Theme } from "./theme.ts";

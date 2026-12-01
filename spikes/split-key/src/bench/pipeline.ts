@@ -27,7 +27,7 @@
 // key, name or byte of content leaves this module: the result holds sizes,
 // timings and browser readings only.
 
-import { Sha256 } from "../../../../apps/web/src/lib/sha256.ts";
+import { Sha256 } from "@fidant/transfer/sha256";
 import {
   commit,
   createSalt,
