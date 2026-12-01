@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createPrivateKey, createPublicKey } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { E2E_TARGET_KEY } from "../../web/src/lib/slack-keys.ts";
 import { testTargetKey } from "./stack/slack.ts";
@@ -29,14 +30,18 @@ test("only the nightly workflow and the root e2e script set FIDANT_E2E_SLACK_KEY
     const path = `.github/workflows/${file}`;
     assert.equal(/FIDANT_E2E_SLACK_KEY/.test(read(path)), file === "nightly.yml", path);
   }
-  assertOnlyScripts("package.json", ["e2e"]);
-  for (const dir of ["apps", "packages"]) {
-    for (const entry of readdirSync(new URL(`${dir}/`, root))) {
-      const path = `${dir}/${entry}/package.json`;
-      if (existsSync(new URL(path, root))) {
-        assertOnlyScripts(path, []);
-      }
-    }
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split(
+    "\0",
+  );
+  assert.deepEqual(
+    files.filter((path) => /(^|\/)package\.(json5|yaml)$/.test(path)),
+    [],
+    "pnpm also reads package.json5 and package.yaml, which this test does not scan",
+  );
+  const manifests = files.filter((path) => /(^|\/)package\.json$/.test(path));
+  assert.ok(manifests.includes("package.json") && manifests.includes("apps/web/package.json"));
+  for (const path of manifests) {
+    assertOnlyScripts(path, path === "package.json" ? ["e2e"] : []);
   }
   for (const path of [
     "apps/infra/box/user-data.sh",
