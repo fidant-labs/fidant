@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { otherRun, projectName, waitForOtherRun } from "./networks.ts";
+import { otherRun, projectName, serverImage, waitForOtherRun } from "./networks.ts";
 
 const own = "/work/a/apps/e2e/networks/compose.yaml";
 const theirs = "/work/b/apps/e2e/networks/compose.yaml";
@@ -11,6 +11,19 @@ const stopped = { Name: "fidant-e2e", Status: "exited(9)", ConfigFiles: theirs }
 test("the project name is the one compose.yaml sets", () => {
   const compose = readFileSync(new URL("../../networks/compose.yaml", import.meta.url), "utf8");
   assert.equal(/^name: (\S+)$/m.exec(compose)?.[1], projectName);
+});
+
+test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .node-version's node", () => {
+  const infra = readFileSync(new URL("../../../infra/src/relay.ts", import.meta.url), "utf8");
+  const blueprint = /blueprintId: "ubuntu_(\d+)_(\d+)"/.exec(infra);
+  assert.ok(blueprint, "apps/infra/src/relay.ts has no Ubuntu blueprintId");
+  const relay = readFileSync(new URL("../../networks/relay/Dockerfile", import.meta.url), "utf8");
+  assert.match(relay, new RegExp(`^FROM ubuntu:${blueprint[1]}\\.${blueprint[2]}@sha256:`, "m"));
+  const nodeVersion = readFileSync(new URL("../../../../.node-version", import.meta.url), "utf8");
+  assert.match(
+    serverImage,
+    new RegExp(`^node:${nodeVersion.trim()}\\.[\\w.-]+@sha256:[0-9a-f]{64}$`),
+  );
 });
 
 test("nothing up: no other run", () => {

@@ -31,19 +31,17 @@ import {
 import { readPeerConnections, recordPeerConnections, selectedPair } from "../src/ice.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { checkServerLog, serverLogAllowlist } from "../src/leaks/server-log.ts";
-import { boxJournal, boxSyslog, serverStdoutLog, signalLog } from "../src/paths.ts";
-import { winningJournald } from "../src/stack/box.ts";
+import { serverStdoutLog, signalLog } from "../src/paths.ts";
 import {
   albIp,
   applyRelaySecret,
-  boxOrigin,
   captureEdge,
   clientAddresses,
   cutRoute,
-  inBox,
   inRelay,
   inSignal,
   pagesIp,
+  pagesOrigin,
   pauseRelay,
   type RouterMode,
   relayHost,
@@ -710,8 +708,7 @@ test.describe("a route cut mid-transfer", () => {
 // socket goes through alb, the stand-in for the load balancer, as it will on fidant.se.
 test.describe("a public address that changes mid-transfer", () => {
   test.use({
-    baseURL: boxOrigin,
-    hostRules: `MAP fidant.se ${pagesIp}`,
+    baseURL: pagesOrigin,
     remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
   });
 
@@ -917,174 +914,8 @@ test.describe("a public address that changes mid-transfer", () => {
   });
 });
 
-/**
- * One `journalctl -o json --all` entry. MESSAGE is a byte array when it is not valid UTF-8 text;
- * without --all it would also be null when over 4096 bytes.
- */
-interface JournalEntry {
-  MESSAGE?: string | number[] | null;
-  _SYSTEMD_UNIT?: string;
-}
-
-/** A missing MESSAGE throws, so a line the checks cannot read fails the test instead of passing them. */
-const messageOf = (entry: JournalEntry) => {
-  if (typeof entry.MESSAGE === "string") {
-    return entry.MESSAGE;
-  }
-  if (Array.isArray(entry.MESSAGE)) {
-    return Buffer.from(entry.MESSAGE).toString("utf8");
-  }
-  throw new Error(`journal entry without MESSAGE: ${JSON.stringify(entry).slice(0, 200)}`);
-};
-
 /** Matches the address on its own, so 198.51.100.2 does not match 198.51.100.20. */
 const addressPattern = (ip: string) => new RegExp(`(?<![\\d.])${ip.replaceAll(".", "\\.")}(?!\\d)`);
-
-// The POC box (networks/box): what its journal and /var/log/syslog hold after one relayed
-// transfer. /privacy promises the journal is the only log store and keeps lines 29 days.
-test.describe("the box", () => {
-  test.use({
-    baseURL: boxOrigin,
-    remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
-  });
-
-  test("logs a relayed transfer only to its journal, within the allowlist", async ({
-    actor,
-    observed,
-    leaks,
-    canary,
-    baseURL,
-  }) => {
-    await routerMode("router-b", "symmetric");
-    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
-    const name = makeName(leaks, canary, "Anna");
-
-    const sender = await actor("sender");
-    await recordPeerConnections(sender.context);
-    await sender.page.goto("/send");
-    await chooseFile(sender.page, {
-      name: file.name,
-      mimeType: file.mime,
-      buffer: file.bytes,
-    });
-    await allowRelay(sender.page);
-    await sender.page.getByLabel("Who is it for?").fill(name);
-    await sender.page.getByRole("button", { name: "Add recipient", exact: true }).click();
-    const link =
-      (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
-    leaks.watchKey("link secret", new URL(link).hash.slice(1));
-
-    const recipient = await actor("recipient");
-    await recordPeerConnections(recipient.context);
-    await recipient.page.goto(link);
-    const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
-    const downloadButton = recipient.page.getByRole("button", { name: "Download" });
-    await expect(downloadButton).toBeVisible({ timeout: 45_000 });
-    await downloadButton.click();
-    await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
-    const download = await downloading;
-    expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(sha256Hex(file.bytes));
-    // Only turn.fidant.se is offered, and Chrome resolves it for TCP only, so this is TURN over TLS.
-    await expect
-      .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
-      .toMatch(/relay\+tls\//);
-    await watchIcePasswords(leaks, "sender", sender.page);
-    await watchIcePasswords(leaks, "recipient", recipient.page);
-    await expectSignaling(observed, baseURL);
-    const userAgents = await Promise.all(
-      [sender.page, recipient.page].map((page) => page.evaluate(() => navigator.userAgent)),
-    );
-
-    // The path report is the last line the server logs for a transfer.
-    let journal = "";
-    const entries = () =>
-      journal
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as JournalEntry);
-    const fidantLines = () =>
-      entries()
-        .filter((entry) => entry._SYSTEMD_UNIT === "fidant.service")
-        .map(messageOf);
-    await expect
-      .poll(async () => {
-        journal = await inBox(
-          ..."journalctl -o json --all --no-pager -u fidant -u haproxy -u caddy -u coturn".split(
-            " ",
-          ),
-        );
-        // The decoded messages as plain lines, which is what the leak scanner reads; JSON
-        // escapes and decimal byte arrays would hide a canary from it. Kept on every attempt.
-        // A binary MESSAGE goes in as hex: the scanner reads logs as UTF-8, which would mangle
-        // raw file bytes, and it matches hex views.
-        await writeFile(
-          boxJournal,
-          `${entries()
-            .map((entry) =>
-              Array.isArray(entry.MESSAGE)
-                ? Buffer.from(entry.MESSAGE).toString("hex")
-                : messageOf(entry),
-            )
-            .join("\n")}\n`,
-        );
-        return fidantLines().some((line) => line.startsWith('{"event":"path"'));
-      })
-      .toBe(true);
-
-    // Straight to rsyslog's socket: journald forwards nothing, so this proves rsyslog writes.
-    const probe = randomBytes(8).toString("hex");
-    await inBox("logger", "-u", "/run/systemd/journal/syslog", "-t", "fidant-e2e-probe", probe);
-    let syslog = "";
-    await expect
-      .poll(async () => {
-        syslog = await inBox("cat", "/var/log/syslog");
-        await writeFile(boxSyslog, syslog);
-        return syslog.includes(probe);
-      })
-      .toBe(true);
-
-    const services =
-      /\s(node|haproxy|caddy|turnserver|coturn)(\[\d+\])?:|(fidant|haproxy|caddy|coturn)\.service/;
-    expect(syslog.split("\n").filter((line) => services.test(line))).toEqual([]);
-
-    const { files, settings } = winningJournald(
-      await inBox("systemd-analyze", "cat-config", "systemd/journald.conf"),
-    );
-    expect(files).toEqual(
-      expect.arrayContaining([
-        "/usr/lib/systemd/journald.conf.d/syslog.conf",
-        "/etc/systemd/journald.conf.d/zz-retention.conf",
-      ]),
-    );
-    expect(Object.fromEntries(settings)).toMatchObject({
-      ForwardToSyslog: "no",
-      MaxRetentionSec: "29day",
-      MaxFileSec: "1day",
-    });
-
-    // Every line of the app server is an allowlisted JSON object; the banner goes only to a TTY.
-    const lines = fidantLines();
-    expect(checkServerLog(lines, serverLogAllowlist)).toEqual([]);
-    const events = new Set(lines.map((line) => (JSON.parse(line) as { event: string }).event));
-    expect([...events]).toEqual(expect.arrayContaining(["joined", "path"]));
-
-    const addresses = await clientAddresses();
-    expect(addresses.length).toBeGreaterThan(0);
-    const messages = entries().map(messageOf);
-    for (const ip of addresses) {
-      expect(
-        messages.filter((m) => addressPattern(ip).test(m)),
-        ip,
-      ).toEqual([]);
-    }
-    for (const agent of [...userAgents, "Mozilla/"]) {
-      expect(
-        messages.filter((m) => m.includes(agent)),
-        agent,
-      ).toEqual([]);
-    }
-  });
-});
 
 /** The types of the candidates a page gathers with `server`, and the codes of its candidate errors. */
 function gather(page: Page, server: RTCIceServer): Promise<{ types: string[]; errors: number[] }> {
@@ -2026,8 +1857,7 @@ test.describe("the signaling image", () => {
 // The pages CDN stand-in (networks/pages): the edge function over the web build the release uploads.
 test.describe("pages from the edge function", () => {
   test.use({
-    baseURL: boxOrigin,
-    hostRules: `MAP fidant.se ${pagesIp}`,
+    baseURL: pagesOrigin,
     remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
   });
 
@@ -2054,7 +1884,7 @@ test.describe("pages from the edge function", () => {
     const link =
       (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
     leaks.watchKey("link secret", new URL(link).hash.slice(1));
-    expect(new URL(link).origin).toBe(boxOrigin);
+    expect(new URL(link).origin).toBe(pagesOrigin);
 
     const recipient = await actor("recipient");
     await recordPeerConnections(recipient.context);
@@ -2086,12 +1916,12 @@ test.describe("pages from the edge function", () => {
         "--max-time",
         "5",
         "--resolve",
-        `${new URL(boxOrigin).host}:443:${pagesIp}`,
+        `${new URL(pagesOrigin).host}:443:${pagesIp}`,
         "-o",
         "/dev/null",
         "-w",
         format,
-        `${boxOrigin}${path}`,
+        `${pagesOrigin}${path}`,
       );
     const status = (path: string, ...curl: string[]) => answer("%{http_code}", path, ...curl);
     const guarded = (path: string) => answer("%{http_code} %{size_download}", path);
