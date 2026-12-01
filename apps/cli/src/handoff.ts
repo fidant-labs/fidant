@@ -2,12 +2,16 @@
 //
 // The CLI serves the file on 127.0.0.1 and opens the send page with
 // `#local=<port>.<token>`. The fragment never reaches Fidant's server. The page
-// fetches GET /file from 127.0.0.1 with the token, takes the response as the
+// first trades that token for a session token (GET /session), then fetches
+// GET /file from 127.0.0.1 with the session token, takes the response as the
 // chosen file and sends it as usual. Nothing here talks to Fidant's servers.
 //
-// A request gets the file only with the page's origin, this server's own Host
-// (against DNS rebinding) and the token. The server hands the file over once
-// and stops after a few wrong requests.
+// The token in the address works once (decision 0042): other users of the
+// machine can read it in the process list. A second use of it means someone
+// else traded it, so the command stops. A request is answered only with the
+// page's origin, this server's own Host (against DNS rebinding) and the right
+// token. The server hands the file over once and stops after a few wrong
+// requests.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -25,12 +29,17 @@ export interface HandoffOptions {
   origin: string;
 }
 
-export type HandoffEnd = "handed" | "refused";
+/**
+ * How a handoff ended: the file was handed over in full, too many wrong requests came, or the
+ * address token was used a second time, which means someone else may have the file.
+ */
+export type HandoffEnd = "handed" | "refused" | "reused";
 
 export interface Handoff {
   port: number;
+  /** The token in the address. It works for one GET /session only. */
   token: string;
-  /** Settles once the file was handed over in full, or after too many wrong requests. */
+  /** Settles once the file was handed over in full, after too many wrong requests, or on a reuse. */
   done: Promise<HandoffEnd>;
   close(): Promise<void>;
 }
@@ -53,8 +62,11 @@ function sameToken(given: string, token: string): boolean {
 
 export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   const token = newToken();
+  // Made when the address token is traded, and never put in a URL.
+  let session: string | undefined;
   let refusals = 0;
   let handed = false;
+  let ended = false;
   let settle: (end: HandoffEnd) => void = () => {};
   const done = new Promise<HandoffEnd>((resolve) => {
     settle = resolve;
@@ -62,12 +74,22 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
 
   const server: Server = createServer((req, res) => handle(req, res));
 
+  function end(how: HandoffEnd) {
+    ended = true;
+    settle(how);
+  }
+
   function refuse(res: ServerResponse, status: number) {
     res.writeHead(status, { "cache-control": "no-store" }).end();
     refusals += 1;
     if (refusals >= MAX_REFUSALS) {
-      settle("refused");
+      end("refused");
     }
+  }
+
+  function bearer(req: IncomingMessage): string {
+    const auth = req.headers.authorization ?? "";
+    return auth.startsWith("Bearer ") ? auth.slice(7) : "";
   }
 
   function handle(req: IncomingMessage, res: ServerResponse) {
@@ -76,8 +98,9 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
     if (req.headers.host !== `127.0.0.1:${port}`) {
       return refuse(res, 421);
     }
-    if (req.url !== "/file" || req.headers.origin !== options.origin || handed) {
-      return refuse(res, req.url === "/file" ? 403 : 404);
+    const known = req.url === "/session" || req.url === "/file";
+    if (!known || req.headers.origin !== options.origin || ended) {
+      return refuse(res, known ? 403 : 404);
     }
     const cors = {
       "access-control-allow-origin": options.origin,
@@ -98,8 +121,23 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
         .end();
       return;
     }
-    const auth = req.headers.authorization ?? "";
-    if (req.method !== "GET" || !auth.startsWith("Bearer ") || !sameToken(auth.slice(7), token)) {
+    const given = bearer(req);
+    if (req.url === "/session") {
+      if (req.method !== "GET" || !sameToken(given, token)) {
+        return refuse(res, 403);
+      }
+      if (session) {
+        // The address token was traded before: by this page, which never trades twice, or by
+        // someone who read it in the process list. Either way the file may not be safe, so the
+        // command stops, also while a download is under way (closing the server cuts it).
+        res.writeHead(403, { "cache-control": "no-store" }).end();
+        return end("reused");
+      }
+      session = newToken();
+      res.writeHead(200, { ...cors, "content-type": "text/plain; charset=utf-8" }).end(session);
+      return;
+    }
+    if (req.method !== "GET" || handed || !session || !sameToken(given, session)) {
       return refuse(res, 403);
     }
     handed = true;
@@ -114,9 +152,9 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
     file.on("error", () => res.destroy());
     res.on("close", () => {
       if (res.writableFinished) {
-        settle("handed");
+        end("handed");
       } else {
-        // The page went away mid-way: it may ask again.
+        // The download broke off: the holder of the session token may ask again.
         handed = false;
         file.destroy();
       }
