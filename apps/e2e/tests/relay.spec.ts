@@ -522,12 +522,18 @@ test("a sender whose grant a rolled-back server refuses hosts its links again wi
       const server = ws.connectToServer();
       const hosts: Record<string, unknown>[] = [];
       sockets.push(hosts);
+      let closed = false;
       ws.onMessage((text) => {
+        // The page's `host` without the grants can still go out on the socket closed below.
+        if (closed) {
+          return;
+        }
         const message = JSON.parse(text.toString()) as Record<string, unknown>;
         if (message.t === "host") {
           hosts.push(message);
           if ("turnLinks" in message) {
             refusals += 1;
+            closed = true;
             ws.send(JSON.stringify({ t: "error", code: "bad-message" }));
             void ws.close({ code: 1008 });
             void server.close({ code: 1008 });
@@ -536,7 +542,11 @@ test("a sender whose grant a rolled-back server refuses hosts its links again wi
         }
         server.send(text);
       });
-      server.onMessage((text) => ws.send(text));
+      server.onMessage((text) => {
+        if (!closed) {
+          ws.send(text);
+        }
+      });
     }),
   );
   expect(sockets.length, "sockets before the grant").toBe(1);
