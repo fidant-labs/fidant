@@ -600,11 +600,7 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
   });
 });
 
-/**
- * Brings a sender (alerts recorded, clock faked) and a relay-only recipient to the stall, then on
- * past the last alert. Returns the sender's frames from the first `host` that names the link,
- * without signals, with the link's ID as "link" and no attempt IDs.
- */
+/** The sender's frames from the first `host` naming the link, through the stall and its alerts. */
 async function stallFrames(
   actor: (name: string) => Promise<Actor>,
   observed: (name: string) => Observed,
@@ -661,7 +657,8 @@ async function stallFrames(
       }),
     );
   expect(sent.some((m) => m.t === "relay")).toBe(true);
-  return { sender, card, frames };
+  const earlier = sent.slice(0, first).flatMap((m) => (m.t === "host" ? [m.turn] : []));
+  return { sender, card, frames, earlier };
 }
 
 test("a link over 10 GB sends what a link whose sender never allowed the relay sends", async ({
@@ -675,7 +672,6 @@ test("a link over 10 GB sends what a link whose sender never allowed the relay s
   test.setTimeout(90_000);
   const dir = await mkdtemp(join(tmpdir(), "fidant-e2e-over-10-gb-"));
   try {
-    // Sparse, so it takes no disk. Nothing of it is sent: the attempt never connects.
     const big = join(dir, "over-10-gb.bin");
     await writeFile(big, "");
     await truncate(big, 10_000_000_001);
@@ -689,7 +685,6 @@ test("a link over 10 GB sends what a link whose sender never allowed the relay s
       never.card.getByRole("button", { name: "Allow our relay for Anna" }),
     ).toBeVisible();
 
-    // The box ticked for a small file, then a file over 10 GB in its place.
     const over = await stallFrames(actor, observed, leaks, "over", async (sender) => {
       await chooseFile(sender, small);
       await allowRelay(sender);
@@ -702,7 +697,9 @@ test("a link over 10 GB sends what a link whose sender never allowed the relay s
     expect(over.frames).toEqual(never.frames);
     expect(over.frames.some((m) => m.t === "host" && m.turn === true)).toBe(false);
     expect(over.frames.some((m) => "turnLinks" in m || m.reason === "turn")).toBe(false);
-    // The card says why instead of asking, and nothing beeps or notifies.
+    expect(never.earlier.every((turn) => turn === false)).toBe(true);
+    // The one size-derived frame: the tick's `turn: true`, then `turn: false` when the big file came.
+    expect(over.earlier.slice(-2)).toEqual([true, false]);
     await expect(over.card.getByRole("button", { name: /Allow our relay/ })).toHaveCount(0);
     await expect(over.card.getByText("Our relay carries files up to 10 GB")).toBeVisible();
     await expect(over.card.getByRole("link", { name: "Ask us to lift the limit" })).toHaveAttribute(
