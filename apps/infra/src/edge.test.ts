@@ -351,6 +351,12 @@ test("a visitor's x-fidant-page cannot give another page the send page's connect
       );
     }
   }
+  // Only a visitor who sends the header itself, for the send page's own file path, widens its own 404.
+  const forged = onResponse(viewer("/pages/send/index.html", { "x-fidant-page": "page" }), 200, {});
+  assert.equal(
+    forged.headers["content-security-policy"]?.value,
+    `${securityHeaders["content-security-policy"]} https://hooks.slack.com`,
+  );
 });
 
 test("a visitor's x-fidant-page cannot change what a file is served as", () => {
