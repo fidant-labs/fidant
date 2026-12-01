@@ -1084,7 +1084,7 @@ export const sv: Messages = {
         heading: "Själva webbplatsen",
         body: [
           "Webbplatsen levereras bara över HTTPS, och webbläsare får besked om att aldrig använda vanlig HTTP för den. Att skicka och ta emot går inte utan en säker anslutning.",
-          "En Content Security Policy låter sidorna hämta kod, stilar och typsnitt bara från vår egen webbplats och ansluta bara till vår egen webbplats och till 127.0.0.1 på din egen dator, och hindrar andra webbplatser från att visa dem i en ram. Sidorna använder 127.0.0.1 bara för att hämta en fil som kommandot fidant lämnar över, men regeln skulle låta vår kod nå vilken tjänst som helst på din egen dator som svarar på sådana anrop. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
+          "En Content Security Policy låter sidorna hämta kod, stilar och typsnitt bara från vår egen webbplats och ansluta bara till vår egen webbplats, och hindrar andra webbplatser från att visa dem i en ram. Bara sidan Skicka en fil, på den adress som kommandot fidant öppnar, får också ansluta till 127.0.0.1 på din egen dator. Den använder 127.0.0.1 bara för att hämta en fil som kommandot lämnar över, men regeln skulle låta vår kod på den sidan nå vilken tjänst som helst på din egen dator som svarar på sådana anrop. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
           "WebSocketen för uppkopplingen nekar anslutningar som öppnas från andra webbplatser. Gränser skyddar servern mot överbelastning: antal anslutningar totalt och per adress, meddelanden per anslutning, kopplingar per länk, länkar per avsändare och storleken på varje meddelande.",
         ],
       },

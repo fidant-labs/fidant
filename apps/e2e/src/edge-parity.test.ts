@@ -5,9 +5,10 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
+import { HANDOFF_PAGE } from "@fidant/protocol";
 // ponytail: relative import, not a workspace dependency on the server, for two functions.
 import { serveRelays, serveStatic } from "../../server/src/server.ts";
-import { type EdgeAnswer, edgeAnswer, edgePages, viewerRequest } from "./edge.ts";
+import { type EdgeAnswer, edgeAnswer, edgePages, edgeSendPage, viewerRequest } from "./edge.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fidant-edge-"));
 const files: Record<string, string> = {
@@ -89,6 +90,13 @@ const cases: [string, Record<string, string>?][] = [
   ["/secret/?a=1"],
   ["/sv/hemlighet"],
   ["/send/file"],
+  ["/send/fil%65"],
+  ["/se%6Ed/file"],
+  ["/send/./file"],
+  ["/send/file/"],
+  ["/send/file/x"],
+  ["/send/file.html"],
+  ["/send/file?x=1"],
   ["/send/secret"],
   ["/send/secret/"],
   ["/send?mode=secret"],
@@ -157,9 +165,28 @@ const cases: [string, Record<string, string>?][] = [
   ...edgePages.map((page): [string] => [page]),
 ];
 
+// The send page alone may reach the `fidant` command on 127.0.0.1 (decision 0040).
+const loopback = " http://127.0.0.1:*";
+const sendPage = new Set([
+  "/send/file",
+  "/send/fil%65",
+  "/se%6Ed/file",
+  "/send/./file",
+  "/send/file?x=1",
+]);
+
+test("the function's send page is the page the `fidant` command opens", () => {
+  assert.equal(edgeSendPage, HANDOFF_PAGE);
+});
+
 test("the edge function answers every case as serveStatic does, but for its one CSP source", async () => {
   for (const [target, headers = {}] of cases) {
     const expected = await fromServer(target, headers);
+    assert.equal(
+      expected.headers["content-security-policy"]?.endsWith(loopback),
+      sendPage.has(target),
+      `${target} serveStatic`,
+    );
     for (const sees of ["rewritten", "viewer"] as const) {
       const what = `${target} ${JSON.stringify(headers)} (${sees})`;
       const got = await edgeAnswer(
@@ -191,6 +218,11 @@ test("the edge function answers every case as serveStatic does, but for its one 
       );
       assert.equal(got.status, expected.status, what);
       assert.equal(got.body.toString(), expected.body.toString(), what);
+      assert.equal(
+        shared["content-security-policy"]?.endsWith(loopback),
+        sendPage.has(target),
+        what,
+      );
     }
   }
 });

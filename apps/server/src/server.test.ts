@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { parseServerMessage } from "@fidant/protocol";
+import { HANDOFF_PAGE, parseServerMessage } from "@fidant/protocol";
 import { WebSocket as WsClient } from "ws";
 import { relaySecret } from "./relay-secret.ts";
 import { type Relay, startRelays } from "./relays.ts";
@@ -38,7 +38,10 @@ for (const page of [
   "how/index",
   "sv/index",
   "sv/om/index",
+  "send/index",
+  "send/file/index",
   "send/secret/index",
+  "sv/skicka/fil/index",
   "sv/skicka/hemlighet/index",
   "sv/sa-fungerar-det/lamnas-kvar/index",
   "404",
@@ -85,6 +88,45 @@ test("serves the front page with security headers", async () => {
     res.headers.get("content-security-policy") ?? "",
     /default-src 'self'; img-src 'self' data:;/,
   );
+});
+
+test("lets only the send page's answer reach 127.0.0.1, for the `fidant` command", async () => {
+  const loopback = "connect-src 'self' http://127.0.0.1:*";
+  const csp = (headers: IncomingHttpHeaders) => String(headers["content-security-policy"]);
+  for (const path of [
+    HANDOFF_PAGE,
+    "/send/fil%65",
+    "/se%6Ed/file",
+    "/send/./file",
+    "/send/file?x=1",
+  ]) {
+    const res = await rawGet(path);
+    assert.equal(res.status, 200, path);
+    assert.ok(csp(res.headers).endsWith(loopback), path);
+  }
+  const head = await fetch(`${base}${HANDOFF_PAGE}`, { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.ok(head.headers.get("content-security-policy")?.endsWith(loopback));
+  for (const [path, status] of [
+    ["/send", 200],
+    ["/sv/skicka/fil", 200],
+    ["/send/secret", 200],
+    ["/", 200],
+    ["/r/abc", 200],
+    ["/assets/app.js", 200],
+    ["/send/file/", 301],
+    ["/send/file/x", 404],
+    ["/send/file.html", 404],
+    ["/send/fil%E0", 400],
+    ["/assets/missing.js", 404],
+  ] as const) {
+    const res = await rawGet(path);
+    assert.equal(res.status, status, path);
+    assert.ok(csp(res.headers).endsWith("connect-src 'self'"), path);
+  }
+  const post = await fetch(`${base}${HANDOFF_PAGE}`, { method: "POST" });
+  assert.equal(post.status, 405);
+  assert.ok(post.headers.get("content-security-policy")?.endsWith("connect-src 'self'"));
 });
 
 test("serves assets with their content type", async () => {

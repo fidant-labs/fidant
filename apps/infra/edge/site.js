@@ -56,8 +56,11 @@ const PAGES = [
   "/sv/sakerhet",
   "/sv/villkor",
 ];
+// HANDOFF_PAGE in @fidant/protocol: the one page that may reach the `fidant` command on 127.0.0.1.
+const SEND_PAGE = "/send/file";
+const LOOPBACK = " http://127.0.0.1:*";
 const RELAY_SECRET = "/relay-secret/";
-const KINDS = ["receive", "page"];
+const KINDS = ["receive", "page", "send"];
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -72,7 +75,7 @@ const TYPES = {
 };
 const HEADERS = {
   "content-security-policy":
-    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://sto.signal.fidant.se http://127.0.0.1:*",
+    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://sto.signal.fidant.se",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "strict-transport-security": "max-age=31536000; includeSubDomains",
@@ -149,7 +152,7 @@ function decide(uri) {
       return { kind: "moved", location: target };
     }
     return {
-      kind: "page",
+      kind: target === SEND_PAGE ? "send" : "page",
       uri: target === "/" ? "/pages/index.html" : `/pages${target}/index.html`,
     };
   }
@@ -256,6 +259,9 @@ function viewerResponse(request, response) {
   const headers = withHeaders(response.headers);
   const type = kind === "file" ? TYPES[decision.ext] : TYPES[".html"];
   headers["content-type"] = { value: type || "application/octet-stream" };
+  if (kind === "send") {
+    headers["content-security-policy"].value += LOOPBACK;
+  }
   if (kind === "receive") {
     const vary = headers.vary ? `${headers.vary.value}, accept-language` : "accept-language";
     headers.vary = { value: vary };

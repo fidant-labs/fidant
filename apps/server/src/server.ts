@@ -5,6 +5,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { createServer, type Server } from "node:https";
 import { type BlockList, isIP } from "node:net";
 import { extname, join, resolve, sep } from "node:path";
+import { HANDOFF_PAGE } from "@fidant/protocol";
 import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
 import { attachSignaling, type Logger } from "./signaling.ts";
@@ -24,12 +25,19 @@ const contentTypes: Record<string, string> = {
   ".xml": "application/xml; charset=utf-8",
 };
 
+const csp =
+  "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
+
 const securityHeaders = {
-  "content-security-policy":
-    // 127.0.0.1 only for a file the `fidant` command hands the send page (apps/cli).
-    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' http://127.0.0.1:*",
+  "content-security-policy": csp,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
+};
+
+/** The send page alone may reach 127.0.0.1, for a file the `fidant` command hands it (apps/cli). */
+const sendPageHeaders = {
+  ...securityHeaders,
+  "content-security-policy": `${csp} http://127.0.0.1:*`,
 };
 
 /** Lowercase segments only, so a redirect built from it can never name another host. */
@@ -60,6 +68,7 @@ export function serveStatic(root: string) {
     status: number,
     file: string,
     headers: Record<string, string> = {},
+    security: Record<string, string> = securityHeaders,
   ): Promise<void> => {
     try {
       const body = await readFile(file);
@@ -69,7 +78,7 @@ export function serveStatic(root: string) {
           ? "public, max-age=31536000, immutable"
           : "no-cache",
         ...headers,
-        ...securityHeaders,
+        ...security,
       });
       res.end(body);
     } catch {
@@ -121,7 +130,8 @@ export function serveStatic(root: string) {
       const target = moved[path] ?? path;
       if (await isFile(join(base, pageFile(target)))) {
         if (target === pathname) {
-          await send(res, 200, join(base, pageFile(target)));
+          const security = target === HANDOFF_PAGE ? sendPageHeaders : securityHeaders;
+          await send(res, 200, join(base, pageFile(target)), {}, security);
         } else {
           res.writeHead(301, { location: target + url.search, ...securityHeaders }).end();
         }
