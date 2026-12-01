@@ -31,7 +31,7 @@ import type { ConnectionPath, IceServer, ServerMessage } from "@fidant/protocol"
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { createLink } from "@fidant/transfer/link";
 import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
-import { hashFile, sendFile } from "@fidant/transfer/send-file";
+import { sendFile } from "@fidant/transfer/send-file";
 import {
   findRecipient,
   hostedLinks,
@@ -45,6 +45,7 @@ import {
   update,
 } from "@fidant/transfer/sender-state";
 import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
+import { hashBlob } from "./hash.ts";
 import { NodeRTC } from "./rtc.ts";
 
 export type SenderOptions = {
@@ -135,7 +136,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const blob = await openAsBlob(options.path);
   const file = new File([blob], basename(options.path));
   const hashing = new AbortController();
-  const sha256 = hashFile(file, hashing.signal);
+  // Hashes the same File that sendFile reads, so END carries the hash of the bytes sent.
+  const sha256 = hashBlob(file, hashing.signal);
   // Rejections surface through sendFile; this keeps an early one from being unhandled.
   sha256.catch(() => {});
 
