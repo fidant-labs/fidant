@@ -320,7 +320,7 @@ export const en = {
         heading: "You get a link with the key inside",
         body: [
           "You get one link for each person. Each link works once. You send it yourself, for example by email or chat.",
-          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands.",
+          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
           "Anyone with the link can open the file. Send each link only to the person it is for.",
         ],
       },
@@ -352,7 +352,7 @@ export const en = {
       never: {
         heading: "What is left behind",
         body: [
-          "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands. Our relay never sees the key at all.",
+          "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
           "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The two browsers keep a few traces too, and the recipient keeps the file.",
         ],
       },
@@ -929,7 +929,7 @@ export const en = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go between browsers, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands, and we never keep it, so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go between browsers, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it, except in such a mail for 30 days, so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },
@@ -1402,7 +1402,7 @@ export const en = {
           name: "Where you paste the link",
           kept: "As long as that service keeps messages",
           never:
-            "Fidant never sees this message, unless you paste the link after one of our Slack commands.",
+            "Fidant never sees this message, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
           lines: [
             [
               "self",
@@ -1686,22 +1686,25 @@ export const en = {
   },
   privacy: {
     title: "Privacy",
-    lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands. Below is what we see and keep, and for how long.",
+    lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Below is what we see and keep, and for how long.",
     neverHeading: "What we never get",
     never: [
       [
         "Your file",
-        "Not the contents, size, type or file name, unless you type them after one of our Slack commands.",
+        "Not the contents, size, type or file name, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se.",
       ],
       [
         "Your secret",
-        "Not a secret you share from the Share a secret page, unless you type it after one of our Slack commands, and not its length: every shared secret is padded to the same size before it leaves your browser.",
+        "Not a secret you share from the Share a secret page, unless you type it after one of our Slack commands or put it in a mail to limit@relay.fidant.se, and not its length: every shared secret is padded to the same size before it leaves your browser.",
       ],
       [
         "The key",
-        "The part of the link that unlocks the file or the shared secret never reaches us, unless you paste the link after one of our Slack commands.",
+        "The part of the link that unlocks the file or the shared secret never reaches us, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
       ],
-      ["Recipients' names", "Not the names you give the people you send to."],
+      [
+        "Recipients' names",
+        "Not the names you give the people you send to, unless you put them in a mail to limit@relay.fidant.se.",
+      ],
     ] as ReadonlyArray<readonly [string, string]>,
     seesHeading: "What our server sees",
     sees: [
@@ -1749,7 +1752,7 @@ export const en = {
     relayLog:
       "Our relay, which can carry the locked file when two browsers can't connect directly, keeps no log of the traffic. We turn one on only to fix a fault or stop abuse. The log then records, for each relayed connection, both IP addresses and ports, when the connection started and ended, and how much data passed through. Never names, keys or file data. We turn it off and delete it within 7 days. Separately, while the relay renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. Those are Let's Encrypt's checks and internet scanners, never browsers, and they are deleted within about five weeks.",
     relayMail:
-      "Mail you send to limit@relay.fidant.se goes to Amazon's mail service, Amazon SES, which checks it for spam and viruses and stores it for us in AWS's Stockholm region. SES stores the raw message: your mail address and name as your mail shows them, what you write, any attachment, and the details your mail provider adds, such as the servers it passed through and the network address it used. It isn't end-to-end encrypted, so AWS can read it, and we read it to handle your request. We send no automatic reply. The stored mail is deleted after 30 days. Your own mail provider keeps a copy too, in your Sent folder.",
+      "Mail you send to limit@relay.fidant.se goes to Amazon's mail service, Amazon SES, which checks it for spam and viruses and stores it for us in AWS's Stockholm region. SES stores the raw message: your mail address and name as your mail shows them, what you write, any attachment, and the details your mail provider adds, such as the servers it passed through and the network address it used. It isn't end-to-end encrypted, so AWS can read it, and we read it to handle your request. Please don't put a Fidant link, a file name or a secret in your mail. We send no automatic reply. The stored mail is deleted after 30 days. Your own mail provider keeps a copy too, in your Sent folder.",
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",
