@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chatMarker } from "./chat.ts";
+
+test("#chat alone or with a target after a dot is the marker, kept as it is", () => {
+  for (const hash of ["#chat", "#chat.x", "#chat.a.b#c%20d"]) {
+    assert.equal(chatMarker(hash), hash);
+  }
+});
+
+test("anything else is no marker", () => {
+  for (const hash of [
+    "",
+    "#",
+    "#chat.",
+    "#chatty",
+    "#Chat",
+    "#chat/x",
+    "#xchat",
+    "chat",
+    "chat.x",
+  ]) {
+    assert.equal(chatMarker(hash), "");
+  }
+});

@@ -576,6 +576,8 @@ export const sv: Messages = {
     remove: "Ta bort",
     removeFor: (name: string) => `Ta bort ${name}`,
     linkFor: (name: string) => `Länk till ${name}`,
+    chatLine:
+      "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.",
   },
   receive: {
     connecting: "Ansluter till avsändaren…",

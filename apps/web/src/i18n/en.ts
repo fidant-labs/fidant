@@ -623,6 +623,7 @@ export const en = {
     remove: "Remove",
     removeFor: (name: string) => `Remove ${name}`,
     linkFor: (name: string) => `Link for ${name}`,
+    chatLine: "Open this link now. It works once, and only while the sender's Fidant page is open.",
   },
   receive: {
     connecting: "Connecting to the sender…",
