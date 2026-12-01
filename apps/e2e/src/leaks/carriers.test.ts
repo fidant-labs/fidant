@@ -222,13 +222,10 @@ test("a posted link's secret is allowed only in the body of the request to its S
       "secret @ o/t/sender.jsonl#7 response.headers.x",
     ],
   );
-  // A post anywhere but Slack's hooks allows nothing.
-  const elsewhere = "https://localhost:8443/x";
-  assert.ok(
-    kept(
-      captures,
-      tagged(keySecrets("secret", secret), { link, frames: [], post: elsewhere }),
-    ).includes("secret @ o/t/sender.jsonl#5 request.body"),
+  const secrets = keySecrets("secret", secret);
+  assert.deepEqual(
+    kept(captures, tagged(secrets, { link, frames: [], post: "https://localhost:8443/x" })),
+    kept(captures, tagged(secrets, { link, frames: [] })),
   );
 });
 

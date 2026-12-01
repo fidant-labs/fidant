@@ -306,8 +306,9 @@ test("en: the page stops offering the post once the target is 30 minutes old", a
   leaks,
   canary,
 }) => {
+  test.setTimeout(120_000);
   const words = WORDS.en;
-  const hash = marker(leaks, { ageMs: 30 * 60_000 - 15_000 });
+  const hash = marker(leaks, { ageMs: 30 * 60_000 - 45_000 });
   const { page, posts } = await openSender(actor, "en", `${words.paths.secret}${hash}`);
   await fillAndContinue(page, "en", "secret", leaks, canary);
   const anna = makeName(leaks, canary, "Anna");
@@ -315,7 +316,7 @@ test("en: the page stops offering the post once the target is 30 minutes old", a
   const button = page.getByRole("button", { name: words.postFor(anna), exact: true });
   await expect(button).toBeVisible();
   await expect(card(page, anna).getByText(words.over, { exact: true })).toBeVisible({
-    timeout: 25_000,
+    timeout: 50_000,
   });
   await expect(button).toHaveCount(0);
   expect(posts).toEqual([]);
