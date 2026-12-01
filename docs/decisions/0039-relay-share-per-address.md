@@ -30,6 +30,14 @@ In this record, 0006 is `docs/decisions/0006-signaling-limits-and-turn-credentia
 | A speed limit for the whole relay (`bps-capacity`)                     | Keeps nothing. Slows how fast the pool drains.                                                     | An abuser at the limit slows every honest relayed transfer. Someone still has to act.                                                                                                                  |
 | Verified accounts for heavy relay use                                  | Counts a person, not a network.                                                                    | Not built (FID-219, FID-209).                                                                                                                                                                          |
 
+For a lift, the record weighed:
+
+| Option                                                                 | For                                                                                                      | Against                                                                  |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A maintainer reads each request and adds an exemption                  | No automatic grants.                                                                                     | Hours or days of waiting. Request mail lands in a person's mailbox.      |
+| A form in the page, with a code we email                               | The connection proves the network.                                                                       | Our server sends mail, which 0030 turns off until verified transfers.    |
+| Mail from the person's own address to an address SES receives (chosen) | Fidant sends no mail. Lifts within minutes. Mail is deleted on a fixed schedule, with everything in CDK. | The mail doesn't prove the network. AWS stores the mail and can read it. |
+
 ## Decision
 
 Three limits, from the softest to the hardest:
@@ -38,7 +46,7 @@ Three limits, from the softest to the hardest:
 2. **A share of 100 GB per address per 30 days, at pairing.** When an address has relayed 100 GB or more in the last 30 days, the server leaves the relay out of that side's `joined` and that side's page says why.
 3. **A hard cut at 150 GB per address per 30 days, on the relay box.** The relay box drops that address's relayed traffic.
 
-0021's cap stays as the last backstop for the bill. A maintainer can exempt a network from all three (see "Exemptions"). A network over its share can get a temporary lift itself with an emailed code (see "A temporary lift with a code"), and both messages link to `relay@fidant.se` to ask for more (see "Asking us to lift a limit").
+0021's cap stays as the last backstop for the bill. A maintainer can exempt a network from all three (see "Exemptions"). Both messages link to `limit@relay.fidant.se`, and a mail there from the person's own address lifts the network's limit for 7 days, once a month (see "Asking us to lift a limit, and the lift by email").
 
 ### What counts
 
@@ -71,9 +79,8 @@ Three limits, from the softest to the hardest:
 - Every minute the relay box sends the server its over list: the addresses at or above 100 GB, each as `HMAC-SHA256(match key, address)`. The match key is derived from the relay's secret, which the server derives from the relay master (0015), so no key travels with the list.
 - The relay box keeps an address's match hash in its over list until that address's 30-day sum drops below 100 GB. It computes the date of that drop from the daily counts when it last saw the address, so an idle network stays on the list without its plain address being kept.
 - The relay box sends it as a POST to `$APP_URL/relay-share/<id>`, the same origin it fetches its secret from. Through the CDN, a behaviour and the edge function's guard pass exactly that path, for POST only, to signaling.
-- The report also carries the relay's lifts of the last 30 days (see "A temporary lift with a code").
 - The report is signed with the relay's RSA key and carries the time and the relay's id. The server checks it against the relay's public key in `apps/server/relays.json`, refuses one older than 2 minutes or one it has already seen, and keeps the latest list per relay in memory only, never logged.
-- The server answers a verified report with the exemptions (see "Exemptions") and the lifts it granted since that relay's last report.
+- The server answers a verified report with the exemptions, active lifts included (see "Exemptions").
 - When the server has no list from a relay younger than 5 minutes, it treats that relay's list as empty. The relay is then offered to everyone, and the hard cut still holds.
 - A keyed hash of an IPv4 address can be reversed by anyone with the key, by trying every address. The server and the relay box both hold it. So the over list is pseudonymous, not anonymous, as FID-219 says of the counts.
 
@@ -104,26 +111,31 @@ Three limits, from the softest to the hardest:
 - The relay box gets the list in the response to its signed push (see "Telling the server"). The server answers only a push whose signature it verified, over TLS, so the list needs no sealing. The response carries each entry's range, share and end date, never its label. The relay box keeps the last list it got on disk, readable only by root, so it survives a reboot and an outage of the server. The relay box applies each entry's share and hard cut when it builds the over list and the drop set, so the server's check at pairing needs no exemption logic of its own.
 - Exempt networks are counted like any other, so their use can be read against their share.
 
-### A temporary lift with a code
+### Asking us to lift a limit, and the lift by email
 
-- The over-share message offers "Get 50 GB more for 7 days" when the server can send mail (`hello` says `mail: true`). Without mail it offers only the email link below.
-- The person enters an email address. The server sends a 6-digit code to it, with the same code rules and limits as an emailed link's code (0012, 0016). When the right code comes back, the server grants the lift to the address of the socket that asked, which the connection itself proves, and the page says the lift is on its way.
-- The server confirms the lift to that socket only once a relay's report lists it, which takes up to 2 minutes: one push to receive it, the next to report it. Until then the lift is only in the server's memory. If the server restarts in between (it restarts on every release), the lift is lost, the socket closes, and the person asks again; a lost lift counts against neither the network nor the email.
-- A lift raises that network's share and hard cut by 50 GB each for 7 days from the grant.
-- A network gets at most one lift per 30 days, and an email address at most one per 30 days, so one mailbox can't lift many networks.
-- The relay box keeps the lifts, because the server keeps nothing across a restart and restarts on every release. Each push carries the relay's lifts of the last 30 days: per lift, the network's match hash, the email's `HMAC-SHA256(match key, normalized email)` and the grant time. The server checks a new request against them and against the lifts it has granted since the last push, and sends each new lift back in the push's response. The relay box applies it on that run and keeps it 30 days.
-- The normalized email is the address in lower case with any `+` and what follows it in the local part removed. For `gmail.com` and `googlemail.com`, the dots in the local part are removed too and the domain reads `gmail.com`, because Gmail delivers all of those to one mailbox. The normalized form is used only for the hash. The code goes to the address as typed.
-- The lift refuses an address whose domain, or a parent domain of it, is on a list of throwaway and public inboxes, where anyone could read the code. The list is a pinned copy of the public `disposable-email-domains` list in this repository (its license to verify before the copy), changed only by pull request. No list is complete, so it adds friction, and the once-per-network and once-per-email rules stay the bound.
-- A refused request says why: this network or this email address had a lift in the last 30 days, or the address is a throwaway inbox.
-- The email address passes through our server and our mail service, as an emailed link's does (0012), and is kept only as its keyed hash, for 30 days, on the relay box and in the server's memory.
-- One network can then relay at most 200 GB in 30 days. After FID-264, closing the relay by abuse needs about 6 addresses, each with its own mailbox.
-
-### Asking us to lift a limit
-
-- Both messages, the one for a network over its share and the one for a link over 10 GB, carry an "Ask us to lift the limit" link: a `mailto:` to `relay@fidant.se` with the subject and body filled in. The body holds the network's public address, so a maintainer can add an exemption without asking for it. The person sees all of it in their own mail program before anything is sent.
+- Both messages, the one for a network over its share and the one for a link over 10 GB, carry an "Ask us to lift the limit" link: a `mailto:` to `limit@relay.fidant.se` with the subject and body filled in. The body holds the line `Fidant network: <address>`, the same in both languages, with the network's public address. The person sees all of it in their own mail program before anything is sent.
 - The page learns the address from the server, in the `network` message that follows `hello`. It is the address the server already sees, and STUN tells a browser the same, so this reveals nothing new to anyone.
-- Not GitHub issues, which are public and would publish the address.
-- `relay@fidant.se` is an alias at the mail provider, set up by hand outside this repository. Mail to it is personal data, and `/privacy` says how long it is kept.
+- Amazon SES receives mail for `relay.fidant.se` in eu-north-1 (endpoint `inbound-smtp.eu-north-1.amazonaws.com`, https://docs.aws.amazon.com/general/latest/gr/ses.html). `FidantDns` publishes the MX record. `FidantApp` holds the receiving identity (receiving needs a verified domain), a receipt rule with spam and virus scanning that takes only `limit@relay.fidant.se`, and a private S3 bucket that stores each mail encrypted at rest. A mail to any other recipient on the domain matches no rule, and SES blocks it after the SMTP conversation (https://docs.aws.amazon.com/ses/latest/dg/receiving-email-concepts.html). The rule has no Bounce action.
+- AWS can read the stored mail: it isn't end-to-end encrypted, and `/privacy` says so. Fidant sends no mail for this, so 0030 stays as it is: the person's own mail program sends the request, SES only receives it, and nothing replies automatically.
+- The bucket's lifecycle rule deletes every object 30 days after it was written, so a mail and anything kept about it are gone 30 days after it arrives.
+- Every stored mail sends one alert without its content to its own topic, "Fidant relay requests", apart from the topics of the "Fidant ..." alarms, so a flood of mail floods only that topic. A maintainer reads a request for a lasting exemption from the bucket with the AWS CLI and answers it from their own mail, if at all.
+- A Lambda in `FidantApp` reads each mail and grants a lift when all of these hold:
+  - The mail has exactly one header From address, and SES's DKIM or DMARC verdict for it is PASS. A DKIM PASS means the signature's domain is the From domain, and a DMARC PASS means an aligned SPF or DKIM result. An SPF PASS alone covers only the envelope sender (`mail.source`), so it doesn't count (https://docs.aws.amazon.com/ses/latest/dg/receiving-email-notifications-contents.html).
+  - SES's spam and virus verdicts aren't FAIL.
+  - The From domain, and every parent of it, is off the list of throwaway and public inboxes.
+  - The body has exactly one `Fidant network:` line, with an IPv4 address.
+  - Neither that network nor the normalized From address had a lift in the last 30 days.
+  - Fewer than 3 lifts have been granted in the last 24 hours, across all networks.
+- A lift is a temporary exemption: a share of 150 GB and a hard cut at 200 GB until the end of the 7th day after the grant, with no 10 GB limit per file while it runs. It applies everywhere within about 6 minutes, as an exemption does. Where a company exemption also covers the network, the larger share wins.
+- A request that gets no lift gets no answer. The page promises a lift only "if your network can get one", and the mail stays in the bucket for a maintainer.
+- The mail doesn't prove that the sender is on that network. Lifting a network the sender doesn't use only gives that network more room, but it also uses up that network's lift for 30 days. Anyone who knows a network's address can do that. A catch-all domain with DKIM gives one sender any number of From addresses, so the bound is one lift per network every 30 days and 3 a day in all.
+- The Lambda runs with reserved concurrency 1. It records each lift as two empty objects in the bucket, `lifts/network/<address>` and `lifts/email/<normalized address>`, which the lifecycle rule deletes after 30 days. It checks the 30-day rules by whether those objects exist, and the daily limit by counting the `lifts/network/` objects of the last 24 hours. It writes the active lifts to the SSM parameter `/fidant/relay-lifts`, which only it writes, so it never races a maintainer's edit of `/fidant/relay-exemptions`. The parameter holds at most 24 entries, under the standard tier's 4 KB (https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-advanced-parameters.html). Each entry is an exemption entry, `{"range":"<address>/32","shareGb":150,"until":"<YYYY-MM-DD>","label":"Temporary lift"}`. The signaling server reads it with the exemptions, so the relay box gets lifts in its exemption list.
+- An active lift's network address is then kept in plain text for its 7 days: in SSM, in the server's memory and in the relay box's exemption list, as every exemption is, because applying it needs the address.
+- The normalized address is the From address in lower case with any `+` and what follows it in the local part removed. For `gmail.com` and `googlemail.com`, the dots in the local part are removed too and the domain reads `gmail.com`, because Gmail delivers all of those to one mailbox.
+- The list of throwaway and public inboxes is a pinned copy of the public `disposable-email-domains` list in this repository (its license to verify before the copy), changed only by pull request. Most such inboxes can't send signed mail anyway, and no list is complete, so it adds friction; the once-per-network rule and the daily limit stay the bound.
+- After the email link, the page says: email us from your own address; if your network can get a lift, it gets 50 GB more for 7 days within a few minutes.
+- Not GitHub issues, which are public and would publish the address, and not a personal mailbox: request mail stays in AWS.
+- One network can then relay at most 200 GB in 30 days. After FID-264, closing the relay by abuse needs about 6 addresses with a lift, which the daily limit spreads over at least 2 days.
 
 ## Consequences
 
@@ -133,7 +145,7 @@ Three limits, from the softest to the hardest:
 - An address that crossed 100 GB inside one transfer is on the over list from the next run. Its next pairing gets the message.
 - From FID-398, the relay box keeps per-address counts for 30 days. `/privacy`, `docs/how-fidant-works.md` (the relay's traces, "Every path and its traces" and the `/how/traces` explorer) and the `technical` text in `apps/web/src/i18n/en.ts` and `sv.ts` change in the pull requests that build it. 0007's "keeps no log" stays true: the counts are not a log, and the record says what they are.
 - From FID-395, the server keeps, in memory, the match hashes of the networks over their share. That changes what `docs/how-fidant-works.md` says the server keeps.
-- The server sends a new message, `network`, and from FID-395 a second, `relay-share`, and takes the lift's two. Pages from before this record ignore the server's new messages, so no existing message changes shape.
+- The server sends a new message, `network`, and from FID-395 a second, `relay-share`. Pages from before this record ignore the server's new messages, so no existing message changes shape.
 - FID-398's change to `apps/infra/relay/install.sh` replaces the relay box. The new box makes a new key pair, so the relay is offered nowhere until a pull request commits its public key and that merge is promoted (0013).
 - An exemption covers everyone on that network, guest Wi-Fi included, and anyone who later gets one of its addresses, until its end date.
 - An entry with no share can use the whole pool, and 0021's cap then closes the relay for everyone until the 1st. Whoever adds such an entry also decides whether to raise `relayOverageBudgetUsd`.
@@ -151,7 +163,7 @@ The rows below hold from the merge that the row names. Rows for 0023's `/relay-s
 | Where it says                                                                               | Read                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0006: "The address is only a key in an in-memory count. It is never logged."                | The address is a key in in-memory counts, and the server sends each socket its own address in `network`. It is never logged. From FID-395, the server also matches it against relays' over lists as a keyed hash (0039).                                                                                         |
-| 0013: "So the relay box keeps no log of relayed transfers, but it does keep certbot's log." | So the relay box keeps no log of relayed transfers, but it does keep certbot's log. From FID-398, it also keeps for 30 days its per-address counts, over list and lifts as keyed hashes (0039).                                                                                                                  |
+| 0013: "So the relay box keeps no log of relayed transfers, but it does keep certbot's log." | So the relay box keeps no log of relayed transfers, but it does keep certbot's log. From FID-398, it also keeps for 30 days its per-address counts and over list as keyed hashes, and the exemptions it last got (0039).                                                                                         |
 | 0007: "A bandwidth cap waits until transfers through the relay have been measured."         | Each relayed transfer is at most 10 GB, checked by the sender's page. From FIDs 395 and 398, each address may relay 100 GB in 30 days before the relay isn't offered to it, and 150 GB before the relay box drops its relayed traffic. From FID-397, a maintainer can exempt a network from these limits (0039). |
 
 ### Left to the pull requests that build it

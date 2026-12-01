@@ -707,7 +707,7 @@ test("a link over 10 GB sends what a link whose sender never allowed the relay s
     await expect(over.card.getByText("Our relay carries files up to 10 GB")).toBeVisible();
     await expect(over.card.getByRole("link", { name: "Ask us to lift the limit" })).toHaveAttribute(
       "href",
-      /^mailto:/,
+      /^mailto:limit@relay\.fidant\.se\?/,
     );
     await expect.poll(async () => (await alertsOf(never.sender)).beeps).toEqual([1, 2, 3]);
     expect(await alertsOf(over.sender)).toEqual({ beeps: [], notes: [] });

@@ -1,5 +1,5 @@
 export const RELAY_MAX_BYTES = 10_000_000_000;
-export const RELAY_CONTACT = "relay@fidant.se";
+export const RELAY_CONTACT = "limit@relay.fidant.se";
 
 export type LiftReason = "size" | "share";
 

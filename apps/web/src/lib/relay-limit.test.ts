@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { en } from "../i18n/en.ts";
+import { sv } from "../i18n/sv.ts";
 import { liftMailto, RELAY_MAX_BYTES, relayFits } from "./relay-limit.ts";
 
-const copy = {
-  subject: "Relay limit",
-  body: (address: string | undefined, reason: "size" | "share") =>
-    `Why: ${reason}\n${address === undefined ? "" : `Network address: ${address}\n`}`,
-};
+const bodyOf = (url: string) =>
+  new URLSearchParams(url.slice(url.indexOf("?") + 1)).get("body") ?? "";
 
 test("relayFits allows up to the limit and anything when exempt", () => {
   assert.equal(RELAY_MAX_BYTES, 10_000_000_000);
@@ -15,19 +14,27 @@ test("relayFits allows up to the limit and anything when exempt", () => {
   assert.equal(relayFits(10 ** 12, true), true);
 });
 
-test("liftMailto encodes the subject and body and carries the address", () => {
+test("liftMailto writes to limit@relay.fidant.se and encodes the subject and body", () => {
+  const copy = en.send.liftMail;
   const url = liftMailto("203.0.113.7", "size", copy);
-  assert.ok(url.startsWith("mailto:relay@fidant.se?subject="));
   assert.equal(
     url,
-    `mailto:relay@fidant.se?subject=${encodeURIComponent(copy.subject)}&body=${encodeURIComponent(copy.body("203.0.113.7", "size"))}`,
+    `mailto:limit@relay.fidant.se?subject=${encodeURIComponent(copy.subject)}&body=${encodeURIComponent(copy.body("203.0.113.7", "size"))}`,
   );
-  const body = new URLSearchParams(url.slice(url.indexOf("?") + 1)).get("body") ?? "";
-  assert.match(body, /203\.0\.113\.7/);
 });
 
-test("liftMailto without an address leaves it out", () => {
-  const url = liftMailto(undefined, "share", copy);
-  const body = new URLSearchParams(url.slice(url.indexOf("?") + 1)).get("body") ?? "";
-  assert.ok(!body.includes("undefined"));
+// The lift reads exactly one such line, whatever the language (decision 0039).
+test("the mail body names the network on one line, the same in both languages", () => {
+  for (const { send } of [en, sv]) {
+    for (const reason of ["size", "share"] as const) {
+      const lines = bodyOf(liftMailto("203.0.113.7", reason, send.liftMail)).split("\n");
+      assert.deepEqual(
+        lines.filter((line) => line.includes("Fidant network")),
+        ["Fidant network: 203.0.113.7"],
+      );
+      const without = bodyOf(liftMailto(undefined, reason, send.liftMail));
+      assert.ok(!without.includes("Fidant network"));
+      assert.ok(!without.includes("undefined"));
+    }
+  }
 });
