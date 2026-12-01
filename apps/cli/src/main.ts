@@ -161,7 +161,7 @@ const end = await handoff.done;
 clearTimeout(timer);
 await handoff.close();
 if (end === "refused") {
-  fail("too many wrong requests; stopped.");
+  fail("too many wrong or missing tokens; stopped.");
 }
 if (end === "reused") {
   fail("the address was used twice, so someone else may have read it and taken the file; stopped.");
