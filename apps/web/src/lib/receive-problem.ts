@@ -1,6 +1,6 @@
 import type { RefuseReason } from "@fidant/protocol";
+import { PeerError } from "@fidant/transfer/peer";
 import type { Messages } from "../i18n/en.ts";
-import { PeerError } from "./peer.ts";
 
 /**
  * What the recipient shows when the peer dropped, the sender gave up on the attempt or the channel

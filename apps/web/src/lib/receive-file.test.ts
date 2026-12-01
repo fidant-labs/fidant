@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { encodeBase64url } from "./base64url.ts";
+import { encodeBase64url } from "@fidant/transfer/base64url";
 import {
   encodeEnd,
   encodeInit,
@@ -16,9 +16,16 @@ import {
   paddedLength,
   RecipientKind,
   SenderKind,
-} from "./frames.ts";
-import { createTransferId, deriveFileKey } from "./keys.ts";
-import { createLink } from "./link.ts";
+} from "@fidant/transfer/frames";
+import { createTransferId, deriveFileKey } from "@fidant/transfer/keys";
+import { createLink } from "@fidant/transfer/link";
+import {
+  type FrameChannel,
+  type SendFileOptions,
+  type SendResult,
+  sendFile,
+} from "@fidant/transfer/send-file";
+import { textFile } from "@fidant/transfer/text-secret";
 import {
   CREDIT_WINDOW_CHUNKS,
   type FileOffer,
@@ -28,9 +35,7 @@ import {
   type Resumable,
   receiveFile,
 } from "./receive-file.ts";
-import { type FrameChannel, type SendFileOptions, type SendResult, sendFile } from "./send-file.ts";
 import { BlobSink, type Sink } from "./sink.ts";
-import { textFile } from "./text-secret.ts";
 
 type Transit = {
   /** Called for each sender → recipient frame. Return undefined to drop it, several to deliver them in order. */

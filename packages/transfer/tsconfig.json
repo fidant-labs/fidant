@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // The browser's APIs (WebCrypto, RTCPeerConnection, WebSocket): Node 26 has
+    // the first and last, and the command line brings its own RTCPeerConnection.
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

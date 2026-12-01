@@ -165,6 +165,11 @@ export type PeerOptions = {
    * across attempts: each connection gets a fresh certificate.
    */
   certificate?: RTCCertificate;
+  /**
+   * The RTCPeerConnection to build the connection with, for hosts without the
+   * browser's own (the command line). Defaults to the global one.
+   */
+  rtc?: typeof RTCPeerConnection;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */
   onOpen(channel: RTCDataChannel, info: PeerOpenInfo): void;
   /**
@@ -446,8 +451,10 @@ export function webRtcAvailable(): boolean {
   return typeof RTCPeerConnection !== "undefined" && !!RTCPeerConnection.generateCertificate;
 }
 
-function newCertificate(): Promise<RTCCertificate> {
-  return RTCPeerConnection.generateCertificate({
+function newCertificate(
+  rtc: typeof RTCPeerConnection = RTCPeerConnection,
+): Promise<RTCCertificate> {
+  return rtc.generateCertificate({
     name: "ECDSA",
     namedCurve: "P-256",
   } as EcKeyGenParams);
@@ -963,15 +970,16 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   }
 
   async function setup(): Promise<void> {
-    if (!webRtcAvailable()) {
+    const rtc = options.rtc ?? (webRtcAvailable() ? RTCPeerConnection : undefined);
+    if (!rtc?.generateCertificate) {
       throw new PeerError("unsupported", "no RTCPeerConnection");
     }
-    const cert = options.certificate ?? (await newCertificate());
+    const cert = options.certificate ?? (await newCertificate(rtc));
     if (closed) {
       return;
     }
     // STUN only, so a direct route wins whenever there is one; see fallBackToRelay.
-    const next = new RTCPeerConnection({ iceServers: stunOnly, certificates: [cert] });
+    const next = new rtc({ iceServers: stunOnly, certificates: [cert] });
     pc = next;
 
     next.onicecandidate = (event) => {

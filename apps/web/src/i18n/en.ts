@@ -314,7 +314,7 @@ export const en = {
         body: [
           "You choose a file in your browser. It is not uploaded anywhere.",
           "Your browser locks it before it leaves your computer.",
-          "If you work in a terminal, the fidant command can hand a file to your browser on the same computer instead. That doesn't upload it either.",
+          "If you work in a terminal, the fidant command can send a file straight from there, or hand it to your browser on the same computer. Neither uploads it.",
         ],
       },
       link: {
@@ -932,7 +932,7 @@ export const en = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go between browsers, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it, except in such a mail for 30 days, so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go from the sender's browser, or the fidant command, to the recipient's browser, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it, except in such a mail for 30 days, so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },
@@ -956,8 +956,8 @@ export const en = {
       {
         heading: "How the file is protected",
         body: [
-          "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server.",
-          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
+          "Your browser, or the fidant command when it sends the file itself, encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server.",
+          "The file goes directly between the two ends: the two browsers, or the fidant command and the recipient's browser. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two ends, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
         ],
         link: ["How it works, step by step", "/how"],
@@ -991,7 +991,7 @@ export const en = {
       parts: {
         heading: "The parts",
         body: [
-          "Fidant has three parts. The web app runs in the sender's and the recipient's browsers and does all the encryption. Our server, in Stockholm, serves the web app and passes setup messages between the two browsers over a WebSocket. Our relay, on a machine of its own in Stockholm, tells browsers their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when two browsers haven't reached each other directly 3 seconds after the recipient answers.",
+          "Fidant has three parts. The web app runs in the sender's and the recipient's browsers and does all the encryption, except when the fidant command sends the file itself, which then does the sender's side on their own computer. Our server, in Stockholm, serves the web app and passes setup messages between sender and recipient over a WebSocket. Our relay, on a machine of its own in Stockholm, tells both ends their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when the two ends haven't reached each other directly 3 seconds after the recipient answers.",
           "There are no accounts, no file storage and no database of people or transfers, apart from mail you send to limit@relay.fidant.se, which is deleted after 30 days. The server holds what it knows about pages and transfers only in memory. On disk the server keeps secrets of its own, among them the one the relay's secret comes from. The relay keeps its current and previous secret in a small database file.",
           "All of it is open source, so every statement on this page can be checked against the code.",
         ],
@@ -1010,7 +1010,7 @@ export const en = {
         body: [
           "Two keys are derived from the secret with HKDF-SHA-256. Both are AES-256-GCM keys that the browser marks as non-extractable: the page can use them, but can't read them out.",
           "The signal key encrypts the setup messages. Its salt is the link ID.",
-          "The file key encrypts every frame between the browsers except the first, INIT, which carries only the random transfer ID. The file key's salt is made of two random values: that transfer ID, which the sender picks for every attempt, and an attempt ID that the recipient's page picks for every new connection. So neither a retried transfer nor a replayed first frame ever reuses a key and nonce pair.",
+          "The file key encrypts every frame between the two ends except the first, INIT, which carries only the random transfer ID. The file key's salt is made of two random values: that transfer ID, which the sender picks for every attempt, and an attempt ID that the recipient's page picks for every new connection. So neither a retried transfer nor a replayed first frame ever reuses a key and nonce pair.",
         ],
       },
       signal: {
@@ -1029,7 +1029,7 @@ export const en = {
       layers: {
         heading: "Two layers of encryption",
         body: [
-          "WebRTC encrypts the connection between the browsers with DTLS. Fidant doesn't rely on that alone: every frame after INIT is also encrypted with AES-256-GCM under the file key, which only the two browsers have.",
+          "WebRTC encrypts the connection between the two ends with DTLS. Fidant doesn't rely on that alone: every frame after INIT is also encrypted with AES-256-GCM under the file key, which only the two ends have: the browsers, or the fidant command and the recipient's browser.",
           "Each frame starts with a 10-byte header with its version, kind and sequence number. The header is authenticated with the frame, and the nonce is built from the direction and the sequence number, so the two directions never share a nonce. A browser accepts only the next sequence number, so a dropped, reordered, repeated or altered frame stops the transfer.",
         ],
       },
@@ -1122,8 +1122,10 @@ export const en = {
       command: {
         heading: "Starting from the command",
         body: [
-          "On your own computer, the command fidant <file> hands that file to the Send a file page in your default browser. It talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once, fetches the file from that port with the token, and sends it as if you had picked it. The command answers only Fidant's page, only with the token and only once, then stops. It also stops after 5 wrong requests or 10 minutes.",
-          "This leaves traces on your computer. Your shell's history keeps the command with the file's path. While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could take the file first. Your browser's history probably keeps the address too, with a token that stops working once the file is handed over. The page reads the whole file into the browser's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Chrome may also ask whether the site may reach services on this device, and remember your answer.",
+          "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. In a terminal it opens a menu where you choose the relay, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again or move on. When you quit, the terminal keeps only the recipients' names and outcomes. Without a terminal it prints one link.",
+          "This leaves traces on your computer: the command with the file's path and the recipients' names in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; without the menu, the printed link wherever its output goes. The command can't yet recover a transfer whose connection drops, and a few things the page does are still missing. fidant --help lists them.",
+          "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. It talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once and trades the token for a new one, which the command makes for this page only and which never goes in an address, so the token in the address works once. The page then fetches the file from that port with the new token, and sends it as if you had picked it. The command answers only Fidant's page, only with the new token and only once, then stops. If the token in the address is used a second time, the command stops and says so, because someone else may have used it. It also stops after 5 wrong requests or 10 minutes.",
+          "This leaves traces on your computer. Your shell's history keeps the command with the file's path. While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could use it before the page loads and take the file. Your page then gets no file, and if the command still runs, it stops and says the address was used twice. Your browser's history probably keeps the address too, with a token that stops working as soon as the page has loaded. The page reads the whole file into the browser's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Chrome may also ask whether the site may reach services on this device, and remember your answer.",
           "The browser and the file must be on the same computer, so it doesn't work over SSH. We have tested it only in Chromium against a local copy of Fidant, not yet against fidant.se in Chrome, Firefox or Safari.",
         ],
       },
@@ -1289,7 +1291,7 @@ export const en = {
       rows: [
         [
           "Our server or our host reads the file",
-          "The file is encrypted in your browser with a key from the part of the link after #, which browsers never send to a server. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against).",
+          "The file is encrypted in your browser, or in the fidant command when it sends the file itself, with a key from the part of the link after #, which browsers never send to a server. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against), or, when the fidant command sends, on the code in your own copy of it and its dependencies.",
         ],
         [
           "Our server puts itself between the two browsers",
@@ -1297,7 +1299,7 @@ export const en = {
         ],
         [
           "The networks on the way or our relay read the traffic",
-          "Two layers of encryption: WebRTC's DTLS, and AES-256-GCM under a file key only the two browsers have, new for every attempt.",
+          "Two layers of encryption: WebRTC's DTLS, and AES-256-GCM under a file key only the two ends have, new for every attempt.",
         ],
         [
           "The traffic gives away the file name, the exact size or a secret's length",
@@ -1382,11 +1384,15 @@ export const en = {
             ],
             [
               "file",
-              "If the fidant command handed the file to this page: the whole file in this tab's memory, which for a large file a browser can keep on disk in its profile until the page drops it or the browser restarts. The address the command opened, with a token that stops working once the file is handed over, probably in the browser's history until you clear it. In Chrome, maybe your answer to whether the site may reach services on this device, until you reset it.",
+              "If the fidant command handed the file to this page: the whole file in this tab's memory, which for a large file a browser can keep on disk in its profile until the page drops it or the browser restarts. The address the command opened, with a token that stops working as soon as the page has loaded, probably in the browser's history until you clear it. The command's second token, in this tab's memory while the page fetches the file. In Chrome, maybe your answer to whether the site may reach services on this device, until you reset it.",
             ],
             [
               "file",
-              "If you ran the fidant command: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read.",
+              "If you sent with the fidant command: the command with the file's path and the recipients' names in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. Without the menu, the printed link wherever the output went.",
+            ],
+            [
+              "file",
+              "If you ran fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read, and use until the page has loaded.",
             ],
             [
               "secret",
@@ -1519,7 +1525,7 @@ export const en = {
             ],
             [
               "direct",
-              "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses.",
+              "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses. When the fidant command sends with the relay allowed, the recipient joins again after such a stall, and on that attempt, and later ones on that link until the file is delivered, only the command reserves a relay address, from its start. A recipient that can reach the relay only over TCP can't connect then.",
             ],
             [
               "relay",

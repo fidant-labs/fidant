@@ -2,7 +2,7 @@
 //
 // WebCrypto AES-GCM does not stream, so the padded file is cut into chunks of
 // exactly chunkSize bytes and each chunk is its own AES-GCM message under the
-// content key. The framing follows apps/web/src/lib/frames.ts so it can later
+// content key. The framing follows packages/transfer/src/frames.ts so it can later
 // be lifted into the app.
 //
 // Stream header = version(1) = 2 || transferId(16) || chunkSize(4, u32 BE)

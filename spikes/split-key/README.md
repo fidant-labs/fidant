@@ -45,12 +45,12 @@ COEP so the page is cross-origin isolated.
 On the page, "Run microbenchmarks" pushes the chosen amount of seeded data
 (256 MiB by default) through each stage in a dedicated worker:
 
-| Stage             | What it measures                                            |
-| ----------------- | ----------------------------------------------------------- |
-| `generator`       | the seeded test-data generator, 1 MiB at a time             |
-| `sha256-js`       | the app's JavaScript SHA-256 (`apps/web/src/lib/sha256.ts`) |
-| `aes-gcm-encrypt` | `StreamWriter.encrypt` per chunk, at each chosen chunk size |
-| `aes-gcm-decrypt` | `StreamReader.decrypt` per chunk, at each chosen chunk size |
+| Stage             | What it measures                                                 |
+| ----------------- | ---------------------------------------------------------------- |
+| `generator`       | the seeded test-data generator, 1 MiB at a time                  |
+| `sha256-js`       | the app's JavaScript SHA-256 (`packages/transfer/src/sha256.ts`) |
+| `aes-gcm-encrypt` | `StreamWriter.encrypt` per chunk, at each chosen chunk size      |
+| `aes-gcm-decrypt` | `StreamReader.decrypt` per chunk, at each chosen chunk size      |
 
 MB/s is 10^6 bytes per second of stage time. "Copy JSON" copies the full
 report: the results and the environment block (user agent, core count, device

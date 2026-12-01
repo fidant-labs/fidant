@@ -3,12 +3,12 @@ import type { Page } from "@playwright/test";
 
 // A hostile signaling server for the specs: it drops, reads and writes a page's relayed signals
 // with a link's secret, as our server could for an emailed link. Sealing follows
-// apps/web/src/lib/keys.ts and the commit apps/web/src/lib/check.ts, written again here.
+// packages/transfer/src/keys.ts and the commit packages/transfer/src/check.ts, written again here.
 
 /** A signaling message as JSON; only a `relay` message has `data`, and `join` and `joined` carry the recipient's `attempt`. */
 export type Signal = { t: string; data: string; link?: string; attempt?: string; reason?: string };
 
-/** The plaintext of a relayed signal (see apps/web/src/lib/peer.ts). */
+/** The plaintext of a relayed signal (see packages/transfer/src/peer.ts). */
 type Payload = { kind: string; [field: string]: unknown };
 
 /** Who sealed a signal: "s" the sender, "r" the recipient. */
@@ -25,7 +25,7 @@ type Middle = {
    * when it connects.
    */
   handle(leg: Leg, payload?: Payload): Promise<string | undefined>;
-  /** Every frame the middle's channels received, in order: who sent it and its kind (byte 1, see apps/web/src/lib/frames.ts). */
+  /** Every frame the middle's channels received, in order: who sent it and its kind (byte 1, see packages/transfer/src/frames.ts). */
   frames: { from: Leg; kind: number }[];
 };
 
@@ -125,7 +125,7 @@ export async function holdSignal(
   };
 }
 
-/** Seals and opens the relayed signals of `link` with the secret in its fragment, as apps/web/src/lib/keys.ts does. */
+/** Seals and opens the relayed signals of `link` with the secret in its fragment, as packages/transfer/src/keys.ts does. */
 export function signalsOf(link: string) {
   const url = new URL(link);
   const linkId = url.pathname.slice("/r/".length);
@@ -174,7 +174,7 @@ export function signalsOf(link: string) {
   };
 }
 
-/** The recipient's commit to a DTLS fingerprint, as apps/web/src/lib/check.ts makes it. */
+/** The recipient's commit to a DTLS fingerprint, as packages/transfer/src/check.ts makes it. */
 export const commitTo = (fingerprint: string) =>
   createHash("sha256").update(`fidant-commit-v1\n${fingerprint}`).digest("base64url");
 
