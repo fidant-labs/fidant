@@ -69,6 +69,29 @@ test("captures response headers, failures and blocked URLs", () => {
   ]);
 });
 
+test("skips only the headers of a local response, the command's handoff of decision 0040", () => {
+  const local = "http://127.0.0.1:40123/file";
+  const records: ObservationRecord[] = [
+    { type: "request", time, method: "GET", url: local, headers: { origin: "https://a" } },
+    { type: "response", time, url: local, status: 200, headers: { "x-fidant-name": "n" } },
+    {
+      type: "response",
+      time,
+      url: local,
+      status: 200,
+      headers: { "x-fidant-name": "n" },
+      local: true,
+    },
+  ];
+  assert.deepEqual(shown(recordCaptures(file, records)), [
+    `${file}#1 request.url = ${local}`,
+    `${file}#1 request.headers.origin = origin: https://a`,
+    `${file}#2 response.url = ${local}`,
+    `${file}#2 response.headers.x-fidant-name = x-fidant-name: n`,
+    `${file}#3 response.url = ${local}`,
+  ]);
+});
+
 test("captures text frames as they are and binary frames decoded", () => {
   const ws = "wss://localhost:51234/signal";
   const captures = recordCaptures(file, [
