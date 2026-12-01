@@ -182,3 +182,31 @@ test("a sender that fails to start goes back to setup with its names and relay c
     { type: "start", relay: true, names: ["Anna", "Erik"] },
   ]);
 });
+
+test("Esc in setup cancels and never quits", () => {
+  const { state, commands } = keys(initialMenu(["Anna", "Erik"]), ["down", "escape"]);
+  assert.deepEqual(commands, []);
+  assert.deepEqual(state.names, ["Anna", "Erik"]);
+  assert.equal(state.phase, "setup");
+  assert.equal(state.cursor, 1);
+  // It clears a notice, as every key does.
+  const noticed = keys(initialMenu(), ["down", "down", "enter", "escape"]);
+  assert.equal(noticed.state.notice, undefined);
+  assert.deepEqual(noticed.commands, []);
+});
+
+test("Esc while sending cancels a pending quit, a pending remove and a shown link", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const busy = { linkIds: ["l1"], names: ["Anna"], active: ["l1"] };
+  const afterQ = keys(sending, [{ char: "q" }, "escape"], busy);
+  assert.equal(afterQ.state.quitting, undefined);
+  assert.equal(afterQ.state.notice, undefined);
+  assert.deepEqual(afterQ.commands, []);
+  // A q after the Esc asks again instead of quitting.
+  assert.deepEqual(keys(sending, [{ char: "q" }, "escape", { char: "q" }], busy).commands, []);
+  const afterD = keys(sending, [{ char: "d" }, "escape", { char: "d" }], busy);
+  assert.deepEqual(afterD.commands, []);
+  assert.equal(afterD.state.removing, "l1");
+  assert.equal(keys(sending, [{ char: "s" }, "escape"], busy).state.shown, undefined);
+  assert.deepEqual(keys(sending, ["escape", "escape"], busy).commands, []);
+});

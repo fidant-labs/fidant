@@ -5,6 +5,8 @@
 // Sending: one row per recipient, then "+ Add recipient". The selected row's
 //          link can be copied (c) or shown (s); d removes the recipient, after
 //          asking once while their transfer is in progress.
+// Only q and ctrl-c quit. Esc cancels the line being typed, a shown link, an
+// ask to quit or remove, and the notice.
 
 export type Key =
   | "up"
@@ -114,7 +116,8 @@ function setup(state: MenuState, key: Key): MenuUpdate {
   if (key === "up" || key === "down") {
     return { state: move(state, rows, key === "up" ? -1 : 1), commands: [] };
   }
-  if (key === "ctrl-c" || key === "escape" || isChar(key, "q")) {
+  // Esc never quits: here it only clears the notice, as every key does.
+  if (key === "ctrl-c" || isChar(key, "q")) {
     return { state, commands: [{ type: "quit" }] };
   }
   const onName = state.cursor > 0 && state.cursor < add;
@@ -179,6 +182,7 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
   if (key === "up" || key === "down") {
     return { state: move(calm, rows, key === "up" ? -1 : 1), commands: [] };
   }
+  // Esc cancels: a shown link, an ask to quit or remove, and the notice. It never quits.
   if (key === "escape") {
     const { shown: ___, ...rest } = calm;
     return { state: rest, commands: [] };
