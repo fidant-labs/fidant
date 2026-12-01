@@ -97,7 +97,12 @@ import {
   MAX_LINKS,
   parseHandoffFragment,
 } from "@fidant/protocol";
-import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "@fidant/transfer/frames";
+import {
+  fileProblem,
+  hasForbiddenCharacters,
+  MAX_FROM_LENGTH,
+  metaFits,
+} from "@fidant/transfer/frames";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { createLink } from "@fidant/transfer/link";
 import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
@@ -953,10 +958,9 @@ export function SendPage({
 
   /** Takes a chosen file, from the picker or the `fidant` command. False when it can't be sent. */
   const choose = (chosen: File | undefined): boolean => {
-    const unsafe =
-      !!chosen && (hasForbiddenCharacters(chosen.name) || hasForbiddenCharacters(chosen.type));
-    const fits = !chosen || (!unsafe && metaFits(chosen));
-    setFileError(fits ? "" : unsafe ? "unsafe" : "tooLong");
+    const problem = chosen ? fileProblem(chosen) : "";
+    const fits = !problem;
+    setFileError(problem);
     prepare(fits ? chosen : undefined);
     setCue(fits && chosen ? { kind: "file", name: chosen.name, size: chosen.size } : null);
     if (fits && chosen) {

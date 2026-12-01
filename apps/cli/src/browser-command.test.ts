@@ -101,3 +101,26 @@ test("a handed file exits 0", async () => {
   assert.equal(result.code, 0);
   assert.deepEqual(result.err, []);
 });
+
+test("a name the send page would refuse is refused before anything listens", async () => {
+  // Three spaces in a row and a right-to-left override, which the page refuses (fileProblem).
+  for (const name of ["a   b.txt", "invoice‮fdp.exe"]) {
+    const refused = join(dir, name);
+    await writeFile(refused, "hello\n");
+    let started = false;
+    const result = await run(async () => {
+      started = true;
+      throw new Error("must not start");
+    }, refused);
+    assert.equal(result.code, 1, name);
+    assert.equal(started, false, name);
+    assert.deepEqual(result.out, [], name);
+    assert.deepEqual(
+      result.err,
+      [
+        "fidant: the send page can't take this file's name: it has characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
+      ],
+      name,
+    );
+  }
+});
