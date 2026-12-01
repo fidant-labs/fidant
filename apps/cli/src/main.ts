@@ -8,6 +8,7 @@ import { stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { handoffUrl, startHandoff } from "./handoff.ts";
+import { GAPS, OTHER_GAPS } from "./parity.ts";
 
 const usage = `Usage: fidant [options] <file>
 
@@ -24,7 +25,10 @@ Options:
   --origin <url>       Fidant to use (default https://fidant.se)
   --wait <min>         Minutes to wait without the menu (default 10)
   --no-open            With --browser: print the address instead of opening it
-  -h, --help           Show this help`;
+  -h, --help           Show this help
+
+Not in the command yet, but on the send page:
+${[...new Set([...Object.values(GAPS), ...OTHER_GAPS].filter((gap) => gap.issue).map((gap) => `  - ${gap.why}`))].join("\n")}`;
 
 function fail(message: string): never {
   console.error(`fidant: ${message}`);
