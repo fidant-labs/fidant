@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import { canaryFile, continueToLinks, delivered, expect, makeName } from "../src/fixtures.ts";
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
-// The `fidant --browser <file>` command (apps/cli) serves one file on 127.0.0.1 and opens the send page with
-// `#local=<port>.<token>`, and the page trades the token for a session token and takes the file
-// with that (decisions 0040 and 0042). Here the
-// command runs with --no-open, and the test opens the address it prints in a recorded sender.
+// The `fidant --browser <file>` command (apps/cli) serves one file on 127.0.0.1 and opens the
+// send page with `#local=<port>.<token>`, and the page trades the token for a session token and
+// takes the file with that (decisions 0040 and 0042). Here the command runs with --no-open, and
+// the test opens the address it prints in a recorded sender.
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 

@@ -4,7 +4,7 @@
 - Date: 2026-12-01
 - Linear: FID-525
 
-This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`). Read its steps 3 to 6 under "The handoff", its row "Other users on the same machine" under "Why each check is there" and its trace of the browser's history under Consequences with the replacements under Decision below.
+This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`). Read these parts of 0040 with the replacements under Decision below: its steps 3 to 6 under "The handoff", its row "Other users on the same machine" under "Why each check is there", what the page fetches under "The CSP", the check of the token under "The leak checks", and its traces of the command's memory and of the browser's history under Consequences.
 
 ## Context
 
@@ -34,6 +34,18 @@ This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`
 ### Other users on the same machine, replacing 0040's row
 
 They can reach 127.0.0.1, and they can read the address with its token in the process list while `open`, `xdg-open` or a browser started by it has the address in its arguments. On Linux, a browser that `xdg-open` started can keep it there until it quits. Until the page has traded the token, they can trade it first and take the file. The person's page then gets no file and says so, and its trade stops the command if it still runs. If they took the whole file before, the command has already exited, and the page can't reach it. Once the page has traded the token, the address is worth nothing to them. They never see the session token, which goes in no address and no argument.
+
+### What the page fetches, replacing the sentence on it under 0040's "The CSP"
+
+The page's code fetches only `/session` and `/file` on the port in a fragment of exactly the form above: `/session` with the token from that fragment, and `/file` with the session token that `/session` answered.
+
+### The leak check, replacing 0040's sentence on the token
+
+`apps/e2e/tests/cli-handoff.spec.ts` checks that both tokens appear only in requests to the command, that the address token goes only to `/session`, and that the page trades once.
+
+### The command's memory, replacing 0040's trace
+
+The command holds the file's path, its name, the address token and the session token in memory until it exits. It writes nothing to disk and logs nothing but what it prints.
 
 ### The browser's history, replacing 0040's trace
 
