@@ -44,16 +44,23 @@ export function releasePackage(cli: CliPackage, nodeMajor: number) {
   };
 }
 
-/** Builds dist/fidant-<version>.tgz under `outDir` and returns its path and the staged package's directory. */
+/** Builds dist/fidant-<version>.tgz under `outDir`; returns its path, the staged package and what the bundle imports from outside it. */
 export async function buildTarball(outDir = join(cliDir, "dist")) {
   const cli = JSON.parse(await readFile(join(cliDir, "package.json"), "utf8")) as CliPackage;
-  const nodeMajor = Number.parseInt(await readFile(join(repoRoot, ".node-version"), "utf8"), 10);
+  const nodeVersion = (await readFile(join(repoRoot, ".node-version"), "utf8")).trim();
+  const nodeMajor = Number(/^(\d+)(?:\.|$)/.exec(nodeVersion)?.[1]);
+  if (!Number.isInteger(nodeMajor)) {
+    throw new Error(
+      `.node-version must start with Node's major version, not ${JSON.stringify(nodeVersion)}`,
+    );
+  }
   const stage = join(outDir, "package");
   await rm(stage, { recursive: true, force: true });
   await mkdir(join(stage, "dist"), { recursive: true });
 
   const bundle = join(stage, "dist", "fidant.mjs");
-  await build({
+  // main.ts starts with a shebang, which esbuild keeps, so the bundle needs no banner.
+  const { metafile } = await build({
     entryPoints: [join(cliDir, "src", "main.ts")],
     bundle: true,
     platform: "node",
@@ -61,8 +68,8 @@ export async function buildTarball(outDir = join(cliDir, "dist")) {
     target: `node${nodeMajor}`,
     // Also keeps its subpaths, such as node-datachannel/polyfill, outside the bundle.
     external: ["node-datachannel"],
-    // main.ts starts with a shebang, which esbuild keeps; the banner would make it a second line.
     outfile: bundle,
+    metafile: true,
     logLevel: "warning",
   });
   await chmod(bundle, 0o755);
@@ -77,11 +84,17 @@ export async function buildTarball(outDir = join(cliDir, "dist")) {
     ["pack", "--ignore-scripts", "--loglevel=warn", "--pack-destination", outDir],
     {
       cwd: stage,
+      // No registry request: npm's update check would otherwise run here, also under `pnpm check`.
+      env: { ...process.env, npm_config_update_notifier: "false" },
       encoding: "utf8",
       stdio: ["ignore", "pipe", "inherit"],
     },
   ).trim();
-  return { tarball: join(outDir, name), stage };
+  // What the bundle leaves to Node at run time: Node's own modules and node-datachannel.
+  const external = Object.values(metafile.outputs).flatMap((output) =>
+    output.imports.filter((entry) => entry.external).map((entry) => entry.path),
+  );
+  return { tarball: join(outDir, name), stage, external };
 }
 
 if (import.meta.main) {

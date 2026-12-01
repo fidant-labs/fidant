@@ -18,7 +18,7 @@ test("the tarball holds one runnable bundle, the license and a release package.j
     const { version } = JSON.parse(await readFile(join(cliDir, "package.json"), "utf8")) as {
       version: string;
     };
-    const { tarball, stage } = await buildTarball(outDir);
+    const { tarball, stage, external } = await buildTarball(outDir);
     assert.equal(basename(tarball), `fidant-${version}.tgz`);
     const listed = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" }).trim().split("\n");
     assert.deepEqual(listed.sort(), [
@@ -32,15 +32,13 @@ test("the tarball holds one runnable bundle, the license and a release package.j
     assert.ok(bundle.startsWith("#!/usr/bin/env node\n"), "the bundle starts with its shebang");
     assert.equal((await stat(bundlePath)).mode & 0o111, 0o111, "the bundle is executable");
     // Everything but Node's own modules and node-datachannel is inside the bundle.
-    const imported = [...bundle.matchAll(/^import .*? from "([^"]+)";$/gm)].map(
-      (match) => match[1],
-    );
-    assert.ok(imported.includes("node-datachannel/polyfill"));
-    for (const specifier of imported) {
+    assert.ok(external.includes("node-datachannel/polyfill"));
+    for (const specifier of external) {
       assert.ok(
-        specifier?.startsWith("node:") ||
-          builtinModules.includes(specifier ?? "") ||
-          specifier?.startsWith("node-datachannel"),
+        specifier.startsWith("node:") ||
+          builtinModules.includes(specifier) ||
+          specifier === "node-datachannel" ||
+          specifier.startsWith("node-datachannel/"),
         `the bundle imports ${specifier} from outside it`,
       );
     }
