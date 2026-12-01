@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { CHECKSUM_MISMATCH, type Recipient } from "@fidant/transfer/sender-state";
 import { outcomeOf, type SendOptions, type SendOutcome, send } from "./send.ts";
-import { type Fakes, fakes } from "./sender-fakes.ts";
+import { acceptingChannel, type Fakes, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
 const WAIT_MS = 60_000;
 
@@ -57,7 +57,7 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
   return { f, outcome, links, linkId };
 }
 
-/** The outcome if send() has resolved by now, or "pending". */
+/** The outcome if send() has resolved by now, or "pending": a test fails instead of hanging. */
 async function settledYet(outcome: Promise<SendOutcome>): Promise<SendOutcome | "pending"> {
   const pending = new Promise<"pending">((resolve) => setImmediate(() => resolve("pending")));
   return Promise.race([outcome, pending]);
@@ -79,7 +79,7 @@ test("hands out the link once, on the origin with its secret in the fragment", a
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const r = await run();
   t.mock.timers.tick(WAIT_MS);
-  assert.equal(await r.outcome, "timeout");
+  assert.equal(await settledYet(r.outcome), "timeout");
   assert.equal(r.links.length, 1);
   const url = new URL(r.links[0] as string);
   assert.equal(url.origin, "https://fidant.test");
@@ -92,7 +92,7 @@ test("times out when nobody joins within the wait", async (t) => {
   t.mock.timers.tick(WAIT_MS - 1);
   assert.equal(await settledYet(r.outcome), "pending");
   t.mock.timers.tick(1);
-  assert.equal(await r.outcome, "timeout");
+  assert.equal(await settledYet(r.outcome), "timeout");
 });
 
 test("a joined recipient is not cut off by the wait, and an ended attempt ends the send", async (t) => {
@@ -103,7 +103,47 @@ test("a joined recipient is not cut off by the wait, and an ended attempt ends t
   assert.equal(await settledYet(r.outcome), "pending");
   // A plain drop sends the recipient back to waiting; an outdated page ends the link.
   peer.onClose?.("peer-outdated", "", undefined);
-  assert.equal(await r.outcome, "failed");
+  assert.equal(await settledYet(r.outcome), "failed");
+});
+
+/** An attempt ID as the server makes them: 22 base64url characters. */
+const ATTEMPT = "A".repeat(22);
+
+test("an offer the recipient hasn't taken times out a full wait after it opens", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = await run();
+  const peer = await r.f.join(r.linkId, ATTEMPT);
+  t.mock.timers.tick(WAIT_MS * 2);
+  peer.onOpen?.(silentChannel(), openInfo());
+  t.mock.timers.tick(WAIT_MS - 1);
+  assert.equal(await settledYet(r.outcome), "pending");
+  t.mock.timers.tick(1);
+  assert.equal(await settledYet(r.outcome), "timeout");
+});
+
+test("a recipient who is receiving is never cut off by the wait", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let receiving: () => void = () => {};
+  const started = new Promise<void>((resolve) => {
+    receiving = resolve;
+  });
+  const abort = new AbortController();
+  const r = await run({
+    signal: abort.signal,
+    log(line) {
+      if (line.startsWith("Connected")) {
+        receiving();
+      }
+    },
+  });
+  const peer = await r.f.join(r.linkId, ATTEMPT);
+  const secret = new URL(r.links[0] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT), openInfo());
+  await started;
+  t.mock.timers.tick(WAIT_MS * 3);
+  assert.equal(await settledYet(r.outcome), "pending");
+  abort.abort();
+  assert.equal(await settledYet(r.outcome), "failed");
 });
 
 test("an abort ends the send as failed", async (t) => {
@@ -111,5 +151,5 @@ test("an abort ends the send as failed", async (t) => {
   const abort = new AbortController();
   const r = await run({ signal: abort.signal });
   abort.abort();
-  assert.equal(await r.outcome, "failed");
+  assert.equal(await settledYet(r.outcome), "failed");
 });

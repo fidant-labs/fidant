@@ -20,7 +20,7 @@ const processIO: SendIO = {
 export async function runSend(options: {
   path: string;
   origin: string;
-  /** How long to wait while nobody is on the link, validated by waitMilliseconds. */
+  /** How long to wait for a recipient to start the download (see send.ts), validated by waitMilliseconds. */
   waitMs: number;
   relay?: boolean;
   /** For tests: stdout and stderr, and the sender's seams. */

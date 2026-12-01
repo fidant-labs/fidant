@@ -18,7 +18,10 @@ export type SendOptions = {
   log(line: string): void;
   /** File bytes the recipient has taken so far, out of `size`. */
   onProgress?(sent: number, size: number): void;
-  /** Milliseconds to wait while no recipient is on the link; a transfer is never cut off. */
+  /**
+   * Milliseconds to wait while nobody is on the link or the recipient has yet to press
+   * Download, starting over when they open it; a download under way is never cut off.
+   */
   waitMs?: number;
   signal?: AbortSignal;
   /** For tests: the sender's seams (sender.ts). */
@@ -62,7 +65,8 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
       }
       if (recipient.status !== status) {
         status = recipient.status;
-        timer?.update(status === "waiting");
+        // Idle while nobody is on the link or the recipient has yet to press Download.
+        timer?.update(status === "waiting" || status === "offered");
         if (status === "connecting") {
           options.log("The recipient opened the link. Connecting…");
         } else if (status === "receiving") {

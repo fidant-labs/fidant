@@ -4,6 +4,15 @@
 
 import assert from "node:assert/strict";
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
+import {
+  decodeInit,
+  encodeAccept,
+  FrameReader,
+  FrameWriter,
+  RecipientKind,
+  SenderKind,
+} from "@fidant/transfer/frames";
+import { deriveFileKey } from "@fidant/transfer/keys";
 import type { Peer, PeerOptions } from "@fidant/transfer/peer";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import type { SenderSeams } from "./sender.ts";
@@ -142,6 +151,42 @@ export function silentChannel(): RTCDataChannel {
     bufferedAmount: 0,
     bufferedAmountLowThreshold: 0,
     send() {},
+    close() {},
+  }) as unknown as RTCDataChannel;
+}
+
+/**
+ * An open data channel whose recipient accepts the file and then grants no credit: the
+ * transfer reaches "receiving" and stays there. `secret` is the link's, `attempt` the join's.
+ */
+export function acceptingChannel(secret: string, attempt: string): RTCDataChannel {
+  const target = new EventTarget();
+  let reader: FrameReader | undefined;
+  let writer: FrameWriter | undefined;
+  let incoming = Promise.resolve();
+  const handle = async (data: Uint8Array) => {
+    if (!reader) {
+      const key = await deriveFileKey(secret, decodeInit(data), attempt);
+      reader = new FrameReader(key, "s");
+      writer = new FrameWriter(key, "r");
+      return;
+    }
+    const frame = await reader.decrypt(data);
+    if (frame.kind === SenderKind.META && writer) {
+      const accept = await writer.encrypt(RecipientKind.ACCEPT, encodeAccept(0));
+      target.dispatchEvent(new MessageEvent("message", { data: accept.buffer }));
+    }
+  };
+  return Object.assign(target, {
+    readyState: "open",
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    send(data: ArrayBuffer | ArrayBufferView) {
+      const bytes = ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
+        : new Uint8Array(data);
+      incoming = incoming.then(() => handle(bytes));
+    },
     close() {},
   }) as unknown as RTCDataChannel;
 }

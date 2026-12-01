@@ -1,5 +1,5 @@
-// A deadline that runs only while nobody is on the link: `--wait` limits how long
-// the sender waits for a recipient, never a transfer that has started.
+// A deadline that runs only while the sender is idle: `--wait` limits how long it waits
+// for a recipient to open the link and press Download, never a download under way.
 
 export type IdleTimer = {
   /** Call on every change: the timer runs while `idle`, and starts over after a drop. */
