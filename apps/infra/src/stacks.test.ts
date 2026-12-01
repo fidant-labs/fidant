@@ -2672,9 +2672,11 @@ test("the deploy makes the request rule set the active one, and turns receiving 
   });
 });
 
-test("the request bucket is private, encrypted, unversioned and deletes every object 30 days after it is written", () => {
+test("the request bucket is private, encrypted, unversioned, kept unless its first create fails, and deletes every object 30 days after it is written", () => {
   const box = appBox();
   const { resource } = requestBucket(box);
+  assert.equal(resource?.DeletionPolicy, "RetainExceptOnCreate");
+  assert.equal(resource?.UpdateReplacePolicy, "Retain");
   const { NotificationConfiguration, ...properties } = resource?.Properties ?? {};
   assert.ok(NotificationConfiguration);
   assert.deepEqual(properties, {

@@ -271,6 +271,7 @@ export class BoxStack extends Stack {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
       lifecycleRules: [{ expiration: Duration.days(30) }],
+      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
     });
     new CfnOutput(this, "RequestBucket", { value: requests.bucketName });
     const requestAlerts = new sns.Topic(this, "RequestAlerts", {
