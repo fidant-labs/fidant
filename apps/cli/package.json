@@ -11,6 +11,11 @@
     "test": "node --test"
   },
   "devDependencies": {
+    "@playwright/test": "catalog:",
     "@types/node": "^26.6.11"
+  },
+  "dependencies": {
+    "@fidant/protocol": "workspace:*",
+    "node-datachannel": "0.33.6"
   }
 }
