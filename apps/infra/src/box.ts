@@ -10,7 +10,9 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as s3 from "aws-cdk-lib/aws-s3";
 import * as ses from "aws-cdk-lib/aws-ses";
+import * as sesActions from "aws-cdk-lib/aws-ses-actions";
 import * as sns from "aws-cdk-lib/aws-sns";
 import { EmailSubscription } from "aws-cdk-lib/aws-sns-subscriptions";
 import * as cr from "aws-cdk-lib/custom-resources";
@@ -23,6 +25,8 @@ import {
   primaryDomain,
   relayOverageBudgetUsd,
   relays,
+  requestAddress,
+  requestDomain,
 } from "./config.ts";
 import { RelayBox, ports as relayBoxPorts } from "./relay.ts";
 import { renderUserData } from "./user-data.ts";
@@ -258,8 +262,82 @@ export class BoxStack extends Stack {
         resources: [configurationSetArn],
       }),
     );
-    for (const [index, record] of identity.dkimRecords.entries()) {
-      new CfnOutput(this, `Dkim${index + 1}`, { value: `${record.name} CNAME ${record.value}` });
+    const requestIdentity = new ses.EmailIdentity(this, "RequestIdentity", {
+      identity: ses.Identity.domain(requestDomain),
+    });
+    const requestBucketName = `fidant-relay-requests-${this.account}`;
+    const requests = new s3.Bucket(this, "Requests", {
+      bucketName: requestBucketName,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      lifecycleRules: [{ expiration: Duration.days(30) }],
+    });
+    new CfnOutput(this, "RequestBucket", { value: requests.bucketName });
+    const requestAlerts = new sns.Topic(this, "RequestAlerts", {
+      displayName: "Fidant relay requests",
+    });
+    requestAlerts.addSubscription(new EmailSubscription(props.alertEmail));
+    const { policyDependable: requestAlertsPolicy } = requestAlerts.addToResourcePolicy(
+      new iam.PolicyStatement({
+        actions: ["sns:Publish"],
+        resources: [requestAlerts.topicArn],
+        principals: [new iam.ServicePrincipal("s3.amazonaws.com")],
+        conditions: {
+          StringEquals: {
+            "AWS:SourceAccount": this.account,
+            "AWS:SourceArn": `arn:aws:s3:::${requestBucketName}`,
+          },
+        },
+      }),
+    );
+    (requests.node.defaultChild as s3.CfnBucket).notificationConfiguration = {
+      topicConfigurations: [
+        {
+          event: "s3:ObjectCreated:*",
+          filter: { s3Key: { rules: [{ name: "prefix", value: "mail/" }] } },
+          topic: requestAlerts.topicArn,
+        },
+      ],
+    };
+    requests.node.addDependency(...(requestAlertsPolicy ? [requestAlertsPolicy] : []));
+    const requestRules = new ses.ReceiptRuleSet(this, "RequestRules", {
+      receiptRuleSetName: "fidant-relay-requests",
+      rules: [
+        {
+          recipients: [requestAddress],
+          scanEnabled: true,
+          actions: [new sesActions.S3({ bucket: requests, objectKeyPrefix: "mail/" })],
+        },
+      ],
+    });
+    const setActive = { service: "SES", action: "SetActiveReceiptRuleSet" };
+    const activate = {
+      ...setActive,
+      parameters: { RuleSetName: requestRules.receiptRuleSetName },
+      physicalResourceId: cr.PhysicalResourceId.of("RequestRulesActive"),
+    };
+    // A new construct ID turns receiving off: CloudFormation deletes the old one after creating it.
+    new cr.AwsCustomResource(this, "RequestRulesActive", {
+      onCreate: activate,
+      onUpdate: activate,
+      onDelete: setActive,
+      // SetActiveReceiptRuleSet takes no resource ARN in IAM, so only "*" matches it.
+      policy: cr.AwsCustomResourcePolicy.fromStatements([
+        new iam.PolicyStatement({ actions: ["ses:SetActiveReceiptRuleSet"], resources: ["*"] }),
+      ]),
+      installLatestAwsSdk: false,
+      logGroup: settingsLogs,
+    });
+
+    for (const [prefix, dkimIdentity] of [
+      ["Dkim", identity],
+      ["RequestDkim", requestIdentity],
+    ] as const) {
+      for (const [index, record] of dkimIdentity.dkimRecords.entries()) {
+        new CfnOutput(this, `${prefix}${index + 1}`, {
+          value: `${record.name} CNAME ${record.value}`,
+        });
+      }
     }
 
     const topic = new sns.Topic(this, "Alerts", { displayName: "Fidant relay" });
