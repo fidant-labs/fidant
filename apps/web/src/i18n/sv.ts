@@ -1432,7 +1432,8 @@ export const sv: Messages = {
         balancer: {
           name: "AWS:s lastbalanserare framför vår server",
           kept: "Ingen logg över förfrågningar. Antal: upp till 15 månader",
-          never: "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd.",
+          never:
+            "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem efter ett av våra Slack-kommandon.",
           lines: [
             [
               "",

@@ -1477,7 +1477,8 @@ export const en = {
         balancer: {
           name: "AWS's load balancer in front of our server",
           kept: "No log of requests. Counts: up to 15 months",
-          never: "Your file, its name, size or type, or the secret or its length.",
+          never:
+            "Your file, its name, size or type, or the secret or its length, unless someone types them after one of our Slack commands.",
           lines: [
             [
               "",
