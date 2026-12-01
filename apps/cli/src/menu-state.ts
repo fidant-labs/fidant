@@ -135,6 +135,23 @@ function setup(state: MenuState, key: Key): MenuUpdate {
   return { state, commands: [] };
 }
 
+/**
+ * Back to setup after the sender failed to start, with the recipients and the
+ * relay choice of the start command, and "Start sending" selected to try again.
+ */
+export function startFailed(
+  command: Extract<MenuCommand, { type: "start" }>,
+  reason: string,
+): MenuState {
+  return {
+    phase: "setup",
+    relay: command.relay,
+    names: command.names,
+    cursor: command.names.length + 2,
+    notice: `Could not start: ${reason}`,
+  };
+}
+
 function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
   const rows = view.linkIds.length + 1;
   const add = rows - 1;

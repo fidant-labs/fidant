@@ -6,7 +6,14 @@
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
-import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
+import {
+  initialMenu,
+  type MenuCommand,
+  type MenuState,
+  parseKeys,
+  press,
+  startFailed,
+} from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
 import { printable } from "./printable.ts";
 import { allDelivered, createSender, type Sender } from "./sender.ts";
@@ -114,19 +121,29 @@ export async function runMenu(options: MenuOptions): Promise<number> {
   const run = async (command: MenuCommand) => {
     switch (command.type) {
       case "start": {
-        sender = await createSender({
-          path: options.path,
-          origin: options.origin,
-          relay: command.relay,
-          log,
-          onChange(state) {
-            senderState = state;
-            if (allDelivered(state)) {
-              menu = { ...menu, notice: "Every recipient has the file. a adds another, q quits." };
-            }
-            redraw();
-          },
-        });
+        try {
+          sender = await createSender({
+            path: options.path,
+            origin: options.origin,
+            relay: command.relay,
+            log,
+            onChange(state) {
+              senderState = state;
+              if (allDelivered(state)) {
+                menu = {
+                  ...menu,
+                  notice: "Every recipient has the file. a adds another, q quits.",
+                };
+              }
+              redraw();
+            },
+          });
+        } catch (error) {
+          // For example the file went away since main.ts checked it: back to setup to try again.
+          menu = startFailed(command, (error as Error).message);
+          redraw(true);
+          break;
+        }
         for (const name of command.names) {
           sender.add(name);
         }
