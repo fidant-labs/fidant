@@ -160,7 +160,7 @@ const traces: TraceTexts = {
   stated: {
     connection: "under anslutningen",
     dropped: "ungefär 1 min",
-    log30d: "30 dagar",
+    log14d: "14–17 dagar",
     notKept: "sparas inte",
     tab: "tills fliken stängs",
     credential5m: "5 min",

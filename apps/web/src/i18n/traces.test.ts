@@ -87,7 +87,7 @@ const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {
 const stated: Record<Stated, true> = {
   connection: true,
   dropped: true,
-  log30d: true,
+  log14d: true,
   notKept: true,
   tab: true,
   credential5m: true,
@@ -145,7 +145,7 @@ test("each documented end reads as a short duration", () => {
     en: {
       connection: "while connected",
       dropped: "about 1 min",
-      log30d: "30 days",
+      log14d: "14–17 days",
       notKept: "not kept",
       tab: "until tab closes",
       credential5m: "5 min",
@@ -158,7 +158,7 @@ test("each documented end reads as a short duration", () => {
     sv: {
       connection: "under anslutningen",
       dropped: "ungefär 1 min",
-      log30d: "30 dagar",
+      log14d: "14–17 dagar",
       notKept: "sparas inte",
       tab: "tills fliken stängs",
       credential5m: "5 min",
@@ -204,7 +204,7 @@ test("a trace this page saw end says how long it lasted", () => {
 
 test("lines show link IDs as their prefix and an ellipsis, and sizes in words", () => {
   const at = 0;
-  const until: Until = { kind: "stated", how: "log30d" };
+  const until: Until = { kind: "stated", how: "log14d" };
   const english = describeTrace(
     { at, what: { kind: "holdsLink", link: "abc123" }, until },
     "sender",
@@ -213,7 +213,7 @@ test("lines show link IDs as their prefix and an ellipsis, and sizes in words", 
   assert.equal(english.what, "Link ID abc123…, never the part of the link that unlocks it.");
   assert.deepEqual(english.who, { kind: "server", text: "Server" });
   assert.equal(english.where, "Memory");
-  assert.equal(english.duration, "30 days");
+  assert.equal(english.duration, "14–17 days");
   const relayed = describeTrace(
     { at, what: { kind: "relayed", link: "abc123", count: 2, bytes: 9200 }, until },
     "recipient",
