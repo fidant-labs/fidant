@@ -37,6 +37,6 @@ export const GAPS: Readonly<Record<string, Gap>> = {
 export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   {
     issue: "FID-533",
-    why: "No recovery after a drop: the polyfill can't restart ICE (0031). The relay fallback after a stall is a new join instead, one round slower than the page's restart.",
+    why: "No recovery after a drop: the polyfill can't restart ICE (0031). The relay fallback after a stall is a new join instead, one round slower than the page's restart, and one-sided: only the command reserves a relay address, so a recipient that can reach the relay only over TCP or TLS can't connect.",
   },
 ];
