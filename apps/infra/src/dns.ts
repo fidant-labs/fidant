@@ -1,5 +1,6 @@
 import { CfnOutput, Duration, Fn, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as route53 from "aws-cdk-lib/aws-route53";
+import { CloudFrontTarget } from "aws-cdk-lib/aws-route53-targets";
 import type { Construct } from "constructs";
 import {
   type DnsRecord,
@@ -18,6 +19,7 @@ export type DnsStackProps = StackProps & {
   boxAddress: string;
   relayAddresses: Record<string, string>;
   signalTargets: Record<string, string>;
+  pageTargets: Record<string, string>;
   certificateRecords: DnsRecord[];
 };
 
@@ -118,18 +120,24 @@ export class DnsStack extends Stack {
         }
       }
 
-      const target = route53.RecordTarget.fromIpAddresses(props.boxAddress);
+      const dnsName = props.pageTargets[zoneName];
+      if (dnsName === undefined) {
+        throw new Error(`pageTargets has no distribution for ${zoneName}.`);
+      }
+      const page = route53.RecordTarget.fromAlias({
+        bind: () => ({ dnsName, hostedZoneId: CloudFrontTarget.CLOUDFRONT_ZONE_ID }),
+      });
       for (const recordName of [zoneName, `www.${zoneName}`]) {
-        new route53.ARecord(zone, `${recordName} A`, {
-          zone,
-          recordName,
-          target,
-          ttl: Duration.seconds(60),
-        });
+        new route53.ARecord(zone, `${recordName} A`, { zone, recordName, target: page });
+        new route53.AaaaRecord(zone, `${recordName} AAAA`, { zone, recordName, target: page });
       }
       if (zoneName === primaryDomain) {
         const recordName = `turn.${zoneName}`;
-        new route53.ARecord(zone, `${recordName} A`, { zone, recordName, target });
+        new route53.ARecord(zone, `${recordName} A`, {
+          zone,
+          recordName,
+          target: route53.RecordTarget.fromIpAddresses(props.boxAddress),
+        });
         for (const [id, address] of Object.entries(props.relayAddresses)) {
           const name = relayName(id);
           new route53.ARecord(zone, `${name} A`, {
