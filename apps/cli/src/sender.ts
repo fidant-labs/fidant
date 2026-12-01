@@ -100,6 +100,11 @@ export function settled(state: SenderState): boolean {
   );
 }
 
+/** True once there is a recipient and every one has the file. */
+export function allDelivered(state: SenderState): boolean {
+  return state.recipients.length > 0 && state.recipients.every((r) => r.status === "delivered");
+}
+
 const isTurn = (url: string) => url.startsWith("turn:") || url.startsWith("turns:");
 
 /**

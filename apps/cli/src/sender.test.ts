@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
 import type { Peer, PeerOptions } from "@fidant/transfer/peer";
+import type { Recipient, SenderState } from "@fidant/transfer/sender-state";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
-import { createSender, type Sender } from "./sender.ts";
+import { allDelivered, createSender, type Sender } from "./sender.ts";
 
 const SERVERS: IceServer[] = [
   { urls: ["stun:turn.example:3478"] },
@@ -320,4 +321,14 @@ test("removing an active recipient closes its connection once and drops its link
   assert.equal(peer.closed, true);
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
   assert.equal(h.sender.state().recipients.length, 0);
+});
+
+test("allDelivered needs a recipient, and every one delivered", () => {
+  const as = (...statuses: Recipient["status"][]): SenderState => ({
+    recipients: statuses.map((status) => ({ status }) as Recipient),
+  });
+  assert.equal(allDelivered(as()), false);
+  assert.equal(allDelivered(as("delivered", "failed")), false);
+  assert.equal(allDelivered(as("delivered", "receiving")), false);
+  assert.equal(allDelivered(as("delivered", "delivered")), true);
 });

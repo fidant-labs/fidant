@@ -9,7 +9,7 @@ import { findRecipient, isActive, type SenderState } from "@fidant/transfer/send
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
 import { printable } from "./printable.ts";
-import { createSender, type Sender, settled } from "./sender.ts";
+import { allDelivered, createSender, type Sender } from "./sender.ts";
 
 export type MenuOptions = {
   path: string;
@@ -120,7 +120,7 @@ export async function runMenu(options: MenuOptions): Promise<number> {
           log,
           onChange(state) {
             senderState = state;
-            if (settled(state) && state.recipients.every((r) => r.status === "delivered")) {
+            if (allDelivered(state)) {
               menu = { ...menu, notice: "Every recipient has the file. a adds another, q quits." };
             }
             redraw();
@@ -163,13 +163,7 @@ export async function runMenu(options: MenuOptions): Promise<number> {
         redraw(true);
         break;
       case "quit":
-        finish(
-          senderState &&
-            settled(senderState) &&
-            senderState.recipients.every((r) => r.status === "delivered")
-            ? 0
-            : 1,
-        );
+        finish(senderState && allDelivered(senderState) ? 0 : 1);
         break;
     }
   };
