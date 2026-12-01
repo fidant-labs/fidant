@@ -1358,7 +1358,7 @@ export const sv: Messages = {
             ],
             [
               "file",
-              "Om du körde fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa och använda tills sidan har laddats.",
+              "Om du körde fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa och använda tills sidan har laddats. I kommandots minne tills det avslutas filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan det skickar filen en bit av den.",
             ],
             [
               "secret",

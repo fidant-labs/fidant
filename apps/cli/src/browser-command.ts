@@ -75,7 +75,7 @@ export async function runBrowser(options: {
   }
   // The page refuses a handed file whose name it can't send (fileProblem), and a handed file has
   // no type. Refused here, before anything listens, so the command never says it handed it. The
-  // name isn't printed: it can hold characters that printable() doesn't replace.
+  // name isn't printed: printable() leaves line and paragraph separators and runs of spaces, which the page refuses.
   const problem = fileProblem({ name: basename(path), type: "", size: measured.size });
   if (problem) {
     await file.close();
