@@ -1582,6 +1582,20 @@ test("the committed config signs notify.fidant.se's SES mail with three DKIM key
   }
 });
 
+test("the committed config signs relay.fidant.se's SES identity with three DKIM keys", () => {
+  const dkim = Object.values(committed.findResources(recordSet)).filter((r) =>
+    String(r.Properties.Name).endsWith("._domainkey.relay.fidant.se."),
+  );
+  assert.equal(dkim.length, 3);
+  for (const record of dkim) {
+    assert.equal(record.Properties.Type, "CNAME");
+    assert.deepEqual(record.Properties.HostedZoneId, zoneRef("fidant.se"));
+    const [token] = String(record.Properties.Name).split(".");
+    assert.match(token ?? "", /^[a-z0-9]{32}$/);
+    assert.deepEqual(record.Properties.ResourceRecords, [`${token}.dkim.amazonses.com.`]);
+  }
+});
+
 test("the committed config keeps fidant.se's Proton mail records", () => {
   for (const value of [
     '^"protonmail-verification=[0-9a-f]{40}"$',
@@ -1851,8 +1865,10 @@ test("the committed config points every relay's name at its relay box over IPv4,
   for (const { id } of relays) {
     assert.equal(isIP(relayAddresses[id] ?? ""), 4, id);
   }
-  const records = Object.values(committed.findResources(recordSet)).filter((record) =>
-    String(record.Properties.Name).includes(".relay."),
+  const records = Object.values(committed.findResources(recordSet)).filter(
+    (record) =>
+      String(record.Properties.Name).includes(".relay.") &&
+      !String(record.Properties.Name).includes("._domainkey."),
   );
   assert.deepEqual(
     records.map(({ Properties: p }) => [p.Name, p.Type, p.ResourceRecords]).sort(),
