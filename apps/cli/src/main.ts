@@ -135,7 +135,7 @@ if (sending) {
 }
 if (sending && menuOpen) {
   const { runMenu } = await import("./menu.ts");
-  process.exit(await runMenu({ path, origin, relay, names }));
+  process.exit(await runMenu({ path, size: info.size, origin, relay, names }));
 }
 if (sending) {
   const { runSend } = await import("./send-command.ts");

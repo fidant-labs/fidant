@@ -4,7 +4,6 @@
 // through sender.ts.
 
 import { spawn } from "node:child_process";
-import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
@@ -14,6 +13,8 @@ import { createSender, type Sender, settled } from "./sender.ts";
 
 export type MenuOptions = {
   path: string;
+  /** The file's size, from the stat that main.ts made. */
+  size: number;
   origin: string;
   relay?: boolean;
   /** Recipients to start with, from --to. */
@@ -50,8 +51,7 @@ function copyToClipboard(text: string): Promise<boolean> {
 /** Runs the menu until the person quits. Returns the exit code. */
 export async function runMenu(options: MenuOptions): Promise<number> {
   const { stdin, stdout } = process;
-  const info = await stat(options.path);
-  const file = { name: basename(options.path), size: info.size };
+  const file = { name: basename(options.path), size: options.size };
   const style = stdout.hasColors?.() ? ansi : plain;
 
   let menu: MenuState = initialMenu(options.names ?? [], options.relay ?? false);
