@@ -471,7 +471,7 @@ The command `fidant <file>` (`apps/cli`) is a sender itself. It runs the send pa
 
 ## Handing a file from the command
 
-`apps/cli/src/main.ts`, `apps/cli/src/handoff.ts`, `apps/web/src/lib/local-file.ts`, `apps/web/src/send/SendPage.tsx`, `docs/decisions/0040-hand-a-file-from-the-command-to-the-send-page.md`, `docs/decisions/0042-single-use-handoff-token.md`
+`apps/cli/src/main.ts`, `apps/cli/src/browser-command.ts`, `apps/cli/src/handoff.ts`, `apps/web/src/lib/local-file.ts`, `apps/web/src/send/SendPage.tsx`, `docs/decisions/0040-hand-a-file-from-the-command-to-the-send-page.md`, `docs/decisions/0042-single-use-handoff-token.md`
 
 The command `fidant --browser <file>` (`apps/cli`), run on the sender's own computer, hands one file to the send page in that computer's default browser. It talks to no Fidant server, and the page then sends the file as if it had been picked. It runs from a checkout of this repository; nothing publishes it yet.
 

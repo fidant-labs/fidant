@@ -1,14 +1,11 @@
 #!/usr/bin/env node
 // fidant <file>: sends the file itself over WebRTC, from a menu in an interactive
 //   terminal (menu.ts, FID-522) or with one printed link otherwise (send.ts).
-// fidant --browser <file>: opens Fidant's send page with the file chosen (handoff.ts).
+// fidant --browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 
-import { execFile } from "node:child_process";
-import { open, stat } from "node:fs/promises";
-import { basename, resolve } from "node:path";
+import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { handoffUrl } from "@fidant/protocol";
-import { startHandoff } from "./handoff.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { printable } from "./printable.ts";
 import { waitMilliseconds } from "./wait.ts";
@@ -36,20 +33,6 @@ ${[...new Set([...Object.values(GAPS), ...OTHER_GAPS].filter((gap) => gap.issue)
 function fail(message: string): never {
   console.error(`fidant: ${message}`);
   process.exit(1);
-}
-
-function openBrowser(url: string) {
-  const [command, args] =
-    process.platform === "darwin"
-      ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
-        : ["xdg-open", [url]];
-  execFile(command, args, (error) => {
-    if (error) {
-      console.error(`Could not open a browser. Open this address yourself:\n  ${url}`);
-    }
-  });
 }
 
 function parse() {
@@ -143,45 +126,5 @@ if (sending) {
   process.exit(await runSend({ path, origin, waitMs, relay }));
 }
 
-// Opened once: the handoff serves exactly what it measures now, from this open file.
-const file = await open(path).catch(() => fail(`cannot read ${printable(path)}`));
-const measured = await file.stat();
-if (!measured.isFile()) {
-  fail(`${printable(path)} is not a file`);
-}
-const handoff = await startHandoff({
-  file,
-  name: basename(path),
-  size: measured.size,
-  mtimeMs: measured.mtimeMs,
-  origin,
-});
-const url = handoffUrl(origin, handoff.port, handoff.token);
-const timer = setTimeout(() => {
-  console.error("fidant: no browser took the file in time.");
-  void handoff.close().then(() => process.exit(1));
-}, waitMs);
-
-if (values["no-open"]) {
-  console.log(`Open this address in your browser:\n  ${url}`);
-} else {
-  console.log(`Opening ${origin} in your browser with ${printable(basename(path))}…`);
-  openBrowser(url);
-}
-
-const end = await handoff.done;
-clearTimeout(timer);
-await handoff.close();
-if (end === "refused") {
-  fail("too many wrong or missing tokens; stopped.");
-}
-if (end === "changed") {
-  fail("the file changed while it was being handed over; stopped.");
-}
-if (end === "reused") {
-  fail("the address was used twice, so someone else may have read it and taken the file; stopped.");
-}
-// The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
-console.log(
-  "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.",
-);
+const { runBrowser } = await import("./browser-command.ts");
+process.exit(await runBrowser({ path, origin, waitMs, open: !values["no-open"] }));

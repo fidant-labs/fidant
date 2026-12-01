@@ -1,0 +1,110 @@
+// The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
+// sender's own browser (handoff.ts, decisions 0040 and 0042) and turns how the handoff
+// ended into an exit code.
+
+import { execFile } from "node:child_process";
+import { open as openFile } from "node:fs/promises";
+import { basename } from "node:path";
+import { handoffUrl } from "@fidant/protocol";
+import { startHandoff } from "./handoff.ts";
+import { printable } from "./printable.ts";
+
+/** Opens the address in the default browser, or says to open it by hand. */
+export function openBrowser(url: string, err: (line: string) => void = console.error) {
+  const [command, args] =
+    process.platform === "darwin"
+      ? ["open", [url]]
+      : process.platform === "win32"
+        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
+        : ["xdg-open", [url]];
+  execFile(command, args, (error) => {
+    if (error) {
+      err(`Could not open a browser. Open this address yourself:\n  ${url}`);
+    }
+  });
+}
+
+export async function runBrowser(options: {
+  /** The file's absolute path. */
+  path: string;
+  /** The Fidant origin whose send page takes the file, like https://fidant.se. */
+  origin: string;
+  /** How long to wait for a page to take the file, validated by waitMilliseconds. */
+  waitMs: number;
+  /** Open the address in the browser; false prints it instead (--no-open). */
+  open: boolean;
+  start?: typeof startHandoff;
+  openUrl?: (url: string) => void;
+  /** Where the address and the outcome go (stdout). */
+  out?: (line: string) => void;
+  /** Where errors go (stderr). */
+  err?: (line: string) => void;
+}): Promise<number> {
+  const {
+    path,
+    origin,
+    waitMs,
+    start = startHandoff,
+    out = console.log,
+    err = console.error,
+    openUrl = (url: string) => openBrowser(url, err),
+  } = options;
+  const fail = (message: string) => {
+    err(`fidant: ${message}`);
+    return 1;
+  };
+
+  // Opened once: the handoff serves exactly what it measures now, from this open file.
+  let file: Awaited<ReturnType<typeof openFile>>;
+  try {
+    file = await openFile(path);
+  } catch {
+    return fail(`cannot read ${printable(path)}`);
+  }
+  const measured = await file.stat();
+  if (!measured.isFile()) {
+    await file.close();
+    return fail(`${printable(path)} is not a file`);
+  }
+  const handoff = await start({
+    file,
+    name: basename(path),
+    size: measured.size,
+    mtimeMs: measured.mtimeMs,
+    origin,
+  });
+  const url = handoffUrl(origin, handoff.port, handoff.token);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), waitMs);
+  });
+
+  if (options.open) {
+    out(`Opening ${origin} in your browser with ${printable(basename(path))}…`);
+    openUrl(url);
+  } else {
+    out(`Open this address in your browser:\n  ${url}`);
+  }
+
+  const end = await Promise.race([handoff.done, late]);
+  clearTimeout(timer);
+  await handoff.close();
+  switch (end) {
+    case "late":
+      return fail("no browser took the file in time.");
+    case "refused":
+      return fail("too many wrong or missing tokens; stopped.");
+    case "changed":
+      return fail("the file changed while it was being handed over; stopped.");
+    case "reused":
+      return fail(
+        "the address was used twice, so someone else may have read it and taken the file; stopped.",
+      );
+    case "handed":
+      // The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
+      out(
+        "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.",
+      );
+      return 0;
+  }
+}
