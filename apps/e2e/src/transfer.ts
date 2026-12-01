@@ -29,7 +29,7 @@ export interface Demo {
 }
 
 /** The `demo` fixture: a Demo whose pages' uncaught errors fail the test. */
-export interface RecordedDemo extends Demo {
+interface RecordedDemo extends Demo {
   /**
    * Lets the page error that WebKit reports when the other side closed a data channel while
    * frames were still queued on it, for a test where the recipient closes on purpose mid-send.
@@ -44,7 +44,7 @@ export interface RecordedDemo extends Demo {
  * can catch it. Playwright's WebKit driver reports every console error from JavaScript as a page
  * error (FID-509).
  */
-export const closedSendError = "Error sending binary data through RTCDataChannel.";
+const closedSendError = "Error sending binary data through RTCDataChannel.";
 
 export const test = harness.extend<{ demo: RecordedDemo }>({
   demo: async ({ actor, observed, browserName }, use, testInfo) => {
