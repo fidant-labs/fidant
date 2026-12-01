@@ -1,6 +1,6 @@
 # Fidant
 
-Secure file transfer. Files are encrypted in the sender's browser, or in the `fidant` command on the sender's computer when it sends the file itself, and no infrastructure (our servers, hosts, relays, email) can read file content, except through a peer-to-peer link that Fidant emails or posts into Slack, text typed by mistake after a Slack command, or mail someone sends to `limit@relay.fidant.se` (see Invariants). Email is off until verified transfers need it (`docs/decisions/0030-email-off-until-verified-transfers.md`). Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
+Secure file transfer. Files are encrypted in the sender's browser, or in the `fidant` command on the sender's computer when it sends the file itself, and no infrastructure (our servers, hosts, relays, email) can read file content, except through a peer-to-peer link that Fidant emails or that the sender's browser posts into Slack, text typed by mistake after a Slack command, or mail someone sends to `limit@relay.fidant.se` (see Invariants). Email is off until verified transfers need it (`docs/decisions/0030-email-off-until-verified-transfers.md`). Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
 
 Planning lives in Linear: workspace `fidant`, team `FID`, issue keys like `FID-21`.
 
@@ -59,7 +59,7 @@ Planning lives in Linear: workspace `fidant`, team `FID`, issue keys like `FID-2
 - `packages/protocol` (`@fidant/protocol`): signaling message types, parsers and limits shared by the server, the web client and the `fidant` command.
 - `packages/transfer` (`@fidant/transfer`): the transfer core, moved from `apps/web/src/lib` (link, keys, check, frames, sha256, inbox, channel-open, send-file, peer, sender-state, signaling-client, text-secret) and used by `apps/web` and `apps/cli`. It exports each module as `@fidant/transfer/<module>` (subpath exports `"./*": "./src/*.ts"`). It is browser-neutral: no native code and no DOM-only globals at import time. The caller passes the `RTCPeerConnection` class (`rtc` in `peer.ts`) and the signaling URL.
 - `docs/decisions/`: decision records. Its README has the format and what a runbook check or command must do.
-- `docs/how-fidant-works.md`: how Fidant moves a file and why no infrastructure can read it, except through a peer-to-peer link that Fidant emails or posts into Slack, text typed by mistake after a Slack command, or mail someone sends to `limit@relay.fidant.se`. The source of truth for the security model and data flow (see Invariants).
+- `docs/how-fidant-works.md`: how Fidant moves a file and why no infrastructure can read it, except through a peer-to-peer link that Fidant emails or that the sender's browser posts into Slack, text typed by mistake after a Slack command, or mail someone sends to `limit@relay.fidant.se`. The source of truth for the security model and data flow (see Invariants).
 - Workspace packages export TypeScript source directly (`"exports": { ".": "./src/index.ts" }`, or one subpath per module, as in `@fidant/transfer`: `"./*": "./src/*.ts"`). Internal packages have no build step.
 - Every package with TypeScript has a `typecheck` script (`tsc --noEmit -p .`) and, if it has tests, a `test` script. The root scripts run them recursively.
 
