@@ -9,7 +9,9 @@
 //   list whenever the hosted links change (an add, a remove, a new send, a link the check locked, or a
 //   link replaced after a refused email), whenever the allowed links change, every change of
 //   the relay checkbox and every reconnect, and again REHOST_AFTER_MS after `already-hosted` while
-//   the server still holds the old socket. When the socket drops, recipients
+//   the server still holds the old socket. A `bad-message` on a socket that got `turnLinks` is
+//   taken as a server from before 0036 refusing them: reducer `grants-refused` drops every
+//   grant, so the reconnect hosts the links without the field. When the socket drops, recipients
 //   still connecting go back to waiting (reducer `server-lost`, which never
 //   blames the relay); the page says the server is gone
 //   only after LOST_AFTER_MS without it.
@@ -340,6 +342,9 @@ export function SendPage({
   // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
   // server after the `host` that carries its grant (decision 0036).
   const heldTurnRefusalsRef = useRef<{ linkId: string; attempt: string }[]>([]);
+  // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
+  // Once set, it stays set until the next socket opens, also when a later `host` leaves the field out.
+  const grantsSentRef = useRef(false);
 
   const host = () => {
     // The last answer to a `resume` hosts, once the server said which links it gave back.
@@ -348,12 +353,13 @@ export function SendPage({
     }
     const grants = turnLinks(senderRef.current);
     const links = hostedLinks(senderRef.current);
-    signalingRef.current?.send({
+    const sent = signalingRef.current?.send({
       t: "host",
       links,
       turn: allowRelayRef.current,
       ...(grants.length > 0 && { turnLinks: grants }),
     });
+    grantsSentRef.current ||= sent === true && grants.length > 0;
     const held = heldTurnRefusalsRef.current;
     heldTurnRefusalsRef.current = [];
     // A link that stopped being hosted meanwhile has no recipient left to refuse.
@@ -695,6 +701,7 @@ export function SendPage({
       clearTimeout(lost);
       lost = undefined;
       setLostServer(false);
+      grantsSentRef.current = false;
       // Take back each held attempt before `host`, which then names its link on this socket too.
       const tokens = tokensRef.current;
       const armed = armedLinks(senderRef.current, tokens);
@@ -814,6 +821,11 @@ export function SendPage({
           if (message.code === "already-hosted") {
             clearTimeout(rehost);
             rehost = setTimeout(host, REHOST_AFTER_MS);
+          }
+          // A server from before 0036, as after a rollback, refuses `turnLinks` and closes the
+          // socket. Drop the grants, so the reconnect hosts the links without them (FID-449).
+          if (message.code === "bad-message" && grantsSentRef.current) {
+            dispatch({ type: "grants-refused" });
           }
           break;
         default:

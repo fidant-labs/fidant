@@ -675,7 +675,10 @@ test("unsendable fails a connecting recipient, frees the link and the next join 
 
 test("events that do not fit the current status are ignored", () => {
   const { state: waiting, linkId } = withRecipient();
-  const outOfPlace: Exclude<SenderAction, { type: "add" | "server-lost" | "reset" }>[] = [
+  const outOfPlace: Exclude<
+    SenderAction,
+    { type: "add" | "server-lost" | "reset" | "grants-refused" }
+  >[] = [
     { type: "channel-open", linkId },
     { type: "accepted", linkId },
     { type: "progress", linkId, bytesSent: 10 },
@@ -1561,6 +1564,22 @@ test("the grant allows the relay for later joins with the checkbox unticked, but
   ).state;
   assert.deepEqual(turnLinks(delivered), []);
   assert.deepEqual(turnLinks(run(dropped, { type: "remove", linkId }).state), []);
+});
+
+test("grants-refused drops every grant and keeps the links hosted", () => {
+  const { state: asking, s0, linkId } = withAsk();
+  const granted = update(asking, { type: "allow", linkId }).state;
+  const other = update(granted, { type: "add", link: createLink(ORIGIN), name: "Erik" }).state;
+  const result = update(other, { type: "grants-refused" });
+  assert.deepEqual(result.effects, []);
+  assert.deepEqual(findRecipient(result.state, linkId), { ...findRecipient(s0, linkId), ended: A });
+  assert.deepEqual(turnLinks(result.state), []);
+  assert.deepEqual(hostedLinks(result.state), hostedLinks(other));
+  // The untouched recipient keeps its object.
+  assert.equal(result.state.recipients[1], other.recipients[1]);
+
+  // Without a grant there is nothing to drop.
+  assert.deepEqual(update(s0, { type: "grants-refused" }), { state: s0, effects: [] });
 });
 
 test("allow without a link allows every asking link, with one host before the refusals", () => {
