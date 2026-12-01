@@ -349,6 +349,7 @@ export function SendPage({
   // server after the `host` that carries its grant (decision 0036).
   const heldTurnRefusalsRef = useRef<{ linkId: string; attempt: string }[]>([]);
   // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
+  // Once set, it stays set until the next socket opens, also when a later `host` leaves the field out.
   const grantsSentRef = useRef(false);
 
   const host = () => {
