@@ -1760,6 +1760,25 @@ test("fidant.se holds the SES records for notify with SPF and MX, and no other z
   }
 });
 
+test("fidant.se sends mail for relay.fidant.se to SES in eu-north-1, has no mail sent from it, and has no other record at that name", () => {
+  for (const template of [dns, committed]) {
+    const records = Object.values(template.findResources(recordSet)).filter(
+      (record) => record.Properties.Name === "relay.fidant.se.",
+    );
+    assert.deepEqual(
+      records.map((record) => [
+        record.Properties.Type,
+        record.Properties.ResourceRecords,
+        JSON.stringify(record.Properties.HostedZoneId),
+      ]),
+      [
+        ["MX", ["10 inbound-smtp.eu-north-1.amazonaws.com"], JSON.stringify(zoneRef("fidant.se"))],
+        ["TXT", ['"v=spf1 -all"'], JSON.stringify(zoneRef("fidant.se"))],
+      ],
+    );
+  }
+});
+
 test("every site name gets an A and an AAAA alias to its zone's distribution, with no lifetime of its own", () => {
   for (const zoneName of zoneNames) {
     for (const name of [zoneName, `www.${zoneName}`]) {
@@ -2252,16 +2271,43 @@ function alarmsNamed(box: Template, prefix: string) {
     .filter((alarm) => String(alarm.AlarmName).startsWith(prefix));
 }
 
+function topicNamed(box: Template, displayName: string | undefined): { Ref: string } {
+  const ids = Object.entries(box.findResources("AWS::SNS::Topic"))
+    .filter(([, topic]) => topic.Properties?.DisplayName === displayName)
+    .map(([id]) => id);
+  assert.equal(ids.length, 1, displayName ?? "no display name");
+  return { Ref: ids[0] ?? "" };
+}
+
 function alertTopic(box: Template): { Ref: string } {
-  const subscriptions = Object.values(box.findResources("AWS::SNS::Subscription"));
-  assert.equal(subscriptions.length, 1);
-  return subscriptions[0]?.Properties.TopicArn;
+  return topicNamed(box, "Fidant relay");
+}
+
+function requestTopic(box: Template): { Ref: string } {
+  return topicNamed(box, "Fidant relay requests");
 }
 
 function onlyId(box: Template, type: string): string {
   const ids = Object.keys(box.findResources(type));
   assert.equal(ids.length, 1, type);
   return ids[0] ?? "";
+}
+
+function identityFor(box: Template, domain: string): string {
+  const ids = Object.entries(box.findResources("AWS::SES::EmailIdentity"))
+    .filter(([, identity]) => identity.Properties.EmailIdentity === domain)
+    .map(([id]) => id);
+  assert.equal(ids.length, 1, domain);
+  return ids[0] ?? "";
+}
+
+function topicPolicyFor(box: Template, topic: { Ref: string }) {
+  const policies = Object.entries(box.findResources("AWS::SNS::TopicPolicy")).filter(
+    ([, policy]) => JSON.stringify(policy.Properties.Topics) === JSON.stringify([topic]),
+  );
+  assert.equal(policies.length, 1, topic.Ref);
+  const [id, policy] = policies[0] ?? [];
+  return { id: id ?? "", properties: policy?.Properties };
 }
 
 const relayCamelPorts = [
@@ -2368,10 +2414,12 @@ function loggedMetric(line: string) {
 
 test("relay traffic past 80 %, the cap, and a failing cap email the alert address", () => {
   const box = appBox();
-  box.hasResourceProperties("AWS::SNS::Subscription", {
-    Protocol: "email",
-    Endpoint: "budget-alert@fidant.se",
-  });
+  assert.deepEqual(
+    Object.values(box.findResources("AWS::SNS::Subscription"))
+      .filter((subscription) => subscription.Properties.TopicArn.Ref === alertTopic(box).Ref)
+      .map((subscription) => [subscription.Properties.Protocol, subscription.Properties.Endpoint]),
+    [["email", "budget-alert@fidant.se"]],
+  );
   const alarms = alarmsNamed(box, "Fidant relay ");
   assert.equal(alarms.length, 5);
   const byName = (name: string) => alarms.find((alarm) => alarm.AlarmName === name);
@@ -2458,7 +2506,7 @@ test("the app sends mail as notify.fidant.se, with TLS required, no tracking and
     DeliveryOptions: { MaxDeliverySeconds: 900, TlsPolicy: "REQUIRE" },
     SuppressionOptions: { SuppressedReasons: [] },
   });
-  const identity = onlyId(box, "AWS::SES::EmailIdentity");
+  const identity = identityFor(box, "notify.fidant.se");
   assert.deepEqual(box.findResources("AWS::SES::EmailIdentity")[identity]?.Properties, {
     EmailIdentity: "notify.fidant.se",
     ConfigurationSetAttributes: { ConfigurationSetName: { Ref: configSet } },
@@ -2467,17 +2515,18 @@ test("the app sends mail as notify.fidant.se, with TLS required, no tracking and
 });
 
 function feedbackTopic(box: Template): string {
-  const alerts = alertTopic(box);
-  const feedback = Object.keys(box.findResources("AWS::SNS::Topic")).filter(
-    (id) => id !== alerts.Ref,
-  );
-  assert.equal(feedback.length, 1);
-  return feedback[0] ?? "";
+  return topicNamed(box, undefined).Ref;
 }
 
 test("bounces and complaints go only to a topic nobody subscribes to", () => {
   const box = appBox();
   const feedback = feedbackTopic(box);
+  assert.deepEqual(
+    Object.values(box.findResources("AWS::SNS::Subscription")).filter(
+      (subscription) => subscription.Properties.TopicArn.Ref === feedback,
+    ),
+    [],
+  );
   const destinations = Object.values(
     box.findResources("AWS::SES::ConfigurationSetEventDestination"),
   ).map((destination) => destination.Properties);
@@ -2496,24 +2545,23 @@ test("bounces and complaints go only to a topic nobody subscribes to", () => {
 test("SES may publish to the feedback topic only for the configuration set and the identity", () => {
   const box = appBox();
   const feedback = feedbackTopic(box);
-  const source = (resource: string, type: string) => ({
+  const source = (resource: string, id: string) => ({
     "Fn::Join": [
       "",
       [
         "arn:",
         { Ref: "AWS::Partition" },
         `:ses:eu-north-1:${pocAccount}:${resource}/`,
-        { Ref: onlyId(box, type) },
+        { Ref: id },
       ],
     ],
   });
-  const policy = box.findResources("AWS::SNS::TopicPolicy")[onlyId(box, "AWS::SNS::TopicPolicy")];
-  assert.deepEqual(policy?.Properties.Topics, [{ Ref: feedback }]);
+  const policy = topicPolicyFor(box, { Ref: feedback });
   assert.deepEqual(
-    policy?.Properties.PolicyDocument.Statement,
+    policy.properties.PolicyDocument.Statement,
     [
-      source("configuration-set", "AWS::SES::ConfigurationSet"),
-      source("identity", "AWS::SES::EmailIdentity"),
+      source("configuration-set", onlyId(box, "AWS::SES::ConfigurationSet")),
+      source("identity", identityFor(box, "notify.fidant.se")),
     ].map((sourceArn, sid) => ({
       Sid: String(sid),
       Action: "sns:Publish",
@@ -2538,9 +2586,11 @@ function sdkCall(value: string | { "Fn::Join": [string, (string | { Ref: string 
 test("the identity sends bounces and complaints to the feedback topic, then stops forwarding them by email", () => {
   const box = appBox();
   const feedback = feedbackTopic(box);
-  const identity = onlyId(box, "AWS::SES::EmailIdentity");
-  const topicPolicy = onlyId(box, "AWS::SNS::TopicPolicy");
-  const settings = Object.entries(box.findResources("Custom::AWS"));
+  const identity = identityFor(box, "notify.fidant.se");
+  const topicPolicy = topicPolicyFor(box, { Ref: feedback }).id;
+  const settings = Object.entries(box.findResources("Custom::AWS")).filter(([id]) =>
+    id.startsWith("Mail"),
+  );
   assert.deepEqual(
     settings.map(([, setting]) => {
       assert.deepEqual(setting.Properties.Update, setting.Properties.Create);
@@ -2575,7 +2625,7 @@ test("the identity sends bounces and complaints to the feedback topic, then stop
   }
 });
 
-test("the function behind those settings may only set notification topics and forwarding", () => {
+test("the function behind those settings may only set notification topics and forwarding, and the active rule set", () => {
   const box = appBox();
   const functions = Object.entries(box.findResources("AWS::Lambda::Function")).filter(
     ([id]) => !id.startsWith("RelayCap") && !id.startsWith("MailPause"),
@@ -2606,6 +2656,7 @@ test("the function behind those settings may only set notification topics and fo
       "ses:SetIdentityNotificationTopic",
       "ses:SetIdentityNotificationTopic",
       "ses:SetIdentityFeedbackForwardingEnabled",
+      "ses:SetActiveReceiptRuleSet",
     ].map((action) => ({ Action: action, Effect: "Allow", Resource: "*" })),
   );
   const logGroup = fn?.Properties.LoggingConfig.LogGroup.Ref;
@@ -2641,7 +2692,7 @@ test("the mail user may only send through the identity, and CDK gives it no key 
           Action: "ses:SendRawEmail",
           Effect: "Allow",
           Resource: [
-            arn("identity", onlyId(box, "AWS::SES::EmailIdentity")),
+            arn("identity", identityFor(box, "notify.fidant.se")),
             arn("configuration-set", onlyId(box, "AWS::SES::ConfigurationSet")),
           ],
         },
@@ -2650,9 +2701,8 @@ test("the mail user may only send through the identity, and CDK gives it no key 
   ]);
 });
 
-test("FidantApp outputs only the app box's and the relay's addresses and the three DKIM records", () => {
+test("FidantApp outputs only the boxes' addresses, each identity's three DKIM records and the request bucket", () => {
   const box = appBox();
-  const identity = onlyId(box, "AWS::SES::EmailIdentity");
   const outputs = box.toJSON().Outputs;
   assert.deepEqual(Object.keys(outputs).sort(), [
     "Dkim1",
@@ -2660,19 +2710,196 @@ test("FidantApp outputs only the app box's and the relay's addresses and the thr
     "Dkim3",
     "PublicIp",
     "RelayStoIp",
+    "RequestBucket",
+    "RequestDkim1",
+    "RequestDkim2",
+    "RequestDkim3",
   ]);
-  for (const n of [1, 2, 3]) {
-    assert.deepEqual(outputs[`Dkim${n}`].Value, {
-      "Fn::Join": [
-        "",
-        [
-          { "Fn::GetAtt": [identity, `DkimDNSTokenName${n}`] },
-          " CNAME ",
-          { "Fn::GetAtt": [identity, `DkimDNSTokenValue${n}`] },
+  for (const [prefix, domain] of [
+    ["Dkim", "notify.fidant.se"],
+    ["RequestDkim", "relay.fidant.se"],
+  ] as const) {
+    const identity = identityFor(box, domain);
+    for (const n of [1, 2, 3]) {
+      assert.deepEqual(outputs[`${prefix}${n}`].Value, {
+        "Fn::Join": [
+          "",
+          [
+            { "Fn::GetAtt": [identity, `DkimDNSTokenName${n}`] },
+            " CNAME ",
+            { "Fn::GetAtt": [identity, `DkimDNSTokenValue${n}`] },
+          ],
         ],
-      ],
-    });
+      });
+    }
   }
+  assert.deepEqual(outputs.RequestBucket.Value, { Ref: onlyId(box, "AWS::S3::Bucket") });
+});
+
+function requestBucket(box: Template) {
+  const id = onlyId(box, "AWS::S3::Bucket");
+  return { id, resource: box.findResources("AWS::S3::Bucket")[id] };
+}
+
+test("SES receives mail for relay.fidant.se, with nothing else set on that identity", () => {
+  const box = appBox();
+  assert.deepEqual(
+    box.findResources("AWS::SES::EmailIdentity")[identityFor(box, "relay.fidant.se")]?.Properties,
+    { EmailIdentity: "relay.fidant.se" },
+  );
+});
+
+test("the one receipt rule takes only limit@relay.fidant.se, scans it and stores it under mail/, with no bounce", () => {
+  const box = appBox();
+  const ruleSet = onlyId(box, "AWS::SES::ReceiptRuleSet");
+  assert.deepEqual(box.findResources("AWS::SES::ReceiptRuleSet")[ruleSet]?.Properties, {
+    RuleSetName: "fidant-relay-requests",
+  });
+  const rules = Object.values(box.findResources("AWS::SES::ReceiptRule"));
+  assert.equal(rules.length, 1);
+  const { RuleSetName, Rule } = rules[0]?.Properties ?? {};
+  assert.deepEqual(RuleSetName, { Ref: ruleSet });
+  assert.deepEqual(Rule.Recipients, ["limit@relay.fidant.se"]);
+  assert.equal(Rule.ScanEnabled, true);
+  assert.equal(Rule.Enabled, true);
+  assert.deepEqual(Rule.Actions, [
+    { S3Action: { BucketName: { Ref: requestBucket(box).id }, ObjectKeyPrefix: "mail/" } },
+  ]);
+  assert.ok(rules[0]?.DependsOn.includes(onlyId(box, "AWS::S3::BucketPolicy")));
+});
+
+test("the deploy makes the request rule set the active one, and turns receiving off before deleting it", () => {
+  const box = appBox();
+  const settings = box.findResources("Custom::AWS");
+  const ids = Object.keys(settings).filter((id) => !id.startsWith("Mail"));
+  assert.equal(ids.length, 1);
+  const setting = settings[ids[0] ?? ""];
+  assert.deepEqual(setting?.Properties.Update, setting?.Properties.Create);
+  assert.equal(setting?.Properties.InstallLatestAwsSdk, false);
+  assert.deepEqual(sdkCall(setting?.Properties.Create), {
+    service: "SES",
+    action: "SetActiveReceiptRuleSet",
+    parameters: { RuleSetName: `{Ref:${onlyId(box, "AWS::SES::ReceiptRuleSet")}}` },
+    physicalResourceId: { id: "RequestRulesActive" },
+  });
+  assert.deepEqual(sdkCall(setting?.Properties.Delete), {
+    service: "SES",
+    action: "SetActiveReceiptRuleSet",
+  });
+});
+
+test("the request bucket is private, encrypted, unversioned, kept unless its first create fails, and deletes every object 30 days after it is written", () => {
+  const box = appBox();
+  const { resource } = requestBucket(box);
+  assert.equal(resource?.DeletionPolicy, "RetainExceptOnCreate");
+  assert.equal(resource?.UpdateReplacePolicy, "Retain");
+  const { NotificationConfiguration, ...properties } = resource?.Properties ?? {};
+  assert.ok(NotificationConfiguration);
+  assert.deepEqual(properties, {
+    BucketName: `fidant-relay-requests-${pocAccount}`,
+    BucketEncryption: {
+      ServerSideEncryptionConfiguration: [
+        { ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } },
+      ],
+    },
+    LifecycleConfiguration: {
+      Rules: [
+        {
+          AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+          ExpirationInDays: 30,
+          Status: "Enabled",
+        },
+      ],
+    },
+    PublicAccessBlockConfiguration: {
+      BlockPublicAcls: true,
+      BlockPublicPolicy: true,
+      IgnorePublicAcls: true,
+      RestrictPublicBuckets: true,
+    },
+  });
+});
+
+test("the request bucket policy lets only SES put objects, under mail/ and for this account, and denies plain HTTP", () => {
+  const box = appBox();
+  const { id } = requestBucket(box);
+  const policy = box.findResources("AWS::S3::BucketPolicy")[onlyId(box, "AWS::S3::BucketPolicy")];
+  assert.deepEqual(policy?.Properties.Bucket, { Ref: id });
+  assert.deepEqual(policy?.Properties.PolicyDocument.Statement, [
+    {
+      Action: "s3:*",
+      Condition: { Bool: { "aws:SecureTransport": "false" } },
+      Effect: "Deny",
+      Principal: { AWS: "*" },
+      Resource: [
+        { "Fn::GetAtt": [id, "Arn"] },
+        { "Fn::Join": ["", [{ "Fn::GetAtt": [id, "Arn"] }, "/*"]] },
+      ],
+    },
+    {
+      Action: "s3:PutObject",
+      Condition: { StringEquals: { "aws:SourceAccount": { Ref: "AWS::AccountId" } } },
+      Effect: "Allow",
+      Principal: { Service: "ses.amazonaws.com" },
+      Resource: { "Fn::Join": ["", [{ "Fn::GetAtt": [id, "Arn"] }, "/mail/*"]] },
+    },
+  ]);
+});
+
+test("each stored mail alerts its own topic with the object's key, apart from every alarm's topic", () => {
+  const box = appBox();
+  const { resource } = requestBucket(box);
+  const requests = requestTopic(box);
+  assert.deepEqual(resource?.Properties.NotificationConfiguration, {
+    TopicConfigurations: [
+      {
+        Event: "s3:ObjectCreated:*",
+        Filter: { S3Key: { Rules: [{ Name: "prefix", Value: "mail/" }] } },
+        Topic: requests,
+      },
+    ],
+  });
+  for (const alarm of Object.values(box.findResources("AWS::CloudWatch::Alarm"))) {
+    assert.doesNotMatch(JSON.stringify(alarm.Properties), new RegExp(`"${requests.Ref}"`));
+  }
+  assert.deepEqual(
+    Object.values(box.findResources("AWS::SNS::Subscription"))
+      .filter((subscription) => subscription.Properties.TopicArn.Ref === requests.Ref)
+      .map((subscription) => [subscription.Properties.Protocol, subscription.Properties.Endpoint]),
+    [["email", "budget-alert@fidant.se"]],
+  );
+  const policy = topicPolicyFor(box, requests);
+  assert.deepEqual(policy.properties.PolicyDocument.Statement, [
+    {
+      Sid: "0",
+      Action: "sns:Publish",
+      Effect: "Allow",
+      Principal: { Service: "s3.amazonaws.com" },
+      Resource: requests,
+      Condition: {
+        StringEquals: {
+          "AWS:SourceAccount": pocAccount,
+          "AWS:SourceArn": `arn:aws:s3:::fidant-relay-requests-${pocAccount}`,
+        },
+      },
+    },
+  ]);
+  assert.ok(resource?.DependsOn.includes(policy.id));
+});
+
+test("renaming RequestRulesActive turns receiving off and renaming RequestAlerts needs a new subscription confirmation", () => {
+  const box = appBox();
+  assert.deepEqual(
+    [
+      Object.keys(box.findResources("Custom::AWS")).filter((id) =>
+        id.startsWith("RequestRulesActive"),
+      ),
+      Object.keys(box.findResources("AWS::SNS::Topic")).filter((id) =>
+        id.startsWith("RequestAlerts"),
+      ),
+    ],
+    [["RequestRulesActive1695FB23"], ["RequestAlerts6CB97B24"]],
+  );
 });
 
 test("FidantApp keeps the signaling images, where only live moves and only untagged images expire", () => {
