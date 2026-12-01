@@ -270,7 +270,10 @@ export class BoxStack extends Stack {
       bucketName: requestBucketName,
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
       encryption: s3.BucketEncryption.S3_MANAGED,
-      lifecycleRules: [{ expiration: Duration.days(30) }],
+      enforceSSL: true,
+      lifecycleRules: [
+        { expiration: Duration.days(30), abortIncompleteMultipartUploadAfter: Duration.days(1) },
+      ],
       removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
     });
     new CfnOutput(this, "RequestBucket", { value: requests.bucketName });
@@ -317,7 +320,6 @@ export class BoxStack extends Stack {
       parameters: { RuleSetName: requestRules.receiptRuleSetName },
       physicalResourceId: cr.PhysicalResourceId.of("RequestRulesActive"),
     };
-    // A new construct ID turns receiving off: CloudFormation deletes the old one after creating it.
     new cr.AwsCustomResource(this, "RequestRulesActive", {
       onCreate: activate,
       onUpdate: activate,

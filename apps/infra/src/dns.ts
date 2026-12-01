@@ -67,6 +67,11 @@ function addSesRecords(zone: route53.IHostedZone): void {
     recordName: requestDomain,
     values: [{ priority: 10, hostName: `inbound-smtp.${mailRegion}.amazonaws.com` }],
   });
+  new route53.TxtRecord(zone, "RequestSpf", {
+    zone,
+    recordName: requestDomain,
+    values: ["v=spf1 -all"],
+  });
 }
 
 function addNoMail(zone: route53.IHostedZone): void {
