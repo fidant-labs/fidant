@@ -124,7 +124,7 @@ type Peer = {
   alive: boolean;
   /** Messages received in the current heartbeat window. */
   messages: number;
-  /** The client address this socket counts against. Never logged. */
+  /** The client address this socket counts against, sent back to its own socket in `network`. Never logged. */
   address: string;
   /** When this socket's notices went out, for the hourly cap. */
   notices: number[];
