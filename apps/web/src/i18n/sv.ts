@@ -1039,7 +1039,7 @@ export const sv: Messages = {
           "Reläet för vidare krypterade paket. Det kan inte dekryptera dem och sparar dem inte.",
           "För att använda reläet behöver en webbläsare inloggningsuppgifter, som vår server skapar bara medan avsändaren tillåter reläet: varje gång den kopplar ihop två sidor, och på nytt varje gång en mottagares sida frågar igen efter en bruten väg, och bara ger till de två ihopkopplade sidorna. Med dem kan en reläanslutning starta i 5 minuter, och den kan sedan pågå längre. Vår server kontrollerar varje minut att reläet kan föra vidare trafik och erbjuder det när en kontroll lyckas. Servern slutar erbjuda det efter två misslyckade kontroller i rad. Reläet får hemligheten bakom inloggningsuppgifterna från vår server, förseglad så att bara reläet kan öppna den.",
           "Webbläsare når reläet över UDP, eller över TLS på port 443 där ett nätverk bara släpper igenom webbtrafik. Reläet skickar bara vidare över UDP, och bara från sin egen adress. Det vägrar skicka till andra datorer på privata eller interna nätverk, med ett godtaget undantag: reläets egen server (se beslut 0007). Det begränsar också hur många anslutningar som går via det samtidigt.",
-          "Vårt relä tar filer upp till 10 GB. För en större fil går rutan inte att bocka i och avsändarens sida frågar inte, så reläet tillåts aldrig och filen kommer bara fram om de två webbläsarna kan ansluta direkt. När en sådan länk inte kan ansluta direkt säger kortet varför. Före anslutningen känner bara avsändarens sida till storleken, så det är sidan som kontrollerar, och en modifierad sida kan hoppa över kontrollen. Sidan visar sedan en länk som öppnar avsändarens eget mejlprogram med ett meddelande till limit@relay.fidant.se, med nätverkets offentliga adress ifylld, för att be oss häva gränsen. Inget skickas förrän avsändaren skickar det. Amazons mejltjänst tar emot mejlet och raderar det efter 30 dagar, och Amazon kan läsa det.",
+          "Vårt relä tar filer upp till 10 GB. För en större fil går rutan inte att bocka i och avsändarens sida frågar inte, så reläet tillåts aldrig och filen kommer bara fram om de två webbläsarna kan ansluta direkt. När en sådan länk inte kan ansluta direkt säger kortet varför. Sidan jämför utfyllda storlekar, så filer upp till 10 066 329 600 byte ryms. Före anslutningen känner bara avsändarens sida till den exakta storleken, så det är sidan som kontrollerar, och en modifierad sida kan hoppa över kontrollen. Vår server får aldrig veta den exakta storleken, bara, när avsändaren tillåter reläet i ett nätverk utan undantag, att den utfyllda storleken är högst lika stor som för 10 GB, vilket reläet ser ändå när det bär filen. Sidan visar sedan en länk som öppnar avsändarens eget mejlprogram med ett meddelande till limit@relay.fidant.se, med nätverkets offentliga adress ifylld, för att be oss häva gränsen. Inget skickas förrän avsändaren skickar det. Amazons mejltjänst tar emot mejlet och raderar det efter 30 dagar, och Amazon kan läsa det.",
           "När den uppskattade kostnaden för vår trafik under månaden når vår budget stängs reläet och vår STUN-tjänst av. De förblir avstängda till månadens slut, om vi inte slår på dem igen tidigare, till exempel genom att höja budgeten. Till dess kan en ny överföring bara ansluta där den klarar sig utan dem, till exempel på samma lokala nätverk, och misslyckas ofta annars.",
         ],
       },
@@ -1048,7 +1048,7 @@ export const sv: Messages = {
         body: [
           'Reläet är avstängt tills avsändaren tillåter det. Att bocka i "Använd vårt relä vid behov" före sändningen tillåter det för hela den sändningen. Att välja en annan fil bockar ur rutan, hur stor filen än är. Annars ger vår server inga inloggningsuppgifter till reläet för sändningen, bara STUN-adressen, så en omodifierad webbläsare kan inte använda reläet.',
           "När en länk inte har anslutit 3 sekunder efter att mottagaren har svarat och reläet är tillgängligt frågar avsändarens sida om avsändaren vill tillåta reläet för just den länken, utom när filen är över 10 GB. Den frågar med ett ljud och, om aviseringar är på, en avisering. Om avsändaren har bockat i rutan innan dess tillåter sidan reläet direkt i stället för att fråga. Vår server har talat om för båda sidorna att reläet är tillgängligt, så mottagarens sida väntar i stället för att ge upp. När avsändaren tillåter det talar sidan om för vår server vilken länk det gäller, mottagarens sida ansluter igen av sig själv, och den nya anslutningen får inloggningsuppgifter till reläet. Vår server har de tillåtna länkarna i minnet medan avsändarens sida är ansluten och loggar dem aldrig.",
-          "För en fil över 10 GB går rutan inte heller att bocka i, så mottagarens sida väntar som den gör på en fråga som ingen svarar på, och avsändarens kort säger varför. För vår server ser en sådan fil ut som en avsändare som inte tillåter reläet.",
+          "För en fil över 10 GB går rutan inte heller att bocka i, så mottagarens sida väntar som den gör på en fråga som ingen svarar på, och avsändarens kort säger varför. För vår server ser en sådan fil ut som en avsändare som inte tillåter reläet. En fil som ryms och får reläet visar för vår server bara att dess utfyllda storlek är högst lika stor som för 10 GB.",
           "Avsändarens webbläsare upprätthåller också själv valet: den startar anslutningen utan inloggningsuppgifter till reläet, vad vår server än skickar. Som extra skydd avslutar avsändarens webbläsare anslutningen om den ändå ser att den går via reläet. Det extra skyddet är inte heltäckande: en modifierad mottagare kan dölja att dess sida går via ett relä.",
           "Gränsen: en modifierad mottagare kan ändå skicka sin del via vårt relä med uppgifter från en annan ihopkoppling, eller via vilket offentligt relä som helst. Den mottagaren har ju nyckeln ändå. Valet avgör vilken infrastruktur som bär den krypterade trafiken, inte vem som kan läsa filen.",
         ],
@@ -1333,6 +1333,10 @@ export const sv: Messages = {
               "Din fil ligger kvar där den är. Sidan läser den för att kryptera den och kopierar den ingenstans.",
             ],
             [
+              "",
+              'Ditt nätverks offentliga IP-adress, som vår server berättar för sidan, i den här flikens minne. Sidan lägger den i meddelandet som länken "Be oss häva gränsen" öppnar i ditt mejlprogram, och skickar den ingenstans själv.',
+            ],
+            [
               "secret",
               "Hemligheten, i sin textruta tills du stänger fliken. Webbläsaren kan också spara den med sessionen, för att återställa den efter en krasch eller en återöppnad flik.",
             ],
@@ -1378,7 +1382,7 @@ export const sv: Messages = {
           lines: [
             [
               "file norelay",
-              'Bara om du väljer "Be oss häva gränsen" och skickar mejlet från ditt eget mejlprogram: din e-postadress, ditt nätverks offentliga IP-adress, att filen är över 10 GB och det du själv skriver. Amazons mejltjänst (SES) tar emot det i Stockholm och sparar det krypterat i vila, men Amazon kan läsa det. Din egen mejlleverantör sparar också en kopia, i din skickat-mapp.',
+              'Bara om du väljer "Be oss häva gränsen" och skickar mejlet från ditt eget mejlprogram: din e-postadress, ditt nätverks offentliga IP-adress, att filen är över 10 GB, när mejlet kom fram och det du själv skriver. Amazons mejltjänst (SES) tar emot det i Stockholm och sparar det krypterat i vila, men Amazon kan läsa det. Din egen mejlleverantör sparar också en kopia, i din skickat-mapp.',
             ],
           ],
         },
@@ -1386,7 +1390,7 @@ export const sv: Messages = {
           name: "Vår server, i minnet",
           kept: "Medan sidorna är öppna, och upp till en minut efter",
           never:
-            "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem efter ett av våra Slack-kommandon.",
+            "Din fil, dess namn, exakta storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem efter ett av våra Slack-kommandon.",
           lines: [
             [
               "",
@@ -1394,7 +1398,7 @@ export const sv: Messages = {
             ],
             [
               "",
-              "Om avsändaren tillåter vårt relä, och länkarna som avsändaren tillät det för var för sig. Den skriver aldrig in dem i sin logg.",
+              "Om avsändaren tillåter vårt relä, och länkarna som avsändaren tillät det för var för sig. I ett nätverk utan undantag visar det att filens utfyllda storlek är högst lika stor som för 10 GB, aldrig den exakta storleken. Den skriver aldrig in dem i sin logg.",
             ],
             [
               "",
@@ -1620,7 +1624,7 @@ export const sv: Messages = {
         [
           "Din sida anmäler sina länkar",
           "Länk-ID:na, ditt val om reläet, länkarna du har tillåtit reläet för och din IP-adress.",
-          "Länk-ID:na, ditt val om reläet och länkarna du har tillåtit reläet för, i minnet, medan din sida är öppen.",
+          "Länk-ID:na, ditt val om reläet och länkarna du har tillåtit reläet för, i minnet, medan din sida är öppen. I ett nätverk utan undantag visar ett tillstånd att filens utfyllda storlek är högst lika stor som för 10 GB.",
           "Att en avsändare anmälde sig, och hur många länkar.",
           "Ingenting.",
         ],
@@ -1676,7 +1680,7 @@ export const sv: Messages = {
     never: [
       [
         "Din fil",
-        "Varken innehållet, storleken, filtypen eller filnamnet, om du inte skriver dem efter ett av våra Slack-kommandon.",
+        "Varken innehållet, den exakta storleken, filtypen eller filnamnet, om du inte skriver dem efter ett av våra Slack-kommandon.",
       ],
       [
         "Din hemlighet",
@@ -1704,7 +1708,7 @@ export const sv: Messages = {
       ],
       [
         "Avsändarens val om reläet",
-        "Om avsändaren tillåter vårt relä, för hela sändningen eller för enskilda länkar, så att vi bara ger mottagare tillgång till det när avsändaren gör det. För en fil över 10 GB tillåter avsändarens sida det aldrig, vilket för oss ser ut som en avsändare som inte tillåter det eller som bockar ur rutan. Vi glömmer det inom en minut efter att avsändarens sida har stängts, och skriver aldrig in det i våra loggar.",
+        "Om avsändaren tillåter vårt relä, för hela sändningen eller för enskilda länkar, så att vi bara ger mottagare tillgång till det när avsändaren gör det. För en fil över 10 GB tillåter avsändarens sida det aldrig, vilket för oss ser ut som en avsändare som inte tillåter det eller som bockar ur rutan. I ett nätverk utan undantag visar ett tillstånd också att filens utfyllda storlek (storleken den skickas med, som inte är hemlig) är högst lika stor som för 10 GB. Den exakta storleken får vi aldrig veta. Vi glömmer det inom en minut efter att avsändarens sida har stängts, och skriver aldrig in det i våra loggar.",
       ],
       [
         "Hur varje anslutning gick",
@@ -1734,7 +1738,7 @@ export const sv: Messages = {
     relayLog:
       "Vårt relä, som kan föra den låsta filen vidare när två webbläsare inte kan ansluta direkt, för ingen logg över trafiken. Vi slår bara på en för att åtgärda ett fel eller stoppa missbruk. Loggen sparar då för varje vidarebefordrad anslutning båda IP-adresserna och portarna, när anslutningen började och slutade och hur mycket data som gick igenom. Aldrig namn, nycklar eller fildata. Vi stänger av den och raderar den inom 7 dagar. Dessutom loggar reläet adresserna som når det på port 80 medan det förnyar sitt certifikat, några sekunder ungefär varannan månad. Det är Let's Encrypts kontroller och skannrar på internet, aldrig webbläsare, och de raderas inom ungefär fem veckor.",
     relayMail:
-      "Vårt relä tar filer upp till 10 GB. För en större fil erbjuder vår sändarsida en länk för att be oss häva gränsen. Den öppnar ditt eget mejlprogram med ett meddelande till limit@relay.fidant.se, med ditt nätverks offentliga IP-adress ifylld, och inget skickas förrän du skickar det. Mejlet innehåller din e-postadress, ditt nätverks offentliga IP-adress och det du själv skriver, och din egen mejlleverantör sparar en kopia i din skickat-mapp. Amazons mejltjänst (SES) tar emot det i Stockholm, kontrollerar det mot skräppost och virus och sparar det krypterat i vila. Det är inte totalkrypterat, så Amazon kan läsa det. Det raderas 30 dagar efter att det kom fram. Vår server skickar eller läser inte det här mejlet, och inget svarar på det automatiskt. Vi kan läsa det och svara från vår egen mejl.",
+      "Vårt relä tar filer upp till 10 GB. För en större fil erbjuder vår sändarsida en länk för att be oss häva gränsen. Den öppnar ditt eget mejlprogram med ett meddelande till limit@relay.fidant.se, med ditt nätverks offentliga IP-adress ifylld, och inget skickas förrän du skickar det. Mejlet innehåller din e-postadress, ditt nätverks offentliga IP-adress och det du själv skriver. Det visar att du hade en fil över gränsen och när mejlet kom fram. Din egen mejlleverantör sparar en kopia i din skickat-mapp. Amazons mejltjänst (SES) tar emot det i Stockholm, kontrollerar det mot skräppost och virus och sparar det krypterat i vila. Det är inte totalkrypterat, så Amazon kan läsa det. Det raderas 30 dagar efter att det kom fram. Vår server skickar eller läser inte det här mejlet, och inget svarar på det automatiskt. Vi kan läsa det och svara från vår egen mejl.",
     limitsHeading: "Det här kan vi inte skydda dig mot",
     limits: [
       "Den som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",

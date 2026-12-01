@@ -244,8 +244,8 @@ function trustsForwarding(remote: string | undefined, proxies: BlockList | undef
 /**
  * The address a socket counts against for the per-address cap. X-Forwarded-For is trusted only
  * from a peer `trustsForwarding` accepts, and only its rightmost entry, which that proxy wrote.
- * IPv6 clients are keyed by their /64, since one host usually owns a whole /64. The result is used
- * only as a map key and is never logged.
+ * IPv6 clients are keyed by their /64, since one host usually owns a whole /64. The result is a
+ * key in in-memory counts and goes back to its own socket in `network`; it is never logged.
  */
 export function clientAddress(
   remote: string | undefined,
