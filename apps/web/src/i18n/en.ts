@@ -294,9 +294,9 @@ export const en = {
         "When they open it, the file goes from your browser to theirs, encrypted the whole way.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
-    serverHeading: "What our server knows",
+    serverHeading: "What our server and the CDN know",
     neverHeading: "Our server never gets",
-    seesHeading: "Our server and, in part, the CDN see",
+    seesHeading: "Our server and the CDN see",
     relayNote:
       "If the two browsers can't connect directly, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. The relay then sees roughly how big the file is, and can't unlock it. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
     caveat: "The catch: since nothing is stored, keep your tab open until the file has arrived.",
@@ -1715,7 +1715,7 @@ export const en = {
       ],
       ["Recipients' names", "Not the names you give the people you send to."],
     ] as ReadonlyArray<readonly [string, string]>,
-    seesHeading: "What our server and, in part, the CDN see",
+    seesHeading: "What our server and the CDN see",
     sees: [
       [
         "Your IP address and browser details",

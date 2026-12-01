@@ -251,9 +251,9 @@ export const sv: Messages = {
         "När de öppnar den går filen från din webbläsare till deras, krypterad hela vägen.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
-    serverHeading: "Vad vår server vet",
+    serverHeading: "Vad vår server och CDN:et vet",
     neverHeading: "Vår server får aldrig",
-    seesHeading: "Vår server och delvis CDN:et ser",
+    seesHeading: "Vår server och CDN:et ser",
     relayNote:
       "Om de två webbläsarna inte kan ansluta direkt kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då via det i stället, fortfarande krypterad. Reläet ser då ungefär hur stor filen är, men kan inte låsa upp den. Hur filen än går frågar varje webbläsare reläet om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop.",
     caveat: "Haken: eftersom inget sparas måste fliken vara öppen tills filen har kommit fram.",
@@ -1676,7 +1676,7 @@ export const sv: Messages = {
       ],
       ["Mottagarnas namn", "Inte namnen du ger dem du skickar till."],
     ],
-    seesHeading: "Det här ser vår server och delvis CDN:et",
+    seesHeading: "Det här ser vår server och CDN:et",
     sees: [
       [
         "Din IP-adress och uppgifter om din webbläsare",
