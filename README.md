@@ -49,8 +49,9 @@ A link works once: after a confirmed delivery, opening it again shows "This link
 
 - Random link IDs, and encrypted signaling messages it passes between browsers to set up the connection. It cannot read them, except for a link it emails, so it cannot see or change the connection details (SDP, ICE candidates, DTLS fingerprints).
 - The IP addresses of the browsers that connect to it, as any web server does.
+- Each request Slack sends when someone runs one of our Slack commands, whole and in memory only while it is answered, with whatever was typed after the command. After Slack's signature check over the whole request, it reads only `command`, `response_url`, `channel_name`, `team_domain` and `ssl_check`, and logs nothing about it (see `docs/how-fidant-works.md`, "Starting from Slack").
 
-It never sees keys, file content, file names, sizes or types, except that for a link it emails it sees that link's key (see `docs/how-fidant-works.md`):
+It never sees keys, file content, file names, sizes or types, except that for a link it emails it sees that link's key, and that it sees whatever someone types by mistake after one of our Slack commands (see `docs/how-fidant-works.md`). The three points below hold for everything else:
 
 - Each link's secret is in the URL fragment (the part after `#`). Browsers don't send the fragment to the server.
 - The file, its name, size and type travel only over the encrypted connection between the two browsers.

@@ -1112,8 +1112,8 @@ export const en = {
       slack: {
         heading: "Starting from Slack",
         body: [
-          "Our Slack app has three commands: /fidant and /send-secret open the Share a secret page, and /send-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no bot or buttons. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, and Slack's address for replying there. Its reply, which only you see, links to the page with those names and that address after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
-          "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
+          "Our Slack app has three commands: /fidant and /send-secret open the Share a secret page, and /send-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no bot or buttons. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
+          "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
         ],
       },
       site: {
@@ -1401,7 +1401,8 @@ export const en = {
         channel: {
           name: "Where you paste the link",
           kept: "As long as that service keeps messages",
-          never: "Fidant never sees this message.",
+          never:
+            "Fidant never sees this message, unless you paste the link after one of our Slack commands.",
           lines: [
             [
               "self",
@@ -1412,7 +1413,8 @@ export const en = {
         server: {
           name: "Our server, in memory",
           kept: "While the pages are open, and up to a minute after",
-          never: "Your file, its name, size or type, or the secret or its length.",
+          never:
+            "Your file, its name, size or type, or the secret or its length, unless someone types them after one of our Slack commands.",
           lines: [
             ["", "Both IP addresses, the link ID and which page is paired with which link."],
             [
@@ -1689,11 +1691,11 @@ export const en = {
     never: [
       [
         "Your file",
-        "Not the contents, size or type, and not the file name unless you type it after one of our Slack commands.",
+        "Not the contents, size, type or file name, unless you type them after one of our Slack commands.",
       ],
       [
         "Your secret",
-        "Not a secret you share from the Share a secret page, and not its length: every shared secret is padded to the same size before it leaves your browser.",
+        "Not a secret you share from the Share a secret page, unless you type it after one of our Slack commands, and not its length: every shared secret is padded to the same size before it leaves your browser.",
       ],
       [
         "The key",
@@ -1737,7 +1739,7 @@ export const en = {
       ],
       [
         "A Slack command",
-        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names and Slack's address for replying there go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it.",
+        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",

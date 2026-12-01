@@ -1064,8 +1064,8 @@ export const sv: Messages = {
       slack: {
         heading: "Att börja i Slack",
         body: [
-          "Vår Slack-app har tre kommandon: /fidant och /send-secret öppnar sidan Dela en hemlighet, och /send-file sidan Skicka en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har ingen bot och inga knappar. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen och den adressen efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
-          "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",
+          "Vår Slack-app har tre kommandon: /fidant och /send-secret öppnar sidan Dela en hemlighet, och /send-file sidan Skicka en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har ingen bot och inga knappar. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen, den adressen och tiden efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
+          "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår lastbalanserare och server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",
         ],
       },
       site: {
@@ -1350,7 +1350,8 @@ export const sv: Messages = {
         channel: {
           name: "Där du klistrar in länken",
           kept: "Så länge den tjänsten sparar meddelanden",
-          never: "Fidant ser aldrig det meddelandet.",
+          never:
+            "Fidant ser aldrig det meddelandet, om du inte klistrar in länken efter ett av våra Slack-kommandon.",
           lines: [
             [
               "self",
@@ -1361,7 +1362,8 @@ export const sv: Messages = {
         server: {
           name: "Vår server, i minnet",
           kept: "Medan sidorna är öppna, och upp till en minut efter",
-          never: "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd.",
+          never:
+            "Din fil, dess namn, storlek eller typ, eller hemligheten eller dess längd, om inte någon skriver dem efter ett av våra Slack-kommandon.",
           lines: [
             [
               "",
@@ -1651,11 +1653,11 @@ export const sv: Messages = {
     never: [
       [
         "Din fil",
-        "Varken innehållet, storleken eller filtypen, och inte filnamnet om du inte skriver det efter ett av våra Slack-kommandon.",
+        "Varken innehållet, storleken, filtypen eller filnamnet, om du inte skriver dem efter ett av våra Slack-kommandon.",
       ],
       [
         "Din hemlighet",
-        "Varken hemligheten du delar från sidan Dela en hemlighet eller dess längd: varje delad hemlighet fylls ut till samma storlek innan den lämnar din webbläsare.",
+        "Varken hemligheten du delar från sidan Dela en hemlighet, om du inte skriver den efter ett av våra Slack-kommandon, eller dess längd: varje delad hemlighet fylls ut till samma storlek innan den lämnar din webbläsare.",
       ],
       [
         "Nyckeln",
@@ -1699,7 +1701,7 @@ export const sv: Messages = {
       ],
       [
         "Ett Slack-kommando",
-        "Om du kör ett av våra Slack-kommandon berättar Slack för oss att någon i din arbetsyta körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot, som vi aldrig använder eller sparar. Bara kanalens och arbetsytans namn och Slacks adress för att svara där går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det.",
+        "Om du kör ett av våra Slack-kommandon berättar Slack för oss att någon i din arbetsyta körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot, som vi aldrig använder eller sparar. Bara kanalens och arbetsytans namn, Slacks adress för att svara där och tiden går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det.",
       ],
     ],
     keepHeading: "Vad vi sparar",
