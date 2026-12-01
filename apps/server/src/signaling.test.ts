@@ -64,7 +64,7 @@ type Client = {
   closed: Promise<number>;
 };
 
-/** Opens a WebSocket to /signal, checks its hello and queues the messages after it. */
+/** Opens a WebSocket to /signal, checks its `hello` and `network` and queues the messages after it. */
 async function connect(url = `ws://localhost:${port}/signal`, mail = false): Promise<Client> {
   const socket = new WebSocket(url);
   const queue: ServerMessage[] = [];
@@ -2231,7 +2231,7 @@ test("closes a client that floods pings and never reads the pongs", async (t) =>
   assert.ok(accepted[0]?.destroyed, "the server kept queueing pongs");
 });
 
-/** Opens a ws socket, with its options, checks its hello and queues the messages after it. */
+/** Opens a ws socket, with its options, checks its `hello` and `network` and queues the messages after it. */
 async function wsClient(
   t: { after(fn: () => void): void },
   url: string,

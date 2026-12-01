@@ -302,7 +302,7 @@ test("serves over https with a generated certificate", async () => {
 });
 
 /**
- * Opens a /signal socket on a TLS server and returns its raw text frames after the hello.
+ * Opens a /signal socket on a TLS server and returns its raw text frames after `hello` and `network`.
  * Adds the socket to `opened` before connecting, so a caller's `finally` can close it even
  * when this throws.
  */

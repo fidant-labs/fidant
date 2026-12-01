@@ -864,6 +864,8 @@ test("one mutation of a valid message never throws, and what is accepted parses 
     { t: "token", link, token },
     { t: "resume", link, attempt, token },
     { t: "resume", link, attempt },
+    { t: "network", address: "203.0.113.7", relayExempt: false },
+    { t: "network", address: "2001:db8:1:2::/64", relayExempt: true },
   ];
   for (const message of valid) {
     const raw = JSON.stringify(message);
