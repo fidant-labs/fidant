@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ServerMessage } from "@fidant/protocol";
 import type { Recipient, SenderState } from "@fidant/transfer/sender-state";
-import { allDelivered, createSender, type Sender } from "./sender.ts";
+import { allDelivered, createSender, type Sender, signalingUrlFor } from "./sender.ts";
 import { type Fakes, fakes, hasTurn, openInfo, silentChannel } from "./sender-fakes.ts";
 
 type Harness = Fakes & { sender: Sender };
@@ -42,6 +42,12 @@ async function start(
   harness = { ...f, sender };
   return harness;
 }
+
+test("fidant.se signals where its pages do, and any other origin on its own /signal", () => {
+  assert.equal(signalingUrlFor("https://fidant.se"), "wss://sto.signal.fidant.se/signal");
+  assert.equal(signalingUrlFor("https://localhost:8443"), "wss://localhost:8443/signal");
+  assert.equal(signalingUrlFor("https://fidant.eu"), "wss://fidant.eu/signal");
+});
 
 test("hosts with turn false and no turnLinks without a grant", async () => {
   const h = await start(true);

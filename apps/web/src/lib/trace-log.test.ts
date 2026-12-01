@@ -331,6 +331,7 @@ test("no secret, address, name, token, credential or whole ID from any message r
       { t: "peer-closed", link },
       { t: "link-removed", link },
       { t: "socket-closed", code: 1006 },
+      { t: "page-loaded", link },
     );
     const text = JSON.stringify(log);
     for (const [name, value] of Object.entries(canaries)) {
@@ -339,6 +340,17 @@ test("no secret, address, name, token, credential or whole ID from any message r
     }
     assert.ok(text.includes('"link00"'), `${role} log names the link's prefix`);
   }
+});
+
+test("a loaded recipient page adds the CDN's line, with the link ID's prefix, still kept", () => {
+  const log = play("recipient", { t: "address-bar" }, { t: "page-loaded", link: LINK });
+  assert.deepEqual(log.entries.at(-1), {
+    at: T0 + 1,
+    what: { kind: "cdnPath", link: "abc123" },
+    until: { kind: "stated", how: "cdnReports" },
+  });
+  assert.ok(!JSON.stringify(log).includes(LINK));
+  assert.equal(tracesLeft(log), 2);
 });
 
 /** More ended lines than the log keeps. */

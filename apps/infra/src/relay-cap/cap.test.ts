@@ -238,7 +238,7 @@ test("config comes from the environment and refuses to run without it", () => {
     BUDGET_USD: "20",
     USD_PER_GB: "0.09",
     RELAYS: '["sto"]',
-    STATUS_URL: "https://fidant.se/relay-status",
+    STATUS_URL: "https://sto.signal.fidant.se/relay-status",
   };
   assert.deepEqual(configFromEnv(env), {
     boxes,
@@ -246,7 +246,7 @@ test("config comes from the environment and refuses to run without it", () => {
     budgetUsd: 20,
     usdPerGb: 0.09,
     relays: ["sto"],
-    statusUrl: "https://fidant.se/relay-status",
+    statusUrl: "https://sto.signal.fidant.se/relay-status",
   });
   for (const [name, key] of [
     ["ALLOWANCE_BYTES", "allowanceBytes"],
@@ -260,7 +260,9 @@ test("config comes from the environment and refuses to run without it", () => {
   }
   assert.throws(() => configFromEnv({ ...env, RELAYS: '"sto"' }), /RELAYS/);
   assert.throws(() => configFromEnv({ ...env, RELAYS: '[""]' }), /RELAYS/);
-  assert.throws(() => configFromEnv({ ...env, STATUS_URL: "http://fidant.se/relay-status" }));
+  assert.throws(() =>
+    configFromEnv({ ...env, STATUS_URL: "http://sto.signal.fidant.se/relay-status" }),
+  );
   for (const bad of [
     [],
     [{ box: "", openPorts: open, cappedPorts: closed }],
@@ -311,7 +313,7 @@ const config: CapConfig = {
   boxes,
   ...price,
   relays: ["sto"],
-  statusUrl: "https://fidant.se/relay-status",
+  statusUrl: "https://sto.signal.fidant.se/relay-status",
 };
 const now = new Date("2026-11-24T12:00:00Z");
 
@@ -491,17 +493,20 @@ test("reading the relay status passes an abort signal and never throws", async (
       return response();
     };
   const ok = () => new Response('[{"id":"sto","up":true}]', { headers: { "content-type": json } });
-  assert.deepEqual(await readStatus("https://fidant.se/relay-status", answering(ok)), [
+  assert.deepEqual(await readStatus("https://sto.signal.fidant.se/relay-status", answering(ok)), [
     { id: "sto", up: true },
   ]);
   assert.ok(seen[0]?.signal instanceof AbortSignal);
   const spa = () =>
     new Response("<!doctype html>", { headers: { "content-type": "text/html; charset=utf-8" } });
-  assert.equal(await readStatus("https://fidant.se/relay-status", answering(spa)), undefined);
+  assert.equal(
+    await readStatus("https://sto.signal.fidant.se/relay-status", answering(spa)),
+    undefined,
+  );
   const failing: typeof fetch = async () => {
     throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
   };
-  assert.equal(await readStatus("https://fidant.se/relay-status", failing), undefined);
+  assert.equal(await readStatus("https://sto.signal.fidant.se/relay-status", failing), undefined);
   const brokenBody = () =>
     new Response(
       new ReadableStream({
@@ -512,7 +517,7 @@ test("reading the relay status passes an abort signal and never throws", async (
       { headers: { "content-type": json } },
     );
   assert.equal(
-    await readStatus("https://fidant.se/relay-status", answering(brokenBody)),
+    await readStatus("https://sto.signal.fidant.se/relay-status", answering(brokenBody)),
     undefined,
   );
 });
@@ -569,7 +574,10 @@ test("a status body over 64 KiB is not read to the end", async () => {
       }),
       { headers: { "content-type": json } },
     );
-  assert.equal(await readStatus("https://fidant.se/relay-status", async () => huge()), undefined);
+  assert.equal(
+    await readStatus("https://sto.signal.fidant.se/relay-status", async () => huge()),
+    undefined,
+  );
   assert.ok(pulled < 20, `pulled ${pulled} chunks`);
 });
 
@@ -579,13 +587,16 @@ test("reading the relay status refuses redirects", async () => {
     seen.push(init);
     throw new TypeError("fetch failed");
   };
-  assert.equal(await readStatus("https://fidant.se/relay-status", redirecting), undefined);
+  assert.equal(
+    await readStatus("https://sto.signal.fidant.se/relay-status", redirecting),
+    undefined,
+  );
   assert.equal(seen[0]?.redirect, "error");
 });
 
 test("the cap runs before the status is fetched, and a failing cap still logs the status", async () => {
   const order: string[] = [];
-  const runConfig = { ...config, statusUrl: "https://fidant.se/relay-status" };
+  const runConfig = { ...config, statusUrl: "https://sto.signal.fidant.se/relay-status" };
   const status = async () => {
     order.push("status");
     return undefined;
