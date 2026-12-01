@@ -161,7 +161,8 @@
 //   link refuses and closes it with no ask. Without `turn-up` the attempt runs
 //   on and only notes `stalled`.
 // - `allow` answers the ask: the recipient gets `relay`, the grant, which
-//   lasts for the link and which no reset clears, and the effects are `host`
+//   lasts for the link and which no reset clears (only `grants-refused` drops
+//   it), and the effects are `host`
 //   (send `host` again, now with the link in `turnLinks`) and then a refusal of
 //   the waiting attempt with "turn", which makes the recipient's page join
 //   again. The order matters: the server must hold the grant before that join.
@@ -170,6 +171,11 @@
 //   (`allowRelay`, as when it was ticked after the attempt joined) is answered
 //   the same way at once, so no ask shows: `close`, then `allow`'s effects.
 //   `left`, `server-lost` and the next join take an ask away without a grant.
+// - `grants-refused` drops every grant: the server refused a `host` with
+//   `turnLinks`, as a server from before 0036 does after a rollback. The next
+//   `host` then leaves the field out, so the links stay hosted and only the
+//   grants are lost (FID-449). No effects: the server closes the socket, and
+//   the reconnect hosts again.
 // - Removing a recipient is always allowed. If it was mid-transfer, the
 //   result includes a close effect.
 // - A recipient added with an email address starts at mail "sending"; `email`
@@ -318,6 +324,8 @@ export type SenderAction =
   | { type: "stalled"; linkId: string; allowRelay?: boolean }
   /** The sender allows our relay for the asking link, or without `linkId` for every asking link. */
   | { type: "allow"; linkId?: string }
+  /** The server refused a `host` that carried `turnLinks`: every grant is dropped. */
+  | { type: "grants-refused" }
   | { type: "declined"; linkId: string }
   | { type: "unsendable"; linkId: string }
   /** The two pages run different frame versions; `older` is the one that must reload. */
@@ -483,6 +491,19 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       return next;
     });
     return { state: changed ? { recipients } : state, effects };
+  }
+  if (action.type === "grants-refused") {
+    if (!state.recipients.some((r) => r.relay)) {
+      return { state, effects: [] };
+    }
+    const recipients = state.recipients.map((r) => {
+      if (!r.relay) {
+        return r;
+      }
+      const { relay, ...rest } = r;
+      return rest;
+    });
+    return { state: { recipients }, effects: [] };
   }
   if (action.type === "allow") {
     const effects: SenderEffect[] = [{ type: "host" }];
