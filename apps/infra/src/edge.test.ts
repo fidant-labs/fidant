@@ -305,6 +305,54 @@ test("the answer gets the headers, a 404 status and a type, whichever request th
   }
 });
 
+test("only the send page's addresses may also connect to https://hooks.slack.com, whichever request the event carries", () => {
+  const csp = `${securityHeaders["content-security-policy"]} https://hooks.slack.com`;
+  for (const target of [
+    "/send",
+    "/send/file",
+    "/send/secret",
+    "/sv/skicka",
+    "/sv/skicka/fil",
+    "/sv/skicka/hemlighet",
+    "/se%6Ed",
+  ]) {
+    for (const request of [onRequest(target), viewer(target)]) {
+      const answer = onResponse(request, 200, {});
+      assert.equal(answer.headers["content-security-policy"]?.value, csp, target);
+    }
+  }
+  for (const target of ["/", "/how", "/sv/om", "/r/abc", "/nope", "/assets/app.js", "/send.js"]) {
+    for (const request of [onRequest(target), viewer(target)]) {
+      const answer = onResponse(request, 200, {});
+      assert.equal(
+        answer.headers["content-security-policy"]?.value,
+        securityHeaders["content-security-policy"],
+        target,
+      );
+    }
+  }
+  for (const target of ["/send/", "/secret", "/sv/hemlighet"]) {
+    assert.equal(
+      onRequest(target).headers["content-security-policy"]?.value,
+      securityHeaders["content-security-policy"],
+      target,
+    );
+  }
+});
+
+test("a visitor's x-fidant-page cannot give another page the send page's connect-src", () => {
+  for (const sent of ["page", "receive", "file", "404"]) {
+    for (const target of ["/how", "/nope", "/r/abc", "/pages/how/index.html"]) {
+      const answer = onResponse(viewer(target, { "x-fidant-page": sent }), 200, {});
+      assert.equal(
+        answer.headers["content-security-policy"]?.value,
+        securityHeaders["content-security-policy"],
+        `${sent} ${target}`,
+      );
+    }
+  }
+});
+
 test("a visitor's x-fidant-page cannot change what a file is served as", () => {
   for (const sent of ["404", "receive", "page"]) {
     const answer = onResponse(

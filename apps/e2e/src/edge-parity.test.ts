@@ -70,6 +70,11 @@ const signals = JSON.parse(
   readFileSync(new URL("../../web/signals.json", import.meta.url), "utf8"),
 ) as { url: string }[];
 const signalOrigin = new URL(signals[0]?.url ?? "").origin;
+/** The server's CSP with the signaling origin added to its connect-src, or to one of its own. */
+const withSignal = (csp = "") =>
+  csp.includes("; connect-src 'self'")
+    ? csp.replace("; connect-src 'self'", `; connect-src 'self' ${signalOrigin}`)
+    : `${csp}; connect-src 'self' ${signalOrigin}`;
 
 const cases: [string, Record<string, string>?][] = [
   ["/"],
@@ -183,7 +188,7 @@ test("the edge function answers every case as serveStatic does, but for its one 
       );
       assert.equal(
         shared["content-security-policy"],
-        `${expected.headers["content-security-policy"]}; connect-src 'self' ${signalOrigin}`,
+        withSignal(expected.headers["content-security-policy"]),
         what,
       );
       assert.equal(got.status, expected.status, what);

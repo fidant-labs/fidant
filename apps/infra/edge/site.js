@@ -56,6 +56,15 @@ const PAGES = [
   "/sv/sakerhet",
   "/sv/villkor",
 ];
+// The send page posts a link through Slack's response_url (decision 0032, "The post").
+const SEND = [
+  "/pages/send/index.html",
+  "/pages/send/file/index.html",
+  "/pages/send/secret/index.html",
+  "/pages/sv/skicka/index.html",
+  "/pages/sv/skicka/fil/index.html",
+  "/pages/sv/skicka/hemlighet/index.html",
+];
 const RELAY_SECRET = "/relay-secret/";
 const KINDS = ["receive", "page"];
 const TYPES = {
@@ -254,6 +263,12 @@ function viewerResponse(request, response) {
     response.statusDescription = "Not Found";
   }
   const headers = withHeaders(response.headers);
+  const served = decision.kind === "page" ? decision.uri : request.uri;
+  if (kind === "page" && SEND.includes(served)) {
+    headers["content-security-policy"] = {
+      value: `${HEADERS["content-security-policy"]} https://hooks.slack.com`,
+    };
+  }
   const type = kind === "file" ? TYPES[decision.ext] : TYPES[".html"];
   headers["content-type"] = { value: type || "application/octet-stream" };
   if (kind === "receive") {

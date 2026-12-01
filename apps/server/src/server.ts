@@ -31,6 +31,20 @@ const securityHeaders = {
   "x-content-type-options": "nosniff",
 };
 
+/** The send page posts a link through Slack's response_url (decision 0032, "The post"). */
+const sendPages = new Set([
+  "/send",
+  "/send/file",
+  "/send/secret",
+  "/sv/skicka",
+  "/sv/skicka/fil",
+  "/sv/skicka/hemlighet",
+]);
+const sendPageHeaders = {
+  ...securityHeaders,
+  "content-security-policy": `${securityHeaders["content-security-policy"]}; connect-src 'self' https://hooks.slack.com`,
+};
+
 /** Lowercase segments only, so a redirect built from it can never name another host. */
 const pagePath = /^(?:\/[a-z]+(?:-[a-z]+)*)*\/?$/;
 const moved: Record<string, string> = {
@@ -59,6 +73,7 @@ export function serveStatic(root: string) {
     status: number,
     file: string,
     headers: Record<string, string> = {},
+    security: Record<string, string> = securityHeaders,
   ): Promise<void> => {
     try {
       const body = await readFile(file);
@@ -68,7 +83,7 @@ export function serveStatic(root: string) {
           ? "public, max-age=31536000, immutable"
           : "no-cache",
         ...headers,
-        ...securityHeaders,
+        ...security,
       });
       res.end(body);
     } catch {
@@ -120,7 +135,8 @@ export function serveStatic(root: string) {
       const target = moved[path] ?? path;
       if (await isFile(join(base, pageFile(target)))) {
         if (target === pathname) {
-          await send(res, 200, join(base, pageFile(target)));
+          const security = sendPages.has(target) ? sendPageHeaders : securityHeaders;
+          await send(res, 200, join(base, pageFile(target)), {}, security);
         } else {
           res.writeHead(301, { location: target + url.search, ...securityHeaders }).end();
         }
