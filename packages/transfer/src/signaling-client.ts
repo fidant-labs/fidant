@@ -44,6 +44,13 @@ export type SignalingClient = {
   close(): void;
 };
 
+/**
+ * How long a sender waits before hosting again after `already-hosted`: after a socket drop
+ * with no close frame the server holds the old socket's links until it notices (up to about
+ * a minute), so the sender asks again until it has them all.
+ */
+export const REHOST_AFTER_MS = 5000;
+
 /** A message as an observer sees it: one the client sent or one it received. */
 export type SignalMessage = ["sent", ClientMessage] | ["received", ServerMessage];
 

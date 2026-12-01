@@ -55,7 +55,11 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function start(relay: boolean, setupTimeoutMs?: number): Promise<Harness> {
+async function start(
+  relay: boolean,
+  setupTimeoutMs?: number,
+  rehostAfterMs?: number,
+): Promise<Harness> {
   const sent: ClientMessage[] = [];
   const peers: Harness["peers"] = [];
   // Wakes a join waiting for its peer, which comes after the signal key's WebCrypto derivation.
@@ -87,6 +91,7 @@ async function start(relay: boolean, setupTimeoutMs?: number): Promise<Harness> 
     relay,
     log() {},
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
+    ...(rehostAfterMs !== undefined && { rehostAfterMs }),
     connect: () => client,
     rtc: fakeRtc(configs),
     createPeer(options) {
@@ -320,4 +325,48 @@ test("removing an active recipient closes its connection once and drops its link
   assert.equal(peer.closed, true);
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
   assert.equal(h.sender.state().recipients.length, 0);
+});
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("already-hosted hosts again after the delay, while the server keeps answering it", async () => {
+  const h = await start(false, undefined, 20);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const hosts = () => h.sent.filter((m) => m.t === "host").length;
+  const before = hosts();
+  h.receive({ t: "error", code: "already-hosted" });
+  assert.equal(hosts(), before, "nothing is sent at once");
+  await wait(60);
+  assert.equal(hosts(), before + 1);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
+  h.receive({ t: "error", code: "already-hosted" });
+  await wait(60);
+  assert.equal(hosts(), before + 2);
+  // Taken: no answer, so no further host.
+  await wait(60);
+  assert.equal(hosts(), before + 2);
+});
+
+test("close clears a pending re-host", async () => {
+  const h = await start(false, undefined, 20);
+  h.open();
+  h.sender.add("Anna");
+  h.receive({ t: "error", code: "already-hosted" });
+  const before = h.sent.length;
+  h.sender.close();
+  await wait(60);
+  assert.equal(h.sent.length, before);
+});
+
+test("a new socket's host replaces a pending re-host", async () => {
+  const h = await start(false, undefined, 20);
+  h.open();
+  h.sender.add("Anna");
+  h.receive({ t: "error", code: "already-hosted" });
+  h.open();
+  const before = h.sent.length;
+  await wait(60);
+  assert.equal(h.sent.length, before);
 });

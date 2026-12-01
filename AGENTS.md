@@ -1,6 +1,6 @@
 # Fidant
 
-Secure file transfer. Files are encrypted in the sender's browser, and no infrastructure (our servers, hosts, relays, email) can read file content, except through a peer-to-peer link that Fidant emails or text typed by mistake after a Slack command (see Invariants). Email is off until verified transfers need it (`docs/decisions/0030-email-off-until-verified-transfers.md`). Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
+Secure file transfer. Files are encrypted in the sender's browser, or in the `fidant` command on the sender's computer when it sends the file itself, and no infrastructure (our servers, hosts, relays, email) can read file content, except through a peer-to-peer link that Fidant emails or text typed by mistake after a Slack command (see Invariants). Email is off until verified transfers need it (`docs/decisions/0030-email-off-until-verified-transfers.md`). Verified transfers add BankID identity, a signed receipt, and a tamper-evident audit log.
 
 Planning lives in Linear: workspace `fidant`, team `FID`, issue keys like `FID-21`.
 
