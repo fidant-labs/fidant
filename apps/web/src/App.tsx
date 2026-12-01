@@ -162,11 +162,16 @@ export function App({
   const [sendReport, setSendReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [secretReport, setSecretReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
-  // Bumped by "Send a new file or secret": each send page clears itself when it changes, and a
-  // report from before it reads as idle.
-  const [newSends, setNewSends] = useState(0);
-  const sendStatus = heldStatus(sendReport, newSends);
-  const secretStatus = heldStatus(secretReport, newSends);
+  // "Send a new file or secret": `count` is bumped each time, so each send page clears itself and a
+  // report from before it reads as idle. `opens` is the mode it opens and `at` the place it opens
+  // it on; any later navigation makes a new place, so that page no longer counts as opened by it.
+  const [newSend, setNewSend] = useState<{
+    count: number;
+    opens: SendMode;
+    at: Place | undefined;
+  }>({ count: 0, opens: "send", at: undefined });
+  const sendStatus = heldStatus(sendReport, newSend.count);
+  const secretStatus = heldStatus(secretReport, newSend.count);
   const sendOpen = sendStatus === "active";
   const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
@@ -224,12 +229,14 @@ export function App({
     if (sendStatus === "active" || secretStatus === "active") {
       return;
     }
-    setNewSends((n) => n + 1);
+    let at = place;
     if (route !== "send") {
       // Past navigate(): its link rule still holds the lock that this render ends.
       history.pushState(null, "", localizedPath(FILE_HREF, lang) + chat);
-      setPlace(where());
+      at = where();
+      setPlace(at);
     }
+    setNewSend((last) => ({ count: last.count + 1, opens: "send", at }));
   };
   // Without Web Crypto the send, secret and receive pages show only the secure-connection screen.
   const holdsTransfer = route === "send" || route === "secret" || route === "receive";
@@ -343,7 +350,10 @@ export function App({
                 chat={chat}
                 locked={lock !== undefined}
                 onStatus={setSendReport}
-                newSend={newSends}
+                newSend={{
+                  count: newSend.count,
+                  opens: newSend.opens === "send" && newSend.at === place,
+                }}
                 onNewSend={startNewSend}
                 preview={preview?.send}
                 shown={route === "send"}
@@ -357,7 +367,10 @@ export function App({
                 chat={chat}
                 locked={lock !== undefined}
                 onStatus={setSecretReport}
-                newSend={newSends}
+                newSend={{
+                  count: newSend.count,
+                  opens: newSend.opens === "secret" && newSend.at === place,
+                }}
                 onNewSend={startNewSend}
                 preview={preview?.secret}
                 shown={route === "secret"}

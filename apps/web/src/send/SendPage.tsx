@@ -281,8 +281,12 @@ export function SendPage({
    * (lib/send-lock.ts).
    */
   onStatus(report: SendReport): void;
-  /** Changes each time the sender starts a new send, from either mode: the page then clears itself. */
-  newSend: number;
+  /**
+   * The sender's new sends (App). `count` changes each time the sender starts one, from either
+   * mode: the page then clears itself. `opens` is true while this page is the one the latest new
+   * send opened, on that new send's own place: the page then takes focus.
+   */
+  newSend: { count: number; opens: boolean };
   /** "Send a new file or secret": clears both modes' pages and opens file mode (App). */
   onNewSend(): void;
   preview?: SendPreview | undefined;
@@ -1059,38 +1063,41 @@ export function SendPage({
     setNotifyAnswer(undefined);
     setContinued(false);
     setCue(null);
-    const box = document.getElementById("secret-text");
+    const box = document.getElementById(id("text"));
     if (text && box instanceof HTMLTextAreaElement) {
       box.value = "";
       setTextLength(0);
     }
-    if (text) {
-      return;
-    }
+  };
+  // The page a new send opened glides to its top and focuses its file picker or text box.
+  const takeFocus = () => {
     // After the render that brings back the picker and drops steps 2 and 3, and after App has moved
     // focus to the page's heading. Preact runs App's effects in a task it queues from the next frame,
     // from a frame callback asked for before this one, so a task queued from this one comes after.
     requestAnimationFrame(() =>
       setTimeout(() => {
-        const top = document.getElementById("choose");
+        const top = document.getElementById(id("choose"));
         if (top) {
           glideTo(top);
         }
-        document.getElementById("file")?.focus({ preventScroll: true });
+        document.getElementById(id(text ? "text" : "file"))?.focus({ preventScroll: true });
       }),
     );
   };
-  // Only a new send after the page mounted clears it. The file page is the exception: a new send
-  // opens it, so when it mounts with a count above 0 the new send is what mounted it, and it still
-  // takes focus. Before paint: the click's render already ends the lock, so a clear after it would
-  // show the old send for a frame next to a toggle that is on.
-  const [cleared, setCleared] = useState(text ? newSend : 0);
+  // Only a new send after the page mounted clears it: a page that mounts during one has nothing to
+  // clear. Before paint: the click's render already ends the lock, so a clear after it would show
+  // the old send for a frame next to a toggle that is on. The page that new send opened takes focus,
+  // whether it was mounted already or the new send mounted it, and only on that new send's place.
+  const [cleared, setCleared] = useState(newSend.count);
   useLayoutEffect(() => {
-    if (newSend !== cleared) {
-      setCleared(newSend);
+    if (newSend.count !== cleared) {
+      setCleared(newSend.count);
       startOver();
     }
-  }, [newSend]);
+    if (newSend.opens) {
+      takeFocus();
+    }
+  }, [newSend.count, newSend.opens]);
 
   const hasRecipients = sender.recipients.length > 0;
   // A label while the file can still be changed, plain text once the list locks it.
