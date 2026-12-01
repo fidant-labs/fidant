@@ -124,6 +124,10 @@ const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.std
 if (sending && !menuOpen && names.length > 0) {
   fail("--to needs the menu; without it the command makes one link.");
 }
+if (sending && menuOpen && values.wait !== undefined) {
+  // The menu waits until the sender quits; taking --wait here would silently drop it.
+  fail("--wait only applies without the menu (-y).");
+}
 
 if (sending) {
   const { checkReach } = await import("./reach.ts");
