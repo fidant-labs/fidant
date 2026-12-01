@@ -95,7 +95,7 @@ Three limits, from the softest to the hardest:
 ### The size check in the sender's page
 
 - The size is the size the link sends. The relay is off by default and asked for per link (0036, `docs/decisions/0036-relay-off-by-default.md`). A link over 10 GB never gets it: the box can't be ticked while such a file is chosen, so `host` carries `turn: false` and leaves the link out of `turnLinks`, and the page shows no question. At a stall with `turn-up`, the page does what 0036 says for a question nobody answers: it reports `path` with `failed`, sends no `refuse`, and the recipient waits. So from the first `host` that names it, the link sends what a link whose sender never allowed the relay sends.
-- For a file, the box can be ticked only while one is chosen and fits. Choosing, replacing or removing the file unticks the box, whatever the new file's size, and if it was ticked, the page sends `host` with `turn: false`, as unticking it by hand does. A `network` message that ends an exemption unticks it the same way. So every `host` follows what the sender did, never the size.
+- For a file, the box can be ticked only while one is chosen and fits. Choosing, replacing or removing the file unticks the box, whatever the new file's size, and if it was ticked, the page sends `host` with `turn: false`, as unticking it by hand does. A `network` message that ends an exemption unticks it the same way. That `host` comes at every change of file, whatever its size, so it says nothing about the size.
 - Instead of the question, the card says that our relay carries files up to 10 GB, so this file arrives only if the two browsers can connect directly, with the email link below and no sound or notification. It says so only when the attempt has no direct route.
 - A link that continues after a drop checks the whole size, not the rest.
 
@@ -153,7 +153,7 @@ Three limits, from the softest to the hardest:
 - From FID-397, `/privacy` says that exempt companies' address ranges are kept in AWS while their entry runs, and on the relay box.
 - FID-219's three windows and escalating steps wait for verified accounts. This record has one window and one step.
 - The recipient of a link over 10 GB that has no direct route waits, as for a question nobody answers, until the sender removes it or leaves. Anything the page sent to end that wait would differ from what a sender who never allows the relay sends.
-- A sender who ticks the box and then chooses, replaces or removes the file loses the tick, whatever the new file's size, and ticks the box again to allow the relay.
+- A sender who ticks the box and then chooses, replaces or removes the file loses the tick, whatever the new file's size, and ticks the box again to allow the relay. Nothing announces the untick: the box sits under the folded "Connection options".
 - 0021's cap, its alarms and its budget don't change. The month running out still closes the relay until the 1st (FID-124 question 3).
 
 ### Replacements to 0006, 0007 and 0013
