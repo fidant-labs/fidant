@@ -10,11 +10,11 @@ import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import type { Construct } from "constructs";
 import {
   euPagesBucket,
-  pagesBucket,
   primaryDomain,
   signalName,
   signals,
   siteDistributionId,
+  siteDistributionOutput,
   zoneNames,
 } from "./config.ts";
 
@@ -22,24 +22,14 @@ export const edgeFunctionFile = fileURLToPath(new URL("../edge/site.js", import.
 
 export type PagesStackProps = StackProps & { certificateIds: Record<string, string> };
 
-const pagesBucketProps: s3.BucketProps = {
-  versioned: true,
-  blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-  encryption: s3.BucketEncryption.S3_MANAGED,
-  enforceSSL: true,
-  removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
-};
-
 export class PagesStack extends Stack {
   constructor(scope: Construct, id: string, props: PagesStackProps) {
     super(scope, id, props);
 
-    const bucket = new s3.Bucket(this, "Pages", {
-      bucketName: pagesBucket(this.account),
-      ...pagesBucketProps,
+    const bucket = s3.Bucket.fromBucketAttributes(this, "Pages", {
+      bucketName: euPagesBucket(this.account),
+      region: "eu-north-1",
     });
-    // Kept when the origin moves to FidantPagesBucket, since edges can still read here until then (0045).
-    bucket.policy?.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     for (const zone of zoneNames) {
       const name = zone.replace(/(^|\.)(\w)/g, (_, _dot, letter: string) => letter.toUpperCase());
@@ -124,6 +114,9 @@ export class PagesStack extends Stack {
       new CfnOutput(this, `${name}DistributionName`, {
         value: distribution.distributionDomainName,
       });
+      if (site) {
+        new CfnOutput(this, siteDistributionOutput, { value: distribution.distributionId });
+      }
     }
   }
 }
@@ -134,7 +127,11 @@ export class PagesBucketStack extends Stack {
 
     const bucket = new s3.Bucket(this, "Pages", {
       bucketName: euPagesBucket(this.account),
-      ...pagesBucketProps,
+      versioned: true,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
     });
     // Written here because CDK's own grant would need a reference across stacks and regions.
     bucket.addToResourcePolicy(
