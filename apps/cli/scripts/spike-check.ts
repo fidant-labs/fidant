@@ -1,4 +1,4 @@
-// FID-519 spike check: `fidant send` delivers a file to the unmodified receive
+// FID-519 spike check: `fidant <file>` without the menu delivers a file to the unmodified receive
 // page in headless Chromium. Needs a running local server (`PORT=8460 pnpm
 // start`) and Playwright's Chromium (`pnpm --filter @fidant/e2e exec
 // playwright install chromium`).
@@ -39,7 +39,7 @@ async function run(browser: Browser, dir: string, name: string, bytes: Buffer): 
   const path = join(dir, name);
   await writeFile(path, bytes);
   const started = performance.now();
-  const child = spawn(process.execPath, [main, "send", path, "--origin", origin, "--wait", "2"], {
+  const child = spawn(process.execPath, [main, path, "--origin", origin, "--wait", "2"], {
     env: { ...process.env, NODE_EXTRA_CA_CERTS: join(certs, "cert.pem") },
     stdio: ["ignore", "pipe", "pipe"],
   });

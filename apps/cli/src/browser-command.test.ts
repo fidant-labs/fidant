@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { runBrowser } from "./browser-command.ts";
+import type { Handoff, HandoffEnd, HandoffFailure, HandoffOptions } from "./handoff.ts";
+
+const ORIGIN = "https://fidant.test";
+let dir = "";
+let path = "";
+
+before(async () => {
+  dir = await mkdtemp(join(tmpdir(), "fidant-browser-"));
+  path = join(dir, "notes.txt");
+  await writeFile(path, "hello\n");
+});
+
+after(() => rm(dir, { recursive: true, force: true }));
+
+/** Runs the command's --browser side with a fake handoff start, and collects what it prints. */
+async function run(start: (options: HandoffOptions) => Promise<Handoff>, filePath = path) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runBrowser({
+    path: filePath,
+    origin: ORIGIN,
+    waitMs: 5000,
+    open: false,
+    start,
+    out: (line) => out.push(line),
+    err: (line) => err.push(line),
+  });
+  return { code, out, err };
+}
+
+/** A handoff that ends at once as given. */
+function endingWith(end: HandoffEnd, failure?: HandoffFailure) {
+  return async (options: HandoffOptions): Promise<Handoff> => ({
+    port: 1234,
+    token: "t".repeat(43),
+    done: Promise.resolve(end),
+    failure,
+    close: () => options.file.close(),
+  });
+}
+
+test("a port it can't listen on is said in one line and closes the file", async () => {
+  let file: HandoffOptions["file"] | undefined;
+  const result = await run(async (options) => {
+    file = options.file;
+    throw Object.assign(new Error("listen EADDRINUSE: address already in use 127.0.0.1"), {
+      code: "EADDRINUSE",
+    });
+  });
+  assert.equal(result.code, 1);
+  assert.deepEqual(result.err, ["fidant: could not listen on 127.0.0.1: EADDRINUSE"]);
+  assert.deepEqual(result.out, []);
+  assert.ok(file);
+  // A closed handle refuses to read.
+  await assert.rejects(file.read(Buffer.alloc(1), 0, 1, 0));
+});
+
+test("a read error while handing the file over says so and stops", async () => {
+  const start = endingWith("failed", { during: "read", reason: "EIO" });
+  const result = await run(start);
+  assert.equal(result.code, 1);
+  assert.deepEqual(result.err, [
+    `fidant: could not read ${path} while handing it over: EIO; stopped.`,
+  ]);
+});
+
+test("a server error after listening says so and stops", async () => {
+  const start = endingWith("failed", { during: "server", reason: "ECONNRESET" });
+  const result = await run(start);
+  assert.equal(result.code, 1);
+  assert.deepEqual(result.err, [
+    "fidant: the handoff's server on 127.0.0.1 failed: ECONNRESET; stopped.",
+  ]);
+});
+
+test("an unreadable file is refused before anything listens", {
+  skip: process.getuid?.() === 0 ? "root reads every file" : false,
+}, async () => {
+  const unreadable = join(dir, "secret.txt");
+  await writeFile(unreadable, "no peeking\n");
+  await chmod(unreadable, 0o000);
+  let started = false;
+  const result = await run(async () => {
+    started = true;
+    throw new Error("must not start");
+  }, unreadable);
+  assert.equal(result.code, 1);
+  assert.equal(started, false);
+  assert.deepEqual(result.err, [`fidant: cannot read ${unreadable}: EACCES`]);
+});
+
+test("a handed file exits 0", async () => {
+  const start = endingWith("handed");
+  const result = await run(start);
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.err, []);
+});
+
+test("a name the send page would refuse is refused before anything listens", async () => {
+  // Three spaces in a row and a right-to-left override, which the page refuses (fileProblem).
+  for (const name of ["a   b.txt", "invoice‮fdp.exe"]) {
+    const refused = join(dir, name);
+    await writeFile(refused, "hello\n");
+    let started = false;
+    const result = await run(async () => {
+      started = true;
+      throw new Error("must not start");
+    }, refused);
+    assert.equal(result.code, 1, name);
+    assert.equal(started, false, name);
+    assert.deepEqual(result.out, [], name);
+    assert.deepEqual(
+      result.err,
+      [
+        "fidant: the send page can't take this file's name: it has characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
+      ],
+      name,
+    );
+  }
+});

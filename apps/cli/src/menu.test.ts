@@ -102,10 +102,7 @@ function fakeIo(createSender: MenuIo["createSender"]) {
   } as unknown as MenuIo;
   /** Whether the terminal is back as it was: cooked mode, cursor shown, main screen. */
   const restored = () => !stdin.raw && screen.at(-1)?.endsWith("\x1b[?25h\x1b[?1049l") === true;
-  /**
-   * Resolves once the menu has taken the terminal. runMenu stats the file first, which can take
-   * more than one turn of the event loop on a busy machine, so a test waits for raw mode instead.
-   */
+  /** Resolves once the menu has taken the terminal, so a test waits for raw mode. */
   const started = async () => {
     const deadline = Date.now() + 4000;
     while (!stdin.raw) {
@@ -126,6 +123,7 @@ test("a sender that fails to start quits with 1 and its error, the terminal rest
   const ran = runMenu(
     {
       path: file,
+      size: 1,
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna"],
@@ -151,7 +149,12 @@ for (const [signal, code] of [
   test(`${signal} restores the terminal and exits with ${code}`, { timeout: 5000 }, async () => {
     const fake = fakeIo(failing);
     void runMenu(
-      { path: file, origin: "https://fidant.test", signalingUrl: "wss://fidant.test/signal" },
+      {
+        path: file,
+        size: 1,
+        origin: "https://fidant.test",
+        signalingUrl: "wss://fidant.test/signal",
+      },
       fake.io,
     );
     await fake.started();
@@ -170,7 +173,12 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
   }, async () => {
     const fake = fakeIo(failing);
     void runMenu(
-      { path: file, origin: "https://fidant.test", signalingUrl: "wss://fidant.test/signal" },
+      {
+        path: file,
+        size: 1,
+        origin: "https://fidant.test",
+        signalingUrl: "wss://fidant.test/signal",
+      },
       fake.io,
     );
     await fake.started();
@@ -187,7 +195,12 @@ test("quitting removes the handlers and restores the terminal once", {
 }, async () => {
   const fake = fakeIo(failing);
   const ran = runMenu(
-    { path: file, origin: "https://fidant.test", signalingUrl: "wss://fidant.test/signal" },
+    {
+      path: file,
+      size: 1,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+    },
     fake.io,
   );
   await fake.started();
