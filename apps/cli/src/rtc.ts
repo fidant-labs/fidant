@@ -9,9 +9,9 @@
 // - setLocalDescription() with no argument: the polyfill ignores it. Here it
 //   makes the offer or the answer the signaling state calls for, as browsers
 //   do, so localDescription is set when the promise resolves.
-// - restartIce: not supported by the polyfill; it still throws, and peer.ts
-//   treats that as an old browser (no relay added to a running connection, no
-//   recovery). sender.ts falls back to the relay with a new join instead.
+// - restartIce: not supported by the polyfill; it still throws. sender.ts
+//   never asks for one: it falls back to the relay, and recovers a dropped
+//   transfer, with a new attempt that the recipient's page joins instead.
 // - The fingerprint check stays on: libdatachannel refuses a DTLS certificate
 //   that differs from the remote SDP's fingerprint.
 

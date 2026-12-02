@@ -83,12 +83,21 @@
 //   server said a relay is up (`turn-up`) and the peer reports a stall with no
 //   open channel, the page stops that timeout, keeps its peer and socket and
 //   says it waits for the sender to allow our relay, with no deadline and no
-//   Try again. `refused` with `turn` means the sender allowed it: unless the
-//   channel is open, a new attempt starts by itself, at most MAX_TURN_RESTARTS times
-//   until the recipient next presses a button that starts one. Reaching the
-//   code step doesn't reset that count, so a server that forges the message
-//   gets no more connections than that without a click. `host-gone`, any other
+//   Try again. `refused` with `turn` means the sender allowed it: before the
+//   channel opens, a new attempt starts by itself. `host-gone`, any other
 //   refusal and a dropped socket end the wait as they end an attempt.
+// - Once the channel is open, `refused` with `turn` means a sender that can't
+//   restart ICE (the `fidant` command) lost the connection and asks for a new
+//   join. Without the safety number, the page aborts the transfer, waits for
+//   receiveFile to hand back the part it kept, and only then starts a new
+//   attempt, which continues the file from that part. Starting it earlier would
+//   throw the part away. With the safety number on it is ignored, since a new
+//   connection needs a new number, which only the recipient's Try again starts.
+//   Both kinds of new attempt count together, at most MAX_TURN_RESTARTS until
+//   the recipient next presses a button that starts one; past that the attempt
+//   ends on the failed view, keeping its part for Try again. Reaching the code
+//   step doesn't reset that count, so a server that forges the message gets no
+//   more connections than that without a click.
 // - When the data channel opens with the safety number on, the page shows the
 //   number before anything about the file, and receiveFile holds the offer
 //   until the recipient said it matches and the sender's page said so too.
@@ -105,7 +114,7 @@
 // peer stays up for a moment so that frame reaches the sender, which closes
 // the channel itself. "Try again" starts a fresh attempt with a new socket and
 // a new peer, and hands it the part a lost connection kept (see
-// lib/receive-file.ts). Only an attempt that ends on the failed view keeps it,
+// lib/receive-file.ts), as does a new join after `refused` with `turn`. Only an attempt that ends on the failed view keeps it,
 // and not one that ended as "differed" (keepsPart in lib/receive-problem.ts).
 //
 // The secret stays in this tab (it is never stripped from the address bar in
@@ -148,6 +157,7 @@ import type { FileOffer, Resumable } from "../lib/receive-file.ts";
 import { ReceiveError, receiveFile } from "../lib/receive-file.ts";
 import {
   createRestartWatch,
+  endsAttempt,
   joinedAction,
   joinsAgain,
   onSocketClose,
@@ -309,6 +319,15 @@ type Attempt = {
   relayUp?: boolean;
   /** Waiting for the sender to allow our relay: no connect timeout, and a lost peer changes nothing. */
   asking?: boolean;
+  /** Set once the data channel opened with the safety number on. */
+  check?: boolean;
+  /**
+   * The sender asked for a new join once the channel was open (`refused` with `turn`): the
+   * transfer is aborted, and receiveFile's rejection, which hands back the kept part, starts it.
+   */
+  rejoining?: boolean;
+  /** receiveFile rejected with a lost connection and the attempt waits for `host-gone` (lost()). */
+  receiveFailed?: boolean;
   /** Set once the attempt reached its final view. Later events are ignored. */
   ended: boolean;
   /** The final view, set when finish() ends the attempt. */
@@ -509,8 +528,9 @@ export function ReceivePage({
     // closed, `host-gone` arrives within moments of the drop, before or after
     // it; wait for it so the message says why.
     const lost = () => {
-      // While asking, the dead peer is kept until the sender answers or goes away.
-      if (!current() || keepsDeadPeer(attempt)) {
+      // While asking, the dead peer is kept until the sender answers or goes away. While joining
+      // again, receiveFile's rejection starts the new attempt.
+      if (!current() || keepsDeadPeer(attempt) || attempt.rejoining) {
         return;
       }
       if (attempt.saidDiffers) {
@@ -523,7 +543,12 @@ export function ReceivePage({
       }
       attempt.abort.abort(new Error("connection lost"));
       attempt.timers.push(
-        setTimeout(() => finish({ s: "failed", problem: lostMessage() }), HOST_GONE_GRACE_MS),
+        setTimeout(() => {
+          // A `turn` that arrived meanwhile hands the attempt to receiveFile's rejection.
+          if (endsAttempt(attempt)) {
+            finish({ s: "failed", problem: lostMessage() });
+          }
+        }, HOST_GONE_GRACE_MS),
       );
     };
     // A short transfer can end before the path resolves, so this checks the attempt, not current().
@@ -621,6 +646,10 @@ export function ReceivePage({
     });
     /** Goes on without a socket that can take the attempt back, as before decision 0033. */
     const without = (hasToken: boolean) => {
+      // Joining again: the rejection starts the new attempt, which opens its own socket.
+      if (!endsAttempt(attempt)) {
+        return;
+      }
       switch (
         onSocketClose({
           channelOpen: attempt.channelOpen,
@@ -655,7 +684,8 @@ export function ReceivePage({
     };
     signaling.onClose(({ code, byClient }) => {
       trace({ t: "socket-closed", code });
-      if (byClient || !current()) {
+      // While joining again the new attempt opens its own socket.
+      if (byClient || !current() || attempt.rejoining) {
         return;
       }
       if (!opened) {
@@ -845,14 +875,25 @@ export function ReceivePage({
           void attempt.peer?.handleRelay(message.data);
           break;
         case "refused":
-          // The sender allowed our relay: join again to get its credentials. Checked first,
-          // because the sender has signaled by then.
+          // Before the channel opens, the sender allowed our relay: join again to get its
+          // credentials. After, the sender can't restart ICE and asks for a new join. Checked
+          // first, because the sender has signaled by then.
           if (message.reason === "turn") {
             const next = current()
               ? turnRefused(attempt, turnRestarts, MAX_TURN_RESTARTS)
               : "ignore";
             if (next === "restart") {
               start(rejoins, turnRestarts + 1);
+            } else if (next === "rejoin") {
+              attempt.rejoining = true;
+              if (attempt.receiveFailed) {
+                // receiveFile already rejected, during lost()'s wait for `host-gone`, and
+                // keptRef holds its part.
+                start(rejoins, turnRestarts + 1);
+              } else {
+                // Its rejection keeps the part and then starts the new attempt.
+                attempt.abort.abort(new Error("joining again"));
+              }
             } else if (next === "fail") {
               finish({ s: "failed", problem: lostMessage() });
             }
@@ -864,7 +905,8 @@ export function ReceivePage({
           // Once the channel is open, `busy` answers a repeated `join` (the server's cap, or
           // an older sender's page), and so does any refusal after `host-gone`: the sender's
           // socket is gone, so it is the server's answer to a `join` that crossed it. The
-          // transfer goes on without the server.
+          // transfer goes on without the server. While joining again, any of them is the answer to
+          // a `join` that crossed the sender's `turn`, and the rejection starts the new attempt.
           if (!takesRefusal(attempt, message.reason)) {
             break;
           }
@@ -921,6 +963,7 @@ export function ReceivePage({
         attempt.resuming = true;
       }
       attempt.channelOpen = true;
+      attempt.check = info.check;
       if (attempt.asking) {
         // ICE connected after the waiting view went up: drop the waiting text.
         setView({ s: "connecting" });
@@ -1016,7 +1059,11 @@ export function ReceivePage({
             finish({ s: "failed", problem: "save" });
           } else if (reason === "outdated" || reason === "peer-outdated") {
             outdated(reason);
+          } else if (attempt.rejoining && current()) {
+            // Only now, with the part kept above: start() hands it to the new attempt.
+            start(rejoins, turnRestarts + 1);
           } else {
+            attempt.receiveFailed = true;
             lost();
           }
         },
