@@ -318,14 +318,14 @@ jobs:
             fi
             case "$stack" in
             *_IN_PROGRESS)
-              echo "::error::$1 is $stack, so nothing is uploaded; $rerun once the stack has settled"
+              echo "::error::$1 is $stack, so nothing is uploaded; $rerun, once the stack has settled"
               exit 1
               ;;
             esac
           }
           settled FidantPages us-east-1
           if ! id=$(aws cloudformation describe-stacks --stack-name FidantPages --region us-east-1 --query "Stacks[0].Outputs[?OutputKey=='SiteDistributionId'].OutputValue | [0]" --output text 2>/dev/null) || ! [[ $id =~ ^E[0-9A-Z]{12,14}$ ]]; then
-            echo "::error::could not read the fidant.se distribution's ID from FidantPages's outputs, so nothing is uploaded; $rerun once FidantPages has its SiteDistributionId output"
+            echo "::error::could not read the fidant.se distribution's ID from FidantPages's outputs, so nothing is uploaded; $rerun, once FidantPages has its SiteDistributionId output"
             exit 1
           fi
           settled FidantPagesBucket eu-north-1
@@ -339,11 +339,11 @@ jobs:
           fi
           echo "uploaded the web client to FidantPagesBucket's bucket"
           if ! inv=$(aws cloudfront create-invalidation --distribution-id "$id" --paths '/*' --query Invalidation.Id --output text 2>/dev/null) || [ -z "$inv" ] || [ "$inv" = None ]; then
-            echo "::error::the web client is uploaded, but the fidant.se distribution was not invalidated, so its edges may serve the old pages for up to a day; $rerun to invalidate them"
+            echo "::error::the web client is uploaded, but the fidant.se distribution was not invalidated, so its edges may serve the old pages for up to a day; $rerun, to invalidate them"
             exit 1
           fi
           if ! aws cloudfront wait invalidation-completed --distribution-id "$id" --id "$inv" 2>/dev/null; then
-            echo "::error::the web client is uploaded, but invalidation $inv of the fidant.se distribution was not seen to complete, so its edges may serve the old pages for up to a day; $rerun to invalidate them"
+            echo "::error::the web client is uploaded, but invalidation $inv of the fidant.se distribution was not seen to complete, so its edges may serve the old pages for up to a day; $rerun, to invalidate them"
             exit 1
           fi
           echo "invalidated every path of the fidant.se distribution"

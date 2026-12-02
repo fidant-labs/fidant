@@ -665,6 +665,7 @@ test("an upload that cannot read the fidant.se distribution's ID, or reads one o
     "E123",
     `E${"A".repeat(15)}`,
     siteDistributionId.toLowerCase(),
+    `E${siteDistributionId.slice(1).toLowerCase()}`,
     `${siteDistributionId} x`,
     `${siteDistributionId}\nE1U5RQF7T870K0`,
   ]) {
@@ -673,7 +674,7 @@ test("an upload that cannot read the fidant.se distribution's ID, or reads one o
     assert.deepEqual(calls, [...skipped, ...checked.slice(0, 2)], distribution);
     assert.equal(
       stdout,
-      `live already names sha256:new\n::error::could not read the fidant.se distribution's ID from FidantPages's outputs, so nothing is uploaded; ${rerun} once FidantPages has its SiteDistributionId output\n`,
+      `live already names sha256:new\n::error::could not read the fidant.se distribution's ID from FidantPages's outputs, so nothing is uploaded; ${rerun}, once FidantPages has its ${siteDistributionOutput} output\n`,
       distribution,
     );
     assert.equal(stderr, "", distribution);
@@ -706,7 +707,7 @@ test("an invalidation that fails or names no ID ends red after the upload, and p
     assert.deepEqual(calls, [...skipped, ...checked, ...uploaded, created], invalidation);
     assert.equal(
       stdout,
-      `live already names sha256:new\n${uploadedLine}::error::the web client is uploaded, but the fidant.se distribution was not invalidated, so its edges may serve the old pages for up to a day; ${rerun} to invalidate them\n`,
+      `live already names sha256:new\n${uploadedLine}::error::the web client is uploaded, but the fidant.se distribution was not invalidated, so its edges may serve the old pages for up to a day; ${rerun}, to invalidate them\n`,
       invalidation,
     );
     assert.equal(stderr, "", invalidation);
@@ -719,7 +720,7 @@ test("an invalidation not seen to complete ends red after the upload, and prints
   assert.deepEqual(calls, [...skipped, ...uploading]);
   assert.equal(
     stdout,
-    `live already names sha256:new\n${uploadedLine}::error::the web client is uploaded, but invalidation ${invalidation} of the fidant.se distribution was not seen to complete, so its edges may serve the old pages for up to a day; ${rerun} to invalidate them\n`,
+    `live already names sha256:new\n${uploadedLine}::error::the web client is uploaded, but invalidation ${invalidation} of the fidant.se distribution was not seen to complete, so its edges may serve the old pages for up to a day; ${rerun}, to invalidate them\n`,
   );
   assert.equal(stderr, "");
 });
@@ -737,7 +738,7 @@ test("while FidantPages's status ends in _IN_PROGRESS the upload fails before an
     assert.deepEqual(calls, [...skipped, "describe-stacks FidantPages"], pages);
     assert.equal(
       stdout,
-      `live already names sha256:new\n::error::FidantPages is ${pages}, so nothing is uploaded; ${rerun} once the stack has settled\n`,
+      `live already names sha256:new\n::error::FidantPages is ${pages}, so nothing is uploaded; ${rerun}, once the stack has settled\n`,
     );
     assert.equal(stderr, "", pages);
   }
@@ -770,7 +771,7 @@ test("while FidantPagesBucket's status ends in _IN_PROGRESS the upload fails bef
     assert.deepEqual(calls, [...skipped, ...checked], bucketStack);
     assert.equal(
       stdout,
-      `live already names sha256:new\n::error::FidantPagesBucket is ${bucketStack}, so nothing is uploaded; ${rerun} once the stack has settled\n`,
+      `live already names sha256:new\n::error::FidantPagesBucket is ${bucketStack}, so nothing is uploaded; ${rerun}, once the stack has settled\n`,
     );
     assert.equal(stderr, "", bucketStack);
   }
