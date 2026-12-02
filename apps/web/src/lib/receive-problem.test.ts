@@ -105,13 +105,28 @@ test("waitsForRelay only when a relay is up and the channel never opened", () =>
   assert.equal(waitsForRelay({ channelOpen: false }), false);
 });
 
-test("turnRefused restarts a bounded number of times and never once the channel is open", () => {
+test("turnRefused restarts a bounded number of times before the channel opens", () => {
   for (const restarts of [0, 3]) {
     assert.equal(turnRefused({ channelOpen: false }, restarts, 4), "restart");
   }
   assert.equal(turnRefused({ channelOpen: false }, 4, 4), "fail");
-  assert.equal(turnRefused({ channelOpen: true }, 0, 4), "ignore");
-  assert.equal(turnRefused({ channelOpen: true }, 4, 4), "ignore");
+  // The safety number doesn't change it before the channel opens.
+  assert.equal(turnRefused({ channelOpen: false, check: true }, 0, 4), "restart");
+});
+
+test("turnRefused joins again once the channel is open, within the same bound", () => {
+  for (const restarts of [0, 3]) {
+    assert.equal(turnRefused({ channelOpen: true }, restarts, 4), "rejoin");
+    assert.equal(turnRefused({ channelOpen: true, check: false }, restarts, 4), "rejoin");
+  }
+  assert.equal(turnRefused({ channelOpen: true }, 4, 4), "fail");
+});
+
+test("turnRefused never joins again with the safety number on or while already joining again", () => {
+  for (const restarts of [0, 4]) {
+    assert.equal(turnRefused({ channelOpen: true, check: true }, restarts, 4), "ignore");
+    assert.equal(turnRefused({ channelOpen: true, rejoining: true }, restarts, 4), "ignore");
+  }
 });
 
 test("keepsDeadPeer holds only while asking and the channel never opened", () => {

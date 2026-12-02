@@ -111,6 +111,23 @@ test("captures text frames as they are and binary frames decoded", () => {
   assert.deepEqual([...(captures[3]?.bytes ?? [])], [0, 1, 254, 255]);
 });
 
+test("captures a control frame's payload: ping and pong data decoded, a close reason as text", () => {
+  const ws = "wss://localhost:51234/signal";
+  const records: ObservationRecord[] = [
+    { type: "control-sent", time, url: ws, opcode: "ping", payload: "U0VDUkVU", base64: true },
+    { type: "control-received", time, url: ws, opcode: "pong", payload: "U0VDUkVU", base64: true },
+    { type: "control-sent", time, url: ws, opcode: "close", code: 4000, payload: "SECRET" },
+  ];
+  assert.deepEqual(shown(recordCaptures(file, records)), [
+    `${file}#1 control-sent.url = ${ws}`,
+    `${file}#1 control-sent.payload = SECRET`,
+    `${file}#2 control-received.url = ${ws}`,
+    `${file}#2 control-received.payload = SECRET`,
+    `${file}#3 control-sent.url = ${ws}`,
+    `${file}#3 control-sent.payload = SECRET`,
+  ]);
+});
+
 test("captures a console message's page URL and text", () => {
   const records: ObservationRecord[] = [{ type: "console", time, url, text: "fidant: key=SECRET" }];
   assert.deepEqual(shown(recordCaptures(file, records)), [

@@ -45,16 +45,27 @@ export function keepsDeadPeer(attempt: {
 }
 
 /**
- * What `refused` with `turn` does: nothing once the channel is open, else a new attempt, and after
- * `max` such restarts the failure view. Our server forwards the message and so can forge it, which
- * is why the page stops restarting by itself.
+ * What `refused` with `turn` does. Before the channel opens it means the sender allowed our relay:
+ * a new attempt. Once it is open it means the sender can't restart ICE after a drop (the `fidant`
+ * command) and asks for a new join: the page ends the attempt, keeping its part, and joins again
+ * as a new attempt that continues the file. With the safety number on it changes nothing once the
+ * channel is open, since a new connection needs a new number, which only the recipient starts;
+ * nor does a second one while the page is already joining again. Either kind counts towards `max`,
+ * after which the attempt ends on the failed view. Our server forwards the message and so can
+ * forge it, which is why the page stops restarting by itself.
  */
 export function turnRefused(
-  attempt: { channelOpen: boolean },
+  attempt: { channelOpen: boolean; check?: boolean | undefined; rejoining?: boolean | undefined },
   restarts: number,
   max: number,
-): "ignore" | "restart" | "fail" {
-  return attempt.channelOpen ? "ignore" : restarts < max ? "restart" : "fail";
+): "ignore" | "restart" | "rejoin" | "fail" {
+  if (!attempt.channelOpen) {
+    return restarts < max ? "restart" : "fail";
+  }
+  if (attempt.check || attempt.rejoining) {
+    return "ignore";
+  }
+  return restarts < max ? "rejoin" : "fail";
 }
 
 /** A busy refusal while a part is kept means the sender's page still holds the last connection, so Try again can continue it. */

@@ -32,6 +32,26 @@ test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .n
   );
 });
 
+test("the command image installs the node-datachannel prebuild of apps/cli's version, on the pinned node", () => {
+  const cli = JSON.parse(
+    readFileSync(new URL("../../../cli/package.json", import.meta.url), "utf8"),
+  ) as { dependencies: Record<string, string> };
+  const version = cli.dependencies["node-datachannel"];
+  assert.match(version ?? "", /^\d+\.\d+\.\d+$/, "apps/cli pins node-datachannel exactly");
+  const dockerfile = readFileSync(
+    new URL("../../networks/cli/Dockerfile", import.meta.url),
+    "utf8",
+  );
+  const installed = [...dockerfile.matchAll(/@node-datachannel\/[\w$-]+@([^"\s]+)/g)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(installed, [version]);
+  // Built on the image node/Dockerfile pins, which compose.yaml passes in.
+  assert.match(dockerfile, /^ARG NODE_IMAGE\nFROM \$\{NODE_IMAGE\}$/m);
+  const compose = readFileSync(new URL("../../networks/compose.yaml", import.meta.url), "utf8");
+  assert.match(compose, /^ {8}NODE_IMAGE: \$\{FIDANT_E2E_NODE_IMAGE:\?\}$/m);
+});
+
 test("winningJournald takes the last value read and lists the files", () => {
   const output = [
     "# /etc/systemd/journald.conf",
