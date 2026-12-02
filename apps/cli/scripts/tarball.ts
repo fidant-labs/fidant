@@ -1,7 +1,14 @@
 // Bundles the fidant command into one release tarball, dist/fidant-<version>.tgz (FID-527).
 // The bundle holds main.ts and everything it imports (@fidant/protocol, @fidant/transfer), so the
-// tarball installs with `npm install -g` and no checkout. node-datachannel stays outside it: it
-// ships a native binary per platform, which npm picks when it installs the tarball.
+// tarball installs with no checkout. node-datachannel stays outside it: it ships a native binary per
+// platform, which npm picks when it installs the tarball.
+//
+// The tarball carries an npm-shrinkwrap.json with the versions and integrity hashes that
+// pnpm-lock.yaml resolves for node-datachannel's tree (FID-573). npm follows it only as the root
+// project's lockfile: `npm ci --omit=dev --ignore-scripts` in the unpacked tarball installs exactly
+// those packages, and refuses one whose hash differs. `npm install -g` of the tarball ignores it,
+// because npm 11 strips `_hasShrinkwrap` from a local tarball's manifest (@npmcli/package-json's
+// `_attributes` step), so it resolves node-datachannel's dependency ranges against the registry.
 //
 //   pnpm --filter @fidant/cli tarball
 
@@ -10,6 +17,7 @@ import { chmod, copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promise
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { load } from "js-yaml";
 
 const cliDir = fileURLToPath(new URL("..", import.meta.url));
 const repoRoot = join(cliDir, "..", "..");
@@ -38,9 +46,139 @@ export function releasePackage(cli: CliPackage, nodeMajor: number) {
     private: true,
     type: "module",
     bin: { fidant: "dist/fidant.mjs" },
-    files: ["dist"],
+    // npm pack leaves out npm-shrinkwrap.json unless files names it.
+    files: ["dist", "npm-shrinkwrap.json"],
     engines: { node: `>=${nodeMajor}` },
     dependencies: { "node-datachannel": nodeDataChannel },
+  };
+}
+
+type LockPackage = {
+  resolution: { integrity?: string; tarball?: string; type?: string };
+  engines?: Record<string, string>;
+  os?: string[];
+  cpu?: string[];
+  libc?: string[];
+  hasBin?: boolean;
+};
+type LockSnapshot = {
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+};
+type Lockfile = {
+  lockfileVersion: string;
+  importers: Record<string, { dependencies?: Record<string, { version: string }> }>;
+  packages: Record<string, LockPackage>;
+  snapshots: Record<string, LockSnapshot>;
+};
+
+/** pnpm leaves out the tarball URL of a package from the default registry; npm's lockfile names it. */
+function registryTarball(name: string, version: string) {
+  return `https://registry.npmjs.org/${name}/-/${name.split("/").pop()}-${version}.tgz`;
+}
+
+/**
+ * The release's npm-shrinkwrap.json: every package in the release's dependency tree, at the version
+ * and with the integrity hash that pnpm-lock.yaml resolves for apps/cli, placed flat in node_modules.
+ * Throws on anything it can't pin that way rather than leaving it to npm to resolve.
+ */
+export function releaseShrinkwrap(
+  release: Omit<ReturnType<typeof releasePackage>, "dependencies"> & {
+    dependencies: Record<string, string>;
+  },
+  lockfileText: string,
+  importer = "apps/cli",
+) {
+  const lock = load(lockfileText) as Lockfile;
+  if (lock.lockfileVersion !== "9.0") {
+    throw new Error(`pnpm-lock.yaml has lockfileVersion ${lock.lockfileVersion}, not 9.0`);
+  }
+  const locked = lock.importers[importer]?.dependencies ?? {};
+  const roots = Object.entries(release.dependencies).map(([name, version]) => {
+    if (locked[name]?.version !== version) {
+      throw new Error(
+        `pnpm-lock.yaml resolves ${name} for ${importer} to ${locked[name]?.version}, not ${version}`,
+      );
+    }
+    return [name, version] as const;
+  });
+
+  // Placed packages by name, and those reached through dependencies alone, never optionalDependencies.
+  const placed = new Map<string, string>();
+  const required = new Set<string>();
+  const walk = (name: string, version: string, viaOptional: boolean) => {
+    if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+      throw new Error(
+        `${name}@${version} is not a plain registry version, which the shrinkwrap can't pin`,
+      );
+    }
+    const seen = placed.get(name);
+    if (seen !== undefined && seen !== version) {
+      throw new Error(
+        `the tree holds ${name}@${seen} and ${name}@${version}; the shrinkwrap places one version only`,
+      );
+    }
+    const again = seen !== undefined && (viaOptional || required.has(name));
+    placed.set(name, version);
+    if (!viaOptional) {
+      required.add(name);
+    }
+    if (again) {
+      return;
+    }
+    const snapshot = lock.snapshots[`${name}@${version}`] ?? {};
+    for (const [dep, v] of Object.entries(snapshot.dependencies ?? {})) {
+      walk(dep, v, viaOptional);
+    }
+    for (const [dep, v] of Object.entries(snapshot.optionalDependencies ?? {})) {
+      walk(dep, v, true);
+    }
+  };
+  for (const [name, version] of roots) {
+    walk(name, version, false);
+  }
+
+  const packages: Record<string, unknown> = {
+    "": {
+      name: release.name,
+      version: release.version,
+      license: release.license,
+      dependencies: release.dependencies,
+      bin: release.bin,
+      engines: release.engines,
+    },
+  };
+  for (const name of [...placed.keys()].sort()) {
+    const version = placed.get(name) as string;
+    const key = `${name}@${version}`;
+    const pkg = lock.packages[key];
+    const integrity = pkg?.resolution.integrity;
+    if (!pkg || !integrity || pkg.resolution.tarball || pkg.resolution.type) {
+      throw new Error(`pnpm-lock.yaml has no registry integrity hash for ${key}`);
+    }
+    if (pkg.hasBin) {
+      throw new Error(`${key} has a bin, which the shrinkwrap doesn't record`);
+    }
+    const snapshot = lock.snapshots[key] ?? {};
+    packages[`node_modules/${name}`] = {
+      version,
+      resolved: registryTarball(name, version),
+      integrity,
+      ...(required.has(name) ? {} : { optional: true }),
+      ...(snapshot.dependencies && { dependencies: snapshot.dependencies }),
+      ...(snapshot.optionalDependencies && { optionalDependencies: snapshot.optionalDependencies }),
+      ...(pkg.cpu && { cpu: pkg.cpu }),
+      ...(pkg.os && { os: pkg.os }),
+      ...(pkg.libc && { libc: pkg.libc }),
+      ...(pkg.engines && { engines: pkg.engines }),
+    };
+  }
+  return {
+    name: release.name,
+    version: release.version,
+    lockfileVersion: 3,
+    requires: true,
+    packages,
   };
 }
 
@@ -73,9 +211,12 @@ export async function buildTarball(outDir = join(cliDir, "dist")) {
     logLevel: "warning",
   });
   await chmod(bundle, 0o755);
+  const release = releasePackage(cli, nodeMajor);
+  await writeFile(join(stage, "package.json"), `${JSON.stringify(release, null, 2)}\n`);
+  const lockfile = await readFile(join(repoRoot, "pnpm-lock.yaml"), "utf8");
   await writeFile(
-    join(stage, "package.json"),
-    `${JSON.stringify(releasePackage(cli, nodeMajor), null, 2)}\n`,
+    join(stage, "npm-shrinkwrap.json"),
+    `${JSON.stringify(releaseShrinkwrap(release, lockfile), null, 2)}\n`,
   );
   await copyFile(join(repoRoot, "LICENSE"), join(stage, "LICENSE"));
 
