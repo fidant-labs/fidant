@@ -4,14 +4,14 @@
 - Date: 2026-12-02
 - Linear: FID-566
 
-This record amends 0041 (`0041-send-from-the-command-line.md`) and 0001 (`0001-e2e-tests-and-leak-model.md`). Read 0041's "The leak checks" with the replacements under "Replacements to 0041" below, and the row "Signaling frames" in 0001's "Observation points" with the replacement under "Replacements to 0001". Read 0001 with the records that amend it: 0002, 0003, 0004, 0012, 0027, 0030, 0032, 0037, 0040, 0041 and this one. Read 0041 with this one.
+This record amends 0041 (`0041-send-from-the-command-line.md`), 0001 (`0001-e2e-tests-and-leak-model.md`) and 0046 (`0046-command-signaling-name-and-type.md`). Read 0041's "The leak checks" with the replacements under "Replacements to 0041" below, the row "Signaling frames" in 0001's "Observation points" with the replacement under "Replacements to 0001", and the last sentence of 0046's "Checks" bullet with the replacement under "Replacement to 0046". Read 0001 with the records that amend it: 0002, 0003, 0004, 0012, 0027, 0030, 0032, 0037, 0040, 0041, 0043 and this one. Read 0041 with this one.
 
 ## Context
 
 - 0041 left an accepted gap: the `fidant` command's own signaling frames that the server consumes and doesn't relay (`host` with `turnLinks`, `refuse`, `path`) reached no recorded observation point and got no protocol shape check. A regression that put the file name, its size, the link's secret or a derived key into one of them would pass `apps/e2e/tests/cli-send.spec.ts`. Only the server's stdout allowlist would see a trace, and only of what the server logs.
 - The spec checked the command's output only for the link once on stdout and the link's secret absent from stderr. 0041's rule that no content or key may appear in the command's status lines was not scanned in full.
 - 0001's row "Signaling frames" names a recording proxy in front of the app server as the preferred way to record a socket's handshake, and a shape check against `@fidant/protocol`. Neither existed: Playwright's listener records a page's frames, and no shape check ran on any actor.
-- The command takes any `https:` origin with `--origin`. Its reach check is `HEAD /` at that origin, it opens `wss://<origin's host>/signal`, and it builds its link on that origin. Node trusts extra certificates through `NODE_EXTRA_CA_CERTS`.
+- The command takes any `https:` origin with `--origin`. Its reach check is `HEAD /` at that origin, it asks that origin for `/signals.json` and, on a 404, opens `wss://<origin's host>/signal`, and it builds its link on that origin. Node trusts extra certificates through `NODE_EXTRA_CA_CERTS`.
 
 ## Options considered
 
@@ -57,7 +57,11 @@ In "The leak checks":
 
 - The first bullet reads: "The command is a Node process, not a browser, so the harness records its traffic through a recording proxy in front of the stack (0049) instead of a page listener. The other observation points, the server's stdout and stderr, coturn and the recipient's recorded traffic, see the command's traffic as before."
 - The bullet "Accepted gap" reads: "The command's own signaling frames, those the server consumes and doesn't relay (`host` with `turnLinks`, `refuse`, `path`) included, are recorded by the proxy and get the protocol shape check (0049). On the direct path the spec takes, that gap is closed; the frames only the relay fallback sends are not yet exercised (FID-562)."
-- The bullet on `apps/e2e/tests/cli-send.spec.ts` reads: "`apps/e2e/tests/cli-send.spec.ts` starts a recording proxy for the actor `command` and runs `fidant -y --origin <the proxy's origin> <file>` with a canary file. The command trusts only the proxy's throwaway certificate, through `NODE_EXTRA_CA_CERTS`, so it can reach nothing else. The spec checks that the printed link names the proxy's origin, and the recipient, a recorded page, opens the same path and fragment at the stack's own origin. It downloads the file and checks its SHA-256, and that the command exits 0 with "Delivered". The file and the link's secret are watched. `observations/<test>/command.jsonl` holds the reach check's `HEAD /` with its response, the `/signal` upgrade with its headers, the socket's open and close and every frame both ways; the spec checks that the reach check, the upgrade, a `host` naming the link's ID, a sent `path` and `relay`, and a received `hello`, `joined` and `relay` are there. The test's leak check and the run-level sweep scan that file, and the shape check runs over it with `host`, `relay`, `refuse` and `path` as the types the command sends. The spec also checks that the link is on stdout once and that its secret is not on stderr. Once the command has exited, its stdout and stderr are scanned line by line, with the link allowed once, on stdout only. They are kept in memory and never written to `observations/`."
+- The bullet on `apps/e2e/tests/cli-send.spec.ts` reads: "`apps/e2e/tests/cli-send.spec.ts` starts a recording proxy for the actor `command` and runs `fidant -y --origin <the proxy's origin> <file>` with a canary file. The command trusts only the proxy's throwaway certificate, through `NODE_EXTRA_CA_CERTS`, so it can reach nothing else. The spec checks that the printed link names the proxy's origin, and the recipient, a recorded page, opens the same path and fragment at the stack's own origin. It downloads the file and checks its SHA-256, and that the command exits 0 with "Delivered". The file and the link's secret are watched. `observations/<test>/command.jsonl` holds the reach check's `HEAD /` and the command's `GET /signals.json`, each with its response, the `/signal` upgrade with its headers, the socket's open and close and every frame both ways; the spec checks that the reach check, the upgrade, a `host` naming the link's ID, a sent `path` and `relay`, and a received `hello`, `joined` and `relay` are there. The test's leak check and the run-level sweep scan that file, and the shape check runs over it with `host`, `relay`, `refuse` and `path` as the types the command sends. The spec also checks that the link is on stdout once and that its secret is not on stderr. Once the command has exited, its stdout and stderr are scanned line by line, with the link allowed once, on stdout only. They are kept in memory and never written to `observations/`."
+
+### Replacement to 0046
+
+In the "Checks" bullet, the last sentence, "Like the command's socket under 0041, its `GET /signals.json` reaches no recorded observation point (FID-566).", reads: "Its `GET /signals.json` goes through the recording proxy in `cli-send.spec.ts` with its socket, and is recorded and scanned with it (0049)."
 
 ### Replacements to 0001
 
@@ -65,7 +69,7 @@ In "Observation points", the row "Signaling frames": the sentence "Plus a shape 
 
 ## Consequences
 
-- 0001's "Signaling frames" observation point now covers the command's socket, through the recording proxy it names, and 0041's accepted gap is closed for the direct path.
+- 0001's "Signaling frames" observation point now covers the command's socket and its `GET /signals.json`, through the recording proxy it names, and 0041's accepted gap is closed for the direct path.
 - The spec takes the direct path only, so the command never sends `host` with `turnLinks` or `refuse` in it. Those frames get the scan and the shape check only once FID-562's relay-fallback spec runs the command through the proxy.
 - The shape check runs only on logs that opt in, the command's today. Browser frames get it in FID-584.
 - The proxy records no close code or reason. A secret in a close reason would not be scanned.
