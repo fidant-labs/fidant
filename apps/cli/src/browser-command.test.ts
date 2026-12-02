@@ -147,3 +147,43 @@ test("a page that moved on to another file stops the command at once", async () 
     clearTimer.mock.restore();
   }
 });
+
+test("each way a handoff stops says its own line and exits 1", async () => {
+  const lines: [HandoffEnd, string][] = [
+    ["changed", "fidant: the file changed while it was being handed over; stopped."],
+    ["refused", "fidant: too many wrong or missing tokens; stopped."],
+    [
+      "reused",
+      "fidant: the address was used twice, so someone else may have read it and taken the file; stopped.",
+    ],
+  ];
+  for (const [end, line] of lines) {
+    const result = await run(endingWith(end));
+    assert.equal(result.code, 1, end);
+    assert.deepEqual(result.err, [line], end);
+  }
+});
+
+test("a page that takes nothing within --wait stops the command and closes the handoff", async () => {
+  let closed = 0;
+  const result = await run(
+    async (options) => ({
+      port: 1234,
+      token: "t".repeat(43),
+      // No page ever takes the file.
+      done: new Promise<HandoffEnd>(() => {}),
+      failure: undefined,
+      close: async () => {
+        closed++;
+        await options.file.close();
+      },
+    }),
+    path,
+    20,
+  );
+  assert.equal(result.code, 1);
+  assert.deepEqual(result.err, [
+    "fidant: no browser took the file in time. Safari can't take it; run fidant without --browser to send it from here.",
+  ]);
+  assert.equal(closed, 1);
+});
