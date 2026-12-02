@@ -6,10 +6,10 @@
 // The tarball carries an npm-shrinkwrap.json with the versions and integrity hashes that
 // pnpm-lock.yaml resolves for node-datachannel's tree (FID-573). npm follows it only as the root
 // project's lockfile: `npm ci --omit=dev --ignore-scripts` in the unpacked tarball installs exactly
-// those packages, and refuses one whose hash differs. `npm install -g` of the tarball ignores it,
-// because npm 11 strips `_hasShrinkwrap` from a local tarball's manifest (@npmcli/package-json's
-// `_attributes` step), so it resolves node-datachannel's dependency ranges against the registry
-// (FID-595).
+// those packages, and refuses one whose hash differs. `npm install -g` of the tarball ignores it
+// (npm 11 strips `_hasShrinkwrap` from a local tarball's manifest, @npmcli/package-json's
+// `_attributes` step), so it isn't a supported install (docs/decisions/0055). install-check.ts is
+// the nightly check that the npm ci install follows the shrinkwrap.
 //
 //   pnpm --filter @fidant/cli tarball
 
