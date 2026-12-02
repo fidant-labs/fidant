@@ -132,7 +132,7 @@ export const pageTargets: Record<string, string> = {
   "fidant.org": "d2mgy0aza1ojnw.cloudfront.net",
 };
 
-// Copied by hand from FidantPages' fidant.se distribution; FidantPagesBucket's policy lets only it read.
+// Copied by hand from FidantPages' fidant.se distribution; FidantPagesBucket lets only it read, FidantCi lets the release invalidate it.
 export const siteDistributionId = "ETXWPGVQKWFNJ";
 
 export const siteDistributionOutput = "SiteDistributionId";

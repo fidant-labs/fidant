@@ -1110,7 +1110,7 @@ test("only a job of release-jobs.yml on main, in the app environment, can assume
   });
 });
 
-test("the release role may only push the one image, move its tags, redeploy the one service, write the two pages buckets and read the signaling and pages stacks' status", () => {
+test("the release role may only push the one image, move its tags, redeploy the one service, write the Stockholm pages bucket, invalidate the fidant.se distribution and read the signaling and pages stacks' status", () => {
   const ci = ciTemplate(pocAccount);
   const [roleId] = roleNamed(ci, "fidant-release");
   assert.deepEqual(roleStatements(ci, roleId), [
@@ -1141,11 +1141,13 @@ test("the release role may only push the one image, move its tags, redeploy the 
     {
       Action: "s3:PutObject",
       Effect: "Allow",
-      Resource: [
-        `arn:aws:s3:::fidant-pages-${pocAccount}/*`,
-        `arn:aws:s3:::fidant-pages-${pocAccount}-eu-north-1/*`,
-      ],
+      Resource: `arn:aws:s3:::fidant-pages-${pocAccount}-eu-north-1/*`,
       Condition: { StringEquals: { "s3:ResourceAccount": pocAccount } },
+    },
+    {
+      Action: ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"],
+      Effect: "Allow",
+      Resource: `arn:aws:cloudfront::${pocAccount}:distribution/${siteDistributionId}`,
     },
     {
       Action: "cloudformation:DescribeStacks",
