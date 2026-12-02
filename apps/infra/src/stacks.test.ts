@@ -1293,6 +1293,39 @@ test("FidantCi in each account holds the deploy boundary, attached to nothing, t
   }
 });
 
+test("every role and user in every stack but FidantCi carries the deploy boundary, and FidantCi's roles carry none", () => {
+  for (const currentAccount of [dnsAccount, pocAccount]) {
+    const app = new App();
+    addStacks(app, {
+      CDK_DEFAULT_ACCOUNT: currentAccount,
+      FIDANT_DNS_ACCOUNT: dnsAccount,
+      FIDANT_POC_ACCOUNT: pocAccount,
+    });
+    const counts = { bounded: 0, unbounded: 0 };
+    for (const stack of app.synth().stacks) {
+      const ci = stack.stackName === "FidantCi";
+      const resources = Object.entries(
+        stack.template.Resources as Record<
+          string,
+          { Type: string; Properties: { PermissionsBoundary?: unknown } }
+        >,
+      ).filter(([, { Type }]) => Type === "AWS::IAM::Role" || Type === "AWS::IAM::User");
+      for (const [id, { Properties }] of resources) {
+        assert.equal(
+          Properties.PermissionsBoundary,
+          ci ? undefined : `arn:aws:iam::${currentAccount}:policy/fidant-deploy-boundary`,
+          `${stack.stackName} ${id}`,
+        );
+        counts[ci ? "unbounded" : "bounded"]++;
+      }
+    }
+    assert.ok(counts.unbounded > 0, currentAccount);
+    if (currentAccount === pocAccount) {
+      assert.ok(counts.bounded > 0);
+    }
+  }
+});
+
 test("only a job of release-jobs.yml on main, in the app environment, can assume the release role, which only fidant-poc has", () => {
   assert.doesNotMatch(JSON.stringify(ciTemplate(dnsAccount).toJSON()), /fidant-release|:app"/);
   const ci = ciTemplate(pocAccount);
@@ -2331,6 +2364,7 @@ test("the mail user may only send through the identity, and CDK gives it no key 
   const user = onlyId(box, "AWS::IAM::User");
   assert.deepEqual(box.findResources("AWS::IAM::User")[user]?.Properties, {
     UserName: "fidant-mail",
+    PermissionsBoundary: `arn:aws:iam::${pocAccount}:policy/fidant-deploy-boundary`,
   });
   box.resourceCountIs("AWS::IAM::AccessKey", 0);
   const arn = (resource: string, id: string) => ({

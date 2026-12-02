@@ -1,4 +1,5 @@
-import type { App } from "aws-cdk-lib";
+import { type App, Stack } from "aws-cdk-lib";
+import * as iam from "aws-cdk-lib/aws-iam";
 import { BoxStack } from "./box.ts";
 import { CertsStack } from "./certs.ts";
 import { CiStack } from "./ci.ts";
@@ -6,6 +7,7 @@ import {
   alertEmail,
   certificateIds,
   certificateRecords,
+  deployBoundary,
   hostedZoneIds,
   mail,
   pageTargets,
@@ -78,5 +80,17 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
     }
   } else {
     throw new Error(`Account ${account} is neither FIDANT_DNS_ACCOUNT nor FIDANT_POC_ACCOUNT.`);
+  }
+
+  for (const stack of app.node.children) {
+    if (stack instanceof Stack && !(stack instanceof CiStack)) {
+      iam.PermissionsBoundary.of(stack).apply(
+        iam.ManagedPolicy.fromManagedPolicyArn(
+          stack,
+          "DeployBoundary",
+          `arn:aws:iam::${account}:policy/${deployBoundary}`,
+        ),
+      );
+    }
   }
 }
