@@ -24,6 +24,7 @@ Options:
   --relay              Allow our relay when a direct connection fails
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
+                       (not in Safari, which can't take it)
   --origin <url>       Fidant to use (default https://fidant.se)
   --wait <min>         Minutes to wait without the menu (default 10)
   --no-open            With --browser: print the address instead of opening it
@@ -145,7 +146,9 @@ if (sending) {
 const handoff = await startHandoff({ path, name: basename(path), size: info.size, origin });
 const url = handoffUrl(origin, handoff.port, handoff.token);
 const timer = setTimeout(() => {
-  console.error("fidant: no browser took the file in time.");
+  console.error(
+    "fidant: no browser took the file in time. Safari can't take it; run fidant without --browser to send it from here.",
+  );
   void handoff.close().then(() => process.exit(1));
 }, waitMs);
 
