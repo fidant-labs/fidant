@@ -70,6 +70,17 @@ export const test = harness.extend<{ demo: RecordedDemo }>({
       return;
     }
 
+    // Guards the SDP check and leak scan; waits, as a test with no transfer can outrun the frames.
+    for (const [type, message] of [
+      ["frame-sent", "captured sent frames"],
+      ["frame-received", "captured received frames"],
+    ] as const) {
+      const seen = async () => {
+        const all = await Promise.all(names.map((name) => observed(name).records()));
+        return all.flat().some((record) => record.type === type);
+      };
+      await expect.poll(seen, message).toBe(true);
+    }
     const frames: { type: string; text: string }[] = [];
     for (const name of names) {
       for (const record of await observed(name).records()) {
@@ -87,15 +98,6 @@ export const test = harness.extend<{ demo: RecordedDemo }>({
       sdpMarkers.filter((marker) => text.includes(marker)).map((m) => `${m} in ${type}`),
     );
     expect(sdp, "plaintext SDP over signaling").toEqual([]);
-    // Guards the checks above and the leak scan against a recorder that saw no signaling.
-    expect(
-      frames.some((f) => f.type === "frame-sent"),
-      "captured sent frames",
-    ).toBe(true);
-    expect(
-      frames.some((f) => f.type === "frame-received"),
-      "captured received frames",
-    ).toBe(true);
     if (closedSend && browserName === "webkit") {
       pageErrors = pageErrors.filter((error) => !error.endsWith(`: ${closedSendError}`));
     }
