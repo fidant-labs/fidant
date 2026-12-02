@@ -1,7 +1,6 @@
 export const primaryDomain = "fidant.se";
 export const mailDomain = `notify.${primaryDomain}`;
 export const mailRegion = "eu-north-1";
-export const mailFrom = `noreply@${mailDomain}`;
 export const requestDomain = `relay.${primaryDomain}`;
 export const requestAddress = `limit@${requestDomain}`;
 export const zoneNames = ["fidant.se", "fidant.eu", "fidant.org"];
@@ -118,10 +117,7 @@ export const mail: Mail = {
   dmarc: "v=DMARC1; p=reject",
 };
 
-// Copied by hand from the PublicIp output of FidantApp, which deploys to another account.
-export const boxAddress = "16.192.25.20";
-
-// Copied by hand from FidantApp's `Relay<Id>Ip` outputs, the way `boxAddress` is.
+// Copied by hand from the `Relay<Id>Ip` outputs of FidantApp, which deploys to another account.
 export const relayAddresses: Record<string, string> = { sto: "13.51.1.111" };
 
 // Copied by hand from FidantSignal's LoadBalancerDnsName output.

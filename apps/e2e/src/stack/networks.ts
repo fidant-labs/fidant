@@ -11,7 +11,6 @@ import { promisify } from "node:util";
 // ponytail: relative import, not a workspace dependency on the server, for two small functions.
 import { relaySecret, sealRelaySecret } from "../../../server/src/relay-secret.ts";
 import { e2eDir, repoRoot, runDir } from "../paths.ts";
-import { boxFiles } from "./box.ts";
 import { coturnConfig } from "./coturn.ts";
 import { startServer } from "./server.ts";
 import type { RunningService, Service } from "./service.ts";
@@ -34,29 +33,25 @@ export const serverIp = "198.51.100.10";
 export const turnIp = "198.51.100.20";
 /** coturn's name for TURN over TLS. Browsers resolve it to turnIp (playwright.config.ts). */
 export const turnHost = "turn.fidant.test";
-/** The POC box container, which the browsers reach as fidant.se and turn.fidant.se. */
-export const boxIp = "198.51.100.30";
-export const boxOrigin = "https://fidant.se";
 /** The relay box container, set up by apps/infra/relay/install.sh. */
 export const relayIp = "198.51.100.40";
 export const relayHost = "sto.relay.fidant.test";
 export const albIp = "198.51.100.50";
-/** The pages CDN stand-in (networks/pages), which a test maps fidant.se to. */
+/** The pages CDN stand-in (networks/pages), which the browsers reach as pagesOrigin. */
 export const pagesIp = "198.51.100.60";
+export const pagesOrigin = "https://fidant.se";
 /** The signaling image's name, from the web build's list. The browsers resolve it to albIp. */
 export const signalHost = new URL(
   JSON.parse(readFileSync(join(repoRoot, "apps", "web", "signals.json"), "utf8"))[0].url,
 ).hostname;
 /**
- * The node stage of networks/box/Dockerfile, so Dependabot moves the server and the box together.
- * The pages container runs it too, and compose's pull fetches it.
+ * The image networks/node/Dockerfile pins, so Dependabot moves it. The pages container runs it
+ * too, and compose's pull fetches it.
  */
 export const serverImage =
-  /^FROM (\S+) AS node$/m.exec(
-    readFileSync(join(e2eDir, "networks", "box", "Dockerfile"), "utf8"),
-  )?.[1] ??
+  /^FROM (\S+)$/m.exec(readFileSync(join(e2eDir, "networks", "node", "Dockerfile"), "utf8"))?.[1] ??
   (() => {
-    throw new Error("networks/box/Dockerfile has no `FROM <image> AS node` line");
+    throw new Error("networks/node/Dockerfile has no `FROM <image>` line");
   })();
 const repo = repoRoot.replace(/\/$/, "");
 
@@ -208,21 +203,44 @@ export async function captureEdge(router: "router-a" | "router-b"): Promise<{
   };
 }
 
-async function inService(service: "box" | "relay" | "signal", command: string[]): Promise<string> {
+async function inService(service: "relay" | "signal", command: string[]): Promise<string> {
   const { stdout } = await run("docker", [...compose, "exec", "-T", service, ...command], {
     maxBuffer: 64 * 1024 * 1024,
   });
   return stdout;
 }
 
-/** Runs a command in the box container and returns its stdout. */
-export const inBox = (...command: string[]) => inService("box", command);
-
 /** Runs a command in the relay box container and returns its stdout. */
 export const inRelay = (...command: string[]) => inService("relay", command);
 
 /** Runs a command in the signaling container and returns its stdout. */
 export const inSignal = (...command: string[]) => inService("signal", command);
+
+/**
+ * Reads `systemd-analyze cat-config systemd/journald.conf`: the `# /path` header of every file
+ * it printed, and each `[Journal]` key's value, where the last one read wins as in journald.
+ */
+export function winningJournald(catConfig: string): {
+  files: string[];
+  settings: Map<string, string>;
+} {
+  const files: string[] = [];
+  const settings = new Map<string, string>();
+  let journal = false;
+  for (const raw of catConfig.split("\n")) {
+    const line = raw.trim();
+    const header = /^# (\/\S+)$/.exec(line);
+    if (header) {
+      files.push(header[1] as string);
+    } else if (line.startsWith("[")) {
+      journal = line === "[Journal]";
+    } else if (journal && line.includes("=") && !/^[#;]/.test(line)) {
+      const at = line.indexOf("=");
+      settings.set(line.slice(0, at).trim(), line.slice(at + 1).trim());
+    }
+  }
+  return { files, settings };
+}
 
 export async function signalLogs(): Promise<string> {
   const { stdout } = await run("docker", [
@@ -295,7 +313,7 @@ export async function applyRelaySecret(secretHex: string): Promise<void> {
   await applying;
 }
 
-/** Every address of the browsers' network namespaces and their routers, as the box may see them. */
+/** Every address of the browsers' network namespaces and their routers, as a server may see them. */
 export async function clientAddresses(): Promise<string[]> {
   const { stdout: ids } = await run("docker", [
     ...compose,
@@ -439,8 +457,6 @@ async function startNetworks(): Promise<RunningService> {
   const masterFile = join(dir, "relay-master");
   await writeFile(masterFile, `${master}\n`, { mode: 0o600 });
   const secret = relaySecret(master, "net");
-  const secretFile = join(dir, "secret");
-  await writeFile(secretFile, secret, { mode: 0o600 });
   // net's key only lets the list parse: nothing fetches net's hand-out.
   const netKey = generateKeyPairSync("rsa", { modulusLength: 2048 })
     .publicKey.export({ type: "spki", format: "pem" })
@@ -466,10 +482,10 @@ async function startNetworks(): Promise<RunningService> {
   await run("openssl", [
     ...["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"],
     ...["-days", "1", "-subj", `/CN=${turnHost}`],
-    // turn.fidant.se, the relay box, pages and alb too: they serve the same pair, so one public key covers all.
+    // The relay box, pages and alb too: they serve the same pair, so one public key covers all.
     ...[
       "-addext",
-      `subjectAltName=DNS:${turnHost},DNS:turn.fidant.se,DNS:${relayHost},DNS:fidant.se,DNS:${signalHost},IP:${turnIp}`,
+      `subjectAltName=DNS:${turnHost},DNS:${relayHost},DNS:fidant.se,DNS:${signalHost},IP:${turnIp}`,
     ],
     ...["-keyout", join(dir, "turn.key"), "-out", join(dir, "turn.crt")],
   ]);
@@ -480,20 +496,10 @@ async function startNetworks(): Promise<RunningService> {
   const tls = { port: 443, cert: "/etc/fidant/turn.crt", pkey: "/etc/fidant/turn.key" };
   const config = coturnConfig({ ip: turnIp, port: 3478, secret, stateDir: "/tmp", tls });
   await writeFile(join(dir, "turnserver.conf"), config, { mode: 0o600 });
-  const boxDir = await mkdtemp(join(tmpdir(), "fidant-e2e-box-"));
   const turnCert = {
     cert: await readFile(join(dir, "turn.crt"), "utf8"),
     key: await readFile(join(dir, "turn.key"), "utf8"),
   };
-  for (const [path, file] of boxFiles({ ip: boxIp, secret, turnCert })) {
-    const target = join(boxDir, path);
-    // The user data makes /etc/fidant with mode 700; the other directories are the default 755.
-    await mkdir(dirname(target), {
-      recursive: true,
-      mode: path.startsWith("/etc/fidant/") ? 0o700 : 0o755,
-    });
-    await writeFile(target, file.content, { mode: file.mode });
-  }
   // The relay's install.sh inputs, and the run's TLS pair in place of a Let's Encrypt one.
   const relayDir = await mkdtemp(join(tmpdir(), "fidant-e2e-relay-"));
   await writeFile(
@@ -512,7 +518,6 @@ async function startNetworks(): Promise<RunningService> {
     FIDANT_E2E_REPO: repo,
     FIDANT_E2E_RUN_DIR: runDir,
     FIDANT_E2E_COTURN_DIR: dir,
-    FIDANT_E2E_BOX_DIR: boxDir,
     FIDANT_E2E_RELAY_DIR: relayDir,
     FIDANT_E2E_PAGES_DIR: pagesDir,
     FIDANT_E2E_UID: String(process.getuid?.() ?? 1000),
@@ -527,7 +532,6 @@ async function startNetworks(): Promise<RunningService> {
       down();
     } finally {
       rmSync(dir, { recursive: true, force: true });
-      rmSync(boxDir, { recursive: true, force: true });
       rmSync(relayDir, { recursive: true, force: true });
       rmSync(pagesDir, { recursive: true, force: true });
     }
@@ -572,12 +576,9 @@ async function startNetworks(): Promise<RunningService> {
   return {
     name: "networks",
     // Not the stack's server, which is serverImage's container; only an origin the browser may reach.
-    url: boxOrigin,
+    url: pagesOrigin,
     origins: [`https://${signalHost}`],
-    // The server ignores TURN_* while the list has relays; they stay as its fallback without one.
     env: {
-      TURN_URLS: turnUrls.join(","),
-      TURN_SECRET_FILE: secretFile,
       RELAYS_FILE: relaysFile,
       RELAY_MASTER_FILE: masterFile,
       // Test knob: check the relays every 5 s (a check of a relay that doesn't answer takes 5 s more),
@@ -642,8 +643,8 @@ export const dockerServer: Service = {
       host: serverIp,
       command: (certDir) => {
         const user = `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`;
-        // Holds the TURN secret, the relay list and the relay master, which the server reads.
-        const secretDir = dirname(env.TURN_SECRET_FILE ?? "");
+        // Holds the relay list and the relay master, which the server reads.
+        const secretDir = dirname(env.RELAY_MASTER_FILE ?? "");
         // --init: as PID 1 the server would ignore any signal it has no handler for, such as
         // SIGTERM before it listens, so tini takes PID 1 and forwards docker's signals to it.
         // ponytail: one server container at a time; waitForOtherRun holds back a second checkout's run.
@@ -676,10 +677,6 @@ export const dockerServer: Service = {
           "PORT=443",
           "-e",
           "CERT_DIR",
-          "-e",
-          "TURN_URLS",
-          "-e",
-          "TURN_SECRET_FILE",
           "-e",
           "RELAYS_FILE",
           "-e",
