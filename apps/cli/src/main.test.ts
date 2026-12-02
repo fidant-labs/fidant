@@ -8,19 +8,28 @@ import { fileURLToPath } from "node:url";
 
 const main = fileURLToPath(new URL("./main.ts", import.meta.url));
 
-/** Runs the command without a terminal, so the menu stays closed. */
+/**
+ * Runs the command without a terminal, so the menu stays closed. With `stdin`, the command
+ * reads it from a pipe that then closes. `env` adds to the environment.
+ */
 function run(
   args: string[],
+  stdin?: string | Uint8Array,
   env: NodeJS.ProcessEnv = {},
-): Promise<{ code: number | null; stderr: string }> {
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       process.execPath,
       [main, ...args],
       { timeout: 5000, env: { ...process.env, ...env } },
-      (error, _stdout, stderr) =>
-        resolve({ code: error ? ((error as { code?: number }).code ?? null) : 0, stderr }),
+      (error, stdout, stderr) =>
+        resolve({ code: error ? ((error as { code?: number }).code ?? null) : 0, stdout, stderr }),
     );
+    if (stdin !== undefined) {
+      // The command may exit before it reads it all, as it does past its read cap.
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(stdin);
+    }
   });
 }
 
@@ -179,27 +188,112 @@ test("--help lists --from", async () => {
   assert.doesNotMatch(result, /No sender's name/);
 });
 
+const SECRET_ARGUMENT =
+  "fidant: --secret takes no argument: pipe the secret in, or type it at the prompt.\n";
+
+test("--secret refuses a secret given as an argument without showing it", async () => {
+  for (const args of [
+    ["--secret", "hunter2"],
+    ["--secret=hunter2"],
+    ["-y", "--secret=hunter2"],
+    ["hunter2", "--secret"],
+  ]) {
+    // stdin holds a secret too, so only the argument can be the reason for the refusal.
+    const result = await run([...args, ...UNREACHABLE], "piped\n");
+    assert.equal(result.code, 1, args.join(" "));
+    assert.equal(result.stderr, SECRET_ARGUMENT, args.join(" "));
+    assert.equal(result.stdout, "", args.join(" "));
+  }
+});
+
+test("--secret with --browser is refused", async () => {
+  const result = await run(["--secret", "--browser", "--no-open", ...UNREACHABLE], "hunter2\n");
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /--secret can't be used with --browser/);
+  assert.doesNotMatch(result.stderr, /hunter2/);
+});
+
+test("a piped secret the send page would refuse is refused before the server is checked", async () => {
+  for (const [label, input, problem] of [
+    ["empty", "", "Nothing to send: the secret is empty."],
+    ["one line break", "\n", "Nothing to send: the secret is empty."],
+    ["one CRLF", "\r\n", "Nothing to send: the secret is empty."],
+    [
+      "10,001 characters",
+      `${"a".repeat(10_001)}\n`,
+      "10,001 of 10,000 characters. Shorten the secret to share it.",
+    ],
+    [
+      "past the read cap",
+      "a".repeat(100_000),
+      "More than 10,000 characters. Shorten the secret to share it.",
+    ],
+    ["invalid UTF-8", new Uint8Array([0x68, 0x75, 0xff, 0x6e]), "The secret isn't UTF-8 text."],
+  ] as const) {
+    const result = await run(["--secret", ...UNREACHABLE], input);
+    assert.equal(result.code, 1, label);
+    assert.equal(result.stderr, `fidant: ${problem}\n`, label);
+    assert.equal(result.stdout, "", label);
+  }
+});
+
+test("a piped secret that can be sent goes on to the reach check, never shown", async () => {
+  const result = await run(["--secret", ...UNREACHABLE], "hunter2\n");
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Can't reach/);
+  assert.doesNotMatch(result.stderr, /hunter2/);
+  assert.equal(result.stdout, "");
+});
+
+test("--from is checked beside a piped secret before the server is checked", async () => {
+  const result = await run(["--secret", "--from", "x".repeat(101), ...UNREACHABLE], "hunter2\n");
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Your name is too long/);
+  assert.doesNotMatch(result.stderr, /hunter2/);
+});
+
+test("--from is checked before the secret is read, so nobody types a secret to be refused", async () => {
+  // Empty stdin would be refused as empty if it were read first.
+  const result = await run(["--secret", "--from", "x".repeat(101), ...UNREACHABLE], "");
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Your name is too long/);
+});
+
+test("--to with a piped secret is refused, since a pipe gets no menu", async () => {
+  const result = await run(["--secret", "--to", "Anna", ...UNREACHABLE], "hunter2\n");
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /--to needs the menu/);
+});
+
+test("--help lists --secret and no longer lists the secret as a gap", async () => {
+  const { stdout } = await run(["--help"]);
+  assert.match(stdout, /fidant \[options\] --secret/);
+  assert.match(stdout, /--secret {2,}Send a secret text/);
+  assert.match(stdout, /never from an argument/);
+  assert.doesNotMatch(stdout, /no secret text/);
+});
+
 test("a bad FIDANT_TEST_* setting is refused before the server is checked", async () => {
   for (const env of [
     { FIDANT_TEST_STALL_MS: "0" },
     { FIDANT_TEST_BIND_ADDRESS: "0.0.0.0" },
     { FIDANT_TEST_STALL_MS: "100", FIDANT_TEST_TYPO: "1" },
   ]) {
-    const result = await run(["-y", ...UNREACHABLE, main], env);
+    const result = await run(["-y", ...UNREACHABLE, main], undefined, env);
     assert.equal(result.code, 1, JSON.stringify(env));
     assert.match(result.stderr, /fidant: FIDANT_TEST_/, JSON.stringify(env));
   }
 });
 
 test("an unknown FIDANT_TEST_* name alone is ignored", async () => {
-  const result = await run(["-y", ...UNREACHABLE, main], { FIDANT_TEST_TYPO: "1" });
+  const result = await run(["-y", ...UNREACHABLE, main], undefined, { FIDANT_TEST_TYPO: "1" });
   assert.equal(result.code, 1);
   assert.match(result.stderr, /Can't reach/);
   assert.doesNotMatch(result.stderr, /FIDANT_TEST_/);
 });
 
 test("good FIDANT_TEST_* settings let the command go on to the server check", async () => {
-  const result = await run(["-y", ...UNREACHABLE, main], {
+  const result = await run(["-y", ...UNREACHABLE, main], undefined, {
     FIDANT_TEST_BIND_ADDRESS: "127.0.0.1",
     FIDANT_TEST_DROP_REMOTE: "direct",
     FIDANT_TEST_STALL_MS: "100",
@@ -211,9 +305,13 @@ test("good FIDANT_TEST_* settings let the command go on to the server check", as
 
 test("FIDANT_TEST_* settings are ignored by --browser", async () => {
   // --browser serves the file until its wait ends, here after about a second.
-  const result = await run(["--browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main], {
-    FIDANT_TEST_STALL_MS: "0",
-  });
+  const result = await run(
+    ["--browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main],
+    undefined,
+    {
+      FIDANT_TEST_STALL_MS: "0",
+    },
+  );
   assert.equal(result.code, 1);
   assert.doesNotMatch(result.stderr, /FIDANT_TEST_/);
 });

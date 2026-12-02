@@ -1,21 +1,27 @@
 // The interactive menu (FID-522): runs in the terminal's alternate screen, so
 // nothing it shows, a link included, stays in the scrollback after it quits.
 // Keys go through menu-state.ts, drawing through menu-view.ts, and the sending
-// through sender.ts.
+// through sender.ts. It sends a file or a secret text, and never shows the text or its length.
 
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
+import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { fileType } from "./file-type.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
-import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
+import { ansi, plain, recipientStatus, render, type What } from "./menu-view.ts";
 import { printable } from "./printable.ts";
-import { allDelivered, createSender, type Sender } from "./sender.ts";
+import { allDelivered, createSender, type Sender, type SenderInput } from "./sender.ts";
 
-export type MenuOptions = {
-  path: string;
-  /** The file's size, from the stat that main.ts made. */
-  size: number;
+/**
+ * The file at `path` with its size, from the stat that main.ts made, or a secret `text`
+ * (checked by secretProblem).
+ */
+export type MenuInput =
+  | { path: string; size: number; text?: never }
+  | { text: string; path?: never; size?: never };
+
+export type MenuOptions = MenuInput & {
   origin: string;
   /** The signaling server to host the links on. */
   signalingUrl: string;
@@ -96,12 +102,24 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     exit = (code: number) => process.exit(code),
   } = io;
   const makeSender = io.createSender ?? createSender;
-  const file = { name: basename(options.path), size: options.size };
+  const input: SenderInput =
+    options.text !== undefined ? { text: options.text } : { path: options.path };
+  const what: What = options.text !== undefined ? "secret" : "file";
+  // A secret's META, which the sender's name is checked beside, as sender.ts sends it; its
+  // name and size are never shown.
+  const file =
+    options.text !== undefined
+      ? { name: TEXT_NAME, size: Buffer.byteLength(options.text, "utf8"), secret: true }
+      : { name: basename(options.path), size: options.size };
   const style = stdout.hasColors?.() ? ansi : plain;
 
   let menu: MenuState = initialMenu(options.names ?? [], options.relay ?? false, {
     ...(options.from && { from: options.from }),
-    file: { ...file, type: fileType(file.name) },
+    file: {
+      name: file.name,
+      size: file.size,
+      type: what === "secret" ? TEXT_TYPE : fileType(file.name),
+    },
   });
   let sender: Sender | undefined;
   let senderState: SenderState | undefined;
@@ -162,7 +180,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
 
   const startSender = (relay: boolean, from: string) =>
     makeSender({
-      path: options.path,
+      ...input,
       origin: options.origin,
       signalingUrl: options.signalingUrl,
       relay,
@@ -171,7 +189,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       onChange(state) {
         senderState = state;
         if (allDelivered(state)) {
-          menu = { ...menu, notice: "Every recipient has the file. a adds another, q quits." };
+          menu = { ...menu, notice: `Every recipient has the ${what}. a adds another, q quits.` };
         }
         redraw();
       },
@@ -238,7 +256,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     menu = {
       ...menu,
       notice: (await copyToClipboard(recipient.url))
-        ? `Copied ${recipient.name}'s link. It holds the key to the file: send it only to them.`
+        ? `Copied ${recipient.name}'s link. It holds the key to the ${what}: send it only to them.`
         : "No clipboard tool found. Press s to show the link instead.",
     };
   }
@@ -343,7 +361,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     // A summary that stays in the scrollback: names and outcomes, never links.
     for (const recipient of senderState?.recipients ?? []) {
       stdout.write(
-        `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay)}\n`,
+        `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what)}\n`,
       );
     }
   }

@@ -1417,6 +1417,10 @@ export const en = {
               "If you sent with the fidant command: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. Without the menu, the printed link wherever the output went.",
             ],
             [
+              "secret",
+              "If you sent with fidant --secret: the command with the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. The secret isn't part of the command line, so it is in neither, except for a late part of a paste (below). If you piped it in, such as pass show db | fidant --secret, the history keeps that command, but not the secret, and the program that wrote it, or the file you read with <, keeps its own traces. The secret in the command's memory until it exits. The hidden prompt shows nothing it reads. If you paste a long secret into a terminal that doesn't mark pastes, a part that arrives after the prompt has ended, such as over a slow connection or after you stopped the command, is shown on screen and can reach the shell, and with it the shell's history. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. Without the menu, the printed link wherever the output went.",
+            ],
+            [
               "file",
               "If you ran fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read, and use until the page has loaded (in Safari, until the command stops). In the command's memory until it exits, the file's path, name, size and modification time, the two tokens and an open handle to the file, and while it sends the file, a piece of it. In Safari, probably the address in the browser's history, with a token that works until the command stops.",
             ],
@@ -1487,7 +1491,7 @@ export const en = {
               "Once the browsers' connection opens: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. The tokens are never logged.",
             ],
             [
-              "file",
+              "",
               "If you sent with the fidant command and named another signaling server with --signaling: that server, not ours, gets these traces instead, your IP address included. A link connects only when the recipient's page uses the same server.",
             ],
           ],

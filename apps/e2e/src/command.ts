@@ -16,6 +16,8 @@ export interface CommandOptions {
   args?: string[];
   /** Variables added to the command's environment, over the harness's own. */
   env?: Record<string, string>;
+  /** Piped to the command's stdin, which then ends; without it, stdin is closed. */
+  stdin?: string;
 }
 
 export interface Ended {
@@ -33,7 +35,8 @@ export interface Command {
 }
 
 /**
- * Starts `fidant -y --origin <origin> <path>`, adding the PEM certificate `cert` to the roots it
+ * Starts `fidant -y --origin <origin> <path>`, or with `--secret` as `path` the secret command
+ * that reads `stdin`, adding the PEM certificate `cert` to the roots it
  * trusts: the recording proxy's throwaway certificate, not the stack's, so the command reaches the
  * stack only through the proxy (decision 0049).
  */
@@ -41,15 +44,16 @@ export function startCommand(
   origin: string,
   cert: string,
   path: string,
-  { args = [], env = {} }: CommandOptions = {},
+  { args = [], env = {}, stdin }: CommandOptions = {},
 ): Command {
   const argv = [...args, "-y", "--origin", origin, path];
   const [file, fileArgs] = installed ? [installed, argv] : [process.execPath, [main, ...argv]];
   const child: ChildProcess = spawn(file, fileArgs, {
     // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
     env: { ...process.env, ...env, NODE_EXTRA_CA_CERTS: cert },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   });
+  child.stdin?.end(stdin);
   let stdout = "";
   let stderr = "";
   child.stdout?.on("data", (data: Buffer) => {

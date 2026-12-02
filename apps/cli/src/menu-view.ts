@@ -1,4 +1,5 @@
-// Draws the menu as lines of text, with no terminal: menu.ts writes them out.
+// Draws the menu as lines of text, with no terminal: menu.ts writes them out. For a secret
+// text it shows neither the text nor its length: no size in the header, no speed.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import {
@@ -63,17 +64,21 @@ function pad(text: string, width: number): string {
 
 const PATHS: Record<string, string> = { direct: "direct", stun: "direct", relay: "relayed" };
 
+/** What is sent: a file, or a secret text. */
+export type What = "file" | "secret";
+
 // The reducer words its errors for the send page; this is the command's wording.
-const ERRORS: Record<string, string> = {
-  [INTERRUPTED]: "the connection ended while the file was on its way",
+const errors = (what: What): Record<string, string> => ({
+  [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
   [CHECKSUM_MISMATCH]: "their checksum did not match",
-  [TOO_SMALL_FOR_TEXT]: "the connection can't carry a text",
+  [TOO_SMALL_FOR_TEXT]: "the secret wasn't sent: its length would have shown on this connection",
   [CHECK_DIFFERS]: "the safety numbers didn't match, so nothing was sent",
   [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
   [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
   [SENDER_OUTDATED]: "this command is older than the recipient's page; update it",
   [RECIPIENT_OUTDATED]: "the recipient's page is older; they should reload it",
-};
+});
+const ERRORS = { file: errors("file"), secret: errors("secret") };
 
 /** One recipient's state in words, with a bar while the file is on its way. */
 export function recipientStatus(
@@ -82,14 +87,16 @@ export function recipientStatus(
   speed: number | undefined,
   style: Style,
   relay: boolean,
+  what: What = "file",
 ): string {
+  const words = ERRORS[what];
   const path = recipient.path ? `, ${PATHS[recipient.path] ?? recipient.path}` : "";
   switch (recipient.status) {
     case "waiting":
       // A drop or a failed check puts the recipient back to waiting with the
       // reason in `error`; the link still works, so say both.
-      if (recipient.error && ERRORS[recipient.error]) {
-        return style.red(`${ERRORS[recipient.error]}; waiting for them to try again`);
+      if (recipient.error && words[recipient.error]) {
+        return style.red(`${words[recipient.error]}; waiting for them to try again`);
       }
       if (recipient.noRelay || recipient.stalled) {
         return style.red(
@@ -124,7 +131,8 @@ export function recipientStatus(
       return `connected${path}, waiting for them to accept`;
     case "receiving": {
       const fraction = size === 0 ? 1 : recipient.bytesSent / size;
-      const rate = speed ? `  ${formatBytes(speed)}/s` : "";
+      // A secret's speed would show its length.
+      const rate = speed && what === "file" ? `  ${formatBytes(speed)}/s` : "";
       return `${bar(fraction)} ${Math.floor(fraction * 100)}%${rate}${style.dim(path ? `  (${path.slice(2)})` : "")}`;
     }
     case "delivered":
@@ -132,13 +140,14 @@ export function recipientStatus(
     case "declined":
       return style.red("declined");
     case "failed":
-      return style.red(recipient.error ? (ERRORS[recipient.error] ?? "failed") : "failed");
+      return style.red(recipient.error ? (words[recipient.error] ?? "failed") : "failed");
   }
 }
 
 export type ViewInput = {
   menu: MenuState;
-  file: { name: string; size: number };
+  /** With `secret`, a secret text: its name and size are never shown. */
+  file: { name: string; size: number; secret?: boolean };
   /** The sender's recipients, once sending started. */
   sender?: SenderState;
   /** Bytes per second per link ID, while sending. */
@@ -154,9 +163,12 @@ function cursorLine(selected: boolean, text: string, style: Style): string {
 
 export function render(input: ViewInput): string[] {
   const { menu, file, style } = input;
+  const what: What = file.secret ? "secret" : "file";
   const lines = [
     "",
-    `  ${style.bold(printable(file.name))}  ${style.dim(formatBytes(file.size))}`,
+    file.secret
+      ? `  ${style.bold("Secret")}`
+      : `  ${style.bold(printable(file.name))}  ${style.dim(formatBytes(file.size))}`,
     "",
   ];
   const editLine = () =>
@@ -204,13 +216,14 @@ export function render(input: ViewInput): string[] {
         input.speeds?.get(recipient.linkId),
         style,
         menu.relay,
+        what,
       );
       lines.push(
         cursorLine(menu.cursor === i, `${pad(printable(recipient.name), width)}${status}`, style),
       );
       if (menu.shown === recipient.linkId) {
         lines.push(`      ${recipient.url}`);
-        lines.push(`      ${style.dim("This link holds the key to the file. s hides it.")}`);
+        lines.push(`      ${style.dim(`This link holds the key to the ${what}. s hides it.`)}`);
       }
     });
     lines.push(
