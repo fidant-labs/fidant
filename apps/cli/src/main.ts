@@ -142,7 +142,8 @@ if (sending && !menuOpen && names.length > 0) {
 
 if (sending) {
   // As the send page checks a chosen file, before anything goes over the network.
-  // With --browser the page checks it itself.
+  // With --browser, browser-command.ts checks it with fileProblem and no type, as the page does
+  // for a handed file.
   const name = basename(path);
   const type = fileType(name);
   if (hasForbiddenCharacters(name)) {
