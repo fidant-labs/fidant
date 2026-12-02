@@ -31,13 +31,8 @@ const main = fileURLToPath(new URL("./main.ts", import.meta.url));
 
 function run(args: string[]): Promise<{ code: number | null; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(
-      process.execPath,
-      [main, ...args],
-      // GitHub Actions sets CI=true, which refuses --print-links into a pipe.
-      { timeout: 5000, env: { ...process.env, CI: "" } },
-      (error, _stdout, stderr) =>
-        resolve({ code: error ? ((error as { code?: number }).code ?? null) : 0, stderr }),
+    execFile(process.execPath, [main, ...args], { timeout: 5000 }, (error, _stdout, stderr) =>
+      resolve({ code: error ? ((error as { code?: number }).code ?? null) : 0, stderr }),
     );
   });
 }

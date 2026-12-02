@@ -4,11 +4,15 @@
 - Date: 2026-12-02
 - Linear: FID-516
 
-This record amends three passages that let the command print a link without the sender asking. Read them with the replacements under Decision below:
+This record amends these passages, which let the command print a link without the sender asking or which describe a run that now needs `--print-links`. Read them with the replacements under Decision below:
 
 - In 0041 (`0041-send-from-the-command-line.md`), under Decision, the sentences "Without a terminal, or with `-y`, it prints one link on stdout and its status on stderr, and it exits with code 1 after a decline or a checksum mismatch, which ends the link, where the menu keeps it hosted. Whether and how links may be printed for scripts is FID-516's decision." See "Opt in".
 - In 0041, under Consequences, the trace "Without the menu, the printed link is in the terminal's scrollback and wherever stdout goes." See Consequences.
 - In 0054 (`0054-send-a-secret-from-the-command.md`), under Decision, the sentence "A piped secret always gets one printed link, as with `-y`." See "Opt in".
+- In 0054, under Decision, the words "before the menu and with `-y` too" in "When stdin is a terminal, the command asks on stderr, before the menu and with `-y` too". See "Opt in".
+- In 0054, under Consequences, "Open questions", the check "copy three lines of text, run `fidant -y --secret`, paste them at the prompt, press Enter, open the printed link in a browser, press Show and compare". See Consequences.
+- In 0041, under "The leak checks", the spec that "runs `fidant -y --origin <the stack's origin> <file>`". See Consequences.
+- In 0049, under "Replacements to 0041", the bullet that "runs `fidant -y --origin <the proxy's origin> <file>`". See Consequences.
 
 It doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`) or 0041's class K, which already count stdout as the sender's own, or the invariant in `AGENTS.md`, which already lets the command hand a link to the sender on stdout. This record narrows that path; it adds none.
 
@@ -75,6 +79,7 @@ Opt in with `--print-links`, only into a pipe or a file, and in CI only into a f
 - Not chosen: keeping the single link by default and requiring the flag only for `--to`, which keeps two rules and leaves the default as the accidental path; and `-y` implying printing, which says nothing to whoever reads the script and doesn't cover a missing terminal.
 - This replaces 0041's two sentences under Decision: without the menu (with `-y`, or without a terminal), the command prints a link on stdout only with `--print-links`, and refuses to run otherwise. With it, it prints its status on stderr and exits with code 1 after a decline or a checksum mismatch, which ends the link, where the menu keeps it hosted.
 - This replaces 0054's sentence: a piped secret opens no menu, so it gets one printed link only with `--print-links`, and is refused without it before it is read.
+- This replaces 0054's words "before the menu and with `-y` too": the secret prompt comes before the menu, and without it with `--print-links`, with or without `-y`.
 
 ### Not onto a terminal
 
@@ -125,5 +130,7 @@ The refusals, each with exit 1:
 - Terminal recordings (`script(1)`, asciinema, tmux's `pipe-pane`) keep every byte the terminal shows, so they hold a link the menu shows after `s`, and the menu's own alternate screen doesn't help. "Every path and its traces" in `docs/how-fidant-works.md` lists them with the menu's traces.
 - What the server and the relay see doesn't change.
 - The e2e harness and the networks suite read the command's stdout through a pipe, so they pass `--print-links` and clear `CI` for the command they start.
+- This replaces 0054's runbook check: copy three lines of text, run `fidant --secret`, paste them at the prompt, press Enter, press `c` in the menu and open the copied link in a browser, press Show and compare. Or run `fidant --secret --print-links | cat`, with stdin a terminal and stdout a pipe, and open the printed link.
+- This replaces the commands in 0041's and 0049's e2e specs: `fidant -y --print-links --origin <the stack's origin> <file>` and `fidant -y --print-links --origin <the proxy's origin> <file>`, each with `CI` cleared.
 - FID-612's example (`--to Anna --to "Build box" --relay -y`) gains `--print-links`.
 - Left for others: FID-518 the command in CI, which may relax the file-only rule; FID-523 the exit codes of a run with one recipient; FID-612 several `--to` recipients without the menu, with the `name<TAB>link` lines; FID-613 `+` outside the menu.

@@ -29,7 +29,8 @@ export const WITH_BROWSER =
 // Several named links without the menu are FID-612's.
 export const TO_WITH_PRINT =
   "--to can't be used with --print-links yet: without the menu the command makes one link.";
-export const TO_WITHOUT_MENU = "--to needs the menu; without it the command makes one link.";
+export const TO_WITHOUT_MENU =
+  "--to needs the menu, which opens in a terminal without -y or --print-links.";
 
 /** Whether `CI` says the command runs in CI: set to anything but "", "false" or "0". */
 export function inCI(env: Record<string, string | undefined>): boolean {
