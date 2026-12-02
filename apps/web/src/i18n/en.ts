@@ -682,13 +682,13 @@ export const en = {
     doneTitle: "Download complete",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
-    onceNotice: "This link works once, and only while the sender's page is open.",
+    onceNotice: "This link works once, and only while the sender stays connected.",
     savedWhereChosen: "It's saved where you chose.",
     saveFile: "Save file",
     doneCaption: "Sent from the sender's computer to yours. Encrypted the whole way.",
     declinedTitle: "You declined the file",
     declinedBody:
-      "You can close this tab. If you change your mind, the link still works while the sender's page is open.",
+      "You can close this tab. If you change your mind, the link still works while the sender stays connected.",
     showAgain: "Show the file again",
     tryAgain: "Try again",
     check: {
@@ -906,7 +906,7 @@ export const en = {
   preview: {
     receiveTitle: "Sent to you with Fidant",
     receiveDescription:
-      "Open the link to receive it. It's encrypted the whole way, and the link works only while the sender's page is open.",
+      "Open the link to receive it. It's encrypted the whole way, and the link works only while the sender stays connected.",
   },
   about: {
     title: "About Fidant",

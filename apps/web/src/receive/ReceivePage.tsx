@@ -1350,7 +1350,7 @@ export function ReceivePage({
       // the status. Focus still moves to it on each step, so a screen reader hears the status too.
       const status =
         view.s === "receiving" ? words.receivingTitle : view.s === "done" ? words.doneTitle : "";
-      // "Works once, while the sender's page is open" holds until the file is in; then it keeps its place, hidden.
+      // "Works once, while the sender stays connected" holds until the file is in; then it keeps its place, hidden.
       const untilDone = view.s === "done" ? "invisible" : "";
       body = (
         <>

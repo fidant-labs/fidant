@@ -632,13 +632,13 @@ export const sv: Messages = {
     doneTitle: "Nedladdningen är klar",
     verified: "Vi har kontrollerat den: det här är exakt den fil som skickades.",
     autoDownload: "Webbläsaren bör spara den nu. Syns den inte?",
-    onceNotice: "Länken fungerar en gång, och bara medan avsändarens sida är öppen.",
+    onceNotice: "Länken fungerar en gång, och bara medan avsändaren är ansluten.",
     savedWhereChosen: "Den är sparad där du valde.",
     saveFile: "Spara filen",
     doneCaption: "Skickad från avsändarens dator till din. Krypterad hela vägen.",
     declinedTitle: "Du tackade nej till filen",
     declinedBody:
-      "Du kan stänga fliken. Om du ändrar dig fungerar länken fortfarande medan avsändarens sida är öppen.",
+      "Du kan stänga fliken. Om du ändrar dig fungerar länken fortfarande medan avsändaren är ansluten.",
     showAgain: "Visa filen igen",
     tryAgain: "Försök igen",
     check: {
@@ -857,7 +857,7 @@ export const sv: Messages = {
   preview: {
     receiveTitle: "Skickat till dig med Fidant",
     receiveDescription:
-      "Öppna länken för att ta emot det. Det är krypterat hela vägen, och länken fungerar bara medan avsändarens sida är öppen.",
+      "Öppna länken för att ta emot det. Det är krypterat hela vägen, och länken fungerar bara medan avsändaren är ansluten.",
   },
   about: {
     title: "Om Fidant",
