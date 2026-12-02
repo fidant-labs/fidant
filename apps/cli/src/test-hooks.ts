@@ -23,7 +23,8 @@
 import { createSenderPeer } from "@fidant/transfer/peer";
 import type { SenderSeams } from "./sender.ts";
 
-export const TEST_PREFIX = "FIDANT_TEST_";
+// main.ts repeats this prefix, so that it can skip importing this file when none is set.
+const TEST_PREFIX = "FIDANT_TEST_";
 
 export type TestHooks = {
   bindAddress?: string;

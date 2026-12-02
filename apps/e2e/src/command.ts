@@ -86,7 +86,7 @@ export interface Frame {
 }
 
 /** The `/signal` URL of the proxy at `origin`. */
-export const signalOf = (origin: string) => `${origin.replace(/^https:/, "wss:")}/signal`;
+const signalOf = (origin: string) => `${origin.replace(/^https:/, "wss:")}/signal`;
 
 /** The text frames the command sent or received on the proxy's `/signal`, parsed. */
 export function framesOf(
