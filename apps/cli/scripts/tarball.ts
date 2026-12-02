@@ -8,7 +8,8 @@
 // project's lockfile: `npm ci --omit=dev --ignore-scripts` in the unpacked tarball installs exactly
 // those packages, and refuses one whose hash differs. `npm install -g` of the tarball ignores it,
 // because npm 11 strips `_hasShrinkwrap` from a local tarball's manifest (@npmcli/package-json's
-// `_attributes` step), so it resolves node-datachannel's dependency ranges against the registry.
+// `_attributes` step), so it resolves node-datachannel's dependency ranges against the registry
+// (FID-595).
 //
 //   pnpm --filter @fidant/cli tarball
 
@@ -106,6 +107,7 @@ export function releaseShrinkwrap(
   // Placed packages by name, and those reached through dependencies alone, never optionalDependencies.
   const placed = new Map<string, string>();
   const required = new Set<string>();
+  const snapshots = new Map<string, LockSnapshot>();
   const walk = (name: string, version: string, viaOptional: boolean) => {
     if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
       throw new Error(
@@ -126,7 +128,11 @@ export function releaseShrinkwrap(
     if (again) {
       return;
     }
-    const snapshot = lock.snapshots[`${name}@${version}`] ?? {};
+    const snapshot = lock.snapshots[`${name}@${version}`];
+    if (!snapshot) {
+      throw new Error(`pnpm-lock.yaml has no snapshot for ${name}@${version}`);
+    }
+    snapshots.set(name, snapshot);
     for (const [dep, v] of Object.entries(snapshot.dependencies ?? {})) {
       walk(dep, v, viaOptional);
     }
@@ -159,7 +165,7 @@ export function releaseShrinkwrap(
     if (pkg.hasBin) {
       throw new Error(`${key} has a bin, which the shrinkwrap doesn't record`);
     }
-    const snapshot = lock.snapshots[key] ?? {};
+    const snapshot = snapshots.get(name) as LockSnapshot;
     packages[`node_modules/${name}`] = {
       version,
       resolved: registryTarball(name, version),

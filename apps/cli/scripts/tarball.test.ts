@@ -254,4 +254,9 @@ test("the shrinkwrap refuses a tree it can't pin to registry versions and hashes
     ),
     /bin/,
   );
+  // A package with no snapshot entry: the lockfile is malformed, not dependency-free.
+  assert.throws(
+    build(fixture.replace("  only-optional@3.0.0: {}\n", "")),
+    /no snapshot for only-optional@3\.0\.0/,
+  );
 });
