@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { failOnLeaks, LeakWatch } from "./leak-watch.ts";
 import { canaryKey, SeededRandom } from "./leaks/canary.ts";
-import type { Recorder } from "./recorder.ts";
+import { RecordLog } from "./recorder.ts";
 
 // Without Mailpit, check() saves no mail.
 delete process.env.FIDANT_E2E_MAILPIT;
@@ -23,12 +23,8 @@ async function leakyWatch(name: string): Promise<LeakWatch> {
   const key = canaryKey(SeededRandom.fromLabel(name)).text;
   const watch = await LeakWatch.start(`leak-watch-test-${name}`, undefined, sources);
   watch.watchKey("fragment", key);
-  const recorder = {
-    actor: "default",
-    records: async () => [
-      { type: "console", time: "2026-11-25T00:00:00.000Z", url: "", text: `key=${key}` },
-    ],
-  } as unknown as Recorder;
+  const recorder = new RecordLog("default");
+  recorder.add({ type: "console", time: "2026-11-25T00:00:00.000Z", url: "", text: `key=${key}` });
   watch.recorders = new Map([["default", recorder]]);
   return watch;
 }

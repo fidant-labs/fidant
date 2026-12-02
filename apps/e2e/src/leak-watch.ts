@@ -27,7 +27,7 @@ import { formatLeakReport, logViolations } from "./leaks/report.ts";
 import { type Capture, type Finding, scan } from "./leaks/scan.ts";
 import { saveMail } from "./mail.ts";
 import { e2eDir, observationsDir, type RunSource, runSources, serverStdoutLog } from "./paths.ts";
-import type { Recorder } from "./recorder.ts";
+import type { RecordLog } from "./recorder.ts";
 
 /** What a test uses to register its secrets and check for leaks. */
 export interface Leaks {
@@ -80,7 +80,7 @@ const point = (path: string) => relative(e2eDir, path);
  */
 export class LeakWatch implements Leaks {
   /** Set by the `_recorders` fixture, which writes and completes the records before `check()`. */
-  recorders: ReadonlyMap<string, Recorder> = new Map();
+  recorders: ReadonlyMap<string, RecordLog> = new Map();
   readonly #test: string;
   readonly #registry: string | undefined;
   readonly #logs: string[];

@@ -20,7 +20,7 @@ import {
   testDirName,
 } from "./observations.ts";
 import { observationsDir } from "./paths.ts";
-import { Recorder } from "./recorder.ts";
+import { Recorder, type RecordLog } from "./recorder.ts";
 
 export { expect } from "@playwright/test";
 export type { Leaks } from "./leak-watch.ts";
@@ -69,7 +69,7 @@ interface Fixtures {
    */
   canary: SeededRandom;
   _leakWatch: LeakWatch;
-  _recorders: Map<string, Recorder>;
+  _recorders: Map<string, RecordLog>;
   _loopback: string[];
   _actorContextOptions: BrowserContextOptions;
   _noUnrecordedContexts: undefined;
@@ -127,7 +127,7 @@ export const test = base.extend<Fixtures>({
   // requestfailed, late blocks) still reach the file.
   _recorders: [
     async ({ allowBlocked, _leakWatch }, use, testInfo) => {
-      const recorders = new Map<string, Recorder>();
+      const recorders = new Map<string, RecordLog>();
       _leakWatch.recorders = recorders;
       await use(recorders);
       const dir = join(observationsDir, testDirName(testInfo));
@@ -309,7 +309,7 @@ export const test = base.extend<Fixtures>({
 });
 
 async function record(
-  recorders: Map<string, Recorder>,
+  recorders: Map<string, RecordLog>,
   name: string,
   context: BrowserContext,
   loopback: readonly string[],
