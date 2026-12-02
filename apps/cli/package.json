@@ -14,7 +14,6 @@
     "test": "node --test"
   },
   "devDependencies": {
-    "@playwright/test": "catalog:",
     "@types/node": "^26.6.11",
     "esbuild": "0.28.2",
     "js-yaml": "5.5.0"

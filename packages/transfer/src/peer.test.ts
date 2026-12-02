@@ -337,7 +337,13 @@ async function harness(
   marked = wait,
   callbacks: Pick<
     PeerOptions,
-    "onStalled" | "onDisconnected" | "onPath" | "onRelayAdded" | "certificate" | "rtc"
+    | "onStalled"
+    | "onDisconnected"
+    | "onPath"
+    | "onRelayAdded"
+    | "certificate"
+    | "rtc"
+    | "relayFallbackMs"
   > = {},
 ) {
   const { linkId, secret } = createLink("https://localhost");
@@ -1015,6 +1021,36 @@ test("a peer without TURN says once that nothing connected 3 s after the answer"
     assert.deepEqual(h.closes, [], side);
     assert.equal(h.pc.connectionState, "new", side);
   }
+});
+
+test("a peer given a shorter relay fallback delay stalls or falls back that much sooner", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const side of ["s", "r"] as const) {
+    resetFake(side === "s" ? SENDER_FP : RECIPIENT_FP);
+    const h = await harness(side, undefined, stunServers, true, true, { relayFallbackMs: 100 });
+    if (side === "s") {
+      await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+      await h.signals(1);
+      await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
+    } else {
+      await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+      await h.signals(2);
+    }
+    t.mock.timers.tick(99);
+    assert.deepEqual(h.stalls, [], side);
+    t.mock.timers.tick(1);
+    assert.deepEqual(h.stalls, [1], side);
+  }
+  resetFake(SENDER_FP);
+  const h = await harness("s", undefined, relayServers, true, true, { relayFallbackMs: 100 });
+  await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+  await h.signals(1);
+  await h.relay({ kind: "answer", sdp: sdpWith(RECIPIENT_FP, "r1") });
+  t.mock.timers.tick(99);
+  assert.equal(lastPc().restarts, 0);
+  t.mock.timers.tick(1);
+  assert.deepEqual(await kinds(h, 2), ["offer", "restart-offer"]);
+  assert.equal(lastPc().restarts, 1);
 });
 
 test("no stall with a TURN URL, a path that is up, or after close()", async (t) => {

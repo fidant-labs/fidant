@@ -152,6 +152,25 @@ if (sending && menuOpen && values.wait !== undefined) {
   fail("--wait only applies without the menu (-y).");
 }
 
+// Test-only hooks (test-hooks.ts): read only without the menu, for apps/e2e alone, and left
+// out of --help. Unset, nothing changes; none of them can make a key or file content leave
+// the machine.
+let testHooks: import("./test-hooks.ts").TestHooks | undefined;
+if (
+  sending &&
+  !menuOpen &&
+  Object.keys(process.env).some((name) => name.startsWith("FIDANT_TEST_"))
+) {
+  const { parseTestHooks } = await import("./test-hooks.ts");
+  const parsed = parseTestHooks(process.env);
+  if ("problem" in parsed) {
+    fail(parsed.problem);
+  }
+  if (Object.keys(parsed).length > 0) {
+    testHooks = parsed;
+  }
+}
+
 if (sending) {
   // As the send page checks a chosen file, before anything goes over the network.
   // With --browser, browser-command.ts checks it with fileProblem and no type, as the page does
@@ -189,7 +208,15 @@ if (sending) {
     );
   }
   const { runSend } = await import("./send-command.ts");
-  process.exit(await runSend({ path, origin, signalingUrl, waitMs, relay, from }));
+  let sender: import("./sender.ts").SenderSeams | undefined;
+  if (testHooks) {
+    const { testSeams } = await import("./test-hooks.ts");
+    const { NodeRTC } = await import("./rtc.ts");
+    sender = testSeams(testHooks, NodeRTC);
+  }
+  process.exit(
+    await runSend({ path, origin, signalingUrl, waitMs, relay, from, ...(sender && { sender }) }),
+  );
 }
 
 const { runBrowser } = await import("./browser-command.ts");
