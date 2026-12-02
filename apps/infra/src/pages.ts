@@ -38,6 +38,8 @@ export class PagesStack extends Stack {
       bucketName: pagesBucket(this.account),
       ...pagesBucketProps,
     });
+    // Kept when the origin moves to FidantPagesBucket, since edges can still read here until then (0045).
+    bucket.policy?.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     for (const zone of zoneNames) {
       const name = zone.replace(/(^|\.)(\w)/g, (_, _dot, letter: string) => letter.toUpperCase());

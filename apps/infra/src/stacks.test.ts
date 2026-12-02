@@ -805,8 +805,12 @@ test("the pages bucket is private, versioned, encrypted, kept, logs nothing and 
   );
 });
 
-test("only the fidant.se distribution reads the bucket, over TLS, and the bucket policy grants nothing else", () => {
+test("only the fidant.se distribution reads the bucket, over TLS, and the bucket policy grants nothing else and outlives its removal", () => {
   const { pages } = pagesApp();
+  pages.hasResource("AWS::S3::BucketPolicy", {
+    DeletionPolicy: "Retain",
+    UpdateReplacePolicy: "Retain",
+  });
   const bucket = { "Fn::GetAtt": [onlyOf(pages, "AWS::S3::Bucket").id, "Arn"] };
   const objects = { "Fn::Join": ["", [bucket, "/*"]] };
   const main = idOf(pages, "AWS::CloudFront::Distribution", /^FidantSe/);
