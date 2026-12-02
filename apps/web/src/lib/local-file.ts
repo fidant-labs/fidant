@@ -7,7 +7,7 @@
 // fetches the file from that port with the session token and treats it as the
 // file the person chose. The token in the address works once (decision 0042).
 // When the person picks another file, adds a link or starts a new send first, the page tells the
-// command with the session token, so it stops at once instead of waiting (decision 0050).
+// command with the session token, so it stops at once instead of waiting (decision 0052).
 
 import {
   HANDOFF_DROP,
@@ -65,7 +65,7 @@ export function startLocalHandoff(
     }
     told = true;
     const token = session;
-    // Fire and forget: an older command answers 404 and a stopped one none (0050).
+    // Fire and forget: an older command answers 404 and a stopped one none (0052).
     void (async () => fetcher(url(HANDOFF_DROP), init(token)))().catch(() => {});
   };
 

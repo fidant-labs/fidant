@@ -979,7 +979,7 @@ export function SendPage({
   };
 
   // The pending handoff. A file the person picks, a link they add or a new send wins, and the
-  // command is told so it stops (decision 0050). Cleared once the handoff ends either way.
+  // command is told so it stops (decision 0052). Cleared once the handoff ends either way.
   const handoffRef = useRef<LocalHandoffHandle | undefined>(undefined);
   const dropHandoff = () => {
     handoffRef.current?.drop();

@@ -5,7 +5,7 @@
 // `#local=<port>.<token>`. The page trades that token for a session token at GET /session, then
 // fetches GET /file with it, whose answer names the file in a header. When the person picks
 // another file first, the page tells the command with GET /drop and the session token (decision
-// 0050). Both tokens are HANDOFF_TOKEN_BYTES random bytes as unpadded base64url. Browser-neutral:
+// 0052). Both tokens are HANDOFF_TOKEN_BYTES random bytes as unpadded base64url. Browser-neutral:
 // no Node imports.
 
 /** The send page the command opens. */

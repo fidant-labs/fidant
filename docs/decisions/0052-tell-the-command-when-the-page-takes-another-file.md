@@ -1,4 +1,4 @@
-# 0050: The send page tells the command when it takes another file
+# 0052: The send page tells the command when it takes another file
 
 - Status: Accepted
 - Date: 2026-12-02

@@ -27,7 +27,7 @@ import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 // The `fidant --browser <file>` command (apps/cli) serves one file on 127.0.0.1 and opens the
 // send page with `#local=<port>.<token>`, and the page trades the token for a session token and
 // takes the file with that (decisions 0040 and 0042). When the person picks another file first,
-// the page tells the command with GET /drop (0050). Here the command runs with --no-open, and the
+// the page tells the command with GET /drop (0052). Here the command runs with --no-open, and the
 // test opens the address it prints in a recorded sender.
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
@@ -65,7 +65,7 @@ async function startCommand(origin: string, path: string) {
 /**
  * Checks that the address's token went only to the command, in the one trade's Authorization
  * header, and the session token only to the command, in the request for the file and, when
- * `dropped`, in the one drop request (0050), and returns the requests to the command.
+ * `dropped`, in the one drop request (0052), and returns the requests to the command.
  */
 async function checkTokenScope(
   observed: (name: string) => Observed,

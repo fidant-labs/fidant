@@ -7,7 +7,7 @@
 // chosen file and sends it as usual. Nothing here talks to Fidant's servers.
 //
 // When the person picks another file, adds a link or starts a new send first, the page tells the
-// command with GET /drop and the session token (decision 0050). The command then cuts a GET /file
+// command with GET /drop and the session token (decision 0052). The command then cuts a GET /file
 // answer still on its way, answers an empty 204 and ends the handoff as "dropped".
 //
 // The token in the address works once (decision 0042): other users of the
@@ -235,7 +235,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   }
 
   /**
-   * The page took another file (decision 0050). The handoff ends at once, so later requests get
+   * The page took another file (decision 0052). The handoff ends at once, so later requests get
    * 403 and no other end can replace this one, and a GET /file answer still on its way is cut, so
    * the page never takes it as the file. The end settles only once the 204 has gone out, so closing
    * the server after it can't cut the answer.
