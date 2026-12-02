@@ -344,6 +344,21 @@ export function metaFits(file: { name: string; type: string; size: number }, fro
   }
 }
 
+/** Why a file can't be offered as it is: "unsafe" for characters META refuses, "tooLong" when META can't hold it. */
+type FileProblem = "" | "unsafe" | "tooLong";
+
+/**
+ * Why a file with this name, type and size can't be offered, or "" when it can. The send page
+ * refuses a picked or handed file with this, and the `fidant --browser` command checks the name
+ * with it before it hands the file over, so the two refuse the same names.
+ */
+export function fileProblem(file: { name: string; type: string; size: number }): FileProblem {
+  if (hasForbiddenCharacters(file.name) || hasForbiddenCharacters(file.type)) {
+    return "unsafe";
+  }
+  return metaFits(file) ? "" : "tooLong";
+}
+
 /**
  * Parses a decrypted META body. Throws unless it is exactly META_PADDED_BYTES
  * long, the length prefix fits, the bytes after the JSON are all zeros and the

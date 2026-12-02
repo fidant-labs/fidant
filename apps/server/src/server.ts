@@ -5,6 +5,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { createServer, type Server } from "node:https";
 import { type BlockList, isIP } from "node:net";
 import { extname, join, resolve, sep } from "node:path";
+import { HANDOFF_PAGES } from "@fidant/protocol";
 import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
 import { attachSignaling, type Logger } from "./signaling.ts";
@@ -23,10 +24,11 @@ const contentTypes: Record<string, string> = {
   ".xml": "application/xml; charset=utf-8",
 };
 
+const csp =
+  "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
+
 const securityHeaders = {
-  "content-security-policy":
-    // 127.0.0.1 only for a file the `fidant` command hands the send page (apps/cli).
-    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' http://127.0.0.1:*",
+  "content-security-policy": csp,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
 };
@@ -43,6 +45,11 @@ const sendPages = new Set([
 const sendPageHeaders = {
   ...securityHeaders,
   "content-security-policy": `${securityHeaders["content-security-policy"]} https://hooks.slack.com`,
+};
+/** The send-a-file page, in English and Swedish, alone may also reach 127.0.0.1, for a file the `fidant` command hands it (apps/cli). */
+const handoffPageHeaders = {
+  ...sendPageHeaders,
+  "content-security-policy": `${sendPageHeaders["content-security-policy"]} http://127.0.0.1:*`,
 };
 
 /** Lowercase segments only, so a redirect built from it can never name another host. */
@@ -135,7 +142,11 @@ export function serveStatic(root: string) {
       const target = moved[path] ?? path;
       if (await isFile(join(base, pageFile(target)))) {
         if (target === pathname) {
-          const security = sendPages.has(target) ? sendPageHeaders : securityHeaders;
+          const security = HANDOFF_PAGES.includes(target)
+            ? handoffPageHeaders
+            : sendPages.has(target)
+              ? sendPageHeaders
+              : securityHeaders;
           await send(res, 200, join(base, pageFile(target)), {}, security);
         } else {
           res.writeHead(301, { location: target + url.search, ...securityHeaders }).end();
