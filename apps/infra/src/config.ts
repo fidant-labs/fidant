@@ -135,6 +135,8 @@ export const pageTargets: Record<string, string> = {
 // Copied by hand from FidantPages' fidant.se distribution; FidantPagesBucket's policy lets only it read.
 export const siteDistributionId = "ETXWPGVQKWFNJ";
 
+export const siteDistributionOutput = "SiteDistributionId";
+
 // Copied by hand from `aws route53 list-hosted-zones --profile fidant-dns`; FidantDnssec signs these.
 export const hostedZoneIds: Record<string, string> = {
   "fidant.se": "Z09335241R9IEYU9VDLYT",

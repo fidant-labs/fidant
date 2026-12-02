@@ -14,6 +14,7 @@ import {
   signalName,
   signals,
   siteDistributionId,
+  siteDistributionOutput,
   zoneNames,
 } from "./config.ts";
 
@@ -113,6 +114,9 @@ export class PagesStack extends Stack {
       new CfnOutput(this, `${name}DistributionName`, {
         value: distribution.distributionDomainName,
       });
+      if (site) {
+        new CfnOutput(this, siteDistributionOutput, { value: distribution.distributionId });
+      }
     }
   }
 }

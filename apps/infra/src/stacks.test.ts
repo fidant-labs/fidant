@@ -921,22 +921,19 @@ test("each distribution and its own web ACL are on a free flat-rate plan of thei
   }
 });
 
-test("FidantPages outputs only the three distributions' names", () => {
+test("FidantPages outputs only the three distributions' names and the fidant.se distribution's ID", () => {
   const { pages } = pagesApp();
-  assert.deepEqual(
-    Object.entries(pages.toJSON().Outputs),
-    ["FidantSe", "FidantEu", "FidantOrg"].map((name) => [
-      `${name}DistributionName`,
-      {
-        Value: {
-          "Fn::GetAtt": [
-            idOf(pages, "AWS::CloudFront::Distribution", new RegExp(`^${name}Distribution`)),
-            "DomainName",
-          ],
-        },
-      },
-    ]),
-  );
+  const distribution = (name: string) =>
+    idOf(pages, "AWS::CloudFront::Distribution", new RegExp(`^${name}Distribution`));
+  assert.deepEqual(pages.toJSON().Outputs, {
+    ...Object.fromEntries(
+      ["FidantSe", "FidantEu", "FidantOrg"].map((name) => [
+        `${name}DistributionName`,
+        { Value: { "Fn::GetAtt": [distribution(name), "DomainName"] } },
+      ]),
+    ),
+    SiteDistributionId: { Value: { Ref: distribution("FidantSe") } },
+  });
 });
 
 function pagesBucketTemplate(): Template {
