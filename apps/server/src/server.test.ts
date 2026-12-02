@@ -593,10 +593,19 @@ test("hands the first relay up's ICE servers, with its own credentials, in joine
         ice.credential,
         createHmac("sha1", secret).update(ice.username).digest("base64"),
       );
+      const expiry = Number(ice.username) - Date.now() / 1000;
+      assert.ok(expiry > 5 * 60 - 60 && expiry <= 5 * 60, String(expiry));
       assert.equal(
         relaySecrets.some((secret) => frame.includes(secret) || logs.join().includes(secret)),
         false,
       );
+      assert.ok(
+        logs.some((line) => line.includes('"event":"joined"')),
+        logs.join(),
+      );
+      for (const line of logs) {
+        assert.ok(!line.includes(ice.username) && !line.includes(ice.credential), line);
+      }
     }
   } finally {
     for (const socket of opened) {

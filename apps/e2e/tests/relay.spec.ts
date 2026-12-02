@@ -66,7 +66,6 @@ const signals = async (seen: Observed, type: "frame-sent" | "frame-received", t:
     return message.t === t ? [message] : [];
   });
 
-/** The URLs of `loc`, the local relay whose secret coturn has. */
 const locUrls = async () => {
   const list = JSON.parse(await readFile(process.env.FIDANT_E2E_RELAYS_FILE ?? "", "utf8"));
   return (list as { id: string; urls: string[] }[]).find(({ id }) => id === "loc")?.urls;

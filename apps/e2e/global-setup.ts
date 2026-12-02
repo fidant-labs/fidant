@@ -52,8 +52,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.FIDANT_E2E_BASE_URL = stack.baseURL;
   // The recording fixture blocks every origin not in this comma-separated list.
   process.env.FIDANT_E2E_STACK_ORIGINS = stack.origins.join(",");
-  // Paths only, never the secrets: a restarted server inherits this environment. Set only when
-  // coturn runs, so a relay spec can skip without it.
+  // Paths only, never the secrets: a restarted server inherits this environment.
   if (stack.env.RELAYS_FILE && stack.env.RELAY_MASTER_FILE) {
     process.env.FIDANT_E2E_RELAYS_FILE = stack.env.RELAYS_FILE;
     process.env.FIDANT_E2E_RELAY_MASTER_FILE = stack.env.RELAY_MASTER_FILE;
