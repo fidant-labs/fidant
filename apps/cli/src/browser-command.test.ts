@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test } from "node:test";
 import { runBrowser } from "./browser-command.ts";
+import { REFUSALS } from "./file-problem.ts";
 import type { Handoff, HandoffEnd, HandoffFailure, HandoffOptions } from "./handoff.ts";
 
 const ORIGIN = "https://fidant.test";
@@ -119,13 +120,7 @@ test("a name the send page would refuse is refused before anything listens", asy
     assert.equal(result.code, 1, name);
     assert.equal(started, false, name);
     assert.deepEqual(result.out, [], name);
-    assert.deepEqual(
-      result.err,
-      [
-        "fidant: the send page can't take this file's name: it has characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
-      ],
-      name,
-    );
+    assert.deepEqual(result.err, [`fidant: ${REFUSALS.unsafe}`], name);
   }
 });
 

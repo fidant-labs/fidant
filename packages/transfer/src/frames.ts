@@ -349,8 +349,8 @@ type FileProblem = "" | "unsafe" | "tooLong";
 
 /**
  * Why a file with this name, type and size can't be offered, or "" when it can. The send page
- * refuses a picked or handed file with this, and the `fidant --browser` command checks the name
- * with it before it hands the file over, so the two refuse the same names.
+ * refuses a picked or handed file with this, and the `fidant` command checks a file with it in
+ * both modes (apps/cli/src/file-problem.ts), so the two refuse the same files.
  */
 export function fileProblem(file: { name: string; type: string; size: number }): FileProblem {
   if (hasForbiddenCharacters(file.name) || hasForbiddenCharacters(file.type)) {

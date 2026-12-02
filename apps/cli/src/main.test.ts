@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { REFUSALS } from "./file-problem.ts";
 
 const main = fileURLToPath(new URL("./main.ts", import.meta.url));
 
@@ -144,7 +145,7 @@ test("a file name the send page would refuse is refused before the server is che
       await writeFile(file, "hello");
       const result = await run(["-y", ...UNREACHABLE, file]);
       assert.equal(result.code, 1, name);
-      assert.match(result.stderr, /This file name contains characters that can't be sent/, name);
+      assert.equal(result.stderr, `fidant: ${REFUSALS.unsafe}\n`, name);
     }
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { handoffUrl } from "@fidant/protocol";
-import { fileProblem } from "@fidant/transfer/frames";
+import { fileRefusal } from "./file-problem.ts";
 import { startHandoff } from "./handoff.ts";
 import { errorReason, printable } from "./printable.ts";
 
@@ -73,19 +73,14 @@ export async function runBrowser(options: {
     await file.close();
     return fail(`${printable(path)} is not a file`);
   }
-  // The page refuses a handed file whose name it can't send (fileProblem), and a handed file has
-  // no type. Refused here, before anything listens, so the command never says it handed it. The
-  // name isn't printed: printable() leaves line and paragraph separators and runs of spaces, which the page refuses.
-  const problem = fileProblem({ name: basename(path), type: "", size: measured.size });
-  if (problem) {
+  // The page refuses a handed file whose name it can't send, and a handed file has no type.
+  // Refused here, before anything listens, so the command never says it handed it, in the
+  // page's words, as `fidant <file>` refuses it (file-problem.ts). The name isn't printed:
+  // printable() leaves line and paragraph separators and runs of spaces, which the page refuses.
+  const refusal = fileRefusal({ name: basename(path), type: "", size: measured.size });
+  if (refusal) {
     await file.close();
-    return fail(
-      `the send page can't take this file's name: ${
-        problem === "unsafe"
-          ? "it has characters that can't be sent, or three or more spaces in a row"
-          : "it is too long to send"
-      }. Rename the file and try again.`,
-    );
+    return fail(refusal);
   }
   let handoff: Awaited<ReturnType<typeof startHandoff>>;
   try {
