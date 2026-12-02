@@ -105,8 +105,7 @@ process.once("SIGTERM", () => {
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1000).unref();
 });
-// Only for a person at a terminal. Under systemd stderr goes to the journal, which should hold
-// nothing but the allowlisted log lines, not the box's addresses.
+// Only for a person at a terminal: piped stderr (CloudWatch, the e2e harness) must not get LAN addresses.
 if (process.stderr.isTTY && site.pages) {
   console.error("Fidant is running. Open one of these and accept the certificate warning once:");
   for (const host of ["localhost", ...lanAddresses]) {

@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { IceServer } from "@fidant/protocol";
 
-export type IceConfig = { urls: string[]; secret: string };
+type IceConfig = { urls: string[]; secret: string };
 
 // Credentials go only to paired sockets, minted for each `joined`. The expiry only
 // limits starting a relay: coturn 4.19 kept a relayed connection alive, and

@@ -607,6 +607,7 @@ test("hands the first relay up's ICE servers, with its own credentials, in joine
     certDir: join(dir, "certs"),
     hosts: ["localhost"],
     relays,
+    stun: ["stun:other.test:3478"],
     log: (event, fields) => logs.push(JSON.stringify({ event, fields })),
   });
   const opened: WsClient[] = [];
@@ -662,6 +663,7 @@ test("says a relay is up, with no credentials, when the list has one and the sen
     certDir: join(dir, "certs"),
     hosts: ["localhost"],
     relays,
+    stun: ["stun:other.test:3478"],
   });
   const opened: WsClient[] = [];
   try {
