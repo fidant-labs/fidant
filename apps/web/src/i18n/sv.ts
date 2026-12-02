@@ -1369,7 +1369,7 @@ export const sv: Messages = {
             ],
             [
               "file",
-              "Om du körde fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa och använda tills sidan har laddats (i Safari tills kommandot stoppas). I Safari adressen i webbläsarens historik, med ett värde som fungerar tills kommandot stoppas.",
+              "Om du körde fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa och använda tills sidan har laddats (i Safari tills kommandot stoppas). I Safari troligen adressen i webbläsarens historik, med ett värde som fungerar tills kommandot stoppas.",
             ],
             [
               "secret",
