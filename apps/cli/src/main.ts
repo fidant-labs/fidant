@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // fidant <file>: sends the file itself over WebRTC, from a menu in an interactive
 //   terminal (menu.ts, FID-522) or with one printed link otherwise (send.ts).
+// fidant --secret: sends a secret text the same two ways (FID-536). The secret comes from a
+//   pipe, read to its end, or from a hidden prompt on the terminal (secret-input.ts), never
+//   from an argument, which would land in the shell's history and the process list. A piped
+//   secret always gets one printed link: the pipe holds stdin, so there is no menu.
 // fidant --browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 
 import { open, stat } from "node:fs/promises";
@@ -8,24 +12,33 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
+import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import cli from "../package.json" with { type: "json" };
 import { fileType } from "./file-type.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { errorReason, printable } from "./printable.ts";
+import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
 import { fromProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
 const usage = `Usage: fidant [options] <file>
+       fidant [options] --secret
 
-Sends the file straight from this machine to each recipient's browser.
+Sends the file, or a secret text, straight from this machine to each
+recipient's browser.
 In a terminal it opens a menu: choose the relay, add recipients, copy each
-recipient's link and follow the transfers. Elsewhere, or with -y, it prints
-one link and sends to whoever opens it first.
+recipient's link and follow the transfers. Elsewhere, with -y or with a
+piped secret, it prints one link and sends to whoever opens it first.
 
 Options:
   --to <name>          Add a recipient (repeat for more; menu only)
   --from <name>        Your name, shown to each recipient (not verified)
   --relay              Allow our relay when a direct connection fails
+  --secret             Send a secret text instead of a file. It is read from
+                       stdin when piped (pass show db | fidant --secret), or
+                       else typed at a hidden prompt; never from an argument.
+                       Pipe in a secret of several lines: at the prompt, Enter
+                       sends it, unless the terminal marks the lines as pasted
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
                        (not in Safari, which can't take it)
@@ -49,7 +62,16 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+// The refusal names no part of the secret: a secret given as an argument is already in the
+// shell's history, and needn't be on the screen or in a log too.
+const SECRET_ARGUMENT = "--secret takes no argument: pipe the secret in, or type it at the prompt.";
+
 function parse() {
+  const args = process.argv.slice(2);
+  const end = args.indexOf("--");
+  if ((end === -1 ? args : args.slice(0, end)).some((arg) => arg.startsWith("--secret="))) {
+    fail(SECRET_ARGUMENT);
+  }
   try {
     return parseArgs({
       options: {
@@ -59,6 +81,7 @@ function parse() {
         to: { type: "string", multiple: true },
         from: { type: "string" },
         relay: { type: "boolean" },
+        secret: { type: "boolean" },
         "no-interactive": { type: "boolean", short: "y" },
         browser: { type: "boolean" },
         "no-open": { type: "boolean" },
@@ -82,7 +105,14 @@ if (values.version) {
   process.exit(0);
 }
 const sending = !values.browser;
-if (positionals.length !== 1) {
+const secret = values.secret ?? false;
+if (secret && positionals.length > 0) {
+  fail(SECRET_ARGUMENT);
+}
+if (secret && values.browser) {
+  fail("--secret can't be used with --browser: type the secret on the send page.");
+}
+if (!secret && positionals.length !== 1) {
   fail(`name one file.\n\n${usage}`);
 }
 if (!values.browser && values["no-open"]) {
@@ -126,23 +156,33 @@ if (waitMs === undefined) {
   fail("--wait must be at least 1 second and at most 35791 minutes");
 }
 
-const path = resolve(positionals[0] as string);
-const cannotRead = (error: unknown) =>
-  fail(`cannot read ${printable(path)}: ${errorReason(error)}`);
-const info = await stat(path).catch(cannotRead);
-if (!info.isFile()) {
-  fail(`${printable(path)} is not a file`);
+/** The file to send, checked now; undefined with --secret. */
+async function chosenFile(): Promise<{ path: string; size: number } | undefined> {
+  if (secret) {
+    return undefined;
+  }
+  const path = resolve(positionals[0] as string);
+  const cannotRead = (error: unknown) =>
+    fail(`cannot read ${printable(path)}: ${errorReason(error)}`);
+  const info = await stat(path).catch(cannotRead);
+  if (!info.isFile()) {
+    fail(`${printable(path)} is not a file`);
+  }
+  // stat needs no read permission: open it once, so an unreadable file is refused now, in every
+  // mode, and not after the address or link is out. Only after the file check, since a FIFO
+  // would block.
+  await open(path)
+    .then((handle) => handle.close())
+    .catch(cannotRead);
+  return { path, size: info.size };
 }
-// stat needs no read permission: open it once, so an unreadable file is refused now, in every mode,
-// and not after the address or link is out. Only after the file check, since a FIFO would block.
-await open(path)
-  .then((handle) => handle.close())
-  .catch(cannotRead);
+const file = await chosenFile();
 
 const relay = values.relay ?? false;
 const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
 // As the send page trims it; one name for the whole run.
 const from = values.from?.trim() ?? "";
+// A piped secret holds stdin, so it never gets the menu.
 const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
 if (sending && !menuOpen && names.length > 0) {
   fail("--to needs the menu; without it the command makes one link.");
@@ -152,24 +192,59 @@ if (sending && menuOpen && values.wait !== undefined) {
   fail("--wait only applies without the menu (-y).");
 }
 
+/**
+ * The secret, read and checked as the send page checks a typed one. A pipe is read to its
+ * end; a terminal gets the hidden prompt, which asks again after a refusal.
+ */
+async function readSecret(): Promise<string> {
+  if (!process.stdin.isTTY) {
+    const bytes = await readSecretStream(process.stdin);
+    if (bytes === undefined) {
+      return fail(TOO_LONG);
+    }
+    const read = secretFromBytes(bytes);
+    if ("problem" in read) {
+      return fail(read.problem);
+    }
+    return read.text;
+  }
+  const result = await promptSecret();
+  if ("cancelled" in result) {
+    // As the menu ends on Ctrl-C; Ctrl-D on an empty prompt sends nothing either.
+    process.exit(result.cancelled === "ctrl-c" ? 130 : 1);
+  }
+  return result.text;
+}
+
 if (sending) {
-  // As the send page checks a chosen file, before anything goes over the network.
-  // With --browser, browser-command.ts checks it with fileProblem and no type, as the page does
-  // for a handed file.
-  const name = basename(path);
-  const type = fileType(name);
-  if (hasForbiddenCharacters(name)) {
-    fail(
-      "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
-    );
+  // As the send page checks a chosen file or a typed secret, before anything goes over the
+  // network. With --browser, browser-command.ts checks the file with fileProblem and no type,
+  // as the page does for a handed file.
+  let meta: { name: string; type: string; size: number };
+  if (file) {
+    const name = basename(file.path);
+    meta = { name, type: fileType(name), size: file.size };
+    if (hasForbiddenCharacters(name)) {
+      fail(
+        "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
+      );
+    }
+    if (!metaFits(meta)) {
+      fail("This file name is too long to send. Rename the file and try again.");
+    }
+  } else {
+    // The secret's META as sender.ts sends it, with the largest size any secret can have
+    // (three UTF-8 bytes per UTF-16 unit), so the sender's name is checked before the prompt
+    // asks for the secret, and a name that fits this fits every secret.
+    meta = { name: TEXT_NAME, type: TEXT_TYPE, size: 3 * MAX_TEXT_LENGTH };
   }
-  if (!metaFits({ name, type, size: info.size })) {
-    fail("This file name is too long to send. Rename the file and try again.");
-  }
-  const problem = fromProblem({ name, type, size: info.size }, from);
+  const problem = fromProblem(meta, from);
   if (problem) {
     fail(problem);
   }
+  const input: { path: string; size: number } | { text: string } = file ?? {
+    text: await readSecret(),
+  };
   const { checkReach } = await import("./reach.ts");
   const unreachable = await checkReach(origin);
   if (unreachable) {
@@ -184,13 +259,16 @@ if (sending) {
   const signalingUrl = found.url;
   if (menuOpen) {
     const { runMenu } = await import("./menu.ts");
-    process.exit(
-      await runMenu({ path, size: info.size, origin, signalingUrl, relay, names, from }),
-    );
+    process.exit(await runMenu({ ...input, origin, signalingUrl, relay, names, from }));
   }
   const { runSend } = await import("./send-command.ts");
-  process.exit(await runSend({ path, origin, signalingUrl, waitMs, relay, from }));
+  const what = "text" in input ? { text: input.text } : { path: input.path };
+  process.exit(await runSend({ ...what, origin, signalingUrl, waitMs, relay, from }));
 }
 
+if (!file) {
+  // --secret with --browser was refused above.
+  fail("--secret can't be used with --browser: type the secret on the send page.");
+}
 const { runBrowser } = await import("./browser-command.ts");
-process.exit(await runBrowser({ path, origin, waitMs, open: !values["no-open"] }));
+process.exit(await runBrowser({ path: file.path, origin, waitMs, open: !values["no-open"] }));
