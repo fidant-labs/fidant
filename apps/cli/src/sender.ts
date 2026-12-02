@@ -49,15 +49,19 @@ import {
   REHOST_AFTER_MS,
   type SignalingClient,
 } from "@fidant/transfer/signaling-client";
-import signals from "../../web/signals.json" with { type: "json" };
+import { fileType } from "./file-type.ts";
 import { NodeRTC } from "./rtc.ts";
 
 export type SenderOptions = {
   path: string;
   /** Like https://fidant.se. Links are built on it. */
   origin: string;
+  /** Like wss://fidant.se/signal: the signaling server the origin's pages use (signaling.ts). */
+  signalingUrl: string;
   /** Whether our relay may carry a transfer that can't connect directly. */
   relay?: boolean;
+  /** The sender's own name, which META carries to every recipient; checked by fromProblem. */
+  from?: string;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
   /** Called after every change to the recipients. */
@@ -92,11 +96,6 @@ type Connection = {
   /** Resolves once the path was read and reported, so the socket can close after it. */
   pathDone?: Promise<void>;
 };
-
-export function signalingUrlFor(origin: string): string {
-  const pages = signals[0]?.url;
-  return origin === "https://fidant.se" && pages ? pages : `wss://${new URL(origin).host}/signal`;
-}
 
 /** True once a recipient can't change any more without a new join. */
 export function settled(state: SenderState): boolean {
@@ -136,7 +135,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const { origin, log } = options;
   const relay = options.relay ?? false;
   const blob = await openAsBlob(options.path);
-  const file = new File([blob], basename(options.path));
+  const name = basename(options.path);
+  // As a browser's File.type: guessed from the extension, "" when unknown.
+  const file = new File([blob], name, { type: fileType(name) });
   const hashing = new AbortController();
   const sha256 = hashFile(file, hashing.signal);
   // Rejections surface through sendFile; this keeps an early one from being unhandled.
@@ -149,7 +150,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const baseRtc = options.rtc ?? NodeRTC;
   const setupTimeoutMs = options.setupTimeoutMs ?? SETUP_TIMEOUT_MS;
   const rehostAfterMs = options.rehostAfterMs ?? REHOST_AFTER_MS;
-  const signaling = connect({ url: signalingUrlFor(origin) });
+  const signaling = connect({ url: options.signalingUrl });
   let connected = false;
   // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
   let grantsSent = false;
@@ -254,7 +255,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           channel,
           maxMessageSize: info.maxMessageSize,
           file,
-          from: "",
+          from: options.from ?? "",
           secret: recipient.secret,
           attempt,
           sha256,

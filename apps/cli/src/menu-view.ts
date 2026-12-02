@@ -1,5 +1,6 @@
 // Draws the menu as lines of text, with no terminal: menu.ts writes them out.
 
+import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import {
   CHECK_DIFFERS,
   CHECK_EXPIRED,
@@ -12,7 +13,7 @@ import {
   type SenderState,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
-import { MAX_NAME, type MenuState, setupRows } from "./menu-state.ts";
+import { FROM_ROW, MAX_NAME, type MenuState, setupRows } from "./menu-state.ts";
 import { printable } from "./printable.ts";
 
 export type Style = {
@@ -160,21 +161,28 @@ export function render(input: ViewInput): string[] {
   ];
   const editLine = () =>
     `  ${style.bold("Name:")} ${menu.editing ?? ""}${style.inverse(" ")}  ${style.dim(`(Enter adds, Esc cancels, up to ${MAX_NAME} characters)`)}`;
+  // The sender's own name as each recipient will see it, unverified.
+  const from = menu.from ? printable(menu.from) : style.dim("none");
 
   if (menu.phase === "setup") {
     const rows = setupRows(menu);
     const relay = menu.relay ? "(•) Use our relay if needed" : "( ) Direct only";
     lines.push(cursorLine(menu.cursor === 0, `Relay       ${relay}`, style));
+    lines.push(
+      menu.field === "from" && menu.editing !== undefined
+        ? `  ${style.bold("From:")} ${printable(menu.editing)}${style.inverse(" ")}  ${style.dim(`(Enter saves, Esc cancels, up to ${MAX_FROM_LENGTH} characters)`)}`
+        : cursorLine(menu.cursor === FROM_ROW, `From        ${from}`, style),
+    );
     lines.push("");
     lines.push(`  ${style.dim("Recipients")}`);
     if (menu.names.length === 0) {
       lines.push(`    ${style.dim("none yet")}`);
     }
     menu.names.forEach((name, i) => {
-      lines.push(cursorLine(menu.cursor === i + 1, `  ${printable(name)}`, style));
+      lines.push(cursorLine(menu.cursor === i + FROM_ROW + 1, `  ${printable(name)}`, style));
     });
     lines.push(
-      menu.editing === undefined
+      menu.editing === undefined || menu.field === "from"
         ? cursorLine(menu.cursor === rows - 2, "  + Add recipient", style)
         : editLine(),
     );
@@ -187,6 +195,7 @@ export function render(input: ViewInput): string[] {
     const width =
       Math.min(MAX_NAME, Math.max(10, ...recipients.map((r) => [...r.name].length))) + 2;
     lines.push(`  ${style.dim(menu.relay ? "Relay allowed if needed" : "Direct only")}`);
+    lines.push(`  ${style.dim("From")}  ${from}`);
     lines.push("");
     recipients.forEach((recipient, i) => {
       const status = recipientStatus(
