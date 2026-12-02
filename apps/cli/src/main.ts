@@ -4,10 +4,14 @@
 // fidant --browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 
 import { open, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
+import { isSignalingUrl } from "@fidant/transfer/signaling-list";
+import { fileType } from "./file-type.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { errorReason, printable } from "./printable.ts";
+import { fromProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
 const usage = `Usage: fidant [options] <file>
@@ -19,10 +23,14 @@ one link and sends to whoever opens it first.
 
 Options:
   --to <name>          Add a recipient (repeat for more; menu only)
+  --from <name>        Your name, shown to each recipient (not verified)
   --relay              Allow our relay when a direct connection fails
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
   --origin <url>       Fidant to use (default https://fidant.se)
+  --signaling <url>    Signaling server to use, like wss://fidant.se/signal
+                       (default: the one the origin's pages name). Links
+                       connect only if the recipients' pages use it too
   --wait <min>         Minutes to wait without the menu (default 10;
                        at least 1 second, at most 35791 minutes)
   --no-open            With --browser: print the address instead of opening it
@@ -41,8 +49,10 @@ function parse() {
     return parseArgs({
       options: {
         origin: { type: "string" },
+        signaling: { type: "string" },
         wait: { type: "string" },
         to: { type: "string", multiple: true },
+        from: { type: "string" },
         relay: { type: "boolean" },
         "no-interactive": { type: "boolean", short: "y" },
         browser: { type: "boolean" },
@@ -80,6 +90,12 @@ if (values.browser) {
   if (ignored.length > 0) {
     fail(`${ignored.join(", ")} can't be used with --browser: choose that on the send page.`);
   }
+  if (values.signaling !== undefined) {
+    fail("--signaling can't be used with --browser: the send page uses its own signaling server.");
+  }
+  if (values.from !== undefined) {
+    fail("--from can't be used with --browser: type your name on the send page.");
+  }
 }
 
 let origin: string;
@@ -91,6 +107,10 @@ try {
   origin = url.origin;
 } catch {
   fail("--origin must be an https:// origin, like https://fidant.se");
+}
+
+if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
+  fail("--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal");
 }
 
 const waitMs = waitMilliseconds(values.wait ?? "10");
@@ -113,25 +133,48 @@ await open(path)
 
 const relay = values.relay ?? false;
 const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
+// As the send page trims it; one name for the whole run.
+const from = values.from?.trim() ?? "";
 const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
 if (sending && !menuOpen && names.length > 0) {
   fail("--to needs the menu; without it the command makes one link.");
 }
 
 if (sending) {
-  const { checkReach } = await import("./reach.ts");
-  const problem = await checkReach(origin);
+  // As the send page checks a chosen file, before anything goes over the network.
+  // With --browser the page checks it itself.
+  const name = basename(path);
+  const type = fileType(name);
+  if (hasForbiddenCharacters(name)) {
+    fail(
+      "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
+    );
+  }
+  if (!metaFits({ name, type, size: info.size })) {
+    fail("This file name is too long to send. Rename the file and try again.");
+  }
+  const problem = fromProblem({ name, type, size: info.size }, from);
   if (problem) {
     fail(problem);
   }
-}
-if (sending && menuOpen) {
-  const { runMenu } = await import("./menu.ts");
-  process.exit(await runMenu({ path, origin, relay, names }));
-}
-if (sending) {
+  const { checkReach } = await import("./reach.ts");
+  const unreachable = await checkReach(origin);
+  if (unreachable) {
+    fail(unreachable);
+  }
+  // Links stay on the origin; only the socket goes where its pages connect.
+  const { findSignaling } = await import("./signaling.ts");
+  const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
+  if ("problem" in found) {
+    fail(found.problem);
+  }
+  const signalingUrl = found.url;
+  if (menuOpen) {
+    const { runMenu } = await import("./menu.ts");
+    process.exit(await runMenu({ path, origin, signalingUrl, relay, names, from }));
+  }
   const { runSend } = await import("./send-command.ts");
-  process.exit(await runSend({ path, origin, waitMs, relay }));
+  process.exit(await runSend({ path, origin, signalingUrl, waitMs, relay, from }));
 }
 
 const { runBrowser } = await import("./browser-command.ts");

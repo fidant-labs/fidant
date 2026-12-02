@@ -87,6 +87,5 @@ The command exits 0 only after "handed". It exits 1, with one line on stderr and
 - The command now says why it stopped in every case, and never says it handed a file the page refuses by name.
 - Other users of the same computer can plant a file in the person's send page, as the row above says. `docs/how-fidant-works.md` ("Handing a file from the command", "What Fidant doesn't protect against") and the `/how` text say so. FID-570 decides what to do about it.
 - When the person picks a file while a handoff is on its way, the page keeps the picked file and drops the handed one, but the command isn't told and still says it handed the file. FID-569 tells the command.
-- `fidant <file>`, which sends over WebRTC itself, doesn't yet check the file's name with `fileProblem` before it makes links. FID-572 adds that.
 - Nothing here changes what counts as a leak (0001 and the records that amend it), what reaches Fidant's servers or what the handoff leaves on the sender's machine.
 - `docs/how-fidant-works.md` describes these changes, and the `/how` pages tell readers.
