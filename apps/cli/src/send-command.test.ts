@@ -136,7 +136,7 @@ for (const isTTY of [false, true]) {
   test(`a declined secret says the secret, with no progress${isTTY ? " (a terminal)" : ""}`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const run = await joined({ text: SECRET }, isTTY);
-    run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, "decline"), openInfo());
+    run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, 0, 0, "decline"), openInfo());
     assert.equal(await run.code, 1);
     assert.match(run.err.text, /The recipient declined the secret\.\n$/);
     assertNoSecret(run.err.text);
@@ -146,7 +146,7 @@ for (const isTTY of [false, true]) {
 test("a declined file still says the file", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const run = await joined({ path: join(dir, "file.txt") }, false);
-  run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, "decline"), openInfo());
+  run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, 0, 0, "decline"), openInfo());
   assert.equal(await run.code, 1);
   assert.match(run.err.text, /The recipient declined the file\.\n$/);
 });

@@ -14,6 +14,7 @@ import {
 import { deriveFileKey } from "@fidant/transfer/keys";
 import {
   hostedLinks,
+  INTERRUPTED,
   type Recipient,
   type SenderState,
   TOO_SMALL_FOR_TEXT,
@@ -21,7 +22,14 @@ import {
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { allDelivered, createSender, type Sender } from "./sender.ts";
-import { type Fakes, fakes, hasTurn, openInfo, silentChannel } from "./sender-fakes.ts";
+import {
+  acceptingChannel,
+  type Fakes,
+  fakes,
+  hasTurn,
+  openInfo,
+  silentChannel,
+} from "./sender-fakes.ts";
 
 type Harness = Fakes & { sender: Sender };
 
@@ -170,6 +178,141 @@ test("with the relay refused, a direct route that opens after the stall reports 
   assert.equal(
     after.some((m) => m.t === "refuse"),
     false,
+  );
+});
+
+const ATTEMPT_2 = "BBBBBBBBBBBBBBBBBBBBBA";
+
+/** Resolves once the recipient's status is `status`; a test fails instead of hanging. */
+async function statusOf(h: Harness, status: Recipient["status"]): Promise<void> {
+  for (let i = 0; i < 1000; i++) {
+    if (h.sender.state().recipients[0]?.status === status) {
+      return;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.fail(`never ${status}`);
+}
+
+test("a join again once the file is on its way asks for a new attempt, which gets a new connection", async () => {
+  const h = await start(true);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const first = await h.join(linkId, ATTEMPT);
+  first.onOpen?.(acceptingChannel(secret, ATTEMPT), openInfo("direct"));
+  await statusOf(h, "receiving");
+
+  // The recipient's page lost the connection and joins again with the same attempt.
+  const before = h.sent.length;
+  h.receive({ t: "joined", link: linkId, attempt: ATTEMPT, iceServers: [], turn: false });
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" }],
+  );
+  assert.equal(first.closed, true, "the old connection is closed");
+  assert.equal(first.rejoins, 0, "no ICE restart is tried");
+  const waiting = h.sender.state().recipients[0];
+  assert.equal(waiting?.status, "waiting");
+  assert.equal(waiting?.error, INTERRUPTED);
+
+  // Its page joins again as a new attempt: a new peer and connection, which continue from ACCEPT.
+  const second = await h.join(linkId, ATTEMPT_2);
+  assert.notEqual(second, first);
+  assert.equal(second.attempt, ATTEMPT_2);
+  assert.equal(h.peers.length, 2);
+  assert.equal(h.configs.length, 2);
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
+  second.onOpen?.(acceptingChannel(secret, ATTEMPT_2), openInfo("direct"));
+  await statusOf(h, "receiving");
+});
+
+test("a bad ACCEPT offset ends the attempt as a drop, not a new attempt", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const first = await h.join(linkId, ATTEMPT);
+  const before = h.sent.length;
+  // An offset that is not a chunk boundary of the file: sendFile rejects with the channel open.
+  first.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 1), openInfo("direct"));
+  await statusOf(h, "waiting");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "drop" }],
+  );
+  assert.equal(first.closed, true);
+});
+
+test("a channel that closes mid-transfer asks for a new attempt", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const first = await h.join(linkId, ATTEMPT);
+  const channel = acceptingChannel(secret, ATTEMPT);
+  first.onOpen?.(channel, openInfo("direct"));
+  await statusOf(h, "receiving");
+  const before = h.sent.length;
+  Object.assign(channel, { readyState: "closed" });
+  channel.dispatchEvent(new Event("close"));
+  await statusOf(h, "waiting");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" }],
+  );
+});
+
+test("a join again while connecting changes nothing and tries no ICE restart", async () => {
+  const h = await start(true);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, ATTEMPT);
+  const before = h.sent.length;
+  h.receive({ t: "joined", link: linkId, attempt: ATTEMPT, iceServers: [], turn: false });
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(first.closed, false);
+  assert.equal(first.rejoins, 0);
+  assert.equal(h.peers.length, 1);
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
+});
+
+test("the command's own connection failing after the channel opened asks for a new attempt", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, ATTEMPT);
+  first.onOpen?.(silentChannel(), openInfo("direct"));
+  assert.equal(h.sender.state().recipients[0]?.status, "offered");
+  const before = h.sent.length;
+  first.onClose?.("connection-failed");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" }],
+  );
+  assert.equal(first.closed, true);
+  assert.equal(first.rejoins, 0);
+  assert.equal(h.sender.state().recipients[0]?.status, "waiting");
+  const second = await h.join(linkId, ATTEMPT_2);
+  assert.equal(second.attempt, ATTEMPT_2);
+});
+
+test("the command's own connection failing before the channel opened ends the attempt as a drop", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, ATTEMPT);
+  const before = h.sent.length;
+  first.onClose?.("connection-failed");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "drop" }],
   );
 });
 

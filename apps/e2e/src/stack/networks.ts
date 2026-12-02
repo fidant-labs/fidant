@@ -2,9 +2,9 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync, rmSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -305,6 +305,100 @@ export async function signalClients(
   return { codes: JSON.parse(first) as number[], release };
 }
 
+/** Kills the command whose PID is in "$0/pid", waiting up to 5 s for the PID to be written. */
+const killScript =
+  'for i in $(seq 50); do if [ -s "$0/pid" ]; then kill "$(cat "$0/pid")" 2>/dev/null; exit 0; fi; sleep 0.1; done';
+
+/** What a run of the `fidant` command printed, once it has ended. */
+export type CommandEnd = { code: number | null; stdout: string; stderr: string };
+
+/**
+ * Runs `fidant -y --origin <origin> <file>` (apps/cli) in cli-a1, at a1's address in site A, with
+ * the file under its own name and the server's certificate trusted. `link` resolves with the link
+ * it prints on stdout; `exited` once it has ended and its output is complete. `stop` kills it and
+ * waits for that: call it from a `finally`, since the command outlives a killed `docker compose
+ * exec`, and the container is shared across the run. It is safe to call twice.
+ */
+export async function startCommand(
+  site: "a1",
+  options: { origin: string; file: { name: string; bytes: Uint8Array } },
+): Promise<{
+  link: Promise<string>;
+  exited: Promise<CommandEnd>;
+  stop: () => Promise<CommandEnd>;
+}> {
+  const cert = process.env.FIDANT_E2E_SERVER_CERT;
+  const shared = process.env.FIDANT_E2E_CLI_DIR;
+  if (!cert || !shared) {
+    throw new Error("The stack names no server certificate or command directory.");
+  }
+  const service = `cli-${site}`;
+  // The test's own directory, mounted at /cli/<dir> in the container.
+  const dir = await mkdtemp(join(shared, "run-"));
+  const inside = `/cli/${basename(dir)}`;
+  await writeFile(join(dir, options.file.name), options.file.bytes);
+  await copyFile(cert, join(dir, "cert.pem"));
+  const child = spawn(
+    "docker",
+    [
+      ...compose,
+      ...["exec", "-T", "-e", `NODE_EXTRA_CA_CERTS=${inside}/cert.pem`, service],
+      // Writes its PID first, so stop() can kill it inside the container.
+      ...["sh", "-c", 'echo $$ > "$0/pid" && exec "$@"', inside],
+      ...["node", "apps/cli/src/main.ts", "-y", "--origin", options.origin],
+      `${inside}/${options.file.name}`,
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (data: Buffer) => {
+    stdout += data.toString();
+  });
+  child.stderr.on("data", (data: Buffer) => {
+    stderr += data.toString();
+  });
+  // `close`, not `exit`: stdio can still be open at `exit`, so the last chunk would be missed.
+  const exited = new Promise<CommandEnd>((resolve) => {
+    child.once("close", (code) => resolve({ code, stdout, stderr }));
+    child.once("error", (error) => resolve({ code: null, stdout, stderr: `${stderr}${error}` }));
+  });
+  const link = new Promise<string>((resolve, reject) => {
+    child.stdout.on("data", () => {
+      const found = /^https:\S+#\S+$/m.exec(stdout)?.[0];
+      if (found) {
+        resolve(found);
+      }
+    });
+    void exited.then((ended) =>
+      reject(
+        new Error(
+          `the command exited with ${ended.code}: ${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`,
+        ),
+      ),
+    );
+  });
+  link.catch(() => {});
+  let stopping: Promise<CommandEnd> | undefined;
+  const stop = () => {
+    stopping ??= (async () => {
+      try {
+        if (child.exitCode === null && child.signalCode === null) {
+          await run("docker", [
+            ...compose,
+            ...["exec", "-T", service, "sh", "-c", killScript, inside],
+          ]);
+        }
+        return await exited;
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    })();
+    return stopping;
+  };
+  return { link, exited, stop };
+}
+
 /** Seals `secretHex` to the relay box's key and applies it there, as the app's hand-out will. */
 export async function applyRelaySecret(secretHex: string): Promise<void> {
   const publicKey = await inRelay("cat", "/etc/fidant-relay/relay.pub");
@@ -511,6 +605,8 @@ async function startNetworks(): Promise<RunningService> {
   await writeFile(join(relayDir, "tls", "turn.key"), turnCert.key, { mode: 0o600 });
 
   const pagesDir = await mkdtemp(join(tmpdir(), "fidant-e2e-pages-"));
+  // What startCommand hands the `fidant` command in cli-a1: the file and the server's certificate.
+  const cliDir = await mkdtemp(join(tmpdir(), "fidant-e2e-cli-"));
   const playwright = join(e2eDir, "node_modules", "@playwright", "test", "package.json");
   // Every compose command needs these, including `exec` from the test workers, which inherit them.
   Object.assign(process.env, {
@@ -520,6 +616,7 @@ async function startNetworks(): Promise<RunningService> {
     FIDANT_E2E_COTURN_DIR: dir,
     FIDANT_E2E_RELAY_DIR: relayDir,
     FIDANT_E2E_PAGES_DIR: pagesDir,
+    FIDANT_E2E_CLI_DIR: cliDir,
     FIDANT_E2E_UID: String(process.getuid?.() ?? 1000),
     FIDANT_E2E_GID: String(process.getgid?.() ?? 1000),
     FIDANT_E2E_NODE_IMAGE: serverImage,
@@ -534,6 +631,7 @@ async function startNetworks(): Promise<RunningService> {
       rmSync(dir, { recursive: true, force: true });
       rmSync(relayDir, { recursive: true, force: true });
       rmSync(pagesDir, { recursive: true, force: true });
+      rmSync(cliDir, { recursive: true, force: true });
     }
   };
   // Backstop for a run that ends without global teardown.

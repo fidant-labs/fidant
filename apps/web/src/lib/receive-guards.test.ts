@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   createRestartWatch,
+  endsAttempt,
   joinedAction,
   joinsAgain,
   onSocketClose,
@@ -128,4 +129,24 @@ test("resumeAction ignores another link or attempt, and an ended attempt", () =>
     assert.equal(resumeAction({ ...base, current: true, ours: false }), "ignore");
     assert.equal(resumeAction({ ...base, current: false, ours: true }), "ignore");
   }
+});
+
+test("takesRefusal ignores every refusal while joining again, a drop after the turn included", () => {
+  for (const reason of ["busy", "drop", "used", "starting", "turn"] as const) {
+    assert.equal(
+      takesRefusal({ channelOpen: true, hostGone: false, rejoining: true }, reason),
+      false,
+      reason,
+    );
+  }
+  assert.equal(
+    takesRefusal({ channelOpen: true, hostGone: false, rejoining: false }, "drop"),
+    true,
+  );
+});
+
+test("endsAttempt holds back the grace timer and a lost socket only while joining again", () => {
+  assert.equal(endsAttempt({ rejoining: true }), false);
+  assert.equal(endsAttempt({ rejoining: false }), true);
+  assert.equal(endsAttempt({}), true);
 });

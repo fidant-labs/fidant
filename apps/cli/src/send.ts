@@ -99,7 +99,9 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
           options.log(`Connected${recipient.path ? ` (${recipient.path})` : ""}. Sending…`);
         }
       }
-      if (recipient.bytesSent !== sent) {
+      // Only forward: a drop puts bytesSent back to 0, and the new attempt continues from the
+      // offset the recipient kept, which can be behind what this run already reported.
+      if (recipient.bytesSent > sent) {
         sent = recipient.bytesSent;
         options.onProgress?.(sent, sender.file.size);
       }

@@ -165,6 +165,54 @@ test("a recipient who is receiving is never cut off by the wait", async (t) => {
   assert.equal(await settledYet(r.outcome), "failed");
 });
 
+test("the progress handed on never goes back when a drop starts a new attempt", async () => {
+  const progress: number[] = [];
+  let sentAll: () => void = () => {};
+  const all = new Promise<void>((resolve) => {
+    sentAll = resolve;
+  });
+  const abort = new AbortController();
+  // Resolves when the second attempt reports "Connected… Sending…", after its ACCEPT.
+  let connected = 0;
+  let secondSending: () => void = () => {};
+  const secondReceiving = new Promise<void>((resolve) => {
+    secondSending = resolve;
+  });
+  const r = await run({
+    signal: abort.signal,
+    log(line) {
+      if (line.startsWith("Connected") && ++connected === 2) {
+        secondSending();
+      }
+    },
+    onProgress(sent) {
+      progress.push(sent);
+      if (sent === 5) {
+        sentAll();
+      }
+    },
+  });
+  try {
+    const peer = await r.f.join(r.linkId, ATTEMPT);
+    const secret = new URL(r.links[0] as string).hash.slice(1);
+    // Grants the one CHUNK and never answers END, so the attempt stays receiving at 5 bytes.
+    peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 1), openInfo());
+    await all;
+    // The drop puts the recipient back at 0; its new attempt starts again from ACCEPT's offset.
+    peer.onClose?.("channel-closed");
+    const attempt = `${"B".repeat(21)}A`;
+    const second = await r.f.join(r.linkId, attempt);
+    second.onOpen?.(acceptingChannel(secret, attempt), openInfo());
+    // The new attempt is receiving from ACCEPT's offset 0: no report of it may lower the progress.
+    await secondReceiving;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(progress, [0, 5]);
+  } finally {
+    abort.abort();
+  }
+  assert.equal(await r.outcome, "failed");
+});
+
 test("an abort ends the send as failed", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const abort = new AbortController();
@@ -193,6 +241,6 @@ test("a secret text the recipient declines ends declined", async (t) => {
   const r = await run({ text: "hunter2" });
   const peer = await r.f.join(r.linkId, ATTEMPT);
   const secret = new URL(r.links[0] as string).hash.slice(1);
-  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, "decline"), openInfo());
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 0, "decline"), openInfo());
   assert.equal(await r.outcome, "declined");
 });
