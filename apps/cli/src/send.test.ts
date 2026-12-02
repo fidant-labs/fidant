@@ -39,6 +39,7 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
   const outcome = send({
     path: join(dir, "file.txt"),
     origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
     log() {},
     onLink(url) {

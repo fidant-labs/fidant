@@ -20,9 +20,12 @@ const processIO: SendIO = {
 export async function runSend(options: {
   path: string;
   origin: string;
+  signalingUrl: string;
   /** How long to wait for a recipient to start the download (see send.ts), validated by waitMilliseconds. */
   waitMs: number;
   relay?: boolean;
+  /** The sender's own name, checked by fromProblem. */
+  from?: string;
   /** For tests: stdout and stderr, and the sender's seams. */
   io?: SendIO;
   sender?: SenderSeams;
@@ -33,7 +36,9 @@ export async function runSend(options: {
   const outcome = await send({
     path: options.path,
     origin: options.origin,
+    signalingUrl: options.signalingUrl,
     relay: options.relay ?? false,
+    ...(options.from && { from: options.from }),
     waitMs: options.waitMs,
     log,
     ...(options.sender && { sender: options.sender }),

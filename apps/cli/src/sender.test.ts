@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ServerMessage } from "@fidant/protocol";
+import { decodeInit, decodeMeta, FrameReader, SenderKind } from "@fidant/transfer/frames";
+import { deriveFileKey } from "@fidant/transfer/keys";
 import type { Recipient, SenderState } from "@fidant/transfer/sender-state";
-import { allDelivered, createSender, type Sender, signalingUrlFor } from "./sender.ts";
+import type { SignalingClient } from "@fidant/transfer/signaling-client";
+import { allDelivered, createSender, type Sender } from "./sender.ts";
 import { type Fakes, fakes, hasTurn, openInfo, silentChannel } from "./sender-fakes.ts";
 
 type Harness = Fakes & { sender: Sender };
@@ -28,26 +31,23 @@ async function start(
   relay: boolean,
   setupTimeoutMs?: number,
   rehostAfterMs?: number,
+  from?: string,
 ): Promise<Harness> {
   const f = fakes();
   const sender = await createSender({
     ...f.seams,
     path: join(dir, "file.txt"),
     origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
     relay,
     log() {},
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
     ...(rehostAfterMs !== undefined && { rehostAfterMs }),
+    ...(from !== undefined && { from }),
   });
   harness = { ...f, sender };
   return harness;
 }
-
-test("fidant.se signals where its pages do, and any other origin on its own /signal", () => {
-  assert.equal(signalingUrlFor("https://fidant.se"), "wss://sto.signal.fidant.se/signal");
-  assert.equal(signalingUrlFor("https://localhost:8443"), "wss://localhost:8443/signal");
-  assert.equal(signalingUrlFor("https://fidant.eu"), "wss://fidant.eu/signal");
-});
 
 test("hosts with turn false and no turnLinks without a grant", async () => {
   const h = await start(true);
@@ -221,6 +221,71 @@ test("allDelivered needs a recipient, and every one delivered", () => {
   assert.equal(allDelivered(as("delivered", "failed")), false);
   assert.equal(allDelivered(as("delivered", "receiving")), false);
   assert.equal(allDelivered(as("delivered", "delivered")), true);
+});
+
+test("connects to the signaling address it was given and builds links on the origin", async () => {
+  let url = "";
+  const client = {
+    send: () => true,
+    subscribe: () => () => {},
+    onOpen: () => () => {},
+    onClose: () => () => {},
+    close() {},
+  } as unknown as SignalingClient;
+  const sender = await createSender({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://sto.signal.fidant.test/signal",
+    log() {},
+    connect(options) {
+      url = options.url;
+      return client;
+    },
+  });
+  try {
+    sender.add("Anna");
+    assert.equal(url, "wss://sto.signal.fidant.test/signal");
+    assert.match(sender.state().recipients[0]?.url ?? "", /^https:\/\/fidant\.test\/r\//);
+  } finally {
+    sender.close();
+  }
+});
+
+test("META carries the type guessed from the file's extension and the sender's name", async () => {
+  const h = await start(false, undefined, undefined, "Anna");
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  const frames: Uint8Array[] = [];
+  let gotTwo: () => void = () => {};
+  const two = new Promise<void>((resolve) => {
+    gotTwo = resolve;
+  });
+  // Takes INIT and META and never answers, so nothing else is sent.
+  const channel = Object.assign(new EventTarget(), {
+    readyState: "open",
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    send(data: Uint8Array) {
+      frames.push(data.slice());
+      if (frames.length === 2) {
+        gotTwo();
+      }
+    },
+    close() {},
+  });
+  peer.onOpen?.(channel as unknown as RTCDataChannel, openInfo("direct"));
+  await two;
+  const [init, meta] = frames as [Uint8Array, Uint8Array];
+  const key = await deriveFileKey(secret, decodeInit(init), ATTEMPT);
+  const frame = await new FrameReader(key, "s").decrypt(meta);
+  assert.equal(frame.kind, SenderKind.META);
+  const decoded = decodeMeta(frame.body);
+  assert.equal(decoded.name, "file.txt");
+  assert.equal(decoded.type, "text/plain");
+  assert.equal(decoded.from, "Anna");
 });
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

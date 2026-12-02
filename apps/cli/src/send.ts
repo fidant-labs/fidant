@@ -11,7 +11,11 @@ export type SendOptions = {
   path: string;
   /** Like https://fidant.se. The link is built on it. */
   origin: string;
+  /** The signaling server to host the link on. */
+  signalingUrl: string;
   relay?: boolean;
+  /** The sender's own name, shown to the recipient. */
+  from?: string;
   /** Called once with the recipient's link, which carries its secret. */
   onLink(url: string): void;
   /** Status lines for a person; never file content or keys. */
@@ -56,7 +60,9 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
     ...options.sender,
     path: options.path,
     origin: options.origin,
+    signalingUrl: options.signalingUrl,
     relay: options.relay ?? false,
+    ...(options.from && { from: options.from }),
     log: options.log,
     onChange(state) {
       const recipient = findRecipient(state, linkId);

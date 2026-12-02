@@ -32,6 +32,7 @@ for (const isTTY of [false, true]) {
     const code = runSend({
       path: join(dir, "file.txt"),
       origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
       waitMs: WAIT_MS,
       sender: fakes().seams,
       io: {
