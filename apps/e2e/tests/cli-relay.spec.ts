@@ -1,8 +1,9 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Command, startCommand } from "../src/command.ts";
+import { type Command, closed, expectRecorded, framesOf, startCommand } from "../src/command.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
+import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { coturnLog, serverStdoutLog } from "../src/paths.ts";
 import { allocations, relayOnly, relayUp, since, sizeOf } from "../src/relay.ts";
 import { download, sha256Hex, test } from "../src/transfer.ts";
@@ -20,17 +21,20 @@ import { download, sha256Hex, test } from "../src/transfer.ts";
 // written), and the command then reports `stun`. Pinning the relay route takes separate networks,
 // as `pnpm e2e:networks` has (FID-591).
 //
-// The harness records the recipient's page, the server's stdout and stderr and coturn's log, not
-// the command's own sockets: its signaling WebSocket and its peer connection's UDP to the
-// recipient and to coturn. So the leak checks here don't cover those. FID-566 records the
-// signaling half.
+// As in cli-send.spec.ts, the command's `--origin` is a recording proxy in front of the stack
+// (decision 0049): its reach check and every signaling frame both ways are recorded as the actor
+// "command", scanned by the leak check and checked against the protocol, here with the `host` that
+// carries `turnLinks` and the `refuse` the direct path never sends. Its stdout and stderr are
+// scanned in memory. What stays unrecorded is its peer connection's UDP to the recipient and to
+// coturn, as for a browser's peer connection, which no capture point of decision 0001 records
+// either: only coturn's log, which the leak check scans, shows what the relay saw.
 
 test.skip(!process.env.FIDANT_E2E_RELAYS_FILE, "coturn not found; brew install coturn");
 
 test.beforeAll(({ playwright }) => relayUp(playwright));
 
-/** The stack's own certificate, which the command trusts here instead of a recording proxy's. */
-const stackCert = () => process.env.FIDANT_E2E_SERVER_CERT ?? "";
+/** The types the command may send, for the shape check of the recording proxy. */
+const sends = ["host", "relay", "refuse", "path"] as const;
 
 /** The hooks that make the command's direct route stall on loopback, then let the relay through. */
 const stalling = {
@@ -78,6 +82,8 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
   canary,
   baseURL,
   browserName,
+  observed,
+  recordingProxy,
 }) => {
   test.skip(
     browserName !== "chromium",
@@ -88,20 +94,23 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   let command: Command | undefined;
+  let printed: string | undefined;
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    command = startCommand(new URL(baseURL ?? "").origin, stackCert(), path, {
-      args: ["--relay"],
-      env: stalling,
-    });
-    const printed = await command.link;
-    const secret = new URL(printed).hash.slice(1);
+    const proxy = await recordingProxy("command", { sends });
+    command = startCommand(proxy.origin, proxy.cert, path, { args: ["--relay"], env: stalling });
+    printed = await command.link;
+    const link = new URL(printed);
+    const secret = link.hash.slice(1);
     leaks.watchKey("link secret from the command", secret);
+    const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1];
+    expect(id, "the link's ID").toBeTruthy();
 
+    // The recipient opens the link at the stack itself, not through the command's proxy.
     const recipient = await demo.open("recipient");
     await recipient.context().addInitScript(relayCandidatesOnly);
-    await recipient.goto(printed);
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
     await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
       timeout: 15_000,
     });
@@ -122,10 +131,24 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
     expect(granted).toMatch(/^\{"event":"path","path":"(relay|stun)"\}$/);
     // The granted attempt allocated a relay address on coturn, apart from the server's relay checks.
     expect((await allocations(coturnStart)).length).toBeGreaterThan(0);
+
+    // The proxy recorded the grant: a `host` that lists the link in `turnLinks`.
+    await expect
+      .poll(async () => closed(await observed("command").records(), proxy.origin))
+      .toBe(true);
+    const records = await observed("command").records();
+    expectRecorded(records, proxy.origin);
+    const sent = framesOf(records, proxy.origin, "frame-sent");
+    expect(
+      sent.some((message) => message.t === "host" && message.turnLinks?.includes(id ?? "")),
+      "a host message grants the link the relay",
+    ).toBe(true);
   } finally {
     if (command) {
       command.child.kill();
-      await command.exited;
+      const ended = await command.exited;
+      // In memory only, never written to observations/; the link may appear once, on stdout.
+      leaks.capture(commandOutputCaptures("command", ended, printed));
     }
     await rm(dir, { recursive: true, force: true });
   }
@@ -141,24 +164,32 @@ test("a recipient that can use only the relay can't reach the fidant command yet
   leaks,
   canary,
   baseURL,
+  observed,
+  recordingProxy,
 }) => {
   const stdoutStart = await sizeOf(serverStdoutLog);
   const coturnStart = await sizeOf(coturnLog);
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   let command: Command | undefined;
+  let printed: string | undefined;
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    command = startCommand(new URL(baseURL ?? "").origin, stackCert(), path, {
+    const proxy = await recordingProxy("command", { sends });
+    command = startCommand(proxy.origin, proxy.cert, path, {
       args: ["--relay"],
       env: { FIDANT_TEST_STALL_MS: "200", FIDANT_TEST_SETUP_TIMEOUT_MS: "1500" },
     });
-    const printed = await command.link;
-    leaks.watchKey("link secret from the command", new URL(printed).hash.slice(1));
+    printed = await command.link;
+    const link = new URL(printed);
+    leaks.watchKey("link secret from the command", link.hash.slice(1));
+    const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1];
+    expect(id, "the link's ID").toBeTruthy();
 
+    // The recipient opens the link at the stack itself, not through the command's proxy.
     const recipient = await relayOnly(actor, "recipient", "udp");
-    await recipient.goto(printed);
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
     // The granted attempt times out on the command's side, which refuses it, and the page stops.
     await expect(
       recipient.getByRole("heading", { name: "Couldn't connect to the sender's computer" }),
@@ -179,10 +210,25 @@ test("a recipient that can use only the relay can't reach the fidant command yet
     expect(coturn).not.toContain("CREATE_PERMISSION");
     // The command keeps the link open for another try.
     expect(command.child.exitCode).toBeNull();
+
+    // The proxy recorded the grant and the command's refusal of the attempt that timed out.
+    const records = await observed("command").records();
+    expectRecorded(records, proxy.origin);
+    const sent = framesOf(records, proxy.origin, "frame-sent");
+    expect(
+      sent.some((message) => message.t === "host" && message.turnLinks?.includes(id ?? "")),
+      "a host message grants the link the relay",
+    ).toBe(true);
+    expect(
+      sent.filter((message) => message.t === "refuse").map((message) => message.reason),
+      "the command refused the attempt that timed out",
+    ).toContain("drop");
   } finally {
     if (command) {
       command.child.kill();
-      await command.exited;
+      const ended = await command.exited;
+      // In memory only, never written to observations/; the link may appear once, on stdout.
+      leaks.capture(commandOutputCaptures("command", ended, printed));
     }
     await rm(dir, { recursive: true, force: true });
   }
