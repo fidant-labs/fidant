@@ -22,6 +22,7 @@ import {
   HANDOFF_TOKEN_PATTERN,
 } from "@fidant/protocol";
 import { MAX_REFUSALS, newToken, startHandoff } from "./handoff.ts";
+import { errorReason } from "./printable.ts";
 
 const ORIGIN = "https://fidant.test";
 const CONTENT = "hello from the terminal\n";
@@ -577,6 +578,70 @@ test("a read error while handing the file over ends the handoff as failed", asyn
     assert.equal(await handoff.done, "failed");
     assert.deepEqual(handoff.failure, { during: "read", reason: "EIO" });
   } finally {
+    await handoff.close();
+  }
+});
+
+test("a read that fails while the answer waits to drain ends the handoff as failed", async () => {
+  const piece = 64 * 1024;
+  const content = Buffer.alloc(3 * piece + 100, 7);
+  const size = content.length;
+  const mtimeMs = 1_000_000;
+  const eio = () => Object.assign(new Error("i/o error"), { code: "EIO" });
+  // The first read succeeds; the one for the next piece, started while the first piece waits to
+  // drain, fails at once, before any drain event can arrive.
+  let reads = 0;
+  const file = {
+    read: (buffer: Buffer, offset: number, length: number, position: number) => {
+      reads += 1;
+      if (reads > 1) {
+        return Promise.reject(eio());
+      }
+      const bytesRead = content.copy(buffer, offset, position, position + length);
+      return Promise.resolve({ bytesRead, buffer });
+    },
+    stat: () => Promise.resolve({ size, mtimeMs }),
+    close: () => Promise.resolve(),
+  } as unknown as FileHandle;
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  // The answer holds its bytes back for a while, as a page that stops reading would make it, so
+  // the write reports a full buffer and the drain comes late, however much the system takes.
+  const write = ServerResponse.prototype.write;
+  ServerResponse.prototype.write = function (this: ServerResponse, ...args: unknown[]) {
+    this.cork();
+    setTimeout(() => this.uncork(), 200).unref();
+    return (write as (...all: unknown[]) => boolean).apply(this, args);
+  } as typeof write;
+  const handoff = await startHandoff({ file, name: "drain.bin", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    // The page takes the headers and then stops reading the body, so the answer fills up.
+    const req = request({
+      host: "127.0.0.1",
+      port: handoff.port,
+      path: HANDOFF_FILE,
+      headers: {
+        host: `127.0.0.1:${handoff.port}`,
+        origin: ORIGIN,
+        authorization: `Bearer ${session}`,
+      },
+    });
+    req.on("response", (res) => res.pause());
+    req.on("error", () => {});
+    req.end();
+    try {
+      assert.equal(await handoff.done, "failed");
+      await delay(50);
+      assert.deepEqual(unhandled, []);
+      assert.deepEqual(handoff.failure, { during: "read", reason: errorReason(eio()) });
+    } finally {
+      req.destroy();
+    }
+  } finally {
+    ServerResponse.prototype.write = write;
+    process.off("unhandledRejection", onUnhandled);
     await handoff.close();
   }
 });

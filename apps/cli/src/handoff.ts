@@ -279,32 +279,35 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       const { bytesRead } = await file.read(piece, 0, piece.length, at);
       return piece.subarray(0, bytesRead);
     };
+    // A read runs while the answer waits to drain or the page breaks off, so nothing awaits it
+    // then. The no-op handler keeps a failure in that time from being an unhandled rejection;
+    // the failure still reaches the loop, which awaits the same promise and so rejects with it.
+    const start = (at: number) => {
+      const read = readAt(at);
+      read.catch(() => {});
+      return read;
+    };
     let position = 0;
     let last = Buffer.alloc(0);
-    let next = size > 0 ? readAt(0) : undefined;
-    try {
-      while (next && !res.destroyed) {
-        const read = await next;
-        next = undefined;
-        if (res.destroyed) {
-          return; // The page broke off during the read: its answer already closed.
-        }
-        if (read.length === 0) {
-          break; // The file shrank.
-        }
-        position += read.length;
-        if (position === size) {
-          last = read;
-          break;
-        }
-        next = readAt(position);
-        if (!res.write(read)) {
-          await writable(res);
-        }
+    let next = size > 0 ? start(0) : undefined;
+    while (next && !res.destroyed) {
+      const read = await next;
+      next = undefined;
+      if (res.destroyed) {
+        return; // The page broke off during the read: its answer already closed.
       }
-    } finally {
-      // A read still pending when the page broke off goes nowhere, and its failure with it.
-      next?.catch(() => {});
+      if (read.length === 0) {
+        break; // The file shrank.
+      }
+      position += read.length;
+      if (position === size) {
+        last = read;
+        break;
+      }
+      next = start(position);
+      if (!res.write(read)) {
+        await writable(res);
+      }
     }
     if (res.destroyed) {
       return;
