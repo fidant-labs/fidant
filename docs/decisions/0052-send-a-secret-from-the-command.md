@@ -58,10 +58,10 @@ This record amends 0041 (`0041-send-from-the-command-line.md`) in one place: in 
 - New traces, all on the sender's computer:
   - The secret in the command's memory until it exits. A JavaScript string can't be wiped; only the bytes read from a pipe are zeroed.
   - With a pipe, the shell's history keeps the pipeline (`pass show db | fidant --secret`), not the secret. The program that writes the pipe, or the file given with `<`, keeps whatever traces of its own it keeps.
-  - The prompt echoes nothing, so the terminal's scrollback doesn't keep the secret.
+  - The prompt echoes nothing it reads, so the terminal's scrollback doesn't keep what it read. A part of a paste that arrives after the prompt has ended (in a terminal without bracketed paste, more than 100 ms after the part before it, or after a signal ended the command) is shown by the terminal once echo is back on and reaches the next reader, the shell included, so pipe a secret of several lines.
 - What the server and the relay see doesn't change: the command sends the messages it sends for a file, and the secret travels padded to one chunk, as from the page.
 - A secret of several lines needs a pipe, or a terminal that supports bracketed paste. In any other terminal the first pasted line break sends what came before it; `fidant --help` says to pipe such a secret.
-- The `/how/traces` explorer and the web text don't show the command on the shared-secret paths yet (FID-583). `docs/how-fidant-works.md` says so.
+- The `/how/traces` explorer shows the command's secret traces as a line of the sender's browser on the three shared-secret paths whose link the sender passes on, as it shows a file's, and the line for a server named with `--signaling` on every path (`apps/web/src/i18n/en.ts`, `sv.ts`).
 
 ### Open questions
 

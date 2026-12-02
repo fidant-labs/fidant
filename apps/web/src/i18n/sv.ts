@@ -1368,6 +1368,10 @@ export const sv: Messages = {
               "Om du skickade med kommandot fidant: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. Utan menyn den utskrivna länken där utdata hamnade.",
             ],
             [
+              "secret",
+              "Om du skickade med fidant --secret: kommandot med mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Hemligheten ingår inte i kommandoraden, så den finns i ingen av dem, utom en sen del av en inklistrad text (se nedan). Om du skickade den via en pipe, till exempel pass show db | fidant --secret, sparar historiken det kommandot, men inte hemligheten, och programmet som skrev den, eller filen du läste med <, behåller sina egna spår. Hemligheten i kommandots minne tills det avslutas. Den dolda inmatningen visar inget den läser. Om du klistrar in en lång hemlighet i en terminal som inte markerar inklistringar, visas en del som kommer efter att inmatningen har avslutats, till exempel över en långsam anslutning eller efter att du stoppat kommandot, på skärmen och kan nå skalet, och med det skalets historik. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. Utan menyn den utskrivna länken där utdata hamnade.",
+            ],
+            [
               "file",
               "Om du körde fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa och använda tills sidan har laddats (i Safari tills kommandot stoppas). I kommandots minne tills det avslutas filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan det skickar filen en bit av den. I Safari troligen adressen i webbläsarens historik, med ett värde som fungerar tills kommandot stoppas.",
             ],
@@ -1441,7 +1445,7 @@ export const sv: Messages = {
               "När webbläsarnas anslutning öppnas: ett slumpmässigt värde för varje sida, så att en sida vars anslutning till vår server bryts kan ta tillbaka sin plats i överföringen. Om en sidas anslutning bryts utan att stängas: sidans plats, i upp till 30 sekunder. Värdena skrivs aldrig till loggen.",
             ],
             [
-              "file",
+              "",
               "Om du skickade med kommandot fidant och angav en annan signalserver med --signaling: den servern, inte vår, får de här spåren i stället, din IP-adress medräknad. En länk ansluter bara om mottagarens sida använder samma server.",
             ],
           ],

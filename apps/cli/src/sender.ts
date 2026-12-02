@@ -281,11 +281,20 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       },
       onOpen(channel, info) {
         clearTimeout(connection.deadline);
-        connection.pathDone = info.path.then(onPath);
+        const pathDone = info.path.then(onPath);
+        connection.pathDone = pathDone;
         // As the page with its check off: judged by the longest text, so a refusal says
         // nothing about this text's length, and nothing is sent, not even INIT.
         if (text && !textFitsOneChunk(info.maxMessageSize)) {
-          dispatch({ type: "unsendable", linkId });
+          // Report the path first, as for a receipt: without the menu the run closes the
+          // signaling socket right after this refusal, which would cut the `path` message off.
+          // Only while this connection is still the link's: a join again can have started a new
+          // attempt by the time the path is read, and `unsendable` names no attempt.
+          void pathDone.then(() => {
+            if (connections.get(linkId) === connection) {
+              dispatch({ type: "unsendable", linkId });
+            }
+          });
           return;
         }
         dispatch({ type: "channel-open", linkId });
@@ -310,7 +319,10 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
             } else if (result.type === "declined") {
               dispatch({ type: "declined", linkId });
             } else if (result.type === "too-small") {
-              dispatch({ type: "unsendable", linkId });
+              await connection.pathDone;
+              if (connections.get(linkId) === connection) {
+                dispatch({ type: "unsendable", linkId });
+              }
             } else {
               dispatch({ type: "dropped", linkId });
             }

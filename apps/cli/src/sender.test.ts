@@ -572,6 +572,61 @@ test("a connection too small for a text in one chunk sends nothing and refuses t
   assert.deepEqual(hostedLinks(h.sender.state()), [linkId], "the link stays hosted");
 });
 
+test("a text too big for the connection reports the path before it refuses, so a close after it keeps the path", async () => {
+  const h = await startText("hunter2");
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const peer = await h.join(linkId, ATTEMPT);
+  let resolvePath: (path: string) => void = () => {};
+  const info = {
+    maxMessageSize: 16384,
+    path: new Promise<string>((resolve) => {
+      resolvePath = resolve;
+    }),
+  } as unknown as ReturnType<typeof openInfo>;
+  const before = h.sent.length;
+  peer.onOpen?.(recordingChannel().channel, info);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [],
+    "nothing is refused while the path is unread",
+  );
+  resolvePath("direct");
+  await new Promise((resolve) => setImmediate(resolve));
+  const types = h.sent.slice(before).map((m) => m.t);
+  assert.ok(types.includes("path"));
+  assert.ok(types.indexOf("path") < types.indexOf("refuse"), "path goes before refuse");
+});
+
+test("a late path read of an ended attempt does not refuse the recipient's new attempt", async () => {
+  const h = await startText("hunter2");
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, ATTEMPT);
+  let resolvePath: (path: string) => void = () => {};
+  const info = {
+    maxMessageSize: 16384,
+    path: new Promise<string>((resolve) => {
+      resolvePath = resolve;
+    }),
+  } as unknown as ReturnType<typeof openInfo>;
+  first.onOpen?.(recordingChannel().channel, info);
+  h.receive({ t: "left", link: linkId });
+  await h.join(linkId, ATTEMPT_2);
+  const before = h.sent.length;
+  resolvePath("direct");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [],
+  );
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
+  assert.equal(h.sender.state().recipients[0]?.error, undefined);
+});
+
 test("a text is judged by the longest one: it goes at exactly MAX_TEXT_BYTES of room, not one byte less", async () => {
   const fits = await startText("x");
   const sent = await openText(fits, MAX_TEXT_BYTES + FRAME_OVERHEAD_BYTES);
