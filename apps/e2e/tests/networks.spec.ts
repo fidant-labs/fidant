@@ -764,6 +764,131 @@ test.describe("the fidant command", () => {
       await command.stop();
     }
   });
+
+  // The command can't restart ICE (node-datachannel has no restartIce), so a drop ends its attempt
+  // and the recipient's page joins again as a new one, which resumes from what it has (FID-533).
+  test("recovers from a route cut on a new attempt, without starting over", async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    test.setTimeout(150_000);
+    await routerMode("router-b", "lossy");
+    const size = 1024 * 1024 + 1;
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
+    const origin = new URL(baseURL ?? "").origin;
+    // No --relay: the command refuses the relay, so only the direct route can carry the file.
+    const command = await startCommand("a1", { origin, file });
+    try {
+      const printed = await command.link;
+      leaks.watchKey("link secret from the command", new URL(printed).hash.slice(1));
+
+      const recipient = await actor("recipient");
+      await recordPeerConnections(recipient.context);
+      await recipient.page.goto(printed);
+      const downloading = recipient.page.waitForEvent("download", { timeout: 90_000 });
+      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+      await downloadButton.click();
+
+      const joins = async () =>
+        (await observed("recipient").records()).flatMap((record) => {
+          if (record.type !== "frame-sent") {
+            return [];
+          }
+          const message = JSON.parse(record.payload) as { t?: string; attempt?: string };
+          return message.t === "join" ? [message.attempt ?? ""] : [];
+        });
+      const received = async () =>
+        (
+          await recipient.page
+            .getByLabel("Download progress", { exact: true })
+            .evaluateAll((els) => els.map((el) => (el as HTMLProgressElement).value))
+        )[0];
+      const verified = recipient.page.getByText(verifiedText);
+      const tryAgain = recipient.page.getByRole("button", { name: "Try again" });
+
+      // Samples until the recipient verified the file. The bar is gone while the new attempt
+      // connects ("Connecting…"), but whenever it shows, it never goes back or past the file, and
+      // "Try again" never shows.
+      const values: number[] = [];
+      const progress = (async () => {
+        const deadline = Date.now() + 120_000;
+        while (!(await verified.isVisible())) {
+          expect(await tryAgain.count(), "Try again shown").toBe(0);
+          const value = await received();
+          if (value !== undefined) {
+            expect(value, "progress went back").toBeGreaterThanOrEqual(values.at(-1) ?? 0);
+            expect(value, "progress past the file").toBeLessThanOrEqual(size);
+            values.push(value);
+          }
+          expect(Date.now(), "recipient verified in time").toBeLessThan(deadline);
+          await sleep(150);
+        }
+      })();
+      // Awaited below, after the route is back.
+      progress.catch(() => {});
+      await expect
+        .poll(async () => (await received()) ?? 0, { timeout: 30_000 })
+        .toBeGreaterThan(0);
+      expect(await joins()).toHaveLength(1);
+      // The containers are shared across the run, so the route comes back whatever happens here.
+      let stalled = 0;
+      try {
+        await cutRoute();
+        // The recipient's browser reports the drop and its page joins again; the command refuses
+        // that join with `turn`, and the page joins once more as a new attempt.
+        await expect
+          .poll(async () => (await joins()).length, { timeout: 45_000 })
+          .toBeGreaterThanOrEqual(2);
+        stalled = values.at(-1) ?? 0;
+      } finally {
+        await restoreRoute();
+      }
+
+      await progress;
+      await expect(verified).toBeVisible();
+      expect(values.at(-1) ?? 0, "more arrived after the cut").toBeGreaterThan(stalled);
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+      // Nothing here presses it: the page recovered by itself.
+      await expect(tryAgain).toHaveCount(0);
+
+      const ended = await command.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr).toContain("Delivered");
+
+      // The first attempt joined twice, the drop's repeated join, then a new attempt once.
+      const sentJoins = await joins();
+      expect(sentJoins, "join attempts").toHaveLength(3);
+      expect(sentJoins[1], "the repeated join").toBe(sentJoins[0]);
+      expect(sentJoins[2], "the new attempt").not.toBe(sentJoins[0]);
+
+      // A connection per attempt, both direct.
+      const connections = await readPeerConnections(recipient.page);
+      expect(connections.length, "recipient peer connections").toBe(2);
+      const gathered = connections.flatMap((pc) => pc.gathered);
+      expect(gathered, "recipient gathered").not.toContain("relay");
+      for (const pc of connections) {
+        for (const pwd of new Set(pc.events.map((event) => event.pwd))) {
+          if (pwd) {
+            leaks.watchKey("recipient ICE pwd", pwd);
+          }
+        }
+      }
+      await expect.poll(() => pathOf(recipient.page)).toMatch(/^srflx\/(srflx|prflx)$/);
+    } catch (error) {
+      const ended = await command.stop();
+      console.error(`The command's output:\n${ended.stdout}${ended.stderr}`);
+      throw error;
+    } finally {
+      await command.stop();
+    }
+  });
 });
 
 // Decision 0033: site B's public address changes mid-transfer, so b1's signaling socket and its
