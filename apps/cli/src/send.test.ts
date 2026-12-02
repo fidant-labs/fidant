@@ -160,6 +160,42 @@ test("a recipient who is receiving is never cut off by the wait", async (t) => {
   assert.equal(await settledYet(r.outcome), "failed");
 });
 
+test("the progress handed on never goes back when a drop starts a new attempt", async () => {
+  const progress: number[] = [];
+  let sentAll: () => void = () => {};
+  const all = new Promise<void>((resolve) => {
+    sentAll = resolve;
+  });
+  const abort = new AbortController();
+  const r = await run({
+    signal: abort.signal,
+    onProgress(sent) {
+      progress.push(sent);
+      if (sent === 5) {
+        sentAll();
+      }
+    },
+  });
+  try {
+    const peer = await r.f.join(r.linkId, ATTEMPT);
+    const secret = new URL(r.links[0] as string).hash.slice(1);
+    // Grants the one CHUNK and never answers END, so the attempt stays receiving at 5 bytes.
+    peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 1), openInfo());
+    await all;
+    // The drop puts the recipient back at 0; its new attempt starts again from ACCEPT's offset.
+    peer.onClose?.("channel-closed");
+    const attempt = `${"B".repeat(21)}A`;
+    const second = await r.f.join(r.linkId, attempt);
+    second.onOpen?.(acceptingChannel(secret, attempt), openInfo());
+    // Past a few progress reports of the new attempt, which stays at ACCEPT's offset 0.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.deepEqual(progress, [0, 5]);
+  } finally {
+    abort.abort();
+  }
+  assert.equal(await r.outcome, "failed");
+});
+
 test("an abort ends the send as failed", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const abort = new AbortController();
