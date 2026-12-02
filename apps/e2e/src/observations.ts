@@ -43,6 +43,22 @@ export type ObservationRecord =
       /** Set when the frame was binary and `payload` holds its bytes as base64. */
       base64?: true;
     }
+  | {
+      /**
+       * A WebSocket control frame, recorded only by the recording proxy (decision 0051): a page's
+       * recorder sees no control frames. "sent" means from the client to the server.
+       */
+      type: "control-sent" | "control-received";
+      time: string;
+      url: string;
+      opcode: "ping" | "pong" | "close";
+      /** A close frame's status code. Absent when the close frame carried none. */
+      code?: number;
+      /** A ping's or pong's application data as base64, or a close frame's reason as text. */
+      payload: string;
+      /** Set when `payload` is base64, as it always is for a ping or a pong. */
+      base64?: true;
+    }
   | { type: "websocket-close"; time: string; url: string }
   | { type: "console"; time: string; url: string; text: string }
   | BlockedRecord;

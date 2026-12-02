@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  controlRecord,
   frameRecord,
   headersOf,
   RecordLog,
@@ -25,6 +26,40 @@ test("records a text frame as it is", () => {
     payload: '{"type":"hello"}',
   });
   assert.ok(!Number.isNaN(Date.parse(record.time)), record.time);
+});
+
+test("records a ping's or pong's data as base64", () => {
+  const record = controlRecord("control-sent", url, {
+    opcode: "ping",
+    data: Buffer.from([0, 255]),
+  });
+  assert.deepEqual(record, {
+    type: "control-sent",
+    time: record.time,
+    url,
+    opcode: "ping",
+    payload: "AP8=",
+    base64: true,
+  });
+});
+
+test("records a close frame's code and reason as text, and no code when it had none", () => {
+  const closed = controlRecord("control-received", url, {
+    opcode: "close",
+    code: 4000,
+    reason: "r",
+  });
+  assert.deepEqual(closed, {
+    type: "control-received",
+    time: closed.time,
+    url,
+    opcode: "close",
+    code: 4000,
+    payload: "r",
+  });
+  const bare = controlRecord("control-sent", url, { opcode: "close", reason: "" });
+  assert.equal("code" in bare, false);
+  assert.equal(bare.type === "control-sent" && bare.payload, "");
 });
 
 test("records a binary frame as base64", () => {
