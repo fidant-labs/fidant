@@ -239,7 +239,7 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
   observed,
   browserName,
 }) => {
-  test.skip(browserName === "webkit", "WebKit blocks the fetch; the WebKit test covers it (0048)");
+  test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
   const handed = leaks.watch(canaryFile(canary.fork("handed"), { size: 200_001 }));
   const picked = leaks.watch(canaryFile(canary.fork("picked"), { size: 100_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
@@ -322,10 +322,7 @@ test.describe("in a Swedish browser", () => {
     loopback,
     browserName,
   }) => {
-    test.skip(
-      browserName === "webkit",
-      "WebKit blocks the fetch; the WebKit test covers it (0048)",
-    );
+    test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
     const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
     const path = join(dir, file.name);
