@@ -66,7 +66,7 @@ const values = (headers: Fields) =>
   Object.fromEntries(Object.entries(headers).map(([name, field]) => [name, field.value]));
 
 const securityHeaders = {
-  "content-security-policy": `default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://${signalName(signals[0]?.id ?? "")} http://127.0.0.1:*`,
+  "content-security-policy": `default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://${signalName(signals[0]?.id ?? "")}`,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "strict-transport-security": "max-age=31536000; includeSubDomains",
@@ -309,7 +309,9 @@ test("only the send page's addresses may also connect to https://hooks.slack.com
   ]) {
     for (const request of [onRequest(target), viewer(target)]) {
       const answer = onResponse(request, 200, {});
-      assert.equal(answer.headers["content-security-policy"]?.value, csp, target);
+      const handoff = target === "/send/file" || target === "/sv/skicka/fil";
+      const expected = handoff ? `${csp} http://127.0.0.1:*` : csp;
+      assert.equal(answer.headers["content-security-policy"]?.value, expected, target);
     }
   }
   for (const target of ["/", "/how", "/sv/om", "/r/abc", "/nope", "/assets/app.js", "/send.js"]) {
@@ -351,7 +353,7 @@ test("a visitor's x-fidant-page cannot give another page the send page's connect
 });
 
 test("a visitor's x-fidant-page cannot change what a file is served as", () => {
-  for (const sent of ["404", "receive", "page"]) {
+  for (const sent of ["404", "receive", "page", "send"]) {
     const answer = onResponse(
       viewer("/assets/app-abc.js", { "x-fidant-page": sent }),
       200,
@@ -378,9 +380,9 @@ test("a visitor's x-fidant-page cannot turn a path that decides 404 into a file"
 });
 
 test("a visitor's x-fidant-page cannot change the answer for a page or a receive path", () => {
-  for (const target of ["/send", "/r/x"]) {
+  for (const target of ["/send", "/r/x", "/send/file"]) {
     const plain = onResponse(viewer(target), 200, fields({ vary: "accept-encoding" }));
-    for (const sent of ["file", "404", "receive", "page"]) {
+    for (const sent of ["file", "404", "receive", "page", "send"]) {
       const answer = onResponse(
         viewer(target, { "x-fidant-page": sent }),
         200,
@@ -470,6 +472,65 @@ test("a cache-control with s-maxage leaves as exactly no-cache, and any other as
       value: "no-cache",
     });
     assert.ok(!("cache-control" in onResponse(request, 200, {}).headers), request.uri);
+  }
+});
+
+const loopback = `${securityHeaders["content-security-policy"]} https://hooks.slack.com http://127.0.0.1:*`;
+
+test("only the send page's answer may reach 127.0.0.1, whichever request the event carries", () => {
+  for (const target of [
+    "/send/file",
+    "/send/fil%65",
+    "/se%6Ed/file",
+    "/send/./file",
+    "/sv/skicka/fil",
+  ]) {
+    const forwarded = onRequest(target);
+    const page = target === "/sv/skicka/fil" ? target : "/send/file";
+    assert.equal(forwarded.uri, `/pages${page}/index.html`, target);
+    assert.equal(forwarded.headers["x-fidant-page"]?.value, "send", target);
+    for (const request of [forwarded, viewer(target)]) {
+      const answer = onResponse(request, 200, fields({ "cache-control": "no-cache" }));
+      assert.equal(answer.statusCode, 200, target);
+      assert.deepEqual(
+        values(answer.headers),
+        {
+          "cache-control": "no-cache",
+          ...securityHeaders,
+          "content-security-policy": loopback,
+          "content-type": "text/html; charset=utf-8",
+        },
+        target,
+      );
+    }
+  }
+  for (const target of [
+    "/send",
+    "/sv/skicka/hemlighet",
+    "/send/secret",
+    "/r/x",
+    "/assets/app.js",
+    "/nope",
+    "/send/file/x",
+  ]) {
+    for (const request of [onRequest(target), viewer(target)]) {
+      const answer = onResponse(request, 200, {});
+      assert.ok(!answer.headers["content-security-policy"]?.value.includes("127.0.0.1"), target);
+    }
+  }
+  for (const [target, host, status] of [
+    ["/send/file/", "fidant.se", 301],
+    ["/send/fil%E0", "fidant.se", 400],
+    ["/send/file", "www.fidant.se", 301],
+    [`/send/file${"x".repeat(128)}`, "fidant.se", 414],
+  ] as const) {
+    const answer = onRequest(target, { host });
+    assert.equal(answer.statusCode, status, target);
+    assert.equal(
+      answer.headers["content-security-policy"]?.value,
+      securityHeaders["content-security-policy"],
+      target,
+    );
   }
 });
 

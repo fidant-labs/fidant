@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { HANDOFF_PAGE, HANDOFF_PAGE_SV } from "@fidant/protocol";
 import { barePath, localizedPath, pathLanguage, SWEDISH_PATHS } from "./language.ts";
 
 test("barePath and localizedPath map each page to its address in each language", () => {
@@ -77,4 +78,8 @@ test("pathLanguage reads the language from the path", () => {
   ] as const) {
     assert.equal(pathLanguage(path), lang, path);
   }
+});
+
+test("the send-a-file page the `fidant` command opens has the Swedish address the protocol names", () => {
+  assert.equal(localizedPath(HANDOFF_PAGE, "sv"), HANDOFF_PAGE_SV);
 });

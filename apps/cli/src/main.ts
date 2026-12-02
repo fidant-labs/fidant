@@ -1,18 +1,16 @@
 #!/usr/bin/env node
 // fidant <file>: sends the file itself over WebRTC, from a menu in an interactive
 //   terminal (menu.ts, FID-522) or with one printed link otherwise (send.ts).
-// fidant --browser <file>: opens Fidant's send page with the file chosen (handoff.ts).
+// fidant --browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 
-import { execFile } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { fileType } from "./file-type.ts";
-import { handoffUrl, startHandoff } from "./handoff.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
-import { printable } from "./printable.ts";
+import { errorReason, printable } from "./printable.ts";
 import { fromProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
@@ -33,7 +31,8 @@ Options:
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal
                        (default: the one the origin's pages name). Links
                        connect only if the recipients' pages use it too
-  --wait <min>         Minutes to wait without the menu (default 10)
+  --wait <min>         Minutes to wait without the menu (default 10;
+                       at least 1 second, at most 35791 minutes)
   --no-open            With --browser: print the address instead of opening it
   -h, --help           Show this help
 
@@ -43,20 +42,6 @@ ${[...new Set([...Object.values(GAPS), ...OTHER_GAPS].filter((gap) => gap.issue)
 function fail(message: string): never {
   console.error(`fidant: ${message}`);
   process.exit(1);
-}
-
-function openBrowser(url: string) {
-  const [command, args] =
-    process.platform === "darwin"
-      ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
-        : ["xdg-open", [url]];
-  execFile(command, args, (error) => {
-    if (error) {
-      console.error(`Could not open a browser. Open this address yourself:\n  ${url}`);
-    }
-  });
 }
 
 function parse() {
@@ -130,14 +115,21 @@ if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
 
 const waitMs = waitMilliseconds(values.wait ?? "10");
 if (waitMs === undefined) {
-  fail("--wait must be a positive number of minutes, at most 35791");
+  fail("--wait must be at least 1 second and at most 35791 minutes");
 }
 
 const path = resolve(files[0] as string);
-const info = await stat(path).catch(() => fail(`cannot read ${printable(path)}`));
+const cannotRead = (error: unknown) =>
+  fail(`cannot read ${printable(path)}: ${errorReason(error)}`);
+const info = await stat(path).catch(cannotRead);
 if (!info.isFile()) {
   fail(`${printable(path)} is not a file`);
 }
+// stat needs no read permission: open it once, so an unreadable file is refused now, in every mode,
+// and not after the address or link is out. Only after the file check, since a FIFO would block.
+await open(path)
+  .then((handle) => handle.close())
+  .catch(cannotRead);
 
 const relay = values.relay ?? false;
 const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
@@ -150,7 +142,8 @@ if (sending && !menuOpen && names.length > 0) {
 
 if (sending) {
   // As the send page checks a chosen file, before anything goes over the network.
-  // With --browser the page checks it itself.
+  // With --browser, browser-command.ts checks it with fileProblem and no type, as the page does
+  // for a handed file.
   const name = basename(path);
   const type = fileType(name);
   if (hasForbiddenCharacters(name)) {
@@ -185,30 +178,5 @@ if (sending) {
   process.exit(await runSend({ path, origin, signalingUrl, waitMs, relay, from }));
 }
 
-const handoff = await startHandoff({ path, name: basename(path), size: info.size, origin });
-const url = handoffUrl(origin, handoff.port, handoff.token);
-const timer = setTimeout(() => {
-  console.error("fidant: no browser took the file in time.");
-  void handoff.close().then(() => process.exit(1));
-}, waitMs);
-
-if (values["no-open"]) {
-  console.log(`Open this address in your browser:\n  ${url}`);
-} else {
-  console.log(`Opening ${origin} in your browser with ${printable(basename(path))}…`);
-  openBrowser(url);
-}
-
-const end = await handoff.done;
-clearTimeout(timer);
-await handoff.close();
-if (end === "refused") {
-  fail("too many wrong requests; stopped.");
-}
-if (end === "reused") {
-  fail("the address was used twice, so someone else may have read it and taken the file; stopped.");
-}
-// The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
-console.log(
-  "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.",
-);
+const { runBrowser } = await import("./browser-command.ts");
+process.exit(await runBrowser({ path, origin, waitMs, open: !values["no-open"] }));
