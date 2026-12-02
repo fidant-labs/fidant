@@ -3,21 +3,21 @@
 // own modules: the link, signal sealing and the peer (peer.ts), the frame
 // protocol with its backpressure (send-file.ts) and the sender reducer
 // (sender-state.ts). Only the wiring the page does in SendPage.tsx is repeated
-// here, without its UI. The menu (menu.ts) and `fidant send` (send.ts) are views
+// here, without its UI. The menu (menu.ts) and the send without it (send.ts) are views
 // of this one controller.
 //
 // What the page does that this does not, yet (FID-519):
 // - Relay: the command hosts as the page does with its relay box unticked, so
-//   every attempt starts direct, with STUN only and no allocation. When one
-//   stalls (decision 0036) with a relay up, it reports the path `failed`. If the
-//   run allows the relay, the reducer answers the ask at once: the link gets a
-//   grant (`turnLinks`), the waiting attempt is refused with "turn" and the
-//   recipient's page joins again. If not, nobody is asked (FID-535): the attempt
-//   runs into its setup timeout, which refuses it. The page
-//   adds TURN to the stalled connection and restarts ICE instead, which
-//   node-datachannel can't do, so here the new attempt's connection has the
-//   TURN servers from the start. For the same reason there is no recovery
-//   after a drop (0031, FID-533).
+//   every attempt on a link without a grant starts direct, with STUN only and no
+//   allocation. When one stalls (decision 0036) with a relay up, it reports the
+//   path `failed`. If the run allows the relay, the reducer answers the ask at
+//   once: the link gets a grant (`turnLinks`) until it is delivered, the waiting
+//   attempt is refused with "turn" and the recipient's page joins again. If not,
+//   nobody is asked (FID-535): the attempt runs into its setup timeout, which
+//   refuses it. The page adds TURN to the stalled connection and restarts ICE
+//   instead, which node-datachannel can't do, so here the new attempt's
+//   connection, and every later one on that link, has the TURN servers from the
+//   start. For the same reason there is no recovery after a drop (0031, FID-533).
 // - No `resume` (0033): a dropped signaling socket ends the attempts in
 //   progress, as `server-lost` does on a page without tokens.
 // - No safety number and no email: every link is a plain one.
@@ -31,7 +31,7 @@ import type { ConnectionPath, IceServer, ServerMessage } from "@fidant/protocol"
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { createLink } from "@fidant/transfer/link";
 import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
-import { hashFile, sendFile } from "@fidant/transfer/send-file";
+import { sendFile } from "@fidant/transfer/send-file";
 import {
   findRecipient,
   hostedLinks,
@@ -50,6 +50,7 @@ import {
   type SignalingClient,
 } from "@fidant/transfer/signaling-client";
 import { fileType } from "./file-type.ts";
+import { hashBlob } from "./hash.ts";
 import { NodeRTC } from "./rtc.ts";
 
 export type SenderOptions = {
@@ -76,6 +77,9 @@ export type SenderOptions = {
   rehostAfterMs?: number;
 };
 
+/** The seams a test replaces: the signaling client, the peer, its connection class and the setup timeout. */
+export type SenderSeams = Pick<SenderOptions, "connect" | "createPeer" | "rtc" | "setupTimeoutMs">;
+
 export type Sender = {
   readonly file: { name: string; size: number };
   state(): SenderState;
@@ -97,14 +101,9 @@ type Connection = {
   pathDone?: Promise<void>;
 };
 
-/** True once a recipient can't change any more without a new join. */
-export function settled(state: SenderState): boolean {
-  return (
-    state.recipients.length > 0 &&
-    state.recipients.every(
-      (r) => r.status === "delivered" || r.status === "failed" || r.status === "declined",
-    )
-  );
+/** True once there is a recipient and every one has the file. */
+export function allDelivered(state: SenderState): boolean {
+  return state.recipients.length > 0 && state.recipients.every((r) => r.status === "delivered");
 }
 
 const isTurn = (url: string) => url.startsWith("turn:") || url.startsWith("turns:");
@@ -139,7 +138,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   // As a browser's File.type: guessed from the extension, "" when unknown.
   const file = new File([blob], name, { type: fileType(name) });
   const hashing = new AbortController();
-  const sha256 = hashFile(file, hashing.signal);
+  // Hashes the same File that sendFile reads, so END carries the hash of the bytes sent.
+  const sha256 = hashBlob(file, hashing.signal);
   // Rejections surface through sendFile; this keeps an early one from being unhandled.
   sha256.catch(() => {});
 

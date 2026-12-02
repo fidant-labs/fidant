@@ -1,0 +1,199 @@
+// For tests only: a fake signaling server, peer and peer connection class to hand
+// createSender (sender.ts) as its seams, so a test can join, open and close
+// attempts without a network. Nothing the command runs imports this file.
+
+import assert from "node:assert/strict";
+import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
+import {
+  decodeInit,
+  encodeAccept,
+  FrameReader,
+  FrameWriter,
+  RecipientKind,
+  SenderKind,
+} from "@fidant/transfer/frames";
+import { deriveFileKey } from "@fidant/transfer/keys";
+import type { Peer, PeerOptions } from "@fidant/transfer/peer";
+import type { SignalingClient } from "@fidant/transfer/signaling-client";
+import type { SenderSeams } from "./sender.ts";
+
+const SERVERS: IceServer[] = [
+  { urls: ["stun:turn.example:3478"] },
+  { urls: ["turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
+];
+
+export const hasTurn = (servers: readonly RTCIceServer[] | undefined) =>
+  (servers ?? []).some((server) =>
+    [server.urls].flat().some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
+  );
+
+export type FakePeer = PeerOptions & { closed: boolean };
+
+export type Fakes = {
+  /** What createSender takes as `connect`, `createPeer` and `rtc`. */
+  seams: Required<Pick<SenderSeams, "connect" | "createPeer" | "rtc">>;
+  /** Every message the sender sent to the server. */
+  sent: ClientMessage[];
+  peers: FakePeer[];
+  /** The configuration each peer connection was made with. */
+  configs: RTCConfiguration[];
+  receive(message: ServerMessage): void;
+  /** Opens the signaling socket. */
+  open(): void;
+  /** What a server with 0036 would answer: `turn` for the link from the last `host`. */
+  join(linkId: string, attempt: string): Promise<FakePeer>;
+};
+
+/** Records the configuration each peer connection was made with. */
+function fakeRtc(configs: RTCConfiguration[]): typeof RTCPeerConnection {
+  class FakeRTC {
+    constructor(config: RTCConfiguration = {}) {
+      configs.push(config);
+    }
+  }
+  return Object.assign(FakeRTC, {
+    generateCertificate: async () => ({}) as RTCCertificate,
+  }) as unknown as typeof RTCPeerConnection;
+}
+
+export function fakes(): Fakes {
+  const sent: ClientMessage[] = [];
+  const peers: FakePeer[] = [];
+  // Wakes a join waiting for its peer, which comes after the signal key's WebCrypto derivation.
+  let peerMade: (() => void) | undefined;
+  const configs: RTCConfiguration[] = [];
+  const listeners: ((message: ServerMessage) => void)[] = [];
+  const opens: (() => void)[] = [];
+  const client: SignalingClient = {
+    send(message) {
+      sent.push(message);
+      return true;
+    },
+    subscribe(listener) {
+      listeners.push(listener);
+      return () => {};
+    },
+    onOpen(listener) {
+      opens.push(listener);
+      return () => {};
+    },
+    onClose() {
+      return () => {};
+    },
+    close() {},
+  };
+  const receive = (message: ServerMessage) => {
+    for (const listener of listeners) {
+      listener(message);
+    }
+  };
+  return {
+    seams: {
+      connect: () => client,
+      rtc: fakeRtc(configs),
+      createPeer(options) {
+        const record = { ...options, closed: false };
+        peers.push(record);
+        // Makes the connection as peer.ts does: with STUN only, through the class it was given.
+        const stun = options.iceServers.map((server) => ({
+          urls: [server.urls].flat().filter((url) => url.startsWith("stun:")),
+        }));
+        new (options.rtc as unknown as new (config: RTCConfiguration) => unknown)({
+          iceServers: stun,
+        });
+        const peer = {
+          handleRelay: async () => {},
+          answered: false,
+          rejoined() {},
+          close() {
+            record.closed = true;
+          },
+        } as unknown as Peer;
+        peerMade?.();
+        return peer;
+      },
+    },
+    sent,
+    peers,
+    configs,
+    receive,
+    open() {
+      for (const listener of opens) {
+        listener();
+      }
+    },
+    async join(linkId, attempt) {
+      const last = sent.filter((m) => m.t === "host").at(-1);
+      const turn = last?.t === "host" && (last.turn || (last.turnLinks ?? []).includes(linkId));
+      const before = peers.length;
+      // Under mock timers this guard only fires on a tick past it.
+      const made = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("no peer within 5 s")), 5000);
+        peerMade = () => {
+          clearTimeout(timer);
+          peerMade = undefined;
+          resolve();
+        };
+      });
+      receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn });
+      await made;
+      const peer = peers.at(-1);
+      assert.ok(peer && peers.length === before + 1, "a peer was made for the join");
+      return peer;
+    },
+  };
+}
+
+/** An open data channel that never answers: a transfer on it stays in flight. */
+export function silentChannel(): RTCDataChannel {
+  return Object.assign(new EventTarget(), {
+    readyState: "open",
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    send() {},
+    close() {},
+  }) as unknown as RTCDataChannel;
+}
+
+/**
+ * An open data channel whose recipient accepts the file and then grants no credit: the
+ * transfer reaches "receiving" and stays there. `secret` is the link's, `attempt` the join's.
+ */
+export function acceptingChannel(secret: string, attempt: string): RTCDataChannel {
+  const target = new EventTarget();
+  let reader: FrameReader | undefined;
+  let writer: FrameWriter | undefined;
+  let incoming = Promise.resolve();
+  const handle = async (data: Uint8Array) => {
+    if (!reader) {
+      const key = await deriveFileKey(secret, decodeInit(data), attempt);
+      reader = new FrameReader(key, "s");
+      writer = new FrameWriter(key, "r");
+      return;
+    }
+    const frame = await reader.decrypt(data);
+    if (frame.kind === SenderKind.META && writer) {
+      const accept = await writer.encrypt(RecipientKind.ACCEPT, encodeAccept(0));
+      target.dispatchEvent(new MessageEvent("message", { data: accept.buffer }));
+    }
+  };
+  return Object.assign(target, {
+    readyState: "open",
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    send(data: ArrayBuffer | ArrayBufferView) {
+      const bytes = ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice()
+        : new Uint8Array(data);
+      incoming = incoming.then(() => handle(bytes));
+    },
+    close() {},
+  }) as unknown as RTCDataChannel;
+}
+
+/** What the peer hands onOpen: the channel's limit and a path that is read later. */
+export function openInfo(path = "direct"): Parameters<NonNullable<PeerOptions["onOpen"]>>[1] {
+  return { maxMessageSize: 65536, path: Promise.resolve(path) } as unknown as Parameters<
+    NonNullable<PeerOptions["onOpen"]>
+  >[1];
+}

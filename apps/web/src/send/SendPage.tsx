@@ -95,8 +95,14 @@ import {
   isAddress,
   MAX_ADDRESS,
   MAX_LINKS,
+  parseHandoffFragment,
 } from "@fidant/protocol";
-import { hasForbiddenCharacters, MAX_FROM_LENGTH, metaFits } from "@fidant/transfer/frames";
+import {
+  fileProblem,
+  hasForbiddenCharacters,
+  MAX_FROM_LENGTH,
+  metaFits,
+} from "@fidant/transfer/frames";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { createLink } from "@fidant/transfer/link";
 import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
@@ -135,7 +141,7 @@ import type { Messages } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
-import { fetchLocalFile, parseLocalHandoff, takesHandoff } from "../lib/local-file.ts";
+import { fetchLocalFile, takesHandoff } from "../lib/local-file.ts";
 import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
@@ -955,10 +961,9 @@ export function SendPage({
 
   /** Takes a chosen file, from the picker or the `fidant` command. False when it can't be sent. */
   const choose = (chosen: File | undefined): boolean => {
-    const unsafe =
-      !!chosen && (hasForbiddenCharacters(chosen.name) || hasForbiddenCharacters(chosen.type));
-    const fits = !chosen || (!unsafe && metaFits(chosen));
-    setFileError(fits ? "" : unsafe ? "unsafe" : "tooLong");
+    const problem = chosen ? fileProblem(chosen) : "";
+    const fits = !problem;
+    setFileError(problem);
     prepare(fits ? chosen : undefined);
     setCue(fits && chosen ? { kind: "file", name: chosen.name, size: chosen.size } : null);
     if (fits && chosen) {
@@ -987,7 +992,7 @@ export function SendPage({
   // A file handed over by the `fidant <file>` command (lib/local-file.ts). The token is
   // single use, so it leaves the address at once.
   useEffect(() => {
-    const handoff = text || preview ? undefined : parseLocalHandoff(location.hash);
+    const handoff = text || preview ? undefined : parseHandoffFragment(location.hash);
     if (!handoff) {
       return;
     }
