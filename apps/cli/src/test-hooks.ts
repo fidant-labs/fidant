@@ -1,4 +1,4 @@
-// Test-only hooks for `fidant <file> -y`, read from FIDANT_TEST_* variables. They exist only
+// Test-only hooks for `fidant <file>` without the menu, read from FIDANT_TEST_* variables. They exist only
 // for apps/e2e, which needs the relay route on a loopback stack where every direct route
 // works, and shorter waits to reach it quickly (as RELAY_CHECK_MS for the server). They are
 // read only without the menu, and --help leaves them out. Unset, the command behaves exactly
@@ -14,7 +14,9 @@
 //   them, so the attempt stalls; on one with TURN servers (after the grant) it ignores the
 //   server-reflexive ones, which on loopback reach this machine directly. That makes the relay
 //   route likely, not certain: the ICE agent can still learn the page's address from its checks
-//   and pair with it directly, so the e2e spec doesn't pin the path (FID-591).
+//   and pair with it directly, so the e2e spec doesn't pin the path (FID-591). It filters only
+//   trickled candidates, never the a=candidate lines of the remote description's SDP, so a
+//   recipient that put its candidates in the SDP instead would not be filtered.
 // - FIDANT_TEST_STALL_MS: how long ICE gets without the relay before the attempt counts as
 //   stalled (peer.ts's relayFallbackMs, RELAY_FALLBACK_MS without it).
 // - FIDANT_TEST_SETUP_TIMEOUT_MS: how long an attempt may take to open (SETUP_TIMEOUT_MS
@@ -44,9 +46,14 @@ function milliseconds(name: string, value: string): number | string {
   return ms;
 }
 
-/** The hooks the environment sets, or the problem with them. Unknown FIDANT_TEST_* names are refused. */
+/**
+ * The hooks the environment sets, or the problem with them. An unknown FIDANT_TEST_* name is
+ * refused only beside a known one, where it is likely a mistyped hook; alone it is ignored, so
+ * an unrelated variable in someone's environment doesn't stop the command.
+ */
 export function parseTestHooks(env: NodeJS.ProcessEnv): TestHooks | { problem: string } {
   const hooks: TestHooks = {};
+  const unknown: string[] = [];
   for (const [name, value] of Object.entries(env)) {
     if (!name.startsWith(TEST_PREFIX) || value === undefined) {
       continue;
@@ -78,8 +85,11 @@ export function parseTestHooks(env: NodeJS.ProcessEnv): TestHooks | { problem: s
         break;
       }
       default:
-        return { problem: `${name} is not a test setting this command knows.` };
+        unknown.push(name);
     }
+  }
+  if (unknown.length > 0 && Object.keys(hooks).length > 0) {
+    return { problem: `${unknown[0]} is not a test setting this command knows.` };
   }
   return hooks;
 }

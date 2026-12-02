@@ -183,12 +183,19 @@ test("a bad FIDANT_TEST_* setting is refused before the server is checked", asyn
   for (const env of [
     { FIDANT_TEST_STALL_MS: "0" },
     { FIDANT_TEST_BIND_ADDRESS: "0.0.0.0" },
-    { FIDANT_TEST_TYPO: "1" },
+    { FIDANT_TEST_STALL_MS: "100", FIDANT_TEST_TYPO: "1" },
   ]) {
     const result = await run(["-y", ...UNREACHABLE, main], env);
     assert.equal(result.code, 1, JSON.stringify(env));
     assert.match(result.stderr, /fidant: FIDANT_TEST_/, JSON.stringify(env));
   }
+});
+
+test("an unknown FIDANT_TEST_* name alone is ignored", async () => {
+  const result = await run(["-y", ...UNREACHABLE, main], { FIDANT_TEST_TYPO: "1" });
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Can't reach/);
+  assert.doesNotMatch(result.stderr, /FIDANT_TEST_/);
 });
 
 test("good FIDANT_TEST_* settings let the command go on to the server check", async () => {
@@ -205,7 +212,7 @@ test("good FIDANT_TEST_* settings let the command go on to the server check", as
 test("FIDANT_TEST_* settings are ignored by --browser", async () => {
   // --browser serves the file until its wait ends, here after about a second.
   const result = await run(["--browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main], {
-    FIDANT_TEST_TYPO: "1",
+    FIDANT_TEST_STALL_MS: "0",
   });
   assert.equal(result.code, 1);
   assert.doesNotMatch(result.stderr, /FIDANT_TEST_/);

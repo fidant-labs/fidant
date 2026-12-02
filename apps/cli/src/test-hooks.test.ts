@@ -7,6 +7,16 @@ test("no FIDANT_TEST_* variable sets no hook", () => {
   assert.deepEqual(parseTestHooks({ PATH: "/bin", FIDANT_E2E_LARGE: "1" }), {});
 });
 
+test("an unknown FIDANT_TEST_* name alone is ignored", () => {
+  assert.deepEqual(parseTestHooks({ FIDANT_TEST_TYPO: "1", FIDANT_TEST_OTHER: "" }), {});
+});
+
+test("an unknown FIDANT_TEST_* name beside a known one is refused, naming it", () => {
+  const result = parseTestHooks({ FIDANT_TEST_STALL_MS: "100", FIDANT_TEST_RELAY: "1" });
+  assert.ok("problem" in result);
+  assert.match(result.problem, /FIDANT_TEST_RELAY/);
+});
+
 test("each hook takes its one accepted form", () => {
   assert.deepEqual(
     parseTestHooks({
@@ -20,7 +30,7 @@ test("each hook takes its one accepted form", () => {
   assert.deepEqual(parseTestHooks({ FIDANT_TEST_STALL_MS: "50" }), { stallMs: 50 });
 });
 
-test("a bad value or an unknown name is refused, naming the variable", () => {
+test("a bad value is refused, naming the variable", () => {
   for (const [name, value] of [
     ["FIDANT_TEST_BIND_ADDRESS", "0.0.0.0"],
     ["FIDANT_TEST_BIND_ADDRESS", "192.168.1.2"],
@@ -35,7 +45,6 @@ test("a bad value or an unknown name is refused, naming the variable", () => {
     ["FIDANT_TEST_SETUP_TIMEOUT_MS", ""],
     ["FIDANT_TEST_SETUP_TIMEOUT_MS", "-100"],
     ["FIDANT_TEST_SETUP_TIMEOUT_MS", "9999999"],
-    ["FIDANT_TEST_RELAY", "1"],
   ] as const) {
     const result = parseTestHooks({ [name]: value });
     assert.ok("problem" in result, `${name}=${value}`);

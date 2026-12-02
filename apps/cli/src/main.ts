@@ -166,7 +166,9 @@ if (
   if ("problem" in parsed) {
     fail(parsed.problem);
   }
-  testHooks = parsed;
+  if (Object.keys(parsed).length > 0) {
+    testHooks = parsed;
+  }
 }
 
 if (sending) {
