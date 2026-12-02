@@ -158,8 +158,13 @@ export function silentChannel(): RTCDataChannel {
 /**
  * An open data channel whose recipient accepts the file and then grants no credit: the
  * transfer reaches "receiving" and stays there. `secret` is the link's, `attempt` the join's.
+ * With `answer` "decline", the recipient declines the offer instead.
  */
-export function acceptingChannel(secret: string, attempt: string): RTCDataChannel {
+export function acceptingChannel(
+  secret: string,
+  attempt: string,
+  answer: "accept" | "decline" = "accept",
+): RTCDataChannel {
   const target = new EventTarget();
   let reader: FrameReader | undefined;
   let writer: FrameWriter | undefined;
@@ -173,7 +178,10 @@ export function acceptingChannel(secret: string, attempt: string): RTCDataChanne
     }
     const frame = await reader.decrypt(data);
     if (frame.kind === SenderKind.META && writer) {
-      const accept = await writer.encrypt(RecipientKind.ACCEPT, encodeAccept(0));
+      const accept =
+        answer === "accept"
+          ? await writer.encrypt(RecipientKind.ACCEPT, encodeAccept(0))
+          : await writer.encrypt(RecipientKind.DECLINE, new Uint8Array(0));
       target.dispatchEvent(new MessageEvent("message", { data: accept.buffer }));
     }
   };

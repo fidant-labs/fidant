@@ -1,14 +1,26 @@
 // `fidant <file>` without the menu (-y): one plain link, sent to the first browser that
-// opens it. A view of the sender in sender.ts.
+// opens it, with the file or a secret text. A view of the sender in sender.ts.
 
-import { CHECKSUM_MISMATCH, findRecipient, type Recipient } from "@fidant/transfer/sender-state";
+import {
+  CHECKSUM_MISMATCH,
+  findRecipient,
+  type Recipient,
+  TOO_SMALL_FOR_TEXT,
+} from "@fidant/transfer/sender-state";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
-import { createSender, type SenderSeams } from "./sender.ts";
+import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
 
-export type SendOutcome = "delivered" | "declined" | "mismatch" | "failed" | "timeout";
+/** `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent. */
+export type SendOutcome =
+  | "delivered"
+  | "declined"
+  | "mismatch"
+  | "unsendable"
+  | "failed"
+  | "timeout";
 
-export type SendOptions = {
-  path: string;
+/** The file at `path`, or a secret `text` (checked by secretProblem), and how to send it. */
+export type SendOptions = SenderInput & {
   /** Like https://fidant.se. The link is built on it. */
   origin: string;
   /** The signaling server to host the link on. */
@@ -20,7 +32,7 @@ export type SendOptions = {
   onLink(url: string): void;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
-  /** File bytes the recipient has taken so far, out of `size`. */
+  /** File bytes the recipient has taken so far, out of `size`. A secret text's size is its length: never show it. */
   onProgress?(sent: number, size: number): void;
   /**
    * Milliseconds to wait while nobody is on the link or the recipient has yet to press
@@ -40,13 +52,16 @@ export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
     case "declined":
       return "declined";
     case "failed":
-      return recipient.error === CHECKSUM_MISMATCH ? "mismatch" : "failed";
+      if (recipient.error === CHECKSUM_MISMATCH) {
+        return "mismatch";
+      }
+      return recipient.error === TOO_SMALL_FOR_TEXT ? "unsendable" : "failed";
     default:
       return undefined;
   }
 }
 
-/** Sends the file at `path` to the first browser that opens the link. */
+/** Sends the file at `path`, or the secret `text`, to the first browser that opens the link. */
 export async function send(options: SendOptions): Promise<SendOutcome> {
   let finish: (outcome: SendOutcome) => void = () => {};
   const finished = new Promise<SendOutcome>((resolve) => {
@@ -56,9 +71,11 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   let status = "";
   let sent = -1;
   let timer: IdleTimer | undefined;
+  const input: SenderInput =
+    options.text !== undefined ? { text: options.text } : { path: options.path };
   const sender = await createSender({
     ...options.sender,
-    path: options.path,
+    ...input,
     origin: options.origin,
     signalingUrl: options.signalingUrl,
     relay: options.relay ?? false,
