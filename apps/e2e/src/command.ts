@@ -5,7 +5,7 @@ import type { ObservationRecord } from "./observations.ts";
 
 // The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
 // checkout, which sends the file itself and prints one link on stdout (decision 0041). A spec runs
-// it through the `recordingProxy` fixture, so its reach check and signaling are recorded (0049).
+// it through the `recordingProxy` fixture, so its floor check and signaling are recorded (0049).
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 // FIDANT_E2E_CLI names an installed `fidant` instead, such as one from the release tarball (FID-527).
@@ -108,7 +108,8 @@ export function framesOf(
 
 /**
  * Guards that the proxy at `origin` saw the command's traffic, so the leak and shape checks had it
- * to scan: its reach check and `/signals.json` with their responses, and the `/signal` handshake.
+ * to scan: its floor check (`/command.json`) and `/signals.json` with their responses, and the
+ * `/signal` handshake.
  */
 export function expectRecorded(records: readonly ObservationRecord[], origin: string) {
   const signal = signalOf(origin);
@@ -120,8 +121,15 @@ export function expectRecorded(records: readonly ObservationRecord[], origin: st
     records.some(
       (record) => record.type === "response" && record.url === url && record.status === status,
     );
-  expect(requested("HEAD", `${origin}/`), "the reach check was recorded").toBe(true);
-  expect(answered(`${origin}/`, 200), "the reach check's response was recorded").toBe(true);
+  const floor = `${origin}/command.json`;
+  expect(requested("GET", floor), "the floor check was recorded").toBe(true);
+  expect(answered(floor, 200), "the floor check's response was recorded").toBe(true);
+  expect(
+    records.filter(
+      (record) => record.type === "request" && record.url.startsWith(floor) && record.url !== floor,
+    ),
+    "the floor check carries no query",
+  ).toEqual([]);
   expect(requested("GET", `${origin}/signals.json`), "the /signals.json request was recorded").toBe(
     true,
   );
