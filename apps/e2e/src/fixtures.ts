@@ -51,11 +51,12 @@ interface Fixtures {
    * as the `fidant` command, whose records are the actor `name`: saved as `<name>.jsonl`, scanned
    * by the leak check, and with every signaling frame checked against the protocol, the sent ones
    * only of the types in `sends`. The client opens `origin` and adds the PEM file `cert` to the
-   * certificates it trusts.
+   * certificates it trusts. The proxy answers the paths in `answers` itself, with that body as
+   * JSON, such as a `/command.json` the stack doesn't serve.
    */
   recordingProxy: (
     name: string,
-    options: { sends: readonly ClientMessage["t"][] },
+    options: { sends: readonly ClientMessage["t"][]; answers?: Readonly<Record<string, string>> },
   ) => Promise<{ origin: string; cert: string }>;
   /**
    * Set with `test.use({ allowBlocked: true })` to keep requests outside the stack from failing
@@ -302,7 +303,7 @@ export const test = base.extend<Fixtures>({
   // records, before `_recorders` writes the records and the leak check scans them.
   recordingProxy: async ({ _recorders, baseURL }, use) => {
     const proxies: RecordingProxy[] = [];
-    await use(async (name, { sends }) => {
+    await use(async (name, { sends, answers }) => {
       assertActorName(name);
       if (name === "default") {
         throw new Error('The actor name "default" is the built-in context.');
@@ -323,6 +324,7 @@ export const test = base.extend<Fixtures>({
         upstream: new URL(baseURL).origin,
         ca: await readFile(cert),
         log,
+        ...(answers && { answers }),
       });
       proxies.push(proxy);
       return { origin: proxy.origin, cert: proxy.cert };

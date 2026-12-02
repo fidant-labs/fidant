@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { realpathSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect } from "@playwright/test";
+import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
 import type { ObservationRecord } from "./observations.ts";
 
 // The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
@@ -11,9 +13,18 @@ const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 // FIDANT_E2E_CLI names an installed `fidant` instead, such as one from the release tarball (FID-527).
 const installed = process.env.FIDANT_E2E_CLI;
 
+/**
+ * The upgrade the command names for how the copy a spec runs was installed: the checkout's, or
+ * for FIDANT_E2E_CLI the one its own module's path gives, as Node resolves its symlinks.
+ */
+export const commandUpgradeHow = () =>
+  upgradeHow(installKindOf(pathToFileURL(installed ? realpathSync(installed) : main).href));
+
 export interface CommandOptions {
   /** Flags placed before `-y --origin <origin> <path>`, such as `--wait`. */
   args?: string[];
+  /** False leaves out `-y`, as `--browser` needs. */
+  yes?: boolean;
   /** Variables added to the command's environment, over the harness's own. */
   env?: Record<string, string>;
   /** Piped to the command's stdin, which then ends; without it, stdin is closed. */
@@ -44,9 +55,9 @@ export function startCommand(
   origin: string,
   cert: string,
   path: string,
-  { args = [], env = {}, stdin }: CommandOptions = {},
+  { args = [], yes = true, env = {}, stdin }: CommandOptions = {},
 ): Command {
-  const argv = [...args, "-y", "--origin", origin, path];
+  const argv = [...args, ...(yes ? ["-y"] : []), "--origin", origin, path];
   const [file, fileArgs] = installed ? [installed, argv] : [process.execPath, [main, ...argv]];
   const child: ChildProcess = spawn(file, fileArgs, {
     // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
