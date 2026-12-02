@@ -42,7 +42,11 @@ export function startLocalHandoff(
   handoff: LocalHandoff,
   fetcher: typeof fetch = fetch,
 ): LocalHandoffHandle {
-  const url = (path: string) => `http://127.0.0.1:${handoff.port}${path}`;
+  // No closure keeps `handoff`: the handle outlives the handoff, and the address token in it must
+  // not. run() takes the token once, for the trade.
+  const port = handoff.port;
+  let address: string | undefined = handoff.token;
+  const url = (path: string) => `http://127.0.0.1:${port}${path}`;
   const init = (token: string): RequestInit => ({
     headers: { authorization: `Bearer ${token}` },
     cache: "no-store",
@@ -52,19 +56,21 @@ export function startLocalHandoff(
   // close() cancels the trade; drop() or close() cancels the file fetch.
   const closing = new AbortController();
   const fetching = new AbortController();
+  // The session token, kept only while the file is fetched or until the drop request is sent
+  // (decision 0052). The handle outlives the handoff, so every end clears it.
   let session: string | undefined;
   let dropped = false;
   let closed = false;
   // The file was taken or the fetch failed: nothing is left to tell the command.
   let over = false;
-  let told = false;
 
   const tell = () => {
-    if (told || closed || !session) {
+    if (closed || !session) {
       return;
     }
-    told = true;
     const token = session;
+    // Cleared here, so the drop request goes at most once.
+    session = undefined;
     // Fire and forget: an older command answers 404 and a stopped one none (0052).
     void (async () => fetcher(url(HANDOFF_DROP), init(token)))().catch(() => {});
   };
@@ -77,8 +83,15 @@ export function startLocalHandoff(
     return res;
   };
 
+  // Synchronous, so no paused frame of run() keeps the address token while the file downloads.
+  const trade = () => {
+    const token = address ?? "";
+    address = undefined;
+    return ask(HANDOFF_SESSION, token, closing.signal);
+  };
+
   const run = async () => {
-    const traded = await (await ask(HANDOFF_SESSION, handoff.token, closing.signal)).text();
+    const traded = await (await trade()).text();
     if (!HANDOFF_TOKEN_PATTERN.test(traded)) {
       throw new Error("the command sent no session token");
     }
@@ -98,10 +111,12 @@ export function startLocalHandoff(
   const file = run().then(
     (taken) => {
       over = true;
+      session = undefined;
       return taken;
     },
     (error: unknown) => {
       over = true;
+      session = undefined;
       throw error;
     },
   );
@@ -119,6 +134,7 @@ export function startLocalHandoff(
     },
     close() {
       closed = true;
+      session = undefined;
       closing.abort(new Error("the send page closed"));
       fetching.abort(new Error("the send page closed"));
     },
