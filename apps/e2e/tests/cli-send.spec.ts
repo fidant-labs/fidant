@@ -13,6 +13,8 @@ import { download, sha256Hex, test } from "../src/transfer.ts";
 // and in the recipient's recorded traffic, with the file and the link's key watched.
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
+// FIDANT_E2E_CLI names an installed `fidant` instead, such as one from the release tarball (FID-527).
+const command = process.env.FIDANT_E2E_CLI;
 
 /** Starts the command. `link` resolves with the link it prints; `exited` resolves once the process has ended and its output is complete. */
 function startCommand(origin: string, path: string) {
@@ -20,7 +22,9 @@ function startCommand(origin: string, path: string) {
   if (!cert) {
     throw new Error("The stack names no server certificate (FIDANT_E2E_SERVER_CERT).");
   }
-  const child: ChildProcess = spawn(process.execPath, [main, "-y", "--origin", origin, path], {
+  const args = ["-y", "--origin", origin, path];
+  const [file, argv] = command ? [command, args] : [process.execPath, [main, ...args]];
+  const child: ChildProcess = spawn(file, argv, {
     // The command must trust the stack's self-signed certificate, or its reach check refuses.
     env: { ...process.env, NODE_EXTRA_CA_CERTS: cert },
     stdio: ["ignore", "pipe", "pipe"],
