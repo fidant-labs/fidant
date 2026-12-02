@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserContext, Page, Request, Response, WebSocket } from "@playwright/test";
 import { isStackHost } from "./hosts.ts";
+import type { ShapeRule } from "./leaks/shape.ts";
 import {
   type BlockedRecord,
   type Headers,
@@ -23,10 +24,16 @@ export class RecordLog {
   readonly blocked: BlockedRecord[] = [];
   /** The browser context the records come from, if they come from one. */
   context: BrowserContext | undefined;
+  /**
+   * When set, the leak check also checks this log's signaling frames against the protocol
+   * (`shapeViolations`), and a violation fails the test even under `expectLeaks()`.
+   */
+  readonly shape: ShapeRule | undefined;
   #records: Promise<ObservationRecord>[] = [];
 
-  constructor(actor: string) {
+  constructor(actor: string, shape?: ShapeRule) {
     this.actor = actor;
+    this.shape = shape;
   }
 
   add(record: ObservationRecord | Promise<ObservationRecord>): void {

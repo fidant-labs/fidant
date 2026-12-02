@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { failOnLeaks, LeakWatch } from "./leak-watch.ts";
 import { canaryKey, SeededRandom } from "./leaks/canary.ts";
-import { RecordLog } from "./recorder.ts";
+import { frameRecord, RecordLog } from "./recorder.ts";
 
 // Without Mailpit, check() saves no mail.
 delete process.env.FIDANT_E2E_MAILPIT;
@@ -71,4 +71,49 @@ test("the teardown passes a test that leaks on purpose", async () => {
     cleaned = true;
   });
   assert.equal(cleaned, true);
+});
+
+/**
+ * A watch whose only log, the command's, recorded `frame` on the signaling socket after a valid
+ * `hello`, under a test name no run uses. The log has the command's shape rule unless `shaped` is
+ * false.
+ */
+async function commandWatch(name: string, frame: string, shaped = true): Promise<LeakWatch> {
+  const watch = await LeakWatch.start(`leak-watch-test-${name}`, undefined, sources);
+  const shape = shaped ? { sends: ["host", "relay", "refuse", "path"] as const } : undefined;
+  const log = new RecordLog("command", shape);
+  const url = "wss://127.0.0.1:8443/signal";
+  log.add(frameRecord("frame-received", url, JSON.stringify({ t: "hello", mail: false })));
+  log.add(frameRecord("frame-sent", url, frame));
+  watch.recorders = new Map([["command", log]]);
+  return watch;
+}
+
+const link = "AAAAAAAAAAAAAAAAAAAAAA";
+
+test("a shape violation in a log with a shape rule fails the check, even when leaks are expected", async () => {
+  const frame = JSON.stringify({ t: "path", link, path: "direct", name: "report.pdf" });
+  const watch = await commandWatch("shape", frame);
+  const expected =
+    "observations/leak-watch-test-shape/command.jsonl#2 frame-sent: " +
+    "not a message the server accepts";
+  const report = (await watch.check()) ?? "";
+  assert.match(report, /Signaling shape violations:\n/);
+  assert.ok(report.includes(expected), report);
+  watch.expectLeaks();
+  assert.ok((await watch.check())?.includes(expected));
+  // The same frame in a log without a shape rule is not checked.
+  assert.equal(await (await commandWatch("no-shape", frame, false)).check(), undefined);
+});
+
+test("a watched key in a frame of the command's log is found at its line", async () => {
+  const key = canaryKey(SeededRandom.fromLabel("command-frame")).text;
+  const frame = JSON.stringify({ t: "path", link, path: "direct", key });
+  const watch = await commandWatch("command-frame", frame);
+  watch.watchKey("fragment", key);
+  const report = (await watch.check()) ?? "";
+  assert.match(
+    report,
+    /K fragment text in observations\/leak-watch-test-command-frame\/command\.jsonl#2 frame-sent\.payload/,
+  );
 });
