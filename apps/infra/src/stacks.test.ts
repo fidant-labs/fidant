@@ -1352,9 +1352,26 @@ test("FidantCi in each account holds the deploy boundary, attached to nothing, t
           Resource: "*",
         },
         {
-          Action: ["iam:*OpenIDConnectProvider*", "iam:*SAMLProvider*", "rolesanywhere:*"],
+          Action: [
+            "iam:*OpenIDConnectProvider*",
+            "iam:*SAMLProvider*",
+            "rolesanywhere:*",
+            "cognito-identity:*",
+            "iot:CreateRoleAlias",
+            "iot:UpdateRoleAlias",
+            "transfer:*",
+          ],
           Effect: "Deny",
           Resource: "*",
+        },
+        {
+          Action: "s3:*",
+          Effect: "Deny",
+          Resource: [
+            `arn:aws:s3:*:${pocAccount}:accesspoint/*`,
+            `arn:aws:s3::${pocAccount}:accesspoint/*`,
+            `arn:aws:s3-object-lambda:*:${pocAccount}:accesspoint/*`,
+          ],
         },
       ],
     },

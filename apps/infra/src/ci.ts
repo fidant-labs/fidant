@@ -222,7 +222,25 @@ export class CiStack extends Stack {
             "iam:PutAccountProperties",
           ],
         }),
-        deny({ actions: ["iam:*OpenIDConnectProvider*", "iam:*SAMLProvider*", "rolesanywhere:*"] }),
+        deny({
+          actions: [
+            "iam:*OpenIDConnectProvider*",
+            "iam:*SAMLProvider*",
+            "rolesanywhere:*",
+            "cognito-identity:*",
+            "iot:CreateRoleAlias",
+            "iot:UpdateRoleAlias",
+            "transfer:*",
+          ],
+        }),
+        deny({
+          actions: ["s3:*"],
+          resources: [
+            `arn:aws:s3:*:${this.account}:accesspoint/*`,
+            `arn:aws:s3::${this.account}:accesspoint/*`,
+            `arn:aws:s3-object-lambda:*:${this.account}:accesspoint/*`,
+          ],
+        }),
       ],
     });
   }
