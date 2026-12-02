@@ -93,7 +93,11 @@ test("an unreadable file is refused at once with the reason, in every mode", {
     for (const args of [["--browser", "--no-open"], ["-y"]]) {
       const result = await run([...args, ...UNREACHABLE, path]);
       assert.equal(result.code, 1, args.join(" "));
-      assert.equal(result.stderr, `fidant: cannot read ${path}: EACCES\n`, args.join(" "));
+      assert.equal(
+        result.stderr,
+        `fidant: cannot read ${path}: permission denied (EACCES)\n`,
+        args.join(" "),
+      );
     }
   } finally {
     await rm(dir, { recursive: true, force: true });

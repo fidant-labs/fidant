@@ -97,7 +97,7 @@ test("an unreadable file is refused before anything listens", {
   }, unreadable);
   assert.equal(result.code, 1);
   assert.equal(started, false);
-  assert.deepEqual(result.err, [`fidant: cannot read ${unreadable}: EACCES`]);
+  assert.deepEqual(result.err, [`fidant: cannot read ${unreadable}: permission denied (EACCES)`]);
 });
 
 test("a handed file exits 0", async () => {
