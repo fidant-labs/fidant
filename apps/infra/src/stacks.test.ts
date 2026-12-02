@@ -28,6 +28,7 @@ import {
   relays,
   signalName,
   signals,
+  siteDistributionId,
   siteNames,
   zoneNames,
 } from "./config.ts";
@@ -98,7 +99,7 @@ test("the committed config names the hosted zone that FidantDnssec signs for eve
   }
 });
 
-test("the fidant-poc account gets the CI, FidantApp and certificate stacks, and pages and signaling once their certificates are", () => {
+test("the fidant-poc account gets the CI, FidantApp, certificate and pages bucket stacks, and pages and signaling once their certificates are", () => {
   const stacks = stacksFor(pocAccount);
   assert.deepEqual(
     stacks.map((stack) => [stack.stackName, stack.region]),
@@ -110,6 +111,7 @@ test("the fidant-poc account gets the CI, FidantApp and certificate stacks, and 
       ...(zoneNames.every((zone) => certificateIds.pages[zone])
         ? [["FidantPages", "us-east-1"]]
         : []),
+      ["FidantPagesBucket", "eu-north-1"],
       ...(certificateIds.signal.sto ? [["FidantSignal", "eu-north-1"]] : []),
     ],
   );
@@ -755,7 +757,7 @@ test("FidantPages holds only the bucket, its policy and per zone a function, a w
   assert.doesNotMatch(JSON.stringify(pages.toJSON()), /Fn::ImportValue/);
 });
 
-test("the pages bucket is private, versioned, encrypted, kept, logs nothing and is the one the release role writes", () => {
+test("the pages bucket is private, versioned, encrypted, kept, logs nothing and is one of the two the release role writes", () => {
   const { pages } = pagesApp();
   const bucket = onlyOf(pages, "AWS::S3::Bucket");
   assert.deepEqual(bucket.properties, {
@@ -783,16 +785,28 @@ test("the pages bucket is private, versioned, encrypted, kept, logs nothing and 
       [statement.Action].flat().some((a) => a.startsWith("s3:")),
   );
   assert.deepEqual(
-    writes.map((statement: { Action: string; Resource: string }) => [
+    writes.map((statement: { Action: string; Resource: string[] }) => [
       statement.Action,
       statement.Resource,
     ]),
-    [["s3:PutObject", `arn:aws:s3:::${bucket.properties.BucketName}/*`]],
+    [
+      [
+        "s3:PutObject",
+        [
+          `arn:aws:s3:::${bucket.properties.BucketName}/*`,
+          `arn:aws:s3:::${onlyOf(pagesBucketTemplate(), "AWS::S3::Bucket").properties.BucketName}/*`,
+        ],
+      ],
+    ],
   );
 });
 
-test("only the fidant.se distribution reads the bucket, over TLS, and the bucket policy grants nothing else", () => {
+test("only the fidant.se distribution reads the bucket, over TLS, and the bucket policy grants nothing else and outlives its removal", () => {
   const { pages } = pagesApp();
+  pages.hasResource("AWS::S3::BucketPolicy", {
+    DeletionPolicy: "Retain",
+    UpdateReplacePolicy: "Retain",
+  });
   const bucket = { "Fn::GetAtt": [onlyOf(pages, "AWS::S3::Bucket").id, "Arn"] };
   const objects = { "Fn::Join": ["", [bucket, "/*"]] };
   const main = idOf(pages, "AWS::CloudFront::Distribution", /^FidantSe/);
@@ -1012,6 +1026,72 @@ test("FidantPages outputs only the three distributions' names", () => {
   );
 });
 
+function pagesBucketTemplate(): Template {
+  const stack = stacksFor(pocAccount).find((child) => child.stackName === "FidantPagesBucket");
+  return Template.fromStack(stack as Stack);
+}
+
+test("FidantPagesBucket holds only a private, versioned, encrypted, kept bucket that logs nothing, and its policy", () => {
+  const template = pagesBucketTemplate();
+  const types = Object.values(template.toJSON().Resources as Record<string, { Type: string }>)
+    .map((resource) => resource.Type)
+    .sort();
+  assert.deepEqual(types, ["AWS::S3::Bucket", "AWS::S3::BucketPolicy"]);
+  assert.equal(template.toJSON().Outputs, undefined);
+  assert.deepEqual(onlyOf(template, "AWS::S3::Bucket").properties, {
+    ...onlyOf(pagesApp().pages, "AWS::S3::Bucket").properties,
+    BucketName: `fidant-pages-${pocAccount}-eu-north-1`,
+  });
+  template.hasResource("AWS::S3::Bucket", {
+    DeletionPolicy: "RetainExceptOnCreate",
+    UpdateReplacePolicy: "Retain",
+  });
+});
+
+test("only the fidant.se distribution may read FidantPagesBucket's bucket, over TLS, and its policy grants nothing else", () => {
+  const template = pagesBucketTemplate();
+  const id = onlyOf(template, "AWS::S3::Bucket").id;
+  const bucket = { "Fn::GetAtt": [id, "Arn"] };
+  const objects = { "Fn::Join": ["", [bucket, "/*"]] };
+  const policy = onlyOf(template, "AWS::S3::BucketPolicy").properties;
+  assert.deepEqual(policy.Bucket, { Ref: id });
+  assert.deepEqual(policy.PolicyDocument.Statement, [
+    {
+      Action: "s3:*",
+      Condition: { Bool: { "aws:SecureTransport": "false" } },
+      Effect: "Deny",
+      Principal: { AWS: "*" },
+      Resource: [bucket, objects],
+    },
+    {
+      Action: ["s3:GetObject", "s3:ListBucket"],
+      Condition: {
+        StringEquals: {
+          "AWS:SourceArn": {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                { Ref: "AWS::Partition" },
+                ":cloudfront::",
+                { Ref: "AWS::AccountId" },
+                `:distribution/${siteDistributionId}`,
+              ],
+            ],
+          },
+        },
+      },
+      Effect: "Allow",
+      Principal: { Service: "cloudfront.amazonaws.com" },
+      Resource: [objects, bucket],
+    },
+  ]);
+});
+
+test("the committed config names the fidant.se distribution by an ID of CloudFront's form", () => {
+  assert.match(siteDistributionId, /^E[0-9A-Z]{12,14}$/);
+});
+
 function ciTemplate(currentAccount: string): Template {
   const stack = stacksFor(currentAccount).find((child) => child.stackName === "FidantCi");
   return Template.fromStack(stack as Stack);
@@ -1109,7 +1189,7 @@ test("only a job of release-jobs.yml on main, in the app environment, can assume
   });
 });
 
-test("the release role may only push the one image, move its tags, redeploy the one service, write the one bucket and read the signaling and pages stacks' status", () => {
+test("the release role may only push the one image, move its tags, redeploy the one service, write the two pages buckets and read the signaling and pages stacks' status", () => {
   const ci = ciTemplate(pocAccount);
   const [roleId] = roleNamed(ci, "fidant-release");
   assert.deepEqual(roleStatements(ci, roleId), [
@@ -1140,7 +1220,10 @@ test("the release role may only push the one image, move its tags, redeploy the 
     {
       Action: "s3:PutObject",
       Effect: "Allow",
-      Resource: `arn:aws:s3:::fidant-pages-${pocAccount}/*`,
+      Resource: [
+        `arn:aws:s3:::fidant-pages-${pocAccount}/*`,
+        `arn:aws:s3:::fidant-pages-${pocAccount}-eu-north-1/*`,
+      ],
       Condition: { StringEquals: { "s3:ResourceAccount": pocAccount } },
     },
     {
@@ -1149,6 +1232,7 @@ test("the release role may only push the one image, move its tags, redeploy the 
       Resource: [
         `arn:aws:cloudformation:eu-north-1:${pocAccount}:stack/FidantSignal/*`,
         `arn:aws:cloudformation:us-east-1:${pocAccount}:stack/FidantPages/*`,
+        `arn:aws:cloudformation:eu-north-1:${pocAccount}:stack/FidantPagesBucket/*`,
       ],
     },
   ]);
