@@ -59,6 +59,7 @@ import {
   signalClients,
   signalHost,
   signalLogs,
+  startCommand,
   turnIp,
   winningJournald,
 } from "../src/stack/networks.ts";
@@ -700,6 +701,68 @@ test.describe("a route cut mid-transfer", () => {
       .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
       .toMatch(/^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/);
     await expectSignaling(observed, baseURL);
+  });
+});
+
+// The `fidant` command (apps/cli, decision 0041) as the sender, in cli-a1 at a1's address, and a
+// recipient's browser in site B. The command is a Node process, not a browser, so the harness
+// records neither its sockets nor its connection: the leak checks see what reaches the server, its
+// logs and coturn, and the recipient's recorded traffic, with the file and the link's key watched.
+test.describe("the fidant command", () => {
+  test.use({ remoteBrowsers: { recipient: remoteBrowsers.b1 } });
+
+  test("sends across home routers", async ({ actor, observed, leaks, canary, baseURL }) => {
+    await routerMode("router-b", "cone");
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
+    const origin = new URL(baseURL ?? "").origin;
+    const command = await startCommand("a1", { origin, file });
+    try {
+      const printed = await command.link;
+      const link = new URL(printed);
+      expect(link.origin).toBe(origin);
+      const secret = link.hash.slice(1);
+      expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
+      leaks.watchKey("link secret from the command", secret);
+
+      const recipient = await actor("recipient");
+      await recordPeerConnections(recipient.context);
+      await recipient.page.goto(printed);
+      await expect(recipient.page.getByText(file.name)).toBeVisible({ timeout: 30_000 });
+      const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
+      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+      await downloadButton.click();
+      await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
+      // path() is not available from a remote browser.
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+
+      const ended = await command.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr).toContain("Delivered");
+      // The link goes to stdout once, and nowhere else the command writes.
+      expect(ended.stdout.trim()).toBe(printed);
+      expect(ended.stderr).not.toContain(secret);
+
+      // Through both routers' public addresses, with no relay: both sides add TURN only as a
+      // fallback (peer.ts), and the command without --relay offers none.
+      await expect.poll(() => pathOf(recipient.page)).toMatch(/^srflx\/(srflx|prflx)$/);
+      const gathered = (await readPeerConnections(recipient.page)).flatMap((pc) => pc.gathered);
+      expect(gathered, "recipient gathered").not.toContain("relay");
+      await watchIcePasswords(leaks, "recipient", recipient.page);
+
+      const records = await observed("recipient").records();
+      expect(
+        records.some((r) => r.type === "websocket-open" && new URL(r.url).pathname === "/signal"),
+        "recipient websocket-open on /signal",
+      ).toBe(true);
+      expect(records.some((r) => r.type === "frame-sent")).toBe(true);
+      expect(records.some((r) => r.type === "frame-received")).toBe(true);
+    } finally {
+      await command.stop();
+    }
   });
 });
 
