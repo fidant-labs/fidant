@@ -251,6 +251,10 @@ function viewerRequest(request) {
 
 // AWS doesn't say whether this event carries the viewer's request or the rewritten one.
 function viewerResponse(request, response) {
+  const cache = response.headers["cache-control"];
+  if (cache && cache.value.indexOf("s-maxage") >= 0) {
+    response.headers["cache-control"] = { value: "no-cache" };
+  }
   if (request.uri.length > MAX_URI) {
     return response;
   }

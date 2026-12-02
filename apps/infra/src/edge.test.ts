@@ -440,6 +440,39 @@ test("/relay-secret/ passes only a relay id, unchanged, and anything else is a 4
   assert.equal(www.headers.location?.value, "https://fidant.se/relay-secret/sto");
 });
 
+test("a cache-control with s-maxage leaves as exactly no-cache, and any other as it came", () => {
+  const edge = "max-age=0, s-maxage=86400";
+  const asset = "public, max-age=31536000, immutable";
+  const long = `/${"a".repeat(200)}`;
+  const requests = [
+    ...["/", "/send", "/sv/om", "/nope", "/sv/nope", "/r/abc", "/favicon.svg"].flatMap((target) => [
+      onRequest(target),
+      viewer(target),
+    ]),
+    viewer(long),
+  ];
+  for (const request of requests) {
+    for (const [status, sent, left] of [
+      [200, edge, "no-cache"],
+      [304, edge, "no-cache"],
+      [200, asset, asset],
+      [200, "no-cache", "no-cache"],
+    ] as const) {
+      const what = `${request.uri} ${status} ${sent}`;
+      const answer = onResponse(request, status, fields({ "cache-control": sent }));
+      if (status === 304) {
+        assert.equal(answer.statusCode, 304, what);
+      }
+      assert.deepEqual(answer.headers["cache-control"], { value: left }, what);
+    }
+    const multi = { "cache-control": { value: edge, multiValue: [{ value: edge }] } };
+    assert.deepEqual(onResponse(request, 200, multi).headers["cache-control"], {
+      value: "no-cache",
+    });
+    assert.ok(!("cache-control" in onResponse(request, 200, {}).headers), request.uri);
+  }
+});
+
 test("a 304 stays 304, and a receive copy keeps the origin's own vary", () => {
   assert.equal(onResponse(onRequest("/nope"), 304).statusCode, 304);
   const answer = onResponse(onRequest("/r/x"), 200, fields({ vary: "accept-encoding" }));
