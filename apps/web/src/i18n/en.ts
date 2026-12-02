@@ -285,7 +285,7 @@ export const en = {
     lede: "Fidant encrypts the file in your browser before it goes to the person you choose. It is never stored, and only someone with the link can open it.",
     cta: "Send a file",
     how: "Read how it works",
-    noAccount: "No account. Nothing stored.",
+    noAccount: "No account. No file stored.",
     linkHeading: "The whole trick is in the link",
     linkId:
       "Link ID. Our server uses it to connect the two browsers. The CDN that delivers our pages sees it too.",
@@ -896,7 +896,7 @@ export const en = {
   footer: {
     label: "Site",
     file: "Send a file",
-    tagline: "Files encrypted in your browser. Only the link can unlock them.",
+    tagline: "Files encrypted end to end. Only the link can unlock them.",
     about: "About",
     terms: "Terms",
     security: "Security",
@@ -910,7 +910,7 @@ export const en = {
   },
   about: {
     title: "About Fidant",
-    lede: "Fidant is a way to send a file to someone without having to trust anyone in between, including us.",
+    lede: "Fidant is a way to send a file to someone without having to trust anyone in between with it, including us, as long as the code we serve is the published code.",
     sections: [
       {
         heading: "Who runs it",
@@ -985,7 +985,7 @@ export const en = {
           "Anyone who gets hold of a link can open the file. Send each link only to the person it is for, over a channel you trust.",
           "The sender's name is typed by the sender and not verified.",
           "The two browsers see each other's IP address, the same as on a video call. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together, even when the file goes directly. When the file goes through the relay, it also sees roughly how big the file is.",
-          "Your browser runs the code we serve it, from our storage at AWS through its CDN. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
+          "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS and the automated jobs that release our code and deploy our servers. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "A computer that is already compromised can read the file before it is encrypted or after it is unlocked.",
           "Fidant has not been independently audited yet.",
         ],
@@ -1009,7 +1009,7 @@ export const en = {
         heading: "The parts",
         body: [
           "The web app runs in the sender's and the recipient's browsers and does all the encryption, except when the fidant command sends the file itself, which then does the sender's side on their own computer. Amazon CloudFront, the content delivery network (CDN) of Amazon Web Services (AWS), delivers the web app's files from a location near each visitor. Our server, in Stockholm, passes setup messages between sender and recipient over a WebSocket and serves no pages. It runs at AWS, behind an AWS load balancer that decrypts the connection to our server and passes it on. Our relay, on a machine of its own in Stockholm, tells both ends their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when the two ends haven't reached each other directly 3 seconds after the recipient answers.",
-          "There are no accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se, which is kept until 30 days after it arrives, and Amazon S3 removes it after that. The web app's files are kept in storage at AWS that holds nothing else. The server holds what it knows about pages and transfers only in memory. The secret that the relay's secret comes from is kept in AWS's service for secrets, which hands it to the server each time it starts, and the server keeps it only in memory. The relay keeps its current and previous secret in a small database file.",
+          "There are no accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se, which is kept until 30 days after it arrives, and Amazon S3 removes it after that. The web app's files are kept in storage at AWS that holds nothing else. The server holds what it knows about pages and transfers only in memory, apart from the lines it logs. The secret that the relay's secret comes from is kept in AWS's service for secrets, which hands it to the server each time it starts, and the server keeps it only in memory. We can read it there too, and so can the automated jobs that deploy our servers. It gives access to our relay, not to any file. The relay keeps its current and previous secret in a small database file.",
           "All of it is open source, so every statement on this page can be checked against the code.",
         ],
         link: ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
@@ -1159,7 +1159,7 @@ export const en = {
         heading: "What it doesn't protect against",
         body: [
           "The link is the key. Anyone who gets a link can open the file or shared secret behind it until the link has been used. Send each link only to the person it is for, over a channel you trust.",
-          "Your browser runs the code we serve it, from our storage at AWS through its CDN. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
+          "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS and the automated jobs that release our code and deploy our servers. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "The sender's name is typed by the sender and not verified.",
           "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page. So our server learns who sends to whom, though not what.",
           "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
@@ -1349,7 +1349,7 @@ export const en = {
         ],
         [
           "Data left behind on our machines",
-          "No accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se. Amazon SES stores it raw, with your address, name, text, attachments and headers, in AWS's Stockholm region. A maintainer reads it by hand, and so can Amazon. It is kept until 30 days after it arrives, and Amazon S3 removes it after that. Each mail also sends us an alert with its size, a checksum of it and the time it came, which we keep until we delete it. AWS keeps counts and sizes of these mails, and when they came, in its own metrics, which it keeps for up to 15 months, and in our bill. They name no one, but on a quiet day they can show roughly how big one mail was and when it came. The server holds what it knows about pages only in memory, and forgets a page within a minute after the page disconnects. The server's logs have fixed fields and never hold names, keys, file data or IP addresses. Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included. What AWS still keeps about them is under What is left behind. The relay keeps no log of the traffic by default. While the relay renews its certificate, it logs the addresses that reach it on port 80, never browsers', and keeps them for about five weeks.",
+          "No accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se. Amazon SES stores it raw, with your address, name, text, attachments and headers, in AWS's Stockholm region. A maintainer reads it by hand, and so can Amazon and the automated jobs that deploy our servers. It is kept until 30 days after it arrives, and Amazon S3 removes it after that. Each mail also sends us an alert with its size, a checksum of it and the time it came, which we keep until we delete it. AWS keeps counts and sizes of these mails, and when they came, in its own metrics, which it keeps for up to 15 months, and in our bill. They name no one, but on a quiet day they can show roughly how big one mail was and when it came. The server holds what it knows about pages only in memory, and forgets a page within a minute after the page disconnects. The server's logs have fixed fields and never hold names, keys, file data or IP addresses. Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included. What AWS still keeps about them is under What is left behind. The relay keeps no log of the traffic by default. While the relay renews its certificate, it logs the addresses that reach it on port 80, never browsers', and keeps them for about five weeks.",
         ],
         [
           "Tracking, or code from other sites",
@@ -1390,7 +1390,7 @@ export const en = {
           name: "Your browser",
           kept: "Mostly until you close the tab",
           never:
-            "Fidant saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it.",
+            "Fidant saves no secret, link or key on your device unless you copy it, and no file, except the copy a browser may keep of a large file the fidant command hands it.",
           lines: [
             [
               "",
@@ -1566,7 +1566,7 @@ export const en = {
         },
         relay: {
           name: "Our relay",
-          kept: "Nothing once the traffic has passed. A temporary log, only if we turn one on: at most 7 days",
+          kept: "Nothing once the traffic has passed. A temporary log, only if we turn one on: at most 7 days. Addresses that reach it on port 80 while it renews its certificate: about five weeks",
           never: "The key, the file or the secret. It can't decrypt what it carries.",
           lines: [
             [
@@ -1678,7 +1678,7 @@ export const en = {
         networks: {
           name: "The networks on the way",
           kept: "Not known",
-          never: "Anything readable: all traffic is encrypted.",
+          never: "The file, the secret, the links and the setup messages: all are encrypted.",
           lines: [
             ["", "Both IP addresses and the timing."],
             ["file", "The file's size, only roughly."],
@@ -1833,7 +1833,7 @@ export const en = {
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",
-      "Your browser runs the code we serve it, from our storage at AWS through its CDN. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
+      "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS and the automated jobs that release our code and deploy our servers. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
       "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page. So our server learns who sends to whom, though not what.",
       "Each browser asks our relay for its public address, so the relay sees each IP address and can usually tell which two belong together. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",
     ],
