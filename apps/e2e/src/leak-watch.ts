@@ -58,6 +58,13 @@ export interface Leaks {
   watchText(label: string, text: string, allowed?: Allowed): void;
   /** Watches text as content (C), such as a shared text: its UTF-8 bytes and their SHA-256. */
   watchContent(label: string, text: string): void;
+  /**
+   * Adds captures that no recorder or log holds, such as a command's stdout and stderr
+   * (`commandOutputCaptures`). This test's `scan()` and `check()` include them. They stay in
+   * memory and are never written to observations/, because stdout holds the link, so the
+   * run-level sweep never sees them.
+   */
+  capture(captures: readonly Capture[]): void;
   /** Scans everything observed so far in this test. Never throws for a leak. */
   scan(): Promise<Finding[]>;
   /**
@@ -90,6 +97,7 @@ export class LeakWatch implements Leaks {
   readonly #logStarts: number[];
   readonly #binaryStarts: number[];
   readonly #secrets: Secret[] = [];
+  readonly #captures: Capture[] = [];
   #files = 0;
   #expectLeaks = false;
   #needles: { count: number; needles: Needles } | undefined;
@@ -171,6 +179,10 @@ export class LeakWatch implements Leaks {
     this.#add(contentSecrets(label, Buffer.from(text)));
   }
 
+  capture(captures: readonly Capture[]): void {
+    this.#captures.push(...captures);
+  }
+
   expectLeaks(): void {
     this.#expectLeaks = true;
     // Keeps this test's secrets out of the run-level sweep.
@@ -219,8 +231,8 @@ export class LeakWatch implements Leaks {
   }
 
   /**
-   * This test's records so far, what the server logged since the test began, and the mail Mailpit
-   * caught, which it saves under the test's observations first. `shape` holds the signaling shape
+   * This test's records so far, the captures given to `capture()`, what the server logged since
+   * the test began, and the mail Mailpit caught, which it saves under the test's observations first. `shape` holds the signaling shape
    * violations in the records of each recorder that has a shape rule.
    */
   async #observe(): Promise<{
@@ -241,6 +253,7 @@ export class LeakWatch implements Leaks {
         shape.push(...shapeViolations(file, records, recorder.shape));
       }
     }
+    captures.push(...this.#captures);
     for (const path of await saveMail(join(observationsDir, this.#test))) {
       captures.push(...mailCaptures(point(path), await readFile(path)));
     }

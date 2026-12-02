@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { failOnLeaks, LeakWatch } from "./leak-watch.ts";
 import { canaryKey, SeededRandom } from "./leaks/canary.ts";
+import { commandOutputCaptures } from "./leaks/captures.ts";
 import { frameRecord, RecordLog } from "./recorder.ts";
 
 // Without Mailpit, check() saves no mail.
@@ -116,4 +117,27 @@ test("a watched key in a frame of the command's log is found at its line", async
     report,
     /K fragment text in observations\/leak-watch-test-command-frame\/command\.jsonl#2 frame-sent\.payload/,
   );
+});
+
+test("a watched key given only through capture() is found by check()", async () => {
+  const key = canaryKey(SeededRandom.fromLabel("captured")).text;
+  const watch = await LeakWatch.start("leak-watch-test-captured", undefined, sources);
+  watch.watchKey("fragment", key);
+  watch.capture([{ point: "captured line", bytes: Buffer.from(`key=${key}`) }]);
+  assert.match((await watch.check()) ?? "", /K fragment text in captured line/);
+});
+
+test("the link is allowed once on the command's stdout, and its secret on stderr is found", async () => {
+  const key = canaryKey(SeededRandom.fromLabel("command-output")).text;
+  const printed = `https://127.0.0.1:8443/r/${link}#${key}`;
+  const watched = async (stderr: string) => {
+    const watch = await LeakWatch.start("leak-watch-test-command-output", undefined, sources);
+    watch.watchKey("fragment", key);
+    watch.capture(commandOutputCaptures("command", { stdout: `${printed}\n`, stderr }, printed));
+    return watch;
+  };
+  assert.equal(await (await watched("Delivered\n")).check(), undefined);
+  const report = (await (await watched(`Waiting\nsecret ${key}\n`)).check()) ?? "";
+  assert.match(report, /K fragment text in command stderr:2/);
+  assert.doesNotMatch(report, /command stdout/);
 });
