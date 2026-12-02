@@ -40,6 +40,7 @@ export default defineConfig({
   plugins: [
     {
       name: "geist-subset",
+      apply: (config) => !config.server?.middlewareMode,
       async buildStart() {
         await writeGeist(join(import.meta.dirname, "generated"));
       },

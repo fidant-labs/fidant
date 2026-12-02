@@ -6,6 +6,7 @@ declare module "subset-font" {
       targetFormat?: "sfnt" | "woff" | "woff2" | "truetype";
       variationAxes?: Record<string, number | { min: number; max: number; default?: number }>;
       keepFeatures?: string[];
+      keepAllGlyphs?: boolean;
     },
   ): Promise<Buffer>;
 }

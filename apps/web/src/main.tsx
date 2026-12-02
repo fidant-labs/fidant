@@ -32,6 +32,11 @@ window.addEventListener("drop", ignoreStrayDrop);
 // A stored light or dark choice; with none, the CSS already follows the system.
 applyTheme(initialTheme());
 
+// No font request may depend on the text a page shows, so every face loads at once.
+for (const face of document.fonts) {
+  face.load().catch(() => undefined);
+}
+
 const root = document.getElementById("app");
 // The pre-paint script is opening the Swedish page, so this one stays unrendered.
 if (root && !document.documentElement.hidden) {

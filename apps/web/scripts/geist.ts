@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import subsets from "@fontsource-variable/geist/unicode.json" with { type: "json" };
 import subsetFont from "subset-font";
@@ -11,7 +11,7 @@ export const CORE =
 export const LATIN = subsets.latin;
 
 // Every feature of the latin file except frac, numr and dnom, which no CSS here turns on.
-const FEATURES = ["ccmp", "locl", "liga", "pnum", "tnum", "kern", "mark", "mkmk"];
+export const FEATURES = ["ccmp", "locl", "liga", "pnum", "tnum", "kern", "mark", "mkmk"];
 
 export function codePoints(range: string): Set<number> {
   const points = new Set<number>();
@@ -46,7 +46,13 @@ export function unicodeRange(points: Iterable<number>): string {
 
 const core = codePoints(CORE);
 
-export const REST = unicodeRange([...codePoints(LATIN)].filter((point) => !core.has(point)));
+/** Combining accents that the latin file draws but its unicode-range leaves out, so a decomposed name keeps Geist. */
+export const ACCENTS = "U+0300,U+0301,U+0303,U+0309,U+0323";
+
+export const REST = unicodeRange([
+  ...[...codePoints(LATIN)].filter((point) => !core.has(point)),
+  ...codePoints(ACCENTS),
+]);
 
 const FONTSOURCE = fileURLToPath(
   new URL(".", import.meta.resolve("@fontsource-variable/geist/unicode.json")),
@@ -62,12 +68,12 @@ function subset(font: Buffer, range: string): Promise<Buffer> {
   });
 }
 
-function face(src: string, weight: string, range: string): string {
+function face(src: string, range: string): string {
   return `@font-face {
   font-family: 'Geist Variable';
   font-style: normal;
   font-display: swap;
-  font-weight: ${weight};
+  font-weight: 400 700;
   src: url(${src}) format('woff2-variations');
   unicode-range: ${range};
 }
@@ -78,14 +84,7 @@ function face(src: string, weight: string, range: string): string {
 export async function writeGeist(dir: string): Promise<void> {
   const latin = await readFile(LATIN_FILE);
   const [coreFont, restFont] = [await subset(latin, CORE), await subset(latin, REST)];
-  const files = relative(dir, join(FONTSOURCE, "files"));
-  const css = Object.entries(subsets)
-    .flatMap(([name, range]) =>
-      name === "latin"
-        ? [face("./geist-core.woff2", "400 700", CORE), face("./geist-rest.woff2", "400 700", REST)]
-        : [face(`${files}/geist-${name}-wght-normal.woff2`, "100 900", range)],
-    )
-    .join("\n");
+  const css = [face("./geist-core.woff2", CORE), face("./geist-rest.woff2", REST)].join("\n");
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "geist-core.woff2"), coreFont);
   await writeFile(join(dir, "geist-rest.woff2"), restFont);
