@@ -299,12 +299,10 @@ export function App({
         : receiveOpen && route !== "receive"
           ? "receive"
           : undefined;
-  const langNow = useRef(lang);
-  langNow.current = lang;
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Back or forward to an entry made before a language switch shows the page in the current language.
     const onPop = () => {
-      const current = localizedPath(location.pathname, langNow.current);
+      const current = localizedPath(location.pathname, lang);
       if (current !== location.pathname) {
         history.replaceState(history.state, "", current + location.search + location.hash);
       }
@@ -312,7 +310,7 @@ export function App({
     };
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
-  }, []);
+  }, [lang]);
 
   useEffect(() => {
     document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path);

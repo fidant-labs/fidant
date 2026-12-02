@@ -318,7 +318,7 @@ function Choice<T extends string>({
           }
         }}
         onKeyDown={(event) => {
-          // Focus goes to the button before the popover hides: WebKit and Firefox record no restore target on a click.
+          // Safari and macOS Firefox don't focus a clicked button, so the popover would hand the focus back elsewhere.
           if (event.key === "Tab" || event.key === "Escape") {
             trigger.current?.focus({ focusVisible: true });
             if (event.key === "Tab") {

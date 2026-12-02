@@ -504,9 +504,23 @@ test("the footer menus work from the keyboard, and a pointer open leaves the foc
   await expect(button).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(item("Light")).toBeFocused();
-  // Escape, or Tab, from a menu a pointer opened leaves the focus on the button, not on the body.
+  // Escape, or Tab, from a menu a pointer opened takes the focus to the button before the menu closes.
+  await page.evaluate(() => {
+    (window as unknown as { closing: Promise<string> }).closing = new Promise((resolve) =>
+      document.addEventListener(
+        "beforetoggle",
+        (event) =>
+          event.newState === "closed" &&
+          resolve(document.activeElement?.getAttribute("aria-haspopup") ?? ""),
+        { once: true, capture: true },
+      ),
+    );
+  });
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
+  expect(
+    await page.evaluate(() => (window as unknown as { closing: Promise<string> }).closing),
+  ).toBe("menu");
   await expect(button).toBeFocused();
   await button.click();
   await page.keyboard.press("ArrowDown");
@@ -568,7 +582,7 @@ test("Tab wraps inside the traces drawer, and moves on out of the panel beside t
   await expect(sheet).toBeVisible();
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))));
   await expect(sheet.locator(":focus")).toHaveCount(0);
-  await sheet.getByRole("button", { name: "Close" }).focus();
+  await close.focus();
   await page.keyboard.press("Tab");
   await expect(sheet).toBeVisible();
   await expect(sheet.locator(":focus")).toHaveCount(0);
