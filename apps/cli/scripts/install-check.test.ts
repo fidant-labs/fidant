@@ -114,8 +114,36 @@ test("an install that matches the shrinkwrap has no differences", () => {
 
 test("a package npm ls lists twice, as a deduped node, counts once", () => {
   const t = tree("node_modules/@native/darwin-arm64");
+  // With --long, npm ls prints the stub with version, resolved and integrity, but no dependencies.
   (t.dependencies as Record<string, LsNode>).helper = node("node_modules/helper");
   assert.deepEqual(installDifferences(shrinkwrap, t, darwin), []);
+});
+
+test("a stub met before the full node does not hide what is under the full node", () => {
+  const t = tree("node_modules/@native/darwin-arm64");
+  // The stub comes first in the walk, under an earlier sibling; the full node, with a dependency, comes later.
+  t.dependencies = {
+    early: {
+      name: "early",
+      version: "1.0.0",
+      path: `${root}/node_modules/early`,
+      dependencies: {
+        helper: node("node_modules/helper"),
+      },
+    },
+    ...t.dependencies,
+  };
+  deps(t).helper = node("node_modules/helper", {
+    nested: {
+      name: "nested",
+      version: "1.0.0",
+      path: `${root}/node_modules/helper/node_modules/nested`,
+    },
+  });
+  assert.deepEqual(installDifferences(shrinkwrap, t, darwin), [
+    "node_modules/early@1.0.0 is installed but not in the shrinkwrap",
+    "node_modules/helper/node_modules/nested@1.0.0 is installed but not in the shrinkwrap",
+  ]);
 });
 
 for (const field of ["version", "resolved", "integrity"] as const) {

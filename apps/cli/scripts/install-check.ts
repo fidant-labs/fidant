@@ -95,7 +95,12 @@ export function currentHost(): Host {
   }
 }
 
-/** Installed packages by their path under the root, such as `node_modules/detect-libc`. */
+/**
+ * Installed packages by their path under the root, such as `node_modules/detect-libc`. npm ls walks
+ * breadth-first and prints a path's later sightings as a stub without `dependencies` (with --long it
+ * keeps version, resolved and integrity), so a depth-first walk can meet the stub first: the first
+ * sighting is recorded, and the walk always descends, so the full node's subtree is still visited.
+ */
 export function installedPackages(tree: LsNode) {
   const installed = new Map<string, LsNode>();
   const root = tree.path ?? "";
@@ -108,8 +113,8 @@ export function installedPackages(tree: LsNode) {
       const key = relative(root, child.path).split(sep).join("/");
       if (!installed.has(key)) {
         installed.set(key, child);
-        visit(child);
       }
+      visit(child);
     }
   };
   visit(tree);
