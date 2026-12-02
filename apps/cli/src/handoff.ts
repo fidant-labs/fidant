@@ -265,28 +265,49 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   /**
    * Sends exactly the bytes measured at the start, read from the file opened then. The last piece
    * waits until the file proved unchanged, so a changed file never reaches the page in full: the
-   * answer is cut short instead, and the page never takes it as the file.
+   * answer is cut short instead, and the page never takes it as the file. The read of each next
+   * piece starts before the piece before it is written, so the disk and the page work at once.
    */
   async function serve(res: ServerResponse) {
     const { file, size } = options;
+    // Not zero-filled: only the bytes a read reports go anywhere, never the rest of the buffer.
+    // Each piece gets its own buffer, because the answer may hold one until it has been sent,
+    // and none comes from Node's shared pool, so no piece of the file shares memory with other
+    // buffers.
+    const readAt = async (at: number) => {
+      const piece = Buffer.allocUnsafeSlow(Math.min(PIECE, size - at));
+      const { bytesRead } = await file.read(piece, 0, piece.length, at);
+      return piece.subarray(0, bytesRead);
+    };
     let position = 0;
     let last = Buffer.alloc(0);
-    while (position < size && !res.destroyed) {
-      const piece = Buffer.alloc(Math.min(PIECE, size - position));
-      const { bytesRead } = await file.read(piece, 0, piece.length, position);
-      if (res.destroyed) {
-        return; // The page broke off during the read: its answer already closed.
+    let next = size > 0 ? readAt(0) : undefined;
+    try {
+      while (next && !res.destroyed) {
+        const read = await next;
+        next = undefined;
+        if (res.destroyed) {
+          return; // The page broke off during the read: its answer already closed.
+        }
+        if (read.length === 0) {
+          break; // The file shrank.
+        }
+        position += read.length;
+        if (position === size) {
+          last = read;
+          break;
+        }
+        next = readAt(position);
+        if (!res.write(read)) {
+          await writable(res);
+        }
       }
-      if (bytesRead === 0) {
-        break; // The file shrank.
-      }
-      position += bytesRead;
-      const read = piece.subarray(0, bytesRead);
-      if (position === size) {
-        last = read;
-      } else if (!res.write(read)) {
-        await writable(res);
-      }
+    } finally {
+      // A read still pending when the page broke off goes nowhere, and its failure with it.
+      next?.catch(() => {});
+    }
+    if (res.destroyed) {
+      return;
     }
     const now = await file.stat();
     if (res.destroyed) {

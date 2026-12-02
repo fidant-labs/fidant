@@ -9,7 +9,7 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
-import { type IncomingMessage, request } from "node:http";
+import { type IncomingMessage, request, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -576,6 +576,84 @@ test("a read error while handing the file over ends the handoff as failed", asyn
     assert.equal(reply.complete, false);
     assert.equal(await handoff.done, "failed");
     assert.deepEqual(handoff.failure, { during: "read", reason: "EIO" });
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("the read of each next piece starts before the piece before it is written", async () => {
+  const piece = 64 * 1024;
+  const content = Buffer.alloc(3 * piece + 100);
+  for (let i = 0; i < content.length; i += 1) {
+    content[i] = i % 253;
+  }
+  const real = await open(await fileWith("overlap.bin", content));
+  const { size, mtimeMs } = await real.stat();
+  // The real file, counting the reads asked of it.
+  let reads = 0;
+  const file = {
+    read: (...args: Parameters<FileHandle["read"]>) => {
+      reads += 1;
+      return real.read(...args);
+    },
+    stat: () => real.stat(),
+    close: () => real.close(),
+  } as unknown as FileHandle;
+  // How many reads had been asked for when each piece was written.
+  const asked: number[] = [];
+  const write = ServerResponse.prototype.write;
+  ServerResponse.prototype.write = function (this: ServerResponse, ...args: unknown[]) {
+    asked.push(reads);
+    return (write as (...all: unknown[]) => boolean).apply(this, args);
+  } as typeof write;
+  const handoff = await startHandoff({ file, name: "overlap.bin", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.ok(reply.complete);
+    assert.ok(reply.body.equals(content));
+    assert.equal(await handoff.done, "handed");
+    // Pieces 1 to 3 go out with write, each once the next read was asked for; the last with end.
+    assert.deepEqual(asked, [2, 3, 4]);
+  } finally {
+    ServerResponse.prototype.write = write;
+    await handoff.close();
+  }
+});
+
+test("only the bytes each read reports are sent, from where the last read stopped", async () => {
+  const content = Buffer.alloc(150_000);
+  for (let i = 0; i < content.length; i += 1) {
+    content[i] = (i * 7) % 251;
+  }
+  const size = content.length;
+  const mtimeMs = 1_000_000;
+  // A file whose reads fill at most 1000 bytes of the piece asked for and the rest with 0xff, a
+  // byte the content never has.
+  const positions: number[] = [];
+  const file = {
+    read: (buffer: Buffer, offset: number, length: number, position: number) => {
+      positions.push(position);
+      buffer.fill(0xff, offset, offset + length);
+      const bytesRead = content.copy(buffer, offset, position, position + Math.min(length, 1000));
+      return Promise.resolve({ bytesRead, buffer });
+    },
+    stat: () => Promise.resolve({ size, mtimeMs }),
+    close: () => Promise.resolve(),
+  } as unknown as FileHandle;
+  const handoff = await startHandoff({ file, name: "short.bin", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.ok(reply.complete);
+    assert.equal(reply.body.length, size);
+    assert.ok(reply.body.equals(content));
+    assert.equal(reply.body.includes(0xff), false);
+    assert.deepEqual(
+      positions,
+      Array.from({ length: Math.ceil(size / 1000) }, (_, i) => i * 1000),
+    );
+    assert.equal(await handoff.done, "handed");
   } finally {
     await handoff.close();
   }
