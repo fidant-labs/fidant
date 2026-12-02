@@ -25,10 +25,6 @@ export const releaseSessionSeconds = 7200;
 // Names, not IDs: before any rename, deploy FidantCi trusting only the new path (apps/infra/AGENTS.md).
 export const releaseWorkflow = "fidant-labs/fidant/.github/workflows/release-jobs.yml";
 
-export function pagesBucket(account: string): string {
-  return `fidant-pages-${account}`;
-}
-
 export function euPagesBucket(account: string): string {
   return `fidant-pages-${account}-eu-north-1`;
 }
