@@ -4,24 +4,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { canaryFile, expect } from "../src/fixtures.ts";
+import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command (apps/cli) is a sender itself: with -y it prints one link on stdout
 // and sends the file over WebRTC to the receive page that opens it (decision 0041). The command is
-// a Node process, not a browser, so the harness doesn't record its signaling socket. Its traffic
-// is covered by what the server logs and relays, which the leak checks scan in the server's logs
-// and in the recipient's recorded traffic, with the file and the link's key watched.
+// a Node process, not a browser, so its `--origin` is a recording proxy in front of the stack
+// (0001's "Signaling frames" point, decision 0043): its reach check and every signaling frame
+// both ways are recorded as the actor "command", scanned by the leak check and checked against
+// the protocol. Its stdout and stderr are scanned too, in memory, with the link allowed once on
+// stdout. The recipient opens the same link at the stack itself, in a recorded browser.
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 
-/** Starts the command. `link` resolves with the link it prints; `exited` resolves once the process has ended and its output is complete. */
-function startCommand(origin: string, path: string) {
-  const cert = process.env.FIDANT_E2E_SERVER_CERT;
-  if (!cert) {
-    throw new Error("The stack names no server certificate (FIDANT_E2E_SERVER_CERT).");
-  }
+/**
+ * Starts the command at `origin`, trusting only the PEM certificate `cert`. `link` resolves with
+ * the link it prints; `exited` resolves once the process has ended and its output is complete.
+ */
+function startCommand(origin: string, cert: string, path: string) {
   const child: ChildProcess = spawn(process.execPath, [main, "-y", "--origin", origin, path], {
-    // The command must trust the stack's self-signed certificate, or its reach check refuses.
+    // The proxy's throwaway certificate, not the stack's: the command can reach nothing else.
     env: { ...process.env, NODE_EXTRA_CA_CERTS: cert },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -57,25 +59,31 @@ test("the fidant command sends a file to the receive page", async ({
   leaks,
   canary,
   baseURL,
+  observed,
+  recordingProxy,
 }) => {
   // The command names the file by its name on disk and gives it no type.
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   let command: ReturnType<typeof startCommand> | undefined;
+  let printed: string | undefined;
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    const origin = new URL(baseURL ?? "").origin;
-    command = startCommand(origin, path);
-    const printed = await command.link;
+    const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
+    command = startCommand(proxy.origin, proxy.cert, path);
+    printed = await command.link;
     const link = new URL(printed);
-    expect(link.origin).toBe(origin);
+    expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
     const secret = link.hash.slice(1);
     expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
     leaks.watchKey("link secret from the command", secret);
+    const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1];
+    expect(id, "the link's ID").toBeTruthy();
 
+    // The recipient opens the link at the stack itself, not through the command's proxy.
     const recipient = await demo.open("recipient");
-    await recipient.goto(printed);
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
     await expect(recipient.getByText(file.name)).toBeVisible();
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
@@ -86,10 +94,60 @@ test("the fidant command sends a file to the receive page", async ({
     // The link goes to stdout once, and nowhere else the command writes.
     expect(ended.stdout.trim()).toBe(printed);
     expect(ended.stderr).not.toContain(secret);
+
+    // Guards that the proxy saw the command's traffic, so the leak and shape checks had it to scan.
+    const signal = `${proxy.origin.replace(/^https:/, "wss:")}/signal`;
+    // The proxy sees the socket close a moment after the command has exited.
+    await expect
+      .poll(async () =>
+        (await observed("command").records()).some(
+          (record) => record.type === "websocket-close" && record.url === signal,
+        ),
+      )
+      .toBe(true);
+    const records = await observed("command").records();
+    expect(
+      records.some(
+        (record) =>
+          record.type === "request" &&
+          record.method === "HEAD" &&
+          record.url === `${proxy.origin}/`,
+      ),
+      "the reach check was recorded",
+    ).toBe(true);
+    expect(
+      records.some((record) => record.type === "request" && record.url === signal),
+      "the /signal handshake was recorded",
+    ).toBe(true);
+    expect(
+      records.some((record) => record.type === "websocket-open" && record.url === signal),
+    ).toBe(true);
+    const frames = (type: "frame-sent" | "frame-received") =>
+      records.flatMap((record) =>
+        record.type === type && record.url === signal && !record.base64
+          ? [JSON.parse(record.payload) as { t: string; links?: string[] }]
+          : [],
+      );
+    const sent = frames("frame-sent");
+    const received = frames("frame-received");
+    expect(
+      sent.some((message) => message.t === "host" && message.links?.includes(id ?? "")),
+      "a host message names the link",
+    ).toBe(true);
+    const sentTypes = new Set(sent.map((message) => message.t));
+    const receivedTypes = new Set(received.map((message) => message.t));
+    for (const type of ["path", "relay"]) {
+      expect(sentTypes, `the command sent ${type}`).toContain(type);
+    }
+    for (const type of ["hello", "joined", "relay"]) {
+      expect(receivedTypes, `the command received ${type}`).toContain(type);
+    }
   } finally {
     if (command) {
       command.child.kill();
-      await command.exited;
+      const ended = await command.exited;
+      // In memory only, never written to observations/; the link may appear once, on stdout.
+      leaks.capture(commandOutputCaptures("command", ended, printed));
     }
     await rm(dir, { recursive: true, force: true });
   }

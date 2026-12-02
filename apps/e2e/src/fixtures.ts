@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ClientMessage } from "@fidant/protocol";
 import {
   type Browser,
   type BrowserContext,
@@ -20,7 +22,8 @@ import {
   testDirName,
 } from "./observations.ts";
 import { observationsDir } from "./paths.ts";
-import { Recorder, type RecordLog } from "./recorder.ts";
+import { Recorder, RecordLog } from "./recorder.ts";
+import { type RecordingProxy, startRecordingProxy } from "./stack/recording-proxy.ts";
 
 export { expect } from "@playwright/test";
 export type { Leaks } from "./leak-watch.ts";
@@ -43,6 +46,16 @@ interface Fixtures {
   actor: (name: string) => Promise<Actor>;
   /** Looks up an actor's observations. The built-in `context` fixture is the actor "default". */
   observed: (name: string) => Observed;
+  /**
+   * Starts a recording proxy in front of the stack server for a client outside the browser, such
+   * as the `fidant` command, whose records are the actor `name`: saved as `<name>.jsonl`, scanned
+   * by the leak check, and with every signaling frame checked against the protocol, the sent ones
+   * only of the types in `sends`. The client opens `origin` and trusts only the PEM file `cert`.
+   */
+  recordingProxy: (
+    name: string,
+    options: { sends: readonly ClientMessage["t"][] },
+  ) => Promise<{ origin: string; cert: string }>;
   /**
    * Set with `test.use({ allowBlocked: true })` to keep requests outside the stack from failing
    * the test, for a test that checks the blocker itself. They are still aborted and recorded.
@@ -294,6 +307,40 @@ export const test = base.extend<Fixtures>({
     }
     for (const remote of remotes) {
       await remote.close();
+    }
+  },
+
+  // Depends on `_recorders`, so it is torn down first: the proxies close, and so add their last
+  // records, before `_recorders` writes the records and the leak check scans them.
+  recordingProxy: async ({ _recorders, baseURL }, use) => {
+    const proxies: RecordingProxy[] = [];
+    await use(async (name, { sends }) => {
+      assertActorName(name);
+      if (name === "default") {
+        throw new Error('The actor name "default" is the built-in context.');
+      }
+      if (_recorders.has(name)) {
+        throw new Error(`The actor "${name}" already exists.`);
+      }
+      const cert = process.env.FIDANT_E2E_SERVER_CERT;
+      if (!cert) {
+        throw new Error("The stack names no server certificate (FIDANT_E2E_SERVER_CERT).");
+      }
+      if (!baseURL) {
+        throw new Error("The recording proxy needs the stack's baseURL.");
+      }
+      const log = new RecordLog(name, { sends });
+      _recorders.set(name, log);
+      const proxy = await startRecordingProxy({
+        upstream: new URL(baseURL).origin,
+        ca: await readFile(cert),
+        log,
+      });
+      proxies.push(proxy);
+      return { origin: proxy.origin, cert: proxy.cert };
+    });
+    for (const proxy of proxies) {
+      await proxy.close();
     }
   },
 
