@@ -1,10 +1,10 @@
-# 0055: The command installs with npm ci in the unpacked tarball
+# 0056: The command installs with npm ci in the unpacked tarball
 
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-595
 
-This record amends 0050 (`0050-command-releases-in-the-tap.md`, not `0050-command-recovers-on-a-new-attempt.md`), which stays Accepted. Read 0050 with the replacements at the end of this record.
+This record amends 0050 (`0050-command-releases-in-the-tap.md`, not `0050-command-recovers-on-a-new-attempt.md`) and one example in 0055 (`0055-installed-command-version-skew.md`), which both stay Accepted. Read them with the replacements at the end of this record.
 
 ## Context
 
@@ -32,26 +32,25 @@ This record amends 0050 (`0050-command-releases-in-the-tap.md`, not `0050-comman
 ## Decision
 
 - The only supported installs of the release tarball unpack it into a directory and run `npm ci --omit=dev --ignore-scripts` in that directory. `npm install -g` of the tarball, from a file or a URL, is not supported.
-- The Homebrew formula (FID-529) doesn't use `std_npm_args`' global install. It looks roughly like this:
+- The Homebrew formula (FID-529) doesn't use `std_npm_args`' global install. The formula merged in `fidant-labs/homebrew-tap` (its pull request #1) installs this way:
 
   ```ruby
   depends_on "node"
 
   def install
-    libexec.install buildpath.children
+    libexec.install Dir["*"]
     cd libexec do
-      system "npm", "ci", "--omit=dev", "--ignore-scripts", *Language::Node.npm_install_security_args
+      system "npm", "ci", "--omit=dev", *std_npm_args(prefix: false)
     end
-    rewrite_shebang detected_node_shebang, libexec/"dist/fidant.mjs"
     bin.install_symlink libexec/"dist/fidant.mjs" => "fidant"
   end
 
   test do
-    assert_equal "#{version}\n", shell_output("#{bin}/fidant --version")
+    assert_match version.to_s, shell_output("#{bin}/fidant --version")
   end
   ```
 
-  `npm_install_security_args` adds Homebrew's one-day release age, its npm cache and `--ignore-scripts` again. If FID-529 would rather use only `@api public` methods, `*std_npm_args(prefix: false)` gives the same three, plus `--build-from-source`, which has nothing to act on, and Homebrew's `npm` on `PATH`. The test runs `fidant --version`, which loads the native binary, so a keg whose binary doesn't load fails it. FID-529 still tests, in a real `brew install` of a release: that Homebrew unpacks the tarball's `package/` directory as the build directory, that `npm ci` runs in the build sandbox, that keg relocation and the cleaner leave `node_datachannel.node` loadable, whether `detected_node_shebang` needs `include Language::Node::Shebang` or the cleaner's rewrite is enough, and which npm the `node` formula ships.
+  `std_npm_args(prefix: false)` (`@api public`) gives `npm ci` Homebrew's one-day release age, its npm cache, `--ignore-scripts` and `--build-from-source`, which has nothing to act on (below), and no `--global`. The test loads the native binary, because `--version` imports `node-datachannel`.
 
 - Without Homebrew, a person downloads the release file, checks its sha256 against the `sha256` in the tap's `Formula/fidant.rb`, and installs it in a new directory. With `v` set to the version and `<sha256>` the formula's value, this must end by printing the version:
 
@@ -77,8 +76,14 @@ This record amends 0050 (`0050-command-releases-in-the-tap.md`, not `0050-comman
 
 | 0050 says                                                                                                                                                                                                         | Read instead                                                                                                                                                                                                                                                              |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Context: "one release tarball, `fidant-<version>.tgz`, that installs with `npm install -g` and needs no checkout (FID-527)"                                                                                       | "one release tarball, `fidant-<version>.tgz`, that installs with `npm ci --omit=dev --ignore-scripts` in the unpacked tarball and needs no checkout (FID-527, 0055)".                                                                                                     |
-| Decision: "The tarball ships an `npm-shrinkwrap.json` (FID-573) before the first release, so the formula's `npm install` installs only the dependency versions that `pnpm-lock.yaml` pins."                       | "The tarball ships an `npm-shrinkwrap.json` (FID-573) before the first release. Only `npm ci --omit=dev --ignore-scripts` in the unpacked tarball follows it, so the formula installs that way and not with `std_npm_args`' global install (0055)."                       |
-| Consequences: "by what `npm install` fetches at install time: `node-datachannel`, its dependencies and the native binary it downloads, which the shrinkwrap pins by version but not, for the binary, by content"  | "by what `npm ci` fetches at install time: `node-datachannel`, its dependencies and the `@node-datachannel/<platform>` package that holds the native binary, which the shrinkwrap pins by version and by content. Nothing pins npm itself (0055)."                        |
-| Consequences: "Without Homebrew, the command installs with `npm install -g` and the release's URL"                                                                                                                | "Without Homebrew, the command installs from the release's URL with the sha256 check, unpack and `npm ci --omit=dev --ignore-scripts` in 0055's Decision". The rest of that bullet, about the Node version, still holds. `npm install -g` of the tarball isn't supported. |
-| Consequences: "Homebrew's `std_npm_args` may pass `--build-from-source`, which would compile `node-datachannel` instead of using its prebuilt binary. FID-529 finds out and, if so, how the formula installs it." | "The formula doesn't use `std_npm_args`' global install. `node-datachannel` 0.33.6 has no install script and no `binding.gyp`, so `--build-from-source` has nothing to act on. FID-529 tests the formula as 0055's Decision lists."                                       |
+| Context: "one release tarball, `fidant-<version>.tgz`, that installs with `npm install -g` and needs no checkout (FID-527)"                                                                                       | "one release tarball, `fidant-<version>.tgz`, that installs with `npm ci --omit=dev --ignore-scripts` in the unpacked tarball and needs no checkout (FID-527, 0056)".                                                                                                     |
+| Decision: "The tarball ships an `npm-shrinkwrap.json` (FID-573) before the first release, so the formula's `npm install` installs only the dependency versions that `pnpm-lock.yaml` pins."                       | "The tarball ships an `npm-shrinkwrap.json` (FID-573) before the first release. Only `npm ci --omit=dev --ignore-scripts` in the unpacked tarball follows it, so the formula installs that way and not with `std_npm_args`' global install (0056)."                       |
+| Consequences: "by what `npm install` fetches at install time: `node-datachannel`, its dependencies and the native binary it downloads, which the shrinkwrap pins by version but not, for the binary, by content"  | "by what `npm ci` fetches at install time: `node-datachannel`, its dependencies and the `@node-datachannel/<platform>` package that holds the native binary, which the shrinkwrap pins by version and by content. Nothing pins npm itself (0056)."                        |
+| Consequences: "Without Homebrew, the command installs with `npm install -g` and the release's URL"                                                                                                                | "Without Homebrew, the command installs from the release's URL with the sha256 check, unpack and `npm ci --omit=dev --ignore-scripts` in 0056's Decision". The rest of that bullet, about the Node version, still holds. `npm install -g` of the tarball isn't supported. |
+| Consequences: "Homebrew's `std_npm_args` may pass `--build-from-source`, which would compile `node-datachannel` instead of using its prebuilt binary. FID-529 finds out and, if so, how the formula installs it." | "The formula doesn't use `std_npm_args`' global install. `node-datachannel` 0.33.6 has no install script and no `binding.gyp`, so `--build-from-source` has nothing to act on. FID-529 tests the formula as 0056's Decision lists."                                       |
+
+### Replacement to 0055
+
+| 0055 (`0055-installed-command-version-skew.md`) says                                                             | Read instead                                                                                                                   |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Decision: "installing a newer release from the tap for any other install, such as `npm install -g` of a tarball" | "installing a newer release from the tap for any other install, such as a tarball unpacked and installed with `npm ci` (0056)" |
