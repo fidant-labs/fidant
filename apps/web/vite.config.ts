@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { commandFile } from "@fidant/transfer/command-floor";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
 import {
@@ -25,6 +26,11 @@ function readSignals(file: string): string {
 }
 
 const signals = buildSignals(signalsFile ? readSignals(signalsFile) : undefined);
+
+// The `fidant` command reads /command.json to learn the oldest version these pages still work with.
+const command = commandFile(
+  JSON.parse(readFileSync(new URL("../cli/package.json", import.meta.url), "utf8")).version,
+);
 
 const latinGeist = /^assets\/geist-latin-wght-normal-[\w-]+\.woff2$/;
 const LANGS = ["en", "sv"] as const;
@@ -130,6 +136,7 @@ export default defineConfig({
           if (signals.file !== undefined) {
             emit("signals.json", signals.file);
           }
+          emit("command.json", command);
         } finally {
           await server.close();
         }
