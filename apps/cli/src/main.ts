@@ -27,6 +27,7 @@ Options:
   --relay              Allow our relay when a direct connection fails
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
+                       (not in Safari, which can't take it)
   --origin <url>       Fidant to use (default https://fidant.se)
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal
                        (default: the one the origin's pages name). Links

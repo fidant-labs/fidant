@@ -129,7 +129,9 @@ test("the fidant command hands a file to the send page, which sends it", async (
   baseURL,
   loopback,
   observed,
+  browserName,
 }) => {
+  test.skip(browserName === "webkit", "WebKit blocks the fetch; the WebKit test covers it (0048)");
   // The command names the file by its name on disk and gives it no type.
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
@@ -181,6 +183,53 @@ test("the fidant command hands a file to the send page, which sends it", async (
   }
 });
 
+test("in WebKit the send page says Safari can't take the file, and the command keeps it", async ({
+  actor,
+  baseURL,
+  loopback,
+  observed,
+  browserName,
+}) => {
+  test.skip(browserName !== "webkit", "only WebKit blocks http://127.0.0.1 as mixed content");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const path = join(dir, "report.txt");
+  await writeFile(path, "not handed");
+  const origin = new URL(baseURL ?? "").origin;
+  const command = await startCommand(origin, path);
+  try {
+    const [, port, token] = /#local=(\d+)\.(\S+)$/.exec(command.address) ?? [];
+    loopback(`http://127.0.0.1:${port}`);
+    const { page } = await actor("sender");
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.goto(command.address);
+    await expect(page).toHaveURL(`${origin}/send/file`);
+    await expect(page.locator("#file-error")).toHaveText(
+      "Safari can't take a file from the fidant command. Stop the command, then choose the file here, or run it again without --browser to send it from the terminal.",
+    );
+    // WebKit reports the blocked fetch as a console error, which its Playwright driver makes a page error.
+    expect(
+      pageErrors.filter(
+        (error) => !error.endsWith(`127.0.0.1:${port}/session due to access control checks.`),
+      ),
+    ).toEqual([]);
+    // The token goes nowhere but the command, also when WebKit blocks the fetch.
+    for (const record of await observed("sender").records()) {
+      if (!record.url.startsWith(`http://127.0.0.1:${port}/`)) {
+        expect(JSON.stringify(record), `${record.type} ${record.url}`).not.toContain(token);
+      }
+    }
+    // No page traded the token (a CORS preflight would not count), so it still trades, once.
+    const trade = await fetch(`http://127.0.0.1:${port}/session`, {
+      headers: { authorization: `Bearer ${token}`, origin },
+    });
+    expect(trade.status).toBe(200);
+  } finally {
+    command.child.kill();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a file the person picks while the handoff is under way stays chosen", async ({
   demo,
   leaks,
@@ -188,7 +237,9 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
   baseURL,
   loopback,
   observed,
+  browserName,
 }) => {
+  test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
   const handed = leaks.watch(canaryFile(canary.fork("handed"), { size: 200_001 }));
   const picked = leaks.watch(canaryFile(canary.fork("picked"), { size: 100_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
@@ -269,7 +320,9 @@ test.describe("in a Swedish browser", () => {
     canary,
     baseURL,
     loopback,
+    browserName,
   }) => {
+    test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
     const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
     const path = join(dir, file.name);
