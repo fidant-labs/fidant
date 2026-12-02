@@ -4,7 +4,7 @@
 - Date: 2026-12-02
 - Linear: FID-577
 
-This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`). Read these parts of 0040 with the replacements under Decision below: why it uses `http:` under "The CSP", what the end-to-end spec checks under "The leak checks", and the limit on how browsers behave against fidant.se under Consequences.
+This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`) and 0042 (`0042-single-use-handoff-token.md`). Read these parts of 0040 with the replacements under Decision below: why it uses `http:` under "The CSP", what the end-to-end spec checks under "The leak checks", and the limit on how browsers behave against fidant.se under Consequences. Read these parts of 0042 with the replacements: the "For" cell of its chosen option, its row "Other users on the same machine", the sentence on what the spec checks under "The leak check", and its first and second Consequences.
 
 ## Context
 
@@ -26,14 +26,18 @@ This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`
 ## Decision
 
 - **Instead of 0040's reason for `http:`:** browsers other than WebKit's count `http://127.0.0.1` as a secure context and don't block it as mixed content. WebKit browsers, Safari among them, block it, so `fidant --browser` doesn't work in them.
-- The page still tries the fetch in every browser. When it fails in a browser whose `navigator.vendor` starts with "Apple", which every WebKit browser reports, the page says: "Safari can't take a file from the fidant command. Choose the file here, or run the command without --browser to send it from the terminal." Other browsers keep 0040's message.
+- The page still tries the fetch in every browser. When it fails in a browser whose `navigator.vendor` starts with "Apple", which every WebKit browser reports, the page says: "Safari can't take a file from the fidant command. Stop the command, then choose the file here, or run it again without --browser to send it from the terminal." Other browsers keep 0040's message.
 - The command's `--help` says `--browser` isn't for Safari, and when no browser took the file in time it says Safari can't take it and to run `fidant` without `--browser`.
-- **Instead of what 0040 says the end-to-end spec checks:** `apps/e2e/tests/cli-handoff.spec.ts` sends the handed file in Chromium and Firefox. In WebKit it checks instead that the page shows the Safari message, that no page error but WebKit's blocked fetch appears, and that the token in the address still trades, which shows nothing reached the command.
-- **Instead of 0040's limit on how browsers behave against fidant.se:** Safari 27.2 against fidant.se blocks the handoff, as above. How Chrome and Firefox behave against fidant.se, with Local Network Access, Firefox's own rules for loopback, and private windows, is not verified (FID-520).
+- **Instead of what 0040 and 0042 say the end-to-end spec checks:** in Chromium and Firefox it checks what they say. In WebKit `apps/e2e/tests/cli-handoff.spec.ts` checks instead that the page shows the Safari message, that the page took the token out of its address, that no page error but WebKit's blocked fetch appears, and that the token in the address still trades, so no page traded it.
+- **Instead of 0042's "The token in the address dies as the page loads":** in other engines it dies as the page loads. In WebKit the page never trades it, so it works until the command stops: it exits after `--wait` (10 minutes by default) or 5 refusals.
+- **Instead of 0042's "its trade stops the command if it still runs":** in other engines the page's trade stops the command. In WebKit no trade happens, so nothing catches a theft.
+- **Instead of 0042's window "until the page loads" and its theft that "the page's own trade catches":** in other engines they hold. In WebKit the window lasts until the command stops.
+- **Instead of 0040's limit on how browsers behave against fidant.se:** Safari 27.2 against fidant.se blocks the handoff, as above. How Chrome and Firefox behave against fidant.se, with Local Network Access, Firefox's own rules for loopback, and private windows, is not verified (FID-520). The end-to-end spec runs only against `https://localhost`.
 
 ## Consequences
 
 - Nothing new is sent, kept or logged. The page shows one more message, and the command prints one more sentence.
 - A Safari user who runs `fidant --browser` waits for the page to fail, then picks the file or runs `fidant <file>`, which sends it from the terminal over WebRTC.
-- If WebKit starts to allow loopback, the WebKit test fails because the page takes the file. Then the Safari message and this record's limit go.
+- In WebKit the address token stays usable until the command stops, which is why the Safari message tells the person to stop the command.
+- If WebKit starts to allow loopback, the WebKit test fails because the page takes the file. Then the Safari special case goes: `blocksLoopback` in `apps/web/src/lib/local-file.ts` and its use in `apps/web/src/send/SendPage.tsx`, `localSafari` and the Safari sentences of the `technical` text in `apps/web/src/i18n/en.ts` and `sv.ts`, the `--help` line and timeout message in `apps/cli/src/main.ts`, the WebKit twin and skip in `apps/e2e/tests/cli-handoff.spec.ts` with their rows in `apps/e2e/README.md`, the handoff section of `docs/how-fidant-works.md`, and this record's replacements.
 - FID-580 looks for a way to hand the file over that works in Safari.

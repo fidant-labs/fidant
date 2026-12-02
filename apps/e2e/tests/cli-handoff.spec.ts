@@ -168,8 +168,9 @@ test("in WebKit the send page says Safari can't take the file, and the command k
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.goto(command.address);
+    await expect(page).toHaveURL(`${origin}/send/file`);
     await expect(page.locator("#file-error")).toHaveText(
-      "Safari can't take a file from the fidant command. Choose the file here, or run the command without --browser to send it from the terminal.",
+      "Safari can't take a file from the fidant command. Stop the command, then choose the file here, or run it again without --browser to send it from the terminal.",
     );
     // WebKit reports the blocked fetch as a console error, which its Playwright driver makes a page error.
     expect(
@@ -177,7 +178,7 @@ test("in WebKit the send page says Safari can't take the file, and the command k
         (error) => !error.endsWith(`127.0.0.1:${port}/session due to access control checks.`),
       ),
     ).toEqual([]);
-    // Nothing reached the command: the token in the address still trades, once.
+    // No page traded the token (a CORS preflight would not count), so it still trades, once.
     const trade = await fetch(`http://127.0.0.1:${port}/session`, {
       headers: { authorization: `Bearer ${token}`, origin },
     });
