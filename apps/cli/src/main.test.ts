@@ -304,7 +304,8 @@ test("good FIDANT_TEST_* settings let the command go on to the server check", as
 });
 
 test("FIDANT_TEST_* settings are ignored by --browser", async () => {
-  // --browser serves the file until its wait ends, here after about a second.
+  // --browser serves the file until its wait ends, here after about a second, and then exits
+  // with the timeout code (decision 0057).
   const result = await run(
     ["--browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main],
     undefined,
@@ -312,7 +313,7 @@ test("FIDANT_TEST_* settings are ignored by --browser", async () => {
       FIDANT_TEST_STALL_MS: "0",
     },
   );
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 124);
   assert.doesNotMatch(result.stderr, /FIDANT_TEST_/);
 });
 
