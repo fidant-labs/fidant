@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ObservationRecord } from "../observations.ts";
-import { bodyLimits, logCaptures, logSlice, recordCaptures } from "./captures.ts";
+import {
+  bodyLimits,
+  commandOutputCaptures,
+  linkPlaceholder,
+  logCaptures,
+  logSlice,
+  recordCaptures,
+} from "./captures.ts";
 
 const time = "2026-11-23T00:00:00.000Z";
 const url = "https://localhost:51234/a?b=c";
@@ -171,4 +178,36 @@ test("reports a limit finding for each request whose body was not visible", () =
     ],
   );
   assert.deepEqual(bodyLimits(file, [records[1] as ObservationRecord]), []);
+});
+
+const outputLink = "https://127.0.0.1:8443/r/AAAAAAAAAAAAAAAAAAAAAA#secret-part";
+
+test("captures a command's output line by line, masking only the first link on stdout", () => {
+  const captures = commandOutputCaptures(
+    "t command",
+    {
+      stdout: `${outputLink}\nagain ${outputLink}\n`,
+      stderr: `Waiting\n${outputLink}\nDelivered\n`,
+    },
+    outputLink,
+  );
+  assert.deepEqual(shown(captures), [
+    `t command stdout:1 = ${linkPlaceholder}`,
+    `t command stdout:2 = again ${outputLink}`,
+    "t command stderr:1 = Waiting",
+    `t command stderr:2 = ${outputLink}`,
+    "t command stderr:3 = Delivered",
+  ]);
+});
+
+test("masks nothing without a link and captures nothing from empty output", () => {
+  assert.deepEqual(shown(commandOutputCaptures("c", { stdout: `${outputLink}`, stderr: "" })), [
+    `c stdout:1 = ${outputLink}`,
+  ]);
+  assert.deepEqual(commandOutputCaptures("c", { stdout: "", stderr: "" }, outputLink), []);
+  assert.deepEqual(shown(commandOutputCaptures("c", { stdout: "", stderr: "a\n\nb" })), [
+    "c stderr:1 = a",
+    "c stderr:2 = ",
+    "c stderr:3 = b",
+  ]);
 });
