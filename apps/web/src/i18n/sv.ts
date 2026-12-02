@@ -1377,7 +1377,7 @@ export const sv: Messages = {
             ],
             [
               "file",
-              "Om du installerade kommandot fidant från dess release-paket: npm-registret såg din dators adress när du installerade det. npm:s cache på din dator behåller paketen tills du rensar den, och npm:s logg behåller installationens kommandorad tills npm har skrivit 10 nyare loggar och körs igen.",
+              "Om du installerade kommandot fidant från dess release-paket: npm-registret såg din dators adress när du installerade det. npm:s cache på din dator behåller paketen tills du rensar den, och npm:s logg behåller installationens kommandorad och arbetskatalog tills npm har skrivit 10 nyare loggar och körs igen. Om du installerade det med npm ci i det uppackade paketet behåller den mappen kommandot och paketen som npm lade där tills du raderar den.",
             ],
             [
               "secret",

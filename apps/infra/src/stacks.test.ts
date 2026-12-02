@@ -731,7 +731,7 @@ test("FidantPages joins fidant-poc in us-east-1 only once all three certificates
   }
 });
 
-test("FidantPages holds only the bucket, its policy and per zone a function, a web ACL, a distribution and a plan", () => {
+test("FidantPages holds no bucket or bucket policy, only the origin access control and per zone a function, a web ACL, a distribution and a plan", () => {
   const { stack, pages } = pagesApp();
   const types = Object.values(pages.toJSON().Resources as Record<string, { Type: string }>)
     .map((resource) => resource.Type)
@@ -747,101 +747,12 @@ test("FidantPages holds only the bucket, its policy and per zone a function, a w
     "AWS::PricingPlanManager::Subscription",
     "AWS::PricingPlanManager::Subscription",
     "AWS::PricingPlanManager::Subscription",
-    "AWS::S3::Bucket",
-    "AWS::S3::BucketPolicy",
     "AWS::WAFv2::WebACL",
     "AWS::WAFv2::WebACL",
     "AWS::WAFv2::WebACL",
   ]);
   assert.deepEqual(stack.dependencies, []);
   assert.doesNotMatch(JSON.stringify(pages.toJSON()), /Fn::ImportValue/);
-});
-
-test("the pages bucket is private, versioned, encrypted, kept, logs nothing and is one of the two the release role writes", () => {
-  const { pages } = pagesApp();
-  const bucket = onlyOf(pages, "AWS::S3::Bucket");
-  assert.deepEqual(bucket.properties, {
-    BucketEncryption: {
-      ServerSideEncryptionConfiguration: [
-        { ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } },
-      ],
-    },
-    BucketName: `fidant-pages-${pocAccount}`,
-    PublicAccessBlockConfiguration: {
-      BlockPublicAcls: true,
-      BlockPublicPolicy: true,
-      IgnorePublicAcls: true,
-      RestrictPublicBuckets: true,
-    },
-    VersioningConfiguration: { Status: "Enabled" },
-  });
-  pages.hasResource("AWS::S3::Bucket", {
-    DeletionPolicy: "RetainExceptOnCreate",
-    UpdateReplacePolicy: "Retain",
-  });
-  const ci = ciTemplate(pocAccount);
-  const writes = roleStatements(ci, roleNamed(ci, "fidant-release")[0]).filter(
-    (statement: { Action: string | string[] }) =>
-      [statement.Action].flat().some((a) => a.startsWith("s3:")),
-  );
-  assert.deepEqual(
-    writes.map((statement: { Action: string; Resource: string[] }) => [
-      statement.Action,
-      statement.Resource,
-    ]),
-    [
-      [
-        "s3:PutObject",
-        [
-          `arn:aws:s3:::${bucket.properties.BucketName}/*`,
-          `arn:aws:s3:::${onlyOf(pagesBucketTemplate(), "AWS::S3::Bucket").properties.BucketName}/*`,
-        ],
-      ],
-    ],
-  );
-});
-
-test("only the fidant.se distribution reads the bucket, over TLS, and the bucket policy grants nothing else and outlives its removal", () => {
-  const { pages } = pagesApp();
-  pages.hasResource("AWS::S3::BucketPolicy", {
-    DeletionPolicy: "Retain",
-    UpdateReplacePolicy: "Retain",
-  });
-  const bucket = { "Fn::GetAtt": [onlyOf(pages, "AWS::S3::Bucket").id, "Arn"] };
-  const objects = { "Fn::Join": ["", [bucket, "/*"]] };
-  const main = idOf(pages, "AWS::CloudFront::Distribution", /^FidantSe/);
-  assert.deepEqual(onlyOf(pages, "AWS::S3::BucketPolicy").properties.PolicyDocument.Statement, [
-    {
-      Action: "s3:*",
-      Condition: { Bool: { "aws:SecureTransport": "false" } },
-      Effect: "Deny",
-      Principal: { AWS: "*" },
-      Resource: [bucket, objects],
-    },
-    {
-      Action: ["s3:GetObject", "s3:ListBucket"],
-      Condition: {
-        StringEquals: {
-          "AWS:SourceArn": {
-            "Fn::Join": [
-              "",
-              [
-                "arn:",
-                { Ref: "AWS::Partition" },
-                ":cloudfront::",
-                { Ref: "AWS::AccountId" },
-                ":distribution/",
-                { Ref: main },
-              ],
-            ],
-          },
-        },
-      },
-      Effect: "Allow",
-      Principal: { Service: "cloudfront.amazonaws.com" },
-      Resource: [objects, bucket],
-    },
-  ]);
 });
 
 test("each zone and its www get a distribution with their own certificate, function and web ACL, IPv6, and no logs or error pages", () => {
@@ -904,11 +815,13 @@ test("each zone and its www get a distribution with their own certificate, funct
     );
     const [origin] = config.Origins;
     if (site) {
-      assert.deepEqual(origin.DomainName, {
-        "Fn::GetAtt": [onlyOf(pages, "AWS::S3::Bucket").id, "RegionalDomainName"],
-      });
-      assert.deepEqual(origin.OriginAccessControlId, {
-        "Fn::GetAtt": [onlyOf(pages, "AWS::CloudFront::OriginAccessControl").id, "Id"],
+      const access = "FidantSeDistributionOrigin1S3OriginAccessControl9AA1AE1C";
+      assert.equal(onlyOf(pages, "AWS::CloudFront::OriginAccessControl").id, access);
+      assert.deepEqual(origin, {
+        DomainName: `fidant-pages-${pocAccount}-eu-north-1.s3.eu-north-1.amazonaws.com`,
+        Id: config.DefaultCacheBehavior.TargetOriginId,
+        OriginAccessControlId: { "Fn::GetAtt": [access, "Id"] },
+        S3OriginConfig: { OriginAccessIdentity: "" },
       });
     } else {
       assert.deepEqual(config.Origins, [
@@ -1008,22 +921,19 @@ test("each distribution and its own web ACL are on a free flat-rate plan of thei
   }
 });
 
-test("FidantPages outputs only the three distributions' names", () => {
+test("FidantPages outputs only the three distributions' names and the fidant.se distribution's ID", () => {
   const { pages } = pagesApp();
-  assert.deepEqual(
-    Object.entries(pages.toJSON().Outputs),
-    ["FidantSe", "FidantEu", "FidantOrg"].map((name) => [
-      `${name}DistributionName`,
-      {
-        Value: {
-          "Fn::GetAtt": [
-            idOf(pages, "AWS::CloudFront::Distribution", new RegExp(`^${name}Distribution`)),
-            "DomainName",
-          ],
-        },
-      },
-    ]),
-  );
+  const distribution = (name: string) =>
+    idOf(pages, "AWS::CloudFront::Distribution", new RegExp(`^${name}Distribution`));
+  assert.deepEqual(pages.toJSON().Outputs, {
+    ...Object.fromEntries(
+      ["FidantSe", "FidantEu", "FidantOrg"].map((name) => [
+        `${name}DistributionName`,
+        { Value: { "Fn::GetAtt": [distribution(name), "DomainName"] } },
+      ]),
+    ),
+    SiteDistributionId: { Value: { Ref: distribution("FidantSe") } },
+  });
 });
 
 function pagesBucketTemplate(): Template {
@@ -1039,8 +949,19 @@ test("FidantPagesBucket holds only a private, versioned, encrypted, kept bucket 
   assert.deepEqual(types, ["AWS::S3::Bucket", "AWS::S3::BucketPolicy"]);
   assert.equal(template.toJSON().Outputs, undefined);
   assert.deepEqual(onlyOf(template, "AWS::S3::Bucket").properties, {
-    ...onlyOf(pagesApp().pages, "AWS::S3::Bucket").properties,
+    BucketEncryption: {
+      ServerSideEncryptionConfiguration: [
+        { ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } },
+      ],
+    },
     BucketName: `fidant-pages-${pocAccount}-eu-north-1`,
+    PublicAccessBlockConfiguration: {
+      BlockPublicAcls: true,
+      BlockPublicPolicy: true,
+      IgnorePublicAcls: true,
+      RestrictPublicBuckets: true,
+    },
+    VersioningConfiguration: { Status: "Enabled" },
   });
   template.hasResource("AWS::S3::Bucket", {
     DeletionPolicy: "RetainExceptOnCreate",
@@ -1189,7 +1110,7 @@ test("only a job of release-jobs.yml on main, in the app environment, can assume
   });
 });
 
-test("the release role may only push the one image, move its tags, redeploy the one service, write the two pages buckets and read the signaling and pages stacks' status", () => {
+test("the release role may only push the one image, move its tags, redeploy the one service, write the Stockholm pages bucket, invalidate the fidant.se distribution and read the signaling and pages stacks' status", () => {
   const ci = ciTemplate(pocAccount);
   const [roleId] = roleNamed(ci, "fidant-release");
   assert.deepEqual(roleStatements(ci, roleId), [
@@ -1220,11 +1141,13 @@ test("the release role may only push the one image, move its tags, redeploy the 
     {
       Action: "s3:PutObject",
       Effect: "Allow",
-      Resource: [
-        `arn:aws:s3:::fidant-pages-${pocAccount}/*`,
-        `arn:aws:s3:::fidant-pages-${pocAccount}-eu-north-1/*`,
-      ],
+      Resource: `arn:aws:s3:::fidant-pages-${pocAccount}-eu-north-1/*`,
       Condition: { StringEquals: { "s3:ResourceAccount": pocAccount } },
+    },
+    {
+      Action: ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"],
+      Effect: "Allow",
+      Resource: `arn:aws:cloudfront::${pocAccount}:distribution/${siteDistributionId}`,
     },
     {
       Action: "cloudformation:DescribeStacks",

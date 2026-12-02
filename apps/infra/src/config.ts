@@ -25,10 +25,6 @@ export const releaseSessionSeconds = 7200;
 // Names, not IDs: before any rename, deploy FidantCi trusting only the new path (apps/infra/AGENTS.md).
 export const releaseWorkflow = "fidant-labs/fidant/.github/workflows/release-jobs.yml";
 
-export function pagesBucket(account: string): string {
-  return `fidant-pages-${account}`;
-}
-
 export function euPagesBucket(account: string): string {
   return `fidant-pages-${account}-eu-north-1`;
 }
@@ -132,8 +128,10 @@ export const pageTargets: Record<string, string> = {
   "fidant.org": "d2mgy0aza1ojnw.cloudfront.net",
 };
 
-// Copied by hand from FidantPages' fidant.se distribution; FidantPagesBucket's policy lets only it read.
+// Copied by hand from FidantPages' fidant.se distribution; FidantPagesBucket lets only it read, FidantCi lets the release invalidate it.
 export const siteDistributionId = "ETXWPGVQKWFNJ";
+
+export const siteDistributionOutput = "SiteDistributionId";
 
 // Copied by hand from `aws route53 list-hosted-zones --profile fidant-dns`; FidantDnssec signs these.
 export const hostedZoneIds: Record<string, string> = {
