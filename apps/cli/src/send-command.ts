@@ -1,6 +1,7 @@
-// The terminal side of `fidant <file>` without the menu (-y): prints the link on stdout and status and
-// progress on stderr, and turns the outcome into an exit code. For a secret text it prints no
-// progress, since that would show the secret's length, and never the secret itself.
+// The terminal side of `fidant <file>` without the menu (--print-links, 0057): prints the link
+// on stdout and status and progress on stderr, and turns the outcome into an exit code. For a
+// secret text it prints no progress, since that would show the secret's length, and never the
+// secret itself.
 
 import { formatBytes } from "./menu-view.ts";
 import { printable } from "./printable.ts";
@@ -53,7 +54,8 @@ export async function runSend(
     log,
     ...(options.sender && { sender: options.sender }),
     onLink(url) {
-      // The link carries the recipient's key (FID-516): it goes to stdout only, once.
+      // The link carries the recipient's key: it goes to stdout only, once, and only with
+      // --print-links into a pipe or a file (0057, link-output.ts).
       out(url);
       log("Send this link to the recipient. Waiting for them to open it…");
     },
