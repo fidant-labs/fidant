@@ -1,12 +1,18 @@
 # 0055: How an installed command and the pages handle version skew
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-574
 
+This record amends three passages that assume the command runs from a checkout. Read them with the replacements under Decision below:
+
+- In 0042 (`0042-single-use-handoff-token.md`), the last sentence of its fifth Consequence: "The command runs from a checkout, so whoever sees this pulls and runs a current one." See "What an older command sees".
+- In 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`), under Consequences, Limits, the bullet "The command runs from a checkout of this repository, as `node apps/cli/src/main.ts <file>`. Nothing publishes it yet." See "The floor".
+- In 0046 (`0046-command-signaling-name-and-type.md`), its third Consequence: "An older checkout reads `/signals.json` with the strict check, so a later field in its entries stops older checkouts until they update." See "No compatibility promise while the command is 0.x".
+
 ## Context
 
-- Until now the `fidant` command ran only from a checkout, and whoever ran an old one could pull. FID-529 and FID-530 ship its release tarball through the Homebrew tap (0050), so people will keep older installs. Homebrew never upgrades an installed formula by itself; only `brew upgrade` does, and `brew pin` keeps a version (https://docs.brew.sh/Manpage). An install with `npm install -g <tarball URL>` gets no update check at all.
+- Until now the `fidant` command ran only from a checkout, and whoever ran an old one could pull. FID-529 and FID-530 ship its release tarball through the Homebrew tap (0050), so people will keep older installs. Homebrew never upgrades an installed formula by itself, only when someone runs a command such as `brew upgrade`, and `brew pin` keeps a version (https://docs.brew.sh/Manpage). An install with `npm install -g <tarball URL>` gets no update check at all.
 - The only version check today is between peers. Each side's first sealed signal is the marker `fidant-v<FRAME_VERSION>` (`packages/transfer/src/peer.ts`, `FRAME_VERSION` in `packages/transfer/src/frames.ts`, now 4). On a mismatch the connection closes with `outdated` or `peer-outdated`, and the page (`receive.problems.outdated` and `senderOutdated` in `apps/web/src/i18n/en.ts`) and the command (`apps/cli/src/sender.ts`, the texts in `apps/cli/src/menu-view.ts`) say which side is older. Neither names `brew upgrade fidant`.
 - The signaling server has no version check, and the command sends no version. The server parses each client message with exact keys (`hasKeys` in `packages/protocol/src/signaling.ts`) and answers anything else with `error` `bad-message` and close 1008 (`apps/server/src/signaling.ts`). The command logs the error and reconnects, with no end (`apps/cli/src/sender.ts`); only a refused `turnLinks` has a way back (FID-449, 0036). The other way round, a server message with a new field fails an older command's exact-key parse and is dropped with only a console warning (`packages/transfer/src/signaling-client.ts`). If that message is `joined`, the transfer never starts and nothing says why.
 - The command already finds its signaling server at run time (0046). It sends `GET /signals.json` to the origin (`findSignaling` in `apps/cli/src/signaling.ts`) and falls back on the first entry of the bundled `apps/web/signals.json` only when fidant.se answers 404. The list's check is strict (`packages/transfer/src/signaling-list.ts`), so a new field in an entry stops older commands (0046, Consequences). On 2026-12-02, `curl -sI https://fidant.se/signals.json` showed 200, `content-type: application/json` and `cache-control: no-cache`.
@@ -43,3 +49,49 @@ How CI checks it: frozen message fixtures from each release, checked against the
 - **Read at run time, with the bundled entry as fidant.se's fallback on 404** (today, 0046).
 - **Read at run time, with no fallback.** A release that hasn't uploaded `/signals.json` yet, and the way back to the box (0023), would stop every command.
 - **DNS or the CSP header.** Rejected in 0046.
+## Decision
+
+Option D, with no compatibility promise while the command is 0.x. This is policy for FID-607 to build: until it merges, the command still makes the `HEAD` check and reads no floor, and `docs/how-fidant-works.md` describes that.
+
+### The floor
+
+- The pages publish `/command.json` as `{"minimum":"X.Y.Z","current":"<version>"}`, where `current` is `version` in `apps/cli/package.json`. Every web build emits it, with or without `SIGNALS_FILE`, so the local stack and `pnpm e2e` serve it too.
+- One constant holds the minimum. It names a version the tap has published, or the version the same pull request's merge releases (below), and is never above `apps/cli/package.json`'s version, so a checkout is always supported.
+- The command sends `GET /command.json` to the origin at start, in place of today's `HEAD` reach check, with no body, cookies or file data, following no redirect, with the same time and size limits as `GET /signals.json`. The origin sees one request on the same origin as before, only on another path. `fidant --browser`, which today makes no request to the origin, makes the same `GET` before it serves the file: one new request from the sender's address to the origin, with nothing of the file in it.
+- This replaces 0040's Limits bullet: the command runs from a checkout or from a release in the tap (0050), and the floor decides which releases still run.
+
+### What an older command sees
+
+- Below the floor: before any socket or handoff, the command exits with status 1 and its own fixed text, which names its version, the minimum and `brew upgrade fidant`. It prints nothing else from the file, because text from the network can carry terminal escapes; only version strings that pass the check (`X.Y.Z`, digits only) are printed.
+- Supported but behind `current`: one line on stderr, "a newer fidant is available …" with both versions and `brew upgrade fidant`. When the menu is in use, the line comes after the menu closes.
+- A frame mismatch with a peer: the command's `outdated` text and the page's `senderOutdated` text are reworded to name `brew upgrade fidant`.
+- `/command.json` missing, failing or malformed: the command goes on (fails open). Other origins, the local stack and the way back to the box (0023) may serve no floor, and the origin that could lie about it already serves the pages. When the origin can't be reached at all, sending still stops with today's reach message, since its links and `/signals.json` need the origin; `--browser` goes on.
+- This replaces 0042's last sentence of its fifth Consequence: a command older than a change to the handoff is below the floor, and is told to run `brew upgrade fidant` before it serves anything.
+
+### No compatibility promise while the command is 0.x
+
+- Any pull request may break a form a released command uses: the signaling messages either way, the link format, the frames, the handoff, the form of `/signals.json` and the bundled signaling name.
+- Such a pull request bumps `version` in `apps/cli/package.json` and raises the floor to that version in the same pull request. Its merge releases the new command (FID-530), and the pages tell every older command to upgrade, instead of leaving it in a reconnect loop or a silent stall.
+- The release run publishes the pages and the tap's release separately, so for the length of that run the pages can name a floor the tap doesn't have yet. An older command is then told to run `brew upgrade fidant`, which finds nothing newer until the tap's release is out. The message still names the right action.
+- This replaces 0046's third Consequence: a later field in `/signals.json`'s entries is a breaking change, and its pull request raises the floor, so older commands are told to upgrade instead of stopping at the check.
+- The feature-parity rule still lands the page and the command in one pull request.
+- Before 1.0, a new record sets a support window. The windows and the expand-then-contract option under Options considered stay on file for it.
+
+### How CI checks it
+
+- A unit test records the floor that goes with each `FRAME_VERSION`, so a change of `FRAME_VERSION` fails until the pull request raises the floor and records the pair.
+- A unit test checks that the floor is at most `apps/cli/package.json`'s version.
+- A compat e2e job runs every published release at or above the floor through the command's e2e specs against the pull request's stack. For each it downloads the tarball from the tap, checks its sha256 and attestation, and installs it with `npm ci --omit=dev --ignore-scripts`. The job fails when the floor names neither a published release nor the pull request's own `apps/cli/package.json` version, and skips with a notice until the first release exists. It catches a breaking change that forgot to raise the floor.
+
+### The signaling address
+
+The command keeps reading `/signals.json` on every run (0046), and keeps the bundled fidant.se entry as the fallback on 404. The pages keep `/signals.json` at its path.
+
+## Consequences
+
+- FID-607 builds `/command.json`, the floor's constant, the command's `GET` in place of the `HEAD` check (and before the handoff), the too-old and newer messages, the reworded outdated texts in English and Swedish, the unit tests, and the updates to "Every path and its traces" in `docs/how-fidant-works.md`, the `/how/traces` explorer and the text that names the `HEAD` check, for the changed request path. It also removes the FID-574 notes in "Sending from the command" and "Handing a file from the command" there. It blocks FID-530: 0.1.0 must already read the floor, or the only way to retire it is to break it with nothing that tells its users why.
+- FID-608 builds the compat e2e job. It touches `.github/`, so it needs a maintainer's approval.
+- Each breaking pull request also cuts a release of the command.
+- A Homebrew install held with `brew pin` is told to upgrade, and stays below the floor until someone runs `brew unpin fidant`.
+- `brew upgrade` can also move Node under an installed command; `node-datachannel` uses N-API, so that is expected to keep working, but this policy doesn't cover it.
+- An `npm install -g` install hears of a newer release only through `/command.json`.
