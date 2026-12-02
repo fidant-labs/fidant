@@ -157,6 +157,7 @@ import type { FileOffer, Resumable } from "../lib/receive-file.ts";
 import { ReceiveError, receiveFile } from "../lib/receive-file.ts";
 import {
   createRestartWatch,
+  endsAttempt,
   joinedAction,
   joinsAgain,
   onSocketClose,
@@ -542,7 +543,12 @@ export function ReceivePage({
       }
       attempt.abort.abort(new Error("connection lost"));
       attempt.timers.push(
-        setTimeout(() => finish({ s: "failed", problem: lostMessage() }), HOST_GONE_GRACE_MS),
+        setTimeout(() => {
+          // A `turn` that arrived meanwhile hands the attempt to receiveFile's rejection.
+          if (endsAttempt(attempt)) {
+            finish({ s: "failed", problem: lostMessage() });
+          }
+        }, HOST_GONE_GRACE_MS),
       );
     };
     // A short transfer can end before the path resolves, so this checks the attempt, not current().
@@ -640,6 +646,10 @@ export function ReceivePage({
     });
     /** Goes on without a socket that can take the attempt back, as before decision 0033. */
     const without = (hasToken: boolean) => {
+      // Joining again: the rejection starts the new attempt, which opens its own socket.
+      if (!endsAttempt(attempt)) {
+        return;
+      }
       switch (
         onSocketClose({
           channelOpen: attempt.channelOpen,
@@ -895,7 +905,8 @@ export function ReceivePage({
           // Once the channel is open, `busy` answers a repeated `join` (the server's cap, or
           // an older sender's page), and so does any refusal after `host-gone`: the sender's
           // socket is gone, so it is the server's answer to a `join` that crossed it. The
-          // transfer goes on without the server.
+          // transfer goes on without the server. While joining again, any of them is the answer to
+          // a `join` that crossed the sender's `turn`, and the rejection starts the new attempt.
           if (!takesRefusal(attempt, message.reason)) {
             break;
           }

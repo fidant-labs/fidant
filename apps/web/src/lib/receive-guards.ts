@@ -15,13 +15,28 @@ export function takesGate(attempt: { current: boolean; ourLink: boolean; channel
 
 /**
  * Once the channel is open, `busy` answers a repeated `join` (the server's cap, or an older
- * sender's page), and so does any refusal after `host-gone`. Other refusals still end the attempt.
+ * sender's page), and so does any refusal after `host-gone`. While the page is joining again
+ * (the sender's `turn`, decision 0049), every other refusal is the answer to a `join` that crossed
+ * it, for example `drop` from a sender that already closed: the rejection starts the new attempt,
+ * which gets the real answer. Otherwise other refusals still end the attempt.
  */
 export function takesRefusal(
-  attempt: { channelOpen: boolean; hostGone: boolean },
+  attempt: { channelOpen: boolean; hostGone: boolean; rejoining?: boolean },
   reason: RefusedReason,
 ) {
+  if (attempt.rejoining) {
+    return false;
+  }
   return !(attempt.channelOpen && (reason === "busy" || attempt.hostGone));
+}
+
+/**
+ * Whether a failure that ends the attempt on its own (the host-gone grace timer, a socket that
+ * is gone for good) may do so: not while joining again, where receiveFile's rejection starts the
+ * new attempt, however long it takes to hand back the kept part.
+ */
+export function endsAttempt(attempt: { rejoining?: boolean }) {
+  return !attempt.rejoining;
 }
 
 /** A `joined` for this attempt pairs a new peer, or, once there is one, goes to it as the answer to a repeated `join`. */

@@ -321,7 +321,7 @@ export type CommandEnd = { code: number | null; stdout: string; stderr: string }
  */
 export async function startCommand(
   site: "a1",
-  options: { origin: string; file: { name: string; bytes: Uint8Array }; args?: string[] },
+  options: { origin: string; file: { name: string; bytes: Uint8Array } },
 ): Promise<{
   link: Promise<string>;
   exited: Promise<CommandEnd>;
@@ -346,7 +346,6 @@ export async function startCommand(
       // Writes its PID first, so stop() can kill it inside the container.
       ...["sh", "-c", 'echo $$ > "$0/pid" && exec "$@"', inside],
       ...["node", "apps/cli/src/main.ts", "-y", "--origin", options.origin],
-      ...(options.args ?? []),
       `${inside}/${options.file.name}`,
     ],
     { stdio: ["ignore", "pipe", "pipe"] },
