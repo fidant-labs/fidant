@@ -49,6 +49,7 @@ How CI checks it: frozen message fixtures from each release, checked against the
 - **Read at run time, with the bundled entry as fidant.se's fallback on 404** (today, 0046).
 - **Read at run time, with no fallback.** A release that hasn't uploaded `/signals.json` yet, and the way back to the box (0023), would stop every command.
 - **DNS or the CSP header.** Rejected in 0046.
+
 ## Decision
 
 Option D, with no compatibility promise while the command is 0.x. This is policy for FID-607 to build: until it merges, the command still makes the `HEAD` check and reads no floor, and `docs/how-fidant-works.md` describes that.
@@ -89,7 +90,7 @@ The command keeps reading `/signals.json` on every run (0046), and keeps the bun
 
 ## Consequences
 
-- FID-607 builds `/command.json`, the floor's constant, the command's `GET` in place of the `HEAD` check (and before the handoff), the too-old and newer messages, the reworded outdated texts in English and Swedish, the unit tests, and the updates to "Every path and its traces" in `docs/how-fidant-works.md`, the `/how/traces` explorer and the text that names the `HEAD` check, for the changed request path. It also removes the FID-574 notes in "Sending from the command" and "Handing a file from the command" there. It blocks FID-530: 0.1.0 must already read the floor, or the only way to retire it is to break it with nothing that tells its users why.
+- FID-607 builds `/command.json`, the floor's constant, the command's `GET` in place of the `HEAD` check (and before the handoff), the too-old and newer messages, the reworded outdated texts in English and Swedish, the unit tests, and the updates to "Every path and its traces" in `docs/how-fidant-works.md`, the `/how/traces` explorer and the text that names the `HEAD` check, for the changed request path. It also updates the notes in "Sending from the command" and "Handing a file from the command" there that say nothing tells an older copy yet. It blocks FID-530: 0.1.0 must already read the floor, or the only way to retire it is to break it with nothing that tells its users why.
 - FID-608 builds the compat e2e job. It touches `.github/`, so it needs a maintainer's approval.
 - Each breaking pull request also cuts a release of the command.
 - A Homebrew install held with `brew pin` is told to upgrade, and stays below the floor until someone runs `brew unpin fidant`.
