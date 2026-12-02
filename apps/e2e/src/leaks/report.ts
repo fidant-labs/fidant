@@ -22,20 +22,23 @@ export function logViolations(
 const maxListed = 50;
 
 /**
- * A failure message for findings and log violations, or undefined when there are none.
- * `seed` is the run seed (hex), printed so the canaries can be made again.
+ * A failure message for findings, log violations and signaling shape violations
+ * (`shapeViolations`), or undefined when there are none. `seed` is the run seed (hex), printed so
+ * the canaries can be made again.
  */
 export function formatLeakReport(
   findings: readonly Finding[],
   violations: readonly string[],
   seed?: string,
+  shape: readonly string[] = [],
 ): string | undefined {
-  if (findings.length === 0 && violations.length === 0) {
+  if (findings.length === 0 && violations.length === 0 && shape.length === 0) {
     return undefined;
   }
   const parts = [
     `Leak check failed: ${findings.length} finding(s), ` +
-      `${violations.length} server stdout violation(s).`,
+      `${violations.length} server stdout violation(s)` +
+      (shape.length > 0 ? `, ${shape.length} signaling shape violation(s).` : "."),
   ];
   if (seed) {
     parts.push(`Replay the canaries with FIDANT_E2E_SEED=${seed}.`);
@@ -46,6 +49,9 @@ export function formatLeakReport(
   }
   if (violations.length > 0) {
     parts.push("Server stdout violations:", ...list(violations));
+  }
+  if (shape.length > 0) {
+    parts.push("Signaling shape violations:", ...list(shape));
   }
   return parts.join("\n");
 }

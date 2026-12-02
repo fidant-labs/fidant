@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
   frameRecord,
   headersOf,
+  RecordLog,
   recordLines,
   redactEmailedFragment,
   redacted,
@@ -154,4 +158,24 @@ test("saves the records with the emailed fragment redacted, one JSON line each",
     lines.map((line) => JSON.parse(line)),
     [{ ...gate, payload: JSON.stringify({ t: "gate", link: "abc", mark: redacted }) }, hello],
   );
+});
+
+test("a record log saves its records in order as recordLines does, under its actor's name", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "record-log-test-"));
+  try {
+    const gate = frameRecord("frame-sent", url, JSON.stringify({ t: "gate", link: "abc", mark }));
+    const hello = frameRecord("frame-received", url, '{"type":"hello"}');
+    const log = new RecordLog("command");
+    log.add(Promise.resolve(gate));
+    log.add(hello);
+    assert.deepEqual(log.blocked, []);
+    assert.equal(log.context, undefined);
+    assert.deepEqual(await log.records(), [gate, hello]);
+    await log.write(join(dir, "test"));
+    const saved = await readFile(join(dir, "test", "command.jsonl"), "utf8");
+    assert.equal(saved, recordLines([gate, hello]));
+    assert.ok(!saved.includes(mark), saved);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
