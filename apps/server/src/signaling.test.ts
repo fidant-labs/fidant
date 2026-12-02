@@ -2261,7 +2261,7 @@ async function wsClient(
   };
 }
 
-/** Opens a socket to a mail server as a client at `address`, the way Caddy reports one. */
+/** Opens a socket to a mail server as a client at `address`, the way a trusted proxy reports one. */
 function connectFrom(t: { after(fn: () => void): void }, url: string, address: string) {
   return wsClient(t, url, { headers: { "x-forwarded-for": address }, mail: true });
 }

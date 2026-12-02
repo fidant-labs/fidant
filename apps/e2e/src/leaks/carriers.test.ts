@@ -199,6 +199,36 @@ test("an address is allowed in any plain-text mail to it alone, and its token in
   ]);
 });
 
+test("a posted link's secret is allowed only in the body of the request to its Slack response_url", () => {
+  const post = "https://hooks.slack.com/commands/T0001/1/x";
+  const request = (at: string, to: string, body: string) => [
+    { point: `${at} request.url`, bytes: Buffer.from(to) },
+    { point: `${at} request.body`, bytes: Buffer.from(body) },
+  ];
+  const body = JSON.stringify({ response_type: "in_channel", text: `Open this link now.\n${url}` });
+  const captures = [
+    ...request("o/t/sender.jsonl#3", post, body),
+    ...request("o/t/sender.jsonl#4", "https://hooks.slack.com/commands/T0001/2/y", body),
+    ...request("o/t/sender.jsonl#5", "https://localhost:8443/x", body),
+    ...request("o/t/sender.jsonl#6", `${post}#${secret}`, "{}"),
+    { point: "o/t/sender.jsonl#7 response.headers.x", bytes: Buffer.from(secret) },
+  ];
+  assert.deepEqual(
+    kept(captures, tagged(keySecrets("secret", secret), { link, frames: [], post })),
+    [
+      "secret @ o/t/sender.jsonl#4 request.body",
+      "secret @ o/t/sender.jsonl#5 request.body",
+      "secret @ o/t/sender.jsonl#6 request.url",
+      "secret @ o/t/sender.jsonl#7 response.headers.x",
+    ],
+  );
+  const secrets = keySecrets("secret", secret);
+  assert.deepEqual(
+    kept(captures, tagged(secrets, { link, frames: [], post: "https://localhost:8443/x" })),
+    kept(captures, tagged(secrets, { link, frames: [] })),
+  );
+});
+
 test("a mail splits into unfolded headers and its body", () => {
   const raw = Buffer.from("To: anna@example.com\r\nSubject: one\r\n two\r\n\r\nbody\r\n\r\nmore");
   assert.deepEqual(

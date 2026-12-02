@@ -156,9 +156,10 @@ function fill(bytes: Buffer, form: Buffer): void {
 }
 
 /**
- * Drops the findings of an emailed link's secrets (`Allowed`, decision 0012) at the points where
- * they may appear, and keeps every other finding. A mail allows nothing unless its headers show one
- * plain-text part sent to the link's address alone, so a second recipient voids the allowance.
+ * Drops the findings of an emailed or posted link's secrets (`Allowed`, decisions 0012 and 0032) at
+ * the points where they may appear, and keeps every other finding. A mail allows nothing unless its
+ * headers show one plain-text part sent to the link's address alone, so a second recipient voids the
+ * allowance.
  */
 export function allowEmailed(
   findings: Finding[],
@@ -190,6 +191,15 @@ export function allowEmailed(
         message.link === rule.link &&
         rule.frames.includes(message.kind) &&
         (message.kind !== "sent email" || registered.get(rule.link) === point)
+      );
+    }
+    if (rule.post !== undefined && point.endsWith(" request.body")) {
+      const to = bytes.get(point.replace(/ request\.body$/, " request.url"));
+      return (
+        to !== undefined &&
+        Buffer.from(to).toString("utf8") === rule.post &&
+        URL.canParse(rule.post) &&
+        new URL(rule.post).origin === "https://hooks.slack.com"
       );
     }
     const mail = /\/mail\/([^/]+)\.eml (headers|body)$/.exec(point);

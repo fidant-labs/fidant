@@ -1,4 +1,4 @@
-# 0044: Handoff fixes from the review, and the planted file
+# 0047: Handoff fixes from the review, and the planted file
 
 - Status: Accepted
 - Date: 2026-12-01

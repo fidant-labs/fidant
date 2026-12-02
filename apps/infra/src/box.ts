@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
@@ -8,7 +7,6 @@ import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
-import * as lightsail from "aws-cdk-lib/aws-lightsail";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as ses from "aws-cdk-lib/aws-ses";
@@ -30,48 +28,12 @@ import {
   signals,
 } from "./config.ts";
 import { RelayBox, ports as relayBoxPorts } from "./relay.ts";
-import { renderUserData } from "./user-data.ts";
-
-const anywhere = { cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] };
-
-const otherPorts: lightsail.CfnInstance.PortProperty[] = [
-  { protocol: "tcp", fromPort: 80, toPort: 80, ...anywhere },
-  { protocol: "tcp", fromPort: 443, toPort: 443, ...anywhere },
-  { protocol: "tcp", fromPort: 22, toPort: 22, cidrListAliases: ["lightsail-connect"] },
-];
-
-const relayPorts: lightsail.CfnInstance.PortProperty[] = [
-  { protocol: "tcp", fromPort: 3478, toPort: 3478, ...anywhere },
-  { protocol: "udp", fromPort: 3478, toPort: 3478, ...anywhere },
-  { protocol: "udp", fromPort: 49152, toPort: 65535, ...anywhere },
-];
 
 export type BoxStackProps = StackProps & { alertEmail: string };
 
 export class BoxStack extends Stack {
   constructor(scope: Construct, id: string, props: BoxStackProps) {
     super(scope, id, props);
-
-    const userData = renderUserData();
-    const box = new lightsail.CfnInstance(this, "Box", {
-      // Lightsail updates user data in place without re-running it; a new name forces a fresh box.
-      instanceName: `fidant-app-${createHash("sha256").update(userData).digest("hex").slice(0, 8)}`,
-      availabilityZone: `${this.region}a`,
-      blueprintId: "ubuntu_24_04",
-      bundleId: "micro_3_0",
-      userData,
-      networking: {
-        ports: [...otherPorts, ...relayPorts],
-      },
-    });
-
-    const address = new lightsail.CfnStaticIp(this, "Address", {
-      staticIpName: "fidant-app-ip",
-      attachedTo: box.ref,
-    });
-    address.applyRemovalPolicy(RemovalPolicy.RETAIN);
-
-    new CfnOutput(this, "PublicIp", { value: address.attrIpAddress });
 
     new ecr.Repository(this, "SignalImages", {
       repositoryName: imageRepository,
@@ -85,14 +47,11 @@ export class BoxStack extends Stack {
       (relay) => new RelayBox(this, `Relay-${relay.id}`, { relayId: relay.id }),
     );
 
-    const capBoxes = [
-      { instance: box, openPorts: [...otherPorts, ...relayPorts], cappedPorts: otherPorts },
-      ...relayBoxes.map((relay) => ({
-        instance: relay.instance,
-        openPorts: relayBoxPorts,
-        cappedPorts: relayBoxPorts.filter((port) => port.fromPort === 22 || port.fromPort === 80),
-      })),
-    ];
+    const capBoxes = relayBoxes.map((relay) => ({
+      instance: relay.instance,
+      openPorts: relayBoxPorts,
+      cappedPorts: relayBoxPorts.filter((port) => port.fromPort === 22 || port.fromPort === 80),
+    }));
     const poolBytes = boxAllowanceBytes * capBoxes.length;
 
     const fn = new lambda.Function(this, "RelayCap", {

@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { otherRun, projectName, waitForOtherRun } from "./networks.ts";
+import {
+  otherRun,
+  projectName,
+  serverImage,
+  waitForOtherRun,
+  winningJournald,
+} from "./networks.ts";
 
 const own = "/work/a/apps/e2e/networks/compose.yaml";
 const theirs = "/work/b/apps/e2e/networks/compose.yaml";
@@ -11,6 +17,52 @@ const stopped = { Name: "fidant-e2e", Status: "exited(9)", ConfigFiles: theirs }
 test("the project name is the one compose.yaml sets", () => {
   const compose = readFileSync(new URL("../../networks/compose.yaml", import.meta.url), "utf8");
   assert.equal(/^name: (\S+)$/m.exec(compose)?.[1], projectName);
+});
+
+test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .node-version's node", () => {
+  const infra = readFileSync(new URL("../../../infra/src/relay.ts", import.meta.url), "utf8");
+  const blueprint = /blueprintId: "ubuntu_(\d+)_(\d+)"/.exec(infra);
+  assert.ok(blueprint, "apps/infra/src/relay.ts has no Ubuntu blueprintId");
+  const relay = readFileSync(new URL("../../networks/relay/Dockerfile", import.meta.url), "utf8");
+  assert.match(relay, new RegExp(`^FROM ubuntu:${blueprint[1]}\\.${blueprint[2]}@sha256:`, "m"));
+  const nodeVersion = readFileSync(new URL("../../../../.node-version", import.meta.url), "utf8");
+  assert.match(
+    serverImage,
+    new RegExp(`^node:${nodeVersion.trim()}\\.[\\w.-]+@sha256:[0-9a-f]{64}$`),
+  );
+});
+
+test("winningJournald takes the last value read and lists the files", () => {
+  const output = [
+    "# /etc/systemd/journald.conf",
+    "[Journal]",
+    "#ForwardToSyslog=no",
+    "MaxFileSec=1month",
+    "",
+    "# /usr/lib/systemd/journald.conf.d/syslog.conf",
+    "[Journal]",
+    "ForwardToSyslog=yes",
+    "",
+    "# /etc/systemd/journald.conf.d/zz-retention.conf",
+    "[Journal]",
+    "ForwardToSyslog=no",
+    "MaxFileSec=1day",
+    "[Other]",
+    "MaxFileSec=9day",
+  ].join("\n");
+  const { files, settings } = winningJournald(output);
+  assert.deepEqual(files, [
+    "/etc/systemd/journald.conf",
+    "/usr/lib/systemd/journald.conf.d/syslog.conf",
+    "/etc/systemd/journald.conf.d/zz-retention.conf",
+  ]);
+  assert.deepEqual(
+    settings,
+    new Map([
+      ["MaxFileSec", "1day"],
+      ["ForwardToSyslog", "no"],
+    ]),
+  );
 });
 
 test("nothing up: no other run", () => {

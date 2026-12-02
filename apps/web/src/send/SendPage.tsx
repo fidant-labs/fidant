@@ -158,7 +158,7 @@ import {
   TraceDrawer,
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
-import { type CheckView, RecipientList } from "./RecipientList.tsx";
+import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 
 type Hash =
   | { status: "none" }
@@ -269,6 +269,7 @@ export type SendPreview = {
 export function SendPage({
   kind,
   chat,
+  post,
   locked,
   onStatus,
   newSend,
@@ -279,6 +280,8 @@ export function SendPage({
   kind: "file" | "text";
   /** The `#chat` marker the page was opened with (lib/chat.ts), or "". With a marker, the toggle starts on the safety number. */
   chat: string;
+  /** Where each card can post its link, while the page holds a valid Slack target. */
+  post?: ChatPost | undefined;
   /**
    * A send is held, on its way or delivered and not yet cleared, here or in the other mode
    * (lib/send-lock.ts), so the mode toggle is off.
@@ -1790,6 +1793,7 @@ export function SendPage({
             onLater={onLater}
             visible={shown}
             chat={chat !== ""}
+            post={post}
           />
         </section>
       )}
