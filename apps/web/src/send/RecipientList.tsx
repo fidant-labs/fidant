@@ -119,6 +119,16 @@ function Steps({
 
 type StatusText = Messages["send"]["status"];
 
+/** Where a card can post its link (decision 0032, "The post"), shared by every card in both modes. */
+export type ChatPost = {
+  /** The channel and workspace, as `#general (acme)`. */
+  where: string;
+  /** Slack still takes a post from this command: fewer than five so far, within 30 minutes. */
+  open: boolean;
+  /** Counts a post and sends it, resolving true once Slack took it; undefined when Slack takes no more. */
+  send(text: string): Promise<boolean> | undefined;
+};
+
 /** An open check: its number, the sender's own answer once given, and whether they put the dialog off with "Not now". */
 export type CheckView = { number: string; said?: boolean; later?: boolean };
 
@@ -139,6 +149,7 @@ type Props = {
   visible: boolean;
   /** The page was opened from a chat: each link is copied and shared after a line that says it is live only. */
   chat: boolean;
+  post?: ChatPost | undefined;
 };
 
 export function RecipientList({
@@ -152,6 +163,7 @@ export function RecipientList({
   onLater,
   visible,
   chat,
+  post,
 }: Props) {
   const { t } = useI18n();
   const titleId = useId();
@@ -238,6 +250,7 @@ export function RecipientList({
                 : undefined
             }
             chat={chat}
+            post={post}
           />
         ))}
       </ul>
@@ -327,6 +340,7 @@ type RowProps = {
   /** Opens the safety number's dialog again, while the sender has put it off. */
   onCompare: (() => void) | undefined;
   chat: boolean;
+  post: ChatPost | undefined;
 };
 
 function RecipientRow({
@@ -338,6 +352,7 @@ function RecipientRow({
   check,
   onCompare,
   chat,
+  post,
 }: RowProps) {
   const {
     name,
@@ -365,6 +380,48 @@ function RecipientRow({
   const blocked = asked || noRelay || noConnect;
   const lost = open && unbound;
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
+  // Keyed to the link, so a link swapped in after a refused email starts unposted.
+  const [posting, setPosting] = useState<{ url: string; state: "sending" | "posted" | "failed" }>();
+  const postState = posting?.url === url ? posting.state : undefined;
+  const postable =
+    post !== undefined &&
+    shareable &&
+    (postState === "sending" || (postState === undefined && post.open));
+  const postNote = !post
+    ? ""
+    : postState === "posted"
+      ? t.send.post.posted(post.where)
+      : !shareable
+        ? ""
+        : postState === "failed"
+          ? t.send.post.failed(post.where)
+          : postState === undefined && !post.open
+            ? t.send.post.over
+            : "";
+  const noteRef = useRef<HTMLParagraphElement>(null);
+  // The post button goes once it has answered, so the note takes its focus.
+  const noteTakesFocus = useRef(false);
+  useEffect(() => {
+    if (noteTakesFocus.current && postNote) {
+      noteTakesFocus.current = false;
+      noteRef.current?.focus();
+    }
+  }, [postNote]);
+  const onPost = async (event: MouseEvent) => {
+    const button = event.currentTarget;
+    if (!post || postState !== undefined) {
+      return;
+    }
+    const sent = post.send(passed);
+    if (!sent) {
+      noteTakesFocus.current = document.activeElement === button;
+      return;
+    }
+    setPosting({ url, state: "sending" });
+    const ok = await sent;
+    noteTakesFocus.current = document.activeElement === button;
+    setPosting({ url, state: ok ? "posted" : "failed" });
+  };
   const removeButton = (
     <Button
       type="button"
@@ -464,6 +521,16 @@ function RecipientRow({
               {t.send.mail[lost ? "lost" : mail](maskAddress(email))}
             </p>
           )}
+          {post && (
+            <p
+              ref={noteRef}
+              tabIndex={-1}
+              aria-live="polite"
+              class={`mt-1 mb-0 text-[0.9rem] wrap-anywhere outline-none empty:sr-only ${postState === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+            >
+              {postNote || null}
+            </p>
+          )}
           {path && <PathNote path={path} />}
           {status === "checking" && (
             <p class="mt-2 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
@@ -495,11 +562,23 @@ function RecipientRow({
                 {t.send.check.compare}
               </Button>
             )}
+            {postable && (
+              <Button
+                type="button"
+                variant={asked ? "outline" : "default"}
+                className="h-auto min-h-8 max-w-full py-1 whitespace-normal wrap-anywhere"
+                aria-label={t.send.post.toFor(post.where, name)}
+                aria-disabled={postState === "sending"}
+                onClick={onPost}
+              >
+                {t.send.post.to(post.where)}
+              </Button>
+            )}
             {shareable && (
               <Button
                 type="button"
-                // One main button per card: while the sender is asked, that is the answer.
-                variant={asked ? "outline" : "default"}
+                // One main button per card: while the sender is asked, that is the answer, and while a post is offered, the post.
+                variant={asked || postable ? "outline" : "default"}
                 aria-label={t.send.copyFor(name)}
                 onClick={() => copy(passed)}
               >

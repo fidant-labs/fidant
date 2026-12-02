@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "pnpm run build && pnpm --filter @fidant/server start",
-    "e2e": "pnpm run build && pnpm --filter @fidant/e2e e2e",
+    "e2e": "FIDANT_E2E_SLACK_KEY=1 pnpm run build && pnpm --filter @fidant/e2e e2e",
     "e2e:networks": "pnpm run build && pnpm --filter @fidant/e2e e2e:networks",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build",
     "build": "pnpm -r --if-present run build",
