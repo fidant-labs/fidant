@@ -1,4 +1,4 @@
-# 0045: Safari can't take a file from the command, and says so
+# 0046: Safari can't take a file from the command, and says so
 
 - Status: Accepted
 - Date: 2026-12-02
