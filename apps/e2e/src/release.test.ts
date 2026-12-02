@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { load } from "js-yaml";
 import {
+  euPagesBucket,
   imageRepository,
   pagesBucket,
   releaseRoleName,
@@ -240,7 +241,8 @@ test("the release workflow names what the infra names", () => {
     `--cluster ${signalCluster} --service ${signalService}`,
     `role-to-assume: arn:aws:iam::\${{ secrets.FIDANT_POC_ACCOUNT }}:role/${releaseRoleName}\n`,
     `- name: Check the account secret arrived\n        env:\n          ACCOUNT: \${{ secrets.FIDANT_POC_ACCOUNT }}\n`,
-    `bucket=s3://${pagesBucket("$ACCOUNT")}\n`,
+    `upload FidantPages us-east-1 "${pagesBucket("$ACCOUNT")}"\n`,
+    `upload FidantPagesBucket eu-north-1 "${euPagesBucket("$ACCOUNT")}"\n`,
     "aws-region: eu-north-1",
   ]) {
     assert.ok(workflow.includes(text), text);
@@ -388,6 +390,10 @@ if (tool === "aws" && /^ecr batch-get-image --repository-name fidant-signal --im
 } else if (tool === "aws" && said === "cloudformation describe-stacks --stack-name FidantPages --region us-east-1 --query Stacks[0].StackStatus --output text") {
   if (state.pages === "!") finish("describe-stacks FidantPages", undefined, "AccessDenied", "User: arn:aws:sts::210987654321:assumed-role/fidant-release/run is not authorized");
   finish("describe-stacks FidantPages", (state.pages ?? "CREATE_COMPLETE") + "\\n");
+} else if (tool === "aws" && said === "cloudformation describe-stacks --stack-name FidantPagesBucket --region eu-north-1 --query Stacks[0].StackStatus --output text") {
+  if (state.bucketStack === "!") finish("describe-stacks FidantPagesBucket", undefined, "AccessDenied", "User: arn:aws:sts::210987654321:assumed-role/fidant-release/run is not authorized");
+  if (state.bucketStack === "missing") finish("describe-stacks FidantPagesBucket", undefined, "ValidationError", "Stack with id FidantPagesBucket does not exist");
+  finish("describe-stacks FidantPagesBucket", (state.bucketStack ?? "CREATE_COMPLETE") + "\\n");
 } else if (tool === "aws" && said === "ecs update-service --cluster fidant --service fidant-signal --force-new-deployment --output json") {
   finish("update-service", ...ecs(state.update));
 } else if (tool === "aws" && args[0] === "s3" && args[1] === "cp") {
@@ -460,6 +466,7 @@ function release(start: {
   digest?: string;
   stack?: string;
   pages?: string;
+  bucketStack?: string;
 }) {
   let result:
     | {
@@ -530,34 +537,42 @@ function release(start: {
   return result;
 }
 
-const bucket = `s3://${pagesBucket(stepInputs.ACCOUNT ?? "")}`;
-const uploaded = [
+const puts = (bucket: string, region: string) =>
   [
-    "$RUNNER_TEMP/web/assets",
-    `${bucket}/assets`,
-    "--recursive",
-    "--no-follow-symlinks",
-    "--cache-control",
-    uploadCacheControl("assets/index.js"),
-    "--region",
-    "us-east-1",
-    "--only-show-errors",
-  ],
-  [
-    "$RUNNER_TEMP/web",
-    bucket,
-    "--recursive",
-    "--no-follow-symlinks",
-    "--exclude",
-    "assets/*",
-    "--cache-control",
-    uploadCacheControl("pages/index.html"),
-    "--region",
-    "us-east-1",
-    "--only-show-errors",
-  ],
-].map((args) => `s3 cp ${JSON.stringify(args)}`);
-const uploading = ["describe-stacks FidantPages", ...uploaded];
+    [
+      "$RUNNER_TEMP/web/assets",
+      `s3://${bucket}/assets`,
+      "--recursive",
+      "--no-follow-symlinks",
+      "--cache-control",
+      uploadCacheControl("assets/index.js"),
+      "--region",
+      region,
+      "--only-show-errors",
+    ],
+    [
+      "$RUNNER_TEMP/web",
+      `s3://${bucket}`,
+      "--recursive",
+      "--no-follow-symlinks",
+      "--exclude",
+      "assets/*",
+      "--cache-control",
+      uploadCacheControl("pages/index.html"),
+      "--region",
+      region,
+      "--only-show-errors",
+    ],
+  ].map((args) => `s3 cp ${JSON.stringify(args)}`);
+const us = puts(pagesBucket(stepInputs.ACCOUNT ?? ""), "us-east-1");
+const eu = puts(euPagesBucket(stepInputs.ACCOUNT ?? ""), "eu-north-1");
+const uploaded = [...us, ...eu];
+const uploading = [
+  "describe-stacks FidantPages",
+  ...us,
+  "describe-stacks FidantPagesBucket",
+  ...eu,
+];
 
 test("the release job runs each step only after every step before it succeeded, and uploads the web client last", () => {
   assert.doesNotMatch(releaseJob, /\n +(if|continue-on-error):/);
@@ -587,13 +602,21 @@ test("the web job hands on the web client built for the signaling name, hidden f
   assert.match(releaseJob, /\n {10}name: web\n {10}path: \$\{\{ runner\.temp \}\}\/web\n/);
 });
 
-test("the upload puts the assets before the rest with the cache rules the edge test serves, and nothing more after a failed put", () => {
+test("the upload puts the assets before the rest with the cache rules the edge test serves, in FidantPages's bucket, then FidantPagesBucket's, and nothing more after a failed put", () => {
   const skip = { tags: { [`v2-inputs-${key}`]: "sha256:new", live: "sha256:new" } };
   const upload = (calls: string[]) => calls.filter((call) => call.startsWith("s3 "));
-  assert.deepEqual(upload(release(skip).calls), uploaded);
+  const done = release(skip);
+  assert.deepEqual(upload(done.calls), uploaded);
+  assert.equal(
+    done.stdout,
+    "live already names sha256:new\nuploaded the web client to FidantPages's bucket\nuploaded the web client to FidantPagesBucket's bucket\n",
+  );
   const failedAssets = release({ ...skip, failUpload: 0 });
   assert.notEqual(failedAssets.status, 0);
   assert.deepEqual(upload(failedAssets.calls), uploaded.slice(0, 1));
+  const failedEuAssets = release({ ...skip, failUpload: 2 });
+  assert.notEqual(failedEuAssets.status, 0);
+  assert.deepEqual(upload(failedEuAssets.calls), uploaded.slice(0, 3));
 });
 
 const skipped = [`batch-get-image imageTag=v2-inputs-${key}`, "batch-get-image imageTag=live"];
@@ -612,7 +635,7 @@ test("while FidantPages's status ends in _IN_PROGRESS the upload fails before an
     assert.deepEqual(calls, [...skipped, "describe-stacks FidantPages"], pages);
     assert.equal(
       stdout,
-      `live already names sha256:new\n::error::FidantPages is ${pages}, so nothing is uploaded; re-run the newest release run, the one for production's tip, once the stack has settled\n`,
+      `live already names sha256:new\n::error::FidantPages is ${pages}, so nothing is uploaded to its bucket; re-run the newest release run, the one for production's tip, once the stack has settled\n`,
     );
   }
   const complete = release({ ...skip, pages: "UPDATE_COMPLETE" });
@@ -627,9 +650,55 @@ test("an upload that cannot read FidantPages's status fails before any put, and 
   assert.deepEqual(calls, [...skipped, "describe-stacks FidantPages"]);
   assert.equal(
     stdout,
-    "live already names sha256:new\n::error::could not read the status of FidantPages, so nothing is uploaded\n",
+    "live already names sha256:new\n::error::could not read the status of FidantPages, so nothing is uploaded to its bucket\n",
   );
   assert.equal(stderr, "");
+});
+
+test("while FidantPagesBucket's status ends in _IN_PROGRESS the upload to its bucket fails after FidantPages's bucket is done, and UPDATE_COMPLETE or a _FAILED status uploads to both", () => {
+  const skip = { tags: { [`v2-inputs-${key}`]: "sha256:new", live: "sha256:new" } };
+  for (const bucketStack of [
+    "CREATE_IN_PROGRESS",
+    "UPDATE_IN_PROGRESS",
+    "REVIEW_IN_PROGRESS",
+    "DELETE_IN_PROGRESS",
+    "UPDATE_COMPLETE_CLEANUP_IN_PROGRESS",
+  ]) {
+    const { status, stdout, calls } = release({ ...skip, bucketStack });
+    assert.equal(status, 1, bucketStack);
+    assert.deepEqual(
+      calls,
+      [...skipped, "describe-stacks FidantPages", ...us, "describe-stacks FidantPagesBucket"],
+      bucketStack,
+    );
+    assert.equal(
+      stdout,
+      `live already names sha256:new\nuploaded the web client to FidantPages's bucket\n::error::FidantPagesBucket is ${bucketStack}, so nothing is uploaded to its bucket; re-run the newest release run, the one for production's tip, once the stack has settled\n`,
+    );
+  }
+  for (const bucketStack of ["UPDATE_COMPLETE", "UPDATE_ROLLBACK_FAILED"]) {
+    const settled = release({ ...skip, bucketStack });
+    assert.equal(settled.status, 0, bucketStack);
+    assert.deepEqual(settled.calls, [...skipped, ...uploading], bucketStack);
+  }
+});
+
+test("an upload that cannot read FidantPagesBucket's status, as before its first create, fails after FidantPages's bucket is done, and prints nothing aws said", () => {
+  const skip = { tags: { [`v2-inputs-${key}`]: "sha256:new", live: "sha256:new" } };
+  for (const bucketStack of ["!", "missing"]) {
+    const { status, stdout, stderr, calls } = release({ ...skip, bucketStack });
+    assert.equal(status, 1, bucketStack);
+    assert.deepEqual(
+      calls,
+      [...skipped, "describe-stacks FidantPages", ...us, "describe-stacks FidantPagesBucket"],
+      bucketStack,
+    );
+    assert.equal(
+      stdout,
+      "live already names sha256:new\nuploaded the web client to FidantPages's bucket\n::error::could not read the status of FidantPagesBucket, so nothing is uploaded to its bucket\n",
+    );
+    assert.equal(stderr, "", bucketStack);
+  }
 });
 
 test("the upload refuses an unexpected account before it calls aws", () => {
