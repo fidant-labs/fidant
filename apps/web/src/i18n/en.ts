@@ -1410,7 +1410,7 @@ export const en = {
             ],
             [
               "file",
-              "If the fidant command handed the file to this page: the whole file in this tab's memory, which for a large file a browser can keep on disk in its profile until the page drops it or the browser restarts. The address the command opened, with a token that stops working as soon as the page has loaded, probably in the browser's history until you clear it. The command's second token, in this tab's memory while the page fetches the file. In Chrome, maybe your answer to whether the site may reach services on this device, until you reset it.",
+              "If the fidant command handed the file to this page: the whole file in this tab's memory, which for a large file a browser can keep on disk in its profile until the page drops it or the browser restarts. The address the command opened, with a token that stops working as soon as the page has loaded, probably in the browser's history until you clear it. The command's second token, in this tab's memory while the page fetches the file. In Chrome, maybe your answer to whether the site may reach services on this device, until you reset it. In Safari no file arrives, and the address's token works until the command stops.",
             ],
             [
               "file",

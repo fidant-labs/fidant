@@ -153,6 +153,7 @@ test("in WebKit the send page says Safari can't take the file, and the command k
   actor,
   baseURL,
   loopback,
+  observed,
   browserName,
 }) => {
   test.skip(browserName !== "webkit", "only WebKit blocks http://127.0.0.1 as mixed content");
@@ -178,6 +179,12 @@ test("in WebKit the send page says Safari can't take the file, and the command k
         (error) => !error.endsWith(`127.0.0.1:${port}/session due to access control checks.`),
       ),
     ).toEqual([]);
+    // The token goes nowhere but the command, also when WebKit blocks the fetch.
+    for (const record of await observed("sender").records()) {
+      if (!record.url.startsWith(`http://127.0.0.1:${port}/`)) {
+        expect(JSON.stringify(record), `${record.type} ${record.url}`).not.toContain(token);
+      }
+    }
     // No page traded the token (a CORS preflight would not count), so it still trades, once.
     const trade = await fetch(`http://127.0.0.1:${port}/session`, {
       headers: { authorization: `Bearer ${token}`, origin },

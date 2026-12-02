@@ -4,7 +4,7 @@
 - Date: 2026-12-02
 - Linear: FID-577
 
-This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`) and 0042 (`0042-single-use-handoff-token.md`). Read these parts of 0040 with the replacements under Decision below: why it uses `http:` under "The CSP", what the end-to-end spec checks under "The leak checks", and the limit on how browsers behave against fidant.se under Consequences. Read these parts of 0042 with the replacements: the "For" cell of its chosen option, its row "Other users on the same machine", the sentence on what the spec checks under "The leak check", and its first and second Consequences. The Decision bullet "Everywhere else in 0042, in WebKit" covers the rest of 0042's wording about the page loading.
+This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`) and 0042 (`0042-single-use-handoff-token.md`). Read these parts of 0040 with the replacements under Decision below: why it uses `http:` under "The CSP", what the end-to-end spec checks under "The leak checks", and the limit on how browsers behave against fidant.se under Consequences. Read these parts of 0042 with the replacements: the "For" cell of its chosen option, its row "Other users on the same machine", the sentence on what the spec checks under "The leak check", and its first and second Consequences. The Decision bullet "Everywhere else in 0042, in WebKit" covers the rest of 0042's wording about the page loading. It doesn't change what counts as a leak (0001 and the records that amend it): only which engines run the handoff's leak checks.
 
 ## Context
 

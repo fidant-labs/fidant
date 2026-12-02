@@ -1361,7 +1361,7 @@ export const sv: Messages = {
             ],
             [
               "file",
-              "Om kommandot fidant lämnade över filen till den här sidan: hela filen i den här flikens minne, och en stor fil kan webbläsaren spara på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Adressen som kommandot öppnade, med ett värde som slutar fungera så snart sidan har laddats, troligen i webbläsarens historik tills du rensar den. Kommandots andra värde, i den här flikens minne medan sidan hämtar filen. I Chrome kanske ditt svar på om webbplatsen får nå tjänster på den här enheten, tills du återställer det.",
+              "Om kommandot fidant lämnade över filen till den här sidan: hela filen i den här flikens minne, och en stor fil kan webbläsaren spara på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Adressen som kommandot öppnade, med ett värde som slutar fungera så snart sidan har laddats, troligen i webbläsarens historik tills du rensar den. Kommandots andra värde, i den här flikens minne medan sidan hämtar filen. I Chrome kanske ditt svar på om webbplatsen får nå tjänster på den här enheten, tills du återställer det. I Safari kommer ingen fil fram, och adressens värde fungerar tills kommandot stoppas.",
             ],
             [
               "file",
