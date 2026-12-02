@@ -171,7 +171,7 @@ test.describe("emailed links", () => {
     await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
     await watchToken(leaks, recipient, emailed, name);
     await sender.close();
-    await expect(recipient.getByText("The sender's page is closed")).toBeVisible();
+    await expect(recipient.getByText("The sender is no longer connected")).toBeVisible();
 
     // The server forgot the link with the sender's socket, so a join without a token reaches
     // whoever hosts its ID now.
@@ -239,7 +239,7 @@ test.describe("emailed links", () => {
     await late.goto(emailed.link);
     await expect(late.getByRole("button", { name: "Send me a code" })).toBeVisible();
     await sender.close();
-    await expect(recipient.getByText("The sender's page is closed")).toBeVisible();
+    await expect(recipient.getByText("The sender is no longer connected")).toBeVisible();
     await late.getByRole("button", { name: "Send me a code" }).click();
     await expect(late.getByText("This link no longer works")).toBeVisible();
   });

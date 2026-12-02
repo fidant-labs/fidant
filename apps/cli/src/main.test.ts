@@ -10,17 +10,18 @@ const main = fileURLToPath(new URL("./main.ts", import.meta.url));
 
 /**
  * Runs the command without a terminal, so the menu stays closed. With `stdin`, the command
- * reads it from a pipe that then closes.
+ * reads it from a pipe that then closes. `env` adds to the environment.
  */
 function run(
   args: string[],
   stdin?: string | Uint8Array,
+  env: NodeJS.ProcessEnv = {},
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     const child = execFile(
       process.execPath,
       [main, ...args],
-      { timeout: 5000 },
+      { timeout: 5000, env: { ...process.env, ...env } },
       (error, stdout, stderr) =>
         resolve({ code: error ? ((error as { code?: number }).code ?? null) : 0, stdout, stderr }),
     );
@@ -270,4 +271,56 @@ test("--help lists --secret and no longer lists the secret as a gap", async () =
   assert.match(stdout, /--secret {2,}Send a secret text/);
   assert.match(stdout, /never from an argument/);
   assert.doesNotMatch(stdout, /no secret text/);
+});
+
+test("a bad FIDANT_TEST_* setting is refused before the server is checked", async () => {
+  for (const env of [
+    { FIDANT_TEST_STALL_MS: "0" },
+    { FIDANT_TEST_BIND_ADDRESS: "0.0.0.0" },
+    { FIDANT_TEST_STALL_MS: "100", FIDANT_TEST_TYPO: "1" },
+  ]) {
+    const result = await run(["-y", ...UNREACHABLE, main], undefined, env);
+    assert.equal(result.code, 1, JSON.stringify(env));
+    assert.match(result.stderr, /fidant: FIDANT_TEST_/, JSON.stringify(env));
+  }
+});
+
+test("an unknown FIDANT_TEST_* name alone is ignored", async () => {
+  const result = await run(["-y", ...UNREACHABLE, main], undefined, { FIDANT_TEST_TYPO: "1" });
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Can't reach/);
+  assert.doesNotMatch(result.stderr, /FIDANT_TEST_/);
+});
+
+test("good FIDANT_TEST_* settings let the command go on to the server check", async () => {
+  const result = await run(["-y", ...UNREACHABLE, main], undefined, {
+    FIDANT_TEST_BIND_ADDRESS: "127.0.0.1",
+    FIDANT_TEST_DROP_REMOTE: "direct",
+    FIDANT_TEST_STALL_MS: "100",
+    FIDANT_TEST_SETUP_TIMEOUT_MS: "5000",
+  });
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Can't reach/);
+});
+
+test("FIDANT_TEST_* settings are ignored by --browser", async () => {
+  // --browser serves the file until its wait ends, here after about a second.
+  const result = await run(
+    ["--browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main],
+    undefined,
+    {
+      FIDANT_TEST_STALL_MS: "0",
+    },
+  );
+  assert.equal(result.code, 1);
+  assert.doesNotMatch(result.stderr, /FIDANT_TEST_/);
+});
+
+test("--help names no test setting", async () => {
+  const result = await new Promise<string>((resolve) => {
+    execFile(process.execPath, [main, "--help"], { timeout: 5000 }, (_error, stdout) =>
+      resolve(stdout),
+    );
+  });
+  assert.doesNotMatch(result, /FIDANT_TEST|bind address|STALL_MS|SETUP_TIMEOUT/i);
 });

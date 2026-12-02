@@ -216,6 +216,25 @@ async function readSecret(): Promise<string> {
   return result.text;
 }
 
+// Test-only hooks (test-hooks.ts): read only without the menu, for apps/e2e alone, and left
+// out of --help. Unset, nothing changes; none of them can make a key or file content leave
+// the machine.
+let testHooks: import("./test-hooks.ts").TestHooks | undefined;
+if (
+  sending &&
+  !menuOpen &&
+  Object.keys(process.env).some((name) => name.startsWith("FIDANT_TEST_"))
+) {
+  const { parseTestHooks } = await import("./test-hooks.ts");
+  const parsed = parseTestHooks(process.env);
+  if ("problem" in parsed) {
+    fail(parsed.problem);
+  }
+  if (Object.keys(parsed).length > 0) {
+    testHooks = parsed;
+  }
+}
+
 if (sending) {
   // As the send page checks a chosen file or a typed secret, before anything goes over the
   // network. With --browser, browser-command.ts checks the file with fileProblem and no type,
@@ -262,8 +281,24 @@ if (sending) {
     process.exit(await runMenu({ ...input, origin, signalingUrl, relay, names, from }));
   }
   const { runSend } = await import("./send-command.ts");
+  let sender: import("./sender.ts").SenderSeams | undefined;
+  if (testHooks) {
+    const { testSeams } = await import("./test-hooks.ts");
+    const { NodeRTC } = await import("./rtc.ts");
+    sender = testSeams(testHooks, NodeRTC);
+  }
   const what = "text" in input ? { text: input.text } : { path: input.path };
-  process.exit(await runSend({ ...what, origin, signalingUrl, waitMs, relay, from }));
+  process.exit(
+    await runSend({
+      ...what,
+      origin,
+      signalingUrl,
+      waitMs,
+      relay,
+      from,
+      ...(sender && { sender }),
+    }),
+  );
 }
 
 if (!file) {

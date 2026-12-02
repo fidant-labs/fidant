@@ -167,7 +167,7 @@ const traces: TraceTexts = {
         ? later
           ? `A line that this page was gone on link ID ${id(link)}, if the recipient's page is still there. Our server writes it when it lets go of this page's links.`
           : `A line that this page was gone on link ID ${id(link)}, because the recipient's page was still there.`
-        : `A line that the sender's page was gone on link ID ${id(link)}.`,
+        : `A line that the sender was gone on link ID ${id(link)}.`,
     logHostClosed: ({ links }) =>
       links === undefined
         ? "A line that this page's connection closed, with how many links it held, if it held any, and without their IDs."
@@ -682,13 +682,13 @@ export const en = {
     doneTitle: "Download complete",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
-    onceNotice: "This link works once, and only while the sender's page is open.",
+    onceNotice: "This link works once, and only while the sender stays connected.",
     savedWhereChosen: "It's saved where you chose.",
     saveFile: "Save file",
     doneCaption: "Sent from the sender's computer to yours. Encrypted the whole way.",
     declinedTitle: "You declined the file",
     declinedBody:
-      "You can close this tab. If you change your mind, the link still works while the sender's page is open.",
+      "You can close this tab. If you change your mind, the link still works while the sender stays connected.",
     showAgain: "Show the file again",
     tryAgain: "Try again",
     check: {
@@ -737,7 +737,7 @@ export const en = {
       },
       unknown: {
         title: "This link isn't active",
-        body: "The file comes straight from the sender's browser, so the link only works while they have the page open. Ask them for a new link.",
+        body: "The file comes straight from the sender, so the link only works while they stay connected. Ask them for a new link.",
       },
       unbound: {
         title: "This link no longer works",
@@ -752,12 +752,12 @@ export const en = {
         body: "Each link can be open in one place at a time, and allows only a few connection attempts in a short time. Close any other tab with this link, wait half a minute and reload this page.",
       },
       offline: {
-        title: "The sender's page is closed",
-        body: "The file comes straight from their browser, so it has to stay open. Ask them for a new link.",
+        title: "The sender is no longer connected",
+        body: "The file comes straight from the sender, so they have to stay connected until you have it. Ask them for a new link.",
       },
       offlineReceiving: {
-        title: "The sender's page is closed",
-        body: "The file comes straight from their browser, so it has to stay open. The file may not have been saved. Ask them for a new link.",
+        title: "The sender is no longer connected",
+        body: "The file comes straight from the sender, so they have to stay connected until you have it. The file may not have been saved. Ask them for a new link.",
       },
       lost: {
         title: "The connection to the sender was lost",
@@ -773,7 +773,7 @@ export const en = {
       },
       senderBusy: {
         title: "This link is busy",
-        body: "The sender's page may not have noticed that the connection dropped, or the link is open in another tab. Close any other tab with this link, wait a moment and try again. The download continues where it stopped if it can.",
+        body: "The sender may not have noticed that the connection dropped, or the link is open in another tab. Close any other tab with this link, wait a moment and try again. The download continues where it stopped if it can.",
       },
       checksum: {
         title: "The file didn't arrive intact",
@@ -782,7 +782,7 @@ export const en = {
       },
       invalid: {
         title: "Something went wrong with the transfer",
-        body: "The sender's browser sent data we couldn't read, so nothing was saved.",
+        body: "The sender sent data we couldn't read, so nothing was saved.",
         detail: "A frame from the sender failed to decrypt or broke the transfer format.",
       },
       save: {
@@ -814,8 +814,8 @@ export const en = {
         body: "Reload the page to receive the file.",
       },
       senderOutdated: {
-        title: "The sender's page is out of date",
-        body: "Nothing is wrong with the file. Ask the sender to reload their page and send you a new link.",
+        title: "The sender's Fidant is out of date",
+        body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or update the fidant command, and send you a new link.",
       },
     },
   },
@@ -906,7 +906,7 @@ export const en = {
   preview: {
     receiveTitle: "Sent to you with Fidant",
     receiveDescription:
-      "Open the link to receive it. It's encrypted the whole way, and the link works only while the sender's page is open.",
+      "Open the link to receive it. It's encrypted the whole way, and the link works only while the sender stays connected.",
   },
   about: {
     title: "About Fidant",
@@ -975,7 +975,7 @@ export const en = {
           "Your browser, or the fidant command when it sends the file itself, encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link.",
           "The file goes directly between the two ends: the two browsers, or the fidant command and the recipient's browser. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two ends, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
-          "The pages may connect only to our own site and our server's own address. The Send a file page may also connect to 127.0.0.1 on your own computer, for a file the fidant command hands it. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post that recipient's link, key included, into the conversation.",
+          "The pages may connect only to our own site and our server's own address. The Send a file page may also connect to 127.0.0.1 on your own computer, for a file the fidant command hands it and to tell the command when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post that recipient's link, key included, into the conversation.",
         ],
         link: ["How it works, step by step", "/how"],
       },
@@ -1142,7 +1142,7 @@ export const en = {
         body: [
           "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. With --signaling you can name another signaling server, ours or anyone's, which then sees that instead; a link connects only when the recipient's page uses the same server. In a terminal it opens a menu where you choose the relay, can give your name, which the recipient sees as on the page, not verified, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again, press Esc or move on. When you quit, the terminal keeps only the recipients' names and outcomes. Without a terminal it prints one link.",
           "This leaves traces on your computer: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; without the menu, the printed link wherever its output goes. A few things the page does are still missing from the command. fidant --help lists them.",
-          "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. It talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once and trades the token for a new one, which the command makes for this page only and which never goes in an address, so the token in the address works once. The page then fetches the file from that port with the new token, and sends it as if you had picked it. The command answers only Fidant's page, only with the new token and only once, then stops. If the token in the address is used a second time, the command stops and says so, because someone else may have used it. It also stops after 5 requests with a wrong or missing token, or after 10 minutes. Other stray requests, such as ones from another website, never count toward the 5. Safari doesn't let a page on fidant.se reach 127.0.0.1, so it can't take the file, and the page says so.",
+          "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. It talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once and trades the token for a new one, which the command makes for this page only and which never goes in an address, so the token in the address works once. The page then fetches the file from that port with the new token, and sends it as if you had picked it. The command answers only Fidant's page, only with the new token and only once, then stops. If you choose a file, add a recipient or start a new send before the file has arrived, the page keeps your choice and tells the command with the new token, and the command stops and says the send page moved on without the file. If the command had already sent the whole file by then, it says instead that it handed the file over, but the page keeps the file you chose. If the token in the address is used a second time, the command stops and says so, because someone else may have used it. It also stops after 5 requests with a wrong or missing token, or after 10 minutes. Other stray requests, such as ones from another website, never count toward the 5. Safari doesn't let a page on fidant.se reach 127.0.0.1, so it can't take the file, and the page says so.",
           "This leaves traces on your computer. Your shell's history keeps the command with the file's path. While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could use it before the page loads and take the file. Your page then gets no file, and if the command still runs, it stops and says the address was used twice. In Safari the page never trades the token, so it works until the command stops, and the page can't reveal that someone else used it first. Another user of the same computer could also run a program of their own on 127.0.0.1 and get you to open a Send a file address that points at it. The page would then show their file as the one you chose, and send it if you went on. In Safari it can't reach their program either, so no file arrives. We accept that for now, so check the file's name and size before you send. Your browser's history probably keeps the address too, with a token that stops working as soon as the page has loaded (in Safari, when the command stops). The page reads the whole file into the browser's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Chrome may also ask whether the site may reach services on this device, and remember your answer.",
           "The browser and the file must be on the same computer, so it doesn't work over SSH. Our tests run it against a local copy of Fidant in Chromium and Firefox, and in WebKit they check Safari's message. How Chrome and Firefox behave against fidant.se is not tested yet.",
         ],
@@ -1151,7 +1151,7 @@ export const en = {
         heading: "The site itself",
         body: [
           "The site is served only over HTTPS, and browsers are told never to use plain HTTP for it. Sending and receiving refuse to run without a secure connection.",
-          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The Send a file page, in English or Swedish, when it is opened by loading the page (the address the fidant command opens, or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to fetch a file the command hands it, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
+          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The Send a file page, in English or Swedish, when it is opened by loading the page (the address the fidant command opens, or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to fetch a file the command hands it and to tell the command when you chose something else instead, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
           "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender and the size of each setup message.",
         ],
       },
@@ -1410,7 +1410,7 @@ export const en = {
             ],
             [
               "file",
-              "If the fidant command handed the file to this page: the whole file in this tab's memory, which for a large file a browser can keep on disk in its profile until the page drops it or the browser restarts. The address the command opened, with a token that stops working as soon as the page has loaded, probably in the browser's history until you clear it. The command's second token, in this tab's memory while the page fetches the file. In Chrome, maybe your answer to whether the site may reach services on this device, until you reset it. In Safari no file arrives, and the address's token works until the command stops.",
+              "If the fidant command handed the file to this page: the whole file in this tab's memory, which for a large file a browser can keep on disk in its profile until the page drops it or the browser restarts. The address the command opened, with a token that stops working as soon as the page has loaded, probably in the browser's history until you clear it. The command's second token, in this tab's memory while the page fetches the file or, if you chose something else first, until the page has told the command. In Chrome, maybe your answer to whether the site may reach services on this device, until you reset it. In Safari no file arrives, and the address's token works until the command stops.",
             ],
             [
               "file",
