@@ -11,6 +11,7 @@ import {
 } from "./src/i18n/language.ts";
 import { pageHtml } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
+import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
 import { llmsTxt, pageUrl, sitemap } from "./src/site-files.ts";
 
 const signalsFile = process.env.SIGNALS_FILE;
@@ -31,9 +32,24 @@ const LANGS = ["en", "sv"] as const;
 let root = "";
 
 export default defineConfig({
-  define: { __SIGNALING_URL__: JSON.stringify(signals.url) },
+  define: {
+    __SIGNALING_URL__: JSON.stringify(signals.url),
+    __SLACK_TARGET_KEYS__: JSON.stringify(trustedKeys(process.env)),
+  },
   plugins: [
     tailwindcss(),
+    {
+      name: "no-test-key",
+      apply: "build",
+      generateBundle(_options, bundle) {
+        const e2e = process.env.FIDANT_E2E_SLACK_KEY === "1";
+        for (const file of Object.values(bundle)) {
+          if (!e2e && file.type === "chunk" && file.code.includes(E2E_TARGET_KEY)) {
+            throw new Error(`no-test-key: ${file.fileName} trusts the e2e test key`);
+          }
+        }
+      },
+    },
     {
       name: "pages",
       apply: "build",

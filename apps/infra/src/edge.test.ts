@@ -65,21 +65,12 @@ function onResponse(request: unknown, statusCode = 200, headers: Fields = {}): R
 const values = (headers: Fields) =>
   Object.fromEntries(Object.entries(headers).map(([name, field]) => [name, field.value]));
 
-const caddyHsts =
-  /\(hsts\) \{\n\theader Strict-Transport-Security "([^"]+)"\n\}/.exec(
-    readFileSync(new URL("../box/user-data.sh", import.meta.url), "utf8"),
-  )?.[1] ?? "";
-
 const securityHeaders = {
   "content-security-policy": `default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://${signalName(signals[0]?.id ?? "")} http://127.0.0.1:*`,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
-  "strict-transport-security": caddyHsts,
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
 };
-
-test("the box's Caddyfile still names the HSTS the function sends", () => {
-  assert.equal(caddyHsts, "max-age=31536000; includeSubDomains");
-});
 
 test("every other host goes to https://fidant.se with the same path and query, and HSTS", () => {
   for (const host of [...siteNames.filter((name) => name !== "fidant.se"), "d1.cloudfront.net"]) {
@@ -303,6 +294,60 @@ test("the answer gets the headers, a 404 status and a type, whichever request th
       );
     }
   }
+});
+
+test("only the send page's addresses may also connect to https://hooks.slack.com, whichever request the event carries", () => {
+  const csp = `${securityHeaders["content-security-policy"]} https://hooks.slack.com`;
+  for (const target of [
+    "/send",
+    "/send/file",
+    "/send/secret",
+    "/sv/skicka",
+    "/sv/skicka/fil",
+    "/sv/skicka/hemlighet",
+    "/se%6Ed",
+  ]) {
+    for (const request of [onRequest(target), viewer(target)]) {
+      const answer = onResponse(request, 200, {});
+      assert.equal(answer.headers["content-security-policy"]?.value, csp, target);
+    }
+  }
+  for (const target of ["/", "/how", "/sv/om", "/r/abc", "/nope", "/assets/app.js", "/send.js"]) {
+    for (const request of [onRequest(target), viewer(target)]) {
+      const answer = onResponse(request, 200, {});
+      assert.equal(
+        answer.headers["content-security-policy"]?.value,
+        securityHeaders["content-security-policy"],
+        target,
+      );
+    }
+  }
+  for (const target of ["/send/", "/secret", "/sv/hemlighet"]) {
+    assert.equal(
+      onRequest(target).headers["content-security-policy"]?.value,
+      securityHeaders["content-security-policy"],
+      target,
+    );
+  }
+});
+
+test("a visitor's x-fidant-page cannot give another page the send page's connect-src", () => {
+  for (const sent of ["page", "receive", "file", "404"]) {
+    for (const target of ["/how", "/nope", "/r/abc", "/pages/how/index.html"]) {
+      const answer = onResponse(viewer(target, { "x-fidant-page": sent }), 200, {});
+      assert.equal(
+        answer.headers["content-security-policy"]?.value,
+        securityHeaders["content-security-policy"],
+        `${sent} ${target}`,
+      );
+    }
+  }
+  // Only a visitor who sends the header itself, for the send page's own file path, widens its own 404.
+  const forged = onResponse(viewer("/pages/send/index.html", { "x-fidant-page": "page" }), 200, {});
+  assert.equal(
+    forged.headers["content-security-policy"]?.value,
+    `${securityHeaders["content-security-policy"]} https://hooks.slack.com`,
+  );
 });
 
 test("a visitor's x-fidant-page cannot change what a file is served as", () => {

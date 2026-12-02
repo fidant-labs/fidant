@@ -1,4 +1,4 @@
-# 0043: The command finds its signaling server, and sends the sender's name and the file type
+# 0046: The command finds its signaling server, and sends the sender's name and the file type
 
 - Status: Accepted
 - Date: 2026-12-01
@@ -35,6 +35,6 @@ This record amends 0041 (`0041-send-from-the-command-line.md`) and 0023 (`0023-h
 - The origin sees one more request from the command, a `GET /signals.json` from the sender's IP address, as it sees any page load.
 - A sender who names another server with `--signaling` hands it the traces our server would get. That is the sender's choice, like sending from a page someone else hosts; the file, its name and the keys still never reach it.
 - An older checkout reads `/signals.json` with the strict check, so a later field in its entries stops older checkouts until they update.
-- A 404 for fidant.se still falls back on the checkout's committed list, so until a release built with this change uploads `/signals.json`, and whenever the box serves the pages again, the command follows its checkout, as under the stopgap.
+- A 404 for fidant.se still falls back on the checkout's committed list, so until a release built with this change uploads `/signals.json`, the command follows its checkout, as under the stopgap.
 - Checks: `apps/e2e/tests/cli-send.spec.ts` covers only the 404 fallback for an origin other than fidant.se, because the e2e stack builds without `SIGNALS_FILE`. The list branch, the fidant.se fallback, `--signaling` and `--from` are covered by unit tests (`apps/cli/src/signaling.test.ts`, `main.test.ts`, `menu-state.test.ts`, `sender.test.ts`). Like the command's socket under 0041, its `GET /signals.json` reaches no recorded observation point (FID-566).
 - `docs/how-fidant-works.md` lists these traces under "Every path and its traces".

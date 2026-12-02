@@ -1,7 +1,8 @@
 export const primaryDomain = "fidant.se";
 export const mailDomain = `notify.${primaryDomain}`;
 export const mailRegion = "eu-north-1";
-export const mailFrom = `noreply@${mailDomain}`;
+export const requestDomain = `relay.${primaryDomain}`;
+export const requestAddress = `limit@${requestDomain}`;
 export const zoneNames = ["fidant.se", "fidant.eu", "fidant.org"];
 export const siteNames = zoneNames.flatMap((zone) => [zone, `www.${zone}`]);
 export const relays: readonly { id: string }[] = [{ id: "sto" }];
@@ -26,6 +27,10 @@ export const releaseWorkflow = "fidant-labs/fidant/.github/workflows/release-job
 
 export function pagesBucket(account: string): string {
   return `fidant-pages-${account}`;
+}
+
+export function euPagesBucket(account: string): string {
+  return `fidant-pages-${account}-eu-north-1`;
 }
 
 // Raise to make a new relay master; the task restarts with it.
@@ -95,14 +100,24 @@ export const mail: Mail = {
       name: "em3mbshffy5n5xqfhm4q2hgtdlfzd5ia._domainkey.notify",
       value: "em3mbshffy5n5xqfhm4q2hgtdlfzd5ia.dkim.amazonses.com.",
     },
+    // Copied by hand from the RequestDkim outputs of FidantApp.
+    {
+      name: "zf6cf7t53luzzzybiugkb7xgtm7xlgre._domainkey.relay",
+      value: "zf6cf7t53luzzzybiugkb7xgtm7xlgre.dkim.amazonses.com.",
+    },
+    {
+      name: "iqxjrccbzc744ktlrxvw6wtmp3uwrpka._domainkey.relay",
+      value: "iqxjrccbzc744ktlrxvw6wtmp3uwrpka.dkim.amazonses.com.",
+    },
+    {
+      name: "oeur5bifiupbrgjfdvgicvewg5meq7nl._domainkey.relay",
+      value: "oeur5bifiupbrgjfdvgicvewg5meq7nl.dkim.amazonses.com.",
+    },
   ],
   dmarc: "v=DMARC1; p=reject",
 };
 
-// Copied by hand from the PublicIp output of FidantApp, which deploys to another account.
-export const boxAddress = "16.192.25.20";
-
-// Copied by hand from FidantApp's `Relay<Id>Ip` outputs, the way `boxAddress` is.
+// Copied by hand from the `Relay<Id>Ip` outputs of FidantApp, which deploys to another account.
 export const relayAddresses: Record<string, string> = { sto: "13.51.1.111" };
 
 // Copied by hand from FidantSignal's LoadBalancerDnsName output.
@@ -116,6 +131,9 @@ export const pageTargets: Record<string, string> = {
   "fidant.eu": "dapuey97z9r8s.cloudfront.net",
   "fidant.org": "d2mgy0aza1ojnw.cloudfront.net",
 };
+
+// Copied by hand from FidantPages' fidant.se distribution; FidantPagesBucket's policy lets only it read.
+export const siteDistributionId = "ETXWPGVQKWFNJ";
 
 // Copied by hand from `aws route53 list-hosted-zones --profile fidant-dns`; FidantDnssec signs these.
 export const hostedZoneIds: Record<string, string> = {

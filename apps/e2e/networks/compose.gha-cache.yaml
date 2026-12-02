@@ -19,10 +19,6 @@ services:
     build:
       cache_from: ["type=gha,scope=fidant-e2e-alb"]
       cache_to: ["type=gha,scope=fidant-e2e-alb,mode=max,ignore-error=true"]
-  box:
-    build:
-      cache_from: ["type=gha,scope=fidant-e2e-box"]
-      cache_to: ["type=gha,scope=fidant-e2e-box,mode=max,ignore-error=true"]
   coturn:
     build:
       cache_from: ["type=gha,scope=fidant-e2e-coturn"]
