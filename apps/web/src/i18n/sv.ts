@@ -490,6 +490,8 @@ export const sv: Messages = {
         "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
       local: "Filen från kommandot fidant kom inte fram. Kör kommandot igen, eller välj filen här.",
+      localSafari:
+        "Safari kan inte ta emot en fil från kommandot fidant. Välj filen här, eller kör kommandot utan --browser för att skicka filen från terminalen.",
     },
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
     preparing: "Gör i ordning filen…",

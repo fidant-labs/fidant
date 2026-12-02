@@ -135,7 +135,12 @@ import type { Messages } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
-import { fetchLocalFile, parseLocalHandoff, takesHandoff } from "../lib/local-file.ts";
+import {
+  blocksLoopback,
+  fetchLocalFile,
+  parseLocalHandoff,
+  takesHandoff,
+} from "../lib/local-file.ts";
 import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
@@ -1009,7 +1014,7 @@ export function SendPage({
       },
       () => {
         if (!controller.signal.aborted) {
-          setFileError("local");
+          setFileError(blocksLoopback() ? "localSafari" : "local");
         }
       },
     );

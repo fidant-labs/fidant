@@ -59,6 +59,10 @@ export async function fetchLocalFile(
   return new File([await res.blob()], name);
 }
 
+/** Safari, like every WebKit browser, blocks http://127.0.0.1 from an https page as mixed content (0045). */
+export const blocksLoopback = (vendor: string = navigator.vendor): boolean =>
+  vendor.startsWith("Apple");
+
 /**
  * Whether a handed-over file may become the chosen file. Not once the person has acted: a file
  * they picked, a link they added or a new send they started wins, and a late handoff never

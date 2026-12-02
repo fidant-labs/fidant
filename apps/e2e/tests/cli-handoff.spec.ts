@@ -48,7 +48,9 @@ test("the fidant command hands a file to the send page, which sends it", async (
   baseURL,
   loopback,
   observed,
+  browserName,
 }) => {
+  test.skip(browserName === "webkit", "WebKit blocks the fetch; the next test covers it (0045)");
   // The command names the file by its name on disk and gives it no type.
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
@@ -141,6 +143,45 @@ test("the fidant command hands a file to the send page, which sends it", async (
       expect(record.type === "request" && record.headers.referer).toBeFalsy();
       expect(record.type === "request" && record.headers.cookie).toBeFalsy();
     }
+  } finally {
+    command.child.kill();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("in WebKit the send page says Safari can't take the file, and the command keeps it", async ({
+  actor,
+  baseURL,
+  loopback,
+  browserName,
+}) => {
+  test.skip(browserName !== "webkit", "only WebKit blocks http://127.0.0.1 as mixed content");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const path = join(dir, "report.txt");
+  await writeFile(path, "not handed");
+  const origin = new URL(baseURL ?? "").origin;
+  const command = await startCommand(origin, path);
+  try {
+    const [, port, token] = /#local=(\d+)\.(\S+)$/.exec(command.address) ?? [];
+    loopback(`http://127.0.0.1:${port}`);
+    const { page } = await actor("sender");
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.goto(command.address);
+    await expect(page.locator("#file-error")).toHaveText(
+      "Safari can't take a file from the fidant command. Choose the file here, or run the command without --browser to send it from the terminal.",
+    );
+    // WebKit reports the blocked fetch as a console error, which its Playwright driver makes a page error.
+    expect(
+      pageErrors.filter(
+        (error) => !error.endsWith(`127.0.0.1:${port}/session due to access control checks.`),
+      ),
+    ).toEqual([]);
+    // Nothing reached the command: the token in the address still trades, once.
+    const trade = await fetch(`http://127.0.0.1:${port}/session`, {
+      headers: { authorization: `Bearer ${token}`, origin },
+    });
+    expect(trade.status).toBe(200);
   } finally {
     command.child.kill();
     await rm(dir, { recursive: true, force: true });

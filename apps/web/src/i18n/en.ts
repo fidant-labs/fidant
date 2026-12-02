@@ -536,6 +536,8 @@ export const en = {
       tooLong: "This file name is too long to send. Rename the file and try again.",
       local:
         "The file from the fidant command didn't arrive. Run the command again, or choose the file here.",
+      localSafari:
+        "Safari can't take a file from the fidant command. Choose the file here, or run the command without --browser to send it from the terminal.",
     },
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
     preparing: "Getting the file ready…",
