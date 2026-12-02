@@ -141,7 +141,12 @@ import type { Messages } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
-import { blocksLoopback, fetchLocalFile, takesHandoff } from "../lib/local-file.ts";
+import {
+  blocksLoopback,
+  type LocalHandoffHandle,
+  startLocalHandoff,
+  takesHandoff,
+} from "../lib/local-file.ts";
 import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
@@ -973,10 +978,11 @@ export function SendPage({
     return fits;
   };
 
-  // The pending handoff's controller. A file the person picks, a link they add or a new send wins.
-  const handoffRef = useRef<AbortController | undefined>(undefined);
+  // The pending handoff. A file the person picks, a link they add or a new send wins, and the
+  // command is told so it stops (decision 0050). Cleared once the handoff ends either way.
+  const handoffRef = useRef<LocalHandoffHandle | undefined>(undefined);
   const dropHandoff = () => {
-    handoffRef.current?.abort(new Error("the person acted first"));
+    handoffRef.current?.drop();
     handoffRef.current = undefined;
   };
 
@@ -997,28 +1003,39 @@ export function SendPage({
       return;
     }
     history.replaceState(history.state, "", location.pathname + location.search);
-    const controller = new AbortController();
-    handoffRef.current = controller;
+    const handed = startLocalHandoff(handoff);
+    handoffRef.current = handed;
+    let closed = false;
+    const settled = () => {
+      if (handoffRef.current === handed) {
+        handoffRef.current = undefined;
+      }
+    };
     setFileError("");
-    fetchLocalFile(handoff, controller.signal).then(
-      (handed) => {
+    handed.file.then(
+      (taken) => {
+        settled();
         if (
           takesHandoff({
-            aborted: controller.signal.aborted,
+            aborted: handed.dropped || closed,
             hasRecipients: senderRef.current.recipients.length > 0,
             hasFile: !!fileRef.current,
           })
         ) {
-          choose(handed);
+          choose(taken);
         }
       },
       () => {
-        if (!controller.signal.aborted) {
+        settled();
+        if (!handed.dropped && !closed) {
           setFileError(blocksLoopback() ? "localSafari" : "local");
         }
       },
     );
-    return () => controller.abort(new Error("the send page closed"));
+    return () => {
+      closed = true;
+      handed.close();
+    };
   }, []);
 
   const onAdd = (event: Event) => {
