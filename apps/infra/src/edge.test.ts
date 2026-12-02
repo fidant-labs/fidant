@@ -477,7 +477,7 @@ test("a cache-control with s-maxage leaves as exactly no-cache, and any other as
 
 const loopback = `${securityHeaders["content-security-policy"]} https://hooks.slack.com http://127.0.0.1:*`;
 
-test("only the send page's answer may reach 127.0.0.1, whichever request the event carries", () => {
+test("only the two send-a-file pages' answers may reach 127.0.0.1, whichever request the event carries", () => {
   for (const target of [
     "/send/file",
     "/send/fil%65",
