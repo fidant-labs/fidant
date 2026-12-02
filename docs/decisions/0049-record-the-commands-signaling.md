@@ -36,7 +36,7 @@ This record amends 0041 (`0041-send-from-the-command-line.md`), 0001 (`0001-e2e-
 
 - `apps/e2e/src/stack/recording-proxy.ts` serves HTTPS on 127.0.0.1 with a throwaway EC P-256 certificate that it makes with `openssl` (names `IP:127.0.0.1` and `DNS:localhost`, valid one day) and removes when it closes.
 - It forwards plain HTTP requests, the command's reach check among them, and WebSocket upgrades to the stack server, whose certificate it checks against `FIDANT_E2E_SERVER_CERT`. It finishes the client's upgrade only once the upstream socket is open, and an upstream that refuses the upgrade gets its status passed back to the client, with nothing left open. It passes frames on in order both ways, binary as binary, and close codes both ways.
-- It adds the records a page's recorder writes to the actor's log: `request` and `response` for each plain request and for the upgrade (with its headers), `websocket-open`, `frame-sent` for each frame from the command, `frame-received` for each frame to it, and `websocket-close`. A `websocket-close` record holds no close code or reason.
+- It adds the records a page's recorder writes to the actor's log: `request` and `response` for each plain request and for the upgrade (with its headers), `websocket-open`, `frame-sent` for each frame from the command, `frame-received` for each frame to it, and `websocket-close`. A `websocket-close` record holds no close code or reason, and `ws` answers pings on each side of the proxy, so ping and pong payloads are neither recorded nor passed on.
 - The fixture `recordingProxy(name, { sends })` in `apps/e2e/src/fixtures.ts` starts one proxy per call, in front of the stack's `baseURL`, and returns its origin and the path of its certificate. Its records are the actor `name`: written as `observations/<test>/<name>.jsonl`, scanned by the test's leak check, redacted and swept with the run like any actor's. The proxy closes before the records are written and scanned.
 
 ### The shape check
@@ -72,7 +72,7 @@ In "Observation points", the row "Signaling frames": the sentence "Plus a shape 
 - 0001's "Signaling frames" observation point now covers the command's socket and its `GET /signals.json`, through the recording proxy it names, and 0041's accepted gap is closed for the direct path.
 - The spec takes the direct path only, so the command never sends `host` with `turnLinks` or `refuse` in it. Those frames get the scan and the shape check only once FID-562's relay-fallback spec runs the command through the proxy.
 - The shape check runs only on logs that opt in, the command's today. Browser frames get it in FID-584.
-- The proxy records no close code or reason. A secret in a close reason would not be scanned.
+- The proxy records no close code or reason, and no ping or pong payload. A secret in a close reason or a ping would not be scanned, and a ping from the command stops at the proxy instead of reaching the server. FID-588 records close codes, reasons and ping and pong payloads, and passes pings and pongs on.
 - The command's stdout and stderr are searched only for the test's own secrets, because the run-level sweep never sees them.
 - The command talks TLS to the proxy, not to the stack, so the spec no longer runs the command against the stack's own certificate.
 - What counts as a leak doesn't change: no class, allowance or exception in 0001 or 0041 changes. No app code changes, so `docs/how-fidant-works.md` and its paths and traces don't change.

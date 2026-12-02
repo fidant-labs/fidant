@@ -232,8 +232,9 @@ export class LeakWatch implements Leaks {
 
   /**
    * This test's records so far, the captures given to `capture()`, what the server logged since
-   * the test began, and the mail Mailpit caught, which it saves under the test's observations first. `shape` holds the signaling shape
-   * violations in the records of each recorder that has a shape rule.
+   * the test began, and the mail Mailpit caught, which it saves under the test's observations
+   * first. `shape` holds the signaling shape violations in the records of each recorder that has a
+   * shape rule.
    */
   async #observe(): Promise<{
     captures: Capture[];
