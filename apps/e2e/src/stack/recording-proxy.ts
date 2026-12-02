@@ -14,7 +14,7 @@ import type { Duplex } from "node:stream";
 import { promisify } from "node:util";
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 import type { Headers, ObservationRecord } from "../observations.ts";
-import { frameRecord, type RecordLog, requestBody } from "../recorder.ts";
+import { controlRecord, frameRecord, type RecordLog, requestBody } from "../recorder.ts";
 
 const run = promisify(execFile);
 const now = () => new Date().toISOString();
@@ -85,7 +85,14 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
     cert: await readFile(certPath),
     key: await readFile(keyPath),
   });
-  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload });
+  // `autoPong: false` on both sides, so a ping goes on to the other side and its answer comes
+  // back from there, instead of `ws` answering it at the proxy (decision 0051).
+  const wss = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload,
+    autoPong: false,
+  });
   // Its own agent, so close() can end the kept-alive connections to the upstream too.
   const agent = new Agent({ ca });
   const sockets = new Set<WebSocket>();
@@ -170,18 +177,26 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
       headers: forwardHeaders(req.headers, upstream.host) as Record<string, string>,
       perMessageDeflate: false,
       maxPayload,
+      autoPong: false,
     });
     sockets.add(up);
-    const early: { data: RawData; isBinary: boolean }[] = [];
+    // What the upstream sent before the client's side was open, passed on once it is.
+    const early: ((to: WebSocket) => void)[] = [];
     let down: WebSocket | undefined;
-    let closed = false;
-    up.on("message", (data, isBinary) => {
+    let upClosed = false;
+    let downClosed = false;
+    const toDown = (send: (to: WebSocket) => void) => {
       if (down) {
-        relay("frame-received", data, isBinary, down);
+        send(down);
       } else {
-        early.push({ data, isBinary });
+        early.push(send);
       }
-    });
+    };
+    up.on("message", (data, isBinary) =>
+      toDown((to) => relay("frame-received", data, isBinary, to)),
+    );
+    up.on("ping", (data) => toDown((to) => control("control-received", "ping", data, to)));
+    up.on("pong", (data) => toDown((to) => control("control-received", "pong", data, to)));
     up.on("error", () => {
       // An error before the upgrade is answered leaves the client with a 502; after it, `close`
       // follows and ends the client's side.
@@ -221,20 +236,26 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
         sockets.add(client);
         log.add({ type: "websocket-open", time: now(), url });
         client.on("message", (data, isBinary) => relay("frame-sent", data, isBinary, up));
+        client.on("ping", (data) => control("control-sent", "ping", data, up));
+        client.on("pong", (data) => control("control-sent", "pong", data, up));
         client.on("error", () => client.terminate());
         client.on("close", (code, reason) => {
           sockets.delete(client);
+          closeFrame("control-sent", code, reason);
+          downClosed = true;
           ended();
           pass(code, reason, up);
         });
-        for (const frame of early.splice(0)) {
-          relay("frame-received", frame.data, frame.isBinary, client);
+        for (const send of early.splice(0)) {
+          send(client);
         }
       });
     });
     up.on("close", (code, reason) => {
       sockets.delete(up);
+      upClosed = true;
       if (down) {
+        closeFrame("control-received", code, reason);
         ended();
         pass(code, reason, down);
       }
@@ -253,9 +274,41 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
       }
     }
 
+    /** Records a ping or a pong and passes it on with its data. */
+    function control(
+      type: "control-sent" | "control-received",
+      opcode: "ping" | "pong",
+      data: Buffer,
+      to: WebSocket,
+    ): void {
+      log.add(controlRecord(type, url, { opcode, data }));
+      if (to.readyState === WebSocket.OPEN) {
+        if (opcode === "ping") {
+          to.ping(data);
+        } else {
+          to.pong(data);
+        }
+      }
+    }
+
+    /**
+     * Records the close frame one side sent, with its code and reason: `ws` reports 1005 for a
+     * close frame with no code and 1006 when no close frame came at all.
+     */
+    function closeFrame(
+      type: "control-sent" | "control-received",
+      code: number,
+      reason: Buffer,
+    ): void {
+      if (code !== 1006) {
+        const frame = code === 1005 ? {} : { code };
+        log.add(controlRecord(type, url, { opcode: "close", ...frame, reason: reason.toString() }));
+      }
+    }
+
+    /** Records the socket's end once both sides have closed, after both close frames. */
     function ended(): void {
-      if (!closed) {
-        closed = true;
+      if (upClosed && downClosed) {
         log.add({ type: "websocket-close", time: now(), url });
       }
     }

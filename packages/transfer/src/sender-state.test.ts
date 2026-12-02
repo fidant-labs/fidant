@@ -63,6 +63,19 @@ function joined(linkId: string, attempt: string, turn = true): SenderAction {
   return { type: "joined", linkId, attempt, iceServers: [], turn, allowRelay: true };
 }
 
+/** A join from a sender that can't restart ICE (the `fidant` command). */
+function joinedNoRestart(linkId: string, attempt: string): SenderAction {
+  return {
+    type: "joined",
+    linkId,
+    attempt,
+    iceServers: [],
+    turn: true,
+    allowRelay: true,
+    restarts: false,
+  };
+}
+
 test("add creates a waiting recipient from a link and keeps insertion order", () => {
   const a = createLink(ORIGIN);
   const b = createLink(ORIGIN);
@@ -218,6 +231,174 @@ test("a join again with the active attempt restarts it and refuses nothing", () 
     result.effects.map((effect) => effect.type),
     ["restart"],
   );
+});
+
+test("a sender that can't restart ICE ends an opened attempt on a join again and asks for a new join", () => {
+  for (const reached of ["offered", "receiving"] as const) {
+    const { state: s0, linkId } = withRecipient();
+    const steps: SenderAction[] = [
+      joined(linkId, A),
+      { type: "channel-open", linkId },
+      { type: "accepted", linkId },
+      { type: "progress", linkId, bytesSent: 7 },
+    ];
+    const { state } = run(s0, ...steps.slice(0, reached === "offered" ? 2 : 4));
+    const result = update(state, joinedNoRestart(linkId, A));
+    assert.deepEqual(
+      findRecipient(result.state, linkId),
+      {
+        ...findRecipient(s0, linkId),
+        status: "waiting",
+        bytesSent: 0,
+        ended: A,
+        ...(reached === "receiving" && { error: INTERRUPTED }),
+      },
+      reached,
+    );
+    assert.deepEqual(
+      result.effects,
+      [
+        { type: "refuse", linkId, attempt: A, reason: "turn" },
+        { type: "close", linkId },
+      ],
+      reached,
+    );
+    // A join again that crossed the refusal is refused with drop; the new attempt starts.
+    assert.deepEqual(update(result.state, joinedNoRestart(linkId, A)).effects, [
+      { type: "refuse", linkId, attempt: A, reason: "drop" },
+    ]);
+    const next = update(result.state, joinedNoRestart(linkId, B));
+    assert.deepEqual(next.effects, [{ type: "start", linkId, attempt: B, iceServers: [] }]);
+    assert.equal(statusOf(next.state, linkId), "connecting");
+    assert.equal(findRecipient(next.state, linkId)?.error, undefined);
+  }
+
+  // While connecting nothing changes: the peer ignores the restart and the timeout ends it.
+  const { state: s0, linkId } = withRecipient();
+  const connecting = run(s0, joined(linkId, A)).state;
+  const restarted = update(connecting, joinedNoRestart(linkId, A));
+  assert.equal(restarted.state, connecting);
+  assert.deepEqual(restarted.effects, [{ type: "restart", linkId, iceServers: [] }]);
+
+  // A join with another attempt is still busy.
+  const opened = run(s0, joined(linkId, A), { type: "channel-open", linkId }).state;
+  assert.deepEqual(update(opened, joinedNoRestart(linkId, B)).effects, [
+    { type: "refuse", linkId, attempt: B, reason: "busy" },
+  ]);
+
+  // A check recipient's page doesn't join again on turn once its channel opened: drop.
+  for (const reached of ["checking", "offered", "receiving"] as const) {
+    const checked = withChecked();
+    const id = checked.linkId;
+    const steps: SenderAction[] = [
+      joined(id, A),
+      { type: "channel-open", linkId: id },
+      { type: "checked", linkId: id },
+      { type: "accepted", linkId: id },
+    ];
+    const count = { checking: 2, offered: 3, receiving: 4 }[reached];
+    const { state } = run(checked.state, ...steps.slice(0, count));
+    const result = update(state, joinedNoRestart(id, A));
+    assert.equal(statusOf(result.state, id), "waiting", reached);
+    assert.deepEqual(
+      result.effects,
+      [
+        { type: "refuse", linkId: id, attempt: A, reason: "drop" },
+        { type: "close", linkId: id },
+      ],
+      reached,
+    );
+    // Only an attempt that ends before both confirmed counts as a failed check.
+    assert.equal(
+      findRecipient(result.state, id)?.checkFailures,
+      reached === "checking" ? 1 : undefined,
+      reached,
+    );
+  }
+});
+
+test("a granted link keeps its relay on the new attempt after a turn refusal", () => {
+  const { state: s0, linkId } = withRecipient();
+  const granted = run(
+    s0,
+    joined(linkId, A, false),
+    { type: "turn-up", linkId, attempt: A },
+    {
+      type: "stalled",
+      linkId,
+    },
+    { type: "allow", linkId },
+  ).state;
+  assert.equal(findRecipient(granted, linkId)?.relay, true);
+  const opened = run(
+    granted,
+    { type: "joined", linkId, attempt: B, iceServers: TURN, turn: true, allowRelay: false },
+    { type: "channel-open", linkId },
+  ).state;
+  const ended = update(opened, joinedNoRestart(linkId, B));
+  assert.deepEqual(ended.effects, [
+    { type: "refuse", linkId, attempt: B, reason: "turn" },
+    { type: "close", linkId },
+  ]);
+  const C = "attemptCCCCCCCCCCCCCCC";
+  const next = update(ended.state, {
+    type: "joined",
+    linkId,
+    attempt: C,
+    iceServers: TURN,
+    turn: true,
+    allowRelay: false,
+    restarts: false,
+  });
+  assert.deepEqual(next.effects, [{ type: "start", linkId, attempt: C, iceServers: TURN }]);
+  assert.equal(findRecipient(next.state, linkId)?.turn, true);
+});
+
+test("a drop with rejoin refuses with turn once the channel opened, and with drop before or with the check", () => {
+  for (const reached of ["connecting", "offered", "receiving"] as const) {
+    const { state: s0, linkId } = withRecipient();
+    const steps: SenderAction[] = [
+      joined(linkId, A),
+      { type: "channel-open", linkId },
+      { type: "accepted", linkId },
+    ];
+    const { state } = run(
+      s0,
+      ...steps.slice(0, { connecting: 1, offered: 2, receiving: 3 }[reached]),
+    );
+    const result = update(state, { type: "dropped", linkId, rejoin: true });
+    const without = update(state, { type: "dropped", linkId });
+    assert.deepEqual(result.state, without.state, reached);
+    assert.deepEqual(
+      result.effects,
+      [
+        { type: "refuse", linkId, attempt: A, reason: reached === "connecting" ? "drop" : "turn" },
+        { type: "close", linkId },
+      ],
+      reached,
+    );
+  }
+  const checked = withChecked();
+  const { state } = run(
+    checked.state,
+    joined(checked.linkId, A),
+    { type: "channel-open", linkId: checked.linkId },
+    { type: "checked", linkId: checked.linkId },
+  );
+  assert.deepEqual(
+    update(state, { type: "dropped", linkId: checked.linkId, rejoin: true }).effects,
+    [
+      { type: "refuse", linkId: checked.linkId, attempt: A, reason: "drop" },
+      { type: "close", linkId: checked.linkId },
+    ],
+  );
+  // A timeout never asks for a new join.
+  const { state: s0, linkId } = withRecipient();
+  const connecting = run(s0, joined(linkId, A)).state;
+  assert.deepEqual(update(connecting, { type: "timeout", linkId }).effects, [
+    { type: "refuse", linkId, attempt: A, reason: "drop" },
+    { type: "close", linkId },
+  ]);
 });
 
 test("a join again after the attempt ended starts nothing", () => {

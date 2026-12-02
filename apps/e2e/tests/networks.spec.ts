@@ -59,6 +59,7 @@ import {
   signalClients,
   signalHost,
   signalLogs,
+  startCommand,
   turnIp,
   winningJournald,
 } from "../src/stack/networks.ts";
@@ -700,6 +701,200 @@ test.describe("a route cut mid-transfer", () => {
       .poll(async () => `${await pathOf(sender.page)} ${await pathOf(recipient.page)}`)
       .toMatch(/^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/);
     await expectSignaling(observed, baseURL);
+  });
+});
+
+// The `fidant` command (apps/cli, decision 0041) as the sender, in cli-a1 at a1's address, and a
+// recipient's browser in site B. The command is a Node process, not a browser, so the harness
+// records neither its sockets nor its connection: the leak checks see what reaches the server, its
+// logs and coturn, and the recipient's recorded traffic, with the file and the link's key watched.
+test.describe("the fidant command", () => {
+  test.use({ remoteBrowsers: { recipient: remoteBrowsers.b1 } });
+
+  test("sends across home routers", async ({ actor, observed, leaks, canary, baseURL }) => {
+    await routerMode("router-b", "cone");
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
+    const origin = new URL(baseURL ?? "").origin;
+    const command = await startCommand("a1", { origin, file });
+    try {
+      const printed = await command.link;
+      const link = new URL(printed);
+      expect(link.origin).toBe(origin);
+      const secret = link.hash.slice(1);
+      expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
+      leaks.watchKey("link secret from the command", secret);
+
+      const recipient = await actor("recipient");
+      await recordPeerConnections(recipient.context);
+      await recipient.page.goto(printed);
+      await expect(recipient.page.getByText(file.name)).toBeVisible({ timeout: 30_000 });
+      const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
+      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+      await downloadButton.click();
+      await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
+      // path() is not available from a remote browser.
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+
+      const ended = await command.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr).toContain("Delivered");
+      // The link goes to stdout once, and nowhere else the command writes.
+      // Compared as booleans, so a failure message never prints the key.
+      expect(ended.stdout.trim() === printed, "stdout is the printed link alone").toBe(true);
+      expect(ended.stderr.includes(secret), "the secret on stderr").toBe(false);
+
+      // Through both routers' public addresses, with no relay: both sides add TURN only as a
+      // fallback (peer.ts), and the command without --relay offers none.
+      await expect.poll(() => pathOf(recipient.page)).toMatch(/^srflx\/(srflx|prflx)$/);
+      const gathered = (await readPeerConnections(recipient.page)).flatMap((pc) => pc.gathered);
+      expect(gathered, "recipient gathered").not.toContain("relay");
+      await watchIcePasswords(leaks, "recipient", recipient.page);
+
+      const records = await observed("recipient").records();
+      expect(
+        records.some((r) => r.type === "websocket-open" && new URL(r.url).pathname === "/signal"),
+        "recipient websocket-open on /signal",
+      ).toBe(true);
+      expect(records.some((r) => r.type === "frame-sent")).toBe(true);
+      expect(records.some((r) => r.type === "frame-received")).toBe(true);
+    } finally {
+      await command.stop();
+    }
+  });
+
+  // The command can't restart ICE (node-datachannel has no restartIce), so a drop ends its attempt
+  // and the recipient's page joins again as a new one, which resumes from what it has (FID-533).
+  test("recovers from a route cut on a new attempt, without starting over", async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    test.setTimeout(150_000);
+    await routerMode("router-b", "lossy");
+    const size = 1024 * 1024 + 1;
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
+    const origin = new URL(baseURL ?? "").origin;
+    // No --relay: the command refuses the relay, so only the direct route can carry the file.
+    const command = await startCommand("a1", { origin, file });
+    try {
+      const printed = await command.link;
+      leaks.watchKey("link secret from the command", new URL(printed).hash.slice(1));
+
+      const recipient = await actor("recipient");
+      await recordPeerConnections(recipient.context);
+      await recipient.page.goto(printed);
+      const downloading = recipient.page.waitForEvent("download", { timeout: 90_000 });
+      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      await expect(downloadButton).toBeVisible({ timeout: 45_000 });
+      await downloadButton.click();
+
+      const joins = async () =>
+        (await observed("recipient").records()).flatMap((record) => {
+          if (record.type !== "frame-sent") {
+            return [];
+          }
+          const message = JSON.parse(record.payload) as { t?: string; attempt?: string };
+          return message.t === "join" ? [message.attempt ?? ""] : [];
+        });
+      const received = async () =>
+        (
+          await recipient.page
+            .getByLabel("Download progress", { exact: true })
+            .evaluateAll((els) => els.map((el) => (el as HTMLProgressElement).value))
+        )[0];
+      const verified = recipient.page.getByText(verifiedText);
+      const tryAgain = recipient.page.getByRole("button", { name: "Try again" });
+
+      // Samples until the recipient verified the file. The bar is gone while the new attempt
+      // connects ("Connecting…"), but whenever it shows, it never goes back or past the file, and
+      // "Try again" never shows.
+      const values: number[] = [];
+      const progress = (async () => {
+        const deadline = Date.now() + 120_000;
+        while (!(await verified.isVisible())) {
+          expect(await tryAgain.count(), "Try again shown").toBe(0);
+          const value = await received();
+          if (value !== undefined) {
+            expect(value, "progress went back").toBeGreaterThanOrEqual(values.at(-1) ?? 0);
+            expect(value, "progress past the file").toBeLessThanOrEqual(size);
+            values.push(value);
+          }
+          expect(Date.now(), "recipient verified in time").toBeLessThan(deadline);
+          await sleep(150);
+        }
+      })();
+      // Awaited below, after the route is back.
+      progress.catch(() => {});
+      await expect
+        .poll(async () => (await received()) ?? 0, { timeout: 30_000 })
+        .toBeGreaterThan(0);
+      expect(await joins()).toHaveLength(1);
+      // The containers are shared across the run, so the route comes back whatever happens here.
+      let stalled = 0;
+      try {
+        await cutRoute();
+        // The recipient's browser reports the drop and its page joins again; the command refuses
+        // that join with `turn`, and the page joins once more as a new attempt.
+        await expect
+          .poll(async () => (await joins()).length, { timeout: 45_000 })
+          .toBeGreaterThanOrEqual(2);
+        stalled = values.at(-1) ?? 0;
+      } finally {
+        await restoreRoute();
+      }
+
+      await progress;
+      await expect(verified).toBeVisible();
+      expect(values.at(-1) ?? 0, "more arrived after the cut").toBeGreaterThan(stalled);
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+      // Nothing here presses it: the page recovered by itself.
+      await expect(tryAgain).toHaveCount(0);
+
+      const ended = await command.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr).toContain("Delivered");
+
+      // The first attempt, its repeated join when the page saw the drop first, then one new
+      // attempt. When the command sees the drop first it refuses `turn` before the page joins
+      // again, so the repeated join is missing; both orders are the recovery working.
+      const sentJoins = await joins();
+      expect(sentJoins.length, "join attempts").toBeGreaterThanOrEqual(2);
+      expect(sentJoins.length, "join attempts").toBeLessThanOrEqual(3);
+      expect(sentJoins.slice(0, -1), "the first attempt").toEqual(
+        sentJoins.slice(0, -1).map(() => sentJoins[0]),
+      );
+      expect(sentJoins.at(-1), "the new attempt").not.toBe(sentJoins[0]);
+
+      // A connection per attempt, both direct.
+      const connections = await readPeerConnections(recipient.page);
+      expect(connections.length, "recipient peer connections").toBe(2);
+      const gathered = connections.flatMap((pc) => pc.gathered);
+      expect(gathered, "recipient gathered").not.toContain("relay");
+      for (const pc of connections) {
+        for (const pwd of new Set(pc.events.map((event) => event.pwd))) {
+          if (pwd) {
+            leaks.watchKey("recipient ICE pwd", pwd);
+          }
+        }
+      }
+      await expect.poll(() => pathOf(recipient.page)).toMatch(/^srflx\/(srflx|prflx)$/);
+    } catch (error) {
+      const ended = await command.stop();
+      // stdout is the link with its key: print it with the fragment masked.
+      console.error(`The command's output:\n${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`);
+      throw error;
+    } finally {
+      await command.stop();
+    }
   });
 });
 

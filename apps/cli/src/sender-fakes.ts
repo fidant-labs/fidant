@@ -7,6 +7,7 @@ import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
 import {
   decodeInit,
   encodeAccept,
+  encodeCredit,
   FrameReader,
   FrameWriter,
   RecipientKind,
@@ -27,7 +28,8 @@ export const hasTurn = (servers: readonly RTCIceServer[] | undefined) =>
     [server.urls].flat().some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
   );
 
-export type FakePeer = PeerOptions & { closed: boolean };
+/** `rejoins`: how often the sender called the peer's `rejoined`, which would try an ICE restart. */
+export type FakePeer = PeerOptions & { closed: boolean; rejoins: number };
 
 export type Fakes = {
   /** What createSender takes as `connect`, `createPeer` and `rtc`. */
@@ -92,7 +94,7 @@ export function fakes(): Fakes {
       connect: () => client,
       rtc: fakeRtc(configs),
       createPeer(options) {
-        const record = { ...options, closed: false };
+        const record = { ...options, closed: false, rejoins: 0 };
         peers.push(record);
         // Makes the connection as peer.ts does: with STUN only, through the class it was given.
         const stun = options.iceServers.map((server) => ({
@@ -104,7 +106,9 @@ export function fakes(): Fakes {
         const peer = {
           handleRelay: async () => {},
           answered: false,
-          rejoined() {},
+          rejoined() {
+            record.rejoins++;
+          },
           close() {
             record.closed = true;
           },
@@ -156,10 +160,16 @@ export function silentChannel(): RTCDataChannel {
 }
 
 /**
- * An open data channel whose recipient accepts the file and then grants no credit: the
- * transfer reaches "receiving" and stays there. `secret` is the link's, `attempt` the join's.
+ * An open data channel whose recipient accepts the file and then grants `credit` CHUNKs, none
+ * by default: the transfer reaches "receiving" and stays there once the credit is used. It never
+ * sends a RECEIPT. `offset` is the ACCEPT's. `secret` is the link's, `attempt` the join's.
  */
-export function acceptingChannel(secret: string, attempt: string): RTCDataChannel {
+export function acceptingChannel(
+  secret: string,
+  attempt: string,
+  credit = 0,
+  offset = 0,
+): RTCDataChannel {
   const target = new EventTarget();
   let reader: FrameReader | undefined;
   let writer: FrameWriter | undefined;
@@ -173,8 +183,12 @@ export function acceptingChannel(secret: string, attempt: string): RTCDataChanne
     }
     const frame = await reader.decrypt(data);
     if (frame.kind === SenderKind.META && writer) {
-      const accept = await writer.encrypt(RecipientKind.ACCEPT, encodeAccept(0));
+      const accept = await writer.encrypt(RecipientKind.ACCEPT, encodeAccept(offset));
       target.dispatchEvent(new MessageEvent("message", { data: accept.buffer }));
+      if (credit > 0) {
+        const grant = await writer.encrypt(RecipientKind.CREDIT, encodeCredit(credit));
+        target.dispatchEvent(new MessageEvent("message", { data: grant.buffer }));
+      }
     }
   };
   return Object.assign(target, {
