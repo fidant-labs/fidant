@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
+import { writeGeist } from "./scripts/geist.ts";
 import {
   LANGUAGE_NAMES,
   localizedPath,
@@ -26,7 +27,7 @@ function readSignals(file: string): string {
 
 const signals = buildSignals(signalsFile ? readSignals(signalsFile) : undefined);
 
-const latinGeist = /^assets\/geist-latin-wght-normal-[\w-]+\.woff2$/;
+const coreGeist = /^assets\/geist-core-[\w-]+\.woff2$/;
 const LANGS = ["en", "sv"] as const;
 
 let root = "";
@@ -37,6 +38,12 @@ export default defineConfig({
     __SLACK_TARGET_KEYS__: JSON.stringify(trustedKeys(process.env)),
   },
   plugins: [
+    {
+      name: "geist-subset",
+      async buildStart() {
+        await writeGeist(join(import.meta.dirname, "generated"));
+      },
+    },
     tailwindcss(),
     {
       name: "no-test-key",
@@ -139,10 +146,10 @@ export default defineConfig({
       name: "preload-geist",
       apply: "build",
       transformIndexHtml(_html, ctx) {
-        const fonts = Object.keys(ctx.bundle ?? {}).filter((key) => latinGeist.test(key));
+        const fonts = Object.keys(ctx.bundle ?? {}).filter((key) => coreGeist.test(key));
         if (fonts.length !== 1) {
           throw new Error(
-            `preload-geist: expected one bundle file matching ${latinGeist}, found ${fonts.length}`,
+            `preload-geist: expected one bundle file matching ${coreGeist}, found ${fonts.length}`,
           );
         }
         return [
