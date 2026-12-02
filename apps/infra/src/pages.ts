@@ -136,7 +136,7 @@ export class PagesBucketStack extends Stack {
       bucketName: euPagesBucket(this.account),
       ...pagesBucketProps,
     });
-    // CDK writes this statement only for a bucket in the distribution's own stack.
+    // Written here because CDK's own grant would need a reference across stacks and regions.
     bucket.addToResourcePolicy(
       new iam.PolicyStatement({
         principals: [new iam.ServicePrincipal("cloudfront.amazonaws.com")],
