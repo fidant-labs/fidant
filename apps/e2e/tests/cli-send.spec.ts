@@ -7,9 +7,13 @@ import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command (apps/cli) is a sender itself: with -y it prints one link on stdout
 // and sends the file over WebRTC to the receive page that opens it (decision 0041). The command is
-// a Node process, not a browser, so the harness doesn't record its signaling socket. Its traffic
-// is covered by what the server logs and relays, which the leak checks scan in the server's logs
-// and in the recipient's recorded traffic, with the file and the link's key watched.
+// a Node process, not a browser. The leak checks scan what the server logs and relays, in the
+// server's logs and in the recipient's recorded traffic, with the file and the link's key watched.
+//
+// The harness records the recipient's page, the server's stdout and stderr and coturn's log, not
+// the command's own sockets: its signaling WebSocket and its peer connection's UDP to the
+// recipient and to coturn. So the leak checks here don't cover those. FID-566 records the
+// signaling half.
 
 // A file of a few bytes, one of several chunks, and one larger than the recipient's credit window
 // (128 chunks of 48 KiB, 6 MiB), which the command can send only after a CREDIT past the first.
