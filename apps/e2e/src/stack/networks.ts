@@ -313,7 +313,7 @@ const killScript =
 export type CommandEnd = { code: number | null; stdout: string; stderr: string };
 
 /**
- * Runs `fidant -y --origin <origin> <file>` (apps/cli) in cli-a1, at a1's address in site A, with
+ * Runs `fidant -y --print-links --origin <origin> <file>` (apps/cli) in cli-a1, at a1's address in site A, with
  * the file under its own name and the server's certificate trusted. `link` resolves with the link
  * it prints on stdout; `exited` once it has ended and its output is complete. `stop` kills it and
  * waits for that: call it from a `finally`, since the command outlives a killed `docker compose
@@ -342,10 +342,12 @@ export async function startCommand(
     "docker",
     [
       ...compose,
-      ...["exec", "-T", "-e", `NODE_EXTRA_CA_CERTS=${inside}/cert.pem`, service],
+      // CI is cleared: the harness reads stdout itself through a pipe, which the command refuses
+      // to print into when CI is set (decision 0057).
+      ...["exec", "-T", "-e", `NODE_EXTRA_CA_CERTS=${inside}/cert.pem`, "-e", "CI=", service],
       // Writes its PID first, so stop() can kill it inside the container.
       ...["sh", "-c", 'echo $$ > "$0/pid" && exec "$@"', inside],
-      ...["node", "apps/cli/src/main.ts", "-y", "--origin", options.origin],
+      ...["node", "apps/cli/src/main.ts", "-y", "--print-links", "--origin", options.origin],
       `${inside}/${options.file.name}`,
     ],
     { stdio: ["ignore", "pipe", "pipe"] },

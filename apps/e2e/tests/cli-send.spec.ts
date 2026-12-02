@@ -7,8 +7,8 @@ import { base32Token } from "../src/leaks/canary.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
 
-// The `fidant <file>` command (apps/cli) is a sender itself: with -y it prints one link on stdout
-// and sends the file over WebRTC to the receive page that opens it (decision 0041). The command is
+// The `fidant <file>` command (apps/cli) is a sender itself: with -y --print-links it prints one
+// link on stdout (decision 0057) and sends the file over WebRTC to the receive page that opens it (decision 0041). The command is
 // a Node process, not a browser, so its `--origin` is a recording proxy in front of the stack
 // (0001's "Signaling frames" point, decision 0049): its reach check and every signaling frame
 // both ways are recorded as the actor "command", scanned by the leak check and checked against

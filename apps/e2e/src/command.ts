@@ -4,7 +4,8 @@ import { expect } from "@playwright/test";
 import type { ObservationRecord } from "./observations.ts";
 
 // The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
-// checkout, which sends the file itself and prints one link on stdout (decision 0041). A spec runs
+// checkout, which sends the file itself and, with --print-links, prints one link on stdout
+// (decisions 0041 and 0057). A spec runs
 // it through the `recordingProxy` fixture, so its reach check and signaling are recorded (0049).
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
@@ -12,7 +13,7 @@ const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 const installed = process.env.FIDANT_E2E_CLI;
 
 export interface CommandOptions {
-  /** Flags placed before `-y --origin <origin> <path>`, such as `--wait`. */
+  /** Flags placed before `-y --print-links --origin <origin> <path>`, such as `--wait`. */
   args?: string[];
   /** Variables added to the command's environment, over the harness's own. */
   env?: Record<string, string>;
@@ -35,7 +36,7 @@ export interface Command {
 }
 
 /**
- * Starts `fidant -y --origin <origin> <path>`, or with `--secret` as `path` the secret command
+ * Starts `fidant -y --print-links --origin <origin> <path>`, or with `--secret` as `path` the secret command
  * that reads `stdin`, adding the PEM certificate `cert` to the roots it
  * trusts: the recording proxy's throwaway certificate, not the stack's, so the command reaches the
  * stack only through the proxy (decision 0049).
@@ -46,11 +47,13 @@ export function startCommand(
   path: string,
   { args = [], env = {}, stdin }: CommandOptions = {},
 ): Command {
-  const argv = [...args, "-y", "--origin", origin, path];
+  const argv = [...args, "-y", "--print-links", "--origin", origin, path];
   const [file, fileArgs] = installed ? [installed, argv] : [process.execPath, [main, ...argv]];
   const child: ChildProcess = spawn(file, fileArgs, {
     // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
-    env: { ...process.env, ...env, NODE_EXTRA_CA_CERTS: cert },
+    // CI is cleared: the harness reads stdout itself through a pipe, which the command refuses to
+    // print into when CI is set (decision 0057). `env` can still set it.
+    env: { ...process.env, CI: "", ...env, NODE_EXTRA_CA_CERTS: cert },
     stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   });
   child.stdin?.end(stdin);
