@@ -743,8 +743,9 @@ test.describe("the fidant command", () => {
       expect(ended.code, ended.stderr).toBe(0);
       expect(ended.stderr).toContain("Delivered");
       // The link goes to stdout once, and nowhere else the command writes.
-      expect(ended.stdout.trim()).toBe(printed);
-      expect(ended.stderr).not.toContain(secret);
+      // Compared as booleans, so a failure message never prints the key.
+      expect(ended.stdout.trim() === printed, "stdout is the printed link alone").toBe(true);
+      expect(ended.stderr.includes(secret), "the secret on stderr").toBe(false);
 
       // Through both routers' public addresses, with no relay: both sides add TURN only as a
       // fallback (peer.ts), and the command without --relay offers none.
