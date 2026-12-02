@@ -267,6 +267,21 @@ test("back after a language switch shows the earlier page in the new language", 
   await expect(page).toHaveURL(/\/sv\/skicka$/);
 });
 
+test("back pressed at once after a language switch shows the earlier page in the new language", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await expect(page).toHaveURL(/\/how$/);
+  await page.getByRole("button", { name: /^Language/ }).click();
+  await page.getByRole("menuitemradio", { name: "Svenska" }).evaluate((item: HTMLElement) => {
+    item.click();
+    history.back();
+  });
+  await expect(page).toHaveURL(/\/sv\/integritet$/);
+  await expect(page.locator("main h1")).toHaveText("Integritet");
+});
+
 test("every internal link on a Swedish page leads to a Swedish page", async ({ page, request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const swedish = [...sitemap.matchAll(/<loc>https:\/\/fidant\.se(\/sv[^<]*)<\/loc>/g)].map(
