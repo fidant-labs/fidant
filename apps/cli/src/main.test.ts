@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -48,6 +48,24 @@ test("--no-open without --browser is refused before the server is checked", asyn
   const result = await run(["--no-open", ...UNREACHABLE, main]);
   assert.equal(result.code, 1);
   assert.match(result.stderr, /--no-open only applies with --browser/);
+});
+
+test("an unreadable file is refused at once with the reason, in every mode", {
+  skip: process.getuid?.() === 0 ? "root reads every file" : false,
+}, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-"));
+  try {
+    const path = join(dir, "secret.txt");
+    await writeFile(path, "no peeking\n");
+    await chmod(path, 0o000);
+    for (const args of [["--browser", "--no-open"], ["-y"]]) {
+      const result = await run([...args, ...UNREACHABLE, path]);
+      assert.equal(result.code, 1, args.join(" "));
+      assert.equal(result.stderr, `fidant: cannot read ${path}: EACCES\n`, args.join(" "));
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("--signaling that isn't a plain wss:// /signal address is refused before the server is checked", async () => {
