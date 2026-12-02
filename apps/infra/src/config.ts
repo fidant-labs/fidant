@@ -30,6 +30,10 @@ export function pagesBucket(account: string): string {
   return `fidant-pages-${account}`;
 }
 
+export function euPagesBucket(account: string): string {
+  return `fidant-pages-${account}-eu-north-1`;
+}
+
 // Raise to make a new relay master; the task restarts with it.
 export const relayMasterGeneration = 1;
 
@@ -128,6 +132,9 @@ export const pageTargets: Record<string, string> = {
   "fidant.eu": "dapuey97z9r8s.cloudfront.net",
   "fidant.org": "d2mgy0aza1ojnw.cloudfront.net",
 };
+
+// Copied by hand from FidantPages' fidant.se distribution; FidantPagesBucket's policy lets only it read.
+export const siteDistributionId = "ETXWPGVQKWFNJ";
 
 // Copied by hand from `aws route53 list-hosted-zones --profile fidant-dns`; FidantDnssec signs these.
 export const hostedZoneIds: Record<string, string> = {

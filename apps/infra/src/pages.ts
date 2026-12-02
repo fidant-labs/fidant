@@ -1,17 +1,34 @@
 import { fileURLToPath } from "node:url";
-import { CfnOutput, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { Aws, CfnOutput, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as iam from "aws-cdk-lib/aws-iam";
 import * as pricingplanmanager from "aws-cdk-lib/aws-pricingplanmanager";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import type { Construct } from "constructs";
-import { pagesBucket, primaryDomain, signalName, signals, zoneNames } from "./config.ts";
+import {
+  euPagesBucket,
+  pagesBucket,
+  primaryDomain,
+  signalName,
+  signals,
+  siteDistributionId,
+  zoneNames,
+} from "./config.ts";
 
 export const edgeFunctionFile = fileURLToPath(new URL("../edge/site.js", import.meta.url));
 
 export type PagesStackProps = StackProps & { certificateIds: Record<string, string> };
+
+const pagesBucketProps: s3.BucketProps = {
+  versioned: true,
+  blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+  encryption: s3.BucketEncryption.S3_MANAGED,
+  enforceSSL: true,
+  removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+};
 
 export class PagesStack extends Stack {
   constructor(scope: Construct, id: string, props: PagesStackProps) {
@@ -19,12 +36,10 @@ export class PagesStack extends Stack {
 
     const bucket = new s3.Bucket(this, "Pages", {
       bucketName: pagesBucket(this.account),
-      versioned: true,
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      removalPolicy: RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
+      ...pagesBucketProps,
     });
+    // Kept when the origin moves to FidantPagesBucket, since edges can still read here until then (0045).
+    bucket.policy?.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     for (const zone of zoneNames) {
       const name = zone.replace(/(^|\.)(\w)/g, (_, _dot, letter: string) => letter.toUpperCase());
@@ -110,5 +125,29 @@ export class PagesStack extends Stack {
         value: distribution.distributionDomainName,
       });
     }
+  }
+}
+
+export class PagesBucketStack extends Stack {
+  constructor(scope: Construct, id: string, props: StackProps) {
+    super(scope, id, props);
+
+    const bucket = new s3.Bucket(this, "Pages", {
+      bucketName: euPagesBucket(this.account),
+      ...pagesBucketProps,
+    });
+    // Written here because CDK's own grant would need a reference across stacks and regions.
+    bucket.addToResourcePolicy(
+      new iam.PolicyStatement({
+        principals: [new iam.ServicePrincipal("cloudfront.amazonaws.com")],
+        actions: ["s3:GetObject", "s3:ListBucket"],
+        resources: [bucket.arnForObjects("*"), bucket.bucketArn],
+        conditions: {
+          StringEquals: {
+            "AWS:SourceArn": `arn:${Aws.PARTITION}:cloudfront::${Aws.ACCOUNT_ID}:distribution/${siteDistributionId}`,
+          },
+        },
+      }),
+    );
   }
 }
