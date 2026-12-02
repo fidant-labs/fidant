@@ -156,9 +156,10 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
 
 // Today a recipient that can use only the relay can't reach the command: after the stall the
 // command's own connection gets TURN, but the recipient's page joins again without it, so it has
-// no candidate at all, and the command's relay is never asked to permit an address. FID-564 (the
-// recipient reserves its own relay address on a granted join) and FID-533 (an ICE restart in the
-// command) turn this into a delivery; this test then changes with them.
+// no candidate at all, and the command's relay is never asked to permit an address. FID-533 didn't
+// change that: the command still can't restart ICE and recovers a drop with a new attempt
+// (decision 0050), which joins as this one does. FID-564 (the recipient reserves its own relay
+// address on a granted join) turns this into a delivery; this test then changes with it.
 test("a recipient that can use only the relay can't reach the fidant command yet", async ({
   actor,
   leaks,
