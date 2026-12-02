@@ -1082,10 +1082,154 @@ test("the CI role may only assume its own account's CDK bootstrap roles", () => 
   ]);
 });
 
+test("FidantCi in each account holds the deploy boundary, attached to nothing, the same in both apart from the account, within IAM's size limit", () => {
+  const boundary = `arn:aws:iam::${pocAccount}:policy/fidant-deploy-boundary`;
+  const expected = {
+    Description: "",
+    ManagedPolicyName: "fidant-deploy-boundary",
+    Path: "/",
+    PolicyDocument: {
+      Version: "2012-10-17",
+      Statement: [
+        { Action: "*", Effect: "Allow", Resource: "*" },
+        {
+          Action: [
+            "iam:CreateRole",
+            "iam:CreateUser",
+            "iam:PutRolePolicy",
+            "iam:AttachRolePolicy",
+            "iam:DetachRolePolicy",
+            "iam:DeleteRolePolicy",
+            "iam:PutUserPolicy",
+            "iam:AttachUserPolicy",
+            "iam:DetachUserPolicy",
+            "iam:DeleteUserPolicy",
+            "iam:PutRolePermissionsBoundary",
+            "iam:PutUserPermissionsBoundary",
+            "iam:UpdateAssumeRolePolicy",
+            "iam:UpdateRole",
+            "iam:UpdateRoleDescription",
+            "iam:DeleteRole",
+          ],
+          Condition: { StringNotEquals: { "iam:PermissionsBoundary": boundary } },
+          Effect: "Deny",
+          Resource: "*",
+        },
+        {
+          Action: ["iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary"],
+          Effect: "Deny",
+          Resource: "*",
+        },
+        {
+          Action: [
+            "iam:CreatePolicyVersion",
+            "iam:DeletePolicy",
+            "iam:DeletePolicyVersion",
+            "iam:SetDefaultPolicyVersion",
+          ],
+          Effect: "Deny",
+          Resource: boundary,
+        },
+        {
+          NotAction: ["iam:Get*", "iam:List*", "iam:PassRole"],
+          Effect: "Deny",
+          Resource: [
+            `arn:aws:iam::${pocAccount}:role/fidant-*`,
+            `arn:aws:iam::${pocAccount}:role/cdk-*`,
+            `arn:aws:iam::${pocAccount}:role/OrganizationAccountAccessRole`,
+            `arn:aws:iam::${pocAccount}:role/aws-reserved/*`,
+          ],
+        },
+        {
+          Action: ["iam:PassRole", "s3:*", "ecr:*", "ssm:*"],
+          Effect: "Deny",
+          Resource: [
+            `arn:aws:iam::${pocAccount}:role/cdk-fidantci-*`,
+            "arn:aws:s3:::cdk-fidantci-*",
+            `arn:aws:ecr:*:${pocAccount}:repository/cdk-fidantci-*`,
+            `arn:aws:ssm:*:${pocAccount}:parameter/cdk-bootstrap/fidantci/*`,
+          ],
+        },
+        {
+          NotAction: [
+            "cloudformation:Describe*",
+            "cloudformation:Get*",
+            "cloudformation:List*",
+            "cloudformation:Detect*",
+          ],
+          Effect: "Deny",
+          Resource: [
+            `arn:aws:cloudformation:*:${pocAccount}:stack/FidantCi/*`,
+            `arn:aws:cloudformation:*:${pocAccount}:stack/CDKToolkit/*`,
+            `arn:aws:cloudformation:*:${pocAccount}:stack/CDKToolkitFidantCi/*`,
+          ],
+        },
+        {
+          Action: ["cloudformation:CreateStackRefactor", "cloudformation:ExecuteStackRefactor"],
+          Effect: "Deny",
+          Resource: "*",
+        },
+        {
+          Action: [
+            "iam:CreateAccessKey",
+            "iam:CreateLoginProfile",
+            "iam:UpdateLoginProfile",
+            "iam:CreateServiceSpecificCredential",
+            "iam:ResetServiceSpecificCredential",
+            "iam:UploadSSHPublicKey",
+            "iam:UploadSigningCertificate",
+          ],
+          Effect: "Deny",
+          Resource: "*",
+        },
+        {
+          Action: [
+            "organizations:*",
+            "account:CloseAccount",
+            "account:PutAlternateContact",
+            "account:DeleteAlternateContact",
+            "account:PutContactInformation",
+            "account:PutAccountName",
+            "account:EnableRegion",
+            "account:DisableRegion",
+            "account:StartPrimaryEmailUpdate",
+            "account:AcceptPrimaryEmailUpdate",
+            "iam:CreateAccountAlias",
+            "iam:DeleteAccountAlias",
+            "iam:UpdateAccountPasswordPolicy",
+            "iam:DeleteAccountPasswordPolicy",
+            "iam:UpdateAccountEmailAddress",
+            "iam:UpdateAccountName",
+          ],
+          Effect: "Deny",
+          Resource: "*",
+        },
+        {
+          Action: ["iam:*OpenIDConnectProvider*", "iam:*SAMLProvider*", "rolesanywhere:*"],
+          Effect: "Deny",
+          Resource: "*",
+        },
+      ],
+    },
+  };
+  const [poc, dns] = [pocAccount, dnsAccount].map((currentAccount) => {
+    const policies = Object.values(
+      ciTemplate(currentAccount).findResources("AWS::IAM::ManagedPolicy"),
+    );
+    assert.equal(policies.length, 1, currentAccount);
+    return policies[0]?.Properties;
+  });
+  assert.deepEqual(poc, expected);
+  assert.deepEqual(dns, JSON.parse(JSON.stringify(poc).replaceAll(pocAccount, dnsAccount)));
+  for (const properties of [poc, dns]) {
+    assert.ok(JSON.stringify(properties.PolicyDocument).length <= 6144);
+  }
+});
+
 test("only a job of release-jobs.yml on main, in the app environment, can assume the release role, which only fidant-poc has", () => {
   assert.doesNotMatch(JSON.stringify(ciTemplate(dnsAccount).toJSON()), /fidant-release|:app"/);
   const ci = ciTemplate(pocAccount);
-  ci.resourceCountIs("AWS::IAM::ManagedPolicy", 0);
+  ci.resourceCountIs("AWS::IAM::ManagedPolicy", 1);
   const [providerId] = Object.keys(ci.findResources("AWS::IAM::OIDCProvider"));
   const [, role] = roleNamed(ci, "fidant-release");
   assert.deepEqual(role.Properties, {
