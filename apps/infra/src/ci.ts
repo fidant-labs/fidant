@@ -5,12 +5,12 @@ import {
   deployBoundary,
   euPagesBucket,
   imageRepository,
-  pagesBucket,
   releaseRoleName,
   releaseSessionSeconds,
   releaseWorkflow,
   signalCluster,
   signalService,
+  siteDistributionId,
 } from "./config.ts";
 
 const issuer = "token.actions.githubusercontent.com";
@@ -93,11 +93,12 @@ export class CiStack extends Stack {
         }),
         new iam.PolicyStatement({
           actions: ["s3:PutObject"],
-          resources: [
-            `arn:aws:s3:::${pagesBucket(this.account)}/*`,
-            `arn:aws:s3:::${euPagesBucket(this.account)}/*`,
-          ],
+          resources: [`arn:aws:s3:::${euPagesBucket(this.account)}/*`],
           conditions: { StringEquals: { "s3:ResourceAccount": this.account } },
+        }),
+        new iam.PolicyStatement({
+          actions: ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"],
+          resources: [`arn:aws:cloudfront::${this.account}:distribution/${siteDistributionId}`],
         }),
         new iam.PolicyStatement({
           actions: ["cloudformation:DescribeStacks"],
