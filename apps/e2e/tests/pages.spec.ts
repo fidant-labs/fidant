@@ -37,6 +37,30 @@ test.describe("without JavaScript", () => {
   });
 });
 
+test("the send page fetches the same fonts whatever the file is called", async ({ page }) => {
+  const fonts: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (/^\/assets\/geist-.*\.woff2$/.test(pathname)) {
+      fonts.push(pathname.slice("/assets/".length));
+    }
+  });
+  await page.goto("/send/file");
+  await page.evaluate(() => document.fonts.ready);
+  expect(fonts.map((name) => name.split("-").slice(0, 2).join("-")).sort()).toEqual([
+    "geist-core",
+    "geist-rest",
+  ]);
+  const before = [...fonts];
+  const name = "Łódź Müller Жук.pdf";
+  await page
+    .getByLabel("Choose a file")
+    .setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
+  await expect(page.getByText(name).first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(fonts).toEqual(before);
+});
+
 test("every page in the sitemap answers with its own canonical", async ({ request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1] ?? "");
