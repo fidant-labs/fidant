@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { canaryFile, expect } from "../src/fixtures.ts";
+import { base32Token } from "../src/leaks/canary.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { download, sha256Hex, test } from "../src/transfer.ts";
 
@@ -13,26 +14,29 @@ import { download, sha256Hex, test } from "../src/transfer.ts";
 // (0001's "Signaling frames" point, decision 0049): its reach check and every signaling frame
 // both ways are recorded as the actor "command", scanned by the leak check and checked against
 // the protocol. Its stdout and stderr are scanned too, in memory, with the link allowed once on
-// stdout. The recipient opens the same link at the stack itself, in a recorded browser.
+// stdout. The recipient opens the same link at the stack itself, in a recorded browser. With
+// `--secret`, the command sends a secret text it reads from a pipe instead of a file.
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 // FIDANT_E2E_CLI names an installed `fidant` instead, such as one from the release tarball (FID-527).
 const command = process.env.FIDANT_E2E_CLI;
 
 /**
- * Starts the command at `origin`, adding the PEM certificate `cert` to the roots it trusts. `link`
- * resolves with the link it prints; `exited` resolves once the process has ended and its output is
- * complete.
+ * Starts the command with `-y` at `origin` and the further arguments `rest`, adding the PEM
+ * certificate `cert` to the roots it trusts. With `stdin`, the command reads it from a pipe that
+ * ends after it; without, its stdin is closed. `link` resolves with the link it prints; `exited`
+ * resolves once the process has ended and its output is complete.
  */
-function startCommand(origin: string, cert: string, path: string) {
-  const args = ["-y", "--origin", origin, path];
+function startCommand(origin: string, cert: string, rest: string[], stdin?: string) {
+  const args = ["-y", "--origin", origin, ...rest];
   const [file, argv] = command ? [command, args] : [process.execPath, [main, ...args]];
   const child: ChildProcess = spawn(file, argv, {
     // The proxy's throwaway certificate, not the stack's: the command doesn't trust the stack's
     // own certificate, so it reaches the stack only through the proxy.
     env: { ...process.env, NODE_EXTRA_CA_CERTS: cert },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   });
+  child.stdin?.end(stdin);
   let stdout = "";
   let stderr = "";
   child.stdout?.on("data", (data: Buffer) => {
@@ -77,7 +81,7 @@ test("the fidant command sends a file to the receive page", async ({
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
     const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
-    command = startCommand(proxy.origin, proxy.cert, path);
+    command = startCommand(proxy.origin, proxy.cert, [path]);
     printed = await command.link;
     const link = new URL(printed);
     expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
@@ -174,5 +178,66 @@ test("the fidant command sends a file to the receive page", async ({
       leaks.capture(commandOutputCaptures("command", ended, printed));
     }
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the fidant command sends a secret text from stdin to the receive page", async ({
+  actor,
+  leaks,
+  canary,
+  baseURL,
+  observed,
+  recordingProxy,
+}) => {
+  // Multi-line and not ASCII, as on /send/secret, and long enough that any 16 bytes of it count.
+  const random = canary.fork("text");
+  const text = `${base32Token(random, 40)}\n${base32Token(random, 40)} åäö €`;
+  leaks.watchContent("text", text);
+  let command: ReturnType<typeof startCommand> | undefined;
+  let printed: string | undefined;
+  try {
+    const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
+    // The command drops the one line break that ends the piped text.
+    command = startCommand(proxy.origin, proxy.cert, ["--secret"], `${text}\n`);
+    printed = await command.link;
+    const link = new URL(printed);
+    expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
+    const secret = link.hash.slice(1);
+    expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
+    leaks.watchKey("link secret from the command", secret);
+
+    // The recipient opens the link at the stack itself, not through the command's proxy.
+    const { page } = await actor("recipient");
+    await page.goto(new URL(link.pathname + link.hash, baseURL).href);
+    await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeVisible();
+    await page.getByRole("button", { name: "Show", exact: true }).click();
+    const shown = page.getByRole("region", { name: "The secret", exact: true });
+    await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
+
+    const ended = await command.exited;
+    expect(ended.code, ended.stderr).toBe(0);
+    expect(ended.stderr).toContain("Delivered");
+    // The link goes to stdout once, and nothing else does; the text goes nowhere on screen.
+    expect(ended.stdout.trim()).toBe(printed);
+    expect(ended.stderr).not.toContain(secret);
+    expect(ended.stdout).not.toContain(text);
+    expect(ended.stderr).not.toContain(text);
+
+    // Guards that the proxy saw the command's signaling, so the leak and shape checks had it to scan.
+    const signal = `${proxy.origin.replace(/^https:/, "wss:")}/signal`;
+    await expect
+      .poll(async () =>
+        (await observed("command").records()).some(
+          (record) => record.type === "websocket-close" && record.url === signal,
+        ),
+      )
+      .toBe(true);
+  } finally {
+    if (command) {
+      command.child.kill();
+      const ended = await command.exited;
+      // In memory only, never written to observations/; the link may appear once, on stdout.
+      leaks.capture(commandOutputCaptures("command", ended, printed));
+    }
   }
 });
