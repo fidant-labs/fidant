@@ -95,12 +95,24 @@ export type SecretPromptIo = {
   /** Where the signal and crash handlers go. */
   events: Pick<NodeJS.Process, "once" | "off">;
   exit(code: number): void;
+  /** The timer the quiet period after the input's end runs on. */
+  timers: {
+    set(run: () => void, ms: number): unknown;
+    clear(timer: unknown): void;
+  };
 };
 
 export type PromptResult = { text: string } | { cancelled: "ctrl-c" | "eof" };
 
 /** Exit codes after a signal, as a shell reports them: 128 and the signal's number. */
 const SIGNAL_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
+
+/**
+ * How long the prompt keeps reading and discarding input after Enter or a cancel. A terminal
+ * without bracketed paste delivers a long paste in several reads; the ones after the first
+ * line break would otherwise wait in the tty for the menu, or the shell, to read them.
+ */
+export const QUIET_MS = 100;
 
 const PASTE_ON = "\x1b[?2004h";
 const PASTE_OFF = "\x1b[?2004l";
@@ -127,11 +139,18 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     stderr = process.stderr,
     events = process,
     exit = (code: number) => process.exit(code),
+    timers = {
+      set: (run: () => void, ms: number): unknown => setTimeout(run, ms),
+      clear: (timer: unknown) => clearTimeout(timer as NodeJS.Timeout),
+    },
   } = io;
   const decoder = new StringDecoder("utf8");
   let text = "";
   let pasting = false;
-  /** The end of the last chunk that may be the start of a sequence the next chunk finishes. */
+  /**
+   * The end of the last chunk that the next chunk may finish: inside a paste, a cut-off end
+   * marker or a "\r" whose "\n" is to come; outside one, a cut-off PASTE_START.
+   */
   let carry = "";
   let settle: (result: PromptResult) => void = () => {};
   const done = new Promise<PromptResult>((resolve) => {
@@ -151,7 +170,16 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
 
   /** Handles one chunk of input. Returns once the input has ended. */
   const take = (input: string): PromptResult | undefined => {
-    let rest = carry + input;
+    let rest = input;
+    if (pasting) {
+      rest = carry + input;
+    } else if (carry !== "" && (carry + input).startsWith(PASTE_START)) {
+      rest = carry + input;
+    } else if (carry !== "" && cutOff(carry + input, PASTE_START)) {
+      rest = carry + input;
+    }
+    // Outside a paste a carry that the input doesn't continue into PASTE_START was a key
+    // press, such as Alt+O; it is dropped and the input is handled from its start.
     carry = "";
     while (rest.length > 0) {
       if (pasting) {
@@ -197,18 +225,28 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
           return { cancelled: "eof" };
         }
         rest = rest.slice(1);
-      } else if (rest.startsWith("\x1b[") || rest.startsWith("\x1bO")) {
-        // An escape sequence (arrows, function keys): skip it whole, or wait for its end.
-        const end = rest.slice(2).search(/[@-~]/);
-        if (end === -1) {
-          carry = rest;
-          rest = "";
-        } else {
-          rest = rest.slice(end + 3);
-        }
-      } else if (rest === "\x1b") {
+      } else if (cutOff(rest, PASTE_START)) {
+        // Only the paste markers, which wrap long data, are split across reads; keep back
+        // what may be the start of one, a lone Escape included.
         carry = rest;
         rest = "";
+      } else if (rest.startsWith("\x1b[") || rest.startsWith("\x1bO")) {
+        // An escape sequence (arrows, function keys): skip it whole. It ends at a final
+        // byte (0x40-0x7E) and holds only parameter and intermediate bytes (0x20-0x3F)
+        // before that; any other byte, Enter and Ctrl-C included, ends it as broken and is
+        // handled as a key. Terminals write a whole sequence at once, so one that is cut
+        // off at a chunk's end was a key press such as Alt+O: it is dropped, not carried.
+        let at = 2;
+        while (at < rest.length && rest.charCodeAt(at) >= 0x20 && rest.charCodeAt(at) <= 0x3f) {
+          at++;
+        }
+        if (at === rest.length) {
+          rest = "";
+        } else if (rest.charCodeAt(at) <= 0x7e && rest.charCodeAt(at) >= 0x40) {
+          rest = rest.slice(at + 1);
+        } else {
+          rest = rest.slice(at);
+        }
       } else {
         const char = String.fromCodePoint(rest.codePointAt(0) as number);
         if (!control(char)) {
@@ -221,14 +259,30 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
   };
 
   let ended = false;
+  let quiet: unknown;
+  /** Waits for QUIET_MS without input, then lets the prompt end. */
+  const wait = (result: PromptResult) => {
+    if (quiet !== undefined) {
+      timers.clear(quiet);
+    }
+    quiet = timers.set(() => {
+      quiet = undefined;
+      settle(result);
+    }, QUIET_MS);
+  };
+  let result: PromptResult | undefined;
   const onData = (data: Buffer | string) => {
     if (ended) {
+      // After the end, in raw mode still, input is read and dropped, not even decoded,
+      // until none has come for QUIET_MS. It never reaches the tty's echo or a later reader.
+      wait(result as PromptResult);
       return;
     }
-    const result = take(typeof data === "string" ? data : decoder.write(data));
-    if (result) {
+    const taken = take(typeof data === "string" ? data : decoder.write(data));
+    if (taken) {
       ended = true;
-      settle(result);
+      result = taken;
+      wait(taken);
     }
   };
 
@@ -239,6 +293,10 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
       return;
     }
     restored = true;
+    if (quiet !== undefined) {
+      timers.clear(quiet);
+      quiet = undefined;
+    }
     stdin.off("data", onData);
     try {
       stdin.setRawMode(false);
@@ -287,11 +345,11 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     stderr.write(`${PASTE_ON}${PROMPT}`);
     stdin.on("data", onData);
     stdin.resume();
-    const result = await done;
-    if ("cancelled" in result) {
+    const final = await done;
+    if ("cancelled" in final) {
       stderr.write("\r\n");
     }
-    return result;
+    return final;
   } finally {
     text = "";
     unlisten();

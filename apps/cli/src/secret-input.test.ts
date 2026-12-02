@@ -7,6 +7,7 @@ import {
   MAX_SECRET_BYTES,
   PROMPT,
   promptSecret,
+  QUIET_MS,
   readSecretStream,
   type SecretPromptIo,
   secretFromBytes,
@@ -122,6 +123,28 @@ function fakeIo() {
   const stderr = { write: (text: string) => writes.push(text) > 0 };
   const events = new EventEmitter();
   const exits: number[] = [];
+  /** A timer that runs only when the test says the quiet period has passed. */
+  const timers: { id: number; run: () => void; ms: number }[] = [];
+  let timerId = 0;
+  const scheduler = {
+    set: (run: () => void, ms: number) => {
+      const id = ++timerId;
+      timers.push({ id, run, ms });
+      return id;
+    },
+    clear: (id: unknown) => {
+      const at = timers.findIndex((timer) => timer.id === id);
+      if (at !== -1) {
+        timers.splice(at, 1);
+      }
+    },
+  };
+  /** Lets the quiet period after the prompt's end pass. */
+  const quiet = () => {
+    for (const timer of timers.splice(0)) {
+      timer.run();
+    }
+  };
   const io = {
     stdin,
     stderr,
@@ -129,6 +152,7 @@ function fakeIo() {
     exit: (code: number) => {
       exits.push(code);
     },
+    timers: scheduler,
   } as unknown as SecretPromptIo;
   const type = (...chunks: (string | Buffer)[]) => {
     for (const chunk of chunks) {
@@ -142,7 +166,7 @@ function fakeIo() {
     stdin.listenerCount("data") === 0 &&
     events.eventNames().length === 0 &&
     writes.at(-1)?.endsWith("\x1b[?2004l") === true;
-  return { io, stdin, events, writes, exits, type, restored };
+  return { io, stdin, events, writes, exits, type, restored, quiet, timers };
 }
 
 /** The only things the prompt may write: its own fixed text and a refusal's count. */
@@ -171,6 +195,7 @@ test("the prompt takes typed text up to Enter and echoes none of it", async () =
   assert.ok(fake.stdin.raw);
   assert.equal(fake.writes[0], `\x1b[?2004h${PROMPT}`);
   fake.type("hun", "ter", "2", "\r", "ignored");
+  fake.quiet();
   assert.deepEqual(await result, { text: "hunter2" });
   assert.ok(fake.restored());
   assertNothingShown(fake.writes);
@@ -180,6 +205,7 @@ test("Backspace removes the last character, a whole emoji included", async () =>
   const fake = fakeIo();
   const result = promptSecret(fake.io);
   fake.type("ab😀", "\x7f", "c\x7f\bz\r");
+  fake.quiet();
   assert.deepEqual(await result, { text: "az" });
 });
 
@@ -187,13 +213,15 @@ test("escape sequences and control characters are dropped, tab kept", async () =
   const fake = fakeIo();
   const result = promptSecret(fake.io);
   fake.type("a\x1b[A\x1b[1;5C\x1bOPb\x01\x15\t\x1bc\x04d\r");
+  fake.quiet();
   assert.deepEqual(await result, { text: "ab\tcd" });
 });
 
-test("an escape sequence cut across two chunks is still dropped", async () => {
+test("an escape sequence that ends a chunk is dropped whole, and the next chunk is typed", async () => {
   const fake = fakeIo();
   const result = promptSecret(fake.io);
-  fake.type("a\x1b", "[1;", "5Cb\r");
+  fake.type("a\x1b[1;5C", "b\r");
+  fake.quiet();
   assert.deepEqual(await result, { text: "ab" });
 });
 
@@ -202,6 +230,7 @@ test("a UTF-8 character cut across two chunks is kept whole", async () => {
   const result = promptSecret(fake.io);
   const euro = Buffer.from("€", "utf8");
   fake.type(euro.subarray(0, 1), euro.subarray(1), "\r");
+  fake.quiet();
   assert.deepEqual(await result, { text: "€" });
 });
 
@@ -209,6 +238,7 @@ test("a bracketed paste keeps its line breaks as \\n until Enter", async () => {
   const fake = fakeIo();
   const result = promptSecret(fake.io);
   fake.type("x\x1b[200~line1\r\nline2\rline3\nend\x1b[201~y\r");
+  fake.quiet();
   assert.deepEqual(await result, { text: "xline1\nline2\nline3\nendy" });
   assertNothingShown(fake.writes);
 });
@@ -217,6 +247,7 @@ test("a paste cut across chunks, at a CRLF and inside its end marker, stays whol
   const fake = fakeIo();
   const result = promptSecret(fake.io);
   fake.type("\x1b[20", "0~a\r", "\nb\x1b[2", "01~", "\r");
+  fake.quiet();
   assert.deepEqual(await result, { text: "a\nb" });
 });
 
@@ -224,6 +255,7 @@ test("without bracketed paste the input ends at the first line break", async () 
   const fake = fakeIo();
   const result = promptSecret(fake.io);
   fake.type("first\rsecond\r");
+  fake.quiet();
   assert.deepEqual(await result, { text: "first" });
 });
 
@@ -231,6 +263,7 @@ test("Ctrl-C cancels and gives the terminal back", async () => {
   const fake = fakeIo();
   const result = promptSecret(fake.io);
   fake.type("secret", "\x03");
+  fake.quiet();
   assert.deepEqual(await result, { cancelled: "ctrl-c" });
   assert.ok(fake.restored());
   assertNothingShown(fake.writes);
@@ -240,12 +273,14 @@ test("Ctrl-D cancels on an empty input and is dropped otherwise", async () => {
   const empty = fakeIo();
   const cancelled = promptSecret(empty.io);
   empty.type("\x04");
+  empty.quiet();
   assert.deepEqual(await cancelled, { cancelled: "eof" });
   assert.ok(empty.restored());
 
   const typed = fakeIo();
   const result = promptSecret(typed.io);
   typed.type("a\x04b\r");
+  typed.quiet();
   assert.deepEqual(await result, { text: "ab" });
 });
 
@@ -256,6 +291,7 @@ test("an empty or too long secret is refused and asked for again", async () => {
   const long = "q".repeat(10_001);
   fake.type(`\x1b[200~${long}\x1b[201~`, "\r");
   fake.type("kept\r");
+  fake.quiet();
   assert.deepEqual(await result, { text: "kept" });
   const shown = fake.writes.join("");
   assert.ok(shown.includes("Nothing to send: the secret is empty."));
@@ -302,4 +338,113 @@ test("the terminal is given back when the prompt itself throws", async () => {
   assert.ok(fake.stdin.paused);
   assert.equal(fake.events.eventNames().length, 0);
   assert.ok(fake.writes.at(-1)?.endsWith("\x1b[?2004l"));
+});
+
+test("a lone Escape is a key press of its own and swallows nothing after it", async () => {
+  const keys = [
+    [["\x1b", "O", "s", "l", "o", "\r"], "Oslo"],
+    [["a", "\x1b", "[", "\r"], "a"],
+    [["a", "\x1b", "\r"], "a"],
+    [["\x1b", "x", "\r"], "x"],
+  ] as const;
+  for (const [chunks, text] of keys) {
+    const fake = fakeIo();
+    const result = promptSecret(fake.io);
+    fake.type(...chunks);
+    fake.quiet();
+    assert.deepEqual(await result, { text }, JSON.stringify(chunks));
+  }
+});
+
+test("a key press such as Alt+O or Alt+[ at a chunk's end swallows no later key", async () => {
+  const keys = [
+    [["\x1bO", "s", "x", "\r"], "sx"],
+    [["\x1b[", "1", "2", "a", "b", "\r"], "12ab"],
+    [["a\x1bO", "b\r"], "ab"],
+  ] as const;
+  for (const [chunks, text] of keys) {
+    const fake = fakeIo();
+    const result = promptSecret(fake.io);
+    fake.type(...chunks);
+    fake.quiet();
+    assert.deepEqual(await result, { text }, JSON.stringify(chunks));
+  }
+});
+
+test("a paste start cut at any position still starts the paste", async () => {
+  const whole = "\x1b[200~line1\rline2\x1b[201~\r";
+  for (let at = 1; at < "\x1b[200~".length; at++) {
+    const fake = fakeIo();
+    const result = promptSecret(fake.io);
+    fake.type(whole.slice(0, at), whole.slice(at));
+    fake.quiet();
+    assert.deepEqual(await result, { text: "line1\nline2" }, `cut at ${at}`);
+  }
+  const split = fakeIo();
+  const result = promptSecret(split.io);
+  split.type("\x1b", "[200~line1\rline2\x1b[201~", "\r");
+  split.quiet();
+  assert.deepEqual(await result, { text: "line1\nline2" });
+});
+
+test("Enter and Ctrl-C end a broken escape sequence and are handled as keys", async () => {
+  const sent = fakeIo();
+  const first = promptSecret(sent.io);
+  sent.type("a\x1b[\rb\r");
+  sent.quiet();
+  assert.deepEqual(await first, { text: "a" });
+
+  const ctrlC = fakeIo();
+  const second = promptSecret(ctrlC.io);
+  ctrlC.type("a", "\x1b", "\x03");
+  ctrlC.quiet();
+  assert.deepEqual(await second, { cancelled: "ctrl-c" });
+
+  const split = fakeIo();
+  const third = promptSecret(split.io);
+  split.type("a\x1b[1;", "\x03");
+  split.quiet();
+  assert.deepEqual(await third, { cancelled: "ctrl-c" });
+});
+
+test("input after Enter, in later reads of one paste, is discarded until a quiet period", async () => {
+  const fake = fakeIo();
+  let settled = false;
+  const result = promptSecret(fake.io).then((value) => {
+    settled = true;
+    return value;
+  });
+  fake.type("first\r");
+  fake.type("second line", "\r", "third");
+  await Promise.resolve();
+  assert.ok(!settled);
+  // Still raw, still reading, so the tty neither echoes the rest nor keeps it for a reader.
+  assert.ok(fake.stdin.raw);
+  assert.equal(fake.stdin.listenerCount("data"), 1);
+  assert.ok(!fake.restored());
+  assert.equal(fake.timers.length, 1);
+  assert.equal(fake.timers[0]?.ms, QUIET_MS);
+  fake.quiet();
+  assert.deepEqual(await result, { text: "first" });
+  assert.ok(fake.restored());
+  assertNothingShown(fake.writes);
+  assert.ok(!fake.writes.join("").includes("second"));
+});
+
+test("a cancel waits out the quiet period too, and a signal during it still restores", async () => {
+  const fake = fakeIo();
+  const result = promptSecret(fake.io);
+  fake.type("x\x03", "rest of a paste");
+  assert.ok(fake.stdin.raw);
+  fake.quiet();
+  assert.deepEqual(await result, { cancelled: "ctrl-c" });
+  assert.ok(fake.restored());
+
+  const killed = fakeIo();
+  void promptSecret(killed.io);
+  killed.type("x\r");
+  killed.events.emit("SIGHUP", "SIGHUP");
+  assert.deepEqual(killed.exits, [129]);
+  assert.ok(killed.restored() || (!killed.stdin.raw && killed.stdin.listenerCount("data") === 0));
+  assert.equal(killed.timers.length, 0);
 });
