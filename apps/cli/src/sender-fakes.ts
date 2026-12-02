@@ -162,9 +162,14 @@ export function silentChannel(): RTCDataChannel {
 /**
  * An open data channel whose recipient accepts the file and then grants `credit` CHUNKs, none
  * by default: the transfer reaches "receiving" and stays there once the credit is used. It never
- * sends a RECEIPT. `secret` is the link's, `attempt` the join's.
+ * sends a RECEIPT. `offset` is the ACCEPT's. `secret` is the link's, `attempt` the join's.
  */
-export function acceptingChannel(secret: string, attempt: string, credit = 0): RTCDataChannel {
+export function acceptingChannel(
+  secret: string,
+  attempt: string,
+  credit = 0,
+  offset = 0,
+): RTCDataChannel {
   const target = new EventTarget();
   let reader: FrameReader | undefined;
   let writer: FrameWriter | undefined;
@@ -178,7 +183,7 @@ export function acceptingChannel(secret: string, attempt: string, credit = 0): R
     }
     const frame = await reader.decrypt(data);
     if (frame.kind === SenderKind.META && writer) {
-      const accept = await writer.encrypt(RecipientKind.ACCEPT, encodeAccept(0));
+      const accept = await writer.encrypt(RecipientKind.ACCEPT, encodeAccept(offset));
       target.dispatchEvent(new MessageEvent("message", { data: accept.buffer }));
       if (credit > 0) {
         const grant = await writer.encrypt(RecipientKind.CREDIT, encodeCredit(credit));

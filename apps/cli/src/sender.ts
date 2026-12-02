@@ -285,8 +285,15 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           },
           () => {
             if (!connection.abort.signal.aborted) {
-              // Asks the recipient's page to join again as a new attempt, as the page would restart ICE.
-              dispatch({ type: "dropped", linkId, rejoin: true });
+              // A lost channel (it is closing or closed by the time its close event rejects the
+              // send) asks the recipient's page to join again as a new attempt, as the page would
+              // restart ICE. A protocol failure on an open channel, such as a bad ACCEPT offset,
+              // would only repeat on a new attempt: it ends as a plain drop, whose `close` effect
+              // closes the peer, which then reports no onClose.
+              const lost = channel.readyState !== "open";
+              dispatch(
+                lost ? { type: "dropped", linkId, rejoin: true } : { type: "dropped", linkId },
+              );
             }
           },
         );

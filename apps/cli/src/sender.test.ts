@@ -215,6 +215,44 @@ test("a join again once the file is on its way asks for a new attempt, which get
   await statusOf(h, "receiving");
 });
 
+test("a bad ACCEPT offset ends the attempt as a drop, not a new attempt", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const first = await h.join(linkId, ATTEMPT);
+  const before = h.sent.length;
+  // An offset that is not a chunk boundary of the file: sendFile rejects with the channel open.
+  first.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 1), openInfo("direct"));
+  await statusOf(h, "waiting");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "drop" }],
+  );
+  assert.equal(first.closed, true);
+});
+
+test("a channel that closes mid-transfer asks for a new attempt", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const first = await h.join(linkId, ATTEMPT);
+  const channel = acceptingChannel(secret, ATTEMPT);
+  first.onOpen?.(channel, openInfo("direct"));
+  await statusOf(h, "receiving");
+  const before = h.sent.length;
+  Object.assign(channel, { readyState: "closed" });
+  channel.dispatchEvent(new Event("close"));
+  await statusOf(h, "waiting");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" }],
+  );
+});
+
 test("a join again while connecting changes nothing and tries no ICE restart", async () => {
   const h = await start(true);
   h.open();

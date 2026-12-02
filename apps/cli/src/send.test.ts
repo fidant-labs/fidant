@@ -167,8 +167,19 @@ test("the progress handed on never goes back when a drop starts a new attempt", 
     sentAll = resolve;
   });
   const abort = new AbortController();
+  // Resolves when the second attempt reports "Connected… Sending…", after its ACCEPT.
+  let connected = 0;
+  let secondSending: () => void = () => {};
+  const secondReceiving = new Promise<void>((resolve) => {
+    secondSending = resolve;
+  });
   const r = await run({
     signal: abort.signal,
+    log(line) {
+      if (line.startsWith("Connected") && ++connected === 2) {
+        secondSending();
+      }
+    },
     onProgress(sent) {
       progress.push(sent);
       if (sent === 5) {
@@ -187,8 +198,9 @@ test("the progress handed on never goes back when a drop starts a new attempt", 
     const attempt = `${"B".repeat(21)}A`;
     const second = await r.f.join(r.linkId, attempt);
     second.onOpen?.(acceptingChannel(secret, attempt), openInfo());
-    // Past a few progress reports of the new attempt, which stays at ACCEPT's offset 0.
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    // The new attempt is receiving from ACCEPT's offset 0: no report of it may lower the progress.
+    await secondReceiving;
+    await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(progress, [0, 5]);
   } finally {
     abort.abort();
