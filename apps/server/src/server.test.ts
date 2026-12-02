@@ -38,7 +38,11 @@ for (const page of [
   "how/index",
   "sv/index",
   "sv/om/index",
+  "send/index",
+  "send/file/index",
   "send/secret/index",
+  "sv/skicka/index",
+  "sv/skicka/fil/index",
   "sv/skicka/hemlighet/index",
   "sv/sa-fungerar-det/lamnas-kvar/index",
   "404",
@@ -85,6 +89,42 @@ test("serves the front page with security headers", async () => {
     res.headers.get("content-security-policy") ?? "",
     /default-src 'self'; img-src 'self' data:;/,
   );
+});
+
+test("only the send page's addresses may connect to https://hooks.slack.com", async () => {
+  const csp =
+    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' http://127.0.0.1:*";
+  for (const path of [
+    "/send",
+    "/send/file",
+    "/send/secret",
+    "/sv/skicka",
+    "/sv/skicka/fil",
+    "/sv/skicka/hemlighet",
+    "/se%6Ed",
+  ]) {
+    const res = await rawGet(path);
+    assert.equal(res.status, 200, path);
+    assert.equal(res.headers["content-security-policy"], `${csp} https://hooks.slack.com`, path);
+  }
+  for (const path of [
+    "/",
+    "/about",
+    "/how",
+    "/sv",
+    "/sv/om",
+    "/send/",
+    "/secret",
+    "/send/secret/x",
+    "/r/abc",
+    "/nope",
+    "/sv/nope",
+    "/assets/app.js",
+    "/favicon.svg",
+  ]) {
+    const res = await rawGet(path);
+    assert.equal(res.headers["content-security-policy"], csp, path);
+  }
 });
 
 test("serves assets with their content type", async () => {
