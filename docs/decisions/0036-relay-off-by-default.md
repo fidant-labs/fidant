@@ -48,12 +48,12 @@ This record amends 0008, 0009, 0015, 0017 (`0017-check-number.md`), 0019, 0024, 
 
 ### How the pages learn that asking is worth it
 
-| Option                                            | For                                                             | Against                                                                                  |
-| ------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Always ask after a stall                          | No server change.                                               | With no relay up, the sender would allow a relay that can't help.                        |
-| A new key on `joined`                             | No new message.                                                 | Every page loaded before the change would ignore every `joined`.                         |
-| A new message, `turn-up`, after `joined` (chosen) | A page loaded before the change drops it and behaves as before. | One more message type.                                                                   |
-| The pages read `/relay-status`                    | No signaling change.                                            | Another request per attempt, and without a relay list it says nothing about `TURN_URLS`. |
+| Option                                            | For                                                             | Against                                                           |
+| ------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Always ask after a stall                          | No server change.                                               | With no relay up, the sender would allow a relay that can't help. |
+| A new key on `joined`                             | No new message.                                                 | Every page loaded before the change would ignore every `joined`.  |
+| A new message, `turn-up`, after `joined` (chosen) | A page loaded before the change drops it and behaves as before. | One more message type.                                            |
+| The pages read `/relay-status`                    | No signaling change.                                            | Another request per attempt.                                      |
 
 ### The direct attempt when the ask shows
 
@@ -106,7 +106,7 @@ The relay is off unless the sender allows it. The checkbox stays, unticked by de
 ### `turn-up`
 
 - After the server has sent both `joined` messages for an attempt whose `turn` is false, it sends `{t: "turn-up", link, attempt}` to both pages when a relay is up.
-- With a relay list, a relay is up as in 0015. Without one, a relay counts as up when the server has a TURN secret and a `turn:` or `turns:` URL. Nothing checks that coturn then, as 0007 says of the URLs.
+- With a relay list, a relay is up as in 0015. Without one, no relay is up.
 - The server mints no credential to find this out.
 - `turn-up` is never logged. `joined` keeps its shape.
 - A repeated `join` (0031) gets no `turn-up`: it comes only after the channel opened, when there is nothing to ask. A takeover's `joined` (0033) gets none either.
@@ -193,12 +193,11 @@ None of them is superseded. Read them with these replacements.
 - The recipient's restart weakens 0017's rule by a bounded amount. Our server forwards `refused`, so on an emailed link it can forge `refused` with `turn` and make the recipient's page connect again without a click, at most 4 times. That is at most 4 more blind guesses, each one in a million, for each time the recipient opens the page or presses "Try again". Past that the page shows a failure and needs a click, as in 0017. The count of these restarts is its own: the email code step, which our server can send the page back to, resets only the count of rejoins after a dropped socket, so forged messages can't combine the two into more restarts. The sender's limit of 5 unconfirmed attempts per link doesn't bound them: someone in the middle can hold one attempt of the sender's open while the recipient's page connects again (0017).
 - No relay up means no `turn-up`, so no ask: the attempt runs to 20 s and both pages show 0008's messages. That covers the local demo, which has no TURN server, a relay that is down, and a relay closed by the cap.
 - A relay that goes down between the ask and the grant isn't noticed. The new attempt gets no credentials, runs to 20 s and ends with the plain "couldn't connect" message. Accepted.
-- Without a relay list, `turn-up` says only that the server has TURN settings, not that coturn answers. An ask can then lead to an attempt that fails after 20 s.
 - The ask depends on both pages measuring 3 s from nearly the same moment. If only the sender's page sees the stall, it asks while the recipient's page still runs its 30 s timeout. The grant then restarts the recipient if it comes within that time. After it, the recipient has seen a failed connection and presses "Try again".
 - Pages loaded before this change:
   - A sender page still sends `turn: true` by default and never sends `turnLinks`, so its sends behave as before until it is reloaded.
   - A recipient page drops `turn-up` and `refused` with `turn`. With a new sender page, it gets no waiting view: it fails after its 30 s timeout and closes its socket, which takes the ask away on the sender's page. Reloading the receive page fixes it.
-  - A server from before this change refuses a `host` with `turnLinks`: it answers `error` `bad-message` and closes the socket. It also never sends `turn-up`, so a page that only ever talked to it never shows an ask and never sends the field. A page that got a grant from a newer server can still send the field to an older one after a rollback (the box switches back when its health check fails, and `live` can be moved back). When a `bad-message` comes on a socket that sent `turnLinks`, the page drops every grant, and its reconnect hosts the same links without the field (FID-449). The links stay hosted, and only the grants are lost: a recipient on one of those links needs the sender to allow the relay again, which an older server never asks for. A newer server's `bad-message` on such a socket, which only a fault in the page can cause, drops the grants the same way.
+  - A server from before this change refuses a `host` with `turnLinks`: it answers `error` `bad-message` and closes the socket. It also never sends `turn-up`, so a page that only ever talked to it never shows an ask and never sends the field. A page that got a grant from a newer server can still send the field to an older one after a rollback (the service goes back to the previous image when a new task fails its health check, and `live` can be moved back). When a `bad-message` comes on a socket that sent `turnLinks`, the page drops every grant, and its reconnect hosts the same links without the field (FID-449). The links stay hosted, and only the grants are lost: a recipient on one of those links needs the sender to allow the relay again, which an older server never asks for. A newer server's `bad-message` on such a socket, which only a fault in the page can cause, drops the grants the same way.
 - Chrome on Android can't show the notification from a page (`notifyPermission` reports "unsupported" there), so it gets the sounds and the card only.
 - Tests: unit tests for the parsers, the server's grant and `turn-up`, the peer's stall, the sender's reducer and the alerts. End-to-end tests in Chromium for the ask, the wait, the restart and the alerts, on Playwright's clock, so `pnpm e2e` gets no slower. Two rows in the networks suite with real timers.
 - 0008, 0009, 0015, 0017, 0019, 0024, 0031 and 0033 stay Accepted.
