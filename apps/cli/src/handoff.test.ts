@@ -581,6 +581,94 @@ test("a read error while handing the file over ends the handoff as failed", asyn
   }
 });
 
+test("a download that breaks off while its read is pending never sends that read", {
+  timeout: 10_000,
+}, async () => {
+  const real = await open(path);
+  const { size, mtimeMs } = await real.stat();
+  await real.close();
+  // A file whose reads wait until the test settles them, and which counts its stat calls.
+  const reads: { settle: (bytes: Buffer) => void }[] = [];
+  let stats = 0;
+  const file = {
+    read: (buffer: Buffer, offset: number, length: number) =>
+      new Promise((resolve) => {
+        reads.push({
+          settle: (bytes) => {
+            const bytesRead = bytes.copy(buffer, offset, 0, length);
+            resolve({ bytesRead, buffer });
+          },
+        });
+      }),
+    stat: () => {
+      stats += 1;
+      return Promise.resolve({ size, mtimeMs });
+    },
+    close: () => Promise.resolve(),
+  } as unknown as FileHandle;
+  const until = async (done: () => boolean) => {
+    while (!done()) {
+      await delay(5);
+    }
+  };
+  const handoff = await startHandoff({ file, name: "notes.txt", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    // The first download gets its headers, then breaks off while its read is still pending.
+    const first = request({
+      host: "127.0.0.1",
+      port: handoff.port,
+      path: HANDOFF_FILE,
+      headers: {
+        host: `127.0.0.1:${handoff.port}`,
+        origin: ORIGIN,
+        authorization: `Bearer ${session}`,
+      },
+    });
+    first.on("error", () => {});
+    const headers = new Promise<IncomingMessage>((resolve) => first.on("response", resolve));
+    first.end();
+    assert.equal((await headers).statusCode, 200);
+    await until(() => reads.length === 1);
+    first.destroy();
+
+    // Until the command has seen the break-off it answers 403, which never counts. Then the
+    // second download starts its own read, and waits on it.
+    let second: Promise<Download> | undefined;
+    while (!second) {
+      const attempt = download(handoff.port, session);
+      let refused: Download | undefined;
+      void attempt.then((reply) => {
+        refused = reply;
+      });
+      await until(() => refused !== undefined || reads.length > 1);
+      if (refused) {
+        assert.equal(refused.status, 403);
+        await delay(20);
+      } else {
+        second = attempt;
+      }
+    }
+
+    // The first read ends only now, with bytes that must go nowhere.
+    const marker = Buffer.alloc(size, "!");
+    reads[0]?.settle(marker);
+    await delay(50);
+    assert.equal(stats, 0, "the broken-off answer went on after its read");
+    reads[1]?.settle(Buffer.from(CONTENT));
+
+    const reply = await second;
+    assert.equal(reply.status, 200);
+    assert.ok(reply.complete);
+    assert.equal(reply.body.toString(), CONTENT);
+    assert.equal(reply.body.includes(marker), false);
+    assert.equal(await handoff.done, "handed");
+    assert.equal(stats, 1);
+  } finally {
+    await handoff.close();
+  }
+});
+
 test("the preflight for /drop answers as the one for /file", async () => {
   const handoff = await start();
   try {
