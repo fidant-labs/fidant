@@ -9,7 +9,6 @@ import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
 import { attachSignaling, type Logger } from "./signaling.ts";
 import { type Slack, slackAnswer, slackBodyCap } from "./slack.ts";
-import { hasTurn, type IceConfig, iceServersFor } from "./turn.ts";
 
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -283,7 +282,7 @@ export function startServer(options: {
   root: string | undefined;
   certDir: string;
   hosts: string[];
-  ice?: IceConfig | undefined;
+  stun?: string[] | undefined;
   relays?: Relays | undefined;
   log?: Logger;
   mail?: { send: Mailer; origin: string } | undefined;
@@ -308,11 +307,11 @@ export function startServer(options: {
       ),
     ),
   );
+  const stunServers = options.stun?.length ? [{ urls: options.stun }] : [];
   const signaling = attachSignaling(server, {
     log: options.log ?? (() => {}),
-    iceServers: (turn) =>
-      options.relays ? options.relays.ice(turn) : iceServersFor(options.ice, Date.now(), turn),
-    relayUp: () => (options.relays ? options.relays.up() : hasTurn(options.ice)),
+    iceServers: (turn) => (options.relays ? options.relays.ice(turn) : stunServers),
+    relayUp: () => options.relays?.up() ?? false,
     mail: options.mail,
     siteOrigin: options.siteOrigin,
     proxies: options.proxies,

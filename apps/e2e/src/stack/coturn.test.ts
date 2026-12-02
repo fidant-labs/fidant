@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
-import { coturnLog, repoRoot } from "../paths.ts";
-import { configLines, coturnConfig, keyOf, waitForStun } from "./coturn.ts";
+import { coturnLog } from "../paths.ts";
+import {
+  configLines,
+  coturnConfig,
+  keyOf,
+  productionConfig as production,
+  relayConfig,
+  waitForStun,
+} from "./coturn.ts";
 import { freePort, udpFree } from "./server.ts";
 
-const production = configLines(
-  readFileSync(join(repoRoot, "apps", "infra", "box", "turnserver.conf"), "utf8"),
-);
 const options = { port: 40000, secret: "s", stateDir: "/tmp/x" };
-const differences = ["listening-port", "realm", "log-file"];
+const differences = ["listening-port", "realm", "log-file", "relay-ip", "userdb"];
 const tlsKeys = ["tls-listening-port", "cert", "pkey"];
 
 test("configLines trims, and drops blank lines and comments, indented ones too", () => {
@@ -20,6 +22,14 @@ test("configLines trims, and drops blank lines and comments, indented ones too",
     "b = 2",
     "verbose",
   ]);
+});
+
+test("relayConfig reads the whole heredoc that writes install.sh's turnserver.conf", () => {
+  assert.equal(production[0], "listening-port=3478");
+  assert.equal(production.at(-1), "denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+  assert.equal(production.filter((line) => line.startsWith("denied-peer-ip=")).length, 13);
+  assert.ok(production.includes("use-auth-secret"));
+  assert.throws(() => relayConfig("cat >/etc/turnserver.conf <<EOF\na=1\nEOF\n"), /no turnserver/);
 });
 
 test("keyOf reads the key however the value is written", () => {
@@ -42,6 +52,7 @@ for (const ip of ["127.0.0.1", "198.51.100.20"]) {
     for (const key of differences) {
       assert.equal(lines.filter((line) => keyOf(line) === key).length, 1, key);
     }
+    assert.ok(lines.every((line) => !line.includes("$")));
     assert.equal(lines.includes("allow-loopback-peers"), ip === "127.0.0.1");
     assert.ok(lines.includes("no-tls"));
     assert.ok(lines.every((line) => !tlsKeys.includes(keyOf(line))));

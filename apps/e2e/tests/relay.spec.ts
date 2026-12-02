@@ -23,7 +23,7 @@ import { coturnLog, serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 
 // Recipients may use only relay candidates, once over UDP and once over TCP; the leak check scans coturn's log.
 
-test.skip(!process.env.FIDANT_E2E_TURN_URLS, "coturn not found; brew install coturn");
+test.skip(!process.env.FIDANT_E2E_RELAYS_FILE, "coturn not found; brew install coturn");
 
 // The server checks each relay at startup, and again after every restart, so `loc` is up soon.
 test.beforeAll(async ({ playwright }) => {
@@ -65,6 +65,11 @@ const signals = async (seen: Observed, type: "frame-sent" | "frame-received", t:
     const message = JSON.parse(record.payload) as Record<string, unknown>;
     return message.t === t ? [message] : [];
   });
+
+const locUrls = async () => {
+  const list = JSON.parse(await readFile(process.env.FIDANT_E2E_RELAYS_FILE ?? "", "utf8"));
+  return (list as { id: string; urls: string[] }[]).find(({ id }) => id === "loc")?.urls;
+};
 
 /** A list the page's peer connections kept (see `watchPeers`). */
 const peerList = (page: Page, key: "iceUrls" | "peerStates" | "relayPaths") =>
@@ -232,10 +237,10 @@ for (const transport of ["udp", "tcp"] as const) {
         "href",
         "/how#relay",
       );
-      // The only ICE servers the page was given are the local coturn's.
+      // The only ICE servers the page was given are loc's, on the local coturn.
       const urls = await peerList(page, "iceUrls");
       expect(urls?.length).toBeGreaterThan(0);
-      expect(new Set(urls)).toEqual(new Set(process.env.FIDANT_E2E_TURN_URLS?.split(",")));
+      expect(new Set(urls)).toEqual(new Set(await locUrls()));
       // WebKit's stats name no protocol; watchPeers offers only this transport's TURN URLs.
       const path = browserName === "webkit" ? "relay/" : `relay/${transport}`;
       await expect.poll(() => peerList(page, "relayPaths")).toEqual([path]);

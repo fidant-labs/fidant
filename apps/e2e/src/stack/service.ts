@@ -1,7 +1,7 @@
 /** One process of the local stack, such as the server or, later, a database. */
 export interface Service {
   name: string;
-  /** `env` holds what the services started before this one hand on, such as TURN_URLS. */
+  /** `env` holds what the services started before this one hand on, such as RELAYS_FILE. */
   start(env: Readonly<Record<string, string>>): Promise<RunningService>;
 }
 
