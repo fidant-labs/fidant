@@ -1,7 +1,7 @@
 # 0038: A non-modal Sheet or DropdownMenu passes the CSP
 
-- Status: Accepted
-- Date: 2026-11-29
+- Status: Superseded by 0054
+- Date: 2026-12-02
 - Linear: FID-420
 
 This record amends 0005. Read 0005's consequence "No components that inject `<style>` at runtime" with the replacement under Decision below.
