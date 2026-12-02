@@ -43,11 +43,7 @@ test("only the nightly workflow and the root e2e script set FIDANT_E2E_SLACK_KEY
   for (const path of manifests) {
     assertOnlyScripts(path, path === "package.json" ? ["e2e"] : []);
   }
-  for (const path of [
-    "apps/infra/box/user-data.sh",
-    "apps/server/Dockerfile",
-    "apps/server/entrypoint.sh",
-  ]) {
+  for (const path of ["apps/server/Dockerfile", "apps/server/entrypoint.sh"]) {
     assert.doesNotMatch(read(path), /FIDANT_E2E_SLACK_KEY/, path);
   }
 });

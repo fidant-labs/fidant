@@ -375,19 +375,13 @@ async function rawSocket(
   return { socket, next };
 }
 
-const iceCases = [
-  { turn: false, allow: true, name: "no" },
-  { turn: true, allow: true, name: "fresh TURN" },
-  { turn: true, allow: false, name: "only STUN" },
+const stunCases = [
+  { stun: undefined, allow: true, name: "no ICE servers" },
+  { stun: ["stun:127.0.0.1:3478", "stun:[::1]:3478"], allow: true, name: "STUN_URLS" },
+  { stun: ["stun:127.0.0.1:3478"], allow: false, name: "STUN_URLS to a send without the relay" },
 ];
-for (const { turn, allow, name } of iceCases) {
-  test(`hands ${name} ICE servers to both ends in joined`, async () => {
-    const secret = "test-secret-do-not-leak";
-    const urls = [
-      "turn:127.0.0.1:3478?transport=udp",
-      "turns:127.0.0.1:5349",
-      "stun:127.0.0.1:3478",
-    ];
+for (const { stun, allow, name } of stunCases) {
+  test(`without a relay list, hands ${name} in joined, with no credentials and no relay up`, async () => {
     const logs: string[] = [];
     const certDir = join(dir, "certs");
     const { server } = await startServer({
@@ -395,7 +389,7 @@ for (const { turn, allow, name } of iceCases) {
       root,
       certDir,
       hosts: ["localhost"],
-      ice: turn ? { urls, secret } : undefined,
+      stun,
       log: (event, fields) => logs.push(JSON.stringify({ event, fields })),
     });
     const opened: WsClient[] = [];
@@ -412,39 +406,18 @@ for (const { turn, allow, name } of iceCases) {
       await host.next();
       guest.socket.send(JSON.stringify({ t: "join", link, attempt }));
       for (const frame of [await guest.next(), await host.next()]) {
-        assert.ok(!frame.includes(secret));
-        const message = parseServerMessage(frame);
-        assert.ok(message?.t === "joined", frame);
-        assert.equal(message.link, link);
-        assert.equal(message.attempt, attempt);
-        assert.equal(message.turn, allow);
-        if (!turn) {
-          assert.deepEqual(message.iceServers, []);
-          continue;
-        }
-        if (!allow) {
-          assert.deepEqual(message.iceServers, [{ urls: ["stun:127.0.0.1:3478"] }]);
-          continue;
-        }
-        assert.equal(message.iceServers.length, 1);
-        const [ice] = message.iceServers;
-        assert.ok(ice && "username" in ice, frame);
-        assert.deepEqual(ice.urls, urls);
-        const expiry = Number(ice.username) - Date.now() / 1000;
-        assert.ok(expiry > 5 * 60 - 60 && expiry <= 5 * 60, String(expiry));
-        assert.match(ice.credential, /^[A-Za-z0-9+/]{27}=$/);
-        for (const line of logs) {
-          assert.ok(!line.includes(secret) && !line.includes(ice.credential), line);
-        }
+        assert.deepEqual(parseServerMessage(frame), {
+          t: "joined",
+          link,
+          attempt,
+          iceServers: stun ? [{ urls: stun }] : [],
+          turn: allow,
+        });
       }
-      // Only a send that could get the relay by allowing it hears that one is up.
       host.socket.send(JSON.stringify({ t: "relay", link: attempt, data: "x" }));
       guest.socket.send(JSON.stringify({ t: "relay", link: attempt, data: "x" }));
       for (const frame of [await guest.next(), await host.next()]) {
-        assert.deepEqual(
-          parseServerMessage(frame),
-          turn && !allow ? { t: "turn-up", link, attempt } : { t: "error", code: "not-on-link" },
-        );
+        assert.deepEqual(parseServerMessage(frame), { t: "error", code: "not-on-link" });
       }
       assert.ok(!logs.join().includes("turn-up"));
     } finally {
@@ -634,6 +607,7 @@ test("hands the first relay up's ICE servers, with its own credentials, in joine
     certDir: join(dir, "certs"),
     hosts: ["localhost"],
     relays,
+    stun: ["stun:other.test:3478"],
     log: (event, fields) => logs.push(JSON.stringify({ event, fields })),
   });
   const opened: WsClient[] = [];
@@ -660,10 +634,19 @@ test("hands the first relay up's ICE servers, with its own credentials, in joine
         ice.credential,
         createHmac("sha1", secret).update(ice.username).digest("base64"),
       );
+      const expiry = Number(ice.username) - Date.now() / 1000;
+      assert.ok(expiry > 5 * 60 - 60 && expiry <= 5 * 60, String(expiry));
       assert.equal(
         relaySecrets.some((secret) => frame.includes(secret) || logs.join().includes(secret)),
         false,
       );
+      assert.ok(
+        logs.some((line) => line.includes('"event":"joined"')),
+        logs.join(),
+      );
+      for (const line of logs) {
+        assert.ok(!line.includes(ice.username) && !line.includes(ice.credential), line);
+      }
     }
   } finally {
     for (const socket of opened) {
@@ -680,6 +663,7 @@ test("says a relay is up, with no credentials, when the list has one and the sen
     certDir: join(dir, "certs"),
     hosts: ["localhost"],
     relays,
+    stun: ["stun:other.test:3478"],
   });
   const opened: WsClient[] = [];
   try {

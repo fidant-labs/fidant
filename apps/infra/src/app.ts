@@ -4,7 +4,6 @@ import { CertsStack } from "./certs.ts";
 import { CiStack } from "./ci.ts";
 import {
   alertEmail,
-  boxAddress,
   certificateIds,
   certificateRecords,
   hostedZoneIds,
@@ -40,7 +39,6 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
       env: { account, region: "eu-north-1" },
       terminationProtection: true,
       mail,
-      boxAddress,
       relayAddresses,
       signalTargets,
       pageTargets,
