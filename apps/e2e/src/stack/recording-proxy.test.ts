@@ -20,6 +20,8 @@ const run = promisify(execFile);
 const seen = {
   frames: [] as { data: string; isBinary: boolean }[],
   closes: [] as { code: number; reason: string }[],
+  pings: [] as string[],
+  pongs: [] as string[],
   requests: [] as { method: string; url: string; host: string }[],
   upgrades: [] as Record<string, string | string[] | undefined>[],
 };
@@ -63,12 +65,16 @@ before(async () => {
         seen.frames.push({ data: isBinary ? (data as Buffer).toString("hex") : text, isBinary });
         if (text === "bye") {
           ws.close(4012, "server bye");
+        } else if (text === "ping me") {
+          ws.ping("from server");
         } else if (isBinary) {
           ws.send(Buffer.from([9, 8, 7]));
         } else {
           ws.send(`echo ${text}`);
         }
       });
+      ws.on("ping", (data) => seen.pings.push(data.toString()));
+      ws.on("pong", (data) => seen.pongs.push(data.toString()));
       ws.on("close", (code, reason) => seen.closes.push({ code, reason: reason.toString() }));
     });
   });
@@ -125,6 +131,21 @@ async function closeRecorded(log: RecordLog): Promise<void> {
 
 const kinds = (records: ObservationRecord[]) => records.map((record) => record.type);
 
+/** The control frames in `records`, as `[type, opcode, code, payload as text]`. */
+const controls = (records: ObservationRecord[]) =>
+  records.flatMap((r) =>
+    r.type === "control-sent" || r.type === "control-received"
+      ? [
+          [
+            r.type,
+            r.opcode,
+            r.code,
+            Buffer.from(r.payload, r.base64 ? "base64" : "utf8").toString(),
+          ],
+        ]
+      : [],
+  );
+
 test("forwards frames both ways in order and records them with the handshake", async () => {
   const { proxy, log, proxyCa } = await proxied();
   try {
@@ -162,6 +183,8 @@ test("forwards frames both ways in order and records them with the handshake", a
       "frame-received",
       "frame-sent",
       "frame-received",
+      "control-sent",
+      "control-received",
       "websocket-close",
     ]);
     for (const record of records) {
@@ -210,6 +233,58 @@ test("passes the server's close code to the client and the client's to the serve
       async () =>
         (await log.records()).filter((record) => record.type === "websocket-close").length === 2,
     );
+    // Each side's close frame, the echo `ws` sends back included, before each socket's end.
+    const records = await log.records();
+    assert.deepEqual(controls(records), [
+      ["control-received", "close", 4012, "server bye"],
+      ["control-sent", "close", 4012, "server bye"],
+      ["control-sent", "close", 4100, "client bye"],
+      ["control-received", "close", 4100, "client bye"],
+    ]);
+    const ends = kinds(records).filter(
+      (kind) => kind.startsWith("control-") || kind.endsWith("close"),
+    );
+    assert.deepEqual(ends, [
+      ...["control-received", "control-sent", "websocket-close"],
+      ...["control-sent", "control-received", "websocket-close"],
+    ]);
+  } finally {
+    await proxy.close();
+  }
+});
+
+test("passes pings and pongs on both ways with their data and records them", async () => {
+  const { proxy, log, proxyCa } = await proxied();
+  try {
+    const ws = await connect(proxy, proxyCa);
+    await nextMessage(ws);
+
+    const pong = once(ws, "pong");
+    ws.ping("from client");
+    const [answer] = (await pong) as [Buffer];
+    assert.equal(answer.toString(), "from client");
+    assert.deepEqual(seen.pings.at(-1), "from client");
+
+    const ping = once(ws, "ping");
+    ws.send("ping me");
+    const [asked] = (await ping) as [Buffer];
+    assert.equal(asked.toString(), "from server");
+    await until(() => seen.pongs.at(-1) === "from server");
+
+    await until(async () => controls(await log.records()).length === 4);
+    assert.deepEqual(controls(await log.records()), [
+      ["control-sent", "ping", undefined, "from client"],
+      ["control-received", "pong", undefined, "from client"],
+      ["control-received", "ping", undefined, "from server"],
+      ["control-sent", "pong", undefined, "from server"],
+    ]);
+    for (const record of await log.records()) {
+      if (record.type === "control-sent" || record.type === "control-received") {
+        assert.equal(record.base64, true);
+      }
+    }
+    ws.close(1000);
+    await once(ws, "close");
   } finally {
     await proxy.close();
   }
