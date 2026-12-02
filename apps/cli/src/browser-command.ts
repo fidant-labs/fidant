@@ -94,7 +94,9 @@ export async function runBrowser(options: {
   } catch (error) {
     // Said in one line, like EADDRINUSE, without a stack trace.
     await file.close().catch(() => {});
-    return fail(`could not listen on 127.0.0.1: ${errorReason(error)}`);
+    return fail(
+      `could not listen on 127.0.0.1: ${errorReason(error)}; stopped. Run the command again.`,
+    );
   }
   const url = handoffUrl(origin, handoff.port, handoff.token);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -115,17 +117,21 @@ export async function runBrowser(options: {
   switch (end) {
     case "late":
       return fail(
-        "no browser took the file in time. Safari can't take it; run fidant without --browser to send it from here.",
+        "no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
       );
     case "refused":
-      return fail("too many wrong or missing tokens; stopped.");
+      return fail(
+        "too many wrong or missing tokens; stopped. Run the command again for a new address.",
+      );
     case "changed":
-      return fail("the file changed while it was being handed over; stopped.");
+      return fail(
+        "the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
+      );
     case "failed":
       return fail(
         handoff.failure?.during === "server"
-          ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped.`
-          : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped.`,
+          ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped. Run the command again.`
+          : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped. Run the command again.`,
       );
     case "dropped":
       // The page drops the handoff when the person picks a file, adds a link or starts a new send,
