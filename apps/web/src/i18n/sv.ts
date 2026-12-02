@@ -765,7 +765,7 @@ export const sv: Messages = {
       },
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppdatera kommandot fidant, och skicka en ny länk till dig.",
+        body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera kommandot fidant (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
     },
   },

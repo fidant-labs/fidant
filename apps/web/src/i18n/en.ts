@@ -815,7 +815,7 @@ export const en = {
       },
       senderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or update the fidant command, and send you a new link.",
+        body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the fidant command (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
       },
     },
   },
