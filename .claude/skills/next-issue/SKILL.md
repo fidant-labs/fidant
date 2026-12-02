@@ -48,7 +48,7 @@ If the branch or worktree already exists, the issue was started before: reuse it
 
 ## 4. Plan (Plan subagent)
 
-Spawn a `Plan` subagent with: the issue title, description, comments, the milestone description, the worktree path, and `AGENTS.md`. Ask it for:
+Spawn a `Plan` subagent. Pass `model: opus` on the call. Give it: the issue title, description, comments, the milestone description, the worktree path, and `AGENTS.md`. Ask it for:
 
 - Acceptance criteria, taken from the issue, made concrete and testable.
 - An ordered list of **commits**. Each commit is one idea a human reviewer can read in a few minutes: a conventional-commit subject (imperative, under 72 characters), the files it touches, and what it adds. Each commit must leave `pnpm check` green. Typical order: scaffolding or types, core logic with tests, wiring, docs.
@@ -65,7 +65,7 @@ Show the plan to the user. Run each experiment the plan lists before step 5, ask
 
 ## 5. Implement (one subagent per commit)
 
-Work through the planned commits **in order**, one `general-purpose` subagent each. They share the worktree, so do not run them in parallel.
+Work through the planned commits **in order**, one `general-purpose` subagent each. Pass `model: opus` on every call. They share the worktree, so do not run them in parallel.
 
 Each subagent prompt contains:
 
