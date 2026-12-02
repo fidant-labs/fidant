@@ -2,6 +2,7 @@ import { Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
 import {
+  euPagesBucket,
   imageRepository,
   pagesBucket,
   releaseRoleName,
@@ -83,7 +84,10 @@ export class CiStack extends Stack {
         }),
         new iam.PolicyStatement({
           actions: ["s3:PutObject"],
-          resources: [`arn:aws:s3:::${pagesBucket(this.account)}/*`],
+          resources: [
+            `arn:aws:s3:::${pagesBucket(this.account)}/*`,
+            `arn:aws:s3:::${euPagesBucket(this.account)}/*`,
+          ],
           conditions: { StringEquals: { "s3:ResourceAccount": this.account } },
         }),
         new iam.PolicyStatement({
@@ -91,6 +95,7 @@ export class CiStack extends Stack {
           resources: [
             `arn:aws:cloudformation:${this.region}:${this.account}:stack/FidantSignal/*`,
             `arn:aws:cloudformation:us-east-1:${this.account}:stack/FidantPages/*`,
+            `arn:aws:cloudformation:${this.region}:${this.account}:stack/FidantPagesBucket/*`,
           ],
         }),
       ]) {

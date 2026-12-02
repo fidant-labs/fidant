@@ -13,10 +13,11 @@ Only the current `main` branch gets security fixes. [fidant.se](https://fidant.s
 
 ## Scope
 
-Fidant encrypts files in the sender's browser, or in the `fidant` command on the sender's computer when it sends the file itself, and no infrastructure (our servers, relay, hosts or email) should be able to read file content, file names, file metadata or keys, except through a peer-to-peer link that Fidant emails, which is off until verified transfers need it (see `docs/how-fidant-works.md`, "Emailed links"), and text that someone types by mistake after one of our Slack commands, which Slack sends to our signaling server (see `docs/how-fidant-works.md`, "Starting from Slack"). Anything that breaks that promise is in scope, for example:
+Fidant encrypts files in the sender's browser, or in the `fidant` command on the sender's computer when it sends the file itself, and no infrastructure (our servers, relay, hosts or email) should be able to read file content, file names, file metadata or keys, except through a peer-to-peer link that Fidant emails, which is off until verified transfers need it (see `docs/how-fidant-works.md`, "Emailed links"), text that someone types by mistake after one of our Slack commands, which Slack sends to our signaling server, a link the sender's browser posts into the Slack conversation the command came from, which Slack keeps (see `docs/how-fidant-works.md`, "Starting from Slack"), and mail that someone sends to `limit@relay.fidant.se` (see `docs/decisions/0043-relay-share-per-address.md`). Anything that breaks that promise is in scope, for example:
 
 - a key, file content, file name or file metadata reaching the server, the relay or a log
 - text typed after one of our Slack commands reaching a log, a response or anywhere but the memory of the signaling server and its load balancer
+- a post from the send page that goes anywhere but the command's `response_url` on `https://hooks.slack.com`, or carries anything but the recipient's link and its line
 - a way to open a transfer without its link
 - a changed or damaged file being saved by the recipient
 - XSS, CSP or header weaknesses in the web client

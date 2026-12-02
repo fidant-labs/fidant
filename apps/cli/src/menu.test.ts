@@ -123,7 +123,15 @@ test("a sender that fails to start quits with 1 and its error, the terminal rest
   timeout: 5000,
 }, async () => {
   const fake = fakeIo(failing);
-  const ran = runMenu({ path: file, origin: "https://fidant.test", names: ["Anna"] }, fake.io);
+  const ran = runMenu(
+    {
+      path: file,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+    },
+    fake.io,
+  );
   // Down to "Start sending", then Enter.
   await fake.started();
   fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[B\x1b[B\x1b[B\r"));
@@ -142,7 +150,10 @@ for (const [signal, code] of [
 ] as const) {
   test(`${signal} restores the terminal and exits with ${code}`, { timeout: 5000 }, async () => {
     const fake = fakeIo(failing);
-    void runMenu({ path: file, origin: "https://fidant.test" }, fake.io);
+    void runMenu(
+      { path: file, origin: "https://fidant.test", signalingUrl: "wss://fidant.test/signal" },
+      fake.io,
+    );
     await fake.started();
     assert.ok(fake.stdin.raw);
     fake.events.emit(signal, signal);
@@ -158,7 +169,10 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
     timeout: 5000,
   }, async () => {
     const fake = fakeIo(failing);
-    void runMenu({ path: file, origin: "https://fidant.test" }, fake.io);
+    void runMenu(
+      { path: file, origin: "https://fidant.test", signalingUrl: "wss://fidant.test/signal" },
+      fake.io,
+    );
     await fake.started();
     fake.events.emit(event, new Error("boom \x07"));
     assert.ok(fake.restored());
@@ -172,7 +186,10 @@ test("quitting removes the handlers and restores the terminal once", {
   timeout: 5000,
 }, async () => {
   const fake = fakeIo(failing);
-  const ran = runMenu({ path: file, origin: "https://fidant.test" }, fake.io);
+  const ran = runMenu(
+    { path: file, origin: "https://fidant.test", signalingUrl: "wss://fidant.test/signal" },
+    fake.io,
+  );
   await fake.started();
   fake.stdin.emit("data", Buffer.from("q"));
   assert.equal(await ran, 1);

@@ -289,7 +289,7 @@ export const en = {
     linkHeading: "The whole trick is in the link",
     linkId:
       "Link ID. Our server uses it to connect the two browsers. The CDN that delivers our pages sees it too.",
-    linkKey: "Key. Browsers never send what comes after # to any server.",
+    linkKey: "Key. Browsers never send what comes after # to any server when they open the link.",
     stepsHeading: "What happens",
     steps: [
       ["Choose a file", "It stays on your computer. Nothing is uploaded."],
@@ -327,7 +327,7 @@ export const en = {
         heading: "You get a link with the key inside",
         body: [
           "You get one link for each person. Each link works once. You send it yourself, for example by email or chat.",
-          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands.",
+          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
           "Anyone with the link can open the file. Send each link only to the person it is for.",
         ],
       },
@@ -359,7 +359,7 @@ export const en = {
       never: {
         heading: "What is left behind",
         body: [
-          "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands. Our relay never sees the key at all.",
+          "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
           "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The CDN that delivers our pages and the load balancer in front of our server have their request logs off, and the CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days. AWS keeps counts of the CDN's and the load balancer's requests. The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses. The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. The two browsers keep a few traces too, and the recipient keeps the file.",
         ],
       },
@@ -633,6 +633,14 @@ export const en = {
     removeFor: (name: string) => `Remove ${name}`,
     linkFor: (name: string) => `Link for ${name}`,
     chatLine: "Open this link now. It works once, and only while the sender's Fidant page is open.",
+    /** "Post in #channel" on a page opened from a Slack command. `where` is `#general (acme)`: the channel and the workspace. */
+    post: {
+      to: (where: string) => `Post in ${where}`,
+      toFor: (where: string, name: string) => `Post in ${where}, link for ${name}`,
+      posted: (where: string) => `Posted in ${where}.`,
+      failed: (where: string) => `Couldn't post in ${where}. Copy the link instead.`,
+      over: "Slack takes no more posts from this command. Copy the link instead.",
+    },
   },
   receive: {
     connecting: "Connecting to the sender…",
@@ -938,7 +946,7 @@ export const en = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go from the sender's browser, or the fidant command, to the recipient's browser, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands, and we never keep it, so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go from the sender's browser, or the fidant command, to the recipient's browser, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },
@@ -962,9 +970,10 @@ export const en = {
       {
         heading: "How the file is protected",
         body: [
-          "Your browser, or the fidant command when it sends the file itself, encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server.",
+          "Your browser, or the fidant command when it sends the file itself, encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link.",
           "The file goes directly between the two ends: the two browsers, or the fidant command and the recipient's browser. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two ends, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
+          "The pages may connect only to our own site, our server's own address and 127.0.0.1 on your own computer. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post that recipient's link, key included, into the conversation.",
         ],
         link: ["How it works, step by step", "/how"],
       },
@@ -998,8 +1007,7 @@ export const en = {
         heading: "The parts",
         body: [
           "The web app runs in the sender's and the recipient's browsers and does all the encryption, except when the fidant command sends the file itself, which then does the sender's side on their own computer. Amazon CloudFront, the content delivery network (CDN) of Amazon Web Services (AWS), delivers the web app's files from a location near each visitor. Our server, in Stockholm, passes setup messages between sender and recipient over a WebSocket and serves no pages. It runs at AWS, behind an AWS load balancer that decrypts the connection to our server and passes it on. Our relay, on a machine of its own in Stockholm, tells both ends their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when the two ends haven't reached each other directly 3 seconds after the recipient answers.",
-          "There are no accounts, no storage of the files people send and no database of people or transfers. The web app's files are kept in storage at AWS that holds nothing else. The server holds what it knows about pages and transfers only in memory. The secret that the relay's secret comes from is kept in AWS's service for secrets, which hands it to the server each time it starts, and the server keeps it only in memory. The relay keeps its current and previous secret in a small database file.",
-          "Until we moved them, the site and our server ran on a machine of their own in Stockholm, our old app box. It stays, with the app stopped, until we delete it.",
+          "There are no accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se, which is kept until 30 days after it arrives, and Amazon S3 removes it after that. The web app's files are kept in storage at AWS that holds nothing else. The server holds what it knows about pages and transfers only in memory. The secret that the relay's secret comes from is kept in AWS's service for secrets, which hands it to the server each time it starts, and the server keeps it only in memory. The relay keeps its current and previous secret in a small database file.",
           "All of it is open source, so every statement on this page can be checked against the code.",
         ],
         link: ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
@@ -1008,7 +1016,7 @@ export const en = {
         heading: "The link",
         body: [
           "For each recipient, the sender's browser creates a link of the form https://fidant.se/r/<link ID>#<secret>. The link ID is 16 random bytes and the secret 32 random bytes, both from the browser's cryptographic random number generator.",
-          "The link ID only names the link: our server uses it to pair the sender with the recipient, and the CDN sees it in the address of the recipient's page. The secret is in the fragment, the part after #, which browsers don't send to servers. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere. It only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
+          "The link ID only names the link: our server uses it to pair the sender with the recipient, and the CDN sees it in the address of the recipient's page. The secret is in the fragment, the part after #, which browsers don't send to servers when they open the address. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere, unless you click “Post in #channel” on a page opened from one of our Slack commands, which sends the link to Slack. Otherwise it only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
           "Every recipient gets their own link ID and secret, so one recipient's link says nothing about another's.",
         ],
       },
@@ -1087,7 +1095,7 @@ export const en = {
           "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
           "To use the relay a browser needs credentials, which our server creates only while the sender allows the relay: each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, through the CDN and the load balancer, sealed so that only the relay can open it.",
           "Browsers reach the relay over UDP, or over TLS on port 443 where a network allows only web traffic. The relay forwards only over UDP, and only from its own address. It refuses to forward to other machines on private or internal networks, with one accepted exception: the relay's own box (see decision 0007). It also limits how many relayed connections run at once.",
-          "Once the estimated cost of the month's traffic through our relay and our old app box reaches our budget, the relay and our STUN service switch off. They stay off until the month ends, unless we switch them on again sooner, for example by raising the budget. Until then, a new transfer connects only where it can without them, for example on the same local network, and often fails elsewhere.",
+          "Once the estimated cost of the month's traffic through our relay and, until we deleted the box, our old app box reaches our budget, the relay and our STUN service switch off. They stay off until the month ends, unless we switch them on again sooner, for example by raising the budget. Until then, a new transfer connects only where it can without them, for example on the same local network, and often fails elsewhere.",
         ],
       },
       norelay: {
@@ -1124,13 +1132,14 @@ export const en = {
         body: [
           "Our Slack app has three commands: /fidant and /send-secret open the Share a secret page, and /send-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no buttons. Its bot user, which Slack requires for commands, only gives it a name in Slack, and nobody can send it messages there. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
           "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
+          "When the page opens from the reply, it checks the signature with our server's public key, that the link is less than 30 minutes old and that Slack's address is on hooks.slack.com. Each recipient's card then offers “Post in #channel”, naming the channel and the workspace, unless the channel's name is directmessage, the name Slack gives a direct message, or privategroup, the name Slack is reported to give some private channels, because those names don't tell you where the post would go. Then you copy the link instead. The button sends that recipient's link, after a line saying it works once and only while your page is open, from your browser straight to Slack, which posts it in the conversation for everyone there. The post never passes through our servers, but Slack keeps it, key included. Never the file, its name or the secret: they leave your browser only encrypted. Slack takes five posts per command within 30 minutes, so after that, or when a post fails, the card offers copying only.",
         ],
       },
       command: {
         heading: "Starting from the command",
         body: [
-          "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. In a terminal it opens a menu where you choose the relay, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again or move on. When you quit, the terminal keeps only the recipients' names and outcomes. Without a terminal it prints one link.",
-          "This leaves traces on your computer: the command with the file's path and the recipients' names in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; without the menu, the printed link wherever its output goes. The command can't yet recover a transfer whose connection drops, and a few things the page does are still missing. fidant --help lists them.",
+          "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. With --signaling you can name another signaling server, ours or anyone's, which then sees that instead; a link connects only when the recipient's page uses the same server. In a terminal it opens a menu where you choose the relay, can give your name, which the recipient sees as on the page, not verified, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again or move on. When you quit, the terminal keeps only the recipients' names and outcomes. Without a terminal it prints one link.",
+          "This leaves traces on your computer: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; without the menu, the printed link wherever its output goes. The command can't yet recover a transfer whose connection drops, and a few things the page does are still missing. fidant --help lists them.",
           "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. It talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once and trades the token for a new one, which the command makes for this page only and which never goes in an address, so the token in the address works once. The page then fetches the file from that port with the new token, and sends it as if you had picked it. The command answers only Fidant's page, only with the new token and only once, then stops. If the token in the address is used a second time, the command stops and says so, because someone else may have used it. It also stops after 5 wrong requests or 10 minutes.",
           "This leaves traces on your computer. Your shell's history keeps the command with the file's path. While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could use it before the page loads and take the file. Your page then gets no file, and if the command still runs, it stops and says the address was used twice. Your browser's history probably keeps the address too, with a token that stops working as soon as the page has loaded. The page reads the whole file into the browser's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Chrome may also ask whether the site may reach services on this device, and remember your answer.",
           "The browser and the file must be on the same computer, so it doesn't work over SSH. We have tested it only in Chromium against a local copy of Fidant, not yet against fidant.se in Chrome, Firefox or Safari.",
@@ -1140,7 +1149,7 @@ export const en = {
         heading: "The site itself",
         body: [
           "The site is served only over HTTPS, and browsers are told never to use plain HTTP for it. Sending and receiving refuse to run without a secure connection.",
-          "A Content Security Policy lets the pages load code, styles and fonts only from our own site and connect only to our own site, our server's own address and 127.0.0.1 on your own computer, and stops other sites from showing them in a frame. The pages use 127.0.0.1 only to fetch a file the fidant command hands them, but the policy would let our code reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
+          "A Content Security Policy lets the pages load code, styles and fonts only from our own site and connect only to our own site, our server's own address and 127.0.0.1 on your own computer, and stops other sites from showing them in a frame. The send page may also connect to hooks.slack.com, for “Post in #channel”. The pages use 127.0.0.1 only to fetch a file the fidant command hands them, but the policy would let our code reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
           "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender and the size of each setup message.",
         ],
       },
@@ -1276,7 +1285,7 @@ export const en = {
       ],
       fragment: [
         "Fragment",
-        "The part of an address after the # sign. Browsers don't send it to servers, so that is where the link keeps its secret.",
+        "The part of an address after the # sign. Browsers don't send it to servers when they open the address, so that is where the link keeps its secret.",
       ],
       padme: [
         "Padmé",
@@ -1306,7 +1315,7 @@ export const en = {
       rows: [
         [
           "Our server or our host reads the file",
-          "The file is encrypted in your browser, or in the fidant command when it sends the file itself, with a key from the part of the link after #, which browsers never send to a server. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against), or, when the fidant command sends, on the code in your own copy of it and its dependencies.",
+          "The file is encrypted in your browser, or in the fidant command when it sends the file itself, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against), or, when the fidant command sends, on the code in your own copy of it and its dependencies.",
         ],
         [
           "Our server puts itself between the two browsers",
@@ -1338,7 +1347,7 @@ export const en = {
         ],
         [
           "Data left behind on our machines",
-          "No accounts, no storage of the files people send and no database of people or transfers. The server holds what it knows about pages only in memory, and forgets a page within a minute after the page disconnects. The server's logs have fixed fields and never hold names, keys, file data or IP addresses. Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. Lines from before we moved our server off our old app box stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included. What AWS still keeps about them is under What is left behind. The relay keeps no log of the traffic by default. While the relay renews its certificate, it logs the addresses that reach it on port 80, never browsers', and keeps them for about five weeks.",
+          "No accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se. Amazon SES stores it raw, with your address, name, text, attachments and headers, in AWS's Stockholm region. A maintainer reads it by hand, and so can Amazon. It is kept until 30 days after it arrives, and Amazon S3 removes it after that. Each mail also sends us an alert with its size, a checksum of it and the time it came, which we keep until we delete it. AWS keeps counts and sizes of these mails, and when they came, in its own metrics, which it keeps for up to 15 months, and in our bill. They name no one, but on a quiet day they can show roughly how big one mail was and when it came. The server holds what it knows about pages only in memory, and forgets a page within a minute after the page disconnects. The server's logs have fixed fields and never hold names, keys, file data or IP addresses. Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included. What AWS still keeps about them is under What is left behind. The relay keeps no log of the traffic by default. While the relay renews its certificate, it logs the addresses that reach it on port 80, never browsers', and keeps them for about five weeks.",
         ],
         [
           "Tracking, or code from other sites",
@@ -1403,7 +1412,7 @@ export const en = {
             ],
             [
               "file",
-              "If you sent with the fidant command: the command with the file's path and the recipients' names in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. Without the menu, the printed link wherever the output went.",
+              "If you sent with the fidant command: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. Without the menu, the printed link wherever the output went.",
             ],
             [
               "file",
@@ -1447,7 +1456,7 @@ export const en = {
           name: "Where you paste the link",
           kept: "As long as that service keeps messages",
           never:
-            "Fidant never sees this message, unless you paste the link after one of our Slack commands.",
+            "Fidant never sees this message, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
           lines: [
             [
               "self",
@@ -1475,12 +1484,16 @@ export const en = {
               "",
               "Once the browsers' connection opens: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. The tokens are never logged.",
             ],
+            [
+              "file",
+              "If you sent with the fidant command and named another signaling server with --signaling: that server, not ours, gets these traces instead, your IP address included. A link connects only when the recipient's page uses the same server.",
+            ],
           ],
         },
         cdn: {
           name: "Amazon CloudFront, which serves our pages",
           kept: "Request logs off. Any security analytics logs from the minutes of our move on 1 December 2026: 30 days. Reports: 60 days. Counts: up to 15 months. Counts of automated and other requests: not stated by AWS",
-          never: "The part of the link after #, which browsers never send.",
+          never: "The part of the link after #, which browsers never send when they open it.",
           lines: [
             [
               "",
@@ -1547,10 +1560,6 @@ export const en = {
               "",
               "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose.",
             ],
-            [
-              "",
-              "Lines from before we moved our server off our old app box stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first.",
-            ],
           ],
         },
         relay: {
@@ -1599,11 +1608,11 @@ export const en = {
           lines: [
             [
               "",
-              "Your browser's requests to our relay. They are counted together with all other traffic through our relay and our old app box, so that we can switch the relay off when the estimated cost reaches our budget.",
+              "Your browser's requests to our relay. They are counted together with all other traffic through our relay and, until we deleted the box, our old app box, so that we can switch the relay off when the estimated cost reaches our budget.",
             ],
             [
               "relay",
-              "Your transfer's encrypted size, rounded up, is counted in the traffic of the relay that carried it. We save the month's totals for our relay and our old app box every 5 minutes, so on a quiet relay, the step between two saved values can match your transfer's size and time.",
+              "Your transfer's encrypted size, rounded up, is counted in the traffic of the relay that carried it. Every 5 minutes we save the month's totals for our relay and, until we deleted the box, our old app box, so on a quiet relay, the step between two saved values can match your transfer's size and time.",
             ],
             [
               "",
@@ -1615,7 +1624,7 @@ export const en = {
             ],
             [
               "",
-              "Amazon Lightsail, which runs our relay and our old app box, keeps how much traffic each carries, for 455 days.",
+              "Amazon Lightsail, which runs our relay, keeps how much traffic the relay carries, for 455 days.",
             ],
           ],
         },
@@ -1743,7 +1752,7 @@ export const en = {
           "Afterwards",
           "Nothing.",
           "Nothing.",
-          "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. Lines from before we moved our server off our old app box stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first.",
+          "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours.",
           "No log of the traffic. We turn one on only to fix a fault or stop abuse, for at most 7 days, with connection times, IP addresses and data volumes. While it renews its certificate, it also logs the addresses that reach it on port 80, never browsers', for about five weeks.",
         ],
       ],
@@ -1751,22 +1760,25 @@ export const en = {
   },
   privacy: {
     title: "Privacy",
-    lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands. Below is what we see and keep, and for how long.",
+    lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Below is what we see and keep, and for how long.",
     neverHeading: "What we never get",
     never: [
       [
         "Your file",
-        "Not the contents, size, type or file name, unless you type them after one of our Slack commands.",
+        "Not the contents, size, type or file name, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se.",
       ],
       [
         "Your secret",
-        "Not a secret you share from the Share a secret page, unless you type it after one of our Slack commands, and not its length: every shared secret is padded to the same size before it leaves your browser.",
+        "Not a secret you share from the Share a secret page, unless you type it after one of our Slack commands or put it in a mail to limit@relay.fidant.se, and not its length: every shared secret is padded to the same size before it leaves your browser.",
       ],
       [
         "The key",
-        "The part of the link that unlocks the file or the shared secret never reaches us, unless you paste the link after one of our Slack commands.",
+        "The part of the link that unlocks the file or the shared secret never reaches us, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
       ],
-      ["Recipients' names", "Not the names you give the people you send to."],
+      [
+        "Recipients' names",
+        "Not the names you give the people you send to, unless you put them in a mail to limit@relay.fidant.se.",
+      ],
     ] as ReadonlyArray<readonly [string, string]>,
     seesHeading: "What our server and the CDN see",
     sees: [
@@ -1804,16 +1816,18 @@ export const en = {
       ],
       [
         "A Slack command",
-        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it.",
+        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends that recipient's link, key included, with a short line before it, straight to Slack, which posts it in the conversation and keeps it. The link never passes through us. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
-    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals, what AWS itself counts and reports, and any security analytics logs from our move, described below. The totals count all traffic in and out of our relay and our old app box, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened. AWS counts the CDN's and the load balancer's traffic, such as requests and errors, and keeps the counts for up to 15 months. CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested page addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address. The CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs, with each visitor's IP address and the page's address. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in those logs until AWS deletes them after 30 days. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
+    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals, what AWS itself counts and reports, any security analytics logs from our move, and any mail you send to limit@relay.fidant.se, described below. The totals count all traffic in and out of our relay and, until we deleted the box, our old app box, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened. AWS counts the CDN's and the load balancer's traffic, such as requests and errors, and keeps the counts for up to 15 months. CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested page addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address. The CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs, with each visitor's IP address and the page's address. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in those logs until AWS deletes them after 30 days. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
     logFields,
     logRetention:
-      "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. Lines from before we moved our server off our old app box, on 1 December 2026, stay in that box's system journal for up to 30 days, or until we delete the box, if that comes first.",
+      "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours.",
     relayLog:
       "Our relay, which can carry the locked file when two browsers can't connect directly, keeps no log of the traffic. We turn one on only to fix a fault or stop abuse. The log then records, for each relayed connection, both IP addresses and ports, when the connection started and ended, and how much data passed through. Never names, keys or file data. We turn it off and delete it within 7 days. Separately, while the relay renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. Those are Let's Encrypt's checks and internet scanners, never browsers, and they are deleted within about five weeks.",
+    relayMail:
+      "Mail you send to limit@relay.fidant.se goes to Amazon's mail service, Amazon SES, which checks it for spam and viruses and stores it for us in AWS's Stockholm region. SES stores the raw message: your mail address and name as your mail shows them, what you write, any attachment, and the details your mail provider adds, such as the servers it passed through and the network address it used. It isn't end-to-end encrypted, so AWS can read it, and we read it to handle your request. Please don't put a Fidant link, a file name or a secret in your mail. We send no automatic reply. The stored mail is kept until 30 days after it arrives, and Amazon S3 removes it after that. Each mail also sends us an alert with its size, a checksum of it and the time it came, which we keep until we delete it. AWS also keeps counts and sizes of these mails, and when they came, in its own metrics, which it keeps for up to 15 months, and in our bill. They name no one, but on a quiet day they can show roughly how big one mail was and when it came. Your own mail provider keeps a copy too, in your Sent folder.",
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",

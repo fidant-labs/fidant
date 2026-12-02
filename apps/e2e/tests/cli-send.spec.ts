@@ -62,7 +62,7 @@ test("the fidant command sends a file to the receive page", async ({
   canary,
   baseURL,
 }) => {
-  // The command names the file by its name on disk and gives it no type.
+  // The command names the file by its name on disk and guesses its type from the extension.
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   let command: ReturnType<typeof startCommand> | undefined;
