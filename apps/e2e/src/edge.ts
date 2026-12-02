@@ -24,7 +24,9 @@ export const edgeSendPages: readonly string[] = [
 
 // Must match the cache rule the release's upload sets.
 export function uploadCacheControl(key: string): string {
-  return key.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache";
+  return key.startsWith("assets/")
+    ? "public, max-age=31536000, immutable"
+    : "max-age=0, s-maxage=86400";
 }
 
 export interface EdgeAnswer {
