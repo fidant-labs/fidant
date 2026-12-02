@@ -862,11 +862,16 @@ test.describe("the fidant command", () => {
       expect(ended.code, ended.stderr).toBe(0);
       expect(ended.stderr).toContain("Delivered");
 
-      // The first attempt joined twice, the drop's repeated join, then a new attempt once.
+      // The first attempt, its repeated join when the page saw the drop first, then one new
+      // attempt. When the command sees the drop first it refuses `turn` before the page joins
+      // again, so the repeated join is missing; both orders are the recovery working.
       const sentJoins = await joins();
-      expect(sentJoins, "join attempts").toHaveLength(3);
-      expect(sentJoins[1], "the repeated join").toBe(sentJoins[0]);
-      expect(sentJoins[2], "the new attempt").not.toBe(sentJoins[0]);
+      expect(sentJoins.length, "join attempts").toBeGreaterThanOrEqual(2);
+      expect(sentJoins.length, "join attempts").toBeLessThanOrEqual(3);
+      expect(sentJoins.slice(0, -1), "the first attempt").toEqual(
+        sentJoins.slice(0, -1).map(() => sentJoins[0]),
+      );
+      expect(sentJoins.at(-1), "the new attempt").not.toBe(sentJoins[0]);
 
       // A connection per attempt, both direct.
       const connections = await readPeerConnections(recipient.page);
