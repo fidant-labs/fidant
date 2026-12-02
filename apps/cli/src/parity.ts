@@ -29,7 +29,6 @@ export const GAPS: Readonly<Record<string, Gap>> = {
   },
   "action:resume-refused": { issue: "FID-534", why: "No resume tokens (0033)." },
   "message:resume": { issue: "FID-534", why: "No resume tokens (0033)." },
-  "action:unsendable": { issue: "FID-536", why: "Files only, no secret text." },
   "action:reset": { issue: null, why: "The command sends one file per run." },
 };
 

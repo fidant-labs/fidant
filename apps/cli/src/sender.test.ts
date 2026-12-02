@@ -4,10 +4,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ServerMessage } from "@fidant/protocol";
-import { decodeInit, decodeMeta, FrameReader, SenderKind } from "@fidant/transfer/frames";
+import {
+  decodeInit,
+  decodeMeta,
+  FRAME_OVERHEAD_BYTES,
+  FrameReader,
+  SenderKind,
+} from "@fidant/transfer/frames";
 import { deriveFileKey } from "@fidant/transfer/keys";
-import type { Recipient, SenderState } from "@fidant/transfer/sender-state";
+import {
+  hostedLinks,
+  type Recipient,
+  type SenderState,
+  TOO_SMALL_FOR_TEXT,
+} from "@fidant/transfer/sender-state";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
+import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { allDelivered, createSender, type Sender } from "./sender.ts";
 import { type Fakes, fakes, hasTurn, openInfo, silentChannel } from "./sender-fakes.ts";
 
@@ -330,4 +342,112 @@ test("a new socket's host replaces a pending re-host", async () => {
   const before = h.sent.length;
   await wait(60);
   assert.equal(h.sent.length, before);
+});
+
+/** A sender of a secret text instead of the file. */
+async function startText(text: string, from?: string): Promise<Harness> {
+  const f = fakes();
+  const sender = await createSender({
+    ...f.seams,
+    text,
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    log() {},
+    ...(from !== undefined && { from }),
+  });
+  harness = { ...f, sender };
+  return harness;
+}
+
+/** A channel that records every frame it is sent and never answers. */
+function recordingChannel(): { channel: RTCDataChannel; frames: Uint8Array[]; two: Promise<void> } {
+  const frames: Uint8Array[] = [];
+  let gotTwo: () => void = () => {};
+  const two = new Promise<void>((resolve) => {
+    gotTwo = resolve;
+  });
+  const channel = Object.assign(new EventTarget(), {
+    readyState: "open",
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    send(data: Uint8Array) {
+      frames.push(data.slice());
+      if (frames.length === 2) {
+        gotTwo();
+      }
+    },
+    close() {},
+  }) as unknown as RTCDataChannel;
+  return { channel, frames, two };
+}
+
+/** Opens a channel to Anna's link with this max message size; returns the link and its frames. */
+async function openText(h: Harness, maxMessageSize: number) {
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  const recorded = recordingChannel();
+  const before = h.sent.length;
+  peer.onOpen?.(recorded.channel, openInfo("direct", maxMessageSize));
+  return { linkId, secret, peer, before, ...recorded };
+}
+
+test("a secret text goes as the page's: secret.txt, its type, its UTF-8 size and a chunk that holds any text", async () => {
+  const text = "line one\r\nrad två 🔑\n";
+  const h = await startText(text, "Anna");
+  assert.deepEqual(h.sender.file, { name: TEXT_NAME, size: new TextEncoder().encode(text).length });
+  const { secret, frames, two } = await openText(h, 65536);
+  await two;
+  const [init, meta] = frames as [Uint8Array, Uint8Array];
+  const key = await deriveFileKey(secret, decodeInit(init), ATTEMPT);
+  const frame = await new FrameReader(key, "s").decrypt(meta);
+  assert.equal(frame.kind, SenderKind.META);
+  const decoded = decodeMeta(frame.body);
+  assert.equal(decoded.name, TEXT_NAME);
+  assert.equal(decoded.type, TEXT_TYPE);
+  assert.equal(decoded.size, new TextEncoder().encode(text).length);
+  assert.equal(decoded.from, "Anna");
+  assert.ok(decoded.chunkSize >= MAX_TEXT_BYTES, "the whole text goes in one chunk");
+});
+
+test("a connection too small for a text in one chunk sends nothing and refuses the attempt", async () => {
+  const h = await startText("hunter2");
+  const { linkId, peer, before, frames } = await openText(h, 16384);
+  // Lets anything sendFile would have sent go out.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(frames, [], "not even INIT");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "drop" }],
+  );
+  assert.equal(peer.closed, true);
+  const recipient = h.sender.state().recipients[0];
+  assert.equal(recipient?.status, "failed");
+  assert.equal(recipient?.error, TOO_SMALL_FOR_TEXT);
+  assert.deepEqual(hostedLinks(h.sender.state()), [linkId], "the link stays hosted");
+});
+
+test("a text is judged by the longest one: it goes at exactly MAX_TEXT_BYTES of room, not one byte less", async () => {
+  const fits = await startText("x");
+  const sent = await openText(fits, MAX_TEXT_BYTES + FRAME_OVERHEAD_BYTES);
+  await sent.two;
+  assert.equal(sent.frames.length, 2, "INIT and META went");
+  assert.equal(fits.sender.state().recipients[0]?.status, "offered");
+  fits.sender.close();
+
+  const short = await startText("x");
+  const refused = await openText(short, MAX_TEXT_BYTES + FRAME_OVERHEAD_BYTES - 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(refused.frames, []);
+  assert.equal(short.sender.state().recipients[0]?.error, TOO_SMALL_FOR_TEXT);
+});
+
+test("a file still goes on a connection too small for a text", async () => {
+  const h = await start(false);
+  const { frames, two } = await openText(h, 16384);
+  await two;
+  assert.equal(frames.length, 2);
+  assert.notEqual(h.sender.state().recipients[0]?.status, "failed");
 });

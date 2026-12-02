@@ -192,8 +192,11 @@ export function acceptingChannel(secret: string, attempt: string): RTCDataChanne
 }
 
 /** What the peer hands onOpen: the channel's limit and a path that is read later. */
-export function openInfo(path = "direct"): Parameters<NonNullable<PeerOptions["onOpen"]>>[1] {
-  return { maxMessageSize: 65536, path: Promise.resolve(path) } as unknown as Parameters<
+export function openInfo(
+  path = "direct",
+  maxMessageSize = 65536,
+): Parameters<NonNullable<PeerOptions["onOpen"]>>[1] {
+  return { maxMessageSize, path: Promise.resolve(path) } as unknown as Parameters<
     NonNullable<PeerOptions["onOpen"]>
   >[1];
 }
