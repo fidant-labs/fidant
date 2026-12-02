@@ -371,7 +371,11 @@ export async function startCommand(
       }
     });
     void exited.then((ended) =>
-      reject(new Error(`the command exited with ${ended.code}: ${ended.stdout}${ended.stderr}`)),
+      reject(
+        new Error(
+          `the command exited with ${ended.code}: ${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`,
+        ),
+      ),
     );
   });
   link.catch(() => {});

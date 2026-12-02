@@ -888,7 +888,8 @@ test.describe("the fidant command", () => {
       await expect.poll(() => pathOf(recipient.page)).toMatch(/^srflx\/(srflx|prflx)$/);
     } catch (error) {
       const ended = await command.stop();
-      console.error(`The command's output:\n${ended.stdout}${ended.stderr}`);
+      // stdout is the link with its key: print it with the fragment masked.
+      console.error(`The command's output:\n${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`);
       throw error;
     } finally {
       await command.stop();
