@@ -1,9 +1,15 @@
 // The menu's state and keys, with no terminal: keys go in, a new state and the
 // commands for the sender come out (menu.ts runs them).
 //
-// Setup:   the relay choice, the recipients, "+ Add recipient", "Start sending".
+// Setup:   the relay choice, the sender's own name ("From"), the recipients,
+//          "+ Add recipient", "Start sending".
 // Sending: one row per recipient, then "+ Add recipient". The selected row's
-//          link can be copied (c) or shown (s); d removes the recipient.
+//          link can be copied (c) or shown (s); d removes the recipient. The
+//          name is shown but fixed: one name for the run, as on the send page,
+//          which fixes it at the first recipient.
+
+import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
+import { fromProblem } from "./sender-name.ts";
 
 export type Key =
   | "up"
@@ -18,15 +24,24 @@ export type Key =
 /** Longest name a recipient may get here, which is only shown to the sender. */
 export const MAX_NAME = 40;
 
+/** The file's META fields, which the sender's name must fit beside. */
+type FileMeta = { readonly name: string; readonly type: string; readonly size: number };
+
 export type MenuState = {
   readonly phase: "setup" | "sending";
   readonly relay: boolean;
+  /** The sender's own name, checked by fromProblem; "" or absent for none. */
+  readonly from?: string;
+  /** The file, to check the sender's name against while it can change. */
+  readonly file?: FileMeta;
   /** Recipients named before sending starts. */
   readonly names: readonly string[];
   /** The selected row. */
   readonly cursor: number;
-  /** The name being typed for a new recipient, while the line is open. */
+  /** The text being typed, while the line is open. */
   readonly editing?: string;
+  /** What `editing` becomes: a new recipient's name, or the sender's own. */
+  readonly field?: "recipient" | "from";
   /** The link ID whose link is shown on screen, while it is. */
   readonly shown?: string;
   /** Asked "quit while sending?"; a second q or ctrl-c quits. */
@@ -35,7 +50,7 @@ export type MenuState = {
 };
 
 export type MenuCommand =
-  | { type: "start"; relay: boolean; names: readonly string[] }
+  | { type: "start"; relay: boolean; names: readonly string[]; from: string }
   | { type: "add"; name: string }
   | { type: "remove"; linkId: string }
   | { type: "copy"; linkId: string }
@@ -50,14 +65,28 @@ export type SendingView = {
 
 export type MenuUpdate = { state: MenuState; commands: MenuCommand[] };
 
-export function initialMenu(names: readonly string[] = [], relay = false): MenuState {
-  return { phase: "setup", relay, names, cursor: 0 };
+export function initialMenu(
+  names: readonly string[] = [],
+  relay = false,
+  sender: { from?: string; file?: FileMeta } = {},
+): MenuState {
+  return {
+    phase: "setup",
+    relay,
+    names,
+    cursor: 0,
+    ...(sender.from && { from: sender.from }),
+    ...(sender.file && { file: sender.file }),
+  };
 }
 
-/** Rows in setup: relay, each name, add, start. */
+/** Rows in setup: relay, from, each name, add, start. */
 export function setupRows(state: MenuState): number {
-  return state.names.length + 3;
+  return state.names.length + 4;
 }
+
+/** The setup row of the sender's own name. */
+export const FROM_ROW = 1;
 
 const isChar = (key: Key, char: string) => typeof key === "object" && key.char === char;
 
@@ -67,16 +96,25 @@ function clean(name: string): string {
 
 function typing(state: MenuState, key: Key): MenuUpdate {
   const editing = state.editing ?? "";
+  const { editing: _, field: __, ...rest } = state;
   if (key === "escape" || key === "ctrl-c") {
-    const { editing: _, ...rest } = state;
     return { state: rest, commands: [] };
   }
   if (key === "backspace") {
     return { state: { ...state, editing: [...editing].slice(0, -1).join("") }, commands: [] };
   }
+  if (key === "enter" && state.field === "from") {
+    // Trimmed as on the send page, and refused, keeping the old name, where it refuses.
+    const from = editing.trim();
+    const problem = state.file ? fromProblem(state.file, from) : undefined;
+    if (problem) {
+      return { state: { ...rest, notice: problem }, commands: [] };
+    }
+    const { from: ___, ...without } = rest;
+    return { state: from ? { ...without, from } : without, commands: [] };
+  }
   if (key === "enter") {
     const name = clean(editing);
-    const { editing: _, ...rest } = state;
     if (!name) {
       return { state: rest, commands: [] };
     }
@@ -90,8 +128,13 @@ function typing(state: MenuState, key: Key): MenuUpdate {
     };
   }
   const char = key === "space" ? " " : typeof key === "object" ? key.char : "";
-  // Printable characters only; control characters never reach a name.
-  if (!/^[^\p{Cc}\p{Cf}]$/u.test(char) || [...editing].length >= MAX_NAME) {
+  // Printable characters only; control characters never reach a name. The
+  // sender's name stops where the page's field does, in UTF-16 units.
+  const full =
+    state.field === "from"
+      ? editing.length + char.length > MAX_FROM_LENGTH
+      : [...editing].length >= MAX_NAME;
+  if (!/^[^\p{Cc}\p{Cf}]$/u.test(char) || full) {
     return { state, commands: [] };
   }
   return { state: { ...state, editing: editing + char }, commands: [] };
@@ -112,24 +155,28 @@ function setup(state: MenuState, key: Key): MenuUpdate {
   if (key === "ctrl-c" || key === "escape" || isChar(key, "q")) {
     return { state, commands: [{ type: "quit" }] };
   }
-  const onName = state.cursor > 0 && state.cursor < add;
+  const onName = state.cursor > FROM_ROW && state.cursor < add;
   if (onName && (key === "backspace" || isChar(key, "d"))) {
-    const names = state.names.filter((_, i) => i !== state.cursor - 1);
+    const names = state.names.filter((_, i) => i !== state.cursor - FROM_ROW - 1);
     return { state: { ...state, names, cursor: state.cursor - 1 }, commands: [] };
   }
   if (state.cursor === 0 && (key === "enter" || key === "space")) {
     return { state: { ...state, relay: !state.relay }, commands: [] };
   }
+  if (state.cursor === FROM_ROW && (key === "enter" || key === "space")) {
+    return { state: { ...state, editing: state.from ?? "", field: "from" }, commands: [] };
+  }
   if (isChar(key, "a") || (state.cursor === add && (key === "enter" || key === "space"))) {
-    return { state: { ...state, cursor: add, editing: "" }, commands: [] };
+    return { state: { ...state, cursor: add, editing: "", field: "recipient" }, commands: [] };
   }
   if (state.cursor === start && key === "enter") {
     if (state.names.length === 0) {
       return { state: { ...state, notice: "Add a recipient first." }, commands: [] };
     }
+    const from = state.from ?? "";
     return {
-      state: { phase: "sending", relay: state.relay, names: [], cursor: 0 },
-      commands: [{ type: "start", relay: state.relay, names: state.names }],
+      state: { phase: "sending", relay: state.relay, names: [], cursor: 0, ...(from && { from }) },
+      commands: [{ type: "start", relay: state.relay, names: state.names, from }],
     };
   }
   return { state, commands: [] };
@@ -162,7 +209,7 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
   }
   if (isChar(key, "a") || (state.cursor === add && (key === "enter" || key === "space"))) {
     const { shown: ____, ...rest } = calm;
-    return { state: { ...rest, cursor: add, editing: "" }, commands: [] };
+    return { state: { ...rest, cursor: add, editing: "", field: "recipient" }, commands: [] };
   }
   if (!selected) {
     return { state: calm, commands: [] };

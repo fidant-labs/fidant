@@ -28,6 +28,16 @@ export function reachProblem(origin: string, code: string | undefined): string {
   return `Can't reach ${origin}${code ? ` (${code})` : ""}.`;
 }
 
+/** The system's code for a failed fetch, like ECONNREFUSED, or "timeout". */
+export function errorCode(error: unknown): string | undefined {
+  const cause = (error as { cause?: { code?: unknown } }).cause;
+  return typeof cause?.code === "string"
+    ? cause.code
+    : (error as Error).name === "TimeoutError"
+      ? "timeout"
+      : undefined;
+}
+
 export async function checkReach(
   origin: string,
   fetcher: typeof fetch = fetch,
@@ -40,13 +50,6 @@ export async function checkReach(
     });
     return undefined;
   } catch (error) {
-    const cause = (error as { cause?: { code?: unknown } }).cause;
-    const code =
-      typeof cause?.code === "string"
-        ? cause.code
-        : (error as Error).name === "TimeoutError"
-          ? "timeout"
-          : undefined;
-    return reachProblem(origin, code);
+    return reachProblem(origin, errorCode(error));
   }
 }

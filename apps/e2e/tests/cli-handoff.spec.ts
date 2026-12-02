@@ -50,7 +50,7 @@ test("the fidant command hands a file to the send page, which sends it", async (
   observed,
   browserName,
 }) => {
-  test.skip(browserName === "webkit", "WebKit blocks the fetch; the next test covers it (0046)");
+  test.skip(browserName === "webkit", "WebKit blocks the fetch; the next test covers it (0047)");
   // The command names the file by its name on disk and gives it no type.
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));

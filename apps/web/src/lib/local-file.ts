@@ -59,7 +59,7 @@ export async function fetchLocalFile(
   return new File([await res.blob()], name);
 }
 
-/** Safari, like every WebKit browser, blocks http://127.0.0.1 from an https page as mixed content (0046). */
+/** Safari, like every WebKit browser, blocks http://127.0.0.1 from an https page as mixed content (0047). */
 export const blocksLoopback = (vendor: string = navigator.vendor): boolean =>
   vendor.startsWith("Apple");
 
