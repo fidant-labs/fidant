@@ -9,3 +9,11 @@ const CONTROL = /[\p{Cc}\p{Cf}]/gu;
 export function printable(text: string): string {
   return text.replace(CONTROL, "?");
 }
+
+/** An error's code, like EACCES or EADDRINUSE, or else its message, ready to print. */
+export function errorReason(error: unknown): string {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  const reason =
+    typeof code === "string" ? code : typeof message === "string" ? message : String(error);
+  return printable(reason);
+}

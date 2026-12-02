@@ -1,10 +1,26 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { request } from "node:http";
+import {
+  appendFile,
+  type FileHandle,
+  mkdtemp,
+  open,
+  rm,
+  truncate,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
+import { type IncomingMessage, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { handoffUrl, MAX_REFUSALS, newToken, startHandoff } from "./handoff.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import {
+  HANDOFF_FILE,
+  HANDOFF_NAME_HEADER,
+  HANDOFF_SESSION,
+  HANDOFF_TOKEN_PATTERN,
+} from "@fidant/protocol";
+import { MAX_REFUSALS, newToken, startHandoff } from "./handoff.ts";
 
 const ORIGIN = "https://fidant.test";
 const CONTENT = "hello from the terminal\n";
@@ -35,7 +51,7 @@ function send(
         host: "127.0.0.1",
         port,
         method: options.method ?? "GET",
-        path: options.path ?? "/file",
+        path: options.path ?? HANDOFF_FILE,
         headers: { host: `127.0.0.1:${port}`, origin: ORIGIN, ...options.headers },
       },
       (res) => {
@@ -52,36 +68,35 @@ function send(
   });
 }
 
-const start = () =>
-  startHandoff({ path, name: "notes ä.txt", size: Buffer.byteLength(CONTENT), origin: ORIGIN });
+/** Opens and measures the file, as the command does, and starts a handoff of it. */
+async function startFor(filePath: string, name: string) {
+  const file = await open(filePath);
+  const { size, mtimeMs } = await file.stat();
+  return startHandoff({ file, name, size, mtimeMs, origin: ORIGIN });
+}
+
+const start = () => startFor(path, "notes ä.txt");
 
 test("a token is 43 base64url characters", () => {
-  assert.match(newToken(), /^[A-Za-z0-9_-]{43}$/);
-});
-
-test("the address puts the port and token in the fragment only", () => {
-  assert.equal(
-    handoffUrl("https://fidant.se", 4321, "t"),
-    "https://fidant.se/send/file#local=4321.t",
-  );
+  assert.match(newToken(), HANDOFF_TOKEN_PATTERN);
 });
 
 /** Trades the address token for a session token, as the page does. */
 async function trade(port: number, token: string): Promise<string> {
   const reply = await send(port, {
-    path: "/session",
+    path: HANDOFF_SESSION,
     headers: { authorization: `Bearer ${token}` },
   });
   assert.equal(reply.status, 200);
   assert.equal(reply.headers["access-control-allow-origin"], ORIGIN);
-  assert.match(reply.body, /^[A-Za-z0-9_-]{43}$/);
+  assert.match(reply.body, HANDOFF_TOKEN_PATTERN);
   return reply.body;
 }
 
 test("hands the file to the page with its name, once, for the session token", async () => {
   const handoff = await start();
   try {
-    const preflight = await send(handoff.port, { method: "OPTIONS", path: "/session" });
+    const preflight = await send(handoff.port, { method: "OPTIONS", path: HANDOFF_SESSION });
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers["access-control-allow-origin"], ORIGIN);
     assert.equal(preflight.headers["access-control-allow-headers"], "authorization");
@@ -89,7 +104,7 @@ test("hands the file to the page with its name, once, for the session token", as
 
     const session = await trade(handoff.port, handoff.token);
     // The page's second request needs its own preflight.
-    const filePreflight = await send(handoff.port, { method: "OPTIONS", path: "/file" });
+    const filePreflight = await send(handoff.port, { method: "OPTIONS", path: HANDOFF_FILE });
     assert.equal(filePreflight.status, 204);
     assert.equal(filePreflight.headers["access-control-allow-origin"], ORIGIN);
     assert.notEqual(session, handoff.token);
@@ -98,7 +113,7 @@ test("hands the file to the page with its name, once, for the session token", as
     assert.equal(reply.status, 200);
     assert.equal(reply.body, CONTENT);
     assert.equal(reply.headers["access-control-allow-origin"], ORIGIN);
-    assert.equal(decodeURIComponent(String(reply.headers["x-fidant-name"])), "notes ä.txt");
+    assert.equal(decodeURIComponent(String(reply.headers[HANDOFF_NAME_HEADER])), "notes ä.txt");
     assert.equal(await handoff.done, "handed");
 
     const again = await send(handoff.port, { headers: auth });
@@ -134,10 +149,10 @@ test("a second use of the address token is refused and stops the handoff", {
   try {
     const session = await trade(handoff.port, handoff.token);
     // The page's preflight still passes, so its browser sends the second trade.
-    const preflight = await send(handoff.port, { method: "OPTIONS", path: "/session" });
+    const preflight = await send(handoff.port, { method: "OPTIONS", path: HANDOFF_SESSION });
     assert.equal(preflight.status, 204);
     const second = await send(handoff.port, {
-      path: "/session",
+      path: HANDOFF_SESSION,
       headers: { authorization: `Bearer ${handoff.token}` },
     });
     assert.equal(second.status, 403);
@@ -152,51 +167,412 @@ test("a second use of the address token is refused and stops the handoff", {
   }
 });
 
-test("refuses a wrong token, origin, host or path without the file", async () => {
+/** "pending" while the handoff runs, else how it ended. */
+async function state(done: Promise<string>): Promise<string> {
+  return Promise.race([done, delay(50, "pending")]);
+}
+
+/** Trades the address token and fetches the file, as the page does. */
+async function takeFile(port: number, token: string): Promise<void> {
+  const session = await trade(port, token);
+  const reply = await send(port, { headers: { authorization: `Bearer ${session}` } });
+  assert.equal(reply.status, 200);
+  assert.equal(reply.body, CONTENT);
+}
+
+test("stray requests without a token to guess never end the handoff", async () => {
   const handoff = await start();
   try {
-    const session = await trade(handoff.port, handoff.token);
-    const auth = { authorization: `Bearer ${session}` };
-    const wrong = [
-      { headers: { authorization: `Bearer ${newToken()}` } },
-      { headers: {} },
-      { headers: { ...auth, origin: "https://evil.test" } },
-      { headers: { ...auth, host: `rebound.test:${handoff.port}` } },
-      { headers: auth, path: "/file?x" },
-    ];
-    for (const options of wrong) {
+    const right = { authorization: `Bearer ${handoff.token}` };
+    const evil = "https://evil.test";
+    const stray: { method?: string; path?: string; headers?: Record<string, string> }[] = [];
+    for (const path of [HANDOFF_SESSION, HANDOFF_FILE]) {
+      stray.push(
+        { path, headers: { ...right, host: `rebound.test:${handoff.port}` } },
+        { path, headers: { ...right, host: `localhost:${handoff.port}` } },
+        { path, headers: { ...right, origin: evil } },
+        { path, headers: { authorization: `Bearer ${newToken()}`, origin: evil } },
+        { path, method: "POST", headers: { authorization: `Bearer ${newToken()}` } },
+        { path, method: "DELETE", headers: {} },
+        { path, method: "OPTIONS" },
+        { path, method: "OPTIONS", headers: { origin: evil } },
+      );
+    }
+    stray.push(
+      { path: "/", headers: right },
+      { path: `${HANDOFF_SESSION}?x`, headers: right },
+      { path: "/file/", headers: { authorization: `Bearer ${newToken()}` } },
+      { path: "/favicon.ico" },
+    );
+    assert.equal(stray.length, 20);
+    for (const options of stray) {
       const reply = await send(handoff.port, options);
-      assert.notEqual(reply.status, 200, JSON.stringify(options));
+      assert.ok(reply.status === 204 || reply.status >= 400, JSON.stringify(options));
+      assert.equal(reply.body, "", JSON.stringify(options));
+      assert.equal(reply.headers["cache-control"], "no-store", JSON.stringify(options));
+    }
+    assert.equal(await state(handoff.done), "pending");
+    await takeFile(handoff.port, handoff.token);
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("each answer to a stray request has the status for what was wrong", async () => {
+  const handoff = await start();
+  try {
+    const right = { authorization: `Bearer ${handoff.token}` };
+    const host = await send(handoff.port, {
+      path: HANDOFF_SESSION,
+      headers: { ...right, host: `rebound.test:${handoff.port}` },
+    });
+    assert.equal(host.status, 421);
+    const path = await send(handoff.port, { path: "/", headers: right });
+    assert.equal(path.status, 404);
+    const origin = await send(handoff.port, {
+      path: HANDOFF_SESSION,
+      headers: { ...right, origin: "https://evil.test" },
+    });
+    assert.equal(origin.status, 403);
+    assert.equal(origin.headers["access-control-allow-origin"], undefined);
+  } finally {
+    await handoff.close();
+  }
+});
+
+test(`${MAX_REFUSALS} wrong or missing address tokens end the handoff`, async () => {
+  const handoff = await start();
+  try {
+    const tokens = [newToken(), "", newToken().slice(1), `${handoff.token}x`, "Bearer"];
+    assert.equal(tokens.length, MAX_REFUSALS);
+    for (const [i, token] of tokens.entries()) {
+      assert.equal(await state(handoff.done), "pending", `before wrong token ${i + 1}`);
+      const reply = await send(handoff.port, {
+        path: HANDOFF_SESSION,
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+      assert.equal(reply.status, 403);
       assert.equal(reply.body, "");
     }
-    assert.equal(wrong.length, MAX_REFUSALS);
+    assert.equal(await handoff.done, "refused");
+    // Ended: the address token gets nothing now.
+    const late = await send(handoff.port, {
+      path: HANDOFF_SESSION,
+      headers: { authorization: `Bearer ${handoff.token}` },
+    });
+    assert.equal(late.status, 403);
+  } finally {
+    await handoff.close();
+  }
+});
+
+test(`${MAX_REFUSALS} wrong or missing session tokens end the handoff`, async () => {
+  const handoff = await start();
+  try {
+    // No session yet: even the address token is a wrong token for the file.
+    const early = await send(handoff.port, {
+      headers: { authorization: `Bearer ${handoff.token}` },
+    });
+    assert.equal(early.status, 403);
+    await trade(handoff.port, handoff.token);
+    const wrong = [
+      { authorization: `Bearer ${handoff.token}` },
+      {},
+      { authorization: `Bearer ${newToken()}` },
+      { authorization: "Basic x" },
+    ];
+    assert.equal(wrong.length + 1, MAX_REFUSALS);
+    for (const headers of wrong) {
+      assert.equal(await state(handoff.done), "pending");
+      const reply = await send(handoff.port, { headers });
+      assert.equal(reply.status, 403);
+      assert.equal(reply.body, "");
+    }
     assert.equal(await handoff.done, "refused");
   } finally {
     await handoff.close();
   }
 });
 
-test("each wrong request is refused without the file", async () => {
-  for (const options of [
-    { method: "POST", path: "/file" },
-    { method: "POST", path: "/session" },
-    { method: "GET", path: "/session", origin: "https://evil.test" },
-    { method: "GET", path: "/session", token: newToken() },
-  ]) {
-    const handoff = await start();
-    try {
-      const reply = await send(handoff.port, {
-        method: options.method,
-        path: options.path,
-        headers: {
-          authorization: `Bearer ${options.token ?? handoff.token}`,
-          ...(options.origin ? { origin: options.origin } : {}),
-        },
-      });
-      assert.equal(reply.status, 403, JSON.stringify(options));
+test("preflights never count, on either path", async () => {
+  const handoff = await start();
+  try {
+    for (let i = 0; i < MAX_REFUSALS + 2; i++) {
+      for (const path of [HANDOFF_SESSION, HANDOFF_FILE]) {
+        const reply = await send(handoff.port, { method: "OPTIONS", path });
+        assert.equal(reply.status, 204);
+        assert.equal(reply.headers["access-control-allow-origin"], ORIGIN);
+      }
+    }
+    assert.equal(await state(handoff.done), "pending");
+    await takeFile(handoff.port, handoff.token);
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("another method gets 405 before any token is read, and uses up none", async () => {
+  const handoff = await start();
+  try {
+    const right = { authorization: `Bearer ${handoff.token}` };
+    for (let i = 0; i < MAX_REFUSALS; i++) {
+      for (const method of ["POST", "PUT"]) {
+        for (const path of [HANDOFF_SESSION, HANDOFF_FILE]) {
+          const reply = await send(handoff.port, { method, path, headers: right });
+          assert.equal(reply.status, 405, `${method} ${path}`);
+          assert.equal(reply.headers.allow, "GET");
+          assert.equal(reply.headers["cache-control"], "no-store");
+          assert.equal(reply.body, "");
+        }
+      }
+    }
+    assert.equal(await state(handoff.done), "pending");
+    const session = await trade(handoff.port, handoff.token);
+    const auth = { authorization: `Bearer ${session}` };
+    for (const method of ["POST", "PUT"]) {
+      const reply = await send(handoff.port, { method, headers: auth });
+      assert.equal(reply.status, 405);
       assert.equal(reply.body, "");
+    }
+    const reply = await send(handoff.port, { headers: auth });
+    assert.equal(reply.status, 200);
+    assert.equal(reply.body, CONTENT);
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("asking again with the session token during the download doesn't count", {
+  timeout: 10_000,
+}, async () => {
+  // Larger than the loopback socket buffers, so the download stays under way while unread.
+  const big = Buffer.alloc(32 * 1024 * 1024, 7);
+  const bigPath = join(dir, "big.bin");
+  await writeFile(bigPath, big);
+  const handoff = await startFor(bigPath, "big.bin");
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const auth = { authorization: `Bearer ${session}` };
+    const download = await new Promise<IncomingMessage>((resolve, reject) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port: handoff.port,
+          path: HANDOFF_FILE,
+          headers: { host: `127.0.0.1:${handoff.port}`, origin: ORIGIN, ...auth },
+        },
+        resolve,
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(download.statusCode, 200);
+    download.pause();
+    for (let i = 0; i < MAX_REFUSALS + 1; i++) {
+      const again = await send(handoff.port, { headers: auth });
+      assert.equal(again.status, 403);
+      assert.equal(again.body, "");
+    }
+    assert.equal(await state(handoff.done), "pending");
+    let received = 0;
+    download.on("data", (chunk: Buffer) => {
+      received += chunk.length;
+    });
+    download.resume();
+    await new Promise((resolve) => download.on("end", resolve));
+    assert.equal(received, big.length);
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+    await rm(bigPath, { force: true });
+  }
+});
+
+interface Download {
+  status: number;
+  contentLength: number;
+  body: Buffer;
+  /** Whether the whole body came, as Content-Length announced it. */
+  complete: boolean;
+}
+
+/** GET /file with the session token, keeping whatever body comes, even a cut one. */
+function download(port: number, session: string): Promise<Download> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        host: "127.0.0.1",
+        port,
+        path: HANDOFF_FILE,
+        headers: {
+          host: `127.0.0.1:${port}`,
+          origin: ORIGIN,
+          authorization: `Bearer ${session}`,
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        // A cut body emits "aborted" errors; what came is in the chunks.
+        res.on("error", () => {});
+        res.on("close", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            contentLength: Number(res.headers["content-length"]),
+            body: Buffer.concat(chunks),
+            complete: res.complete,
+          }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+/** Writes a file with a fixed modification time, so a later change shows whatever the clock's grain. */
+async function fileWith(name: string, content: string | Buffer): Promise<string> {
+  const filePath = join(dir, name);
+  await writeFile(filePath, content);
+  await utimes(filePath, 1_000_000, 1_000_000);
+  return filePath;
+}
+
+test("an unchanged file is handed over with every byte", async () => {
+  const content = Buffer.alloc(300_000, 3);
+  const handoff = await startFor(await fileWith("same.bin", content), "same.bin");
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.contentLength, content.length);
+    assert.ok(reply.complete);
+    assert.deepEqual(reply.body, content);
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("an empty file is handed over with no bytes", async () => {
+  const handoff = await startFor(await fileWith("empty.txt", ""), "empty.txt");
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.contentLength, 0);
+    assert.ok(reply.complete);
+    assert.equal(reply.body.length, 0);
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+const changes: [string, (filePath: string) => Promise<void>][] = [
+  ["shrinks", (filePath) => truncate(filePath, 10)],
+  ["grows", (filePath) => appendFile(filePath, "more")],
+  [
+    "is rewritten with the same size",
+    async (filePath) => {
+      await writeFile(filePath, "x".repeat(CONTENT.length));
+      await utimes(filePath, 2_000_000, 2_000_000);
+    },
+  ],
+];
+
+for (const [what, change] of changes) {
+  test(`a file that ${what} after the start is cut off and never handed`, async () => {
+    const filePath = await fileWith("changing.txt", CONTENT);
+    const handoff = await startFor(filePath, "changing.txt");
+    try {
+      await change(filePath);
+      const session = await trade(handoff.port, handoff.token);
+      const reply = await download(handoff.port, session);
+      assert.equal(reply.status, 200);
+      assert.equal(reply.contentLength, CONTENT.length);
+      assert.equal(reply.complete, false);
+      assert.equal(await handoff.done, "changed");
     } finally {
       await handoff.close();
     }
+  });
+}
+
+test("after a download breaks off, the session token gets the whole file again", {
+  timeout: 10_000,
+}, async () => {
+  const content = Buffer.alloc(12 * 1024 * 1024);
+  for (let i = 0; i < content.length; i += 4096) {
+    content[i] = i % 251;
+  }
+  const handoff = await startFor(await fileWith("retry.bin", content), "retry.bin");
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    // The first download drops its connection on the first chunk.
+    await new Promise<void>((resolve, reject) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port: handoff.port,
+          path: HANDOFF_FILE,
+          headers: {
+            host: `127.0.0.1:${handoff.port}`,
+            origin: ORIGIN,
+            authorization: `Bearer ${session}`,
+          },
+        },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          res.once("data", () => {
+            req.destroy();
+            resolve();
+          });
+        },
+      );
+      req.on("error", () => {});
+      req.end();
+      setTimeout(() => reject(new Error("no first chunk")), 5000).unref();
+    });
+    assert.equal(await state(handoff.done), "pending");
+    // The command may not have seen the drop yet; until it has, it answers 403, which never counts.
+    let reply = await download(handoff.port, session);
+    while (reply.status === 403) {
+      await delay(20);
+      reply = await download(handoff.port, session);
+    }
+    assert.equal(reply.status, 200);
+    assert.ok(reply.complete);
+    assert.equal(reply.body.length, content.length);
+    assert.ok(reply.body.equals(content));
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("a read error while handing the file over ends the handoff as failed", async () => {
+  const real = await open(path);
+  const { size, mtimeMs } = await real.stat();
+  await real.close();
+  // A file that measures fine but whose read fails, as a disk error would.
+  const file = {
+    read: () => Promise.reject(Object.assign(new Error("i/o error"), { code: "EIO" })),
+    stat: () => Promise.resolve({ size, mtimeMs }),
+    close: () => Promise.resolve(),
+  } as unknown as FileHandle;
+  const handoff = await startHandoff({ file, name: "notes.txt", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.complete, false);
+    assert.equal(await handoff.done, "failed");
+    assert.deepEqual(handoff.failure, { during: "read", reason: "EIO" });
+  } finally {
+    await handoff.close();
   }
 });

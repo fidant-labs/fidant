@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { parseServerMessage } from "@fidant/protocol";
+import { HANDOFF_PAGE, HANDOFF_PAGE_SV, parseServerMessage } from "@fidant/protocol";
 import { WebSocket as WsClient } from "ws";
 import { relaySecret } from "./relay-secret.ts";
 import { type Relay, startRelays } from "./relays.ts";
@@ -91,9 +91,50 @@ test("serves the front page with security headers", async () => {
   );
 });
 
+test("lets only the send page's answer reach 127.0.0.1, for the `fidant` command", async () => {
+  const loopback = "connect-src 'self' https://hooks.slack.com http://127.0.0.1:*";
+  const csp = (headers: IncomingHttpHeaders) => String(headers["content-security-policy"]);
+  for (const path of [
+    HANDOFF_PAGE,
+    HANDOFF_PAGE_SV,
+    "/sv/skicka/fi%6C",
+    "/send/fil%65",
+    "/se%6Ed/file",
+    "/send/./file",
+    "/send/file?x=1",
+  ]) {
+    const res = await rawGet(path);
+    assert.equal(res.status, 200, path);
+    assert.ok(csp(res.headers).endsWith(loopback), path);
+  }
+  const head = await fetch(`${base}${HANDOFF_PAGE}`, { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.ok(head.headers.get("content-security-policy")?.endsWith(loopback));
+  for (const [path, status] of [
+    ["/send", 200],
+    ["/sv/skicka/hemlighet", 200],
+    ["/send/secret", 200],
+    ["/", 200],
+    ["/r/abc", 200],
+    ["/assets/app.js", 200],
+    ["/send/file/", 301],
+    ["/send/file/x", 404],
+    ["/send/file.html", 404],
+    ["/send/fil%E0", 400],
+    ["/assets/missing.js", 404],
+  ] as const) {
+    const res = await rawGet(path);
+    assert.equal(res.status, status, path);
+    assert.ok(!csp(res.headers).includes("127.0.0.1"), path);
+  }
+  const post = await fetch(`${base}${HANDOFF_PAGE}`, { method: "POST" });
+  assert.equal(post.status, 405);
+  assert.ok(!post.headers.get("content-security-policy")?.includes("127.0.0.1"));
+});
+
 test("only the send page's addresses may connect to https://hooks.slack.com", async () => {
   const csp =
-    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' http://127.0.0.1:*";
+    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
   for (const path of [
     "/send",
     "/send/file",
@@ -105,7 +146,12 @@ test("only the send page's addresses may connect to https://hooks.slack.com", as
   ]) {
     const res = await rawGet(path);
     assert.equal(res.status, 200, path);
-    assert.equal(res.headers["content-security-policy"], `${csp} https://hooks.slack.com`, path);
+    const handoff = path === HANDOFF_PAGE || path === HANDOFF_PAGE_SV ? " http://127.0.0.1:*" : "";
+    assert.equal(
+      res.headers["content-security-policy"],
+      `${csp} https://hooks.slack.com${handoff}`,
+      path,
+    );
   }
   for (const path of [
     "/",

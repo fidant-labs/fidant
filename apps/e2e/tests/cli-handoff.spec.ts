@@ -3,7 +3,24 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { canaryFile, continueToLinks, delivered, expect, makeName } from "../src/fixtures.ts";
+import {
+  HANDOFF_FILE,
+  HANDOFF_FRAGMENT,
+  HANDOFF_PAGE,
+  HANDOFF_PAGE_SV,
+  HANDOFF_SESSION,
+  HANDOFF_TOKEN_PATTERN,
+  parseHandoffFragment,
+} from "@fidant/protocol";
+import type { Route } from "@playwright/test";
+import {
+  canaryFile,
+  continueToLinks,
+  delivered,
+  expect,
+  makeName,
+  type Observed,
+} from "../src/fixtures.ts";
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant --browser <file>` command (apps/cli) serves one file on 127.0.0.1 and opens the
@@ -29,7 +46,9 @@ async function startCommand(origin: string, path: string) {
   const address = await new Promise<string>((resolve, reject) => {
     const onData = (data: Buffer) => {
       output += data.toString();
-      const found = /https:\S+#local=\S+/.exec(output)?.[0];
+      const found = output
+        .split(/\s+/)
+        .find((word) => word.startsWith("https:") && word.includes(HANDOFF_FRAGMENT));
       if (found) {
         resolve(found);
       }
@@ -41,6 +60,68 @@ async function startCommand(origin: string, path: string) {
   return { child, address, exited };
 }
 
+/**
+ * Checks that the address's token went only to the command, in the one trade's Authorization
+ * header, and the session token only in the request for the file, and returns the requests to the
+ * command.
+ */
+async function checkTokenScope(
+  observed: (name: string) => Observed,
+  port: number | undefined,
+  token: string,
+) {
+  const local = `http://127.0.0.1:${port}/`;
+  const actors = ["sender", "recipient"];
+  const all = async () =>
+    (await Promise.all(actors.map((actor) => observed(actor).records()))).flatMap((records, i) =>
+      records.map((record) => ({ actor: actors[i], record })),
+    );
+  // The token goes only to the command: in the trade's Authorization header, never elsewhere.
+  for (const { actor, record } of await all()) {
+    if (!record.url.startsWith(local)) {
+      expect(JSON.stringify(record), `${actor} ${record.type} ${record.url}`).not.toContain(token);
+    }
+  }
+  // The page trades the address's token once, then fetches the file with the session token.
+  const asked = (await observed("sender").records()).flatMap((record) =>
+    record.type === "request" && record.url.startsWith(local) ? [record] : [],
+  );
+  const calls = asked.map((record) => `${record.method} ${new URL(record.url).pathname}`);
+  expect(calls.filter((call) => call === `GET ${HANDOFF_SESSION}`)).toHaveLength(1);
+  expect(calls).toContain(`GET ${HANDOFF_FILE}`);
+  for (const record of asked) {
+    const auth = record.headers.authorization ?? "";
+    const pathname = new URL(record.url).pathname;
+    if (record.method !== "OPTIONS") {
+      expect(auth === `Bearer ${token}`, `${record.method} ${pathname}`).toBe(
+        pathname === HANDOFF_SESSION,
+      );
+    }
+    expect(record.headers.referer).toBeFalsy();
+    expect(record.headers.cookie).toBeFalsy();
+  }
+  // The session token, too, goes only to the command.
+  const fetched = asked.find((record) => new URL(record.url).pathname === HANDOFF_FILE);
+  const session = fetched?.headers.authorization?.replace(/^Bearer /, "") ?? "";
+  expect(session).toMatch(HANDOFF_TOKEN_PATTERN);
+  expect(session).not.toBe(token);
+  for (const { actor, record } of await all()) {
+    if (!record.url.startsWith(local)) {
+      expect(JSON.stringify(record), `${actor} ${record.type} ${record.url}`).not.toContain(
+        session,
+      );
+    }
+  }
+  return { asked };
+}
+
+/** The sender's recorded responses from the command. */
+async function localAnswers(observed: (name: string) => Observed, port: number | undefined) {
+  return (await observed("sender").records()).filter(
+    (record) => record.type === "response" && record.url.startsWith(`http://127.0.0.1:${port}/`),
+  );
+}
+
 test("the fidant command hands a file to the send page, which sends it", async ({
   demo,
   leaks,
@@ -50,7 +131,7 @@ test("the fidant command hands a file to the send page, which sends it", async (
   observed,
   browserName,
 }) => {
-  test.skip(browserName === "webkit", "WebKit blocks the fetch; the next test covers it (0047)");
+  test.skip(browserName === "webkit", "WebKit blocks the fetch; the WebKit test covers it (0048)");
   // The command names the file by its name on disk and gives it no type.
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
@@ -61,15 +142,15 @@ test("the fidant command hands a file to the send page, which sends it", async (
   try {
     const handoff = new URL(command.address);
     expect(handoff.origin).toBe(origin);
-    expect(handoff.pathname).toBe("/send/file");
-    const [, port, token] = /^#local=(\d+)\.([A-Za-z0-9_-]{43})$/.exec(handoff.hash) ?? [];
+    expect(handoff.pathname).toBe(HANDOFF_PAGE);
+    const { port, token } = parseHandoffFragment(handoff.hash) ?? {};
     expect(token, "the handoff token").toBeTruthy();
     loopback(`http://127.0.0.1:${port}`);
 
     const sender = await demo.open("sender");
     await sender.goto(command.address);
     // The page takes the token out of the address at once.
-    await expect(sender).toHaveURL(`${origin}/send/file`);
+    await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
     await expect(sender.getByRole("status").filter({ hasText: "File chosen:" })).toHaveText(
       `File chosen: ${file.name}, 300 KB`,
     );
@@ -88,60 +169,13 @@ test("the fidant command hands a file to the send page, which sends it", async (
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeVisible();
 
-    // The token goes only to the command: in the trade's Authorization header, never elsewhere.
-    for (const actor of ["sender", "recipient"]) {
-      for (const record of await observed(actor).records()) {
-        const seen = JSON.stringify(record);
-        if (record.url.startsWith(`http://127.0.0.1:${port}/`)) {
-          continue;
-        }
-        expect(seen, `${actor} ${record.type} ${record.url}`).not.toContain(token);
-      }
-    }
-    // The page trades the address's token once, then fetches the file with the session token.
-    const asked = (await observed("sender").records()).flatMap((record) =>
-      record.type === "request" && record.url.startsWith(`http://127.0.0.1:${port}/`)
-        ? [record]
-        : [],
-    );
-    const calls = asked.map((record) => `${record.method} ${new URL(record.url).pathname}`);
-    expect(calls.filter((call) => call === "GET /session")).toHaveLength(1);
-    expect(calls).toContain("GET /file");
-    for (const record of asked) {
-      const auth = record.headers.authorization ?? "";
-      const pathname = new URL(record.url).pathname;
-      if (record.method !== "OPTIONS") {
-        expect(auth === `Bearer ${token}`, `${record.method} ${pathname}`).toBe(
-          pathname === "/session",
-        );
-      }
-    }
-    // The session token, too, goes only to the command.
-    const fetched = asked.find((record) => new URL(record.url).pathname === "/file");
-    const session = fetched?.headers.authorization?.replace(/^Bearer /, "") ?? "";
-    expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(session).not.toBe(token);
-    for (const actor of ["sender", "recipient"]) {
-      for (const record of await observed(actor).records()) {
-        if (!record.url.startsWith(`http://127.0.0.1:${port}/`)) {
-          expect(JSON.stringify(record), `${actor} ${record.type} ${record.url}`).not.toContain(
-            session,
-          );
-        }
-      }
-    }
+    await checkTokenScope(observed, port, token ?? "");
     // The command's answers, the session token and the file's name and size, are the ones the
     // scan skips.
-    const answers = (await observed("sender").records()).filter(
-      (record) => record.type === "response" && record.url.startsWith(`http://127.0.0.1:${port}/`),
-    );
+    const answers = await localAnswers(observed, port);
     expect(answers).toHaveLength(2);
     for (const answer of answers) {
       expect(answer).toEqual(expect.objectContaining({ status: 200, local: true }));
-    }
-    for (const record of asked) {
-      expect(record.type === "request" && record.headers.referer).toBeFalsy();
-      expect(record.type === "request" && record.headers.cookie).toBeFalsy();
     }
   } finally {
     command.child.kill();
@@ -194,4 +228,128 @@ test("in WebKit the send page says Safari can't take the file, and the command k
     command.child.kill();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a file the person picks while the handoff is under way stays chosen", async ({
+  demo,
+  leaks,
+  canary,
+  baseURL,
+  loopback,
+  observed,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "WebKit blocks the fetch; the WebKit test covers it (0048)");
+  const handed = leaks.watch(canaryFile(canary.fork("handed"), { size: 200_001 }));
+  const picked = leaks.watch(canaryFile(canary.fork("picked"), { size: 100_001 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const path = join(dir, handed.name);
+  await writeFile(path, handed.bytes);
+  const origin = new URL(baseURL ?? "").origin;
+  const command = await startCommand(origin, path);
+  try {
+    const { port, token } = parseHandoffFragment(new URL(command.address).hash) ?? {};
+    expect(token, "the handoff token").toBeTruthy();
+    loopback(`http://127.0.0.1:${port}`);
+
+    const sender = await demo.open("sender");
+    // Holds the page's request for the file until the person has picked one of their own. The
+    // trade and any preflight go on to the recorder's route.
+    let held: (route: Route) => void = () => {};
+    const holding = new Promise<Route>((resolve) => {
+      held = resolve;
+    });
+    await sender.route(`http://127.0.0.1:${port}${HANDOFF_FILE}`, (route) =>
+      route.request().method() === "GET" ? held(route) : route.fallback(),
+    );
+    await sender.goto(command.address);
+    const route = await holding;
+
+    await sender.getByLabel("Choose a file").setInputFiles({
+      name: picked.name,
+      mimeType: picked.mime,
+      buffer: picked.bytes,
+    });
+    const status = sender.getByRole("status").filter({ hasText: "File chosen:" });
+    await expect(status).toHaveText(`File chosen: ${picked.name}, 100 KB`);
+
+    // The page dropped the handoff when the person picked, so the request may already be gone.
+    try {
+      await route.fallback();
+    } catch {
+      // Already aborted: nothing to release.
+    }
+    await route
+      .request()
+      .response()
+      .catch(() => null);
+    await expect(status).toHaveText(`File chosen: ${picked.name}, 100 KB`);
+    await expect(sender.getByText(handed.name)).toHaveCount(0);
+
+    // The picked file is the one that goes.
+    await continueToLinks(sender);
+    const name = makeName(leaks, canary, "Anna");
+    const link = await addRecipient(leaks, sender, name);
+    const recipient = await demo.open("recipient");
+    await recipient.goto(link);
+    await expect(recipient.getByText(picked.name)).toBeVisible();
+    const bytes = await download(recipient, picked);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(picked.bytes));
+    await expect(delivered(sender, name)).toBeVisible();
+    await expect(sender.getByText(handed.name)).toHaveCount(0);
+
+    await checkTokenScope(observed, port, token ?? "");
+    // The command answered the trade; the page never read an answer for the file.
+    const answers = await localAnswers(observed, port);
+    expect(answers.map((answer) => new URL(answer.url).pathname)).not.toContain(HANDOFF_FILE);
+    for (const answer of answers) {
+      expect(answer).toEqual(expect.objectContaining({ status: 200, local: true }));
+    }
+  } finally {
+    command.child.kill();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test.describe("in a Swedish browser", () => {
+  test.use({ locale: "sv-SE" });
+
+  test("the page's script sends the address on to the Swedish page, which takes the file", async ({
+    demo,
+    leaks,
+    canary,
+    baseURL,
+    loopback,
+    browserName,
+  }) => {
+    test.skip(
+      browserName === "webkit",
+      "WebKit blocks the fetch; the WebKit test covers it (0048)",
+    );
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+    const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const origin = new URL(baseURL ?? "").origin;
+    const command = await startCommand(origin, path);
+    try {
+      const { port, token } = parseHandoffFragment(new URL(command.address).hash) ?? {};
+      expect(token, "the handoff token").toBeTruthy();
+      loopback(`http://127.0.0.1:${port}`);
+
+      const sender = await demo.open("sender");
+      await sender.goto(command.address);
+      // prepaint.js moves the address, fragment and all, to the Swedish page, a full load whose
+      // answer must still let the page reach the command.
+      await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE_SV}`);
+      await expect(sender.getByRole("status").filter({ hasText: "Vald fil:" })).toHaveText(
+        `Vald fil: ${file.name}, 100 KB`,
+      );
+      const ended = await command.exited;
+      expect(ended.code, ended.output).toBe(0);
+    } finally {
+      command.child.kill();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

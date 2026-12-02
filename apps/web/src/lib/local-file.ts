@@ -1,29 +1,19 @@
 // A file handed to the send page by the `fidant <file>` command (apps/cli).
 //
-// The command serves the file on 127.0.0.1 and opens /send/file#local=<port>.<token>.
+// The command serves the file on 127.0.0.1 and opens the send page with the handoff in its
+// fragment (the format is in @fidant/protocol's handoff.ts).
 // The fragment never reaches Fidant's server. The page trades the token for a
 // session token, which works only from then on and never goes in an address,
 // fetches the file from that port with the session token and treats it as the
 // file the person chose. The token in the address works once (decision 0042).
 
-export interface LocalHandoff {
-  port: number;
-  token: string;
-}
-
-const HANDOFF = /^#local=([1-9]\d{0,4})\.([A-Za-z0-9_-]{43})$/;
-
-/** The handoff in a page's fragment, or undefined when it holds none. */
-export function parseLocalHandoff(hash: string): LocalHandoff | undefined {
-  const match = HANDOFF.exec(hash);
-  const port = Number(match?.[1]);
-  if (!match?.[2] || port > 65535) {
-    return undefined;
-  }
-  return { port, token: match[2] };
-}
-
-const SESSION = /^[A-Za-z0-9_-]{43}$/;
+import {
+  HANDOFF_FILE,
+  HANDOFF_NAME_HEADER,
+  HANDOFF_SESSION,
+  HANDOFF_TOKEN_PATTERN,
+  type LocalHandoff,
+} from "@fidant/protocol";
 
 /**
  * Fetches the handed-over file: trades the address's token for a session token once, then asks
@@ -47,19 +37,19 @@ export async function fetchLocalFile(
     }
     return res;
   };
-  const session = await (await ask("/session", handoff.token)).text();
-  if (!SESSION.test(session)) {
+  const session = await (await ask(HANDOFF_SESSION, handoff.token)).text();
+  if (!HANDOFF_TOKEN_PATTERN.test(session)) {
     throw new Error("the command sent no session token");
   }
-  const res = await ask("/file", session);
-  const name = decodeURIComponent(res.headers.get("x-fidant-name") ?? "");
+  const res = await ask(HANDOFF_FILE, session);
+  const name = decodeURIComponent(res.headers.get(HANDOFF_NAME_HEADER) ?? "");
   if (!name) {
     throw new Error("the command sent no file name");
   }
   return new File([await res.blob()], name);
 }
 
-/** Safari, like every WebKit browser, blocks http://127.0.0.1 from an https page as mixed content (0047). */
+/** Safari, like every WebKit browser, blocks http://127.0.0.1 from an https page as mixed content (0048). */
 export const blocksLoopback = (vendor: string = navigator.vendor): boolean =>
   vendor.startsWith("Apple");
 
