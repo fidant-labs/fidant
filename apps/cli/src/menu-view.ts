@@ -201,7 +201,7 @@ export function render(input: ViewInput): string[] {
     lines.push("");
     lines.push(cursorLine(menu.cursor === rows - 1, style.inverse(" Start sending "), style));
     lines.push("");
-    lines.push(`  ${style.dim("↑↓ move · Enter choose · a add · d remove · q quit")}`);
+    lines.push(`  ${style.dim("↑↓ move · Enter choose · a/+ add · d remove · q quit")}`);
   } else {
     const recipients = input.sender?.recipients ?? [];
     const width =
@@ -235,7 +235,9 @@ export function render(input: ViewInput): string[] {
     lines.push("");
     lines.push(`  ${done} of ${recipients.length} delivered`);
     lines.push("");
-    lines.push(`  ${style.dim("↑↓ move · c copy link · s show link · a add · d remove · q quit")}`);
+    lines.push(
+      `  ${style.dim("↑↓ move · c copy link · s show link · a/+ add · d remove · q quit")}`,
+    );
   }
   if (menu.notice) {
     lines.push("", `  ${printable(menu.notice)}`);

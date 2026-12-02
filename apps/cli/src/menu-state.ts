@@ -8,7 +8,8 @@
 //          asking once while their transfer is in progress. The name is shown
 //          but fixed: one name for the run, as on the send page, which fixes it
 //          at the first recipient.
-// Of the keys, only q and ctrl-c quit. Esc cancels the line being typed, a shown link, an
+// In both, a or + opens a new recipient's name (0057); while a name is typed, + is
+// part of it. Of the keys, only q and ctrl-c quit. Esc cancels the line being typed, a shown link, an
 // ask to quit or remove, and the notice.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
@@ -97,6 +98,9 @@ export const FROM_ROW = 1;
 
 const isChar = (key: Key, char: string) => typeof key === "object" && key.char === char;
 
+/** a, or + as the "+ Add recipient" row shows (0057). */
+const isAdd = (key: Key) => isChar(key, "a") || isChar(key, "+");
+
 function clean(name: string): string {
   return name.replace(/\s+/g, " ").trim();
 }
@@ -174,7 +178,7 @@ function setup(state: MenuState, key: Key): MenuUpdate {
   if (state.cursor === FROM_ROW && (key === "enter" || key === "space")) {
     return { state: { ...state, editing: state.from ?? "", field: "from" }, commands: [] };
   }
-  if (isChar(key, "a") || (state.cursor === add && (key === "enter" || key === "space"))) {
+  if (isAdd(key) || (state.cursor === add && (key === "enter" || key === "space"))) {
     return { state: { ...state, cursor: add, editing: "", field: "recipient" }, commands: [] };
   }
   if (state.cursor === start && key === "enter") {
@@ -217,7 +221,7 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
     const { shown: ___, ...rest } = calm;
     return { state: rest, commands: [] };
   }
-  if (isChar(key, "a") || (state.cursor === add && (key === "enter" || key === "space"))) {
+  if (isAdd(key) || (state.cursor === add && (key === "enter" || key === "space"))) {
     const { shown: ____, ...rest } = calm;
     return { state: { ...rest, cursor: add, editing: "", field: "recipient" }, commands: [] };
   }
