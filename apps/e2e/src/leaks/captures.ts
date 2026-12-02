@@ -35,6 +35,8 @@ export function recordCaptures(file: string, records: readonly ObservationRecord
         break;
       case "frame-sent":
       case "frame-received":
+      case "control-sent":
+      case "control-received":
         add("payload", Buffer.from(record.payload, record.base64 ? "base64" : "utf8"));
         break;
       case "requestfailed":

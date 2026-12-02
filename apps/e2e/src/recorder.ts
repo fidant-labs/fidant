@@ -270,3 +270,34 @@ export function frameRecord(
     ? { type, time: now(), url, payload }
     : { type, time: now(), url, payload: payload.toString("base64"), base64: true };
 }
+
+/**
+ * A WebSocket control frame as a record: a ping's or pong's application data as base64, or a
+ * close frame's reason as text with its status code, if it carried one.
+ */
+export function controlRecord(
+  type: "control-sent" | "control-received",
+  url: string,
+  frame:
+    | { opcode: "ping" | "pong"; data: Buffer }
+    | { opcode: "close"; code?: number; reason: string },
+): ObservationRecord {
+  if (frame.opcode === "close") {
+    return {
+      type,
+      time: now(),
+      url,
+      opcode: "close",
+      ...(frame.code === undefined ? {} : { code: frame.code }),
+      payload: frame.reason,
+    };
+  }
+  return {
+    type,
+    time: now(),
+    url,
+    opcode: frame.opcode,
+    payload: frame.data.toString("base64"),
+    base64: true,
+  };
+}
