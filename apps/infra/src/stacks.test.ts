@@ -652,6 +652,32 @@ test("no stack depends on or imports from another, so deploying one never deploy
   }
 });
 
+test("FidantCi deploys through the fidantci bootstrap and every other stack through the default one", () => {
+  for (const currentAccount of [dnsAccount, pocAccount]) {
+    const app = new App();
+    addStacks(app, {
+      CDK_DEFAULT_ACCOUNT: currentAccount,
+      FIDANT_DNS_ACCOUNT: dnsAccount,
+      FIDANT_POC_ACCOUNT: pocAccount,
+    });
+    const stacks = app.synth().stacks;
+    assert.ok(stacks.some((stack) => stack.stackName === "FidantCi"));
+    for (const stack of stacks) {
+      const qualifier = stack.stackName === "FidantCi" ? "fidantci" : "hnb659fds";
+      assert.match(stack.assumeRoleArn ?? "", new RegExp(`:role/cdk-${qualifier}-deploy-role-`));
+      assert.match(
+        stack.cloudFormationExecutionRoleArn ?? "",
+        new RegExp(`:role/cdk-${qualifier}-cfn-exec-role-`),
+      );
+      assert.equal(
+        stack.template.Parameters.BootstrapVersion.Default,
+        `/cdk-bootstrap/${qualifier}/version`,
+        stack.stackName,
+      );
+    }
+  }
+});
+
 test("the certificate stacks request DNS-validated certificates, with no zone, outputs or other resources", () => {
   for (const [stackName, names] of [
     ["FidantPagesCerts", zoneNames.map((zone) => [zone, `www.${zone}`])],

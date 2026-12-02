@@ -1,4 +1,4 @@
-import { Duration, Stack, type StackProps } from "aws-cdk-lib";
+import { DefaultStackSynthesizer, Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
 import {
@@ -18,7 +18,10 @@ export type CiStackProps = StackProps & { release?: boolean };
 
 export class CiStack extends Stack {
   constructor(scope: Construct, id: string, props: CiStackProps) {
-    super(scope, id, props);
+    super(scope, id, {
+      ...props,
+      synthesizer: new DefaultStackSynthesizer({ qualifier: "fidantci" }),
+    });
 
     const github = new iam.OidcProviderNative(this, "GitHub", {
       url: `https://${issuer}`,
