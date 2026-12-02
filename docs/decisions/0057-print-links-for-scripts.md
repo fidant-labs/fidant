@@ -14,7 +14,7 @@ This record amends these passages, which let the command print a link without th
 - In 0041, under "The leak checks", the spec that "runs `fidant -y --origin <the stack's origin> <file>`". See Consequences.
 - In 0049, under "Replacements to 0041", the bullet that "runs `fidant -y --origin <the proxy's origin> <file>`". See Consequences.
 
-It doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`) or 0041's class K, which already count stdout as the sender's own, or the invariant in `AGENTS.md`, which already lets the command hand a link to the sender on stdout. This record narrows that path; it adds none.
+It doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`) or 0041's class K, which already count stdout as the sender's own, or the invariant in `AGENTS.md`, which already lets the command hand a link to the sender on stdout. This record narrows that path; it adds none. Nothing here changes what counts as a leak (0001 and the records that amend it): the leak checks run as before, with the command started with `--print-links`.
 
 ## Context
 
