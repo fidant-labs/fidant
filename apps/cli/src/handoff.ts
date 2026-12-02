@@ -142,8 +142,8 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   // Only a wrong or missing token counts toward MAX_REFUSALS, since only a token can be
   // guessed. A wrong Host, path, Origin or method, a preflight, a request after the end and a
   // second fetch while the file is on its way never do, and neither does a drop with the session
-  // token, so a stray request from another page
-  // or program can't end the handoff before its own page takes the file.
+  // token, so a stray request from another page or program can't end the handoff before its own
+  // page takes the file.
   function handle(req: IncomingMessage, res: ServerResponse) {
     const { port } = server.address() as AddressInfo;
     // Only this server's own name: a page whose host name points at 127.0.0.1 is refused.
