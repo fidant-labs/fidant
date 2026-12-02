@@ -4,11 +4,9 @@ import type { OpenPath } from "@fidant/transfer/peer";
 import { cn } from "cn";
 import type { AnchorHTMLAttributes, ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { DropdownMenu } from "radix-ui";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge } from "#components/ui/badge";
 import { buttonVariants } from "#components/ui/button";
-import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from "#components/ui/sheet";
 import { useI18n } from "./i18n/I18n.tsx";
 import { LANGUAGE_NAMES, type Lang, localizedPath } from "./i18n/language.ts";
 import { describeTrace } from "./lib/format.ts";
@@ -245,44 +243,141 @@ function Choice<T extends string>({
   options: ReadonlyArray<readonly [T, string, string?]>;
   onChange(value: T): void;
 }) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  // Set by a key on the button, so a keyboard open enters the menu and a pointer open doesn't.
+  const entering = useRef(false);
+  const items = () => [
+    ...(menu.current?.querySelectorAll<HTMLElement>("[role=menuitemradio]") ?? []),
+  ];
+  const enter = () =>
+    (items().find((item) => item.getAttribute("aria-checked") === "true") ?? items()[0])?.focus();
   return (
-    // Not modal: the modal version injects a <style> element, which the CSP blocks.
-    <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger class={`${buttonVariants({ variant: "ghost" })} text-muted-foreground`}>
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        id={`${id}-button`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        commandfor={`${id}-menu`}
+        command="toggle-popover"
+        class={`${buttonVariants({ variant: "ghost" })} text-muted-foreground`}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            entering.current = true;
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (open) {
+              enter();
+            } else {
+              entering.current = true;
+              trigger.current?.click();
+            }
+          } else if (event.key === "Tab" && open) {
+            menu.current?.hidePopover();
+          }
+        }}
+      >
         <Icon name={icon} class="size-4" />
         <span class="sr-only">{label}: </span>
         {options.find(([option]) => option === value)?.[1]}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          side="top"
-          align="end"
-          sideOffset={8}
-          class="z-[60] min-w-40 rounded-xl border border-border bg-popover/90 p-1 text-popover-foreground shadow-xl backdrop-blur-xl animate-in fade-in zoom-in-95"
-        >
-          <DropdownMenu.Label class="px-2 py-1.5 text-xs text-muted-foreground">
-            {label}
-          </DropdownMenu.Label>
-          <DropdownMenu.RadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
-            {options.map(([option, text, lang]) => (
-              <DropdownMenu.RadioItem
-                key={option}
-                value={option}
-                lang={lang}
-                class="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
-              >
-                <span class="flex size-4 items-center justify-center">
-                  <DropdownMenu.ItemIndicator>
-                    <Icon name="check" class="size-4" />
-                  </DropdownMenu.ItemIndicator>
-                </span>
-                {text}
-              </DropdownMenu.RadioItem>
-            ))}
-          </DropdownMenu.RadioGroup>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+      </button>
+      {/* Right after its button, so the browser adds no aria-details. In the top layer, so no z-index. */}
+      <div
+        ref={menu}
+        id={`${id}-menu`}
+        popover="auto"
+        role="menu"
+        aria-labelledby={`${id}-button`}
+        class="inset-auto m-0 mb-2 min-w-40 rounded-xl border border-border bg-popover/90 p-1 text-popover-foreground shadow-xl backdrop-blur-xl [position-area:block-start_span-inline-start] [position-try-fallbacks:flip-block] animate-in fade-in zoom-in-95"
+        onToggle={(event) => {
+          const opening = event.newState === "open";
+          setOpen(opening);
+          const box = menu.current;
+          const button = trigger.current;
+          const keyboard = entering.current;
+          entering.current = false;
+          if (!opening || !box || !button) {
+            return;
+          }
+          // ponytail: placed once on open in browsers without anchor positioning; it doesn't follow a scroll.
+          if (!CSS.supports("position-area", "block-start")) {
+            const at = button.getBoundingClientRect();
+            box.style.left = `${Math.max(8, at.right - box.offsetWidth)}px`;
+            box.style.top = `${at.top - box.offsetHeight - 8}px`;
+          }
+          // A keyboard open enters the menu; a pointer open leaves focus on the button, without a ring.
+          if (keyboard) {
+            enter();
+          } else {
+            button.focus({ focusVisible: false } as FocusOptions);
+          }
+        }}
+        onKeyDown={(event) => {
+          // Tab leaves the menu from its button: closing hands the focus back to the button first.
+          if (event.key === "Tab") {
+            menu.current?.hidePopover();
+            return;
+          }
+          const list = items();
+          const at = list.indexOf(document.activeElement as HTMLElement);
+          const next =
+            event.key === "ArrowDown"
+              ? (at + 1) % list.length
+              : event.key === "ArrowUp"
+                ? (at - 1 + list.length) % list.length
+                : event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? list.length - 1
+                    : -1;
+          if (next >= 0) {
+            event.preventDefault();
+            list[next]?.focus();
+          }
+        }}
+        onFocusOut={(event) => {
+          const to = event.relatedTarget as Node | null;
+          if (to && !menu.current?.contains(to) && to !== trigger.current) {
+            menu.current?.hidePopover();
+          }
+        }}
+      >
+        <div class="px-2 py-1.5 text-xs text-muted-foreground" aria-hidden="true">
+          {label}
+        </div>
+        {/* biome-ignore lint/a11y/useSemanticElements: a menu's radio items sit in role="group"; a fieldset is not allowed in role="menu". */}
+        <div role="group" aria-label={label}>
+          {options.map(([option, text, lang]) => (
+            <button
+              key={option}
+              type="button"
+              role="menuitemradio"
+              aria-checked={option === value}
+              tabIndex={-1}
+              lang={lang}
+              class="flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm outline-none select-none focus:bg-accent focus:text-accent-foreground"
+              onPointerMove={(event) =>
+                event.currentTarget.focus({ focusVisible: false } as FocusOptions)
+              }
+              onClick={() => {
+                trigger.current?.focus({ focusVisible: false } as FocusOptions);
+                menu.current?.hidePopover();
+                onChange(option);
+              }}
+            >
+              <span class="flex size-4 items-center justify-center">
+                {option === value && <Icon name="check" class="size-4" />}
+              </span>
+              {text}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -777,7 +872,7 @@ export function TraceDrawer({
   const { t } = useI18n();
   const left = tracesLeft(traces);
   const name = t.traces.button(left);
-  // shadcn's Sheet, never modal. On a wide screen the button shows it as a panel beside the page,
+  // Never modal. On a wide screen the button shows it as a panel beside the page,
   // until the button or Close hides it; on a narrower one it opens a drawer over the page, with a
   // scrim and a scroll lock (styles.css) of our own.
   const wide = useMediaQuery(WIDE);
@@ -817,29 +912,73 @@ export function TraceDrawer({
     setDrawer(false);
     setPanelOpen(false);
   }, [wide]);
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  // Closed, the sheet stays until it has slid out; a hidden page drops it at once.
+  const [shown, setShown] = useState(open);
+  useLayoutEffect(() => {
+    if (open) {
+      setShown(true);
+    } else if (!visible || !panel.current || panel.current.getAnimations().length === 0) {
+      setShown(false);
+    }
+  }, [open, visible]);
+  const setOpen = (next: boolean, refocus = true) => {
+    carried.current = false;
+    // Only focus left in the sheet, or on nothing, goes back to the button.
+    const active = document.activeElement;
+    if (
+      !next &&
+      refocus &&
+      (!active || active === document.body || panel.current?.contains(active))
+    ) {
+      button.current?.focus();
+    }
+    if (wide) {
+      setPanelOpen(next);
+    } else {
+      setDrawer(next);
+    }
+  };
+  // The drawer takes the focus; the panel beside the page doesn't.
+  useEffect(() => {
+    if (open && !wide) {
+      closeButton.current?.focus();
+    }
+  }, [open, wide]);
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onKey = (event: KeyboardEvent) => {
+      // A native modal dialog over the page (the safety number's) takes its own Escape. The wide
+      // panel closes only on an Escape from inside it, not on one typed into the page.
+      if (
+        event.key !== "Escape" ||
+        document.querySelector("dialog:modal") ||
+        (wide && !(event.target instanceof Node && panel.current?.contains(event.target)))
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
+  const present = visible && (open || shown);
+  const target = wide ? slot : typeof document === "undefined" ? null : document.body;
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(next) => {
-        carried.current = false;
-        if (wide) {
-          setPanelOpen(next);
-        } else {
-          setDrawer(next);
-        }
-      }}
-      // Never modal: a modal Radix dialog injects a <style> to lock scrolling, which the CSP
-      // blocks (docs/decisions/0038-non-modal-sheet-passes-the-csp.md). styles.css locks it instead.
-      modal={false}
-    >
-      {/* The drawer's scrim, as Radix draws none for a sheet that isn't modal. In <body>, as the
-          bar's backdrop blur would hold it inside the bar. A press on it is outside the sheet, so
-          it closes the sheet, and the scrim takes the click the page behind would have got. */}
+    <>
+      {/* The drawer's scrim. In <body>, as the bar's backdrop blur would hold it inside the bar.
+          It takes the click the page behind would have got, and closes the drawer. */}
       {open && !wide && typeof document !== "undefined"
         ? createPortal(
             <div
               aria-hidden="true"
               class="fixed inset-0 z-[49] bg-black/50 motion-safe:animate-in motion-safe:fade-in-0"
+              onClick={() => setOpen(false)}
             />,
             document.body,
           )
@@ -847,9 +986,15 @@ export function TraceDrawer({
       {/* 40 × 40, no taller than the bar's two lines of text; from lg the icon and the word, which
           starts the button's name. The badge counts the traces still kept; its number is in the
           button's name, so screen readers hear it there and not twice. */}
-      <SheetTrigger
+      <button
+        ref={button}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={present ? `${id}-sheet` : undefined}
         aria-label={name}
         title={name}
+        onClick={() => setOpen(!open)}
         class={cn(
           buttonVariants({ variant: "ghost", size: "icon" }),
           "relative size-10 flex-none cursor-pointer lg:w-auto lg:gap-2 lg:px-3",
@@ -872,75 +1017,58 @@ export function TraceDrawer({
             {left > 99 ? "99+" : left}
           </Badge>
         )}
-      </SheetTrigger>
-      {/* A hidden page drops its panel at once, so it doesn't slide out over the page that shows. */}
-      {visible && (
-        <SheetContent
-          side="right"
-          showCloseButton={false}
-          aria-describedby={undefined}
-          container={wide ? slot : undefined}
-          // The whole screen on a phone; a drawer from the right from sm up. From lg the panel, in
-          // the slot in the page's flow: it sticks under the sticky header, ends above the bottom
-          // bar, and stops at the footer with the slot, so it never lags behind a scroll.
-          className={cn(
-            "w-full gap-0 overflow-y-auto overscroll-none p-6 text-[0.9rem] max-sm:border-l-0 lg:sticky lg:inset-auto lg:top-[calc(4rem+1px)] lg:z-30 lg:mt-[calc(4rem+1px)] lg:h-[calc(100dvh-4rem-1px-var(--bar-height))] lg:max-w-none lg:shadow-none [&_code]:text-[0.85rem]",
-            // The sheet's own data-[state=open]:animate-in outranks a bare animate-none.
-            carried.current && "data-[state=open]:animate-none",
-          )}
-          // The panel stays beside the page: it takes no focus and a click on the page doesn't
-          // close it.
-          onOpenAutoFocus={(event) => wide && event.preventDefault()}
-          // Radix gives the button the focus back once the panel has slid out, which can be well
-          // after Close. By then the person may have moved on into the page, so only focus left in
-          // the panel, or on nothing, goes back to the button.
-          onCloseAutoFocus={(event) => {
-            const active = document.activeElement;
-            if (
-              active &&
-              active !== document.body &&
-              active.closest('[data-slot="sheet-content"]') === null
-            ) {
-              event.preventDefault();
-            }
-          }}
-          onInteractOutside={(event) => wide && event.preventDefault()}
-          // Radix hears Escape on the whole document before anything else. While a native modal
-          // dialog (the safety number's) is open over the page, Escape is that dialog's: the panel
-          // stays, and the dialog gets the close request Radix's cancelled key took from it, once
-          // per press, as its own guard against a held key would allow. Otherwise the wide panel
-          // closes on an Escape from inside it only, not on one typed into the page.
-          onEscapeKeyDown={(event) => {
-            const dialog = document.querySelector<HTMLDialogElement>("dialog:modal");
-            if (dialog) {
-              event.preventDefault();
-              if (
-                !event.repeat &&
-                dialog.dispatchEvent(new Event("cancel", { cancelable: true }))
-              ) {
-                dialog.close();
-              }
-              return;
-            }
-            const inPanel =
-              event.target instanceof Element &&
-              event.target.closest('[data-slot="sheet-content"]') !== null;
-            if (wide && !inPanel) {
-              event.preventDefault();
-            }
-          }}
-        >
-          <div class="flex items-center justify-between gap-4">
-            <SheetTitle className="m-0 text-[1.25rem] font-bold">{t.traces.title}</SheetTitle>
-            <SheetClose class={buttonVariants({ variant: "ghost", size: "sm" })}>
-              {t.common.close}
-            </SheetClose>
-          </div>
-          {facts.length > 0 && <Facts rows={facts} />}
-          <TraceLog log={traces} />
-        </SheetContent>
-      )}
-    </Sheet>
+      </button>
+      {present && target
+        ? createPortal(
+            // The whole screen on a phone; a drawer from the right from sm up. From lg the panel, in
+            // the slot in the page's flow: it sticks under the sticky header, ends above the bottom
+            // bar, and stops at the footer with the slot, so it never lags behind a scroll.
+            <div
+              ref={panel}
+              id={`${id}-sheet`}
+              role="dialog"
+              aria-labelledby={`${id}-title`}
+              tabIndex={-1}
+              data-slot="sheet-content"
+              data-state={open ? "open" : "closed"}
+              class={cn(
+                "fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col gap-0 overflow-y-auto overscroll-none border-l bg-background p-6 text-[0.9rem] shadow-lg transition ease-in-out outline-none data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:duration-500 data-[state=open]:slide-in-from-right motion-reduce:animate-none motion-reduce:transition-none max-sm:border-l-0 sm:max-w-sm lg:sticky lg:inset-auto lg:top-[calc(4rem+1px)] lg:z-30 lg:mt-[calc(4rem+1px)] lg:h-[calc(100dvh-4rem-1px-var(--bar-height))] lg:max-w-none lg:shadow-none [&_code]:text-[0.85rem]",
+                // A panel carried over from another page shows at once, without sliding in again.
+                carried.current && "data-[state=open]:animate-none",
+              )}
+              onAnimationEnd={(event) => {
+                if (!open && event.target === event.currentTarget) {
+                  setShown(false);
+                }
+              }}
+              // Tabbing out of the drawer closes it, and leaves the focus where it went.
+              onFocusOut={(event) => {
+                const to = event.relatedTarget as Node | null;
+                if (open && !wide && to && !panel.current?.contains(to)) {
+                  setOpen(false, false);
+                }
+              }}
+            >
+              <div class="flex items-center justify-between gap-4">
+                <h2 id={`${id}-title`} class="m-0 text-[1.25rem] font-bold text-foreground">
+                  {t.traces.title}
+                </h2>
+                <button
+                  ref={closeButton}
+                  type="button"
+                  class={buttonVariants({ variant: "ghost", size: "sm" })}
+                  onClick={() => setOpen(false)}
+                >
+                  {t.common.close}
+                </button>
+              </div>
+              {facts.length > 0 && <Facts rows={facts} />}
+              <TraceLog log={traces} />
+            </div>,
+            target,
+          )
+        : null}
+    </>
   );
 }
 
