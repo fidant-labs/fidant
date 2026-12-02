@@ -547,7 +547,9 @@ test("fileProblem says why a file can't be offered, as the send page and the com
   assert.equal(fileProblem({ ...ok, name: "å".repeat(500) }), "tooLong");
   assert.equal(fileProblem({ ...ok, name: "" }), "tooLong");
   assert.equal(fileProblem({ ...ok, type: "x".repeat(256) }), "tooLong");
-  assert.equal(fileProblem({ ...ok, size: MAX_PADDABLE_SIZE + 1 }), "tooLong");
+  assert.equal(fileProblem({ ...ok, size: MAX_PADDABLE_SIZE }), "");
+  assert.equal(fileProblem({ ...ok, size: MAX_PADDABLE_SIZE + 1 }), "tooBig");
+  assert.equal(fileProblem({ ...ok, name: "a   b.txt", size: MAX_PADDABLE_SIZE + 1 }), "unsafe");
 });
 
 test("decodeMeta rejects malformed padding and JSON", () => {

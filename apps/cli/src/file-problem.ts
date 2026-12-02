@@ -1,4 +1,4 @@
-// One check and one wording for a file the command refuses by its name, in both modes:
+// One check and one wording for a file the command refuses by its name or size, in both modes:
 // `fidant <file>` and `fidant --browser <file>`. The words are the send page's (en.ts,
 // send.fileError), so a refused file reads the same in the terminal as on the page;
 // file-problem.test.ts checks they stay equal.
@@ -9,6 +9,7 @@ export const REFUSALS = {
   unsafe:
     "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
   tooLong: "This file name is too long to send. Rename the file and try again.",
+  tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
 } as const;
 
 /**

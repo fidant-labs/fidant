@@ -18,6 +18,11 @@ test("refuses an unsafe name or type, and a name too long to send, in the page's
   );
 });
 
+test("refuses a file too big to send in the page's words, not as a name too long", () => {
+  assert.equal(fileRefusal({ name: "big.bin", type: "", size: 2 ** 52 }), "");
+  assert.equal(fileRefusal({ name: "big.bin", type: "", size: 2 ** 52 + 1 }), REFUSALS.tooBig);
+});
+
 test("says each refusal exactly as the send page's English text does", () => {
   // Read as text: @fidant/cli doesn't depend on @fidant/web, as parity.test.ts reads the page.
   const en = readFileSync(new URL("../../web/src/i18n/en.ts", import.meta.url), "utf8");
