@@ -1426,7 +1426,7 @@ export const en = {
             ],
             [
               "file",
-              "If you installed the fidant command from its release tarball: the npm registry saw your computer's address when you installed it. npm's cache on your computer keeps the packages until you clear it, and npm's log keeps the install's command line and working directory until npm has written 10 newer logs and runs again. If you installed it with npm ci in the unpacked tarball, that folder keeps the command and the packages npm put in it until you delete it.",
+              "If you installed the fidant command from its release tarball: the npm registry saw your computer's address when you installed it. npm's cache on your computer keeps the packages until you clear it, and npm's log keeps the install's command line and working directory until npm has written 10 newer logs and runs again. The folder you unpacked the tarball into and ran npm ci in keeps the command and the packages npm put in it until you delete it.",
             ],
             [
               "secret",
