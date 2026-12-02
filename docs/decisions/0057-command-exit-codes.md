@@ -53,7 +53,7 @@ Option D. The command's exit codes, in every mode unless a row says otherwise:
 - All codes stay at or below 125, clear of the shell's 126 and 127 and of signal exits, and none but 1 and 124 is one of Node's codes. 1 keeps Node's meaning, an uncaught exception, among the other errors. 124 means what it means for Node's `--process-timeout` and GNU `timeout`: the time ran out.
 - The menu keeps its codes: 0 after a quit with every recipient's checksum matched, 1 otherwise. Its outcomes are per recipient, and it has no `--wait`.
 - The stderr lines don't change, and stdout still carries exactly one line without the menu: the link.
-- One module, `apps/cli/src/exit-codes.ts`, holds the codes, and `fidant --help` lists them.
+- `apps/cli/src/exit-codes.ts` holds the codes that the run without the menu, `--browser` and usage errors end with, and `fidant --help` lists every code. The menu and the secret prompt still write their 0, 1 and 128+N as literals.
 
 ### What it amends
 
