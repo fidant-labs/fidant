@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { type Command, startCommand } from "../src/command.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
 import { coturnLog, serverStdoutLog } from "../src/paths.ts";
-import { allocations, relayUp, since, sizeOf } from "../src/relay.ts";
+import { allocations, relayOnly, relayUp, since, sizeOf } from "../src/relay.ts";
 import { download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file> --relay` command as a sender whose direct route stalls, so it grants its link
@@ -78,7 +78,7 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
 }) => {
   test.skip(
     browserName !== "chromium",
-    "on loopback, Firefox gathers no 127.0.0.1 candidate that the command's relay can reach, and in WebKit a direct pair wins after the grant",
+    "on loopback, a Firefox or WebKit page pairs directly with the command after the grant, so the command never uses the relay",
   );
   const stdoutStart = await sizeOf(serverStdoutLog);
   const coturnStart = await sizeOf(coturnLog);
@@ -119,6 +119,63 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
     expect(granted).toMatch(/^\{"event":"path","path":"(relay|stun)"\}$/);
     // The granted attempt allocated a relay address on coturn, apart from the server's relay checks.
     expect((await allocations(coturnStart)).length).toBeGreaterThan(0);
+  } finally {
+    if (command) {
+      command.child.kill();
+      await command.exited;
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Today a recipient that can use only the relay can't reach the command: after the stall the
+// command's own connection gets TURN, but the recipient's page joins again without it, so it has
+// no candidate at all, and the command's relay is never asked to permit an address. FID-564 (the
+// recipient reserves its own relay address on a granted join) and FID-533 (an ICE restart in the
+// command) turn this into a delivery; this test then changes with them.
+test("a recipient that can use only the relay can't reach the fidant command yet", async ({
+  actor,
+  leaks,
+  canary,
+  baseURL,
+}) => {
+  const stdoutStart = await sizeOf(serverStdoutLog);
+  const coturnStart = await sizeOf(coturnLog);
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  let command: Command | undefined;
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    command = startCommand(new URL(baseURL ?? "").origin, path, {
+      args: ["--relay"],
+      env: { FIDANT_TEST_STALL_MS: "200", FIDANT_TEST_SETUP_TIMEOUT_MS: "1500" },
+    });
+    const printed = await command.link;
+    leaks.watchKey("link secret from the command", new URL(printed).hash.slice(1));
+
+    const recipient = await relayOnly(actor, "recipient", "udp");
+    await recipient.goto(printed);
+    // The granted attempt times out on the command's side, which refuses it, and the page stops.
+    await expect(
+      recipient.getByRole("heading", { name: "Couldn't connect to the sender's computer" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      recipient.getByText("Your two computers couldn't reach each other."),
+    ).toBeVisible();
+    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+
+    // Every attempt the command reported failed; the first stalled and got the grant.
+    const reported = await paths(stdoutStart);
+    expect(reported.length).toBeGreaterThan(0);
+    expect(new Set(reported)).toEqual(new Set(['{"event":"path","path":"failed"}']));
+    // The command's granted connection allocated a relay address, and nothing asked coturn to
+    // let a peer through it.
+    expect((await allocations(coturnStart)).length).toBeGreaterThan(0);
+    const coturn = (await since(coturnLog, coturnStart)).toString();
+    expect(coturn).not.toContain("CREATE_PERMISSION");
+    // The command keeps the link open for another try.
+    expect(command.child.exitCode).toBeNull();
   } finally {
     if (command) {
       command.child.kill();
