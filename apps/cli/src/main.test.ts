@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { EXIT } from "./exit-codes.ts";
 
 const main = fileURLToPath(new URL("./main.ts", import.meta.url));
 
@@ -282,6 +283,16 @@ test("--help lists --secret and no longer lists the secret as a gap", async () =
   assert.match(stdout, /--secret {2,}Send a secret text/);
   assert.match(stdout, /never from an argument/);
   assert.doesNotMatch(stdout, /no secret text/);
+});
+
+test("--help lists every exit code", async () => {
+  const { stdout } = await run(["--help"]);
+  const status = stdout.slice(stdout.indexOf("Exit status:"));
+  assert.ok(stdout.includes("Exit status:"));
+  for (const code of Object.values(EXIT)) {
+    assert.match(status, new RegExp(`^  ${code} +\\S`, "m"), String(code));
+  }
+  assert.match(status, /^ {2}128\+N +Ended by signal N/m);
 });
 
 test("a bad FIDANT_TEST_* setting is refused before the server is checked", async () => {

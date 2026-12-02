@@ -55,6 +55,19 @@ Options:
   -V, --version        Show the version
   -h, --help           Show this help
 
+Exit status:
+  ${String(EXIT.delivered).padEnd(6)}Done: the recipient's checksum matched. With --browser, the
+        page took the file; in the menu, quit with every recipient's
+        checksum matched
+  ${String(EXIT.error).padEnd(6)}Any other error
+  ${String(EXIT.usage).padEnd(6)}A bad or conflicting option or argument
+  ${String(EXIT.declined).padEnd(6)}The recipient declined (without the menu)
+  ${String(EXIT.failed).padEnd(6)}The transfer failed, as on a checksum mismatch (without
+        the menu)
+  ${String(EXIT.timeout).padEnd(6)}--wait ran out with nobody taking it (without the menu,
+        or with --browser)
+  128+N Ended by signal N, as 130 after Ctrl-C
+
 Not in the command yet, but on the send page:
 ${[...new Set([...Object.values(GAPS), ...OTHER_GAPS].filter((gap) => gap.issue).map((gap) => `  - ${gap.why}`))].join("\n")}`;
 
