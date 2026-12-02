@@ -1090,18 +1090,57 @@ test("only this repository's production environment can assume the CI role", () 
   }
 });
 
-test("the CI role may only assume its own account's CDK bootstrap roles", () => {
-  const ci = ciTemplate(pocAccount);
-  const [roleId, role] = roleNamed(ci, "fidant-ci-deploy");
-  assert.equal(role.Properties.ManagedPolicyArns, undefined);
-  assert.equal(role.Properties.Policies, undefined);
-  assert.deepEqual(roleStatements(ci, roleId), [
-    {
-      Action: "sts:AssumeRole",
-      Effect: "Allow",
-      Resource: `arn:aws:iam::${pocAccount}:role/cdk-hnb659fds-*`,
-    },
-  ]);
+test("the CI role may assume exactly the roles that deploy and publish every stack CI deploys, which leaves out FidantCi and the certificate stacks, and needs no image or lookup", () => {
+  for (const currentAccount of [dnsAccount, pocAccount]) {
+    const app = new App();
+    addStacks(app, {
+      CDK_DEFAULT_ACCOUNT: currentAccount,
+      FIDANT_DNS_ACCOUNT: dnsAccount,
+      FIDANT_POC_ACCOUNT: pocAccount,
+    });
+    const assembly = app.synth();
+    assert.equal(assembly.manifest.missing, undefined);
+    const used: string[] = [];
+    for (const stack of assembly.stacks.filter(
+      ({ stackName }) => !["FidantCi", "FidantPagesCerts", "FidantSignalCerts"].includes(stackName),
+    )) {
+      used.push(stack.assumeRoleArn ?? "");
+      for (const assets of stack.dependencies.filter(
+        ({ manifest }) => manifest.type === "cdk:asset-manifest",
+      )) {
+        const { file } = assets.manifest.properties as { file: string };
+        const manifest = JSON.parse(readFileSync(join(assembly.directory, file), "utf8"));
+        assert.deepEqual(manifest.dockerImages ?? {}, {}, stack.stackName);
+        for (const asset of Object.values<{
+          destinations: Record<string, { assumeRoleArn: string }>;
+        }>(manifest.files)) {
+          for (const destination of Object.values(asset.destinations)) {
+            used.push(destination.assumeRoleArn);
+          }
+        }
+      }
+    }
+    const ci = Template.fromJSON(assembly.getStackByName("FidantCi").template);
+    const [roleId, role] = roleNamed(ci, "fidant-ci-deploy");
+    assert.equal(role.Properties.ManagedPolicyArns, undefined);
+    assert.equal(role.Properties.Policies, undefined);
+    assert.deepEqual(
+      roleStatements(ci, roleId).map((statement: { Resource: string | string[] }) => ({
+        ...statement,
+        Resource: [statement.Resource].flat().sort(),
+      })),
+      [
+        {
+          Action: "sts:AssumeRole",
+          Effect: "Allow",
+          Resource: [
+            ...new Set(used.map((arn) => arn.replace(/\$\{AWS::Partition\}/, "aws"))),
+          ].sort(),
+        },
+      ],
+      currentAccount,
+    );
+  }
 });
 
 test("FidantCi in each account holds the deploy boundary, attached to nothing, the same in both apart from the account, within IAM's size limit", () => {

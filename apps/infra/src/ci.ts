@@ -39,10 +39,15 @@ export class CiStack extends Stack {
       }),
     });
 
+    const iamArn = (path: string) => `arn:aws:iam::${this.account}:${path}`;
     role.addToPolicy(
       new iam.PolicyStatement({
         actions: ["sts:AssumeRole"],
-        resources: [`arn:aws:iam::${this.account}:role/cdk-hnb659fds-*`],
+        resources: ["deploy", "file-publishing"].flatMap((kind) =>
+          ["eu-north-1", "us-east-1"].map((region) =>
+            iamArn(`role/cdk-hnb659fds-${kind}-role-${this.account}-${region}`),
+          ),
+        ),
       }),
     );
 
@@ -102,7 +107,6 @@ export class CiStack extends Stack {
       }
     }
 
-    const iamArn = (path: string) => `arn:aws:iam::${this.account}:${path}`;
     const boundary = iamArn(`policy/${deployBoundary}`);
     const deny = (props: iam.PolicyStatementProps) =>
       new iam.PolicyStatement({ effect: iam.Effect.DENY, resources: ["*"], ...props });
