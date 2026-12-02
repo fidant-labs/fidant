@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -8,7 +8,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { isIP } from "node:net";
@@ -19,11 +18,9 @@ import { App, Stack } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { addStacks } from "./app.ts";
 import {
-  boxAddress,
   certificateIds,
   certificateRecords,
   hostedZoneIds,
-  mailFrom,
   pageTargets,
   relayAddresses,
   relayMasterGeneration,
@@ -31,6 +28,7 @@ import {
   relays,
   signalName,
   signals,
+  siteDistributionId,
   siteNames,
   zoneNames,
 } from "./config.ts";
@@ -38,7 +36,7 @@ import { DnsStack } from "./dns.ts";
 import { edgeFunctionFile, PagesStack } from "./pages.ts";
 import { metricLine, overageLine, statusLines } from "./relay-cap/cap.mts";
 import { SignalStack } from "./signal.ts";
-import { renderRelayUserData, renderUserData } from "./user-data.ts";
+import { renderRelayUserData } from "./user-data.ts";
 
 const account = "111111111111";
 const dnsAccount = "222222222222";
@@ -58,7 +56,6 @@ const dns = Template.fromStack(
       cnames: [{ name: "key._domainkey", value: "key.example" }],
       dmarc: "v=DMARC1; p=quarantine",
     },
-    boxAddress: "192.0.2.10",
     relayAddresses: { sto: "198.51.100.7", fra: "198.51.100.8" },
     signalTargets: { sto: "fidant-signal-1.eu-north-1.elb.amazonaws.com" },
     pageTargets: fixturePages,
@@ -102,7 +99,7 @@ test("the committed config names the hosted zone that FidantDnssec signs for eve
   }
 });
 
-test("the fidant-poc account gets the CI, app box and certificate stacks, and pages and signaling once their certificates are", () => {
+test("the fidant-poc account gets the CI, FidantApp, certificate and pages bucket stacks, and pages and signaling once their certificates are", () => {
   const stacks = stacksFor(pocAccount);
   assert.deepEqual(
     stacks.map((stack) => [stack.stackName, stack.region]),
@@ -114,6 +111,7 @@ test("the fidant-poc account gets the CI, app box and certificate stacks, and pa
       ...(zoneNames.every((zone) => certificateIds.pages[zone])
         ? [["FidantPages", "us-east-1"]]
         : []),
+      ["FidantPagesBucket", "eu-north-1"],
       ...(certificateIds.signal.sto ? [["FidantSignal", "eu-north-1"]] : []),
     ],
   );
@@ -759,7 +757,7 @@ test("FidantPages holds only the bucket, its policy and per zone a function, a w
   assert.doesNotMatch(JSON.stringify(pages.toJSON()), /Fn::ImportValue/);
 });
 
-test("the pages bucket is private, versioned, encrypted, kept, logs nothing and is the one the release role writes", () => {
+test("the pages bucket is private, versioned, encrypted, kept, logs nothing and is one of the two the release role writes", () => {
   const { pages } = pagesApp();
   const bucket = onlyOf(pages, "AWS::S3::Bucket");
   assert.deepEqual(bucket.properties, {
@@ -787,16 +785,28 @@ test("the pages bucket is private, versioned, encrypted, kept, logs nothing and 
       [statement.Action].flat().some((a) => a.startsWith("s3:")),
   );
   assert.deepEqual(
-    writes.map((statement: { Action: string; Resource: string }) => [
+    writes.map((statement: { Action: string; Resource: string[] }) => [
       statement.Action,
       statement.Resource,
     ]),
-    [["s3:PutObject", `arn:aws:s3:::${bucket.properties.BucketName}/*`]],
+    [
+      [
+        "s3:PutObject",
+        [
+          `arn:aws:s3:::${bucket.properties.BucketName}/*`,
+          `arn:aws:s3:::${onlyOf(pagesBucketTemplate(), "AWS::S3::Bucket").properties.BucketName}/*`,
+        ],
+      ],
+    ],
   );
 });
 
-test("only the fidant.se distribution reads the bucket, over TLS, and the bucket policy grants nothing else", () => {
+test("only the fidant.se distribution reads the bucket, over TLS, and the bucket policy grants nothing else and outlives its removal", () => {
   const { pages } = pagesApp();
+  pages.hasResource("AWS::S3::BucketPolicy", {
+    DeletionPolicy: "Retain",
+    UpdateReplacePolicy: "Retain",
+  });
   const bucket = { "Fn::GetAtt": [onlyOf(pages, "AWS::S3::Bucket").id, "Arn"] };
   const objects = { "Fn::Join": ["", [bucket, "/*"]] };
   const main = idOf(pages, "AWS::CloudFront::Distribution", /^FidantSe/);
@@ -1016,6 +1026,72 @@ test("FidantPages outputs only the three distributions' names", () => {
   );
 });
 
+function pagesBucketTemplate(): Template {
+  const stack = stacksFor(pocAccount).find((child) => child.stackName === "FidantPagesBucket");
+  return Template.fromStack(stack as Stack);
+}
+
+test("FidantPagesBucket holds only a private, versioned, encrypted, kept bucket that logs nothing, and its policy", () => {
+  const template = pagesBucketTemplate();
+  const types = Object.values(template.toJSON().Resources as Record<string, { Type: string }>)
+    .map((resource) => resource.Type)
+    .sort();
+  assert.deepEqual(types, ["AWS::S3::Bucket", "AWS::S3::BucketPolicy"]);
+  assert.equal(template.toJSON().Outputs, undefined);
+  assert.deepEqual(onlyOf(template, "AWS::S3::Bucket").properties, {
+    ...onlyOf(pagesApp().pages, "AWS::S3::Bucket").properties,
+    BucketName: `fidant-pages-${pocAccount}-eu-north-1`,
+  });
+  template.hasResource("AWS::S3::Bucket", {
+    DeletionPolicy: "RetainExceptOnCreate",
+    UpdateReplacePolicy: "Retain",
+  });
+});
+
+test("only the fidant.se distribution may read FidantPagesBucket's bucket, over TLS, and its policy grants nothing else", () => {
+  const template = pagesBucketTemplate();
+  const id = onlyOf(template, "AWS::S3::Bucket").id;
+  const bucket = { "Fn::GetAtt": [id, "Arn"] };
+  const objects = { "Fn::Join": ["", [bucket, "/*"]] };
+  const policy = onlyOf(template, "AWS::S3::BucketPolicy").properties;
+  assert.deepEqual(policy.Bucket, { Ref: id });
+  assert.deepEqual(policy.PolicyDocument.Statement, [
+    {
+      Action: "s3:*",
+      Condition: { Bool: { "aws:SecureTransport": "false" } },
+      Effect: "Deny",
+      Principal: { AWS: "*" },
+      Resource: [bucket, objects],
+    },
+    {
+      Action: ["s3:GetObject", "s3:ListBucket"],
+      Condition: {
+        StringEquals: {
+          "AWS:SourceArn": {
+            "Fn::Join": [
+              "",
+              [
+                "arn:",
+                { Ref: "AWS::Partition" },
+                ":cloudfront::",
+                { Ref: "AWS::AccountId" },
+                `:distribution/${siteDistributionId}`,
+              ],
+            ],
+          },
+        },
+      },
+      Effect: "Allow",
+      Principal: { Service: "cloudfront.amazonaws.com" },
+      Resource: [objects, bucket],
+    },
+  ]);
+});
+
+test("the committed config names the fidant.se distribution by an ID of CloudFront's form", () => {
+  assert.match(siteDistributionId, /^E[0-9A-Z]{12,14}$/);
+});
+
 function ciTemplate(currentAccount: string): Template {
   const stack = stacksFor(currentAccount).find((child) => child.stackName === "FidantCi");
   return Template.fromStack(stack as Stack);
@@ -1113,7 +1189,7 @@ test("only a job of release-jobs.yml on main, in the app environment, can assume
   });
 });
 
-test("the release role may only push the one image, move its tags, redeploy the one service, write the one bucket and read the signaling and pages stacks' status", () => {
+test("the release role may only push the one image, move its tags, redeploy the one service, write the two pages buckets and read the signaling and pages stacks' status", () => {
   const ci = ciTemplate(pocAccount);
   const [roleId] = roleNamed(ci, "fidant-release");
   assert.deepEqual(roleStatements(ci, roleId), [
@@ -1144,7 +1220,10 @@ test("the release role may only push the one image, move its tags, redeploy the 
     {
       Action: "s3:PutObject",
       Effect: "Allow",
-      Resource: `arn:aws:s3:::fidant-pages-${pocAccount}/*`,
+      Resource: [
+        `arn:aws:s3:::fidant-pages-${pocAccount}/*`,
+        `arn:aws:s3:::fidant-pages-${pocAccount}-eu-north-1/*`,
+      ],
       Condition: { StringEquals: { "s3:ResourceAccount": pocAccount } },
     },
     {
@@ -1153,6 +1232,7 @@ test("the release role may only push the one image, move its tags, redeploy the 
       Resource: [
         `arn:aws:cloudformation:eu-north-1:${pocAccount}:stack/FidantSignal/*`,
         `arn:aws:cloudformation:us-east-1:${pocAccount}:stack/FidantPages/*`,
+        `arn:aws:cloudformation:eu-north-1:${pocAccount}:stack/FidantPagesBucket/*`,
       ],
     },
   ]);
@@ -1178,8 +1258,7 @@ test("the committed config names one distribution per zone, copied from FidantPa
   assert.equal(new Set(Object.values(pageTargets)).size, zoneNames.length);
 });
 
-test("the committed config points every site name at its zone's distribution over IPv4 and IPv6, and only the relay name at the box", () => {
-  assert.equal(isIP(boxAddress), 4);
+test("the committed config points every site name at its zone's distribution over IPv4 and IPv6, and nothing at the old app box", () => {
   for (const zoneName of zoneNames) {
     for (const name of [zoneName, `www.${zoneName}`]) {
       for (const type of ["A", "AAAA"]) {
@@ -1193,14 +1272,7 @@ test("the committed config points every site name at its zone's distribution ove
       }
     }
   }
-  const onBox = Object.values(committed.findResources(recordSet)).filter((record) =>
-    JSON.stringify(record.Properties.ResourceRecords ?? []).includes(boxAddress),
-  );
-  assert.deepEqual(
-    onBox.map(({ Properties: p }) => [p.Name, p.Type, p.ResourceRecords, p.TTL]),
-    [["turn.fidant.se.", "A", [boxAddress], "1800"]],
-  );
-  committed.resourcePropertiesCountIs(recordSet, { Name: "turn.fidant.se.", Type: "AAAA" }, 0);
+  assert.doesNotMatch(JSON.stringify(committed.toJSON()), /16\.192\.25\.20/);
   committed.hasResourceProperties(recordSet, {
     Name: "sto.relay.fidant.se.",
     Type: "A",
@@ -1208,37 +1280,11 @@ test("the committed config points every site name at its zone's distribution ove
   });
 });
 
-test("the app box is open only on 80, 443 and the relay's ports, and on 22 only to Lightsail's browser SSH", () => {
+test("FidantApp's only box is the Stockholm relay box", () => {
   const box = appBox();
-  const [instanceId, instance] = instanceNamed(box, "^fidant-app-");
-  assert.deepEqual(instance?.Properties.Networking.Ports, [
-    { Protocol: "tcp", FromPort: 80, ToPort: 80, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
-    { Protocol: "tcp", FromPort: 443, ToPort: 443, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
-    { Protocol: "tcp", FromPort: 22, ToPort: 22, CidrListAliases: ["lightsail-connect"] },
-    { Protocol: "tcp", FromPort: 3478, ToPort: 3478, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
-    { Protocol: "udp", FromPort: 3478, ToPort: 3478, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
-    { Protocol: "udp", FromPort: 49152, ToPort: 65535, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
-  ]);
-  box.hasResource("AWS::Lightsail::StaticIp", {
-    DeletionPolicy: "Retain",
-    Properties: { StaticIpName: "fidant-app-ip", AttachedTo: { Ref: instanceId } },
-  });
-  assert.match(instance?.Properties.InstanceName, /^fidant-app-[0-9a-f]{8}$/);
-  assert.equal(instance?.Properties.UserData, renderUserData());
-  assert.match(instance?.Properties.UserData, /^fidant\.se \{$/m);
-  assert.match(
-    instance?.Properties.UserData,
-    /^www\.fidant\.se, fidant\.eu, www\.fidant\.eu, fidant\.org, www\.fidant\.org \{\n\timport hsts\n\tredir https:\/\/fidant\.se\{uri\} permanent$/m,
-  );
-  assert.doesNotMatch(instance?.Properties.UserData, /@[A-Z_]+@/);
-  const topLevel = String(instance?.Properties.UserData).split("<<'EOF'")[0] ?? "";
-  assert.match(topLevel, /^#!\/bin\/sh\n.*\nset -eux\n/);
-  assert.doesNotMatch(topLevel, /pipefail|\[\[/);
-});
-
-test("FidantApp has a Stockholm relay box apart from the app box", () => {
-  const box = appBox();
-  assert.equal(Object.keys(box.findResources("AWS::Lightsail::Instance")).length, 2);
+  assert.equal(Object.keys(box.findResources("AWS::Lightsail::Instance")).length, 1);
+  assert.equal(Object.keys(box.findResources("AWS::Lightsail::StaticIp")).length, 1);
+  assert.doesNotMatch(JSON.stringify(box.toJSON()), /fidant-app/);
   const [, relay] = instanceNamed(box, "^fidant-relay-sto-[0-9a-f]{8}$");
   const userData = renderRelayUserData({ id: "sto" });
   assert.equal(relay.Properties.UserData, userData);
@@ -1287,23 +1333,46 @@ test("relay user data sets the relay's inputs, carries no secret and fits Lights
   assert.ok(Buffer.byteLength(userData) < 16 * 1024);
 });
 
-test("the relay keeps the app box's coturn hardening and peer denials, and no static secret", () => {
+test("the relay's coturn keeps its hardening and peer denials, and no static secret", () => {
   const deny = (lines: string[]) => lines.filter((line) => line.startsWith("denied-peer-ip="));
   const userData = renderRelayUserData({ id: "sto" });
   const start = userData.indexOf('\ncat >>"$tmp" <<EOF\n');
   assert.ok(start > 0);
   assert.doesNotMatch(userData, /(turnserver\.conf|\$conf)\.(?!XXXXXX)[A-Za-z]/);
   const relay = userData.slice(start, userData.indexOf("\nEOF\n", start)).split("\n").slice(2);
-  const box = readFileSync(new URL("../box/turnserver.conf", import.meta.url), "utf8").split("\n");
-  assert.equal(deny(box).length, 13);
-  assert.deepEqual(deny(relay), deny(box));
-  const siteSpecific = /^(#|$|listening-port=|tls-listening-port=|realm=|cert=|pkey=)/;
-  const hardening = box.filter((line) => !siteSpecific.test(line));
-  assert.equal(hardening.length, 24);
-  const relayOnly = /^(userdb=|relay-ip=|tls-listening-port=|realm=|cert=|pkey=)/;
-  const shared = relay.filter(
-    (line) => !/^(#|$|listening-port=)/.test(line) && !relayOnly.test(line),
-  );
+  const denials = [
+    "denied-peer-ip=0.0.0.0-0.255.255.255",
+    "denied-peer-ip=10.0.0.0-10.255.255.255",
+    "denied-peer-ip=100.64.0.0-100.127.255.255",
+    "denied-peer-ip=127.0.0.0-127.255.255.255",
+    "denied-peer-ip=169.254.0.0-169.254.255.255",
+    "denied-peer-ip=172.16.0.0-172.31.255.255",
+    "denied-peer-ip=192.168.0.0-192.168.255.255",
+    "denied-peer-ip=::1",
+    "denied-peer-ip=::ffff:0.0.0.0-::ffff:255.255.255.255",
+    "denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff",
+    "denied-peer-ip=2002::-2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+  ];
+  assert.deepEqual(deny(relay), denials);
+  const hardening = [
+    "min-port=49152",
+    "max-port=65535",
+    "use-auth-secret",
+    "total-quota=200",
+    "no-dtls",
+    "no-cli",
+    "no-multicast-peers",
+    "no-tcp-relay",
+    "no-stdout-log",
+    "simple-log",
+    "log-file=/dev/null",
+    ...denials,
+  ];
+  const siteSpecific =
+    /^(#|$|listening-port=|tls-listening-port=|userdb=|relay-ip=|realm=|cert=|pkey=)/;
+  const shared = relay.filter((line) => !siteSpecific.test(line));
   assert.deepEqual([...shared].sort(), [...hardening].sort());
   assert.ok(!relay.some((line) => line.startsWith("static-auth-secret")));
 });
@@ -1350,225 +1419,6 @@ test("the relay box keeps its name", () => {
   assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-5349646e");
 });
 
-test("the app box keeps log lines for at most 30 days, before any service starts logging", () => {
-  const [, instance] = instanceNamed(appBox(), "^fidant-app-");
-  const userData = String(instance?.Properties.UserData);
-  const dropIn = userData.indexOf(
-    "\ncat >/etc/systemd/journald.conf.d/zz-retention.conf <<'EOF'\n[Journal]\nMaxRetentionSec=29day\nMaxFileSec=1day\nForwardToSyslog=no\nEOF\nsystemctl restart systemd-journald\n",
-  );
-  assert.ok(dropIn > 0);
-  assert.ok(dropIn < userData.indexOf("\napt-get "));
-});
-
-test("the app box runs coturn after the site is up, with a secret that stays on the box", () => {
-  const [, instance] = instanceNamed(appBox(), "^fidant-app-");
-  const userData = String(instance?.Properties.UserData);
-  const lines = userData.split("\n");
-  assert.ok(Buffer.byteLength(userData) < 16 * 1024);
-
-  for (const line of [
-    "realm=turn.fidant.se",
-    "use-auth-secret",
-    "log-file=/dev/null",
-    "tls-listening-port=5349",
-    "cert=/etc/coturn/turn.crt",
-    "pkey=/etc/coturn/turn.key",
-    "no-dtls",
-  ]) {
-    assert.ok(lines.includes(line), line);
-  }
-  assert.ok(!lines.includes("no-tls"));
-  assert.ok(userData.includes(`external-ip=${boxAddress}/%s\\nrelay-ip=%s\\n`));
-  const denied = lines.filter((line) => line.startsWith("denied-peer-ip="));
-  assert.deepEqual(denied, [
-    "denied-peer-ip=0.0.0.0-0.255.255.255",
-    "denied-peer-ip=10.0.0.0-10.255.255.255",
-    "denied-peer-ip=100.64.0.0-100.127.255.255",
-    "denied-peer-ip=127.0.0.0-127.255.255.255",
-    "denied-peer-ip=169.254.0.0-169.254.255.255",
-    "denied-peer-ip=172.16.0.0-172.31.255.255",
-    "denied-peer-ip=192.168.0.0-192.168.255.255",
-    "denied-peer-ip=::1",
-    "denied-peer-ip=::ffff:0.0.0.0-::ffff:255.255.255.255",
-    "denied-peer-ip=64:ff9b::-64:ff9b::ffff:ffff",
-    "denied-peer-ip=2002::-2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-    "denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-    "denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-  ]);
-  assert.ok(denied.every((line) => !line.includes(boxAddress)));
-
-  const caddy = userData.indexOf("\nsystemctl restart caddy\n");
-  const mask = userData.indexOf("\nsystemctl mask coturn\n");
-  const install = userData.indexOf(" install -y coturn\n");
-  const conf = userData.indexOf("\ninstall -m 640 -g turnserver /dev/null /etc/turnserver.conf\n");
-  const template = userData.indexOf("\ncat >>/etc/turnserver.conf <<'EOF'\n");
-  const secret = userData.indexOf("; cat /etc/fidant/turn-secret; } >>/etc/turnserver.conf\n");
-  const online = userData.indexOf(
-    "\ncat >/etc/systemd/system/coturn.service.d/online.conf <<'EOF'\n[Unit]\nWants=network-online.target\nAfter=network-online.target\nEOF\n",
-  );
-  const unmask = userData.indexOf("\nsystemctl unmask coturn\n");
-  const enable = userData.indexOf("\nsystemctl enable --now coturn\n");
-  const active = userData.indexOf("\nif systemctl is-active --quiet coturn; then\n");
-  const dropIn = userData.indexOf("\n  install -d /etc/systemd/system/fidant.service.d\n");
-  const fi = userData.indexOf("\nfi\n", active);
-  const order = [
-    caddy,
-    mask,
-    install,
-    conf,
-    template,
-    secret,
-    online,
-    unmask,
-    enable,
-    active,
-    dropIn,
-    fi,
-  ];
-  assert.ok(
-    order.every((index) => index > 0),
-    order.join(),
-  );
-  assert.deepEqual(
-    order,
-    order.toSorted((a, b) => a - b),
-  );
-  assert.doesNotMatch(userData.slice(0, caddy), /coturn|turn-secret/);
-
-  assert.deepEqual(userData.match(/static-auth-secret=.*/g), [
-    'static-auth-secret=\' "$private_ip" "$private_ip"; cat /etc/fidant/turn-secret; } >>/etc/turnserver.conf',
-  ]);
-  assert.doesNotMatch(userData, /\$\(openssl/);
-  assert.deepEqual(userData.match(/.*rand -hex.*/g), [
-    "(umask 077 && openssl rand -hex 32 >/etc/fidant/turn-secret)",
-  ]);
-});
-
-test("the app box stops its boot rather than fall back to Ubuntu's Caddy 2.6", () => {
-  const [, instance] = instanceNamed(appBox(), "^fidant-app-");
-  const lines = String(instance?.Properties.UserData).split("\n");
-  const curls = lines.filter((line) => line.startsWith("curl "));
-  assert.equal(curls.length, 3);
-  for (const line of curls) {
-    assert.match(line, /^curl --retry 5 --retry-all-errors -fsSL/);
-  }
-  assert.deepEqual(
-    lines.filter((line) => / update$/.test(line)),
-    ["apt-get -o DPkg::Lock::Timeout=600 -o APT::Update::Error-Mode=any update"],
-  );
-});
-
-test("the app box routes 443 by SNI to Caddy and to coturn's TLS, and copies Caddy's relay certificate", () => {
-  const [, instance] = instanceNamed(appBox(), "^fidant-app-");
-  const userData = String(instance?.Properties.UserData);
-
-  assert.ok(
-    userData.includes(
-      "\tadmin off\n\thttps_port 8444\n\tauto_https disable_redirects\n\tservers :8444 {\n\t\tlistener_wrappers {\n\t\t\tproxy_protocol {\n\t\t\t\tallow 127.0.0.1/32\n\t\t\t}\n\t\t\ttls\n\t\t}\n\t\tprotocols h1 h2\n\t}\n",
-    ),
-  );
-  assert.match(
-    userData,
-    /\treverse_proxy https:\/\/127\.0\.0\.1:8443 \{\n(?:\t\t#.*\n)*\t\theader_up Host \{host\}\n/,
-  );
-  assert.ok(userData.includes("\nhttp:// {\n\tredir https://{host}{uri} permanent\n}\n"));
-  assert.ok(userData.includes("\nturn.fidant.se {\n\trespond 404\n}\n"));
-  assert.ok(userData.includes("[signed-by=/etc/apt/keyrings/caddy-stable.asc]"));
-
-  const haproxyStart = userData.indexOf("\ncat >/etc/haproxy/haproxy.cfg <<'EOF'\n");
-  const haproxy = userData.slice(haproxyStart, userData.indexOf("\nEOF\n", haproxyStart));
-  assert.doesNotMatch(haproxy, /^\s*log\b/m);
-  assert.match(
-    haproxy,
-    /^global\n(?:\t#.*\n)?\tuser haproxy\n\tgroup haproxy\n\tchroot \/var\/lib\/haproxy\n/m,
-  );
-  assert.deepEqual(haproxy.match(/^\t(bind|use_backend|default_backend|server) .*/gm), [
-    "\tbind :::443 v4v6",
-    "\tuse_backend coturn if { req.ssl_sni -i turn.fidant.se } !{ req.ssl_alpn acme-tls/1 }",
-    "\tdefault_backend caddy",
-    "\tserver coturn 127.0.0.1:5349",
-    "\tserver caddy 127.0.0.1:8444 send-proxy-v2",
-  ]);
-  // Only the relay keeps an idle connection for an hour. One IPv4 address, or one IPv6 /64 as in
-  // decision 0006, holds at most 128 connections.
-  assert.deepEqual(haproxy.match(/^\t(timeout|stick-table|tcp-request connection) .*/gm), [
-    "\ttimeout connect 5s",
-    "\ttimeout client 2m",
-    "\ttimeout server 2m",
-    "\ttimeout client-fin 30s",
-    "\ttimeout server-fin 30s",
-    "\tstick-table type ipv6 size 100k expire 2m store conn_cur",
-    "\ttcp-request connection track-sc0 src,ipmask(32,64)",
-    "\ttcp-request connection reject if { sc0_conn_cur gt 128 }",
-    "\ttimeout tunnel 1h",
-  ]);
-  assert.match(haproxy, /^backend coturn\n(?:\t#.*\n)*\ttimeout tunnel 1h\n/m);
-
-  const caddy = userData.indexOf("\nsystemctl restart caddy\n");
-  const order = [
-    caddy,
-    haproxyStart,
-    userData.indexOf("\nsystemctl restart haproxy\n"),
-    userData.indexOf("\nsystemctl enable --now coturn\n"),
-    userData.indexOf("\nsystemctl enable --now fidant-turn-cert.timer\n"),
-    userData.indexOf("\nif systemctl is-active --quiet coturn; then\n"),
-  ];
-  assert.ok(
-    order.every((index) => index > 0),
-    order.join(),
-  );
-  assert.deepEqual(
-    order,
-    order.toSorted((a, b) => a - b),
-  );
-
-  assert.ok(userData.includes("\nOnActiveSec=1min\nOnUnitInactiveSec=5min\n"));
-  const syncStart = userData.indexOf("\ncat >/usr/local/sbin/fidant-turn-cert <<'EOF'\n");
-  const sync = userData.slice(syncStart, userData.indexOf("\nEOF\n", syncStart));
-  assert.match(sync, /^set -eu$/m);
-  assert.doesNotMatch(sync, /set -[a-z]*x/);
-  const syncLines = sync.split("\n");
-  const at = (line: string): number => {
-    const index = syncLines.indexOf(line);
-    assert.ok(index > 0, line);
-    return index;
-  };
-  // Both new files are in place before either replaces the old pair, and they are read with the
-  // caddy user's rights, never through a link.
-  const steps = [
-    "crt=$(ls -t /var/lib/caddy/.local/share/caddy/certificates/*/$name/$name.crt 2>/dev/null | head -n 1)",
-    'if [ -n "$crt" ] && ! cmp -s "$crt" /etc/coturn/turn.crt; then',
-    '  if [ -L "$crt" ] || [ -L "$key" ]; then',
-    "  install -o turnserver -g turnserver -m 600 /dev/null /etc/coturn/turn.key.new",
-    '  runuser -u caddy -- cat "$key" >/etc/coturn/turn.key.new',
-    "  install -m 644 /dev/null /etc/coturn/turn.crt.new",
-    '  runuser -u caddy -- cat "$crt" >/etc/coturn/turn.crt.new',
-    "  openssl pkey -pubout -in /etc/coturn/turn.key.new >/etc/coturn/turn.pub.new",
-    "  if ! openssl x509 -pubkey -noout -in /etc/coturn/turn.crt.new | cmp -s - /etc/coturn/turn.pub.new; then",
-    "  mv /etc/coturn/turn.key.new /etc/coturn/turn.key",
-    "  mv /etc/coturn/turn.crt.new /etc/coturn/turn.crt",
-    "  if systemctl is-active --quiet coturn; then",
-    "      systemctl kill -s USR2 coturn",
-    "      systemctl restart coturn",
-    "if [ -e /etc/coturn/turn.crt ] && ! openssl x509 -checkend 1209600 -noout -in /etc/coturn/turn.crt >/dev/null; then",
-  ].map(at);
-  assert.deepEqual(
-    steps,
-    steps.toSorted((a, b) => a - b),
-  );
-  assert.equal(
-    at("  mv /etc/coturn/turn.crt.new /etc/coturn/turn.crt") -
-      at("  mv /etc/coturn/turn.key.new /etc/coturn/turn.key"),
-    1,
-  );
-
-  assert.match(
-    userData,
-    /^turn_urls="stun:turn\.fidant\.se:3478,turn:turn\.fidant\.se:3478\?transport=udp,turns:turn\.fidant\.se:443\?transport=tcp"$/m,
-  );
-  assert.doesNotMatch(userData, /:3478\?transport=tcp/);
-});
-
 test("the committed config signs notify.fidant.se's SES mail with three DKIM keys", () => {
   const dkim = Object.values(committed.findResources(recordSet)).filter((r) =>
     String(r.Properties.Name).endsWith("._domainkey.notify.fidant.se."),
@@ -1576,6 +1426,20 @@ test("the committed config signs notify.fidant.se's SES mail with three DKIM key
   assert.equal(dkim.length, 3);
   for (const record of dkim) {
     assert.equal(record.Properties.Type, "CNAME");
+    const [token] = String(record.Properties.Name).split(".");
+    assert.match(token ?? "", /^[a-z0-9]{32}$/);
+    assert.deepEqual(record.Properties.ResourceRecords, [`${token}.dkim.amazonses.com.`]);
+  }
+});
+
+test("the committed config signs relay.fidant.se's SES identity with three DKIM keys", () => {
+  const dkim = Object.values(committed.findResources(recordSet)).filter((r) =>
+    String(r.Properties.Name).endsWith("._domainkey.relay.fidant.se."),
+  );
+  assert.equal(dkim.length, 3);
+  for (const record of dkim) {
+    assert.equal(record.Properties.Type, "CNAME");
+    assert.deepEqual(record.Properties.HostedZoneId, zoneRef("fidant.se"));
     const [token] = String(record.Properties.Name).split(".");
     assert.match(token ?? "", /^[a-z0-9]{32}$/);
     assert.deepEqual(record.Properties.ResourceRecords, [`${token}.dkim.amazonses.com.`]);
@@ -1655,18 +1519,13 @@ test("fidant.eu and fidant.org declare that they send no mail", () => {
   }
 });
 
-test("only Let's Encrypt, Sectigo and Amazon may issue for any name, and no wildcards", () => {
+test("only Let's Encrypt and Amazon may issue for any name, and no wildcards", () => {
   for (const zoneName of ["fidant.se", "fidant.eu", "fidant.org"]) {
     dns.hasResourceProperties("AWS::Route53::RecordSet", {
       HostedZoneId: zoneRef(zoneName),
       Name: `${zoneName}.`,
       Type: "CAA",
-      ResourceRecords: [
-        '0 issue "letsencrypt.org"',
-        '0 issue "sectigo.com"',
-        '0 issue "amazon.com"',
-        '0 issuewild ";"',
-      ],
+      ResourceRecords: ['0 issue "letsencrypt.org"', '0 issue "amazon.com"', '0 issuewild ";"'],
     });
   }
   assert.equal(
@@ -1737,6 +1596,25 @@ test("fidant.se holds the SES records for notify with SPF and MX, and no other z
   }
 });
 
+test("fidant.se sends mail for relay.fidant.se to SES in eu-north-1, has no mail sent from it, and has no other record at that name", () => {
+  for (const template of [dns, committed]) {
+    const records = Object.values(template.findResources(recordSet)).filter(
+      (record) => record.Properties.Name === "relay.fidant.se.",
+    );
+    assert.deepEqual(
+      records.map((record) => [
+        record.Properties.Type,
+        record.Properties.ResourceRecords,
+        JSON.stringify(record.Properties.HostedZoneId),
+      ]),
+      [
+        ["MX", ["10 inbound-smtp.eu-north-1.amazonaws.com"], JSON.stringify(zoneRef("fidant.se"))],
+        ["TXT", ['"v=spf1 -all"'], JSON.stringify(zoneRef("fidant.se"))],
+      ],
+    );
+  }
+});
+
 test("every site name gets an A and an AAAA alias to its zone's distribution, with no lifetime of its own", () => {
   for (const zoneName of zoneNames) {
     for (const name of [zoneName, `www.${zoneName}`]) {
@@ -1795,7 +1673,6 @@ test("a zone with no distribution in pageTargets stops the synth", () => {
       new DnsStack(new App(), "Dns", {
         env: { account, region: "eu-north-1" },
         mail: { apexTxt: [], mx: [], cnames: [], dmarc: undefined },
-        boxAddress: "192.0.2.10",
         relayAddresses: {},
         signalTargets: {},
         pageTargets: { "fidant.se": "d1se.cloudfront.net", "fidant.eu": "d2eu.cloudfront.net" },
@@ -1805,14 +1682,13 @@ test("a zone with no distribution in pageTargets stops the synth", () => {
   );
 });
 
-test("only fidant.se gets the relay name, pointing at the box over IPv4", () => {
-  const relay = Object.values(dns.findResources(recordSet)).filter((record) =>
-    String(record.Properties.Name).startsWith("turn."),
-  );
-  assert.deepEqual(
-    relay.map(({ Properties: p }) => [p.HostedZoneId, p.Name, p.Type, p.ResourceRecords]),
-    [[zoneRef("fidant.se"), "turn.fidant.se.", "A", ["192.0.2.10"]]],
-  );
+test("no zone has a turn. record", () => {
+  for (const template of [dns, committed]) {
+    const turn = Object.values(template.findResources(recordSet)).filter((record) =>
+      String(record.Properties.Name).startsWith("turn."),
+    );
+    assert.deepEqual(turn, []);
+  }
 });
 
 test("only fidant.se gets a record per relay box, each pointing at its own address over IPv4 only", () => {
@@ -1832,8 +1708,10 @@ test("the committed config points every relay's name at its relay box over IPv4,
   for (const { id } of relays) {
     assert.equal(isIP(relayAddresses[id] ?? ""), 4, id);
   }
-  const records = Object.values(committed.findResources(recordSet)).filter((record) =>
-    String(record.Properties.Name).includes(".relay."),
+  const records = Object.values(committed.findResources(recordSet)).filter(
+    (record) =>
+      String(record.Properties.Name).includes(".relay.") &&
+      !String(record.Properties.Name).includes("._domainkey."),
   );
   assert.deepEqual(
     records.map(({ Properties: p }) => [p.Name, p.Type, p.ResourceRecords]).sort(),
@@ -1910,304 +1788,6 @@ test("every relay address belongs to a relay in the config", () => {
   }
 });
 
-// Changing this name replaces the app box, and the site is down for 5–10 minutes.
-test("the app box keeps its name", () => {
-  const [, instance] = instanceNamed(appBox(), "^fidant-app-");
-  assert.equal(instance?.Properties.InstanceName, "fidant-app-0fca6d40");
-});
-
-test("the journal is the only place the box's services keep log lines", () => {
-  const [, instance] = instanceNamed(appBox(), "^fidant-app-");
-  const userData = String(instance?.Properties.UserData);
-  const heredoc = (path: string): string[] => {
-    const start = userData.indexOf(`\ncat >${path} <<'EOF'\n`);
-    assert.ok(start > 0, path);
-    const body = userData.slice(userData.indexOf("\n", start + 1) + 1);
-    return body.slice(0, body.indexOf("\nEOF\n")).split("\n");
-  };
-
-  const caddyfile = heredoc("/etc/caddy/Caddyfile");
-  assert.deepEqual(
-    caddyfile.filter((line) => /^\s*log\b/.test(line)),
-    ["\tlog default {"],
-  );
-  assert.ok(!caddyfile.some((line) => /^\s*output\b/.test(line)));
-
-  const turnserver = heredoc(">/etc/turnserver.conf");
-  for (const line of ["log-file=/dev/null", "no-stdout-log"]) {
-    assert.ok(turnserver.includes(line), line);
-  }
-  assert.ok(!turnserver.some((line) => /^\s*(syslog|verbose)\b/i.test(line)));
-
-  assert.doesNotMatch(userData, /^\s*Standard(Output|Error)=/m);
-});
-
-test("neither the app server nor Caddy, which terminates TLS, has its memory swapped", () => {
-  const userData = renderUserData();
-  for (const [path, section] of [
-    ["fidant.service", "\n[Service]\n"],
-    ["caddy.service.d/no-swap.conf", "[Service]\n"],
-  ] as const) {
-    const start = userData.indexOf(`\ncat >/etc/systemd/system/${path} <<'EOF'\n`);
-    assert.ok(start > 0, path);
-    const unit = userData.slice(start, userData.indexOf("\nEOF\n", start));
-    const service = unit.slice(unit.indexOf(section));
-    assert.ok(service.split("\n").includes("MemorySwapMax=0"), path);
-  }
-  assert.ok(
-    userData.indexOf("caddy.service.d/no-swap.conf") <
-      userData.indexOf("\nsystemctl restart caddy\n"),
-  );
-});
-
-test("the box builds only a production commit that is on main, and checks it before installing", () => {
-  const userData = renderUserData();
-  const start = userData.indexOf("\ncat >/usr/local/bin/fidant-deploy <<'EOF'\n");
-  const deploy = userData.slice(start, userData.indexOf("\nEOF\n", start));
-  const order = [
-    `\nsha=$(git ls-remote "$repo" refs/heads/production | awk '$2 == "refs/heads/production" {print $1}')\n[[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "no production branch" >&2; exit 1; }\ndir=`,
-    '\nas_fidant "rm -rf $dir && git clone --quiet --filter=blob:none --no-checkout $repo $dir"\n',
-    '\nlist=$(as_fidant "git -C $dir rev-list --first-parent refs/remotes/origin/main") || list=\nif [ -z "$list" ]; then\n  echo "could not check $sha against main" >&2\n  as_fidant "rm -rf $dir"\n  exit 1\nfi\n',
-    '\ncase "$list" in\n*"$sha"*) ;;\n*)\n  echo "refused $sha: not on main" >&2\n  touch "/opt/fidant/failed-$sha"\n  as_fidant "rm -rf $dir"\n  exit 1\n  ;;\nesac\n',
-    '\nas_fidant "cd $dir && git checkout --quiet $sha && pnpm install --frozen-lockfile"\n',
-  ].map((text) => deploy.indexOf(text));
-  assert.ok(start > 0 && order.every((index) => index > 0), order.join());
-  assert.deepEqual(
-    order,
-    order.toSorted((a, b) => a - b),
-  );
-  assert.doesNotMatch(deploy, /refs\/heads\/main/);
-  assert.ok(userData.includes("\nDescription=Deploy the production branch\n"));
-});
-
-test("fidant-deploy refuses a commit off main's first-parent history, and retries a check that fails", () => {
-  const dir = mkdtempSync(join(tmpdir(), "fidant-deploy-"));
-  try {
-    const userData = renderUserData();
-    const start = userData.indexOf("\ncat >/usr/local/bin/fidant-deploy <<'EOF'\n");
-    assert.ok(start > 0);
-    const script = join(dir, "fidant-deploy");
-    const body = userData.slice(
-      userData.indexOf("\n", start + 1) + 1,
-      userData.indexOf("\nEOF\n", start) + 1,
-    );
-    assert.ok(body.includes("https://github.com/fidant-labs/fidant.git"));
-    const local = body
-      .replaceAll("https://github.com/fidant-labs/fidant.git", `file://${dir}/src`)
-      .replaceAll("/opt/fidant", `${dir}/opt`);
-    assert.doesNotMatch(local, /github\.com/);
-    writeFileSync(script, local);
-    mkdirSync(join(dir, "opt", "releases"), { recursive: true });
-    mkdirSync(join(dir, "src"));
-    mkdirSync(join(dir, "bin"));
-    writeFileSync(
-      join(dir, "bin", "runuser"),
-      '#!/bin/sh\ncase "$*" in *rev-list*) [ -z "$FAIL_RUNUSER" ] || exit 1 ;; esac\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n',
-      { mode: 0o755 },
-    );
-    writeFileSync(
-      join(dir, "bin", "pnpm"),
-      `#!/bin/sh\ngit rev-parse HEAD >'${dir}/built'\nexit 1\n`,
-      {
-        mode: 0o755,
-      },
-    );
-    const env = {
-      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
-      PATH: `${dir}/bin:${process.env.PATH}`,
-      GIT_CONFIG_GLOBAL: "/dev/null",
-      GIT_CONFIG_NOSYSTEM: "1",
-      GIT_AUTHOR_NAME: "test",
-      GIT_AUTHOR_EMAIL: "test@example.com",
-      GIT_COMMITTER_NAME: "test",
-      GIT_COMMITTER_EMAIL: "test@example.com",
-    };
-    const git = (...args: string[]) => {
-      const { status, stdout } = spawnSync("git", ["-C", join(dir, "src"), ...args], {
-        env,
-        encoding: "utf8",
-      });
-      assert.equal(status, 0, args.join(" "));
-      return stdout.trim();
-    };
-    git("init", "-q", "-b", "main");
-    git("config", "uploadpack.allowFilter", "true");
-    git("commit", "-q", "--allow-empty", "-m", "a");
-    git("checkout", "-q", "-b", "feature");
-    git("commit", "-q", "--allow-empty", "-m", "b");
-    const side = git("rev-parse", "HEAD");
-    git("checkout", "-q", "main");
-    git("merge", "-q", "--no-ff", "-m", "m", "feature");
-    const tip = git("rev-parse", "HEAD");
-    const run = (sha: string, extra = {}) => {
-      git("branch", "-f", "production", sha);
-      rmSync(join(dir, "built"), { force: true });
-      const { status, stderr } = spawnSync("/bin/bash", [script], {
-        env: { ...env, ...extra },
-        encoding: "utf8",
-      });
-      return {
-        status,
-        built: statSync(join(dir, "built"), { throwIfNoEntry: false })
-          ? readFileSync(join(dir, "built"), "utf8").trim()
-          : undefined,
-        marked:
-          statSync(join(dir, "opt", `failed-${sha}`), { throwIfNoEntry: false }) !== undefined,
-        said: stderr.match(/^(refused|could not check) .*$/m)?.[0],
-      };
-    };
-    const couldNotCheck = {
-      status: 1,
-      built: undefined,
-      marked: false,
-      said: `could not check ${tip} against main`,
-    };
-
-    assert.deepEqual(run(tip), { status: 1, built: tip, marked: false, said: undefined });
-    assert.deepEqual(run(tip, { FAIL_RUNUSER: "1" }), couldNotCheck);
-    assert.deepEqual(run(side), {
-      status: 1,
-      built: undefined,
-      marked: true,
-      said: `refused ${side}: not on main`,
-    });
-    git("branch", "-m", "main", "trunk");
-    assert.deepEqual(run(tip), couldNotCheck);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-function credentialHelper(): { helper: string; rest: string } {
-  const userData = renderUserData();
-  const start = userData.indexOf("\ncat >/usr/local/bin/fidant-credential <<'EOF'\n");
-  const end = userData.indexOf("\nEOF\n", start);
-  assert.ok(start > 0 && end > start);
-  return {
-    helper: userData.slice(userData.indexOf("\n", start + 1) + 1, end + 1),
-    rest: userData.slice(0, start) + userData.slice(end + "\nEOF".length),
-  };
-}
-
-test("the box's user data leaves mail off and installs only the helper that turns it on", () => {
-  const { helper, rest } = credentialHelper();
-  assert.doesNotMatch(rest, /mail|PUBLIC_ORIGIN/i);
-  assert.deepEqual(rest.match(/.*fidant-credential.*/g), [
-    "chmod 700 /usr/local/bin/fidant-credential",
-  ]);
-  assert.doesNotMatch(renderUserData(), /AKIA[A-Z0-9]{16}/);
-  assert.equal(mailFrom, "noreply@notify.fidant.se");
-  assert.ok(helper.includes(`'Environment="MAIL_FROM=Fidant <${mailFrom}>"'`));
-  assert.ok(helper.includes("'Environment=PUBLIC_ORIGIN=https://fidant.se'"));
-});
-
-test("fidant-credential writes the mail drop-in only with its password file, and removes it first", () => {
-  const dir = mkdtempSync(join(tmpdir(), "fidant-credential-"));
-  try {
-    const dropin = `${dir}/etc/systemd/system/fidant.service.d/mail.conf`;
-    const secret = `${dir}/etc/fidant/mail-password`;
-    const script = join(dir, "fidant-credential");
-    writeFileSync(script, credentialHelper().helper.replaceAll("/etc/", `${dir}/etc/`));
-    const log = join(dir, "log");
-    mkdirSync(join(dir, "bin"));
-    writeFileSync(join(dir, "bin", "stty"), `#!/bin/sh\necho "$*" >>'${dir}/stty-log'\n`, {
-      mode: 0o755,
-    });
-    writeFileSync(
-      join(dir, "bin", "systemctl"),
-      `#!/bin/sh\necho "$*:$([ -e '${dropin}' ] && echo D)$([ -e '${secret}' ] && echo S)" >>'${log}'\n`,
-      { mode: 0o755 },
-    );
-    const run = (action: string, input = "") => {
-      writeFileSync(log, "");
-      const { status } = spawnSync("/bin/sh", [script, "mail", action], {
-        input,
-        env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}` },
-      });
-      return { status, calls: readFileSync(log, "utf8").split("\n").filter(Boolean) };
-    };
-    const exists = (path: string) => statSync(path, { throwIfNoEntry: false }) !== undefined;
-    const password = `${"A".repeat(43)}+`;
-
-    assert.deepEqual(run("on", `AKIAIOSFODNN7EXAMPLE\n${password}\n`), {
-      status: 0,
-      calls: ["daemon-reload:DS", "try-restart fidant:DS"],
-    });
-    assert.equal(
-      readFileSync(dropin, "utf8"),
-      [
-        "[Service]",
-        "Environment=MAIL_SMTP_URL=smtps://AKIAIOSFODNN7EXAMPLE@email-smtp.eu-north-1.amazonaws.com:465",
-        `Environment="MAIL_FROM=Fidant <${mailFrom}>"`,
-        "Environment=PUBLIC_ORIGIN=https://fidant.se",
-        `LoadCredential=mail-password:${secret}`,
-        "Environment=MAIL_PASSWORD_FILE=%d/mail-password",
-        "",
-      ].join("\n"),
-    );
-    assert.equal(readFileSync(secret, "utf8"), `${password}\n`);
-    assert.equal(statSync(secret).mode & 0o777, 0o600);
-
-    assert.deepEqual(run("off"), {
-      status: 0,
-      calls: ["daemon-reload:S", "try-restart fidant:"],
-    });
-    assert.ok(!exists(dropin) && !exists(secret));
-
-    for (const input of ["someone\n", `AKIAIOSFODNN7EXAMPLE\n${"A".repeat(43)}=\n`]) {
-      assert.deepEqual(run("on", input), { status: 1, calls: [] });
-      assert.ok(!exists(dropin) && !exists(secret));
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("fidant-credential restores terminal echo when a signal ends it at the password prompt", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "fidant-credential-"));
-  try {
-    const script = join(dir, "fidant-credential");
-    writeFileSync(script, credentialHelper().helper.replaceAll("/etc/", `${dir}/etc/`));
-    const sttyLog = join(dir, "stty-log");
-    mkdirSync(join(dir, "bin"));
-    writeFileSync(join(dir, "bin", "stty"), `#!/bin/sh\necho "$*" >>'${sttyLog}'\n`, {
-      mode: 0o755,
-    });
-    const shell = statSync("/bin/dash", { throwIfNoEntry: false }) ? "/bin/dash" : "/bin/sh";
-    const child = spawn(shell, [script, "mail", "on"], {
-      env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}` },
-      stdio: ["pipe", "ignore", "ignore"],
-    });
-    const closed = new Promise((resolve) => child.on("close", resolve));
-    child.stdin.write("AKIAIOSFODNN7EXAMPLE\n");
-    for (let i = 0; i < 100 && !readIfAny(sttyLog).includes("-echo"); i++) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    child.kill("SIGINT");
-    await closed;
-    assert.deepEqual(readIfAny(sttyLog).split("\n").filter(Boolean), ["-echo", "echo"]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-function readIfAny(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-const camelPorts = [
-  { protocol: "tcp", fromPort: 80, toPort: 80, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
-  { protocol: "tcp", fromPort: 443, toPort: 443, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
-  { protocol: "tcp", fromPort: 22, toPort: 22, cidrListAliases: ["lightsail-connect"] },
-  { protocol: "tcp", fromPort: 3478, toPort: 3478, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
-  { protocol: "udp", fromPort: 3478, toPort: 3478, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
-  { protocol: "udp", fromPort: 49152, toPort: 65535, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
-];
-
 function appBox(): Template {
   const stack = stacksFor(pocAccount).find((child) => child.stackName === "FidantApp");
   return Template.fromStack(stack as Stack);
@@ -2229,16 +1809,43 @@ function alarmsNamed(box: Template, prefix: string) {
     .filter((alarm) => String(alarm.AlarmName).startsWith(prefix));
 }
 
+function topicNamed(box: Template, displayName: string | undefined): { Ref: string } {
+  const ids = Object.entries(box.findResources("AWS::SNS::Topic"))
+    .filter(([, topic]) => topic.Properties?.DisplayName === displayName)
+    .map(([id]) => id);
+  assert.equal(ids.length, 1, displayName ?? "no display name");
+  return { Ref: ids[0] ?? "" };
+}
+
 function alertTopic(box: Template): { Ref: string } {
-  const subscriptions = Object.values(box.findResources("AWS::SNS::Subscription"));
-  assert.equal(subscriptions.length, 1);
-  return subscriptions[0]?.Properties.TopicArn;
+  return topicNamed(box, "Fidant relay");
+}
+
+function requestTopic(box: Template): { Ref: string } {
+  return topicNamed(box, "Fidant relay requests");
 }
 
 function onlyId(box: Template, type: string): string {
   const ids = Object.keys(box.findResources(type));
   assert.equal(ids.length, 1, type);
   return ids[0] ?? "";
+}
+
+function identityFor(box: Template, domain: string): string {
+  const ids = Object.entries(box.findResources("AWS::SES::EmailIdentity"))
+    .filter(([, identity]) => identity.Properties.EmailIdentity === domain)
+    .map(([id]) => id);
+  assert.equal(ids.length, 1, domain);
+  return ids[0] ?? "";
+}
+
+function topicPolicyFor(box: Template, topic: { Ref: string }) {
+  const policies = Object.entries(box.findResources("AWS::SNS::TopicPolicy")).filter(
+    ([, policy]) => JSON.stringify(policy.Properties.Topics) === JSON.stringify([topic]),
+  );
+  assert.equal(policies.length, 1, topic.Ref);
+  const [id, policy] = policies[0] ?? [];
+  return { id: id ?? "", properties: policy?.Properties };
 }
 
 const relayCamelPorts = [
@@ -2258,9 +1865,8 @@ function relayCapFunction(box: Template) {
   return functions[0]?.Properties;
 }
 
-test("the relay cap checks the app box's and the relay box's pooled traffic every 5 minutes", () => {
+test("the relay cap checks the relay box's traffic every 5 minutes", () => {
   const box = appBox();
-  const [appId] = instanceNamed(box, "^fidant-app-");
   const [relayId] = instanceNamed(box, "^fidant-relay-sto-");
   const properties = relayCapFunction(box);
   assert.equal(properties.Runtime, "nodejs24.x");
@@ -2275,13 +1881,12 @@ test("the relay cap checks the app box's and the relay box's pooled traffic ever
     "STATUS_URL",
     "USD_PER_GB",
   ]);
-  assert.equal(variables.ALLOWANCE_BYTES, "4000000000000");
+  assert.equal(variables.ALLOWANCE_BYTES, "2000000000000");
   assert.equal(variables.BUDGET_USD, "20");
   assert.equal(variables.USD_PER_GB, "0.09");
   assert.equal(variables.RELAYS, '["sto"]');
   assert.equal(variables.STATUS_URL, "https://sto.signal.fidant.se/relay-status");
   assert.deepEqual(sdkCall(variables.BOXES), [
-    { box: `{Ref:${appId}}`, openPorts: camelPorts, cappedPorts: camelPorts.slice(0, 3) },
     {
       box: `{Ref:${relayId}}`,
       openPorts: relayCamelPorts,
@@ -2298,15 +1903,14 @@ test("every box the relay cap counts is a micro_3_0 bundle, which the 2 TB pool 
     (entry: { box: string }) => entry.box.slice("{Ref:".length, -1),
   );
   const instances = box.findResources("AWS::Lightsail::Instance");
-  assert.equal(listed.length, 2);
+  assert.equal(listed.length, 1);
   for (const id of listed) {
     assert.equal(instances[id]?.Properties.BundleId, "micro_3_0", id);
   }
 });
 
-test("the relay cap may only read instance metrics, set the two boxes' ports, and keep its state", () => {
+test("the relay cap may only read instance metrics, set the relay box's ports, and keep its state", () => {
   const box = appBox();
-  const [appId] = instanceNamed(box, "^fidant-app-");
   const [relayId] = instanceNamed(box, "^fidant-relay-sto-");
   const policies = Object.values(box.findResources("AWS::IAM::Policy")).filter((policy) =>
     policy.Properties.Roles?.[0].Ref.startsWith("RelayCap"),
@@ -2322,10 +1926,7 @@ test("the relay cap may only read instance metrics, set the two boxes' ports, an
   assert.deepEqual(statements[1], {
     Action: "lightsail:PutInstancePublicPorts",
     Effect: "Allow",
-    Resource: [
-      { "Fn::GetAtt": [appId, "InstanceArn"] },
-      { "Fn::GetAtt": [relayId, "InstanceArn"] },
-    ],
+    Resource: { "Fn::GetAtt": [relayId, "InstanceArn"] },
   });
   assert.deepEqual(statements[2].Action, ["ssm:GetParameter", "ssm:PutParameter"]);
   assert.equal(statements[2].Effect, "Allow");
@@ -2345,17 +1946,19 @@ function loggedMetric(line: string) {
 
 test("relay traffic past 80 %, the cap, and a failing cap email the alert address", () => {
   const box = appBox();
-  box.hasResourceProperties("AWS::SNS::Subscription", {
-    Protocol: "email",
-    Endpoint: "budget-alert@fidant.se",
-  });
+  assert.deepEqual(
+    Object.values(box.findResources("AWS::SNS::Subscription"))
+      .filter((subscription) => subscription.Properties.TopicArn.Ref === alertTopic(box).Ref)
+      .map((subscription) => [subscription.Properties.Protocol, subscription.Properties.Endpoint]),
+    [["email", "budget-alert@fidant.se"]],
+  );
   const alarms = alarmsNamed(box, "Fidant relay ");
   assert.equal(alarms.length, 5);
   const byName = (name: string) => alarms.find((alarm) => alarm.AlarmName === name);
   const notify = [alertTopic(box)];
   const now = new Date();
   for (const [name, threshold, logged] of [
-    ["Fidant relay traffic past 80 % of the allowance", 3_200_000_000_000, metricLine(0, now)],
+    ["Fidant relay traffic past 80 % of the allowance", 1_600_000_000_000, metricLine(0, now)],
     ["Fidant relay stopped: overage budget reached", 20, overageLine(0, now)],
     ["Fidant relay cap failing", 1, undefined],
   ] as const) {
@@ -2435,7 +2038,7 @@ test("the app sends mail as notify.fidant.se, with TLS required, no tracking and
     DeliveryOptions: { MaxDeliverySeconds: 900, TlsPolicy: "REQUIRE" },
     SuppressionOptions: { SuppressedReasons: [] },
   });
-  const identity = onlyId(box, "AWS::SES::EmailIdentity");
+  const identity = identityFor(box, "notify.fidant.se");
   assert.deepEqual(box.findResources("AWS::SES::EmailIdentity")[identity]?.Properties, {
     EmailIdentity: "notify.fidant.se",
     ConfigurationSetAttributes: { ConfigurationSetName: { Ref: configSet } },
@@ -2444,17 +2047,18 @@ test("the app sends mail as notify.fidant.se, with TLS required, no tracking and
 });
 
 function feedbackTopic(box: Template): string {
-  const alerts = alertTopic(box);
-  const feedback = Object.keys(box.findResources("AWS::SNS::Topic")).filter(
-    (id) => id !== alerts.Ref,
-  );
-  assert.equal(feedback.length, 1);
-  return feedback[0] ?? "";
+  return topicNamed(box, undefined).Ref;
 }
 
 test("bounces and complaints go only to a topic nobody subscribes to", () => {
   const box = appBox();
   const feedback = feedbackTopic(box);
+  assert.deepEqual(
+    Object.values(box.findResources("AWS::SNS::Subscription")).filter(
+      (subscription) => subscription.Properties.TopicArn.Ref === feedback,
+    ),
+    [],
+  );
   const destinations = Object.values(
     box.findResources("AWS::SES::ConfigurationSetEventDestination"),
   ).map((destination) => destination.Properties);
@@ -2473,24 +2077,23 @@ test("bounces and complaints go only to a topic nobody subscribes to", () => {
 test("SES may publish to the feedback topic only for the configuration set and the identity", () => {
   const box = appBox();
   const feedback = feedbackTopic(box);
-  const source = (resource: string, type: string) => ({
+  const source = (resource: string, id: string) => ({
     "Fn::Join": [
       "",
       [
         "arn:",
         { Ref: "AWS::Partition" },
         `:ses:eu-north-1:${pocAccount}:${resource}/`,
-        { Ref: onlyId(box, type) },
+        { Ref: id },
       ],
     ],
   });
-  const policy = box.findResources("AWS::SNS::TopicPolicy")[onlyId(box, "AWS::SNS::TopicPolicy")];
-  assert.deepEqual(policy?.Properties.Topics, [{ Ref: feedback }]);
+  const policy = topicPolicyFor(box, { Ref: feedback });
   assert.deepEqual(
-    policy?.Properties.PolicyDocument.Statement,
+    policy.properties.PolicyDocument.Statement,
     [
-      source("configuration-set", "AWS::SES::ConfigurationSet"),
-      source("identity", "AWS::SES::EmailIdentity"),
+      source("configuration-set", onlyId(box, "AWS::SES::ConfigurationSet")),
+      source("identity", identityFor(box, "notify.fidant.se")),
     ].map((sourceArn, sid) => ({
       Sid: String(sid),
       Action: "sns:Publish",
@@ -2515,9 +2118,11 @@ function sdkCall(value: string | { "Fn::Join": [string, (string | { Ref: string 
 test("the identity sends bounces and complaints to the feedback topic, then stops forwarding them by email", () => {
   const box = appBox();
   const feedback = feedbackTopic(box);
-  const identity = onlyId(box, "AWS::SES::EmailIdentity");
-  const topicPolicy = onlyId(box, "AWS::SNS::TopicPolicy");
-  const settings = Object.entries(box.findResources("Custom::AWS"));
+  const identity = identityFor(box, "notify.fidant.se");
+  const topicPolicy = topicPolicyFor(box, { Ref: feedback }).id;
+  const settings = Object.entries(box.findResources("Custom::AWS")).filter(([id]) =>
+    id.startsWith("Mail"),
+  );
   assert.deepEqual(
     settings.map(([, setting]) => {
       assert.deepEqual(setting.Properties.Update, setting.Properties.Create);
@@ -2552,7 +2157,7 @@ test("the identity sends bounces and complaints to the feedback topic, then stop
   }
 });
 
-test("the function behind those settings may only set notification topics and forwarding", () => {
+test("the function behind those settings may only set notification topics and forwarding, and the active rule set", () => {
   const box = appBox();
   const functions = Object.entries(box.findResources("AWS::Lambda::Function")).filter(
     ([id]) => !id.startsWith("RelayCap") && !id.startsWith("MailPause"),
@@ -2583,6 +2188,7 @@ test("the function behind those settings may only set notification topics and fo
       "ses:SetIdentityNotificationTopic",
       "ses:SetIdentityNotificationTopic",
       "ses:SetIdentityFeedbackForwardingEnabled",
+      "ses:SetActiveReceiptRuleSet",
     ].map((action) => ({ Action: action, Effect: "Allow", Resource: "*" })),
   );
   const logGroup = fn?.Properties.LoggingConfig.LogGroup.Ref;
@@ -2618,7 +2224,7 @@ test("the mail user may only send through the identity, and CDK gives it no key 
           Action: "ses:SendRawEmail",
           Effect: "Allow",
           Resource: [
-            arn("identity", onlyId(box, "AWS::SES::EmailIdentity")),
+            arn("identity", identityFor(box, "notify.fidant.se")),
             arn("configuration-set", onlyId(box, "AWS::SES::ConfigurationSet")),
           ],
         },
@@ -2627,29 +2233,204 @@ test("the mail user may only send through the identity, and CDK gives it no key 
   ]);
 });
 
-test("FidantApp outputs only the app box's and the relay's addresses and the three DKIM records", () => {
+test("FidantApp outputs only the relay boxes' addresses, each identity's three DKIM records and the request bucket", () => {
   const box = appBox();
-  const identity = onlyId(box, "AWS::SES::EmailIdentity");
   const outputs = box.toJSON().Outputs;
   assert.deepEqual(Object.keys(outputs).sort(), [
     "Dkim1",
     "Dkim2",
     "Dkim3",
-    "PublicIp",
     "RelayStoIp",
+    "RequestBucket",
+    "RequestDkim1",
+    "RequestDkim2",
+    "RequestDkim3",
   ]);
-  for (const n of [1, 2, 3]) {
-    assert.deepEqual(outputs[`Dkim${n}`].Value, {
-      "Fn::Join": [
-        "",
-        [
-          { "Fn::GetAtt": [identity, `DkimDNSTokenName${n}`] },
-          " CNAME ",
-          { "Fn::GetAtt": [identity, `DkimDNSTokenValue${n}`] },
+  for (const [prefix, domain] of [
+    ["Dkim", "notify.fidant.se"],
+    ["RequestDkim", "relay.fidant.se"],
+  ] as const) {
+    const identity = identityFor(box, domain);
+    for (const n of [1, 2, 3]) {
+      assert.deepEqual(outputs[`${prefix}${n}`].Value, {
+        "Fn::Join": [
+          "",
+          [
+            { "Fn::GetAtt": [identity, `DkimDNSTokenName${n}`] },
+            " CNAME ",
+            { "Fn::GetAtt": [identity, `DkimDNSTokenValue${n}`] },
+          ],
         ],
-      ],
-    });
+      });
+    }
   }
+  assert.deepEqual(outputs.RequestBucket.Value, { Ref: onlyId(box, "AWS::S3::Bucket") });
+});
+
+function requestBucket(box: Template) {
+  const id = onlyId(box, "AWS::S3::Bucket");
+  return { id, resource: box.findResources("AWS::S3::Bucket")[id] };
+}
+
+test("SES receives mail for relay.fidant.se, with nothing else set on that identity", () => {
+  const box = appBox();
+  assert.deepEqual(
+    box.findResources("AWS::SES::EmailIdentity")[identityFor(box, "relay.fidant.se")]?.Properties,
+    { EmailIdentity: "relay.fidant.se" },
+  );
+});
+
+test("the one receipt rule takes only limit@relay.fidant.se, scans it and stores it under mail/, with no bounce", () => {
+  const box = appBox();
+  const ruleSet = onlyId(box, "AWS::SES::ReceiptRuleSet");
+  assert.deepEqual(box.findResources("AWS::SES::ReceiptRuleSet")[ruleSet]?.Properties, {
+    RuleSetName: "fidant-relay-requests",
+  });
+  const rules = Object.values(box.findResources("AWS::SES::ReceiptRule"));
+  assert.equal(rules.length, 1);
+  const { RuleSetName, Rule } = rules[0]?.Properties ?? {};
+  assert.deepEqual(RuleSetName, { Ref: ruleSet });
+  assert.deepEqual(Rule.Recipients, ["limit@relay.fidant.se"]);
+  assert.equal(Rule.ScanEnabled, true);
+  assert.equal(Rule.Enabled, true);
+  assert.deepEqual(Rule.Actions, [
+    { S3Action: { BucketName: { Ref: requestBucket(box).id }, ObjectKeyPrefix: "mail/" } },
+  ]);
+  assert.ok(rules[0]?.DependsOn.includes(onlyId(box, "AWS::S3::BucketPolicy")));
+});
+
+test("the deploy makes the request rule set the active one, and turns receiving off before deleting it", () => {
+  const box = appBox();
+  const settings = box.findResources("Custom::AWS");
+  const ids = Object.keys(settings).filter((id) => !id.startsWith("Mail"));
+  assert.equal(ids.length, 1);
+  const setting = settings[ids[0] ?? ""];
+  assert.deepEqual(setting?.Properties.Update, setting?.Properties.Create);
+  assert.equal(setting?.Properties.InstallLatestAwsSdk, false);
+  assert.deepEqual(sdkCall(setting?.Properties.Create), {
+    service: "SES",
+    action: "SetActiveReceiptRuleSet",
+    parameters: { RuleSetName: `{Ref:${onlyId(box, "AWS::SES::ReceiptRuleSet")}}` },
+    physicalResourceId: { id: "RequestRulesActive" },
+  });
+  assert.deepEqual(sdkCall(setting?.Properties.Delete), {
+    service: "SES",
+    action: "SetActiveReceiptRuleSet",
+  });
+});
+
+test("the request bucket is private, encrypted, unversioned, kept unless its first create fails, and deletes every object 30 days after it is written", () => {
+  const box = appBox();
+  const { resource } = requestBucket(box);
+  assert.equal(resource?.DeletionPolicy, "RetainExceptOnCreate");
+  assert.equal(resource?.UpdateReplacePolicy, "Retain");
+  const { NotificationConfiguration, ...properties } = resource?.Properties ?? {};
+  assert.ok(NotificationConfiguration);
+  assert.deepEqual(properties, {
+    BucketName: `fidant-relay-requests-${pocAccount}`,
+    BucketEncryption: {
+      ServerSideEncryptionConfiguration: [
+        { ServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" } },
+      ],
+    },
+    LifecycleConfiguration: {
+      Rules: [
+        {
+          AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+          ExpirationInDays: 30,
+          Status: "Enabled",
+        },
+      ],
+    },
+    PublicAccessBlockConfiguration: {
+      BlockPublicAcls: true,
+      BlockPublicPolicy: true,
+      IgnorePublicAcls: true,
+      RestrictPublicBuckets: true,
+    },
+  });
+});
+
+test("the request bucket policy lets only SES put objects, under mail/ and for this account, and denies plain HTTP", () => {
+  const box = appBox();
+  const { id } = requestBucket(box);
+  const policy = box.findResources("AWS::S3::BucketPolicy")[onlyId(box, "AWS::S3::BucketPolicy")];
+  assert.deepEqual(policy?.Properties.Bucket, { Ref: id });
+  assert.deepEqual(policy?.Properties.PolicyDocument.Statement, [
+    {
+      Action: "s3:*",
+      Condition: { Bool: { "aws:SecureTransport": "false" } },
+      Effect: "Deny",
+      Principal: { AWS: "*" },
+      Resource: [
+        { "Fn::GetAtt": [id, "Arn"] },
+        { "Fn::Join": ["", [{ "Fn::GetAtt": [id, "Arn"] }, "/*"]] },
+      ],
+    },
+    {
+      Action: "s3:PutObject",
+      Condition: { StringEquals: { "aws:SourceAccount": { Ref: "AWS::AccountId" } } },
+      Effect: "Allow",
+      Principal: { Service: "ses.amazonaws.com" },
+      Resource: { "Fn::Join": ["", [{ "Fn::GetAtt": [id, "Arn"] }, "/mail/*"]] },
+    },
+  ]);
+});
+
+test("each stored mail alerts its own topic with the object's key, apart from every alarm's topic", () => {
+  const box = appBox();
+  const { resource } = requestBucket(box);
+  const requests = requestTopic(box);
+  assert.deepEqual(resource?.Properties.NotificationConfiguration, {
+    TopicConfigurations: [
+      {
+        Event: "s3:ObjectCreated:*",
+        Filter: { S3Key: { Rules: [{ Name: "prefix", Value: "mail/" }] } },
+        Topic: requests,
+      },
+    ],
+  });
+  for (const alarm of Object.values(box.findResources("AWS::CloudWatch::Alarm"))) {
+    assert.doesNotMatch(JSON.stringify(alarm.Properties), new RegExp(`"${requests.Ref}"`));
+  }
+  assert.deepEqual(
+    Object.values(box.findResources("AWS::SNS::Subscription"))
+      .filter((subscription) => subscription.Properties.TopicArn.Ref === requests.Ref)
+      .map((subscription) => [subscription.Properties.Protocol, subscription.Properties.Endpoint]),
+    [["email", "budget-alert@fidant.se"]],
+  );
+  const policy = topicPolicyFor(box, requests);
+  assert.deepEqual(policy.properties.PolicyDocument.Statement, [
+    {
+      Sid: "0",
+      Action: "sns:Publish",
+      Effect: "Allow",
+      Principal: { Service: "s3.amazonaws.com" },
+      Resource: requests,
+      Condition: {
+        StringEquals: {
+          "AWS:SourceAccount": pocAccount,
+          "AWS:SourceArn": `arn:aws:s3:::fidant-relay-requests-${pocAccount}`,
+        },
+      },
+    },
+  ]);
+  assert.ok(resource?.DependsOn.includes(policy.id));
+});
+
+test("renaming RequestRulesActive turns receiving off and renaming RequestAlerts needs a new subscription confirmation", () => {
+  const box = appBox();
+  assert.deepEqual(
+    [
+      Object.keys(box.findResources("Custom::AWS")).filter((id) =>
+        id.startsWith("RequestRulesActive"),
+      ),
+      Object.keys(box.findResources("AWS::SNS::Topic")).filter((id) =>
+        id.startsWith("RequestAlerts"),
+      ),
+    ],
+    [["RequestRulesActive1695FB23"], ["RequestAlerts6CB97B24"]],
+  );
 });
 
 test("FidantApp keeps the signaling images, where only live moves and only untagged images expire", () => {

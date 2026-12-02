@@ -21,9 +21,6 @@ export const mailpitLog = join(runDir, "mailpit.log");
 /** Every packet to and from coturn, in the network scenarios only (networks/compose.yaml). */
 export const coturnPcap = join(runDir, "coturn.pcap");
 
-/** The box container's journal (fidant, caddy, coturn) and /var/log/syslog, network scenarios only. */
-export const boxJournal = join(runDir, "box-journal.jsonl");
-export const boxSyslog = join(runDir, "box-syslog.log");
 /** The signaling image's container log, stdout and stderr, network scenarios only. */
 export const signalLog = join(runDir, "signal.log");
 
@@ -43,8 +40,6 @@ export const runSources: readonly RunSource[] = [
   { path: coturnLog, read: "lines" },
   { path: mailpitLog, read: "lines" },
   { path: stackEventsLog, read: "lines" },
-  { path: boxJournal, read: "lines" },
-  { path: boxSyslog, read: "lines" },
   { path: signalLog, read: "lines" },
   { path: coturnPcap, read: "binary" },
   { path: serverPidFile, read: "ignored", reason: "a process ID the harness writes itself" },

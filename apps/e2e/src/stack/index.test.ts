@@ -49,7 +49,7 @@ test("hands env to later services and keeps services without a url out of origin
     name: "relay",
     start: async () => ({
       name: "relay",
-      env: { TURN_URLS: "turn:127.0.0.1:3478" },
+      env: { RELAYS_FILE: "/tmp/relays.json" },
       stop: async () => {},
     }),
   };
@@ -61,8 +61,8 @@ test("hands env to later services and keeps services without a url out of origin
     },
   };
   const stack = await startStack([relay, web]);
-  assert.deepEqual(seen, { TURN_URLS: "turn:127.0.0.1:3478" });
+  assert.deepEqual(seen, { RELAYS_FILE: "/tmp/relays.json" });
   assert.deepEqual(stack.origins, ["https://localhost:51234"]);
-  assert.deepEqual(stack.env, { TURN_URLS: "turn:127.0.0.1:3478" });
+  assert.deepEqual(stack.env, { RELAYS_FILE: "/tmp/relays.json" });
   await stack.stop();
 });

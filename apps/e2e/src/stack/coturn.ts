@@ -36,10 +36,7 @@ async function startCoturn(): Promise<RunningService> {
   const masterFile = join(dir, "relay-master");
   await writeFile(masterFile, `${master}\n`, { mode: 0o600 });
   const secret = relaySecret(master, "loc");
-  const secretFile = join(dir, "secret");
   const config = join(dir, "turnserver.conf");
-  await writeFile(secretFile, secret, { mode: 0o600 });
-  // The same shape as production's TURN_URLS (apps/infra/box/user-data.sh).
   const urls = [
     `stun:${host}:${port}`,
     `turn:${host}:${port}?transport=udp`,
@@ -102,8 +99,6 @@ async function startCoturn(): Promise<RunningService> {
     name: "coturn",
     port,
     env: {
-      TURN_URLS: urls.join(","),
-      TURN_SECRET_FILE: secretFile,
       RELAYS_FILE: listFile,
       RELAY_MASTER_FILE: masterFile,
     },
@@ -121,19 +116,31 @@ export const configLines = (text: string) =>
 /** A setting line's key: `realm` for `realm=x`, `realm = x` or `realm x`. */
 export const keyOf = (line: string) => line.split(/[\s=]/, 1)[0] ?? "";
 
+/** The lines of the heredoc that writes /etc/turnserver.conf in `script`, a relay's install.sh. */
+export function relayConfig(script: string): string[] {
+  const start = script.indexOf('\ncat >>"$tmp" <<EOF\n');
+  const end = script.indexOf("\nEOF\n", start);
+  if (start < 0 || end < 0) {
+    throw new Error("install.sh has no turnserver.conf heredoc");
+  }
+  return configLines(script.slice(script.indexOf("\n", start + 1) + 1, end));
+}
+
 /**
- * Production's coturn config (apps/infra/box/turnserver.conf), which both e2e stacks start from.
- * Its `no-dtls` and `no-cli` stay: new coturn has DTLS and the CLI off already and warns about
- * them, but older packages such as Ubuntu's need them, or the CLI listens on a fixed port.
+ * Production's coturn config, the relay's (apps/infra/relay/install.sh), which both e2e stacks
+ * start from. Its `no-dtls` and `no-cli` stay: new coturn has DTLS and the CLI off already and
+ * warns about them, but older packages such as Ubuntu's need them, or the CLI listens on a fixed port.
  */
-const productionConfig = configLines(
-  readFileSync(join(repoRoot, "apps", "infra", "box", "turnserver.conf"), "utf8"),
+export const productionConfig = relayConfig(
+  readFileSync(join(repoRoot, "apps", "infra", "relay", "install.sh"), "utf8"),
 );
 
 /** Production settings the e2e stacks replace, each with the reason. */
 const replaced: Record<string, string> = {
   "listening-port": "each run picks its own port",
-  realm: "production's has a template placeholder",
+  realm: "production's is the relay's name, a shell variable in install.sh",
+  "relay-ip": "a test run relays from the address the browsers reach",
+  userdb: "production's is under /var, which a test run may not write",
   "log-file": "tests read coturn's log, and the leak check scans it",
   "tls-listening-port": "a run with TLS sets its own port and certificate",
   cert: "a run with TLS sets its own port and certificate",
@@ -167,8 +174,7 @@ export function coturnConfig(options: {
     // Relay addresses come from that same address, so the other browser can reach them.
     `relay-ip=${ip}`,
     `listening-port=${port}`,
-    // Production's file has use-auth-secret but no secret: the box appends its own at first boot
-    // (user-data.sh). Without this line every allocation fails authentication.
+    // Production's relay reads its secrets from a user database a test run never fills.
     `static-auth-secret=${secret}`,
     "realm=fidant.local",
     // On loopback, every peer of the local stack is on loopback too.

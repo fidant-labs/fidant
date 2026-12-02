@@ -10,13 +10,13 @@ import {
   mailRegion,
   primaryDomain,
   relayName,
+  requestDomain,
   signalName,
   zoneNames,
 } from "./config.ts";
 
 export type DnsStackProps = StackProps & {
   mail: Mail;
-  boxAddress: string;
   relayAddresses: Record<string, string>;
   signalTargets: Record<string, string>;
   pageTargets: Record<string, string>;
@@ -64,6 +64,16 @@ function addSesRecords(zone: route53.IHostedZone): void {
     recordName: bounce,
     values: ["v=spf1 include:amazonses.com -all"],
   });
+  new route53.MxRecord(zone, "RequestMx", {
+    zone,
+    recordName: requestDomain,
+    values: [{ priority: 10, hostName: `inbound-smtp.${mailRegion}.amazonaws.com` }],
+  });
+  new route53.TxtRecord(zone, "RequestSpf", {
+    zone,
+    recordName: requestDomain,
+    values: ["v=spf1 -all"],
+  });
 }
 
 function addNoMail(zone: route53.IHostedZone): void {
@@ -99,12 +109,11 @@ export class DnsStack extends Stack {
         addNoMail(zone);
       }
 
-      // Caddy falls back to ZeroSSL (Sectigo); ACM needs amazon.com.
+      // The relays' certbot uses Let's Encrypt; ACM needs amazon.com.
       new route53.CaaRecord(zone, "Caa", {
         zone,
         values: [
           { flag: 0, tag: route53.CaaTag.ISSUE, value: "letsencrypt.org" },
-          { flag: 0, tag: route53.CaaTag.ISSUE, value: "sectigo.com" },
           { flag: 0, tag: route53.CaaTag.ISSUE, value: "amazon.com" },
           { flag: 0, tag: route53.CaaTag.ISSUEWILD, value: ";" },
         ],
@@ -132,12 +141,6 @@ export class DnsStack extends Stack {
         new route53.AaaaRecord(zone, `${recordName} AAAA`, { zone, recordName, target: page });
       }
       if (zoneName === primaryDomain) {
-        const recordName = `turn.${zoneName}`;
-        new route53.ARecord(zone, `${recordName} A`, {
-          zone,
-          recordName,
-          target: route53.RecordTarget.fromIpAddresses(props.boxAddress),
-        });
         for (const [id, address] of Object.entries(props.relayAddresses)) {
           const name = relayName(id);
           new route53.ARecord(zone, `${name} A`, {
