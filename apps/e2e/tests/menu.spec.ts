@@ -385,8 +385,7 @@ test("scrolling over the traces drawer leaves the page behind it where it was", 
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
-// The CSP blocks an inline <style>, so the traces sheet and the footer's menus must add none
-// (docs/decisions/0054-native-menu-and-traces-panel.md).
+// The CSP blocks an inline <style>, so the traces sheet and the footer's menus must add none (0054).
 test("the traces sheet and the theme menu open without a CSP violation", async ({ page }) => {
   await page.addInitScript(() => {
     const seen: string[] = [];
@@ -487,6 +486,7 @@ test("the footer menus work from the keyboard, and a pointer open leaves the foc
   await expect(menu).toBeHidden();
   await expect(html).toHaveAttribute("data-theme", "light");
   await expect(button).toBeFocused();
+  await expect(footer(page).locator("button:focus-visible")).toHaveAccessibleName(/^Theme/);
   // ArrowDown on the button opens the menu and enters it; Escape closes it onto the button.
   await page.keyboard.press("ArrowDown");
   await expect(item("Light")).toBeFocused();
@@ -504,6 +504,32 @@ test("the footer menus work from the keyboard, and a pointer open leaves the foc
   await expect(button).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(item("Light")).toBeFocused();
+  // Escape, or Tab, from a menu a pointer opened leaves the focus on the button, not on the body.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+  await button.click();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Light")).toBeFocused();
+  const closing = await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        document.addEventListener(
+          "beforetoggle",
+          (event) =>
+            event.newState === "closed" &&
+            resolve(document.activeElement?.getAttribute("aria-haspopup") ?? ""),
+          { once: true, capture: true },
+        );
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+        );
+      }),
+  );
+  expect(closing).toBe("menu");
+  await expect(menu).toBeHidden();
+  await button.click();
+  await expect(menu).toBeVisible();
   // A second click on the button closes the menu.
   await button.click();
   await expect(menu).toBeHidden();
@@ -519,13 +545,18 @@ test("Tab wraps inside the traces drawer, and moves on out of the panel beside t
   const button = page.getByRole("button", { name: "Traces" });
   const sheet = page.getByRole("dialog", { name: "Traces" });
   const close = sheet.getByRole("button", { name: "Close" });
-  const stops = sheet.locator("a[href], button");
   // The drawer covers the page and takes the focus.
   await button.click();
   await expect(close).toBeFocused();
-  // Close may be the only stop: then both keys keep the focus on it instead of the page behind.
+  await sheet.evaluate((node) => {
+    const extra = document.createElement("button");
+    extra.type = "button";
+    extra.textContent = "Extra";
+    node.append(extra);
+  });
+  const last = sheet.getByRole("button", { name: "Extra" });
   await page.keyboard.press("Shift+Tab");
-  await expect(stops.last()).toBeFocused();
+  await expect(last).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(close).toBeFocused();
   await page.keyboard.press("Escape");
@@ -535,8 +566,9 @@ test("Tab wraps inside the traces drawer, and moves on out of the panel beside t
   await page.setViewportSize({ width: 1280, height: 700 });
   await button.click();
   await expect(sheet).toBeVisible();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))));
   await expect(sheet.locator(":focus")).toHaveCount(0);
-  await stops.last().focus();
+  await sheet.getByRole("button", { name: "Close" }).focus();
   await page.keyboard.press("Tab");
   await expect(sheet).toBeVisible();
   await expect(sheet.locator(":focus")).toHaveCount(0);

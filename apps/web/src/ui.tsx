@@ -314,13 +314,16 @@ function Choice<T extends string>({
           if (keyboard) {
             enter();
           } else {
-            button.focus({ focusVisible: false } as FocusOptions);
+            button.focus({ focusVisible: false });
           }
         }}
         onKeyDown={(event) => {
-          // Tab leaves the menu from its button: closing hands the focus back to the button first.
-          if (event.key === "Tab") {
-            menu.current?.hidePopover();
+          // Focus goes to the button before the popover hides: WebKit and Firefox record no restore target on a click.
+          if (event.key === "Tab" || event.key === "Escape") {
+            trigger.current?.focus({ focusVisible: true });
+            if (event.key === "Tab") {
+              menu.current?.hidePopover();
+            }
             return;
           }
           const list = items();
@@ -361,11 +364,9 @@ function Choice<T extends string>({
               tabIndex={-1}
               lang={lang}
               class="flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm outline-none select-none focus:bg-accent focus:text-accent-foreground"
-              onPointerMove={(event) =>
-                event.currentTarget.focus({ focusVisible: false } as FocusOptions)
-              }
-              onClick={() => {
-                trigger.current?.focus({ focusVisible: false } as FocusOptions);
+              onPointerMove={(event) => event.currentTarget.focus({ focusVisible: false })}
+              onClick={(event) => {
+                trigger.current?.focus({ focusVisible: event.detail === 0 });
                 menu.current?.hidePopover();
                 onChange(option);
               }}
@@ -954,8 +955,7 @@ export function TraceDrawer({
       return;
     }
     const onKey = (event: KeyboardEvent) => {
-      // A native modal dialog over the page (the safety number's) takes its own Escape. The wide
-      // panel closes only on an Escape from inside it, not on one typed into the page.
+      // A modal dialog takes its own Escape; the wide panel closes only on an Escape from inside it.
       if (
         event.key !== "Escape" ||
         document.querySelector("dialog:modal") ||
@@ -972,8 +972,7 @@ export function TraceDrawer({
   const target = wide ? slot : typeof document === "undefined" ? null : document.body;
   return (
     <>
-      {/* The drawer's scrim. In <body>, as the bar's backdrop blur would hold it inside the bar.
-          It takes the click the page behind would have got, and closes the drawer. */}
+      {/* The drawer's scrim, in <body>: the bar's backdrop blur would hold it inside the bar. */}
       {open && !wide && typeof document !== "undefined"
         ? createPortal(
             <div
@@ -1021,9 +1020,7 @@ export function TraceDrawer({
       </button>
       {present && target
         ? createPortal(
-            // The whole screen on a phone; a drawer from the right from sm up. From lg the panel, in
-            // the slot in the page's flow: it sticks under the sticky header, ends above the bottom
-            // bar, and stops at the footer with the slot, so it never lags behind a scroll.
+            // A phone's whole screen, a drawer from sm up, from lg a sticky panel in the page's slot.
             <div
               ref={panel}
               id={`${id}-sheet`}
@@ -1033,7 +1030,7 @@ export function TraceDrawer({
               data-slot="sheet-content"
               data-state={open ? "open" : "closed"}
               class={cn(
-                "fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col gap-0 overflow-y-auto overscroll-none border-l bg-background p-6 text-[0.9rem] shadow-lg transition ease-in-out outline-none data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:duration-500 data-[state=open]:slide-in-from-right motion-reduce:animate-none motion-reduce:transition-none max-sm:border-l-0 sm:max-w-sm lg:sticky lg:inset-auto lg:top-[calc(4rem+1px)] lg:z-30 lg:mt-[calc(4rem+1px)] lg:h-[calc(100dvh-4rem-1px-var(--bar-height))] lg:max-w-none lg:shadow-none [&_code]:text-[0.85rem]",
+                "fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col overflow-y-auto overscroll-none border-l bg-background p-6 text-[0.9rem] shadow-lg transition ease-in-out outline-none data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=closed]:slide-out-to-right data-[state=open]:animate-in data-[state=open]:duration-500 data-[state=open]:slide-in-from-right motion-reduce:animate-none motion-reduce:transition-none max-sm:border-l-0 sm:max-w-sm lg:sticky lg:inset-auto lg:top-[calc(4rem+1px)] lg:z-30 lg:mt-[calc(4rem+1px)] lg:h-[calc(100dvh-4rem-1px-var(--bar-height))] lg:max-w-none lg:shadow-none [&_code]:text-[0.85rem]",
                 // A panel carried over from another page shows at once, without sliding in again.
                 carried.current && "data-[state=open]:animate-none",
               )}
@@ -1042,8 +1039,7 @@ export function TraceDrawer({
                   setShown(false);
                 }
               }}
-              // The drawer covers the page, so Tab and Shift+Tab wrap inside it; the panel beside the
-              // page lets Tab move on.
+              // The drawer covers the page, so Tab wraps inside it; the panel beside the page lets Tab move on.
               onKeyDown={(event) => {
                 if (event.key !== "Tab" || wide) {
                   return;
@@ -1067,8 +1063,7 @@ export function TraceDrawer({
                   first.focus();
                 }
               }}
-              // Focus moved onto the page behind the drawer, by a screen reader or a click, closes it
-              // and stays where it went; the Traces button, which opened it, is left out.
+              // Focus moved onto the page behind the drawer closes it and stays there, except on the Traces button.
               onFocusOut={(event) => {
                 const to = event.relatedTarget as Node | null;
                 if (open && !wide && to && !panel.current?.contains(to) && to !== button.current) {
@@ -1077,7 +1072,7 @@ export function TraceDrawer({
               }}
             >
               <div class="flex items-center justify-between gap-4">
-                <h2 id={`${id}-title`} class="m-0 text-[1.25rem] font-bold text-foreground">
+                <h2 id={`${id}-title`} class="m-0 text-[1.25rem] font-bold">
                   {t.traces.title}
                 </h2>
                 <button
