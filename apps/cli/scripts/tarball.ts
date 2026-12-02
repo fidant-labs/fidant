@@ -171,6 +171,8 @@ export function releaseShrinkwrap(
       resolved: registryTarball(name, version),
       integrity,
       ...(required.has(name) ? {} : { optional: true }),
+      // Exact versions where npm's own lockfile has the declared ranges: pnpm-lock.yaml records only
+      // what it resolved. They satisfy themselves, so npm ci and npm ls accept them.
       ...(snapshot.dependencies && { dependencies: snapshot.dependencies }),
       ...(snapshot.optionalDependencies && { optionalDependencies: snapshot.optionalDependencies }),
       ...(pkg.cpu && { cpu: pkg.cpu }),
