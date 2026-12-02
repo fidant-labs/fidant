@@ -202,7 +202,7 @@ test("good FIDANT_TEST_* settings let the command go on to the server check", as
   assert.match(result.stderr, /Can't reach/);
 });
 
-test("FIDANT_TEST_* settings are read only without the menu", async () => {
+test("FIDANT_TEST_* settings are ignored by --browser", async () => {
   // --browser serves the file until its wait ends, here after about a second.
   const result = await run(["--browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main], {
     FIDANT_TEST_TYPO: "1",
