@@ -337,7 +337,7 @@ async function harness(
   marked = wait,
   callbacks: Pick<
     PeerOptions,
-    "onStalled" | "onDisconnected" | "onPath" | "onRelayAdded" | "certificate"
+    "onStalled" | "onDisconnected" | "onPath" | "onRelayAdded" | "certificate" | "rtc"
   > = {},
 ) {
   const { linkId, secret } = createLink("https://localhost");
@@ -669,6 +669,41 @@ test("a browser without RTCPeerConnection closes as unsupported", async () => {
   try {
     resetFake(SENDER_FP);
     const h = await harness("s", undefined, [], false);
+    await failed(h.closes);
+    assert.equal(h.closes[0]?.reason, "unsupported");
+  } finally {
+    g.RTCPeerConnection = FakePeerConnection;
+  }
+});
+
+test("a sender given rtc builds from it where there is no global RTCPeerConnection", async () => {
+  class HostPeerConnection extends FakePeerConnection {}
+  const g = globalThis as { RTCPeerConnection?: unknown };
+  g.RTCPeerConnection = undefined;
+  try {
+    resetFake(SENDER_FP);
+    FakePeerConnection.last = undefined;
+    const rtc = HostPeerConnection as unknown as typeof RTCPeerConnection;
+    // The harness waits for the version marker and checks it is the first signal.
+    const h = await harness("s", undefined, [], true, false, { rtc });
+    const built: unknown = FakePeerConnection.last;
+    assert.ok(built instanceof HostPeerConnection);
+    assert.equal(FakePeerConnection.generated, 1);
+    assert.deepEqual(h.closes, []);
+    h.peer.close();
+  } finally {
+    g.RTCPeerConnection = FakePeerConnection;
+  }
+});
+
+test("an rtc without generateCertificate closes as unsupported", async () => {
+  class NoCertificates {}
+  const g = globalThis as { RTCPeerConnection?: unknown };
+  g.RTCPeerConnection = undefined;
+  try {
+    resetFake(SENDER_FP);
+    const rtc = NoCertificates as unknown as typeof RTCPeerConnection;
+    const h = await harness("s", undefined, [], false, false, { rtc });
     await failed(h.closes);
     assert.equal(h.closes[0]?.reason, "unsupported");
   } finally {

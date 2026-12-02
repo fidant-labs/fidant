@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ObservationRecord } from "../observations.ts";
-import { bodyLimits, logCaptures, logSlice, recordCaptures } from "./captures.ts";
+import {
+  bodyLimits,
+  commandOutputCaptures,
+  linkPlaceholder,
+  logCaptures,
+  logSlice,
+  recordCaptures,
+} from "./captures.ts";
 
 const time = "2026-11-23T00:00:00.000Z";
 const url = "https://localhost:51234/a?b=c";
@@ -104,6 +111,23 @@ test("captures text frames as they are and binary frames decoded", () => {
   assert.deepEqual([...(captures[3]?.bytes ?? [])], [0, 1, 254, 255]);
 });
 
+test("captures a control frame's payload: ping and pong data decoded, a close reason as text", () => {
+  const ws = "wss://localhost:51234/signal";
+  const records: ObservationRecord[] = [
+    { type: "control-sent", time, url: ws, opcode: "ping", payload: "U0VDUkVU", base64: true },
+    { type: "control-received", time, url: ws, opcode: "pong", payload: "U0VDUkVU", base64: true },
+    { type: "control-sent", time, url: ws, opcode: "close", code: 4000, payload: "SECRET" },
+  ];
+  assert.deepEqual(shown(recordCaptures(file, records)), [
+    `${file}#1 control-sent.url = ${ws}`,
+    `${file}#1 control-sent.payload = SECRET`,
+    `${file}#2 control-received.url = ${ws}`,
+    `${file}#2 control-received.payload = SECRET`,
+    `${file}#3 control-sent.url = ${ws}`,
+    `${file}#3 control-sent.payload = SECRET`,
+  ]);
+});
+
 test("captures a console message's page URL and text", () => {
   const records: ObservationRecord[] = [{ type: "console", time, url, text: "fidant: key=SECRET" }];
   assert.deepEqual(shown(recordCaptures(file, records)), [
@@ -171,4 +195,36 @@ test("reports a limit finding for each request whose body was not visible", () =
     ],
   );
   assert.deepEqual(bodyLimits(file, [records[1] as ObservationRecord]), []);
+});
+
+const outputLink = "https://127.0.0.1:8443/r/AAAAAAAAAAAAAAAAAAAAAA#secret-part";
+
+test("captures a command's output line by line, masking only the first link on stdout", () => {
+  const captures = commandOutputCaptures(
+    "t command",
+    {
+      stdout: `${outputLink}\nagain ${outputLink}\n`,
+      stderr: `Waiting\n${outputLink}\nDelivered\n`,
+    },
+    outputLink,
+  );
+  assert.deepEqual(shown(captures), [
+    `t command stdout:1 = ${linkPlaceholder}`,
+    `t command stdout:2 = again ${outputLink}`,
+    "t command stderr:1 = Waiting",
+    `t command stderr:2 = ${outputLink}`,
+    "t command stderr:3 = Delivered",
+  ]);
+});
+
+test("masks nothing without a link and captures nothing from empty output", () => {
+  assert.deepEqual(shown(commandOutputCaptures("c", { stdout: `${outputLink}`, stderr: "" })), [
+    `c stdout:1 = ${outputLink}`,
+  ]);
+  assert.deepEqual(commandOutputCaptures("c", { stdout: "", stderr: "" }, outputLink), []);
+  assert.deepEqual(shown(commandOutputCaptures("c", { stdout: "", stderr: "a\n\nb" })), [
+    "c stderr:1 = a",
+    "c stderr:2 = ",
+    "c stderr:3 = b",
+  ]);
 });

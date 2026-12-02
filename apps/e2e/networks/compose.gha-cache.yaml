@@ -27,6 +27,10 @@ services:
     build:
       cache_from: ["type=gha,scope=fidant-e2e-relay"]
       cache_to: ["type=gha,scope=fidant-e2e-relay,mode=max,ignore-error=true"]
+  cli-a1:
+    build:
+      cache_from: ["type=gha,scope=fidant-e2e-cli"]
+      cache_to: ["type=gha,scope=fidant-e2e-cli,mode=max,ignore-error=true"]
   signal:
     build:
       cache_from: ["type=gha,scope=fidant-e2e-signal"]

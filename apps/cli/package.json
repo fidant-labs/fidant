@@ -1,18 +1,23 @@
 {
   "name": "@fidant/cli",
   "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "fidant": "./src/main.ts"
   },
   "scripts": {
     "fidant": "node src/main.ts",
+    "tarball": "node scripts/tarball.ts",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test"
   },
   "devDependencies": {
     "@playwright/test": "catalog:",
-    "@types/node": "^26.6.11"
+    "@types/node": "^26.6.11",
+    "esbuild": "0.28.2",
+    "js-yaml": "5.5.0"
   },
   "dependencies": {
     "@fidant/protocol": "workspace:*",

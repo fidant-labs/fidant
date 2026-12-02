@@ -11,6 +11,7 @@
 // |--------------------------------|----------------|------------|--------------------|
 // | waiting, declined, failed      | joined         | connecting | start              |
 // | connecting ... receiving (2)   | joined (3)     | (same)     | restart            |
+// | checking ... receiving (8)     | joined (3)     | waiting    | refuse turn or drop, close |
 // | connecting ... receiving (2)   | joined         | (same)     | refuse busy        |
 // | delivered, or locked           | joined         | (same)     | refuse used        |
 // | (its attempt just ended) (4)   | joined         | (same)     | refuse drop        |
@@ -22,7 +23,7 @@
 // | receiving                      | progress       | receiving  |                    |
 // | receiving                      | receipt(true)  | delivered  | close              |
 // | receiving                      | receipt(false) | failed     | close              |
-// | connecting ... receiving (2)   | dropped        | waiting    | refuse drop, close |
+// | connecting ... receiving (2)   | dropped (9)    | waiting    | refuse drop or turn, close |
 // | connecting, checking           | timeout        | waiting    | refuse drop, close |
 // | connecting (no check), offered (check) | unsendable | failed | refuse drop, close |
 // | connecting                     | outdated       | failed     | close              |
@@ -46,6 +47,9 @@
 // (7) Under `turn` false. With `turn-up` the attempt ends and the sender is asked (effect: close),
 //     or with `allowRelay` is answered at once as by `allow` (close, host, refuse turn);
 //     without `turn-up` the attempt only notes the stall.
+// (8) With `restarts` false: the sender can't restart ICE (the `fidant` command). "turn" from
+//     offered or receiving without `check`, else "drop". While connecting such a join restarts as above.
+// (9) "turn" with `rejoin`, from offered or receiving without `check`; "drop" otherwise.
 //
 // Rules:
 // - A link is used only once the recipient's RECEIPT matches (delivered).
@@ -66,6 +70,23 @@
 //   only time out, and for a `check` recipient cost one of its CHECK_ATTEMPTS.
 //   The reducer remembers only the last ended attempt (`ended`); a new attempt
 //   always joins with a new random ID (see ReceivePage), so it starts as usual.
+// - A sender that can't restart ICE (the `fidant` command, whose WebRTC library
+//   has no ICE restart) says so with `restarts: false` on `joined`. Such a join
+//   again once the channel opened ends the attempt as a drop would: back to
+//   "waiting", with INTERRUPTED from "receiving", the attempt refused and its
+//   connection closed. The refusal's reason is "turn", which asks the
+//   recipient's page to join again at once as a new attempt; that attempt
+//   continues the file from ACCEPT's offset. A `check` recipient is refused
+//   with "drop" instead, because its page doesn't join again on "turn" once
+//   the channel opened: a new attempt would need a new safety number, which
+//   only the person can start. While connecting the join changes nothing, as
+//   for any sender: its peer ignores the restart and the setup timeout ends the
+//   attempt. A join again that crossed the "turn" refusal is refused with
+//   "drop" through `ended`, as above.
+// - `dropped` with `rejoin` is the same sender's own peer failing or closing:
+//   from offered or receiving without `check` it refuses with "turn" instead of
+//   "drop", so the recipient joins again as a new attempt. From connecting, or
+//   for a `check` recipient, it refuses with "drop" as without the flag.
 // - A join for a link ID not on the list is refused with "unknown".
 // - `left` (the server says the recipient's signaling socket closed) ends an
 //   attempt only while it is still connecting. Once the data channel is open
@@ -307,6 +328,11 @@ export type SenderAction =
       turn: boolean;
       /** The sender's own relay checkbox when the join arrived. */
       allowRelay: boolean;
+      /**
+       * `false`: the sender can't restart ICE (the `fidant` command), so a join again once the
+       * channel opened ends the attempt and asks the recipient to join again as a new attempt.
+       */
+      restarts?: false;
     }
   | { type: "channel-open"; linkId: string }
   | { type: "checked"; linkId: string }
@@ -314,7 +340,11 @@ export type SenderAction =
   | { type: "accepted"; linkId: string }
   | { type: "progress"; linkId: string; bytesSent: number }
   | { type: "receipt"; linkId: string; match: boolean }
-  | { type: "dropped"; linkId: string }
+  /**
+   * `rejoin`: the sender can't restart ICE (the `fidant` command), so a drop once the channel
+   * opened asks the recipient to join again as a new attempt ("turn") instead of refusing "drop".
+   */
+  | { type: "dropped"; linkId: string; rejoin?: true }
   | { type: "timeout"; linkId: string }
   | { type: "left"; linkId: string }
   /** Our signaling socket closed. `armed` names the links whose attempt the next socket may take back. */
@@ -558,6 +588,9 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
             const urls = server.urls.filter((url) => url.startsWith("stun:"));
             return urls.length > 0 ? [{ urls }] : [];
           });
+      if (isActive(current) && action.restarts === false && current.status !== "connecting") {
+        return interrupt(state, current, true);
+      }
       if (isActive(current)) {
         return {
           state: turn === current.turn ? state : replace(state, { ...current, turn }),
@@ -625,11 +658,7 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       if (action.type === "dropped" ? !isActive(current) : current.status !== "connecting") {
         return { state, effects: [] };
       }
-      return end(state, current, {
-        ...failedCheck(current, waiting(current, current.status === "connecting")),
-        // Says why the card is back at waiting; the next join clears it.
-        ...(current.status === "receiving" && { error: INTERRUPTED }),
-      });
+      return interrupt(state, current, action.type === "dropped" && action.rejoin === true);
     case "left": {
       if (current.ask !== undefined) {
         const { ask: _ask, ...rest } = current;
@@ -792,16 +821,38 @@ function lose(recipient: Recipient, effects: SenderEffect[]): Recipient {
   return next;
 }
 
-/** Ends the current attempt as `next`: its joiner refused and its connection closed. */
-function end(state: SenderState, current: Recipient, next: Recipient): SenderUpdate {
+/**
+ * Ends an active attempt whose connection dropped or timed out: back to waiting. With `rejoin`, a
+ * recipient whose channel opened and that has no `check` is refused with "turn", which makes its
+ * page join again as a new attempt; otherwise with "drop".
+ */
+function interrupt(state: SenderState, current: Recipient, rejoin: boolean): SenderUpdate {
+  const opened = current.status === "offered" || current.status === "receiving";
+  return end(
+    state,
+    current,
+    {
+      ...failedCheck(current, waiting(current, current.status === "connecting")),
+      // Says why the card is back at waiting; the next join clears it.
+      ...(current.status === "receiving" && { error: INTERRUPTED }),
+    },
+    rejoin && opened && !current.check ? "turn" : "drop",
+  );
+}
+
+/** Ends the current attempt as `next`: its joiner refused with `reason` and its connection closed. */
+function end(
+  state: SenderState,
+  current: Recipient,
+  next: Recipient,
+  reason: RefuseReason = "drop",
+): SenderUpdate {
   const { linkId, attempt } = current;
   return {
     state: replace(state, next),
     effects: [
       // An active recipient always has the attempt its join stored.
-      ...(attempt === undefined
-        ? []
-        : [{ type: "refuse", linkId, attempt, reason: "drop" } as const]),
+      ...(attempt === undefined ? [] : [{ type: "refuse", linkId, attempt, reason } as const]),
       { type: "close", linkId },
     ],
   };

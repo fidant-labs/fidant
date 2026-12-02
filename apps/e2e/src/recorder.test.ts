@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
+  controlRecord,
   frameRecord,
   headersOf,
+  RecordLog,
   recordLines,
   redactEmailedFragment,
   redacted,
@@ -21,6 +26,40 @@ test("records a text frame as it is", () => {
     payload: '{"type":"hello"}',
   });
   assert.ok(!Number.isNaN(Date.parse(record.time)), record.time);
+});
+
+test("records a ping's or pong's data as base64", () => {
+  const record = controlRecord("control-sent", url, {
+    opcode: "ping",
+    data: Buffer.from([0, 255]),
+  });
+  assert.deepEqual(record, {
+    type: "control-sent",
+    time: record.time,
+    url,
+    opcode: "ping",
+    payload: "AP8=",
+    base64: true,
+  });
+});
+
+test("records a close frame's code and reason as text, and no code when it had none", () => {
+  const closed = controlRecord("control-received", url, {
+    opcode: "close",
+    code: 4000,
+    reason: "r",
+  });
+  assert.deepEqual(closed, {
+    type: "control-received",
+    time: closed.time,
+    url,
+    opcode: "close",
+    code: 4000,
+    payload: "r",
+  });
+  const bare = controlRecord("control-sent", url, { opcode: "close", reason: "" });
+  assert.equal("code" in bare, false);
+  assert.equal(bare.type === "control-sent" && bare.payload, "");
 });
 
 test("records a binary frame as base64", () => {
@@ -154,4 +193,24 @@ test("saves the records with the emailed fragment redacted, one JSON line each",
     lines.map((line) => JSON.parse(line)),
     [{ ...gate, payload: JSON.stringify({ t: "gate", link: "abc", mark: redacted }) }, hello],
   );
+});
+
+test("a record log saves its records in order as recordLines does, under its actor's name", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "record-log-test-"));
+  try {
+    const gate = frameRecord("frame-sent", url, JSON.stringify({ t: "gate", link: "abc", mark }));
+    const hello = frameRecord("frame-received", url, '{"type":"hello"}');
+    const log = new RecordLog("command");
+    log.add(Promise.resolve(gate));
+    log.add(hello);
+    assert.deepEqual(log.blocked, []);
+    assert.equal(log.context, undefined);
+    assert.deepEqual(await log.records(), [gate, hello]);
+    await log.write(join(dir, "test"));
+    const saved = await readFile(join(dir, "test", "command.jsonl"), "utf8");
+    assert.equal(saved, recordLines([gate, hello]));
+    assert.ok(!saved.includes(mark), saved);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

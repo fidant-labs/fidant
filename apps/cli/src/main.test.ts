@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -32,6 +32,12 @@ test("--browser refuses the sender's own options instead of ignoring them", asyn
   }
 });
 
+test("send is not a subcommand: it counts as a second file", async () => {
+  const result = await run(["send", ...UNREACHABLE, main]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /name one file/);
+});
+
 test("--to without the menu is refused before the server is checked", async () => {
   const result = await run(["--to", "Anna", ...UNREACHABLE, main]);
   assert.equal(result.code, 1);
@@ -42,6 +48,21 @@ test("--no-open without --browser is refused before the server is checked", asyn
   const result = await run(["--no-open", ...UNREACHABLE, main]);
   assert.equal(result.code, 1);
   assert.match(result.stderr, /--no-open only applies with --browser/);
+});
+
+test("--version prints the version in package.json and nothing else", async () => {
+  const { version } = JSON.parse(
+    await readFile(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
+  ) as { version: string };
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  for (const flag of ["--version", "-V"]) {
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile(process.execPath, [main, flag], { timeout: 5000 }, (error, out) =>
+        error ? reject(error) : resolve(out),
+      );
+    });
+    assert.equal(stdout, `${version}\n`, flag);
+  }
 });
 
 test("an unreadable file is refused at once with the reason, in every mode", {

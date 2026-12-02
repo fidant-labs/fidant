@@ -8,6 +8,7 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
+import cli from "../package.json" with { type: "json" };
 import { fileType } from "./file-type.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { errorReason, printable } from "./printable.ts";
@@ -27,13 +28,17 @@ Options:
   --relay              Allow our relay when a direct connection fails
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
+                       (not in Safari, which can't take it)
   --origin <url>       Fidant to use (default https://fidant.se)
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal
                        (default: the one the origin's pages name). Links
                        connect only if the recipients' pages use it too
-  --wait <min>         Minutes to wait without the menu (default 10;
-                       at least 1 second, at most 35791 minutes)
+  --wait <min>         Minutes to wait for a recipient to start the download
+                       without the menu, or for the page to take the file with
+                       --browser (default 10; at least 1 second, at most 35791
+                       minutes)
   --no-open            With --browser: print the address instead of opening it
+  -V, --version        Show the version
   -h, --help           Show this help
 
 Not in the command yet, but on the send page:
@@ -58,6 +63,7 @@ function parse() {
         browser: { type: "boolean" },
         "no-open": { type: "boolean" },
         help: { type: "boolean", short: "h" },
+        version: { type: "boolean", short: "V" },
       },
       allowPositionals: true,
     });
@@ -71,10 +77,12 @@ if (values.help) {
   console.log(usage);
   process.exit(0);
 }
-// "send" stays as the spike's spelling; a file named send is ./send.
-const files = positionals[0] === "send" ? positionals.slice(1) : positionals;
+if (values.version) {
+  console.log(cli.version);
+  process.exit(0);
+}
 const sending = !values.browser;
-if (files.length !== 1) {
+if (positionals.length !== 1) {
   fail(`name one file.\n\n${usage}`);
 }
 if (!values.browser && values["no-open"]) {
@@ -118,7 +126,7 @@ if (waitMs === undefined) {
   fail("--wait must be at least 1 second and at most 35791 minutes");
 }
 
-const path = resolve(files[0] as string);
+const path = resolve(positionals[0] as string);
 const cannotRead = (error: unknown) =>
   fail(`cannot read ${printable(path)}: ${errorReason(error)}`);
 const info = await stat(path).catch(cannotRead);
@@ -138,6 +146,10 @@ const from = values.from?.trim() ?? "";
 const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
 if (sending && !menuOpen && names.length > 0) {
   fail("--to needs the menu; without it the command makes one link.");
+}
+if (sending && menuOpen && values.wait !== undefined) {
+  // The menu waits until the sender quits; taking --wait here would silently drop it.
+  fail("--wait only applies without the menu (-y).");
 }
 
 if (sending) {
@@ -172,7 +184,9 @@ if (sending) {
   const signalingUrl = found.url;
   if (menuOpen) {
     const { runMenu } = await import("./menu.ts");
-    process.exit(await runMenu({ path, origin, signalingUrl, relay, names, from }));
+    process.exit(
+      await runMenu({ path, size: info.size, origin, signalingUrl, relay, names, from }),
+    );
   }
   const { runSend } = await import("./send-command.ts");
   process.exit(await runSend({ path, origin, signalingUrl, waitMs, relay, from }));

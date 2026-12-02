@@ -3,45 +3,22 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
+import type { ServerMessage } from "@fidant/protocol";
 import { decodeInit, decodeMeta, FrameReader, SenderKind } from "@fidant/transfer/frames";
 import { deriveFileKey } from "@fidant/transfer/keys";
-import type { Peer, PeerOptions } from "@fidant/transfer/peer";
+import { INTERRUPTED, type Recipient, type SenderState } from "@fidant/transfer/sender-state";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
-import { createSender, type Sender } from "./sender.ts";
+import { allDelivered, createSender, type Sender } from "./sender.ts";
+import {
+  acceptingChannel,
+  type Fakes,
+  fakes,
+  hasTurn,
+  openInfo,
+  silentChannel,
+} from "./sender-fakes.ts";
 
-const SERVERS: IceServer[] = [
-  { urls: ["stun:turn.example:3478"] },
-  { urls: ["turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
-];
-
-const hasTurn = (servers: readonly RTCIceServer[] | undefined) =>
-  (servers ?? []).some((server) =>
-    [server.urls].flat().some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
-  );
-
-/** Records the configuration each peer connection was made with. */
-function fakeRtc(configs: RTCConfiguration[]): typeof RTCPeerConnection {
-  class FakeRTC {
-    constructor(config: RTCConfiguration = {}) {
-      configs.push(config);
-    }
-  }
-  return Object.assign(FakeRTC, {
-    generateCertificate: async () => ({}) as RTCCertificate,
-  }) as unknown as typeof RTCPeerConnection;
-}
-
-type Harness = {
-  sender: Sender;
-  sent: ClientMessage[];
-  peers: (PeerOptions & { closed: boolean })[];
-  configs: RTCConfiguration[];
-  receive(message: ServerMessage): void;
-  open(): void;
-  /** What a server with 0036 would answer: `turn` for the link from the last `host`. */
-  join(linkId: string, attempt: string): Promise<PeerOptions & { closed: boolean }>;
-};
+type Harness = Fakes & { sender: Sender };
 
 let dir = "";
 let harness: Harness | undefined;
@@ -63,32 +40,9 @@ async function start(
   rehostAfterMs?: number,
   from?: string,
 ): Promise<Harness> {
-  const sent: ClientMessage[] = [];
-  const peers: Harness["peers"] = [];
-  // Wakes a join waiting for its peer, which comes after the signal key's WebCrypto derivation.
-  let peerMade: (() => void) | undefined;
-  const configs: RTCConfiguration[] = [];
-  const listeners: ((message: ServerMessage) => void)[] = [];
-  const opens: (() => void)[] = [];
-  const client: SignalingClient = {
-    send(message) {
-      sent.push(message);
-      return true;
-    },
-    subscribe(listener) {
-      listeners.push(listener);
-      return () => {};
-    },
-    onOpen(listener) {
-      opens.push(listener);
-      return () => {};
-    },
-    onClose() {
-      return () => {};
-    },
-    close() {},
-  };
+  const f = fakes();
   const sender = await createSender({
+    ...f.seams,
     path: join(dir, "file.txt"),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
@@ -97,68 +51,9 @@ async function start(
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
     ...(rehostAfterMs !== undefined && { rehostAfterMs }),
     ...(from !== undefined && { from }),
-    connect: () => client,
-    rtc: fakeRtc(configs),
-    createPeer(options) {
-      const record = { ...options, closed: false };
-      peers.push(record);
-      // Makes the connection as peer.ts does: with STUN only, through the class it was given.
-      const stun = options.iceServers.map((server) => ({
-        urls: [server.urls].flat().filter((url) => url.startsWith("stun:")),
-      }));
-      new (options.rtc as unknown as new (config: RTCConfiguration) => unknown)({
-        iceServers: stun,
-      });
-      const peer: Peer = {
-        handleRelay: async () => {},
-        answered: false,
-        rejoined() {},
-        close() {
-          record.closed = true;
-        },
-      } as unknown as Peer;
-      peerMade?.();
-      return peer;
-    },
   });
-  const receive = (message: ServerMessage) => {
-    for (const listener of listeners) {
-      listener(message);
-    }
-  };
-  const h: Harness = {
-    sender,
-    sent,
-    peers,
-    configs,
-    receive,
-    open() {
-      for (const listener of opens) {
-        listener();
-      }
-    },
-    async join(linkId, attempt) {
-      const hosts = sent.filter((m) => m.t === "host");
-      const last = hosts.at(-1);
-      const turn = last?.t === "host" && (last.turn || (last.turnLinks ?? []).includes(linkId));
-      const before = peers.length;
-      const made = new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("no peer within 5 s")), 5000);
-        peerMade = () => {
-          clearTimeout(timer);
-          peerMade = undefined;
-          resolve();
-        };
-      });
-      receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn });
-      await made;
-      const peer = peers.at(-1);
-      assert.ok(peer && peers.length === before + 1, "a peer was made for the join");
-      return peer;
-    },
-  };
-  harness = h;
-  return h;
+  harness = { ...f, sender };
+  return harness;
 }
 
 test("hosts with turn false and no turnLinks without a grant", async () => {
@@ -207,7 +102,8 @@ test("with the relay allowed, a stall grants the link and the next join connects
   assert.equal(hasTurn(h.configs[1]?.iceServers), true, "TURN from the start");
 });
 
-test("with the relay refused, a stall reports nothing and the deadline reports the path failed", async () => {
+test("with the relay refused, a stall reports nothing and the deadline reports the path failed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await start(false, 50);
   h.open();
   const linkId = h.sender.add("Anna");
@@ -226,7 +122,9 @@ test("with the relay refused, a stall reports nothing and the deadline reports t
   assert.equal(stalled?.stalled, true);
   assert.equal(stalled?.ask, undefined);
 
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  t.mock.timers.tick(49);
+  assert.deepEqual(h.sent.slice(before), [], "nothing before the deadline");
+  t.mock.timers.tick(1);
   assert.deepEqual(h.sent.slice(before), [
     { t: "path", link: linkId, path: "failed" },
     { t: "refuse", link: linkId, attempt: "a1", reason: "drop" },
@@ -244,7 +142,8 @@ test("with the relay refused, a stall reports nothing and the deadline reports t
 
 const ATTEMPT = "AAAAAAAAAAAAAAAAAAAAAA";
 
-test("with the relay refused, a direct route that opens after the stall reports its real path", async () => {
+test("with the relay refused, a direct route that opens after the stall reports its real path", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await start(false, 50);
   h.open();
   const linkId = h.sender.add("Anna");
@@ -254,21 +153,10 @@ test("with the relay refused, a direct route that opens after the stall reports 
   const before = h.sent.length;
   first.onSetupStalled?.();
   // An open channel that never answers: the transfer stays in flight past the deadline.
-  const channel = Object.assign(new EventTarget(), {
-    readyState: "open",
-    bufferedAmount: 0,
-    bufferedAmountLowThreshold: 0,
-    send() {},
-    close() {},
-  });
-  first.onOpen?.(
-    channel as unknown as RTCDataChannel,
-    {
-      maxMessageSize: 65536,
-      path: Promise.resolve("direct"),
-    } as unknown as Parameters<NonNullable<PeerOptions["onOpen"]>>[1],
-  );
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  first.onOpen?.(silentChannel(), openInfo("direct"));
+  t.mock.timers.tick(100);
+  // Lets the path promise report.
+  await new Promise((resolve) => setImmediate(resolve));
   const after = h.sent.slice(before);
   assert.deepEqual(
     after.filter((m) => m.t === "path"),
@@ -277,6 +165,141 @@ test("with the relay refused, a direct route that opens after the stall reports 
   assert.equal(
     after.some((m) => m.t === "refuse"),
     false,
+  );
+});
+
+const ATTEMPT_2 = "BBBBBBBBBBBBBBBBBBBBBA";
+
+/** Resolves once the recipient's status is `status`; a test fails instead of hanging. */
+async function statusOf(h: Harness, status: Recipient["status"]): Promise<void> {
+  for (let i = 0; i < 1000; i++) {
+    if (h.sender.state().recipients[0]?.status === status) {
+      return;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.fail(`never ${status}`);
+}
+
+test("a join again once the file is on its way asks for a new attempt, which gets a new connection", async () => {
+  const h = await start(true);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const first = await h.join(linkId, ATTEMPT);
+  first.onOpen?.(acceptingChannel(secret, ATTEMPT), openInfo("direct"));
+  await statusOf(h, "receiving");
+
+  // The recipient's page lost the connection and joins again with the same attempt.
+  const before = h.sent.length;
+  h.receive({ t: "joined", link: linkId, attempt: ATTEMPT, iceServers: [], turn: false });
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" }],
+  );
+  assert.equal(first.closed, true, "the old connection is closed");
+  assert.equal(first.rejoins, 0, "no ICE restart is tried");
+  const waiting = h.sender.state().recipients[0];
+  assert.equal(waiting?.status, "waiting");
+  assert.equal(waiting?.error, INTERRUPTED);
+
+  // Its page joins again as a new attempt: a new peer and connection, which continue from ACCEPT.
+  const second = await h.join(linkId, ATTEMPT_2);
+  assert.notEqual(second, first);
+  assert.equal(second.attempt, ATTEMPT_2);
+  assert.equal(h.peers.length, 2);
+  assert.equal(h.configs.length, 2);
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
+  second.onOpen?.(acceptingChannel(secret, ATTEMPT_2), openInfo("direct"));
+  await statusOf(h, "receiving");
+});
+
+test("a bad ACCEPT offset ends the attempt as a drop, not a new attempt", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const first = await h.join(linkId, ATTEMPT);
+  const before = h.sent.length;
+  // An offset that is not a chunk boundary of the file: sendFile rejects with the channel open.
+  first.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 1), openInfo("direct"));
+  await statusOf(h, "waiting");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "drop" }],
+  );
+  assert.equal(first.closed, true);
+});
+
+test("a channel that closes mid-transfer asks for a new attempt", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const first = await h.join(linkId, ATTEMPT);
+  const channel = acceptingChannel(secret, ATTEMPT);
+  first.onOpen?.(channel, openInfo("direct"));
+  await statusOf(h, "receiving");
+  const before = h.sent.length;
+  Object.assign(channel, { readyState: "closed" });
+  channel.dispatchEvent(new Event("close"));
+  await statusOf(h, "waiting");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" }],
+  );
+});
+
+test("a join again while connecting changes nothing and tries no ICE restart", async () => {
+  const h = await start(true);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, ATTEMPT);
+  const before = h.sent.length;
+  h.receive({ t: "joined", link: linkId, attempt: ATTEMPT, iceServers: [], turn: false });
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(first.closed, false);
+  assert.equal(first.rejoins, 0);
+  assert.equal(h.peers.length, 1);
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
+});
+
+test("the command's own connection failing after the channel opened asks for a new attempt", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, ATTEMPT);
+  first.onOpen?.(silentChannel(), openInfo("direct"));
+  assert.equal(h.sender.state().recipients[0]?.status, "offered");
+  const before = h.sent.length;
+  first.onClose?.("connection-failed");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" }],
+  );
+  assert.equal(first.closed, true);
+  assert.equal(first.rejoins, 0);
+  assert.equal(h.sender.state().recipients[0]?.status, "waiting");
+  const second = await h.join(linkId, ATTEMPT_2);
+  assert.equal(second.attempt, ATTEMPT_2);
+});
+
+test("the command's own connection failing before the channel opened ends the attempt as a drop", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, ATTEMPT);
+  const before = h.sent.length;
+  first.onClose?.("connection-failed");
+  assert.deepEqual(
+    h.sent.slice(before).filter((m) => m.t === "refuse"),
+    [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "drop" }],
   );
 });
 
@@ -332,6 +355,16 @@ test("removing an active recipient closes its connection once and drops its link
   assert.equal(h.sender.state().recipients.length, 0);
 });
 
+test("allDelivered needs a recipient, and every one delivered", () => {
+  const as = (...statuses: Recipient["status"][]): SenderState => ({
+    recipients: statuses.map((status) => ({ status }) as Recipient),
+  });
+  assert.equal(allDelivered(as()), false);
+  assert.equal(allDelivered(as("delivered", "failed")), false);
+  assert.equal(allDelivered(as("delivered", "receiving")), false);
+  assert.equal(allDelivered(as("delivered", "delivered")), true);
+});
+
 test("connects to the signaling address it was given and builds links on the origin", async () => {
   let url = "";
   const client = {
@@ -385,13 +418,7 @@ test("META carries the type guessed from the file's extension and the sender's n
     },
     close() {},
   });
-  peer.onOpen?.(
-    channel as unknown as RTCDataChannel,
-    {
-      maxMessageSize: 65536,
-      path: Promise.resolve("direct"),
-    } as unknown as Parameters<NonNullable<PeerOptions["onOpen"]>>[1],
-  );
+  peer.onOpen?.(channel as unknown as RTCDataChannel, openInfo("direct"));
   await two;
   const [init, meta] = frames as [Uint8Array, Uint8Array];
   const key = await deriveFileKey(secret, decodeInit(init), ATTEMPT);

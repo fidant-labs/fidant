@@ -4,17 +4,18 @@
 // through sender.ts.
 
 import { spawn } from "node:child_process";
-import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
 import { fileType } from "./file-type.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
 import { printable } from "./printable.ts";
-import { createSender, type Sender, settled } from "./sender.ts";
+import { allDelivered, createSender, type Sender } from "./sender.ts";
 
 export type MenuOptions = {
   path: string;
+  /** The file's size, from the stat that main.ts made. */
+  size: number;
   origin: string;
   /** The signaling server to host the links on. */
   signalingUrl: string;
@@ -95,8 +96,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     exit = (code: number) => process.exit(code),
   } = io;
   const makeSender = io.createSender ?? createSender;
-  const info = await stat(options.path);
-  const file = { name: basename(options.path), size: info.size };
+  const file = { name: basename(options.path), size: options.size };
   const style = stdout.hasColors?.() ? ansi : plain;
 
   let menu: MenuState = initialMenu(options.names ?? [], options.relay ?? false, {
@@ -170,7 +170,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       log,
       onChange(state) {
         senderState = state;
-        if (settled(state) && state.recipients.every((r) => r.status === "delivered")) {
+        if (allDelivered(state)) {
           menu = { ...menu, notice: "Every recipient has the file. a adds another, q quits." };
         }
         redraw();
@@ -225,13 +225,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         redraw(true);
         break;
       case "quit":
-        finish(
-          senderState &&
-            settled(senderState) &&
-            senderState.recipients.every((r) => r.status === "delivered")
-            ? 0
-            : 1,
-        );
+        finish(senderState && allDelivered(senderState) ? 0 : 1);
         break;
     }
   };
@@ -255,7 +249,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       const view = senderState
         ? {
             linkIds: senderState.recipients.map((r) => r.linkId),
-            busy: senderState.recipients.some(isActive),
+            names: senderState.recipients.map((r) => r.name),
+            active: senderState.recipients.filter(isActive).map((r) => r.linkId),
           }
         : undefined;
       const next = press(menu, key, view);
