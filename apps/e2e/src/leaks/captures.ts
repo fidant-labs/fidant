@@ -35,6 +35,8 @@ export function recordCaptures(file: string, records: readonly ObservationRecord
         break;
       case "frame-sent":
       case "frame-received":
+      case "control-sent":
+      case "control-received":
         add("payload", Buffer.from(record.payload, record.base64 ? "base64" : "utf8"));
         break;
       case "requestfailed":
@@ -124,4 +126,36 @@ export function logCaptures(file: string, slice: LogSlice): Capture[] {
     point: `${file}:${slice.firstLine + index}`,
     bytes: Buffer.from(line),
   }));
+}
+
+/** What replaces the one copy of the link that a command may print on stdout. */
+export const linkPlaceholder = "<link>";
+
+/**
+ * One capture per line of a command's output, at points such as `command stdout:1` and
+ * `command stderr:3`, after `prefix`. The command prints its link on stdout once (decision 0041),
+ * so the first exact copy of `link` there is replaced with `linkPlaceholder` before the scan. A
+ * second copy, or the link's secret on its own anywhere, is still found. stderr is never masked.
+ * A final newline ends the last line rather than starting an empty one.
+ */
+export function commandOutputCaptures(
+  prefix: string,
+  output: { stdout: string; stderr: string },
+  link?: string,
+): Capture[] {
+  const stdout = link ? output.stdout.replace(link, () => linkPlaceholder) : output.stdout;
+  return [
+    ...outputLines(`${prefix} stdout`, stdout),
+    ...outputLines(`${prefix} stderr`, output.stderr),
+  ];
+}
+
+function outputLines(point: string, text: string): Capture[] {
+  if (text === "") {
+    return [];
+  }
+  return text
+    .replace(/\n$/, "")
+    .split("\n")
+    .map((line, index) => ({ point: `${point}:${index + 1}`, bytes: Buffer.from(line) }));
 }

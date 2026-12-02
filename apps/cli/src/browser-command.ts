@@ -119,7 +119,9 @@ export async function runBrowser(options: {
   await handoff.close();
   switch (end) {
     case "late":
-      return fail("no browser took the file in time.");
+      return fail(
+        "no browser took the file in time. Safari can't take it; run fidant without --browser to send it from here.",
+      );
     case "refused":
       return fail("too many wrong or missing tokens; stopped.");
     case "changed":

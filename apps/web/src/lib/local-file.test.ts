@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HANDOFF_NAME_HEADER, HANDOFF_SESSION } from "@fidant/protocol";
-import { fetchLocalFile, takesHandoff } from "./local-file.ts";
+import { blocksLoopback, fetchLocalFile, takesHandoff } from "./local-file.ts";
 
 const TOKEN = `${"a".repeat(42)}_`;
 
@@ -64,4 +64,10 @@ test("a handoff is taken only while the person has not acted", () => {
   assert.equal(takesHandoff({ aborted: true, hasRecipients: false, hasFile: false }), false);
   assert.equal(takesHandoff({ aborted: false, hasRecipients: true, hasFile: false }), false);
   assert.equal(takesHandoff({ aborted: false, hasRecipients: false, hasFile: true }), false);
+});
+
+test("only a WebKit browser counts as blocking loopback", () => {
+  assert.equal(blocksLoopback("Apple Computer, Inc."), true);
+  assert.equal(blocksLoopback("Google Inc."), false);
+  assert.equal(blocksLoopback(""), false);
 });

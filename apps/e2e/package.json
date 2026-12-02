@@ -11,9 +11,11 @@
   "devDependencies": {
     "@playwright/test": "catalog:",
     "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
     "js-yaml": "5.5.0"
   },
   "dependencies": {
-    "@fidant/protocol": "workspace:*"
+    "@fidant/protocol": "workspace:*",
+    "ws": "^8.23.0"
   }
 }
