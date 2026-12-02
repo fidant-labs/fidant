@@ -12,7 +12,9 @@
 // - FIDANT_TEST_DROP_REMOTE=direct: ignores the recipient's candidates that would connect
 //   directly. On a connection without TURN servers (no relay grant yet) it ignores all of
 //   them, so the attempt stalls; on one with TURN servers (after the grant) it ignores the
-//   server-reflexive ones, which on loopback reach this machine directly.
+//   server-reflexive ones, which on loopback reach this machine directly. That makes the relay
+//   route likely, not certain: the ICE agent can still learn the page's address from its checks
+//   and pair with it directly, so the e2e spec doesn't pin the path (FID-591).
 // - FIDANT_TEST_STALL_MS: how long ICE gets without the relay before the attempt counts as
 //   stalled (peer.ts's relayFallbackMs, RELAY_FALLBACK_MS without it).
 // - FIDANT_TEST_SETUP_TIMEOUT_MS: how long an attempt may take to open (SETUP_TIMEOUT_MS

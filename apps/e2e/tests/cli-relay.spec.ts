@@ -18,7 +18,7 @@ import { download, sha256Hex, test } from "../src/transfer.ts";
 // page's address from the page's checks through coturn and, on one machine, can then reach it
 // directly too. That pair outranks the relay one and wins now and then (1 run in 10 when this was
 // written), and the command then reports `stun`. Pinning the relay route takes separate networks,
-// as `pnpm e2e:networks` has.
+// as `pnpm e2e:networks` has (FID-591).
 //
 // The harness records the recipient's page, the server's stdout and stderr and coturn's log, not
 // the command's own sockets: its signaling WebSocket and its peer connection's UDP to the
