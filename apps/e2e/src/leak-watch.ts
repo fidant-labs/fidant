@@ -25,9 +25,10 @@ import {
 import { exemptTest, registerSecrets } from "./leaks/registry.ts";
 import { formatLeakReport, logViolations } from "./leaks/report.ts";
 import { type Capture, type Finding, scan } from "./leaks/scan.ts";
+import { shapeViolations } from "./leaks/shape.ts";
 import { saveMail } from "./mail.ts";
 import { e2eDir, observationsDir, type RunSource, runSources, serverStdoutLog } from "./paths.ts";
-import type { Recorder } from "./recorder.ts";
+import type { RecordLog } from "./recorder.ts";
 
 /** What a test uses to register its secrets and check for leaks. */
 export interface Leaks {
@@ -57,16 +58,24 @@ export interface Leaks {
   watchText(label: string, text: string, allowed?: Allowed): void;
   /** Watches text as content (C), such as a shared text: its UTF-8 bytes and their SHA-256. */
   watchContent(label: string, text: string): void;
+  /**
+   * Adds captures that no recorder or log holds, such as a command's stdout and stderr
+   * (`commandOutputCaptures`). This test's `scan()` and `check()` include them. They stay in
+   * memory and are never written to observations/, because stdout holds the link, so the
+   * run-level sweep never sees them.
+   */
+  capture(captures: readonly Capture[]): void;
   /** Scans everything observed so far in this test. Never throws for a leak. */
   scan(): Promise<Finding[]>;
   /**
    * The report the teardown throws for this test so far (undefined when clean). Call it before
-   * `expectLeaks()`: after that it reports only server stdout violations, as the teardown does.
+   * `expectLeaks()`: after that it reports only server stdout and signaling shape violations, as
+   * the teardown does.
    */
   check(): Promise<string | undefined>;
   /**
    * For a test that leaks on purpose: its teardown does not fail on findings, and the run-level
-   * sweep skips its secrets. Server stdout violations still fail it.
+   * sweep skips its secrets. Server stdout and signaling shape violations still fail it.
    */
   expectLeaks(): void;
 }
@@ -80,7 +89,7 @@ const point = (path: string) => relative(e2eDir, path);
  */
 export class LeakWatch implements Leaks {
   /** Set by the `_recorders` fixture, which writes and completes the records before `check()`. */
-  recorders: ReadonlyMap<string, Recorder> = new Map();
+  recorders: ReadonlyMap<string, RecordLog> = new Map();
   readonly #test: string;
   readonly #registry: string | undefined;
   readonly #logs: string[];
@@ -88,6 +97,7 @@ export class LeakWatch implements Leaks {
   readonly #logStarts: number[];
   readonly #binaryStarts: number[];
   readonly #secrets: Secret[] = [];
+  readonly #captures: Capture[] = [];
   #files = 0;
   #expectLeaks = false;
   #needles: { count: number; needles: Needles } | undefined;
@@ -169,6 +179,10 @@ export class LeakWatch implements Leaks {
     this.#add(contentSecrets(label, Buffer.from(text)));
   }
 
+  capture(captures: readonly Capture[]): void {
+    this.#captures.push(...captures);
+  }
+
   expectLeaks(): void {
     this.#expectLeaks = true;
     // Keeps this test's secrets out of the run-level sweep.
@@ -182,12 +196,15 @@ export class LeakWatch implements Leaks {
     return [...limits, ...this.#found(captures)];
   }
 
-  /** The failure message for this test's findings and stdout violations, or undefined. */
+  /**
+   * The failure message for this test's findings, stdout violations and signaling shape
+   * violations, or undefined.
+   */
   async check(): Promise<string | undefined> {
-    const { captures, limits, stdout } = await this.#observe();
+    const { captures, limits, stdout, shape } = await this.#observe();
     const findings = this.#expectLeaks ? [] : [...limits, ...this.#found(captures)];
     const violations = logViolations(point(serverStdoutLog), stdout);
-    return formatLeakReport(findings, violations, process.env.FIDANT_E2E_SEED);
+    return formatLeakReport(findings, violations, process.env.FIDANT_E2E_SEED, shape);
   }
 
   #add(secrets: Secret[]): void {
@@ -214,18 +231,30 @@ export class LeakWatch implements Leaks {
   }
 
   /**
-   * This test's records so far, what the server logged since the test began, and the mail Mailpit
-   * caught, which it saves under the test's observations first.
+   * This test's records so far, the captures given to `capture()`, what the server logged since
+   * the test began, and the mail Mailpit caught, which it saves under the test's observations
+   * first. `shape` holds the signaling shape violations in the records of each recorder that has a
+   * shape rule.
    */
-  async #observe(): Promise<{ captures: Capture[]; limits: Finding[]; stdout: LogSlice }> {
+  async #observe(): Promise<{
+    captures: Capture[];
+    limits: Finding[];
+    stdout: LogSlice;
+    shape: string[];
+  }> {
     const captures: Capture[] = [];
     const limits: Finding[] = [];
+    const shape: string[] = [];
     for (const recorder of this.recorders.values()) {
       const file = point(join(observationsDir, this.#test, `${recorder.actor}.jsonl`));
       const records = await recorder.records();
       captures.push(...recordCaptures(file, records));
       limits.push(...bodyLimits(file, records));
+      if (recorder.shape) {
+        shape.push(...shapeViolations(file, records, recorder.shape));
+      }
     }
+    captures.push(...this.#captures);
     for (const path of await saveMail(join(observationsDir, this.#test))) {
       captures.push(...mailCaptures(point(path), await readFile(path)));
     }
@@ -248,7 +277,7 @@ export class LeakWatch implements Leaks {
     if (stdout < 0) {
       throw new Error("No log source named like server stdout, so the allowlist check can't run");
     }
-    return { captures, limits, stdout: slices[stdout] as LogSlice };
+    return { captures, limits, stdout: slices[stdout] as LogSlice, shape };
   }
 }
 

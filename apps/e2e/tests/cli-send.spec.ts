@@ -1,19 +1,18 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Command, startCommand } from "../src/command.ts";
+import { type Command, closed, expectRecorded, framesOf, startCommand } from "../src/command.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
+import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command (apps/cli) is a sender itself: with -y it prints one link on stdout
 // and sends the file over WebRTC to the receive page that opens it (decision 0041). The command is
-// a Node process, not a browser. The leak checks scan what the server logs and relays, in the
-// server's logs and in the recipient's recorded traffic, with the file and the link's key watched.
-//
-// The harness records the recipient's page, the server's stdout and stderr and coturn's log, not
-// the command's own sockets: its signaling WebSocket and its peer connection's UDP to the
-// recipient and to coturn. So the leak checks here don't cover those. FID-566 records the
-// signaling half.
+// a Node process, not a browser, so its `--origin` is a recording proxy in front of the stack
+// (0001's "Signaling frames" point, decision 0049): its reach check and every signaling frame
+// both ways are recorded as the actor "command", scanned by the leak check and checked against
+// the protocol. Its stdout and stderr are scanned too, in memory, with the link allowed once on
+// stdout. The recipient opens the same link at the stack itself, in a recorded browser.
 
 // A file of a few bytes, one of several chunks, and one larger than the recipient's credit window
 // (128 chunks of 48 KiB, 6 MiB), which the command can send only after a CREDIT past the first.
@@ -29,25 +28,31 @@ for (const { what, size } of cases) {
     leaks,
     canary,
     baseURL,
+    observed,
+    recordingProxy,
   }) => {
     // The command names the file by its name on disk and guesses its type from the extension.
     const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
     const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
     let command: Command | undefined;
+    let printed: string | undefined;
     try {
       const path = join(dir, file.name);
       await writeFile(path, file.bytes);
-      const origin = new URL(baseURL ?? "").origin;
-      command = startCommand(origin, path);
-      const printed = await command.link;
+      const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
+      command = startCommand(proxy.origin, proxy.cert, path);
+      printed = await command.link;
       const link = new URL(printed);
-      expect(link.origin).toBe(origin);
+      expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
       const secret = link.hash.slice(1);
       expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
       leaks.watchKey("link secret from the command", secret);
+      const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1];
+      expect(id, "the link's ID").toBeTruthy();
 
+      // The recipient opens the link at the stack itself, not through the command's proxy.
       const recipient = await demo.open("recipient");
-      await recipient.goto(printed);
+      await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
       await expect(recipient.getByText(file.name)).toBeVisible();
       const bytes = await download(recipient, file);
       expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
@@ -58,10 +63,33 @@ for (const { what, size } of cases) {
       // The link goes to stdout once, and nowhere else the command writes.
       expect(ended.stdout.trim()).toBe(printed);
       expect(ended.stderr).not.toContain(secret);
+
+      // The proxy sees the socket close a moment after the command has exited.
+      await expect
+        .poll(async () => closed(await observed("command").records(), proxy.origin))
+        .toBe(true);
+      const records = await observed("command").records();
+      expectRecorded(records, proxy.origin);
+      const sent = framesOf(records, proxy.origin, "frame-sent");
+      const received = framesOf(records, proxy.origin, "frame-received");
+      expect(
+        sent.some((message) => message.t === "host" && message.links?.includes(id ?? "")),
+        "a host message names the link",
+      ).toBe(true);
+      const sentTypes = new Set(sent.map((message) => message.t));
+      const receivedTypes = new Set(received.map((message) => message.t));
+      for (const type of ["path", "relay"]) {
+        expect(sentTypes, `the command sent ${type}`).toContain(type);
+      }
+      for (const type of ["hello", "joined", "relay"]) {
+        expect(receivedTypes, `the command received ${type}`).toContain(type);
+      }
     } finally {
       if (command) {
         command.child.kill();
-        await command.exited;
+        const ended = await command.exited;
+        // In memory only, never written to observations/; the link may appear once, on stdout.
+        leaks.capture(commandOutputCaptures("command", ended, printed));
       }
       await rm(dir, { recursive: true, force: true });
     }
@@ -77,35 +105,53 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
   leaks,
   canary,
   baseURL,
+  observed,
+  recordingProxy,
 }) => {
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   let command: Command | undefined;
+  let printed: string | undefined;
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
     // 0.05 minutes: 3 s.
-    command = startCommand(new URL(baseURL ?? "").origin, path, { args: ["--wait", "0.05"] });
-    const printed = await command.link;
-    leaks.watchKey("link secret from the command", new URL(printed).hash.slice(1));
+    command = startCommand(proxy.origin, proxy.cert, path, { args: ["--wait", "0.05"] });
+    printed = await command.link;
+    const link = new URL(printed);
+    const secret = link.hash.slice(1);
+    leaks.watchKey("link secret from the command", secret);
 
     const recipient = await demo.open("recipient");
-    await recipient.goto(printed);
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
     await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
 
     const ended = await command.exited;
     expect(ended.code, ended.stderr).toBe(1);
     expect(ended.stderr).toContain("Nobody took the file in time.");
+    expect(ended.stderr).not.toContain(secret);
     await expect(
       recipient.getByRole("heading", { name: "The sender's page is closed" }),
     ).toBeVisible();
     await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
     await expect(recipient.getByText("Something went wrong with the transfer")).toHaveCount(0);
     await expect(recipient.getByText("The file didn't arrive intact")).toHaveCount(0);
+
+    await expect
+      .poll(async () => closed(await observed("command").records(), proxy.origin))
+      .toBe(true);
+    const records = await observed("command").records();
+    expectRecorded(records, proxy.origin);
+    // The offer went out over the relayed signaling before --wait ran out.
+    expect(new Set(framesOf(records, proxy.origin, "frame-sent").map((m) => m.t))).toContain(
+      "relay",
+    );
   } finally {
     if (command) {
       command.child.kill();
-      await command.exited;
+      const ended = await command.exited;
+      leaks.capture(commandOutputCaptures("command", ended, printed));
     }
     await rm(dir, { recursive: true, force: true });
   }

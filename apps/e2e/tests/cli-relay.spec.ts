@@ -29,6 +29,9 @@ test.skip(!process.env.FIDANT_E2E_RELAYS_FILE, "coturn not found; brew install c
 
 test.beforeAll(({ playwright }) => relayUp(playwright));
 
+/** The stack's own certificate, which the command trusts here instead of a recording proxy's. */
+const stackCert = () => process.env.FIDANT_E2E_SERVER_CERT ?? "";
+
 /** The hooks that make the command's direct route stall on loopback, then let the relay through. */
 const stalling = {
   FIDANT_TEST_BIND_ADDRESS: "127.0.0.1",
@@ -88,7 +91,7 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    command = startCommand(new URL(baseURL ?? "").origin, path, {
+    command = startCommand(new URL(baseURL ?? "").origin, stackCert(), path, {
       args: ["--relay"],
       env: stalling,
     });
@@ -147,7 +150,7 @@ test("a recipient that can use only the relay can't reach the fidant command yet
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    command = startCommand(new URL(baseURL ?? "").origin, path, {
+    command = startCommand(new URL(baseURL ?? "").origin, stackCert(), path, {
       args: ["--relay"],
       env: { FIDANT_TEST_STALL_MS: "200", FIDANT_TEST_SETUP_TIMEOUT_MS: "1500" },
     });

@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserContext, Page, Request, Response, WebSocket } from "@playwright/test";
 import { isStackHost } from "./hosts.ts";
+import type { ShapeRule } from "./leaks/shape.ts";
 import {
   type BlockedRecord,
   type Headers,
@@ -13,17 +14,54 @@ import {
 const now = () => new Date().toISOString();
 
 /**
+ * One actor's records, in the order they were added, which the leak check scans and `write()`
+ * saves as `<actor>.jsonl`. A record may be a promise, such as a browser record whose headers are
+ * still being looked up, and `records()` awaits them all.
+ */
+export class RecordLog {
+  readonly actor: string;
+  /** Requests and sockets that were aborted because they left the stack, in order. */
+  readonly blocked: BlockedRecord[] = [];
+  /** The browser context the records come from, if they come from one. */
+  context: BrowserContext | undefined;
+  /**
+   * When set, the leak check also checks this log's signaling frames against the protocol
+   * (`shapeViolations`), and a violation fails the test even under `expectLeaks()`.
+   */
+  readonly shape: ShapeRule | undefined;
+  #records: Promise<ObservationRecord>[] = [];
+
+  constructor(actor: string, shape?: ShapeRule) {
+    this.actor = actor;
+    this.shape = shape;
+  }
+
+  add(record: ObservationRecord | Promise<ObservationRecord>): void {
+    this.#records.push(Promise.resolve(record));
+  }
+
+  /** Every record so far, once its headers are resolved. */
+  records(): Promise<ObservationRecord[]> {
+    return Promise.all(this.#records);
+  }
+
+  /**
+   * Writes the records as JSON lines to `<dir>/<actor>.jsonl`, with an emailed link's fragment
+   * redacted (`redactEmailedFragment`). The leak checks read the records in memory, unredacted.
+   */
+  async write(dir: string): Promise<void> {
+    const records = await this.records();
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${this.actor}.jsonl`), recordLines(records));
+  }
+}
+
+/**
  * Records one browser context's traffic and blocks every host outside the stack.
  * Records keep event order. Header lookups are async, so each record is a promise that
  * `write()` awaits before anything is written.
  */
-export class Recorder {
-  readonly actor: string;
-  /** Requests and sockets that were aborted because they left the stack, in order. */
-  readonly blocked: BlockedRecord[] = [];
-  /** The context this recorder is attached to, once `attach()` has run. */
-  context: BrowserContext | undefined;
-  #records: Promise<ObservationRecord>[] = [];
+export class Recorder extends RecordLog {
   #stackOrigins: readonly string[];
   #loopback: readonly string[];
 
@@ -33,7 +71,7 @@ export class Recorder {
    * after `attach()`. Their requests go through, and their responses are marked `local`.
    */
   constructor(actor: string, stackOrigins: readonly string[], loopback: readonly string[] = []) {
-    this.actor = actor;
+    super(actor);
     this.#stackOrigins = stackOrigins;
     this.#loopback = loopback;
   }
@@ -41,12 +79,12 @@ export class Recorder {
   /** Attaches the listeners and routes. Call it before the context opens any page. */
   async attach(context: BrowserContext): Promise<void> {
     this.context = context;
-    context.on("request", (request) => this.#add(requestRecord(request, context)));
+    context.on("request", (request) => this.add(requestRecord(request, context)));
     context.on("response", (response) =>
-      this.#add(responseRecord(response, this.#isLoopback(response.url()))),
+      this.add(responseRecord(response, this.#isLoopback(response.url()))),
     );
     context.on("requestfailed", (request) =>
-      this.#add({
+      this.add({
         type: "requestfailed",
         time: now(),
         url: stripFragment(request.url()),
@@ -54,7 +92,7 @@ export class Recorder {
       }),
     );
     context.on("console", (message) =>
-      this.#add({
+      this.add({
         type: "console",
         time: now(),
         url: stripFragment(message.page()?.url() ?? ""),
@@ -87,33 +125,14 @@ export class Recorder {
     });
   }
 
-  /** Every record so far, once its headers are resolved. */
-  records(): Promise<ObservationRecord[]> {
-    return Promise.all(this.#records);
-  }
-
-  /**
-   * Writes the records as JSON lines to `<dir>/<actor>.jsonl`, with an emailed link's fragment
-   * redacted (`redactEmailedFragment`). The leak checks read the records in memory, unredacted.
-   */
-  async write(dir: string): Promise<void> {
-    const records = await this.records();
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, `${this.actor}.jsonl`), recordLines(records));
-  }
-
   #isLoopback(url: string): boolean {
     return URL.canParse(url) && this.#loopback.includes(new URL(url).origin);
-  }
-
-  #add(record: ObservationRecord | Promise<ObservationRecord>): void {
-    this.#records.push(Promise.resolve(record));
   }
 
   #block(url: string, kind: BlockedRecord["kind"]): void {
     const record: BlockedRecord = { type: "blocked", time: now(), url: stripFragment(url), kind };
     this.blocked.push(record);
-    this.#add(record);
+    this.add(record);
   }
 
   #watchPage(page: Page): void {
@@ -122,10 +141,10 @@ export class Recorder {
 
   #watchSocket(ws: WebSocket): void {
     const url = stripFragment(ws.url());
-    this.#add({ type: "websocket-open", time: now(), url });
-    ws.on("framesent", ({ payload }) => this.#add(frameRecord("frame-sent", url, payload)));
-    ws.on("framereceived", ({ payload }) => this.#add(frameRecord("frame-received", url, payload)));
-    ws.on("close", () => this.#add({ type: "websocket-close", time: now(), url }));
+    this.add({ type: "websocket-open", time: now(), url });
+    ws.on("framesent", ({ payload }) => this.add(frameRecord("frame-sent", url, payload)));
+    ws.on("framereceived", ({ payload }) => this.add(frameRecord("frame-received", url, payload)));
+    ws.on("close", () => this.add({ type: "websocket-close", time: now(), url }));
   }
 }
 
