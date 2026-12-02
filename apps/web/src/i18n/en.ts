@@ -167,7 +167,7 @@ const traces: TraceTexts = {
         ? later
           ? `A line that this page was gone on link ID ${id(link)}, if the recipient's page is still there. Our server writes it when it lets go of this page's links.`
           : `A line that this page was gone on link ID ${id(link)}, because the recipient's page was still there.`
-        : `A line that the sender's page was gone on link ID ${id(link)}.`,
+        : `A line that the sender was gone on link ID ${id(link)}.`,
     logHostClosed: ({ links }) =>
       links === undefined
         ? "A line that this page's connection closed, with how many links it held, if it held any, and without their IDs."
@@ -682,13 +682,13 @@ export const en = {
     doneTitle: "Download complete",
     verified: "We checked it: this is exactly the file that was sent.",
     autoDownload: "Your browser should be saving it now. Didn't see it?",
-    onceNotice: "This link works once, and only while the sender's page is open.",
+    onceNotice: "This link works once, and only while the sender stays connected.",
     savedWhereChosen: "It's saved where you chose.",
     saveFile: "Save file",
     doneCaption: "Sent from the sender's computer to yours. Encrypted the whole way.",
     declinedTitle: "You declined the file",
     declinedBody:
-      "You can close this tab. If you change your mind, the link still works while the sender's page is open.",
+      "You can close this tab. If you change your mind, the link still works while the sender stays connected.",
     showAgain: "Show the file again",
     tryAgain: "Try again",
     check: {
@@ -737,7 +737,7 @@ export const en = {
       },
       unknown: {
         title: "This link isn't active",
-        body: "The file comes straight from the sender's browser, so the link only works while they have the page open. Ask them for a new link.",
+        body: "The file comes straight from the sender, so the link only works while they stay connected. Ask them for a new link.",
       },
       unbound: {
         title: "This link no longer works",
@@ -752,12 +752,12 @@ export const en = {
         body: "Each link can be open in one place at a time, and allows only a few connection attempts in a short time. Close any other tab with this link, wait half a minute and reload this page.",
       },
       offline: {
-        title: "The sender's page is closed",
-        body: "The file comes straight from their browser, so it has to stay open. Ask them for a new link.",
+        title: "The sender is no longer connected",
+        body: "The file comes straight from the sender, so they have to stay connected until you have it. Ask them for a new link.",
       },
       offlineReceiving: {
-        title: "The sender's page is closed",
-        body: "The file comes straight from their browser, so it has to stay open. The file may not have been saved. Ask them for a new link.",
+        title: "The sender is no longer connected",
+        body: "The file comes straight from the sender, so they have to stay connected until you have it. The file may not have been saved. Ask them for a new link.",
       },
       lost: {
         title: "The connection to the sender was lost",
@@ -773,7 +773,7 @@ export const en = {
       },
       senderBusy: {
         title: "This link is busy",
-        body: "The sender's page may not have noticed that the connection dropped, or the link is open in another tab. Close any other tab with this link, wait a moment and try again. The download continues where it stopped if it can.",
+        body: "The sender may not have noticed that the connection dropped, or the link is open in another tab. Close any other tab with this link, wait a moment and try again. The download continues where it stopped if it can.",
       },
       checksum: {
         title: "The file didn't arrive intact",
@@ -782,7 +782,7 @@ export const en = {
       },
       invalid: {
         title: "Something went wrong with the transfer",
-        body: "The sender's browser sent data we couldn't read, so nothing was saved.",
+        body: "The sender sent data we couldn't read, so nothing was saved.",
         detail: "A frame from the sender failed to decrypt or broke the transfer format.",
       },
       save: {
@@ -814,8 +814,8 @@ export const en = {
         body: "Reload the page to receive the file.",
       },
       senderOutdated: {
-        title: "The sender's page is out of date",
-        body: "Nothing is wrong with the file. Ask the sender to reload their page and send you a new link.",
+        title: "The sender's Fidant is out of date",
+        body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or update the fidant command, and send you a new link.",
       },
     },
   },
@@ -906,7 +906,7 @@ export const en = {
   preview: {
     receiveTitle: "Sent to you with Fidant",
     receiveDescription:
-      "Open the link to receive it. It's encrypted the whole way, and the link works only while the sender's page is open.",
+      "Open the link to receive it. It's encrypted the whole way, and the link works only while the sender stays connected.",
   },
   about: {
     title: "About Fidant",
