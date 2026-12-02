@@ -246,7 +246,8 @@ export const sv: Messages = {
     linkHeading: "Hela knepet sitter i länken",
     linkId:
       "Länk-ID. Vår server använder det för att koppla ihop de två webbläsarna. CDN:et som levererar våra sidor ser det också.",
-    linkKey: "Nyckel. Webbläsare skickar aldrig det som står efter # till någon server.",
+    linkKey:
+      "Nyckel. Webbläsare skickar aldrig det som står efter # till någon server när de öppnar länken.",
     stepsHeading: "Så går det till",
     steps: [
       ["Välj en fil", "Den stannar på din dator. Inget laddas upp."],
@@ -586,6 +587,13 @@ export const sv: Messages = {
     linkFor: (name: string) => `Länk till ${name}`,
     chatLine:
       "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.",
+    post: {
+      to: (where: string) => `Posta i ${where}`,
+      toFor: (where: string, name: string) => `Posta i ${where}, länken till ${name}`,
+      posted: (where: string) => `Postad i ${where}.`,
+      failed: (where: string) => `Det gick inte att posta i ${where}. Kopiera länken i stället.`,
+      over: "Slack tar inte emot fler inlägg från det här kommandot. Kopiera länken i stället.",
+    },
   },
   receive: {
     connecting: "Ansluter till avsändaren…",
@@ -913,9 +921,10 @@ export const sv: Messages = {
       {
         heading: "Så skyddas filen",
         body: [
-          "Din webbläsare, eller kommandot fidant när det själv skickar filen, krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server.",
+          "Din webbläsare, eller kommandot fidant när det själv skickar filen, krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server när de öppnar länken.",
           "Filen går direkt mellan de två ändarna: de två webbläsarna, eller kommandot fidant och mottagarens webbläsare. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan de två ändarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem.",
           "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
+          "Sidorna får bara ansluta till vår egen webbplats, vår servers egen adress och 127.0.0.1 på din egen dator. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta mottagarens länk, med nyckeln, i konversationen.",
         ],
         link: ["Så fungerar det, steg för steg", "/how"],
       },
@@ -959,7 +968,7 @@ export const sv: Messages = {
         heading: "Länken",
         body: [
           "För varje mottagare skapar avsändarens webbläsare en länk av formen https://fidant.se/r/<länk-ID>#<hemlighet>. Länk-ID:t är 16 slumpmässiga byte och hemligheten 32 slumpmässiga byte, båda från webbläsarens kryptografiska slumptalsgenerator.",
-          'Länk-ID:t är bara ett namn på länken: vår server använder det för att koppla ihop avsändaren med mottagaren, och CDN:et ser det i adressen till mottagarens sida. Hemligheten står i fragmentet, delen efter #, som webbläsare inte skickar till servrar. Webbplatsen säger också åt webbläsare att inte skicka sidans adress vidare till andra webbplatser. Appen skickar aldrig hemligheten någonstans. Den tar bara fram nycklar ur hemligheten och håller mottagarsidans första adress, med hemligheten, i minnet. Det gör att fältet "Gå tillbaka" kan föra dig tillbaka till en överföring som inte är klar. Länken i fältet har bara sökvägen; när du följer den hamnar hemligheten i adressfältet igen.',
+          'Länk-ID:t är bara ett namn på länken: vår server använder det för att koppla ihop avsändaren med mottagaren, och CDN:et ser det i adressen till mottagarens sida. Hemligheten står i fragmentet, delen efter #, som webbläsare inte skickar till servrar när de öppnar adressen. Webbplatsen säger också åt webbläsare att inte skicka sidans adress vidare till andra webbplatser. Appen skickar aldrig hemligheten någonstans, om du inte klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, som skickar länken till Slack. Annars tar den bara fram nycklar ur hemligheten och håller mottagarsidans första adress, med hemligheten, i minnet. Det gör att fältet "Gå tillbaka" kan föra dig tillbaka till en överföring som inte är klar. Länken i fältet har bara sökvägen; när du följer den hamnar hemligheten i adressfältet igen.',
           "Varje mottagare får ett eget länk-ID och en egen hemlighet, så en mottagares länk säger ingenting om någon annans.",
         ],
       },
@@ -1075,6 +1084,7 @@ export const sv: Messages = {
         body: [
           "Vår Slack-app har tre kommandon: /fidant och /send-secret öppnar sidan Dela en hemlighet, och /send-file sidan Skicka en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har inga knappar. Dess botanvändare, som Slack kräver för kommandon, ger den bara ett namn i Slack, och ingen kan skicka meddelanden till den. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen, den adressen och tiden efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
           "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår lastbalanserare och server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",
+          "När sidan öppnas från svaret kontrollerar den signaturen med vår servers publika nyckel, att länken är yngre än 30 minuter och att Slacks adress ligger på hooks.slack.com. Sedan erbjuder varje mottagares kort ”Posta i #kanal”, med kanalens och arbetsytans namn, om inte kanalen heter directmessage, namnet som Slack ger ett direktmeddelande, eller privategroup, namnet som Slack enligt uppgift ger vissa privata kanaler, eftersom de namnen inte säger vart inlägget skulle gå. Då kopierar du länken i stället. Knappen skickar mottagarens länk, efter en rad om att den fungerar en gång och bara medan din sida är öppen, från din webbläsare direkt till Slack, som postar den i konversationen för alla där. Inlägget går aldrig via våra servrar, men Slack sparar det, med nyckeln. Aldrig filen, dess namn eller hemligheten: de lämnar din webbläsare bara krypterade. Slack tar emot fem inlägg per kommando inom 30 minuter, så efter det, eller när ett inlägg misslyckas, erbjuder kortet bara kopiering.",
         ],
       },
       command: {
@@ -1091,7 +1101,7 @@ export const sv: Messages = {
         heading: "Själva webbplatsen",
         body: [
           "Webbplatsen levereras bara över HTTPS, och webbläsare får besked om att aldrig använda vanlig HTTP för den. Att skicka och ta emot går inte utan en säker anslutning.",
-          "En Content Security Policy låter sidorna hämta kod, stilar och typsnitt bara från vår egen webbplats och ansluta bara till vår egen webbplats, vår servers egen adress och 127.0.0.1 på din egen dator, och hindrar andra webbplatser från att visa dem i en ram. Sidorna använder 127.0.0.1 bara för att hämta en fil som kommandot fidant lämnar över, men regeln skulle låta vår kod nå vilken tjänst som helst på din egen dator som svarar på sådana anrop. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
+          "En Content Security Policy låter sidorna hämta kod, stilar och typsnitt bara från vår egen webbplats och ansluta bara till vår egen webbplats, vår servers egen adress och 127.0.0.1 på din egen dator, och hindrar andra webbplatser från att visa dem i en ram. Skicka-sidan får också ansluta till hooks.slack.com, för ”Posta i #kanal”. Sidorna använder 127.0.0.1 bara för att hämta en fil som kommandot fidant lämnar över, men regeln skulle låta vår kod nå vilken tjänst som helst på din egen dator som svarar på sådana anrop. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
           "WebSocketen för uppkopplingen nekar anslutningar som öppnas från andra webbplatser. Gränser skyddar servern mot överbelastning: antal anslutningar totalt och per adress, meddelanden per anslutning, kopplingar per länk, länkar per avsändare och storleken på varje meddelande.",
         ],
       },
@@ -1227,7 +1237,7 @@ export const sv: Messages = {
       ],
       fragment: [
         "Fragment",
-        "Delen av en adress efter tecknet #. Webbläsare skickar den inte till servrar, så det är där länken har sin hemlighet.",
+        "Delen av en adress efter tecknet #. Webbläsare skickar den inte till servrar när de öppnar adressen, så det är där länken har sin hemlighet.",
       ],
       padme: [
         "Padmé",
@@ -1257,7 +1267,7 @@ export const sv: Messages = {
       rows: [
         [
           "Vår server eller vårt värdföretag läser filen",
-          "Filen krypteras i din webbläsare, eller i kommandot fidant när det själv skickar filen, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot), eller, när kommandot fidant skickar, på koden i din egen kopia av det och dess beroenden.",
+          "Filen krypteras i din webbläsare, eller i kommandot fidant när det själv skickar filen, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot), eller, när kommandot fidant skickar, på koden i din egen kopia av det och dess beroenden.",
         ],
         [
           "Vår server ställer sig mellan de två webbläsarna",
@@ -1430,7 +1440,7 @@ export const sv: Messages = {
         cdn: {
           name: "Amazon CloudFront, som levererar våra sidor",
           kept: "Loggar över förfrågningar avstängda. Eventuella loggar från säkerhetsanalysen under minuterna då vi flyttade den 1 december 2026: 30 dagar. Rapporter: 60 dagar. Antal: upp till 15 månader. Antal automatiserade och andra förfrågningar: anges inte av AWS",
-          never: "Delen av länken efter #, som webbläsare aldrig skickar.",
+          never: "Delen av länken efter #, som webbläsare aldrig skickar när de öppnar den.",
           lines: [
             [
               "",
@@ -1764,7 +1774,7 @@ export const sv: Messages = {
       ],
       [
         "Ett Slack-kommando",
-        "Om du kör ett av våra Slack-kommandon berättar Slack för oss att någon i din arbetsyta körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot, som vi aldrig använder eller sparar. Bara kanalens och arbetsytans namn, Slacks adress för att svara där och tiden går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det.",
+        "Om du kör ett av våra Slack-kommandon berättar Slack för oss att någon i din arbetsyta körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot, som vi aldrig använder eller sparar. Bara kanalens och arbetsytans namn, Slacks adress för att svara där och tiden går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det. Om du klickar på ”Posta i #kanal” på sidan som öppnas skickar din webbläsare mottagarens länk, med nyckeln, med en kort rad före, direkt till Slack, som postar den i konversationen och sparar den. Länken går aldrig via oss. Anropet berättar också för Slack din IP-adress och webbläsaruppgifter, att det kom från fidant.se, och när.",
       ],
     ],
     keepHeading: "Vad vi sparar",
