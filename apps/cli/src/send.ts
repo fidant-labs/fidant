@@ -1,9 +1,9 @@
-// `fidant send` without the menu: one plain link, sent to the first browser that
+// `fidant <file>` without the menu (-y): one plain link, sent to the first browser that
 // opens it. A view of the sender in sender.ts.
 
-import { CHECKSUM_MISMATCH, findRecipient } from "@fidant/transfer/sender-state";
+import { CHECKSUM_MISMATCH, findRecipient, type Recipient } from "@fidant/transfer/sender-state";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
-import { createSender, settled } from "./sender.ts";
+import { createSender, type SenderSeams } from "./sender.ts";
 
 export type SendOutcome = "delivered" | "declined" | "mismatch" | "failed" | "timeout";
 
@@ -11,17 +11,40 @@ export type SendOptions = {
   path: string;
   /** Like https://fidant.se. The link is built on it. */
   origin: string;
+  /** The signaling server to host the link on. */
+  signalingUrl: string;
   relay?: boolean;
+  /** The sender's own name, shown to the recipient. */
+  from?: string;
   /** Called once with the recipient's link, which carries its secret. */
   onLink(url: string): void;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
   /** File bytes the recipient has taken so far, out of `size`. */
   onProgress?(sent: number, size: number): void;
-  /** Milliseconds to wait while no recipient is on the link; a transfer is never cut off. */
+  /**
+   * Milliseconds to wait while nobody is on the link or the recipient has yet to press
+   * Download, starting over once the file is offered; a download under way is never cut off.
+   */
   waitMs?: number;
   signal?: AbortSignal;
+  /** For tests: the sender's seams (sender.ts). */
+  sender?: SenderSeams;
 };
+
+/** How a recipient's transfer ended, or undefined while it can still change. */
+export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
+  switch (recipient.status) {
+    case "delivered":
+      return "delivered";
+    case "declined":
+      return "declined";
+    case "failed":
+      return recipient.error === CHECKSUM_MISMATCH ? "mismatch" : "failed";
+    default:
+      return undefined;
+  }
+}
 
 /** Sends the file at `path` to the first browser that opens the link. */
 export async function send(options: SendOptions): Promise<SendOutcome> {
@@ -34,9 +57,12 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   let sent = -1;
   let timer: IdleTimer | undefined;
   const sender = await createSender({
+    ...options.sender,
     path: options.path,
     origin: options.origin,
+    signalingUrl: options.signalingUrl,
     relay: options.relay ?? false,
+    ...(options.from && { from: options.from }),
     log: options.log,
     onChange(state) {
       const recipient = findRecipient(state, linkId);
@@ -45,7 +71,11 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
       }
       if (recipient.status !== status) {
         status = recipient.status;
-        timer?.update(status === "waiting");
+        // Idle while nobody is on the link or the recipient has yet to press Download. Every
+        // change of status stops the window first, so an idle status gets a full new one,
+        // also right after another idle status (offered back to waiting).
+        timer?.update(false);
+        timer?.update(status === "waiting" || status === "offered");
         if (status === "connecting") {
           options.log("The recipient opened the link. Connecting…");
         } else if (status === "receiving") {
@@ -56,16 +86,9 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
         sent = recipient.bytesSent;
         options.onProgress?.(sent, sender.file.size);
       }
-      if (settled(state)) {
-        finish(
-          recipient.status === "delivered"
-            ? "delivered"
-            : recipient.status === "declined"
-              ? "declined"
-              : recipient.error === CHECKSUM_MISMATCH
-                ? "mismatch"
-                : "failed",
-        );
+      const outcome = outcomeOf(recipient);
+      if (outcome) {
+        finish(outcome);
       }
     },
   });

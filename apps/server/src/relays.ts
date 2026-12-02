@@ -8,7 +8,6 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { type IceServer, parseIceServers } from "@fidant/protocol";
 import { relaySecret, sealRelaySecret } from "./relay-secret.ts";
 import { iceServersFor } from "./turn.ts";
@@ -17,8 +16,6 @@ import { turnAllocates } from "./turn-check.ts";
 export type Relay = { id: string; urls: string[]; publicKey: string; host: string; port: number };
 export type RelayState = { up: boolean; failures: number };
 
-const committedList = fileURLToPath(new URL("../relays.json", import.meta.url));
-const defaultMaster = "/var/lib/fidant/relay-master";
 const spkiPem = /^-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+-----END PUBLIC KEY-----\n?$/;
 
 function rsaBits(pem: string): number {
@@ -87,13 +84,18 @@ export function parseRelays(text: string): Relay[] {
   return relays;
 }
 
-// RELAYS_FILE set but empty turns the list off, even on the app box.
+// RELAYS_FILE set but empty turns the list off.
 export function relayConfig(
   env: Record<string, string | undefined>,
-  onBox: boolean,
 ): { file: string; masterFile: string } | undefined {
-  const file = env.RELAYS_FILE === undefined && onBox ? committedList : env.RELAYS_FILE;
-  return file ? { file, masterFile: env.RELAY_MASTER_FILE || defaultMaster } : undefined;
+  const file = env.RELAYS_FILE;
+  if (!file) {
+    return undefined;
+  }
+  if (!env.RELAY_MASTER_FILE) {
+    throw new Error("Set RELAY_MASTER_FILE with RELAYS_FILE.");
+  }
+  return { file, masterFile: env.RELAY_MASTER_FILE };
 }
 
 function readMaster(file: string): string | undefined {
@@ -164,9 +166,8 @@ export function nextState(state: RelayState, ok: boolean): RelayState {
 /** The relay list in use, or undefined when there is none or it is empty. */
 export function loadRelays(
   env: Record<string, string | undefined>,
-  onBox: boolean,
 ): { relays: Relay[]; masterFile: string } | undefined {
-  const config = relayConfig(env, onBox);
+  const config = relayConfig(env);
   if (!config) {
     return undefined;
   }

@@ -28,9 +28,30 @@ test("setup shows the relay choice, the recipients and the start button", () => 
   const text = render({ menu: initialMenu(["Anna"], true), file, style: plain }).join("\n");
   assert.match(text, /dump\.sql\s+2\.0 MB/);
   assert.match(text, /› Relay\s+\(•\) Use our relay if needed/);
+  assert.match(text, /^ {2}From\s+none$/m);
   assert.match(text, /Anna/);
   assert.match(text, /\+ Add recipient/);
   assert.match(text, /Start sending/);
+});
+
+test("the From row shows the sender's name, and its line while typing", () => {
+  const menu = initialMenu([], false, { from: "Anna" });
+  assert.match(render({ menu, file, style: plain }).join("\n"), /^ {2}From\s+Anna$/m);
+  const selected = render({ menu: { ...menu, cursor: 1 }, file, style: plain }).join("\n");
+  assert.match(selected, /^› From\s+Anna$/m);
+  const typing = render({
+    menu: { ...menu, cursor: 1, editing: "Ann", field: "from" },
+    file,
+    style: plain,
+  }).join("\n");
+  assert.match(typing, /From: Ann .*Enter saves, Esc cancels, up to 100 characters/);
+  assert.match(typing, /\+ Add recipient/);
+});
+
+test("sending shows the sender's name, fixed", () => {
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0, from: "Anna" };
+  const text = render({ menu, file, sender: { recipients: [] }, style: plain }).join("\n");
+  assert.match(text, /From\s+Anna/);
 });
 
 test("sending shows each recipient's state and never a link unless asked", () => {
@@ -140,7 +161,7 @@ test("names, notices and messages reach the terminal without control or format c
     messages: [`${evil}: the connection closed.`],
   });
   const sending = render({
-    menu: { phase: "sending", relay: false, names: [], cursor: 0 },
+    menu: { phase: "sending", relay: false, names: [], cursor: 0, from: evil },
     file,
     style: plain,
     sender: { recipients: [recipient(evil, {})] },

@@ -4,7 +4,6 @@ import { CertsStack } from "./certs.ts";
 import { CiStack } from "./ci.ts";
 import {
   alertEmail,
-  boxAddress,
   certificateIds,
   certificateRecords,
   hostedZoneIds,
@@ -19,7 +18,7 @@ import {
 } from "./config.ts";
 import { DnsStack } from "./dns.ts";
 import { DnssecStack } from "./dnssec.ts";
-import { PagesStack } from "./pages.ts";
+import { PagesBucketStack, PagesStack } from "./pages.ts";
 import { SignalStack } from "./signal.ts";
 
 export function addStacks(app: App, env: Record<string, string | undefined>): void {
@@ -40,7 +39,6 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
       env: { account, region: "eu-north-1" },
       terminationProtection: true,
       mail,
-      boxAddress,
       relayAddresses,
       signalTargets,
       pageTargets,
@@ -70,6 +68,7 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
         certificateIds: certificateIds.pages,
       });
     }
+    new PagesBucketStack(app, "FidantPagesBucket", { env: { account, region: "eu-north-1" } });
     const signalCertificate = certificateIds.signal.sto;
     if (signalCertificate) {
       new SignalStack(app, "FidantSignal", {

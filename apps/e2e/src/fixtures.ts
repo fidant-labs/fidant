@@ -66,8 +66,6 @@ interface Fixtures {
    * browser served by `playwright run-server` at that endpoint, with the project's launch options.
    */
   remoteBrowsers: Record<string, string>;
-  /** Put first in this test's remote browsers' `--host-resolver-rules`, where the first match wins. */
-  hostRules: string;
   /**
    * Lets every actor of this test reach `origin`, a server the test runs on this machine for the
    * sender's own browser, such as the `fidant` command's file handoff, and marks its responses
@@ -91,7 +89,6 @@ interface Fixtures {
 export const test = base.extend<Fixtures>({
   allowBlocked: [false, { option: true }],
   remoteBrowsers: [{}, { option: true }],
-  hostRules: ["", { option: true }],
 
   // `_recorders` depends on this, so this is set up first and torn down last: the scan runs once
   // every context has closed and `_recorders` has completed and written the records.
@@ -261,22 +258,12 @@ export const test = base.extend<Fixtures>({
       playwright,
       launchOptions,
       remoteBrowsers,
-      hostRules,
       _actorContextOptions,
       _recorders,
       _loopback,
     },
     use,
   ) => {
-    const rules = "--host-resolver-rules=";
-    const options = hostRules
-      ? {
-          ...launchOptions,
-          args: launchOptions.args?.map((arg) =>
-            arg.startsWith(rules) ? `${rules}${hostRules}, ${arg.slice(rules.length)}` : arg,
-          ),
-        }
-      : launchOptions;
     const opened: BrowserContext[] = [];
     const remotes: Browser[] = [];
     await use(async (name) => {
@@ -292,7 +279,7 @@ export const test = base.extend<Fixtures>({
       if (ws) {
         // run-server drops launch args unless started with --unsafe.
         target = await playwright.chromium.connect(ws, {
-          headers: { "x-playwright-launch-options": JSON.stringify(options) },
+          headers: { "x-playwright-launch-options": JSON.stringify(launchOptions) },
         });
         remotes.push(target);
       }

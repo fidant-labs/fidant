@@ -10,7 +10,8 @@ import {
   SWEDISH_PATHS,
 } from "./src/i18n/language.ts";
 import { pageHtml } from "./src/i18n/preview.ts";
-import { signalingUrlFrom } from "./src/lib/signaling-list.ts";
+import { buildSignals } from "./src/lib/signaling-list.ts";
+import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
 import { llmsTxt, pageUrl, sitemap } from "./src/site-files.ts";
 
 const signalsFile = process.env.SIGNALS_FILE;
@@ -23,7 +24,7 @@ function readSignals(file: string): string {
   }
 }
 
-const signalingUrl = signalsFile ? signalingUrlFrom(readSignals(signalsFile)) : "";
+const signals = buildSignals(signalsFile ? readSignals(signalsFile) : undefined);
 
 const latinGeist = /^assets\/geist-latin-wght-normal-[\w-]+\.woff2$/;
 const LANGS = ["en", "sv"] as const;
@@ -31,9 +32,24 @@ const LANGS = ["en", "sv"] as const;
 let root = "";
 
 export default defineConfig({
-  define: { __SIGNALING_URL__: JSON.stringify(signalingUrl) },
+  define: {
+    __SIGNALING_URL__: JSON.stringify(signals.url),
+    __SLACK_TARGET_KEYS__: JSON.stringify(trustedKeys(process.env)),
+  },
   plugins: [
     tailwindcss(),
+    {
+      name: "no-test-key",
+      apply: "build",
+      generateBundle(_options, bundle) {
+        const e2e = process.env.FIDANT_E2E_SLACK_KEY === "1";
+        for (const file of Object.values(bundle)) {
+          if (!e2e && file.type === "chunk" && file.code.includes(E2E_TARGET_KEY)) {
+            throw new Error(`no-test-key: ${file.fileName} trusts the e2e test key`);
+          }
+        }
+      },
+    },
     {
       name: "pages",
       apply: "build",
@@ -110,6 +126,10 @@ export default defineConfig({
           }
           emit("sitemap.xml", sitemap(sections.flatMap((s) => s.pages.map((p) => p.url))));
           emit("llms.txt", llmsTxt(MESSAGES.en.footer.tagline, sections));
+          // The `fidant` command reads it to open its WebSocket where these pages open theirs.
+          if (signals.file !== undefined) {
+            emit("signals.json", signals.file);
+          }
         } finally {
           await server.close();
         }

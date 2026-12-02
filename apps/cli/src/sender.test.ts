@@ -3,43 +3,15 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
-import type { Peer, PeerOptions } from "@fidant/transfer/peer";
+import type { ServerMessage } from "@fidant/protocol";
+import { decodeInit, decodeMeta, FrameReader, SenderKind } from "@fidant/transfer/frames";
+import { deriveFileKey } from "@fidant/transfer/keys";
+import type { Recipient, SenderState } from "@fidant/transfer/sender-state";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
-import { createSender, type Sender, signalingUrlFor } from "./sender.ts";
+import { allDelivered, createSender, type Sender } from "./sender.ts";
+import { type Fakes, fakes, hasTurn, openInfo, silentChannel } from "./sender-fakes.ts";
 
-const SERVERS: IceServer[] = [
-  { urls: ["stun:turn.example:3478"] },
-  { urls: ["turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
-];
-
-const hasTurn = (servers: readonly RTCIceServer[] | undefined) =>
-  (servers ?? []).some((server) =>
-    [server.urls].flat().some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
-  );
-
-/** Records the configuration each peer connection was made with. */
-function fakeRtc(configs: RTCConfiguration[]): typeof RTCPeerConnection {
-  class FakeRTC {
-    constructor(config: RTCConfiguration = {}) {
-      configs.push(config);
-    }
-  }
-  return Object.assign(FakeRTC, {
-    generateCertificate: async () => ({}) as RTCCertificate,
-  }) as unknown as typeof RTCPeerConnection;
-}
-
-type Harness = {
-  sender: Sender;
-  sent: ClientMessage[];
-  peers: (PeerOptions & { closed: boolean })[];
-  configs: RTCConfiguration[];
-  receive(message: ServerMessage): void;
-  open(): void;
-  /** What a server with 0036 would answer: `turn` for the link from the last `host`. */
-  join(linkId: string, attempt: string): Promise<PeerOptions & { closed: boolean }>;
-};
+type Harness = Fakes & { sender: Sender };
 
 let dir = "";
 let harness: Harness | undefined;
@@ -59,108 +31,23 @@ async function start(
   relay: boolean,
   setupTimeoutMs?: number,
   rehostAfterMs?: number,
+  from?: string,
 ): Promise<Harness> {
-  const sent: ClientMessage[] = [];
-  const peers: Harness["peers"] = [];
-  // Wakes a join waiting for its peer, which comes after the signal key's WebCrypto derivation.
-  let peerMade: (() => void) | undefined;
-  const configs: RTCConfiguration[] = [];
-  const listeners: ((message: ServerMessage) => void)[] = [];
-  const opens: (() => void)[] = [];
-  const client: SignalingClient = {
-    send(message) {
-      sent.push(message);
-      return true;
-    },
-    subscribe(listener) {
-      listeners.push(listener);
-      return () => {};
-    },
-    onOpen(listener) {
-      opens.push(listener);
-      return () => {};
-    },
-    onClose() {
-      return () => {};
-    },
-    close() {},
-  };
+  const f = fakes();
   const sender = await createSender({
+    ...f.seams,
     path: join(dir, "file.txt"),
     origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
     relay,
     log() {},
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
     ...(rehostAfterMs !== undefined && { rehostAfterMs }),
-    connect: () => client,
-    rtc: fakeRtc(configs),
-    createPeer(options) {
-      const record = { ...options, closed: false };
-      peers.push(record);
-      // Makes the connection as peer.ts does: with STUN only, through the class it was given.
-      const stun = options.iceServers.map((server) => ({
-        urls: [server.urls].flat().filter((url) => url.startsWith("stun:")),
-      }));
-      new (options.rtc as unknown as new (config: RTCConfiguration) => unknown)({
-        iceServers: stun,
-      });
-      const peer: Peer = {
-        handleRelay: async () => {},
-        answered: false,
-        rejoined() {},
-        close() {
-          record.closed = true;
-        },
-      } as unknown as Peer;
-      peerMade?.();
-      return peer;
-    },
+    ...(from !== undefined && { from }),
   });
-  const receive = (message: ServerMessage) => {
-    for (const listener of listeners) {
-      listener(message);
-    }
-  };
-  const h: Harness = {
-    sender,
-    sent,
-    peers,
-    configs,
-    receive,
-    open() {
-      for (const listener of opens) {
-        listener();
-      }
-    },
-    async join(linkId, attempt) {
-      const hosts = sent.filter((m) => m.t === "host");
-      const last = hosts.at(-1);
-      const turn = last?.t === "host" && (last.turn || (last.turnLinks ?? []).includes(linkId));
-      const before = peers.length;
-      const made = new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("no peer within 5 s")), 5000);
-        peerMade = () => {
-          clearTimeout(timer);
-          peerMade = undefined;
-          resolve();
-        };
-      });
-      receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn });
-      await made;
-      const peer = peers.at(-1);
-      assert.ok(peer && peers.length === before + 1, "a peer was made for the join");
-      return peer;
-    },
-  };
-  harness = h;
-  return h;
+  harness = { ...f, sender };
+  return harness;
 }
-
-test("fidant.se signals where its pages do, and any other origin on its own /signal", () => {
-  assert.equal(signalingUrlFor("https://fidant.se"), "wss://sto.signal.fidant.se/signal");
-  assert.equal(signalingUrlFor("https://localhost:8443"), "wss://localhost:8443/signal");
-  assert.equal(signalingUrlFor("https://fidant.eu"), "wss://fidant.eu/signal");
-});
 
 test("hosts with turn false and no turnLinks without a grant", async () => {
   const h = await start(true);
@@ -208,7 +95,8 @@ test("with the relay allowed, a stall grants the link and the next join connects
   assert.equal(hasTurn(h.configs[1]?.iceServers), true, "TURN from the start");
 });
 
-test("with the relay refused, a stall reports nothing and the deadline reports the path failed", async () => {
+test("with the relay refused, a stall reports nothing and the deadline reports the path failed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await start(false, 50);
   h.open();
   const linkId = h.sender.add("Anna");
@@ -227,7 +115,9 @@ test("with the relay refused, a stall reports nothing and the deadline reports t
   assert.equal(stalled?.stalled, true);
   assert.equal(stalled?.ask, undefined);
 
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  t.mock.timers.tick(49);
+  assert.deepEqual(h.sent.slice(before), [], "nothing before the deadline");
+  t.mock.timers.tick(1);
   assert.deepEqual(h.sent.slice(before), [
     { t: "path", link: linkId, path: "failed" },
     { t: "refuse", link: linkId, attempt: "a1", reason: "drop" },
@@ -245,7 +135,8 @@ test("with the relay refused, a stall reports nothing and the deadline reports t
 
 const ATTEMPT = "AAAAAAAAAAAAAAAAAAAAAA";
 
-test("with the relay refused, a direct route that opens after the stall reports its real path", async () => {
+test("with the relay refused, a direct route that opens after the stall reports its real path", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = await start(false, 50);
   h.open();
   const linkId = h.sender.add("Anna");
@@ -255,21 +146,10 @@ test("with the relay refused, a direct route that opens after the stall reports 
   const before = h.sent.length;
   first.onSetupStalled?.();
   // An open channel that never answers: the transfer stays in flight past the deadline.
-  const channel = Object.assign(new EventTarget(), {
-    readyState: "open",
-    bufferedAmount: 0,
-    bufferedAmountLowThreshold: 0,
-    send() {},
-    close() {},
-  });
-  first.onOpen?.(
-    channel as unknown as RTCDataChannel,
-    {
-      maxMessageSize: 65536,
-      path: Promise.resolve("direct"),
-    } as unknown as Parameters<NonNullable<PeerOptions["onOpen"]>>[1],
-  );
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  first.onOpen?.(silentChannel(), openInfo("direct"));
+  t.mock.timers.tick(100);
+  // Lets the path promise report.
+  await new Promise((resolve) => setImmediate(resolve));
   const after = h.sent.slice(before);
   assert.deepEqual(
     after.filter((m) => m.t === "path"),
@@ -331,6 +211,81 @@ test("removing an active recipient closes its connection once and drops its link
   assert.equal(peer.closed, true);
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
   assert.equal(h.sender.state().recipients.length, 0);
+});
+
+test("allDelivered needs a recipient, and every one delivered", () => {
+  const as = (...statuses: Recipient["status"][]): SenderState => ({
+    recipients: statuses.map((status) => ({ status }) as Recipient),
+  });
+  assert.equal(allDelivered(as()), false);
+  assert.equal(allDelivered(as("delivered", "failed")), false);
+  assert.equal(allDelivered(as("delivered", "receiving")), false);
+  assert.equal(allDelivered(as("delivered", "delivered")), true);
+});
+
+test("connects to the signaling address it was given and builds links on the origin", async () => {
+  let url = "";
+  const client = {
+    send: () => true,
+    subscribe: () => () => {},
+    onOpen: () => () => {},
+    onClose: () => () => {},
+    close() {},
+  } as unknown as SignalingClient;
+  const sender = await createSender({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://sto.signal.fidant.test/signal",
+    log() {},
+    connect(options) {
+      url = options.url;
+      return client;
+    },
+  });
+  try {
+    sender.add("Anna");
+    assert.equal(url, "wss://sto.signal.fidant.test/signal");
+    assert.match(sender.state().recipients[0]?.url ?? "", /^https:\/\/fidant\.test\/r\//);
+  } finally {
+    sender.close();
+  }
+});
+
+test("META carries the type guessed from the file's extension and the sender's name", async () => {
+  const h = await start(false, undefined, undefined, "Anna");
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  const frames: Uint8Array[] = [];
+  let gotTwo: () => void = () => {};
+  const two = new Promise<void>((resolve) => {
+    gotTwo = resolve;
+  });
+  // Takes INIT and META and never answers, so nothing else is sent.
+  const channel = Object.assign(new EventTarget(), {
+    readyState: "open",
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    send(data: Uint8Array) {
+      frames.push(data.slice());
+      if (frames.length === 2) {
+        gotTwo();
+      }
+    },
+    close() {},
+  });
+  peer.onOpen?.(channel as unknown as RTCDataChannel, openInfo("direct"));
+  await two;
+  const [init, meta] = frames as [Uint8Array, Uint8Array];
+  const key = await deriveFileKey(secret, decodeInit(init), ATTEMPT);
+  const frame = await new FrameReader(key, "s").decrypt(meta);
+  assert.equal(frame.kind, SenderKind.META);
+  const decoded = decodeMeta(frame.body);
+  assert.equal(decoded.name, "file.txt");
+  assert.equal(decoded.type, "text/plain");
+  assert.equal(decoded.from, "Anna");
 });
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -10,48 +10,69 @@
 // machine can read it in the process list. A second use of it means someone
 // else traded it, so the command stops. A request is answered only with the
 // page's origin, this server's own Host (against DNS rebinding) and the right
-// token. The server hands the file over once and stops after a few wrong
-// requests.
+// token. The server hands the file over once and stops after a few wrong or
+// missing tokens.
+//
+// The command opens the file once and measures it then. The page gets exactly that many bytes,
+// read from that open file, or a cut answer when the file changed in between.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import {
+  HANDOFF_FILE,
+  HANDOFF_NAME_HEADER,
+  HANDOFF_SESSION,
+  HANDOFF_TOKEN_BYTES,
+} from "@fidant/protocol";
+import { errorReason } from "./printable.ts";
 
-/** Wrong requests the server answers before it gives up on the handoff. */
+/** Wrong or missing tokens the server answers before it gives up on the handoff. */
 export const MAX_REFUSALS = 5;
 
+/** How many bytes of the file the handoff reads at a time. */
+const PIECE = 64 * 1024;
+
 export interface HandoffOptions {
-  path: string;
+  /** The open file. The handoff reads only from it and closes it when it closes. */
+  file: FileHandle;
   name: string;
+  /** The file's size and modification time when the command opened it. */
   size: number;
+  mtimeMs: number;
   /** The Fidant origin whose send page may take the file, like https://fidant.se. */
   origin: string;
 }
 
 /**
- * How a handoff ended: the file was handed over in full, too many wrong requests came, or the
- * address token was used a second time, which means someone else may have the file.
+ * How a handoff ended: the file was handed over in full, too many wrong or missing tokens came, the
+ * address token was used a second time, which means someone else may have the file, the file
+ * changed while it was read, so the page got a cut answer instead of it, or reading the file or the
+ * server itself failed (`Handoff.failure` says which and why).
  */
-export type HandoffEnd = "handed" | "refused" | "reused";
+export type HandoffEnd = "handed" | "refused" | "reused" | "changed" | "failed";
+
+/** Why a handoff ended "failed": reading the file, or the server after it listened, and the error's code. */
+export interface HandoffFailure {
+  during: "read" | "server";
+  reason: string;
+}
 
 export interface Handoff {
   port: number;
   /** The token in the address. It works for one GET /session only. */
   token: string;
-  /** Settles once the file was handed over in full, after too many wrong requests, or on a reuse. */
+  /** Settles once the file was handed over in full, after too many wrong or missing tokens, on a reuse, a change or a failure. */
   done: Promise<HandoffEnd>;
+  /** Set when the handoff ended "failed". */
+  readonly failure: HandoffFailure | undefined;
   close(): Promise<void>;
 }
 
-/** 32 random bytes as unpadded base64url: 43 characters. */
+/** HANDOFF_TOKEN_BYTES random bytes as unpadded base64url: 43 characters. */
 export function newToken(): string {
-  return randomBytes(32).toString("base64url");
-}
-
-/** The send page's address with the handoff in its fragment. */
-export function handoffUrl(origin: string, port: number, token: string): string {
-  return `${origin}/send/file#local=${port}.${token}`;
+  return randomBytes(HANDOFF_TOKEN_BYTES).toString("base64url");
 }
 
 function sameToken(given: string, token: string): boolean {
@@ -67,6 +88,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   let refusals = 0;
   let handed = false;
   let ended = false;
+  let failure: HandoffFailure | undefined;
   let settle: (end: HandoffEnd) => void = () => {};
   const done = new Promise<HandoffEnd>((resolve) => {
     settle = resolve;
@@ -79,8 +101,21 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
     settle(how);
   }
 
-  function refuse(res: ServerResponse, status: number) {
-    res.writeHead(status, { "cache-control": "no-store" }).end();
+  function fail(during: HandoffFailure["during"], error: unknown) {
+    if (!ended) {
+      failure = { during, reason: errorReason(error) };
+      end("failed");
+    }
+  }
+
+  /** An empty answer that doesn't count toward the refusals. */
+  function answer(res: ServerResponse, status: number, headers: Record<string, string> = {}) {
+    res.writeHead(status, { "cache-control": "no-store", ...headers }).end();
+  }
+
+  /** An empty 403 for a wrong or missing token, which counts toward the refusals. */
+  function refuse(res: ServerResponse) {
+    answer(res, 403);
     refusals += 1;
     if (refusals >= MAX_REFUSALS) {
       end("refused");
@@ -92,15 +127,21 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
     return auth.startsWith("Bearer ") ? auth.slice(7) : "";
   }
 
+  // Only a wrong or missing token counts toward MAX_REFUSALS, since only a token can be
+  // guessed. A wrong Host, path, Origin or method, a preflight, a request after the end and a
+  // second fetch while the file is on its way never do, so a stray request from another page
+  // or program can't end the handoff before its own page takes the file.
   function handle(req: IncomingMessage, res: ServerResponse) {
     const { port } = server.address() as AddressInfo;
     // Only this server's own name: a page whose host name points at 127.0.0.1 is refused.
     if (req.headers.host !== `127.0.0.1:${port}`) {
-      return refuse(res, 421);
+      return answer(res, 421);
     }
-    const known = req.url === "/session" || req.url === "/file";
-    if (!known || req.headers.origin !== options.origin || ended) {
-      return refuse(res, known ? 403 : 404);
+    if (req.url !== HANDOFF_SESSION && req.url !== HANDOFF_FILE) {
+      return answer(res, 404);
+    }
+    if (req.headers.origin !== options.origin || ended) {
+      return answer(res, 403);
     }
     const cors = {
       "access-control-allow-origin": options.origin,
@@ -121,60 +162,130 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
         .end();
       return;
     }
+    if (req.method !== "GET") {
+      // Before any token is read, so no other method trades the address token or uses it up.
+      return answer(res, 405, { allow: "GET" });
+    }
     const given = bearer(req);
-    if (req.url === "/session") {
-      if (req.method !== "GET" || !sameToken(given, token)) {
-        return refuse(res, 403);
+    if (req.url === HANDOFF_SESSION) {
+      if (!sameToken(given, token)) {
+        return refuse(res);
       }
       if (session) {
         // The address token was traded before: by this page, which never trades twice, or by
         // someone who read it in the process list. Either way the file may not be safe, so the
         // command stops, also while a download is under way (closing the server cuts it).
-        res.writeHead(403, { "cache-control": "no-store" }).end();
+        answer(res, 403);
         return end("reused");
       }
       session = newToken();
       res.writeHead(200, { ...cors, "content-type": "text/plain; charset=utf-8" }).end(session);
       return;
     }
-    if (req.method !== "GET" || handed || !session || !sameToken(given, session)) {
-      return refuse(res, 403);
+    if (!session || !sameToken(given, session)) {
+      return refuse(res);
+    }
+    if (handed) {
+      // The right session token while the file is on its way: the page asked again. Not a guess.
+      return answer(res, 403);
     }
     handed = true;
     res.writeHead(200, {
       ...cors,
-      "access-control-expose-headers": "x-fidant-name",
+      "access-control-expose-headers": HANDOFF_NAME_HEADER,
       "content-type": "application/octet-stream",
       "content-length": String(options.size),
-      "x-fidant-name": encodeURIComponent(options.name),
+      [HANDOFF_NAME_HEADER]: encodeURIComponent(options.name),
     });
-    const file = createReadStream(options.path);
-    file.on("error", () => res.destroy());
+    // At once, so a page whose file changed always sees this answer cut short, however small.
+    res.flushHeaders();
     res.on("close", () => {
       if (res.writableFinished) {
         end("handed");
       } else {
-        // The download broke off: the holder of the session token may ask again.
+        // The download broke off, or the file changed: the holder of the session token may ask
+        // again, unless the handoff has ended.
         handed = false;
-        file.destroy();
       }
     });
-    file.pipe(res);
+    // Only the file can make this fail: a page that breaks off the download just stops the loop.
+    serve(res).catch((error: unknown) => {
+      res.destroy();
+      fail("read", error);
+    });
+  }
+
+  /** Waits until the answer takes more bytes or closes. */
+  function writable(res: ServerResponse): Promise<void> {
+    return new Promise((resolve) => {
+      const go = () => {
+        res.off("drain", go);
+        res.off("close", go);
+        resolve();
+      };
+      res.on("drain", go);
+      res.on("close", go);
+    });
+  }
+
+  /**
+   * Sends exactly the bytes measured at the start, read from the file opened then. The last piece
+   * waits until the file proved unchanged, so a changed file never reaches the page in full: the
+   * answer is cut short instead, and the page never takes it as the file.
+   */
+  async function serve(res: ServerResponse) {
+    const { file, size } = options;
+    let position = 0;
+    let last = Buffer.alloc(0);
+    while (position < size && !res.destroyed) {
+      const piece = Buffer.alloc(Math.min(PIECE, size - position));
+      const { bytesRead } = await file.read(piece, 0, piece.length, position);
+      if (res.destroyed) {
+        return; // The page broke off during the read: its answer already closed.
+      }
+      if (bytesRead === 0) {
+        break; // The file shrank.
+      }
+      position += bytesRead;
+      const read = piece.subarray(0, bytesRead);
+      if (position === size) {
+        last = read;
+      } else if (!res.write(read)) {
+        await writable(res);
+      }
+    }
+    const now = await file.stat();
+    if (res.destroyed) {
+      return;
+    }
+    if (position !== size || now.size !== size || now.mtimeMs !== options.mtimeMs) {
+      res.destroy();
+      return end("changed");
+    }
+    res.end(last);
   }
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      // From now on a server error ends the handoff instead of crashing the command.
+      server.on("error", (error) => fail("server", error));
       const { port } = server.address() as AddressInfo;
       resolve({
         port,
         token,
         done,
-        close: () =>
-          new Promise<void>((closed) => {
+        get failure() {
+          return failure;
+        },
+        close: async () => {
+          await new Promise<void>((closed) => {
             server.closeAllConnections();
             server.close(() => closed());
-          }),
+          });
+          await options.file.close();
+        },
       });
     });
   });

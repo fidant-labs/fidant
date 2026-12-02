@@ -20,6 +20,7 @@ import {
   FRAME_VERSION,
   FrameReader,
   FrameWriter,
+  fileProblem,
   HEADER_BYTES,
   hasForbiddenCharacters,
   MAX_CHUNK_BYTES,
@@ -528,6 +529,25 @@ test("META that does not fit throws MetaTooLargeError, and metaFits says so", ()
   assert.equal(metaFits({ ...fits, name: "x".repeat(800) }, "x".repeat(MAX_FROM_LENGTH)), true);
   assert.equal(metaFits({ ...fits, name: "x".repeat(900) }, "x".repeat(MAX_FROM_LENGTH)), false);
   assert.equal(metaFits(fits, "x".repeat(MAX_FROM_LENGTH + 1)), false);
+});
+
+test("fileProblem says why a file can't be offered, as the send page and the command refuse it", () => {
+  const ok = { name: "Årsrapport 2026.pdf", type: "application/pdf", size: 2 ** 40 };
+  assert.equal(fileProblem(ok), "");
+  assert.equal(fileProblem({ ...ok, type: "" }), "");
+  assert.equal(fileProblem({ ...ok, name: "x".repeat(900) }), "");
+  // Forbidden characters in the name or the type, even when it would also be too long.
+  assert.equal(fileProblem({ ...ok, name: "invoice\u202efdp.exe" }), "unsafe");
+  assert.equal(fileProblem({ ...ok, name: "a\nb.txt" }), "unsafe");
+  assert.equal(fileProblem({ ...ok, name: "a   b.txt" }), "unsafe");
+  assert.equal(fileProblem({ ...ok, type: "text/plain\u0000" }), "unsafe");
+  assert.equal(fileProblem({ ...ok, name: `${"x".repeat(1000)}\u0001` }), "unsafe");
+  // What META can't hold: a long name, an empty one, a long type or a size past the padding's range.
+  assert.equal(fileProblem({ ...ok, name: "x".repeat(1000) }), "tooLong");
+  assert.equal(fileProblem({ ...ok, name: "å".repeat(500) }), "tooLong");
+  assert.equal(fileProblem({ ...ok, name: "" }), "tooLong");
+  assert.equal(fileProblem({ ...ok, type: "x".repeat(256) }), "tooLong");
+  assert.equal(fileProblem({ ...ok, size: MAX_PADDABLE_SIZE + 1 }), "tooLong");
 });
 
 test("decodeMeta rejects malformed padding and JSON", () => {

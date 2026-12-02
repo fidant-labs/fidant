@@ -6,7 +6,7 @@ RUN apt-get update \
     systemd systemd-sysv coturn certbot sqlite3 ufw openssl curl iproute2 logrotate \
   && rm -rf /var/lib/apt/lists/* \
   && systemctl disable coturn \
-  # Privileged, like the box: keep agetty off the host's consoles (see box/Dockerfile).
+  # Privileged, so the host's /dev is visible: without the masks agetty would take over the host's consoles.
   && systemctl mask getty.target getty@.service autovt@.service serial-getty@.service console-getty.service \
   && printf '%s\n' '[Unit]' 'Wants=network-online.target' 'After=network-online.target' \
     '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'EnvironmentFile=/relay-config/env' \

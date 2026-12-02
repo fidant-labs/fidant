@@ -43,6 +43,8 @@ export interface Allowed {
    * (a Mailpit ID) only that message's body, without it any part of any such mail.
    */
   mail?: { to: string; notice?: string };
+  /** A post into a chat (decision 0032): the body of a request to exactly this URL on https://hooks.slack.com may carry it. */
+  post?: string;
 }
 
 /** A file size N, found as a whole decimal or hex number (check (i) of 0001). */

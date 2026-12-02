@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { parseServerMessage } from "@fidant/protocol";
+import { HANDOFF_PAGE, HANDOFF_PAGE_SV, parseServerMessage } from "@fidant/protocol";
 import { WebSocket as WsClient } from "ws";
 import { relaySecret } from "./relay-secret.ts";
 import { type Relay, startRelays } from "./relays.ts";
@@ -38,7 +38,11 @@ for (const page of [
   "how/index",
   "sv/index",
   "sv/om/index",
+  "send/index",
+  "send/file/index",
   "send/secret/index",
+  "sv/skicka/index",
+  "sv/skicka/fil/index",
   "sv/skicka/hemlighet/index",
   "sv/sa-fungerar-det/lamnas-kvar/index",
   "404",
@@ -85,6 +89,88 @@ test("serves the front page with security headers", async () => {
     res.headers.get("content-security-policy") ?? "",
     /default-src 'self'; img-src 'self' data:;/,
   );
+});
+
+test("lets only the send page's answer reach 127.0.0.1, for the `fidant` command", async () => {
+  const loopback = "connect-src 'self' https://hooks.slack.com http://127.0.0.1:*";
+  const csp = (headers: IncomingHttpHeaders) => String(headers["content-security-policy"]);
+  for (const path of [
+    HANDOFF_PAGE,
+    HANDOFF_PAGE_SV,
+    "/sv/skicka/fi%6C",
+    "/send/fil%65",
+    "/se%6Ed/file",
+    "/send/./file",
+    "/send/file?x=1",
+  ]) {
+    const res = await rawGet(path);
+    assert.equal(res.status, 200, path);
+    assert.ok(csp(res.headers).endsWith(loopback), path);
+  }
+  const head = await fetch(`${base}${HANDOFF_PAGE}`, { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.ok(head.headers.get("content-security-policy")?.endsWith(loopback));
+  for (const [path, status] of [
+    ["/send", 200],
+    ["/sv/skicka/hemlighet", 200],
+    ["/send/secret", 200],
+    ["/", 200],
+    ["/r/abc", 200],
+    ["/assets/app.js", 200],
+    ["/send/file/", 301],
+    ["/send/file/x", 404],
+    ["/send/file.html", 404],
+    ["/send/fil%E0", 400],
+    ["/assets/missing.js", 404],
+  ] as const) {
+    const res = await rawGet(path);
+    assert.equal(res.status, status, path);
+    assert.ok(!csp(res.headers).includes("127.0.0.1"), path);
+  }
+  const post = await fetch(`${base}${HANDOFF_PAGE}`, { method: "POST" });
+  assert.equal(post.status, 405);
+  assert.ok(!post.headers.get("content-security-policy")?.includes("127.0.0.1"));
+});
+
+test("only the send page's addresses may connect to https://hooks.slack.com", async () => {
+  const csp =
+    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
+  for (const path of [
+    "/send",
+    "/send/file",
+    "/send/secret",
+    "/sv/skicka",
+    "/sv/skicka/fil",
+    "/sv/skicka/hemlighet",
+    "/se%6Ed",
+  ]) {
+    const res = await rawGet(path);
+    assert.equal(res.status, 200, path);
+    const handoff = path === HANDOFF_PAGE || path === HANDOFF_PAGE_SV ? " http://127.0.0.1:*" : "";
+    assert.equal(
+      res.headers["content-security-policy"],
+      `${csp} https://hooks.slack.com${handoff}`,
+      path,
+    );
+  }
+  for (const path of [
+    "/",
+    "/about",
+    "/how",
+    "/sv",
+    "/sv/om",
+    "/send/",
+    "/secret",
+    "/send/secret/x",
+    "/r/abc",
+    "/nope",
+    "/sv/nope",
+    "/assets/app.js",
+    "/favicon.svg",
+  ]) {
+    const res = await rawGet(path);
+    assert.equal(res.headers["content-security-policy"], csp, path);
+  }
 });
 
 test("serves assets with their content type", async () => {
@@ -335,19 +421,13 @@ async function rawSocket(
   return { socket, next };
 }
 
-const iceCases = [
-  { turn: false, allow: true, name: "no" },
-  { turn: true, allow: true, name: "fresh TURN" },
-  { turn: true, allow: false, name: "only STUN" },
+const stunCases = [
+  { stun: undefined, allow: true, name: "no ICE servers" },
+  { stun: ["stun:127.0.0.1:3478", "stun:[::1]:3478"], allow: true, name: "STUN_URLS" },
+  { stun: ["stun:127.0.0.1:3478"], allow: false, name: "STUN_URLS to a send without the relay" },
 ];
-for (const { turn, allow, name } of iceCases) {
-  test(`hands ${name} ICE servers to both ends in joined`, async () => {
-    const secret = "test-secret-do-not-leak";
-    const urls = [
-      "turn:127.0.0.1:3478?transport=udp",
-      "turns:127.0.0.1:5349",
-      "stun:127.0.0.1:3478",
-    ];
+for (const { stun, allow, name } of stunCases) {
+  test(`without a relay list, hands ${name} in joined, with no credentials and no relay up`, async () => {
     const logs: string[] = [];
     const certDir = join(dir, "certs");
     const { server } = await startServer({
@@ -355,7 +435,7 @@ for (const { turn, allow, name } of iceCases) {
       root,
       certDir,
       hosts: ["localhost"],
-      ice: turn ? { urls, secret } : undefined,
+      stun,
       log: (event, fields) => logs.push(JSON.stringify({ event, fields })),
     });
     const opened: WsClient[] = [];
@@ -372,39 +452,18 @@ for (const { turn, allow, name } of iceCases) {
       await host.next();
       guest.socket.send(JSON.stringify({ t: "join", link, attempt }));
       for (const frame of [await guest.next(), await host.next()]) {
-        assert.ok(!frame.includes(secret));
-        const message = parseServerMessage(frame);
-        assert.ok(message?.t === "joined", frame);
-        assert.equal(message.link, link);
-        assert.equal(message.attempt, attempt);
-        assert.equal(message.turn, allow);
-        if (!turn) {
-          assert.deepEqual(message.iceServers, []);
-          continue;
-        }
-        if (!allow) {
-          assert.deepEqual(message.iceServers, [{ urls: ["stun:127.0.0.1:3478"] }]);
-          continue;
-        }
-        assert.equal(message.iceServers.length, 1);
-        const [ice] = message.iceServers;
-        assert.ok(ice && "username" in ice, frame);
-        assert.deepEqual(ice.urls, urls);
-        const expiry = Number(ice.username) - Date.now() / 1000;
-        assert.ok(expiry > 5 * 60 - 60 && expiry <= 5 * 60, String(expiry));
-        assert.match(ice.credential, /^[A-Za-z0-9+/]{27}=$/);
-        for (const line of logs) {
-          assert.ok(!line.includes(secret) && !line.includes(ice.credential), line);
-        }
+        assert.deepEqual(parseServerMessage(frame), {
+          t: "joined",
+          link,
+          attempt,
+          iceServers: stun ? [{ urls: stun }] : [],
+          turn: allow,
+        });
       }
-      // Only a send that could get the relay by allowing it hears that one is up.
       host.socket.send(JSON.stringify({ t: "relay", link: attempt, data: "x" }));
       guest.socket.send(JSON.stringify({ t: "relay", link: attempt, data: "x" }));
       for (const frame of [await guest.next(), await host.next()]) {
-        assert.deepEqual(
-          parseServerMessage(frame),
-          turn && !allow ? { t: "turn-up", link, attempt } : { t: "error", code: "not-on-link" },
-        );
+        assert.deepEqual(parseServerMessage(frame), { t: "error", code: "not-on-link" });
       }
       assert.ok(!logs.join().includes("turn-up"));
     } finally {
@@ -594,6 +653,7 @@ test("hands the first relay up's ICE servers, with its own credentials, in joine
     certDir: join(dir, "certs"),
     hosts: ["localhost"],
     relays,
+    stun: ["stun:other.test:3478"],
     log: (event, fields) => logs.push(JSON.stringify({ event, fields })),
   });
   const opened: WsClient[] = [];
@@ -620,10 +680,19 @@ test("hands the first relay up's ICE servers, with its own credentials, in joine
         ice.credential,
         createHmac("sha1", secret).update(ice.username).digest("base64"),
       );
+      const expiry = Number(ice.username) - Date.now() / 1000;
+      assert.ok(expiry > 5 * 60 - 60 && expiry <= 5 * 60, String(expiry));
       assert.equal(
         relaySecrets.some((secret) => frame.includes(secret) || logs.join().includes(secret)),
         false,
       );
+      assert.ok(
+        logs.some((line) => line.includes('"event":"joined"')),
+        logs.join(),
+      );
+      for (const line of logs) {
+        assert.ok(!line.includes(ice.username) && !line.includes(ice.credential), line);
+      }
     }
   } finally {
     for (const socket of opened) {
@@ -640,6 +709,7 @@ test("says a relay is up, with no credentials, when the list has one and the sen
     certDir: join(dir, "certs"),
     hosts: ["localhost"],
     relays,
+    stun: ["stun:other.test:3478"],
   });
   const opened: WsClient[] = [];
   try {

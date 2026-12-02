@@ -1,27 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fetchLocalFile, parseLocalHandoff, takesHandoff } from "./local-file.ts";
+import { HANDOFF_NAME_HEADER, HANDOFF_SESSION } from "@fidant/protocol";
+import { blocksLoopback, fetchLocalFile, takesHandoff } from "./local-file.ts";
 
 const TOKEN = `${"a".repeat(42)}_`;
-
-test("reads the port and token from the fragment", () => {
-  assert.deepEqual(parseLocalHandoff(`#local=4321.${TOKEN}`), { port: 4321, token: TOKEN });
-});
-
-test("ignores any other fragment", () => {
-  for (const hash of [
-    "",
-    "#",
-    `#local=0.${TOKEN}`,
-    `#local=65536.${TOKEN}`,
-    `#local=4321.${TOKEN}x`,
-    `#local=4321.${TOKEN.slice(1)}`,
-    `#local=4321.${TOKEN}&x=1`,
-    `#other=4321.${TOKEN}`,
-  ]) {
-    assert.equal(parseLocalHandoff(hash), undefined, hash);
-  }
-});
 
 const SESSION = `${"b".repeat(42)}-`;
 
@@ -35,7 +17,7 @@ function command(asked: Asked[], file: () => Response = () => named("data")): ty
   return (async (url: string, init?: RequestInit) => {
     asked.push({ url, init });
     const auth = (init?.headers as Record<string, string> | undefined)?.authorization;
-    if (url.endsWith("/session")) {
+    if (url.endsWith(HANDOFF_SESSION)) {
       return auth === `Bearer ${TOKEN}`
         ? new Response(SESSION)
         : new Response(null, { status: 403 });
@@ -45,7 +27,7 @@ function command(asked: Asked[], file: () => Response = () => named("data")): ty
 }
 
 const named = (body: string) =>
-  new Response(body, { headers: { "x-fidant-name": encodeURIComponent("ä b.txt") } });
+  new Response(body, { headers: { [HANDOFF_NAME_HEADER]: encodeURIComponent("ä b.txt") } });
 
 test("trades the token for a session token, then fetches the file with it", async () => {
   const asked: Asked[] = [];
@@ -82,4 +64,10 @@ test("a handoff is taken only while the person has not acted", () => {
   assert.equal(takesHandoff({ aborted: true, hasRecipients: false, hasFile: false }), false);
   assert.equal(takesHandoff({ aborted: false, hasRecipients: true, hasFile: false }), false);
   assert.equal(takesHandoff({ aborted: false, hasRecipients: false, hasFile: true }), false);
+});
+
+test("only a WebKit browser counts as blocking loopback", () => {
+  assert.equal(blocksLoopback("Apple Computer, Inc."), true);
+  assert.equal(blocksLoopback("Google Inc."), false);
+  assert.equal(blocksLoopback(""), false);
 });

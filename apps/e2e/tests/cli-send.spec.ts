@@ -10,19 +10,23 @@ import { download, sha256Hex, test } from "../src/transfer.ts";
 // The `fidant <file>` command (apps/cli) is a sender itself: with -y it prints one link on stdout
 // and sends the file over WebRTC to the receive page that opens it (decision 0041). The command is
 // a Node process, not a browser, so its `--origin` is a recording proxy in front of the stack
-// (0001's "Signaling frames" point, decision 0043): its reach check and every signaling frame
+// (0001's "Signaling frames" point, decision 0049): its reach check and every signaling frame
 // both ways are recorded as the actor "command", scanned by the leak check and checked against
 // the protocol. Its stdout and stderr are scanned too, in memory, with the link allowed once on
 // stdout. The recipient opens the same link at the stack itself, in a recorded browser.
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
+// FIDANT_E2E_CLI names an installed `fidant` instead, such as one from the release tarball (FID-527).
+const command = process.env.FIDANT_E2E_CLI;
 
 /**
  * Starts the command at `origin`, trusting only the PEM certificate `cert`. `link` resolves with
  * the link it prints; `exited` resolves once the process has ended and its output is complete.
  */
 function startCommand(origin: string, cert: string, path: string) {
-  const child: ChildProcess = spawn(process.execPath, [main, "-y", "--origin", origin, path], {
+  const args = ["-y", "--origin", origin, path];
+  const [file, argv] = command ? [command, args] : [process.execPath, [main, ...args]];
+  const child: ChildProcess = spawn(file, argv, {
     // The proxy's throwaway certificate, not the stack's: the command can reach nothing else.
     env: { ...process.env, NODE_EXTRA_CA_CERTS: cert },
     stdio: ["ignore", "pipe", "pipe"],
@@ -62,7 +66,7 @@ test("the fidant command sends a file to the receive page", async ({
   observed,
   recordingProxy,
 }) => {
-  // The command names the file by its name on disk and gives it no type.
+  // The command names the file by its name on disk and guesses its type from the extension.
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   let command: ReturnType<typeof startCommand> | undefined;

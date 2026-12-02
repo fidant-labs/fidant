@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // fidant <file>: sends the file itself over WebRTC, from a menu in an interactive
 //   terminal (menu.ts, FID-522) or with one printed link otherwise (send.ts).
-// fidant --browser <file>: opens Fidant's send page with the file chosen (handoff.ts).
+// fidant --browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 
-import { execFile } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { handoffUrl, startHandoff } from "./handoff.ts";
+import { hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
+import { isSignalingUrl } from "@fidant/transfer/signaling-list";
+import cli from "../package.json" with { type: "json" };
+import { fileType } from "./file-type.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
-import { printable } from "./printable.ts";
+import { errorReason, printable } from "./printable.ts";
+import { fromProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
 const usage = `Usage: fidant [options] <file>
@@ -21,12 +24,21 @@ one link and sends to whoever opens it first.
 
 Options:
   --to <name>          Add a recipient (repeat for more; menu only)
+  --from <name>        Your name, shown to each recipient (not verified)
   --relay              Allow our relay when a direct connection fails
   -y, --no-interactive Don't open the menu
   --browser            Open Fidant's send page with the file chosen instead
+                       (not in Safari, which can't take it)
   --origin <url>       Fidant to use (default https://fidant.se)
-  --wait <min>         Minutes to wait without the menu (default 10)
+  --signaling <url>    Signaling server to use, like wss://fidant.se/signal
+                       (default: the one the origin's pages name). Links
+                       connect only if the recipients' pages use it too
+  --wait <min>         Minutes to wait for a recipient to start the download
+                       without the menu, or for the page to take the file with
+                       --browser (default 10; at least 1 second, at most 35791
+                       minutes)
   --no-open            With --browser: print the address instead of opening it
+  -V, --version        Show the version
   -h, --help           Show this help
 
 Not in the command yet, but on the send page:
@@ -37,32 +49,21 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-function openBrowser(url: string) {
-  const [command, args] =
-    process.platform === "darwin"
-      ? ["open", [url]]
-      : process.platform === "win32"
-        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
-        : ["xdg-open", [url]];
-  execFile(command, args, (error) => {
-    if (error) {
-      console.error(`Could not open a browser. Open this address yourself:\n  ${url}`);
-    }
-  });
-}
-
 function parse() {
   try {
     return parseArgs({
       options: {
         origin: { type: "string" },
+        signaling: { type: "string" },
         wait: { type: "string" },
         to: { type: "string", multiple: true },
+        from: { type: "string" },
         relay: { type: "boolean" },
         "no-interactive": { type: "boolean", short: "y" },
         browser: { type: "boolean" },
         "no-open": { type: "boolean" },
         help: { type: "boolean", short: "h" },
+        version: { type: "boolean", short: "V" },
       },
       allowPositionals: true,
     });
@@ -76,10 +77,12 @@ if (values.help) {
   console.log(usage);
   process.exit(0);
 }
-// "send" stays as the spike's spelling; a file named send is ./send.
-const files = positionals[0] === "send" ? positionals.slice(1) : positionals;
+if (values.version) {
+  console.log(cli.version);
+  process.exit(0);
+}
 const sending = !values.browser;
-if (files.length !== 1) {
+if (positionals.length !== 1) {
   fail(`name one file.\n\n${usage}`);
 }
 if (!values.browser && values["no-open"]) {
@@ -95,6 +98,12 @@ if (values.browser) {
   if (ignored.length > 0) {
     fail(`${ignored.join(", ")} can't be used with --browser: choose that on the send page.`);
   }
+  if (values.signaling !== undefined) {
+    fail("--signaling can't be used with --browser: the send page uses its own signaling server.");
+  }
+  if (values.from !== undefined) {
+    fail("--from can't be used with --browser: type your name on the send page.");
+  }
 }
 
 let origin: string;
@@ -108,64 +117,80 @@ try {
   fail("--origin must be an https:// origin, like https://fidant.se");
 }
 
-const waitMs = waitMilliseconds(values.wait ?? "10");
-if (waitMs === undefined) {
-  fail("--wait must be a positive number of minutes, at most 35791");
+if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
+  fail("--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal");
 }
 
-const path = resolve(files[0] as string);
-const info = await stat(path).catch(() => fail(`cannot read ${printable(path)}`));
+const waitMs = waitMilliseconds(values.wait ?? "10");
+if (waitMs === undefined) {
+  fail("--wait must be at least 1 second and at most 35791 minutes");
+}
+
+const path = resolve(positionals[0] as string);
+const cannotRead = (error: unknown) =>
+  fail(`cannot read ${printable(path)}: ${errorReason(error)}`);
+const info = await stat(path).catch(cannotRead);
 if (!info.isFile()) {
   fail(`${printable(path)} is not a file`);
 }
+// stat needs no read permission: open it once, so an unreadable file is refused now, in every mode,
+// and not after the address or link is out. Only after the file check, since a FIFO would block.
+await open(path)
+  .then((handle) => handle.close())
+  .catch(cannotRead);
 
 const relay = values.relay ?? false;
 const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
+// As the send page trims it; one name for the whole run.
+const from = values.from?.trim() ?? "";
 const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
 if (sending && !menuOpen && names.length > 0) {
   fail("--to needs the menu; without it the command makes one link.");
 }
+if (sending && menuOpen && values.wait !== undefined) {
+  // The menu waits until the sender quits; taking --wait here would silently drop it.
+  fail("--wait only applies without the menu (-y).");
+}
 
 if (sending) {
-  const { checkReach } = await import("./reach.ts");
-  const problem = await checkReach(origin);
+  // As the send page checks a chosen file, before anything goes over the network.
+  // With --browser, browser-command.ts checks it with fileProblem and no type, as the page does
+  // for a handed file.
+  const name = basename(path);
+  const type = fileType(name);
+  if (hasForbiddenCharacters(name)) {
+    fail(
+      "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
+    );
+  }
+  if (!metaFits({ name, type, size: info.size })) {
+    fail("This file name is too long to send. Rename the file and try again.");
+  }
+  const problem = fromProblem({ name, type, size: info.size }, from);
   if (problem) {
     fail(problem);
   }
-}
-if (sending && menuOpen) {
-  const { runMenu } = await import("./menu.ts");
-  process.exit(await runMenu({ path, origin, relay, names }));
-}
-if (sending) {
+  const { checkReach } = await import("./reach.ts");
+  const unreachable = await checkReach(origin);
+  if (unreachable) {
+    fail(unreachable);
+  }
+  // Links stay on the origin; only the socket goes where its pages connect.
+  const { findSignaling } = await import("./signaling.ts");
+  const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
+  if ("problem" in found) {
+    fail(found.problem);
+  }
+  const signalingUrl = found.url;
+  if (menuOpen) {
+    const { runMenu } = await import("./menu.ts");
+    process.exit(
+      await runMenu({ path, size: info.size, origin, signalingUrl, relay, names, from }),
+    );
+  }
   const { runSend } = await import("./send-command.ts");
-  process.exit(await runSend({ path, origin, waitMs, relay }));
+  process.exit(await runSend({ path, origin, signalingUrl, waitMs, relay, from }));
 }
 
-const handoff = await startHandoff({ path, name: basename(path), size: info.size, origin });
-const url = handoffUrl(origin, handoff.port, handoff.token);
-const timer = setTimeout(() => {
-  console.error("fidant: no browser took the file in time.");
-  void handoff.close().then(() => process.exit(1));
-}, waitMs);
-
-if (values["no-open"]) {
-  console.log(`Open this address in your browser:\n  ${url}`);
-} else {
-  console.log(`Opening ${origin} in your browser with ${printable(basename(path))}…`);
-  openBrowser(url);
-}
-
-const end = await handoff.done;
-clearTimeout(timer);
-await handoff.close();
-if (end === "refused") {
-  fail("too many wrong requests; stopped.");
-}
-if (end === "reused") {
-  fail("the address was used twice, so someone else may have read it and taken the file; stopped.");
-}
-// The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
-console.log(
-  "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.",
-);
+const { runBrowser } = await import("./browser-command.ts");
+process.exit(await runBrowser({ path, origin, waitMs, open: !values["no-open"] }));

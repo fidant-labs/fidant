@@ -56,8 +56,22 @@ const PAGES = [
   "/sv/sakerhet",
   "/sv/villkor",
 ];
+// The send page posts a link through Slack's response_url (decision 0032, "The post").
+const SEND = [
+  "/pages/send/index.html",
+  "/pages/send/file/index.html",
+  "/pages/send/secret/index.html",
+  "/pages/sv/skicka/index.html",
+  "/pages/sv/skicka/fil/index.html",
+  "/pages/sv/skicka/hemlighet/index.html",
+];
+// HANDOFF_PAGE and HANDOFF_PAGE_SV in @fidant/protocol: the two pages that may reach the `fidant`
+// command on 127.0.0.1 (a Swedish browser is sent from the first to the second with its fragment).
+const SEND_PAGE = "/send/file";
+const SEND_PAGE_SV = "/sv/skicka/fil";
+const LOOPBACK = " http://127.0.0.1:*";
 const RELAY_SECRET = "/relay-secret/";
-const KINDS = ["receive", "page"];
+const KINDS = ["receive", "page", "send"];
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -72,7 +86,7 @@ const TYPES = {
 };
 const HEADERS = {
   "content-security-policy":
-    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://sto.signal.fidant.se http://127.0.0.1:*",
+    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' wss://sto.signal.fidant.se",
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "strict-transport-security": "max-age=31536000; includeSubDomains",
@@ -149,7 +163,7 @@ function decide(uri) {
       return { kind: "moved", location: target };
     }
     return {
-      kind: "page",
+      kind: target === SEND_PAGE || target === SEND_PAGE_SV ? "send" : "page",
       uri: target === "/" ? "/pages/index.html" : `/pages${target}/index.html`,
     };
   }
@@ -254,8 +268,18 @@ function viewerResponse(request, response) {
     response.statusDescription = "Not Found";
   }
   const headers = withHeaders(response.headers);
+  const page = kind === "page" || kind === "send";
+  const served = decision.kind === "page" || decision.kind === "send" ? decision.uri : request.uri;
+  if (page && SEND.includes(served)) {
+    headers["content-security-policy"] = {
+      value: `${HEADERS["content-security-policy"]} https://hooks.slack.com`,
+    };
+  }
   const type = kind === "file" ? TYPES[decision.ext] : TYPES[".html"];
   headers["content-type"] = { value: type || "application/octet-stream" };
+  if (kind === "send") {
+    headers["content-security-policy"].value += LOOPBACK;
+  }
   if (kind === "receive") {
     const vary = headers.vary ? `${headers.vary.value}, accept-language` : "accept-language";
     headers.vary = { value: vary };

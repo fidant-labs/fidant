@@ -5,11 +5,11 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { createServer, type Server } from "node:https";
 import { type BlockList, isIP } from "node:net";
 import { extname, join, resolve, sep } from "node:path";
+import { HANDOFF_PAGES } from "@fidant/protocol";
 import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
 import { attachSignaling, type Logger } from "./signaling.ts";
 import { type Slack, slackAnswer, slackBodyCap } from "./slack.ts";
-import { hasTurn, type IceConfig, iceServersFor } from "./turn.ts";
 
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -24,12 +24,32 @@ const contentTypes: Record<string, string> = {
   ".xml": "application/xml; charset=utf-8",
 };
 
+const csp =
+  "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
+
 const securityHeaders = {
-  "content-security-policy":
-    // 127.0.0.1 only for a file the `fidant` command hands the send page (apps/cli).
-    "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self' http://127.0.0.1:*",
+  "content-security-policy": csp,
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
+};
+
+/** The send page posts a link through Slack's response_url (decision 0032, "The post"). */
+const sendPages = new Set([
+  "/send",
+  "/send/file",
+  "/send/secret",
+  "/sv/skicka",
+  "/sv/skicka/fil",
+  "/sv/skicka/hemlighet",
+]);
+const sendPageHeaders = {
+  ...securityHeaders,
+  "content-security-policy": `${securityHeaders["content-security-policy"]} https://hooks.slack.com`,
+};
+/** The send-a-file page, in English and Swedish, alone may also reach 127.0.0.1, for a file the `fidant` command hands it (apps/cli). */
+const handoffPageHeaders = {
+  ...sendPageHeaders,
+  "content-security-policy": `${sendPageHeaders["content-security-policy"]} http://127.0.0.1:*`,
 };
 
 /** Lowercase segments only, so a redirect built from it can never name another host. */
@@ -60,6 +80,7 @@ export function serveStatic(root: string) {
     status: number,
     file: string,
     headers: Record<string, string> = {},
+    security: Record<string, string> = securityHeaders,
   ): Promise<void> => {
     try {
       const body = await readFile(file);
@@ -69,7 +90,7 @@ export function serveStatic(root: string) {
           ? "public, max-age=31536000, immutable"
           : "no-cache",
         ...headers,
-        ...securityHeaders,
+        ...security,
       });
       res.end(body);
     } catch {
@@ -121,7 +142,12 @@ export function serveStatic(root: string) {
       const target = moved[path] ?? path;
       if (await isFile(join(base, pageFile(target)))) {
         if (target === pathname) {
-          await send(res, 200, join(base, pageFile(target)));
+          const security = HANDOFF_PAGES.includes(target)
+            ? handoffPageHeaders
+            : sendPages.has(target)
+              ? sendPageHeaders
+              : securityHeaders;
+          await send(res, 200, join(base, pageFile(target)), {}, security);
         } else {
           res.writeHead(301, { location: target + url.search, ...securityHeaders }).end();
         }
@@ -267,7 +293,7 @@ export function startServer(options: {
   root: string | undefined;
   certDir: string;
   hosts: string[];
-  ice?: IceConfig | undefined;
+  stun?: string[] | undefined;
   relays?: Relays | undefined;
   log?: Logger;
   mail?: { send: Mailer; origin: string } | undefined;
@@ -292,11 +318,11 @@ export function startServer(options: {
       ),
     ),
   );
+  const stunServers = options.stun?.length ? [{ urls: options.stun }] : [];
   const signaling = attachSignaling(server, {
     log: options.log ?? (() => {}),
-    iceServers: (turn) =>
-      options.relays ? options.relays.ice(turn) : iceServersFor(options.ice, Date.now(), turn),
-    relayUp: () => (options.relays ? options.relays.up() : hasTurn(options.ice)),
+    iceServers: (turn) => (options.relays ? options.relays.ice(turn) : stunServers),
+    relayUp: () => options.relays?.up() ?? false,
     mail: options.mail,
     siteOrigin: options.siteOrigin,
     proxies: options.proxies,
