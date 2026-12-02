@@ -1372,6 +1372,10 @@ export const sv: Messages = {
               "Om du körde fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa och använda tills sidan har laddats (i Safari tills kommandot stoppas). I kommandots minne tills det avslutas filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan det skickar filen en bit av den. I Safari troligen adressen i webbläsarens historik, med ett värde som fungerar tills kommandot stoppas.",
             ],
             [
+              "file",
+              "Om du installerade kommandot fidant från dess release-paket: npm-registret såg din dators adress när du installerade det. npm:s cache på din dator behåller paketen tills du rensar den, och npm:s logg behåller installationens kommandorad tills npm har skrivit 10 nyare loggar och körs igen.",
+            ],
+            [
               "secret",
               "Hemligheten, i sin textruta tills du stänger fliken. Webbläsaren kan också spara den med sessionen, för att återställa den efter en krasch eller en återöppnad flik.",
             ],

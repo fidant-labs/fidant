@@ -1421,6 +1421,10 @@ export const en = {
               "If you ran fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read, and use until the page has loaded (in Safari, until the command stops). In the command's memory until it exits, the file's path, name, size and modification time, the two tokens and an open handle to the file, and while it sends the file, a piece of it. In Safari, probably the address in the browser's history, with a token that works until the command stops.",
             ],
             [
+              "file",
+              "If you installed the fidant command from its release tarball: the npm registry saw your computer's address when you installed it. npm's cache on your computer keeps the packages until you clear it, and npm's log keeps the install's command line until npm has written 10 newer logs and runs again.",
+            ],
+            [
               "secret",
               "The secret, in its text box until you close the tab. The browser can also save it with the session, to restore it after a crash or a reopened tab.",
             ],

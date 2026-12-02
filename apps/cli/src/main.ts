@@ -8,6 +8,7 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
+import cli from "../package.json" with { type: "json" };
 import { fileType } from "./file-type.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { errorReason, printable } from "./printable.ts";
@@ -37,6 +38,7 @@ Options:
                        --browser (default 10; at least 1 second, at most 35791
                        minutes)
   --no-open            With --browser: print the address instead of opening it
+  -V, --version        Show the version
   -h, --help           Show this help
 
 Not in the command yet, but on the send page:
@@ -61,6 +63,7 @@ function parse() {
         browser: { type: "boolean" },
         "no-open": { type: "boolean" },
         help: { type: "boolean", short: "h" },
+        version: { type: "boolean", short: "V" },
       },
       allowPositionals: true,
     });
@@ -72,6 +75,10 @@ const { values, positionals } = parse();
 
 if (values.help) {
   console.log(usage);
+  process.exit(0);
+}
+if (values.version) {
+  console.log(cli.version);
   process.exit(0);
 }
 const sending = !values.browser;
