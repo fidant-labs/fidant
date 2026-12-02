@@ -1,24 +1,37 @@
-// The terminal side of `fidant send`: prints the link on stdout and status and
+// The terminal side of `fidant <file>` without the menu (-y): prints the link on stdout and status and
 // progress on stderr, and turns the outcome into an exit code.
 
+import { formatBytes } from "./menu-view.ts";
 import { printable } from "./printable.ts";
 import { send } from "./send.ts";
+import type { SenderSeams } from "./sender.ts";
 
-function megabytes(bytes: number): string {
-  return `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
+/** Where the command writes: the link to `out`, everything else to `err`. */
+export type SendIO = {
+  out(line: string): void;
+  err: { write(text: string): void; isTTY?: boolean };
+};
+
+const processIO: SendIO = {
+  out: (line) => console.log(line),
+  err: process.stderr,
+};
 
 export async function runSend(options: {
   path: string;
   origin: string;
   signalingUrl: string;
-  /** How long to wait while nobody is on the link, validated by waitMilliseconds. */
+  /** How long to wait for a recipient to start the download (see send.ts), validated by waitMilliseconds. */
   waitMs: number;
   relay?: boolean;
   /** The sender's own name, checked by fromProblem. */
   from?: string;
+  /** For tests: stdout and stderr, and the sender's seams. */
+  io?: SendIO;
+  sender?: SenderSeams;
 }): Promise<number> {
-  const log = (line: string) => console.error(printable(line));
+  const { out, err } = options.io ?? processIO;
+  const log = (line: string) => err.write(`${printable(line)}\n`);
   let shown = -1;
   const outcome = await send({
     path: options.path,
@@ -28,23 +41,25 @@ export async function runSend(options: {
     ...(options.from && { from: options.from }),
     waitMs: options.waitMs,
     log,
+    ...(options.sender && { sender: options.sender }),
     onLink(url) {
       // The link carries the recipient's key (FID-516): it goes to stdout only, once.
-      console.log(url);
+      out(url);
       log("Send this link to the recipient. Waiting for them to open it…");
     },
     onProgress(sent, size) {
       const percent = size === 0 ? 100 : Math.floor((sent / size) * 100);
-      if (process.stderr.isTTY) {
-        process.stderr.write(`\rSent ${megabytes(sent)} of ${megabytes(size)} (${percent}%)`);
+      if (err.isTTY) {
+        // \x1b[K clears what a longer line before it left at the end.
+        err.write(`\rSent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)\x1b[K`);
       } else if (percent >= shown + 10 || (percent === 100 && shown !== 100)) {
         shown = percent;
-        log(`Sent ${megabytes(sent)} of ${megabytes(size)} (${percent}%)`);
+        log(`Sent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)`);
       }
     },
   });
-  if (process.stderr.isTTY) {
-    process.stderr.write("\n");
+  if (err.isTTY) {
+    err.write("\n");
   }
   switch (outcome) {
     case "delivered":

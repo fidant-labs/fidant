@@ -32,6 +32,12 @@ test("--browser refuses the sender's own options instead of ignoring them", asyn
   }
 });
 
+test("send is not a subcommand: it counts as a second file", async () => {
+  const result = await run(["send", ...UNREACHABLE, main]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /name one file/);
+});
+
 test("--to without the menu is refused before the server is checked", async () => {
   const result = await run(["--to", "Anna", ...UNREACHABLE, main]);
   assert.equal(result.code, 1);
