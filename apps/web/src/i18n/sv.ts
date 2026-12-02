@@ -125,7 +125,7 @@ const traces: TraceTexts = {
         ? later
           ? `En rad om att den här sidan var borta på länk-ID ${id(link)}, om mottagarens sida fortfarande är kvar. Vår server skriver den när den släpper den här sidans länkar.`
           : `En rad om att den här sidan var borta på länk-ID ${id(link)}, eftersom mottagarens sida fortfarande var kvar.`
-        : `En rad om att avsändarens sida var borta på länk-ID ${id(link)}.`,
+        : `En rad om att avsändaren var borta på länk-ID ${id(link)}.`,
     logHostClosed: ({ links }) =>
       links === undefined
         ? "En rad om att den här sidans anslutning stängdes, med hur många länkar den hade, om den hade några, utan deras ID."
@@ -686,7 +686,7 @@ export const sv: Messages = {
       },
       unknown: {
         title: "Länken är inte aktiv",
-        body: "Filen kommer direkt från avsändarens webbläsare, så länken fungerar bara medan avsändaren har sidan öppen. Be om en ny länk.",
+        body: "Filen kommer direkt från avsändaren, så länken fungerar bara medan avsändaren är ansluten. Be om en ny länk.",
       },
       unbound: {
         title: "Länken fungerar inte längre",
@@ -722,7 +722,7 @@ export const sv: Messages = {
       },
       senderBusy: {
         title: "Länken är upptagen",
-        body: "Avsändarens sida har kanske inte märkt att anslutningen bröts, eller så är länken öppen i en annan flik. Stäng andra flikar med länken, vänta en stund och försök igen. Nedladdningen fortsätter där den avbröts om det går.",
+        body: "Avsändaren har kanske inte märkt att anslutningen bröts, eller så är länken öppen i en annan flik. Stäng andra flikar med länken, vänta en stund och försök igen. Nedladdningen fortsätter där den avbröts om det går.",
       },
       checksum: {
         title: "Filen kom inte fram oskadd",
@@ -731,7 +731,7 @@ export const sv: Messages = {
       },
       invalid: {
         title: "Något gick fel med överföringen",
-        body: "Avsändarens webbläsare skickade data som vi inte kunde läsa, så ingenting sparades.",
+        body: "Avsändaren skickade data som vi inte kunde läsa, så ingenting sparades.",
         detail:
           "En del av överföringen från avsändaren gick inte att dekryptera eller följde inte överföringsformatet.",
       },
@@ -764,8 +764,8 @@ export const sv: Messages = {
         body: "Ladda om sidan för att ta emot filen.",
       },
       senderOutdated: {
-        title: "Avsändarens sida är inaktuell",
-        body: "Det är inget fel på filen. Be avsändaren att ladda om sin sida och skicka en ny länk till dig.",
+        title: "Avsändarens Fidant är inaktuell",
+        body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppdatera kommandot fidant, och skicka en ny länk till dig.",
       },
     },
   },

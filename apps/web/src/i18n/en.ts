@@ -167,7 +167,7 @@ const traces: TraceTexts = {
         ? later
           ? `A line that this page was gone on link ID ${id(link)}, if the recipient's page is still there. Our server writes it when it lets go of this page's links.`
           : `A line that this page was gone on link ID ${id(link)}, because the recipient's page was still there.`
-        : `A line that the sender's page was gone on link ID ${id(link)}.`,
+        : `A line that the sender was gone on link ID ${id(link)}.`,
     logHostClosed: ({ links }) =>
       links === undefined
         ? "A line that this page's connection closed, with how many links it held, if it held any, and without their IDs."
@@ -737,7 +737,7 @@ export const en = {
       },
       unknown: {
         title: "This link isn't active",
-        body: "The file comes straight from the sender's browser, so the link only works while they have the page open. Ask them for a new link.",
+        body: "The file comes straight from the sender, so the link only works while they stay connected. Ask them for a new link.",
       },
       unbound: {
         title: "This link no longer works",
@@ -773,7 +773,7 @@ export const en = {
       },
       senderBusy: {
         title: "This link is busy",
-        body: "The sender's page may not have noticed that the connection dropped, or the link is open in another tab. Close any other tab with this link, wait a moment and try again. The download continues where it stopped if it can.",
+        body: "The sender may not have noticed that the connection dropped, or the link is open in another tab. Close any other tab with this link, wait a moment and try again. The download continues where it stopped if it can.",
       },
       checksum: {
         title: "The file didn't arrive intact",
@@ -782,7 +782,7 @@ export const en = {
       },
       invalid: {
         title: "Something went wrong with the transfer",
-        body: "The sender's browser sent data we couldn't read, so nothing was saved.",
+        body: "The sender sent data we couldn't read, so nothing was saved.",
         detail: "A frame from the sender failed to decrypt or broke the transfer format.",
       },
       save: {
@@ -814,8 +814,8 @@ export const en = {
         body: "Reload the page to receive the file.",
       },
       senderOutdated: {
-        title: "The sender's page is out of date",
-        body: "Nothing is wrong with the file. Ask the sender to reload their page and send you a new link.",
+        title: "The sender's Fidant is out of date",
+        body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or update the fidant command, and send you a new link.",
       },
     },
   },
