@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Recipient } from "@fidant/transfer/sender-state";
+import { upgradeHow } from "./install.ts";
 import { initialMenu } from "./menu-state.ts";
 import { ansi, formatBytes, plain, recipientStatus, render } from "./menu-view.ts";
 
 const file = { name: "dump.sql", size: 2_000_000 };
+const upgrade = upgradeHow("brew");
 
 function recipient(name: string, fields: Partial<Recipient>): Recipient {
   return {
@@ -25,7 +27,9 @@ test("formats sizes", () => {
 });
 
 test("setup shows the relay choice, the recipients and the start button", () => {
-  const text = render({ menu: initialMenu(["Anna"], true), file, style: plain }).join("\n");
+  const text = render({ menu: initialMenu(["Anna"], true), file, style: plain, upgrade }).join(
+    "\n",
+  );
   assert.match(text, /dump\.sql\s+2\.0 MB/);
   assert.match(text, /› Relay\s+\(•\) Use our relay if needed/);
   assert.match(text, /^ {2}From\s+none$/m);
@@ -36,13 +40,14 @@ test("setup shows the relay choice, the recipients and the start button", () => 
 
 test("the From row shows the sender's name, and its line while typing", () => {
   const menu = initialMenu([], false, { from: "Anna" });
-  assert.match(render({ menu, file, style: plain }).join("\n"), /^ {2}From\s+Anna$/m);
-  const selected = render({ menu: { ...menu, cursor: 1 }, file, style: plain }).join("\n");
+  assert.match(render({ menu, file, style: plain, upgrade }).join("\n"), /^ {2}From\s+Anna$/m);
+  const selected = render({ menu: { ...menu, cursor: 1 }, file, style: plain, upgrade }).join("\n");
   assert.match(selected, /^› From\s+Anna$/m);
   const typing = render({
     menu: { ...menu, cursor: 1, editing: "Ann", field: "from" },
     file,
     style: plain,
+    upgrade,
   }).join("\n");
   assert.match(typing, /From: Ann .*Enter saves, Esc cancels, up to 100 characters/);
   assert.match(typing, /\+ Add recipient/);
@@ -50,7 +55,7 @@ test("the From row shows the sender's name, and its line while typing", () => {
 
 test("sending shows the sender's name, fixed", () => {
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0, from: "Anna" };
-  const text = render({ menu, file, sender: { recipients: [] }, style: plain }).join("\n");
+  const text = render({ menu, file, sender: { recipients: [] }, style: plain, upgrade }).join("\n");
   assert.match(text, /From\s+Anna/);
 });
 
@@ -64,14 +69,20 @@ test("sending shows each recipient's state and never a link unless asked", () =>
   };
   const menu = { phase: "sending" as const, relay: true, names: [], cursor: 0 };
   const speeds = new Map([["id-Anna", 41_000_000]]);
-  const text = render({ menu, file, sender, speeds, style: plain }).join("\n");
+  const text = render({ menu, file, sender, speeds, style: plain, upgrade }).join("\n");
   assert.match(text, /Anna\s+█{10}░{10} 50%\s+41 MB\/s\s+\(direct\)/);
   assert.match(text, /Erik\s+delivered ✓ \(relayed\)/);
   assert.match(text, /Build box\s+waiting for them to open the link/);
   assert.match(text, /1 of 3 delivered/);
   assert.doesNotMatch(text, /secret-/);
 
-  const shown = render({ menu: { ...menu, shown: "id-Erik" }, file, sender, style: plain });
+  const shown = render({
+    menu: { ...menu, shown: "id-Erik" },
+    file,
+    sender,
+    style: plain,
+    upgrade,
+  });
   assert.ok(shown.some((line) => line.includes("#secret-Erik")));
   assert.ok(!shown.some((line) => line.includes("#secret-Anna")));
 });
@@ -80,7 +91,7 @@ test("a stalled recipient with the relay off says why", () => {
   const sender = { recipients: [recipient("Anna", { status: "connecting", stalled: true })] };
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
   assert.match(
-    render({ menu, file, sender, style: plain }).join("\n"),
+    render({ menu, file, sender, style: plain, upgrade }).join("\n"),
     /no direct route, and the relay is off/,
   );
 });
@@ -88,9 +99,13 @@ test("a stalled recipient with the relay off says why", () => {
 test("the relay fallback reads as such", () => {
   const menu = { phase: "sending" as const, relay: true, names: [], cursor: 0 };
   const text = (fields: Partial<Recipient>) =>
-    render({ menu, file, sender: { recipients: [recipient("Anna", fields)] }, style: plain }).join(
-      "\n",
-    );
+    render({
+      menu,
+      file,
+      sender: { recipients: [recipient("Anna", fields)] },
+      style: plain,
+      upgrade,
+    }).join("\n");
   assert.match(text({ status: "connecting" }), /Anna\s+connecting…/);
   assert.match(text({ status: "connecting", turn: false, stalled: true }), /the relay is down/);
   assert.match(text({ status: "waiting", relay: true }), /connect through the relay/);
@@ -116,7 +131,7 @@ test("a failed recipient reads in the command's words, not the page's", async ()
   ] as const;
   for (const error of errors) {
     const sender = { recipients: [recipient("Anna", { status: "failed", error })] };
-    const text = render({ menu, file, sender, style: plain }).join("\n");
+    const text = render({ menu, file, sender, style: plain, upgrade }).join("\n");
     assert.doesNotMatch(text, /This page|this page|The recipient's page runs/);
     assert.doesNotMatch(text, /Anna\s+failed$/m, error);
     assert.ok(!text.includes(error), error);
@@ -125,8 +140,8 @@ test("a failed recipient reads in the command's words, not the page's", async ()
     recipients: [recipient("Anna", { status: "failed", error: sst.SENDER_OUTDATED })],
   };
   assert.match(
-    render({ menu, file, sender: outdated, style: plain }).join("\n"),
-    /this command is older/,
+    render({ menu, file, sender: outdated, style: plain, upgrade }).join("\n"),
+    /this command is older than the recipient's page; upgrade it with brew upgrade fidant$/m,
   );
 });
 
@@ -134,9 +149,13 @@ test("a recipient back to waiting after an error says why, with or without a rel
   const sst = await import("@fidant/transfer/sender-state");
   const menu = { phase: "sending" as const, relay: true, names: [], cursor: 0 };
   const text = (fields: Partial<Recipient>) =>
-    render({ menu, file, sender: { recipients: [recipient("Anna", fields)] }, style: plain }).join(
-      "\n",
-    );
+    render({
+      menu,
+      file,
+      sender: { recipients: [recipient("Anna", fields)] },
+      style: plain,
+      upgrade,
+    }).join("\n");
   const dropped =
     /the connection ended while the file was on its way; waiting for them to try again/;
   assert.match(text({ status: "waiting", relay: true, error: sst.INTERRUPTED }), dropped);
@@ -158,12 +177,14 @@ test("names, notices and messages reach the terminal without control or format c
     menu: { ...initialMenu([evil], false), notice: `Copied ${evil}'s link.` },
     file: { name: `${evil}.txt`, size: 1 },
     style: plain,
+    upgrade,
     messages: [`${evil}: the connection closed.`],
   });
   const sending = render({
     menu: { phase: "sending", relay: false, names: [], cursor: 0, from: evil },
     file,
     style: plain,
+    upgrade,
     sender: { recipients: [recipient(evil, {})] },
   });
   for (const line of [...setup, ...sending]) {
@@ -177,10 +198,10 @@ test("names, notices and messages reach the terminal without control or format c
 const secret = { name: "secret.txt", size: 1234, secret: true };
 
 test("a secret's header reads Secret, with no name or size, in both phases", () => {
-  const setup = render({ menu: initialMenu(["Anna"], false), file: secret, style: plain });
+  const setup = render({ menu: initialMenu(["Anna"], false), file: secret, style: plain, upgrade });
   assert.equal(setup[1], "  Secret");
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
-  const sending = render({ menu, file: secret, sender: { recipients: [] }, style: plain });
+  const sending = render({ menu, file: secret, sender: { recipients: [] }, style: plain, upgrade });
   assert.equal(sending[1], "  Secret");
   for (const text of [setup.join("\n"), sending.join("\n")]) {
     assert.doesNotMatch(text, /secret\.txt|1234|1\.2 kB/);
@@ -193,12 +214,12 @@ test("a secret's recipient shows no speed, and its link hint says the secret", (
   };
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0, shown: "id-Anna" };
   const speeds = new Map([["id-Anna", 617]]);
-  const text = render({ menu, file: secret, sender, speeds, style: plain }).join("\n");
+  const text = render({ menu, file: secret, sender, speeds, style: plain, upgrade }).join("\n");
   assert.match(text, /Anna\s+█{10}░{10} 50%\s+\(direct\)/);
   assert.doesNotMatch(text, /\/s/);
   assert.match(text, /This link holds the key to the secret\. s hides it\./);
   assert.match(
-    render({ menu, file, sender, speeds, style: plain }).join("\n"),
+    render({ menu, file, sender, speeds, style: plain, upgrade }).join("\n"),
     /This link holds the key to the file\./,
   );
 });
@@ -207,10 +228,19 @@ test("a secret the connection couldn't carry reads in red, its link still listed
   const sst = await import("@fidant/transfer/sender-state");
   const failed = recipient("Anna", { status: "failed", error: sst.TOO_SMALL_FOR_TEXT });
   const words = "the secret wasn't sent: its length would have shown on this connection";
-  assert.equal(recipientStatus(failed, 1234, undefined, plain, false, "secret"), words);
-  assert.equal(recipientStatus(failed, 1234, undefined, ansi, false, "secret"), ansi.red(words));
+  assert.equal(recipientStatus(failed, 1234, undefined, plain, false, "secret", upgrade), words);
+  assert.equal(
+    recipientStatus(failed, 1234, undefined, ansi, false, "secret", upgrade),
+    ansi.red(words),
+  );
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
-  const text = render({ menu, file: secret, sender: { recipients: [failed] }, style: plain });
+  const text = render({
+    menu,
+    file: secret,
+    sender: { recipients: [failed] },
+    style: plain,
+    upgrade,
+  });
   assert.ok(
     text.some((line) =>
       /^› Anna\s+the secret wasn't sent: its length would have shown on this connection$/.test(
@@ -227,7 +257,7 @@ test("a dropped secret says the secret was on its way", async () => {
     recipients: [recipient("Anna", { status: "waiting", error: sst.INTERRUPTED })],
   };
   assert.match(
-    render({ menu, file: secret, sender, style: plain }).join("\n"),
+    render({ menu, file: secret, sender, style: plain, upgrade }).join("\n"),
     /the connection ended while the secret was on its way; waiting for them to try again/,
   );
 });
