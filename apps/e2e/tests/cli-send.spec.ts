@@ -20,14 +20,16 @@ const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 const command = process.env.FIDANT_E2E_CLI;
 
 /**
- * Starts the command at `origin`, trusting only the PEM certificate `cert`. `link` resolves with
- * the link it prints; `exited` resolves once the process has ended and its output is complete.
+ * Starts the command at `origin`, adding the PEM certificate `cert` to the roots it trusts. `link`
+ * resolves with the link it prints; `exited` resolves once the process has ended and its output is
+ * complete.
  */
 function startCommand(origin: string, cert: string, path: string) {
   const args = ["-y", "--origin", origin, path];
   const [file, argv] = command ? [command, args] : [process.execPath, [main, ...args]];
   const child: ChildProcess = spawn(file, argv, {
-    // The proxy's throwaway certificate, not the stack's: the command can reach nothing else.
+    // The proxy's throwaway certificate, not the stack's: the command doesn't trust the stack's
+    // own certificate, so it reaches the stack only through the proxy.
     env: { ...process.env, NODE_EXTRA_CA_CERTS: cert },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -118,6 +120,24 @@ test("the fidant command sends a file to the receive page", async ({
           record.url === `${proxy.origin}/`,
       ),
       "the reach check was recorded",
+    ).toBe(true);
+    const answered = (url: string, status: number) =>
+      records.some(
+        (record) => record.type === "response" && record.url === url && record.status === status,
+      );
+    expect(answered(`${proxy.origin}/`, 200), "the reach check's response was recorded").toBe(true);
+    expect(
+      records.some(
+        (record) =>
+          record.type === "request" &&
+          record.method === "GET" &&
+          record.url === `${proxy.origin}/signals.json`,
+      ),
+      "the /signals.json request was recorded",
+    ).toBe(true);
+    expect(
+      answered(`${proxy.origin}/signals.json`, 404),
+      "the /signals.json response was recorded",
     ).toBe(true);
     expect(
       records.some((record) => record.type === "request" && record.url === signal),

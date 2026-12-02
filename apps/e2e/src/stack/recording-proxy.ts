@@ -40,7 +40,7 @@ const hopHeaders = new Set([
 ]);
 
 export interface RecordingProxyOptions {
-  /** The origin the proxy forwards to, such as the stack server's `https://127.0.0.1:8443`. */
+  /** The origin the proxy forwards to, such as the stack server's `https://127.0.0.1:8443`. Only `https:` is supported. */
   upstream: string;
   /** The PEM certificate the upstream's certificate is checked against. */
   ca: string | Buffer;
@@ -164,7 +164,7 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
       ?.split(",")
       .map((protocol) => protocol.trim())
       .filter(Boolean);
-    const target = `${upstream.protocol === "http:" ? "ws:" : "wss:"}//${upstream.host}${req.url ?? "/"}`;
+    const target = `wss://${upstream.host}${req.url ?? "/"}`;
     const up = new WebSocket(target, protocols, {
       ca,
       headers: forwardHeaders(req.headers, upstream.host) as Record<string, string>,

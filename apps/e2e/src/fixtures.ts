@@ -50,7 +50,8 @@ interface Fixtures {
    * Starts a recording proxy in front of the stack server for a client outside the browser, such
    * as the `fidant` command, whose records are the actor `name`: saved as `<name>.jsonl`, scanned
    * by the leak check, and with every signaling frame checked against the protocol, the sent ones
-   * only of the types in `sends`. The client opens `origin` and trusts only the PEM file `cert`.
+   * only of the types in `sends`. The client opens `origin` and adds the PEM file `cert` to the
+   * certificates it trusts.
    */
   recordingProxy: (
     name: string,
