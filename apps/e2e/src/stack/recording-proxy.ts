@@ -185,7 +185,6 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
     let down: WebSocket | undefined;
     let upClosed = false;
     let downClosed = false;
-    let closed = false;
     const toDown = (send: (to: WebSocket) => void) => {
       if (down) {
         send(down);
@@ -309,8 +308,7 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
 
     /** Records the socket's end once both sides have closed, after both close frames. */
     function ended(): void {
-      if (upClosed && downClosed && !closed) {
-        closed = true;
+      if (upClosed && downClosed) {
         log.add({ type: "websocket-close", time: now(), url });
       }
     }
