@@ -281,7 +281,7 @@ The send page in secret mode (`/send/secret`) sends a secret the sender types or
 
 ## How the file travels
 
-`packages/transfer/src/peer.ts`, `apps/server/src/turn.ts`, `apps/server/src/relays.ts`, `apps/server/relays.json`, `apps/infra/relay/install.sh`, `apps/infra/box/turnserver.conf`, `apps/infra/box/user-data.sh`, `docs/decisions/0007-turn-relay.md`, `docs/decisions/0010-turn-tls-443.md`, `docs/decisions/0015-relay-switch.md`, `docs/decisions/0019-relay-only-as-fallback.md`
+`packages/transfer/src/peer.ts`, `apps/server/src/turn.ts`, `apps/server/src/relays.ts`, `apps/server/relays.json`, `apps/infra/relay/install.sh`, `docs/decisions/0007-turn-relay.md`, `docs/decisions/0010-turn-tls-443.md`, `docs/decisions/0015-relay-switch.md`, `docs/decisions/0019-relay-only-as-fallback.md`
 
 WebRTC tries the paths in this order, and the sender's page shows which one each connection took:
 
@@ -302,7 +302,7 @@ WebRTC tries the paths in this order, and the sender's page shows which one each
 
 ### The old app box
 
-`apps/infra/box/user-data.sh`, `apps/infra/box/turnserver.conf`, `docs/decisions/0007-turn-relay.md`, `docs/decisions/0010-turn-tls-443.md`
+`docs/decisions/0007-turn-relay.md`, `docs/decisions/0010-turn-tls-443.md`
 
 Until the cutover (FID-263) the site ran on an AWS Lightsail instance in Stockholm, the app box. It stays, with its app stopped, until FID-264 deletes it (planned).
 
