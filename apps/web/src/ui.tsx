@@ -262,21 +262,22 @@ function Choice<T extends string>({
         id={`${id}-button`}
         aria-haspopup="menu"
         aria-expanded={open}
-        commandfor={`${id}-menu`}
-        command="toggle-popover"
+        popovertarget={`${id}-menu`}
         class={`${buttonVariants({ variant: "ghost" })} text-muted-foreground`}
         onKeyDown={(event) => {
+          // The popover's own state: `open` waits for the toggle event and a render.
+          const shown = menu.current?.matches(":popover-open") ?? false;
           if (event.key === "Enter" || event.key === " ") {
             entering.current = true;
           } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            if (open) {
+            if (shown) {
               enter();
             } else {
               entering.current = true;
               trigger.current?.click();
             }
-          } else if (event.key === "Tab" && open) {
+          } else if (event.key === "Tab" && shown) {
             menu.current?.hidePopover();
           }
         }}
@@ -1041,10 +1042,36 @@ export function TraceDrawer({
                   setShown(false);
                 }
               }}
-              // Tabbing out of the drawer closes it, and leaves the focus where it went.
+              // The drawer covers the page, so Tab and Shift+Tab wrap inside it; the panel beside the
+              // page lets Tab move on.
+              onKeyDown={(event) => {
+                if (event.key !== "Tab" || wide) {
+                  return;
+                }
+                const stops = [
+                  ...event.currentTarget.querySelectorAll<HTMLElement>(
+                    "a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])",
+                  ),
+                ].filter((stop) => stop.checkVisibility());
+                const first = stops[0];
+                const last = stops.at(-1);
+                const active = document.activeElement;
+                if (!first || !last) {
+                  return;
+                }
+                if (event.shiftKey && (active === first || active === event.currentTarget)) {
+                  event.preventDefault();
+                  last.focus();
+                } else if (!event.shiftKey && active === last) {
+                  event.preventDefault();
+                  first.focus();
+                }
+              }}
+              // Focus moved onto the page behind the drawer, by a screen reader or a click, closes it
+              // and stays where it went; the Traces button, which opened it, is left out.
               onFocusOut={(event) => {
                 const to = event.relatedTarget as Node | null;
-                if (open && !wide && to && !panel.current?.contains(to)) {
+                if (open && !wide && to && !panel.current?.contains(to) && to !== button.current) {
                   setOpen(false, false);
                 }
               }}
