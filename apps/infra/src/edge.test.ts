@@ -333,23 +333,36 @@ test("only the send page's addresses may also connect to https://hooks.slack.com
   }
 });
 
+const loopback = `${securityHeaders["content-security-policy"]} https://hooks.slack.com http://127.0.0.1:*`;
+
 test("a visitor's x-fidant-page cannot give another page the send page's connect-src", () => {
-  for (const sent of ["page", "receive", "file", "404"]) {
-    for (const target of ["/how", "/nope", "/r/abc", "/pages/how/index.html"]) {
+  const slack = `${securityHeaders["content-security-policy"]} https://hooks.slack.com`;
+  for (const sent of ["page", "receive", "file", "404", "send"]) {
+    for (const target of [
+      "/how",
+      "/nope",
+      "/r/abc",
+      "/pages/how/index.html",
+      "/relay-secret/sto",
+      "/pages/send/index.html",
+    ]) {
       const answer = onResponse(viewer(target, { "x-fidant-page": sent }), 200, {});
+      // Only a visitor who sends the header itself, for the send page's own file path, widens its own 404.
+      const own = target === "/pages/send/index.html" && (sent === "page" || sent === "send");
       assert.equal(
         answer.headers["content-security-policy"]?.value,
-        securityHeaders["content-security-policy"],
+        own ? slack : securityHeaders["content-security-policy"],
         `${sent} ${target}`,
       );
     }
   }
-  // Only a visitor who sends the header itself, for the send page's own file path, widens its own 404.
-  const forged = onResponse(viewer("/pages/send/index.html", { "x-fidant-page": "page" }), 200, {});
-  assert.equal(
-    forged.headers["content-security-policy"]?.value,
-    `${securityHeaders["content-security-policy"]} https://hooks.slack.com`,
-  );
+  // Only the two send-a-file pages' own files can widen their own 404 to 127.0.0.1.
+  for (const target of ["/pages/send/file/index.html", "/pages/sv/skicka/fil/index.html"]) {
+    const page = onResponse(viewer(target, { "x-fidant-page": "page" }), 200, {});
+    assert.equal(page.headers["content-security-policy"]?.value, slack, target);
+    const send = onResponse(viewer(target, { "x-fidant-page": "send" }), 200, {});
+    assert.equal(send.headers["content-security-policy"]?.value, loopback, target);
+  }
 });
 
 test("a visitor's x-fidant-page cannot change what a file is served as", () => {
@@ -474,8 +487,6 @@ test("a cache-control with s-maxage leaves as exactly no-cache, and any other as
     assert.ok(!("cache-control" in onResponse(request, 200, {}).headers), request.uri);
   }
 });
-
-const loopback = `${securityHeaders["content-security-policy"]} https://hooks.slack.com http://127.0.0.1:*`;
 
 test("only the two send-a-file pages' answers may reach 127.0.0.1, whichever request the event carries", () => {
   for (const target of [
