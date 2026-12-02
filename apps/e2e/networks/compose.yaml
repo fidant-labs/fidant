@@ -7,7 +7,7 @@
 #   lb 10.89.3.0/24, internal: alb (.2), signal (.10)
 #
 # Each browser-xx shares the network namespace of net-xx, whose default route is its site's
-# router. The routers NAT onto public, which has no way out, so nothing reaches the internet.
+# router, and so does cli-a1, which runs the `fidant` command at a1's address. The routers NAT onto public, which has no way out, so nothing reaches the internet.
 #
 # Environment: PLAYWRIGHT_VERSION, FIDANT_E2E_REPO (repo path on the host),
 # FIDANT_E2E_RUN_DIR (observations/run), FIDANT_E2E_COTURN_DIR (holds turnserver.conf and the TLS certificate,
@@ -15,7 +15,8 @@
 # FIDANT_E2E_RELAY_DIR (the relay's install.sh inputs in env, and its TLS pair in tls/),
 # FIDANT_E2E_PAGES_DIR (the web build made with SIGNALS_FILE, as the release uploads it),
 # FIDANT_E2E_UID and FIDANT_E2E_GID (the host user, so files in the run dir stay theirs),
-# FIDANT_E2E_NODE_IMAGE (the image node/Dockerfile pins, which pages runs).
+# FIDANT_E2E_NODE_IMAGE (the image node/Dockerfile pins, which pages runs and cli builds on),
+# FIDANT_E2E_CLI_DIR (the files the `fidant` command sends, and the server's certificate).
 name: fidant-e2e
 
 networks:
@@ -137,6 +138,23 @@ services:
   browser-b1:
     <<: *browser
     network_mode: service:net-b1
+
+  # The `fidant` command (apps/cli) at a1's address, started by startCommand in
+  # src/stack/networks.ts with `docker compose exec`. Idle until then.
+  cli-a1:
+    image: fidant-e2e-cli
+    build:
+      context: cli
+      args:
+        NODE_IMAGE: ${FIDANT_E2E_NODE_IMAGE:?}
+    user: ${FIDANT_E2E_UID:?}:${FIDANT_E2E_GID:?}
+    init: true
+    network_mode: service:net-a1
+    working_dir: ${FIDANT_E2E_REPO:?}
+    command: ["sleep", "infinity"]
+    volumes:
+      - ${FIDANT_E2E_REPO:?}:${FIDANT_E2E_REPO:?}:ro
+      - ${FIDANT_E2E_CLI_DIR:?}:/cli
 
   coturn:
     image: fidant-e2e-coturn
