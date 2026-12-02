@@ -701,12 +701,12 @@ export const sv: Messages = {
         body: "Varje länk kan bara vara öppen på ett ställe i taget och tillåter bara några få anslutningsförsök på kort tid. Stäng andra flikar med länken, vänta en halv minut och ladda om den här sidan.",
       },
       offline: {
-        title: "Avsändarens sida är stängd",
-        body: "Filen kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Be om en ny länk.",
+        title: "Avsändaren är inte längre ansluten",
+        body: "Filen kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått den. Be om en ny länk.",
       },
       offlineReceiving: {
-        title: "Avsändarens sida är stängd",
-        body: "Filen kommer direkt från avsändarens webbläsare, så sidan måste vara öppen. Filen kanske inte sparades. Be om en ny länk.",
+        title: "Avsändaren är inte längre ansluten",
+        body: "Filen kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått den. Filen kanske inte sparades. Be om en ny länk.",
       },
       lost: {
         title: "Anslutningen till avsändaren bröts",

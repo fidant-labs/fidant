@@ -752,12 +752,12 @@ export const en = {
         body: "Each link can be open in one place at a time, and allows only a few connection attempts in a short time. Close any other tab with this link, wait half a minute and reload this page.",
       },
       offline: {
-        title: "The sender's page is closed",
-        body: "The file comes straight from their browser, so it has to stay open. Ask them for a new link.",
+        title: "The sender is no longer connected",
+        body: "The file comes straight from the sender, so they have to stay connected until you have it. Ask them for a new link.",
       },
       offlineReceiving: {
-        title: "The sender's page is closed",
-        body: "The file comes straight from their browser, so it has to stay open. The file may not have been saved. Ask them for a new link.",
+        title: "The sender is no longer connected",
+        body: "The file comes straight from the sender, so they have to stay connected until you have it. The file may not have been saved. Ask them for a new link.",
       },
       lost: {
         title: "The connection to the sender was lost",
