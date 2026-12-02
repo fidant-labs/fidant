@@ -99,7 +99,7 @@ for (const { what, size } of cases) {
 // --wait counts the minutes the link may sit idle, and the window starts again when the recipient
 // is offered the file. A recipient who sees Download and never presses it is dropped when it runs
 // out: the command ends with an error and the page says the sender is gone, not that the file was
-// damaged. FID-587: that wording speaks of a page, which the command doesn't have.
+// damaged.
 test("the fidant command drops an offer nobody takes within --wait", async ({
   demo,
   leaks,
@@ -132,7 +132,7 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
     expect(ended.stderr).toContain("Nobody took the file in time.");
     expect(ended.stderr).not.toContain(secret);
     await expect(
-      recipient.getByRole("heading", { name: "The sender's page is closed" }),
+      recipient.getByRole("heading", { name: "The sender is no longer connected" }),
     ).toBeVisible();
     await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
     await expect(recipient.getByText("Something went wrong with the transfer")).toHaveCount(0);
