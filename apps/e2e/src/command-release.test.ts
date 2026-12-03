@@ -16,7 +16,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 
-// The command release (docs/decisions/0063-release-the-command-from-ci.md): these tests fail when the
+// The command release (docs/decisions/0069-release-the-command-from-ci.md): these tests fail when the
 // workflow loses a property that record gives it.
 
 const text = readFileSync(
@@ -72,7 +72,7 @@ test("push runs on main wait for each other, and a pull request's runs never sha
   });
 });
 
-test("the command release has the jobs, order and permissions of 0063", () => {
+test("the command release has the jobs, order and permissions of 0069", () => {
   assert.deepEqual(workflow.permissions, {});
   assert.deepEqual(Object.keys(jobs), ["plan", "build", "brew", "attest", "publish", "verify"]);
   const needs = Object.fromEntries(Object.entries(jobs).map(([id, job]) => [id, job.needs ?? []]));

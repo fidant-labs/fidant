@@ -32,6 +32,9 @@ function markerVersion(payload: Payload): number | undefined {
 /** FRAME_VERSION in packages/transfer/src/frames.ts. */
 const FRAME_VERSION = 4;
 
+/** SETUP_TIMEOUT_MS in packages/transfer/src/sender-state.ts: the sender unbinds a joiner whose connection hasn't opened by then. */
+const SETUP_TIMEOUT_MS = 20_000;
+
 const marker = (version: number): Payload => ({
   kind: "ice",
   candidate: {
@@ -272,15 +275,19 @@ test.describe("pages of different versions", () => {
     leaks,
     canary,
   }) => {
-    test.setTimeout(60_000);
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 1000 }));
     const sender = await blobActor(actor, "sender");
+    // The deadline is the sender page's timer, so the test moves that page's clock to it.
+    await sender.clock.install();
     await openSend(sender, file);
     const name = makeName(leaks, canary, "Anna");
     const link = await addRecipient(leaks, sender, name);
     const { linkId, seal } = signalsOf(link);
     const { page } = await actor("forger");
     await page.goto("/");
+    const now = () => sender.evaluate(() => performance.now());
+    // The sender sees the join after this, so its deadline is at least SETUP_TIMEOUT_MS later.
+    const beforeJoin = await now();
     const attempt = bareAttempt();
     await joinBare(page, "forger", linkId, attempt);
     await sendBare(page, "forger", linkId, await seal(attempt, "r", marker(FRAME_VERSION + 1)));
@@ -288,9 +295,18 @@ test.describe("pages of different versions", () => {
     await expect(recipientRow(sender, name).getByText(/newer version of Fidant/)).toBeVisible({
       timeout: 15_000,
     });
-    await expect
-      .poll(() => seenBare(page, "forger"), { timeout: 30_000 })
-      .toContain("refused:drop");
+    // ... and at most SETUP_TIMEOUT_MS after this.
+    const seenOutdated = await now();
+    // Two seconds short of the earliest deadline, the clock runs on for half a second with no drop.
+    await sender.clock.fastForward(
+      Math.max(0, beforeJoin + SETUP_TIMEOUT_MS - 2_000 - (await now())),
+    );
+    await sender.waitForTimeout(500);
+    expect(await seenBare(page, "forger"), "the forger 2 s before the deadline").not.toContain(
+      "refused:drop",
+    );
+    await sender.clock.fastForward(Math.max(0, seenOutdated + SETUP_TIMEOUT_MS - (await now())));
+    await expect.poll(() => seenBare(page, "forger")).toContain("refused:drop");
   });
 
   test("a join right after a left that waits on a signal is not refused as busy", async ({

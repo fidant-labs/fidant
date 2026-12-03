@@ -4,18 +4,26 @@
 import {
   CHECKSUM_MISMATCH,
   findRecipient,
+  RECIPIENT_OUTDATED,
   type Recipient,
+  SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
 
-/** `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent. */
+/**
+ * `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent.
+ * `outdated`: this command speaks an older frame version than the recipient's page;
+ * `peer-outdated`: the recipient's page speaks an older one than this command.
+ */
 export type SendOutcome =
   | "delivered"
   | "declined"
   | "mismatch"
   | "unsendable"
+  | "outdated"
+  | "peer-outdated"
   | "failed"
   | "timeout";
 
@@ -52,10 +60,18 @@ export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
     case "declined":
       return "declined";
     case "failed":
-      if (recipient.error === CHECKSUM_MISMATCH) {
-        return "mismatch";
+      switch (recipient.error) {
+        case CHECKSUM_MISMATCH:
+          return "mismatch";
+        case TOO_SMALL_FOR_TEXT:
+          return "unsendable";
+        case SENDER_OUTDATED:
+          return "outdated";
+        case RECIPIENT_OUTDATED:
+          return "peer-outdated";
+        default:
+          return "failed";
       }
-      return recipient.error === TOO_SMALL_FOR_TEXT ? "unsendable" : "failed";
     default:
       return undefined;
   }

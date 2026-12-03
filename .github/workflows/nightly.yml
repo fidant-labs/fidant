@@ -187,7 +187,7 @@ jobs:
       # The test user opens what it wrote to the upload, which runs as runner; root would follow a symlink it planted.
       - if: failure() || cancelled()
         run: "[ ! -d apps/e2e/observations ] || sudo -u fidant-e2e chmod -R a+rX apps/e2e/observations"
-      # Same rule as ci.yml's e2e job: only the observations are uploaded, never traces, reports or saved mail.
+      # Same rule as ci.yml's e2e-group job: only the observations are uploaded, never traces, reports or saved mail.
       - id: links
         if: failure() || cancelled()
         run: '[ ! -e apps/e2e/observations ] || { [ ! -L apps/e2e/observations ] && [ -z "$(find apps/e2e/observations -type l)" ]; } || { echo "::error::apps/e2e/observations holds a symlink, so it is not uploaded"; exit 1; }'

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
 import { load } from "js-yaml";
+import { groups } from "./groups.ts";
 
 const dir = new URL("../../../.github/workflows/", import.meta.url);
 const parse = (name: string): Record<string, unknown> => {
@@ -201,7 +202,71 @@ test("every upload of the e2e observations leaves out saved mail, whose links ca
       }
     }
   }
-  assert.equal(uploads, 3, "ci.yml's e2e and e2e-networks jobs and nightly.yml's legs");
+  assert.equal(
+    uploads,
+    3,
+    "ci.yml's e2e-group and e2e-networks matrix jobs and nightly.yml's legs, one step each",
+  );
+});
+
+type Job = {
+  name?: string;
+  needs?: string | string[];
+  if?: unknown;
+  strategy?: { "fail-fast"?: unknown; matrix?: Record<string, unknown> };
+  steps?: { run?: string; env?: Record<string, unknown> }[];
+};
+const ciJobs = (): Record<string, Job> => parse("ci.yml").jobs as Record<string, Job>;
+
+test("ci.yml's e2e job needs every job but check and fails unless each one succeeded", () => {
+  const jobs = ciJobs();
+  const e2e = jobs.e2e;
+  assert.ok(e2e, "no e2e job");
+  const needs = typeof e2e.needs === "string" ? [e2e.needs] : (e2e.needs ?? []);
+  const others = Object.keys(jobs).filter((id) => id !== "e2e" && id !== "check");
+  assert.deepEqual(
+    [...needs].sort(),
+    others.sort(),
+    "a job the e2e check doesn't need could fail without turning it red",
+  );
+  assert.equal(e2e.if, "always()", "without always(), a failed job skips the check");
+  const steps = e2e.steps ?? [];
+  assert.equal(steps.length, 1);
+  assert.match(String(steps[0]?.env?.RESULTS), /^\$\{\{ join\(needs\.\*\.result, ' '\) \}\}$/);
+  assert.match(steps[0]?.run ?? "", /for result in \$RESULTS\b/);
+  assert.match(steps[0]?.run ?? "", /"\$result" != success\b/);
+  assert.doesNotMatch(steps[0]?.run ?? "", /\$\{\{/, "no expression inside the shell");
+});
+
+test("ci.yml's e2e-group job runs each group in src/groups.ts once", () => {
+  const job = ciJobs()["e2e-group"];
+  assert.ok(job, "no e2e-group job");
+  assert.equal(job.strategy?.["fail-fast"], false);
+  assert.deepEqual(job.strategy?.matrix, { group: Object.keys(groups) });
+  const runs = (job.steps ?? []).filter((s) => /^pnpm e2e\b/.test(s.run ?? ""));
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0]?.run, "pnpm e2e");
+  assert.match(String(runs[0]?.env?.FIDANT_E2E_GROUP), /^\$\{\{ matrix\.group \}\}$/);
+});
+
+test("ci.yml's e2e-networks job runs the @recovery tests in one leg and every other scenario in the other", () => {
+  const job = ciJobs()["e2e-networks"];
+  assert.ok(job, "no e2e-networks job");
+  assert.equal(job.strategy?.["fail-fast"], false);
+  assert.deepEqual(job.strategy?.matrix, {
+    include: [
+      { part: "recovery", filter: "--grep" },
+      { part: "paths", filter: "--grep-invert" },
+    ],
+  });
+  const runs = (job.steps ?? []).filter((s) => /\bpnpm e2e:networks\b/.test(s.run ?? ""));
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0]?.run, 'pnpm e2e:networks "$FILTER" @recovery');
+  assert.match(String(runs[0]?.env?.FILTER), /^\$\{\{ matrix\.filter \}\}$/);
+});
+
+test("nightly.yml runs the whole suite in each leg, never one group", () => {
+  assert.doesNotMatch(readFileSync(new URL("nightly.yml", dir), "utf8"), /FIDANT_E2E_GROUP/);
 });
 
 test("only command-release.yml names the tap, its environment or its App, or may write attestations", () => {

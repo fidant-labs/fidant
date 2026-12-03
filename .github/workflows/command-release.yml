@@ -1,7 +1,7 @@
 name: Command release
 
 # Releases the fidant command to fidant-labs/homebrew-tap when apps/cli/package.json's version is not
-# released yet (docs/decisions/0063-release-the-command-from-ci.md, read with 0050 and 0056).
+# released yet (docs/decisions/0069-release-the-command-from-ci.md, read with 0068 and 0056).
 # A pull request runs build and brew as a dry run: it attests and publishes nothing.
 on:
   push:
@@ -158,7 +158,7 @@ jobs:
           - runner: macos-26
             platform: darwin-arm64
             timeout: 45
-          # Homebrew builds no Node bottle for Intel (Tier 3), so this leg compiles Node (0063).
+          # Homebrew builds no Node bottle for Intel (Tier 3), so this leg compiles Node (0069).
           - runner: macos-26-intel
             platform: darwin-x64
             timeout: 120
@@ -184,7 +184,7 @@ jobs:
           brew update
           brew tap fidant-labs/tap
           cp "$RUNNER_TEMP/command/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
-          # Homebrew installs a file already at this path after checking its sha256 (0063).
+          # Homebrew installs a file already at this path after checking its sha256 (0069).
           cache=$(brew --cache --build-from-source fidant-labs/tap/fidant)
           mkdir -p "$(dirname "$cache")"
           cp "$file" "$cache"
@@ -275,7 +275,7 @@ jobs:
             echo "deleted draft $id"
           done <"$RUNNER_TEMP/drafts"
           if release=$(gh api "repos/$repo/releases/tags/$tag" 2>"$RUNNER_TEMP/release.err"); then
-            # A published release is immutable: its one file must be this build, or the fix is a new version (0050).
+            # A published release is immutable: its one file must be this build, or the fix is a new version (0068).
             have=$(jq -r '.assets[] | [.name, .digest] | @tsv' <<<"$release")
             if [ "$have" != "$want" ]; then
               echo "::error::release $tag already holds a file that is not this build; bump the version"
