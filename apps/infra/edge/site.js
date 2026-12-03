@@ -35,6 +35,9 @@ const PAGES = [
   "/security",
   "/terms",
   "/cli",
+  "/slack",
+  "/slack/installed",
+  "/slack/not-installed",
   "/sv",
   "/sv/skicka",
   "/sv/skicka/fil",
@@ -57,6 +60,9 @@ const PAGES = [
   "/sv/sakerhet",
   "/sv/villkor",
   "/sv/cli",
+  "/sv/slack",
+  "/sv/slack/installerad",
+  "/sv/slack/inte-installerad",
 ];
 // The send page posts a link through Slack's response_url (decision 0032, "The post").
 const SEND = [

@@ -30,6 +30,7 @@ import type { ReceivePage, ReceivePreview } from "./receive/ReceivePage.tsx";
 import type { ChatPost } from "./send/RecipientList.tsx";
 import type { SendPage, SendPreview } from "./send/SendPage.tsx";
 import { pageUrl } from "./site-files.ts";
+import { SlackPage } from "./slack/SlackPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
 import {
   FILE_HREF,
@@ -70,7 +71,16 @@ function NotFoundPage() {
   );
 }
 
-const NAMED: ReadonlyArray<Route> = ["privacy", "how", "send", "about", "terms", "security", "cli"];
+const NAMED: ReadonlyArray<Route> = [
+  "privacy",
+  "how",
+  "send",
+  "about",
+  "terms",
+  "security",
+  "slack",
+  "cli",
+];
 
 /** The route of a page's English path, as barePath returns it. */
 export function routeOf(path: string): Route {
@@ -79,6 +89,12 @@ export function routeOf(path: string): Route {
   }
   if (/^\/send\/file\/?$/.test(path)) {
     return "send";
+  }
+  if (/^\/slack\/installed\/?$/.test(path)) {
+    return "slackInstalled";
+  }
+  if (/^\/slack\/not-installed\/?$/.test(path)) {
+    return "slackNotInstalled";
   }
   const named = NAMED.find((name) => new RegExp(`^/${name}/?$`).test(path));
   if (named) {
@@ -427,6 +443,9 @@ export function App({
           {route === "cli" && <CliPage />}
           {(route === "about" || route === "terms" || route === "security") && (
             <InfoPage page={route} />
+          )}
+          {(route === "slack" || route === "slackInstalled" || route === "slackNotInstalled") && (
+            <SlackPage page={route} />
           )}
           {route === "notFound" && <NotFoundPage />}
           {insecureShown && <InsecurePage />}

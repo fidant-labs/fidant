@@ -19,7 +19,7 @@ const printSlack = [
   entrypoint,
   process.execPath,
   "-p",
-  "[process.env.SLACK_SIGNING_SECRET ?? 'gone', process.env.SLACK_TARGET_KEY ?? 'gone'].join(' ')",
+  "['SLACK_SIGNING_SECRET', 'SLACK_TARGET_KEY', 'SLACK_CLIENT_SECRET'].map((name) => process.env[name] ?? 'gone').join(' ')",
 ];
 
 test("the image is .node-version's node by digest, sets no ENV and runs as node", () => {
@@ -82,9 +82,11 @@ test("the entrypoint writes the Slack secrets to their files, 0600, and starts t
   const files = {
     SLACK_SIGNING_SECRET_FILE: join(dir, "slack-signing-secret"),
     SLACK_TARGET_KEY_FILE: join(dir, "slack-target-key"),
+    SLACK_CLIENT_SECRET_FILE: join(dir, "slack-client-secret"),
   };
   const signing = randomBytes(16).toString("hex");
   const key = randomBytes(48).toString("base64");
+  const client = randomBytes(16).toString("hex");
   const out = execFileSync("sh", printSlack, {
     env: {
       PATH,
@@ -92,13 +94,15 @@ test("the entrypoint writes the Slack secrets to their files, 0600, and starts t
       RELAY_MASTER_FILE: join(dir, "slack-master"),
       SLACK_SIGNING_SECRET: signing,
       SLACK_TARGET_KEY: key,
+      SLACK_CLIENT_SECRET: client,
       ...files,
     },
     encoding: "utf8",
   });
-  assert.equal(out, "gone gone\n");
+  assert.equal(out, "gone gone gone\n");
   assert.equal(readFileSync(files.SLACK_SIGNING_SECRET_FILE, "utf8"), `${signing}\n`);
   assert.equal(readFileSync(files.SLACK_TARGET_KEY_FILE, "utf8"), `${key}\n`);
+  assert.equal(readFileSync(files.SLACK_CLIENT_SECRET_FILE, "utf8"), `${client}\n`);
   for (const file of Object.values(files)) {
     assert.equal(statSync(file).mode & 0o777, 0o600);
   }
@@ -108,14 +112,18 @@ test("the entrypoint starts without the Slack secrets or their files, and drops 
   const file = join(dir, "slack-unused");
   for (const env of [
     {},
-    { SLACK_SIGNING_SECRET_FILE: file, SLACK_TARGET_KEY_FILE: file },
-    { SLACK_SIGNING_SECRET: "x", SLACK_TARGET_KEY: "y" },
+    {
+      SLACK_SIGNING_SECRET_FILE: file,
+      SLACK_TARGET_KEY_FILE: file,
+      SLACK_CLIENT_SECRET_FILE: file,
+    },
+    { SLACK_SIGNING_SECRET: "x", SLACK_TARGET_KEY: "y", SLACK_CLIENT_SECRET: "z" },
   ]) {
     const out = execFileSync("sh", printSlack, {
       env: { PATH, RELAY_MASTER: master, RELAY_MASTER_FILE: join(dir, "slack-master"), ...env },
       encoding: "utf8",
     });
-    assert.equal(out, "gone gone\n");
+    assert.equal(out, "gone gone gone\n");
     assert.equal(existsSync(file), false);
   }
 });

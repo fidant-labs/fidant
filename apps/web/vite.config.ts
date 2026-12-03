@@ -110,7 +110,7 @@ export default defineConfig({
           logLevel: "warn",
         });
         try {
-          const { NOT_FOUND, PAGES, renderPage } = (await server.ssrLoadModule(
+          const { NOT_FOUND, PAGES, UNLISTED, renderPage } = (await server.ssrLoadModule(
             "/src/prerender.tsx",
           )) as typeof import("./src/prerender.tsx");
           for (const path of Object.keys(SWEDISH_PATHS)) {
@@ -139,6 +139,7 @@ export default defineConfig({
                 ...(usesTechnicalText(path) ? [`i18n/${lang}.ts`] : []),
               ];
               const routeFiles = preload(...route);
+              const unlisted = UNLISTED.includes(path);
               emit(
                 `pages${local === "/" ? "" : local}/index.html`,
                 pageHtml(shell, {
@@ -146,13 +147,14 @@ export default defineConfig({
                   ...page,
                   image: "preview.png",
                   path,
+                  noindex: unlisted,
                   script: { src, sv },
                   preload: routeFiles,
                   languagePreload: preload(...text).filter((f) => !routeFiles.includes(f)),
                 }),
               );
               const url = pageUrl(path, lang);
-              if (!pages.some((listed) => listed.url === url)) {
+              if (!unlisted && !pages.some((listed) => listed.url === url)) {
                 pages.push({ title: page.title, description: page.description, url });
               }
             }

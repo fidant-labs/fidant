@@ -111,6 +111,9 @@ export class SignalStack extends Stack {
     const slackTargetKey = new secretsmanager.Secret(this, "SlackTargetKey", {
       generateSecretString: placeholder,
     });
+    const slackClientSecret = new secretsmanager.Secret(this, "SlackClientSecret", {
+      generateSecretString: placeholder,
+    });
 
     const task = new ecs.FargateTaskDefinition(this, "Task", {
       family: signalService,
@@ -143,11 +146,13 @@ export class SignalStack extends Stack {
         HTTP_KEEP_ALIVE_MS: "125000",
         SLACK_SIGNING_SECRET_FILE: "/run/fidant/slack-signing-secret",
         SLACK_TARGET_KEY_FILE: "/run/fidant/slack-target-key",
+        SLACK_CLIENT_SECRET_FILE: "/run/fidant/slack-client-secret",
       },
       secrets: {
         RELAY_MASTER: ecs.Secret.fromSecretsManager(master),
         SLACK_SIGNING_SECRET: ecs.Secret.fromSecretsManager(slackSigningSecret),
         SLACK_TARGET_KEY: ecs.Secret.fromSecretsManager(slackTargetKey),
+        SLACK_CLIENT_SECRET: ecs.Secret.fromSecretsManager(slackClientSecret),
       },
       logging: ecs.LogDrivers.awsLogs({
         streamPrefix: "signal",

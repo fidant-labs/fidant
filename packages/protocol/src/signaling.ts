@@ -132,6 +132,8 @@ export const LOG_EVENTS = [
   "verified",
   "resumed",
   "resume-refused",
+  "slack-installed",
+  "slack-not-installed",
 ] as const;
 export type LogEvent = (typeof LOG_EVENTS)[number];
 

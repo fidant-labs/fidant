@@ -15,6 +15,8 @@ export type PageHead = {
   image: "preview.png" | "preview-receive.png";
   /** A public page's English path: adds its canonical and hreflang links. */
   path?: string;
+  /** Asks search engines to leave the page out. */
+  noindex?: boolean;
   /** The pre-paint script, and on an English page with a Swedish twin, that twin's path. */
   script?: { src: string; sv?: string | undefined };
   /** The page rendered at build time. */
@@ -41,6 +43,9 @@ export function pageHtml(html: string, page: PageHead): string {
     `<meta property="og:image:height" content="630" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
   ];
+  if (page.noindex) {
+    tags.push(`<meta name="robots" content="noindex" />`);
+  }
   if (page.path !== undefined) {
     const url = (lang: Lang) => pageUrl(page.path ?? "/", lang);
     tags.push(

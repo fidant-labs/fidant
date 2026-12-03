@@ -199,6 +199,18 @@ const traces: TraceTexts = {
   },
 };
 
+// The Slack app's rows under "What our server and the CDN see", which /slack shows too.
+const slackFacts = {
+  command: [
+    "Ett Slack-kommando",
+    "Om du kör ett av våra Slack-kommandon berättar Slack för oss att någon i din arbetsyta körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot, som vi aldrig använder eller sparar. Bara kanalens och arbetsytans namn, Slacks adress för att svara där och tiden går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det. Om du klickar på ”Posta i #kanal” på sidan som öppnas skickar din webbläsare mottagarens länk, med nyckeln, med en kort rad före, direkt till Slack, som postar den i konversationen och sparar den. Länken går aldrig via oss. Anropet berättar också för Slack din IP-adress och webbläsaruppgifter, att det kom från fidant.se, och när.",
+  ],
+  install: [
+    "Att lägga till vår Slack-app",
+    "När någon lägger till vår Slack-app i en arbetsyta från fidant.se skickar Slack tillbaka deras webbläsare till vår server med en engångskod, och webbläsarens historik kan spara den adressen. Vår server skickar koden till Slack en gång, med vår apps egen hemlighet, för att lägga till appen. Slack svarar med en token för arbetsytan, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Vår server läser inget av det utom om installationen lyckades, och kastar allt direkt utan att använda, spara eller logga det: vi sparar ingen Slack-token. Vår logg noterar bara om appen lades till, och när. Slack sparar vem som lade till appen i vilken arbetsyta, och när.",
+  ],
+} as const;
+
 export const sv: Messages = {
   product: "Fidant",
   tabTitles: {
@@ -212,6 +224,9 @@ export const sv: Messages = {
     terms: "Användarvillkor – Fidant",
     security: "Säkerhet – Fidant",
     cli: "Kommandot fidant – Fidant",
+    slack: "Slack-appen – Fidant",
+    slackInstalled: "Tillagd i Slack – Fidant",
+    slackNotInstalled: "Inte tillagd i Slack – Fidant",
     notFound: "Sidan finns inte – Fidant",
     insecure: "Säker anslutning krävs – Fidant",
   },
@@ -854,6 +869,7 @@ export const sv: Messages = {
     terms: "Villkor",
     security: "Säkerhet",
     cli: "Kommandot fidant",
+    slack: "Slack",
     source: "Källkod",
     license: "Öppen källkod, MIT-licens",
   },
@@ -972,6 +988,43 @@ export const sv: Messages = {
       },
     ] as Sections,
   },
+  slack: {
+    title: "Fidant i Slack",
+    lede: "Dela en hemlighet eller skicka en fil från en konversation i Slack, utan att klistra in den i Slack.",
+    commandsHeading: "Tre kommandon",
+    commands: [
+      [
+        "/fidant",
+        "öppnar Dela en hemlighet, för ett lösenord, en nyckel eller någon annan hemlighet",
+      ],
+      ["/send-secret", "gör samma sak"],
+      ["/send-file", "öppnar Skicka en fil"],
+    ],
+    commandsBody: [
+      "Slack visar svaret bara för dig. Länken i det öppnar sidan, där du skriver hemligheten eller väljer filen och skapar en länk för varje mottagare. Varje mottagares kort kan posta länken i konversationen med ”Posta i #kanal”. Säkerhetsnumret är på från början, så du bekräftar vem som öppnade länken innan något skickas.",
+      "Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot: Slack skickar det till oss.",
+    ],
+    seesHeading: "Vad Slack och vi ser",
+    sees: [slackFacts.command, slackFacts.install],
+    addHeading: "Lägg till den i din arbetsyta",
+    unlisted:
+      "Slack visar ”App not approved by Slack” när du lägger till Fidant, eftersom appen inte är listad: den finns inte i Slack Marketplace. Den ber Slack bara om sina kommandon, så den kan inte läsa meddelanden.",
+    privacyLink: ["Vad vi ser och sparar, på integritetssidan", "/privacy"],
+    add: "Lägg till i Slack",
+  },
+  slackInstalled: {
+    title: "Fidant lades till i Slack",
+    lede: "Skriv /fidant i valfri konversation i den arbetsytan för att dela en hemlighet, eller /send-file för att skicka en fil.",
+    body: [
+      "Slack visar svaret bara för dig, med en länk till sidan. Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot: Slack skickar det till oss.",
+    ],
+  },
+  slackNotInstalled: {
+    title: "Fidant lades inte till i Slack",
+    lede: "Att lägga till appen avbröts, eller så blev det inte klart.",
+    added: "Om /fidant redan svarar i din arbetsyta lades Fidant till ändå.",
+    again: "Försök igen",
+  },
   privacy: {
     title: "Integritet",
     lede: "Vi får aldrig din fil eller delade hemlighet, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. Här nedan står vad vi ser och sparar, och hur länge.",
@@ -1028,10 +1081,8 @@ export const sv: Messages = {
         "När en överförings anslutning bryts",
         "Om anslutningen mellan de två webbläsarna bryts under en överföring ber mottagarens sida vår server att hjälpa dem hitta en väg igen. Då ser vi att den här överföringens anslutning bröts, och när. Vår logg noterar det som ytterligare en rad om att en mottagare anslöt eller nekades, och storleken på de nya uppkopplingsmeddelandena. Vi ser inte varför den bröts eller hur långt överföringen hade kommit. Om också en sidas anslutning till vår server bryts, som när en dator byter nätverk, ansluter sidan igen och tar tillbaka sin plats i överföringen. Då ser vi också att sidans nya IP-adress hör till samma överföring. Vår logg noterar att en sida tog tillbaka sin plats, eller nekades.",
       ],
-      [
-        "Ett Slack-kommando",
-        "Om du kör ett av våra Slack-kommandon berättar Slack för oss att någon i din arbetsyta körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot, som vi aldrig använder eller sparar. Bara kanalens och arbetsytans namn, Slacks adress för att svara där och tiden går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det. Om du klickar på ”Posta i #kanal” på sidan som öppnas skickar din webbläsare mottagarens länk, med nyckeln, med en kort rad före, direkt till Slack, som postar den i konversationen och sparar den. Länken går aldrig via oss. Anropet berättar också för Slack din IP-adress och webbläsaruppgifter, att det kom från fidant.se, och när.",
-      ],
+      slackFacts.command,
+      slackFacts.install,
     ],
     keepHeading: "Vad vi sparar",
     keep: "Vi har inga konton, ingen databas över personer eller överföringar, inga cookies och ingen spårning. När avsändarens sida har stängts sparas ingenting om dig, inom högst två minuter, förutom loggraderna nedan, en relälogg medan vi åtgärdar ett fel eller stoppar missbruk, våra månatliga trafiksummor, det som AWS själv räknar och rapporterar, eventuella loggar från säkerhetsanalysen under vår flytt och mejl du skickar till limit@relay.fidant.se, som beskrivs nedan. Summorna räknar ihop all trafik in och ut genom vårt relä och, tills vi tog bort den, vår gamla appmaskin, och vi sparar dem i upp till 15 månader. De pekar inte ut någon överföring. Men vi sparar en ny summa var 5:e minut, så på ett lugnt relä kan skillnaden mellan två summor visa ungefär hur stor en överföring var och när den skedde. AWS räknar CDN:ets och lastbalanserarens trafik, till exempel förfrågningar och fel, och sparar antalen i upp till 15 månader. CloudFronts egna rapporter, som ingen inställning stänger av, sparar i 60 dagar de 150 mest hämtade sidadresserna för varje dag, besökarnas länder, webbläsare, operativsystem och enheter, och de webbplatser som skickar flest besökare. Ingen av dem innehåller en IP-adress. CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd, som AWS slår på som standard och som sparar fullständiga loggar över förfrågningar, med besökarens IP-adress och sidans adress. Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i de loggarna tills AWS raderar dem efter 30 dagar. CloudFronts abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
