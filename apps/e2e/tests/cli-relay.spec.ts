@@ -231,12 +231,29 @@ test("a recipient that can use only the relay can't reach the fidant command yet
     // The command keeps the link open for another try.
     expect(command.child.exitCode).toBeNull();
 
-    // Where the page waits, the proxy recorded the grant and the command's refusal of the attempt
-    // that timed out.
+    // In every engine the command got the page's join and answered it over signaling, and refused
+    // nothing but for the grant or a timeout. Where the page waits, the proxy recorded the grant
+    // and the command's refusal of the attempt that timed out.
     const records = await observed("command").records();
     expectRecorded(records, proxy.origin);
+    const sent = framesOf(records, proxy.origin, "frame-sent");
+    expect(
+      framesOf(records, proxy.origin, "frame-received").some(
+        (message) => message.t === "joined" && message.link === id,
+      ),
+      "the command got the page's join",
+    ).toBe(true);
+    expect(
+      sent.some((message) => message.t === "relay" && message.link === id),
+      "the command signaled to the page",
+    ).toBe(true);
+    expect(
+      sent.every(
+        (message) => message.t !== "refuse" || ["turn", "drop"].includes(message.reason ?? ""),
+      ),
+      "the command refused only for the grant or a timeout",
+    ).toBe(true);
     if (pageWaits) {
-      const sent = framesOf(records, proxy.origin, "frame-sent");
       expect(
         sent.some((message) => message.t === "host" && message.turnLinks?.includes(id ?? "")),
         "a host message grants the link the relay",
