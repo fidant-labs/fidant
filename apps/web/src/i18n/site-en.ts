@@ -7,7 +7,7 @@ import type { Role, Stated, What, Where, Who } from "../lib/trace-log.ts";
 
 // Every field a server log line can carry (plus `event`, which names the log line), with what it is
 // and why we keep it. Keyed by LogFields, so a new field fails the typecheck until it is described
-// here and in sv.ts. Event names are typed by LogEvent in @fidant/protocol.
+// here and in site-sv.ts. Event names are typed by LogEvent in @fidant/protocol.
 const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = {
   event: [
     "what happened, like a link being opened or a connection being refused",
@@ -51,7 +51,7 @@ export type TraceContext = { role: Role; size: (bytes: number) => string };
 
 /**
  * The trace log's text (lib/trace-log.ts). Keyed by its kinds, so a new kind fails the typecheck
- * until it is worded here and in sv.ts. Lines get only the fields the model carries: 6-character
+ * until it is worded here and in site-sv.ts. Lines get only the fields the model carries: 6-character
  * link IDs, counts, sizes, routes and reason codes.
  */
 export type TraceTexts = {
@@ -1025,7 +1025,7 @@ export const en = {
     sees: [
       [
         "Your IP address and browser details",
-        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the code of the send page and How it works, and each language's text, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows, but not whether you send a file or a secret. Our server sees them when a send or receive page connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
+        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, and the text of the language you use, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. Its script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a send or receive page connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
       ],
       [
         "A link ID",

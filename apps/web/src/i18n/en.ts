@@ -513,7 +513,7 @@ export const en = {
             ],
             [
               "",
-              "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page or How it works inside the app, when either of you switches language, and which language the recipient's page shows. It can't tell whether you send a file or a secret: both use the same script.",
+              "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page or How it works inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
             ],
             [
               "",

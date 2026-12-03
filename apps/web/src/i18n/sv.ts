@@ -513,7 +513,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan eller Så fungerar det inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Den kan inte se om du skickar en fil eller en hemlighet: båda använder samma skript.",
+              "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan eller Så fungerar det inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
             ],
             [
               "",
