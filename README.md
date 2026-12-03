@@ -27,7 +27,7 @@ Send a file:
 1. On the sending device, open the LAN address the server printed (like `https://192.168.1.20:8443`), not `localhost`. Links made on `localhost` won't work on other devices, and the page warns about it.
 2. Accept the certificate warning. Do this once on each device.
 3. Optionally type your name, then choose a file. The page computes its SHA-256 first. The name only travels inside the encrypted file description and, for a link Fidant emails (off by default), in the email too. The recipient sees it marked as not verified.
-4. Add each recipient by name. Each one gets their own link. Names stay in the sender's browser.
+4. Add each recipient by name. Each one gets their own link. Names stay in the sender's browser, unless the sender types them after one of the Slack commands or puts them in a mail to `limit@relay.fidant.se`.
 5. Copy each link and send it to that person yourself, for example in a chat.
 6. The recipient opens the link, sees the file name and size, and clicks Download. Browsers with a save picker (desktop Chrome and Edge) ask where to save the file; others start the download by themselves when the transfer is done, with a "Save file" button as a fallback.
 7. The sender's card for that recipient changes to "Delivered through <name>'s link" when the recipient's checksum matches.
@@ -47,7 +47,7 @@ A link works once: after a confirmed delivery, opening it again shows "This link
 
 ## What the server sees
 
-- Random link IDs, and encrypted signaling messages it passes between browsers to set up the connection. It cannot read them, except for a link it emails (email is off), so for any other link it cannot see or change the connection details (SDP, ICE candidates, DTLS fingerprints).
+- Random link IDs, and encrypted signaling messages it passes between browsers to set up the connection. It cannot read them, except for a link it emails (email is off) or one someone pastes after a Slack command, which it holds only while it answers Slack, so for any other link it cannot see or change the connection details (SDP, ICE candidates, DTLS fingerprints).
 - The IP addresses of the browsers that connect to it, as any web server does.
 - Each request Slack sends when someone runs one of our Slack commands, whole and in memory only while it is answered, with whatever was typed after the command. After Slack's signature check over the whole request, it reads only `command`, `response_url`, `channel_name`, `team_domain` and `ssl_check`, and logs nothing about it (see `docs/how-fidant-works.md`, "Starting from Slack").
 

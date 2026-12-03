@@ -619,7 +619,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Medan reläet förnyar sitt certifikat, några sekunder ungefär varannan månad, loggar det adresserna som når det på port 80. De kommer från Let's Encrypts kontroller och skannrar på internet, aldrig från webbläsare, och raderas inom ungefär fem veckor.",
+              "Medan reläet förnyar sitt certifikat, några sekunder ungefär varannan månad, loggar det adresserna som når det på port 80. De kommer från Let's Encrypts kontroller och skannrar på internet, aldrig från webbläsarna i en överföring, och raderas inom ungefär fem veckor.",
             ],
             [
               "",
