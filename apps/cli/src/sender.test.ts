@@ -826,6 +826,20 @@ test("a new connection on the link drops the last attempt's token, and close dro
   );
 });
 
+test("close while a resume waits for its answer settles at once and a late answer hosts nothing", async () => {
+  const h = await start(false);
+  h.open();
+  const { linkId } = await armed(h, "Anna", ATTEMPT, TOKEN);
+  h.drop();
+  h.open();
+  assert.equal(h.sent.at(-1)?.t, "resume");
+  await h.sender.close();
+  assert.equal(h.closes(), 1);
+  const before = h.sent.length;
+  h.receive({ t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN_2 });
+  assert.deepEqual(h.sent.slice(before), []);
+});
+
 test("after a takeover, a join again on the same attempt refuses it with turn and the next is a new peer", async () => {
   const h = await start(false);
   h.open();
