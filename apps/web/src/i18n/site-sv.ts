@@ -207,7 +207,7 @@ const slackFacts = {
   ],
   install: [
     "Att lägga till vår Slack-app",
-    "När någon lägger till vår Slack-app i en arbetsyta från fidant.se skickar Slack tillbaka deras webbläsare till vår server med en engångskod, och webbläsarens historik kan spara den adressen. Vår server skickar koden till Slack en gång, med vår apps egen hemlighet, för att lägga till appen. Slack svarar med en token för arbetsytan, som vår server kastar direkt utan att använda, spara eller logga den: vi sparar ingen Slack-token. Vår logg noterar bara om appen lades till, och när. Slack sparar vem som lade till appen i vilken arbetsyta, och när.",
+    "När någon lägger till vår Slack-app i en arbetsyta från fidant.se skickar Slack tillbaka deras webbläsare till vår server med en engångskod, och webbläsarens historik kan spara den adressen. Vår server skickar koden till Slack en gång, med vår apps egen hemlighet, för att lägga till appen. Slack svarar med en token för arbetsytan, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Vår server läser inget av det utom om installationen lyckades, och kastar allt direkt utan att använda, spara eller logga det: vi sparar ingen Slack-token. Vår logg noterar bara om appen lades till, och när. Slack sparar vem som lade till appen i vilken arbetsyta, och när.",
   ],
 } as const;
 
