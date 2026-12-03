@@ -203,3 +203,28 @@ test("every upload of the e2e observations leaves out saved mail, whose links ca
   }
   assert.equal(uploads, 3, "ci.yml's e2e and e2e-networks jobs and nightly.yml's legs");
 });
+
+test("only command-release.yml names the tap, its environment or its App, or may write attestations", () => {
+  const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
+  assert.ok(names.includes("command-release.yml"));
+  type Job = { environment?: unknown; permissions?: unknown };
+  const writesAttestations = (p: unknown) =>
+    p === "write-all" ||
+    (!!p && typeof p === "object" && (p as Record<string, unknown>).attestations === "write");
+  for (const name of names.filter((n) => n !== "command-release.yml")) {
+    const text = readFileSync(new URL(name, dir), "utf8");
+    assert.doesNotMatch(text, /homebrew-tap|TAP_APP_|create-github-app-token/i, name);
+    assert.doesNotMatch(text, /attestations\s*:\s*['"]?write/i, name);
+    const workflow = parse(name);
+    assert.ok(!writesAttestations(workflow.permissions), `${name}: permissions`);
+    for (const [id, job] of Object.entries((workflow.jobs ?? {}) as Record<string, Job>)) {
+      assert.ok(!writesAttestations(job.permissions), `${name} ${id}: permissions`);
+      const env = job.environment;
+      const named = env && typeof env === "object" ? (env as { name?: unknown }).name : env;
+      const environment = String(named ?? "")
+        .trim()
+        .toLowerCase();
+      assert.notEqual(environment, "tap", `${name} ${id}`);
+    }
+  }
+});
