@@ -158,6 +158,9 @@ export type Route =
   | "about"
   | "terms"
   | "security"
+  | "slack"
+  | "slackInstalled"
+  | "slackNotInstalled"
   | "notFound";
 
 /** The send page in each mode. `/send` alone opens file mode too. */
@@ -473,7 +476,10 @@ export function Header({
 }
 
 const FOOTER_LINKS: ReadonlyArray<
-  readonly ["file" | "how" | "secret" | "privacy" | "about" | "terms" | "security", string]
+  readonly [
+    "file" | "how" | "secret" | "privacy" | "about" | "terms" | "security" | "slack",
+    string,
+  ]
 > = [
   ["file", FILE_HREF],
   ["secret", SECRET_HREF],
@@ -482,6 +488,7 @@ const FOOTER_LINKS: ReadonlyArray<
   ["privacy", "/privacy"],
   ["terms", "/terms"],
   ["security", "/security"],
+  ["slack", "/slack"],
 ];
 
 export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme): void }) {

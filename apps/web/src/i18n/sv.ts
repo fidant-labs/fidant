@@ -138,13 +138,14 @@ export const sv: { technical: Technical } = {
           "Vår Slack-app har tre kommandon: /fidant och /send-secret öppnar sidan Dela en hemlighet, och /send-file sidan Skicka en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har inga knappar. Dess botanvändare, som Slack kräver för kommandon, ger den bara ett namn i Slack, och ingen kan skicka meddelanden till den. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen, den adressen och tiden efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
           "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår lastbalanserare och server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",
           "När sidan öppnas från svaret kontrollerar den signaturen med vår servers publika nyckel, att länken är yngre än 30 minuter och att Slacks adress ligger på hooks.slack.com. Sedan erbjuder varje mottagares kort ”Posta i #kanal”, med kanalens och arbetsytans namn, om inte kanalen heter directmessage, namnet som Slack ger ett direktmeddelande, eller privategroup, namnet som Slack enligt uppgift ger vissa privata kanaler, eftersom de namnen inte säger vart inlägget skulle gå. Då kopierar du länken i stället. Knappen skickar mottagarens länk, efter en rad om att den fungerar en gång och bara medan din sida är öppen, från din webbläsare direkt till Slack, som postar den i konversationen för alla där. Inlägget går aldrig via våra servrar, men Slack sparar det, med nyckeln. Aldrig filen, dess namn eller hemligheten: de lämnar din webbläsare bara krypterade. Slack tar emot fem inlägg per kommando inom 30 minuter, så efter det, eller när ett inlägg misslyckas, erbjuder kortet bara kopiering.",
+          "Vem som helst kan lägga till appen i en arbetsyta från fidant.se/sv/slack. Appen finns inte i Slacks Marketplace, så Slack visar ”App not approved by Slack”. När du har tillåtit den skickar Slack din webbläsare till vår server med en engångskod, och webbläsarens historik kan spara den adressen. Vår server skickar tillbaka koden till Slack en gång, med appens egen hemlighet, för att göra klart installationen. Det är det enda anrop våra servrar gör till Slack. Slack svarar med en token för arbetsytan, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Vår server läser inget av det utom om installationen lyckades, och kastar allt utan att använda, spara eller logga det, så vi sparar ingen Slack-token. Vår server loggar bara om appen lades till, och skickar sedan din webbläsare till en sida som säger det. Slack sparar vem som lade till appen i vilken arbetsyta, och när.",
         ],
       },
       command: {
         heading: "Att börja från kommandot",
         body: [
-          "Kommandot fidant <fil> skickar själv en fil från din egen dator, med samma kod som sidan Skicka en fil: samma länkar, nycklar och kryptering, över en direkt anslutning till mottagarens webbläsare, eller, om du tillåter det och ingen direkt väg ansluter, genom vårt relä. Mottagaren öppnar länken på den vanliga sidan. Vår server ser det den ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare. Med --signaling kan du ange en annan signalserver, vår eller någon annans, som då ser det i stället; en länk ansluter bara om mottagarens sida använder samma server. I en terminal öppnar det en meny där du väljer relä, kan ange ditt namn, som mottagaren ser som på sidan, utan att det är verifierat, lägger till mottagare och följer varje överföring. Det kopierar en mottagares länk till urklipp när du trycker på c och visar den när du trycker på s, tills du trycker på s igen, trycker på Esc eller går vidare. När du avslutar sparar terminalen bara mottagarnas namn och hur det gick, men en inspelning av terminalen, till exempel med script eller asciinema, sparar en länk som visades. Med --print-links öppnar det ingen meny utan skriver ut en länk som ett skript kan skicka vidare, bara till en pipe eller en fil, aldrig i terminalen, och i CI bara till en fil. Utan terminal, eller med -y, kräver det --print-links och stoppar annars.",
-          "Det lämnar spår på din dator: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik och, medan det körs, i listan över program som körs, som andra användare på samma dator kan läsa; en kopierad länk, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare; en länk som menyn visade, i en inspelning av terminalen; med --print-links den utskrivna länken i den pipe eller fil den gick till, och dit den skickas vidare. Några saker som sidan gör saknas fortfarande i kommandot. fidant --help listar dem.",
+          "Kommandot fidant <fil> skickar själv en fil från din egen dator, med samma kod som sidan Skicka en fil: samma länkar, nycklar och kryptering, över en direkt anslutning till mottagarens webbläsare, eller, om du tillåter det och ingen direkt väg ansluter, genom vårt relä. Mottagaren öppnar länken på den vanliga sidan. Vår server ser det den ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare. Med --signaling kan du ange en annan signalserver, vår eller någon annans, som då ser det i stället; en länk ansluter bara om mottagarens sida använder samma server. I en terminal öppnar det en meny där du väljer relä, kan ange ditt namn, som mottagaren ser som på sidan, utan att det är verifierat, lägger till mottagare och följer varje överföring. Det kopierar en mottagares länk till urklipp när du trycker på c och visar den när du trycker på s, tills du trycker på s igen, trycker på Esc eller går vidare. När du avslutar sparar terminalen bara mottagarnas namn och hur det gick, men en inspelning av terminalen, till exempel med script eller asciinema, sparar en länk som visades. Med --print-links öppnar det ingen meny utan skriver ut en länk, eller en per mottagare som du anger med --to, som ett skript kan skicka vidare, bara till en pipe eller en fil, aldrig i terminalen, och i CI bara till en fil. Utan terminal, eller med -y, kräver det --print-links och stoppar annars.",
+          "Det lämnar spår på din dator: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik och, medan det körs, i listan över program som körs, som andra användare på samma dator kan läsa; en kopierad länk, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare; en länk som menyn visade, i en inspelning av terminalen; med --print-links de utskrivna länkarna i den pipe eller fil de gick till, och dit de skickas vidare. Några saker som sidan gör saknas fortfarande i kommandot. fidant --help listar dem.",
           "Med fidant --browser <fil> lämnar kommandot i stället över den filen till sidan Skicka en fil i din standardwebbläsare. Innan det delar ut filen frågar det vår webbplats en gång vilka versioner av kommandot sidan fungerar med, och avslutas om det är för gammalt. Den förfrågan innehåller inget av filen, dess namn eller värdet. Utöver den pratar kommandot inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen och byter värdet mot ett nytt, som kommandot gör bara för den här sidan och som aldrig hamnar i en adress, så värdet i adressen fungerar bara en gång. Sedan hämtar sidan filen från den porten med det nya värdet och skickar den som om du hade valt den själv. Kommandot svarar bara Fidants sida, bara med det nya värdet och bara en gång, och avslutas sedan. Om du väljer en fil, lägger till en mottagare eller börjar skicka något nytt innan filen har kommit fram behåller sidan ditt val och säger till kommandot med det nya värdet, och kommandot avslutas och säger att skicka-sidan gick vidare utan filen. Hade kommandot redan skickat hela filen säger det i stället att det har lämnat över filen, men sidan behåller filen du valde. Används värdet i adressen en andra gång avslutas kommandot och säger det, eftersom någon annan kan ha använt det. Det avslutas också efter 5 anrop med fel värde eller utan värde, eller efter 10 minuter. Andra anrop som inte hör dit, till exempel från en annan webbplats, räknas aldrig in bland de 5. Safari låter inte en sida på fidant.se nå 127.0.0.1, så den kan inte ta emot filen, och sidan säger det.",
           "Det lämnar spår på din dator. Skalets historik sparar kommandot med filens sökväg. Medan programmet som öppnar webbläsaren körs kan andra användare på samma dator läsa adressen med värdet i listan över program som körs, och skulle kunna använda det innan sidan har laddats och hämta filen. Då får din sida ingen fil, och om kommandot fortfarande körs avslutas det och säger att adressen användes två gånger. I Safari byter sidan aldrig ut värdet, så det fungerar tills kommandot stoppas, och sidan kan inte avslöja att någon annan har använt det först. En annan användare på samma dator skulle också kunna köra ett eget program på 127.0.0.1 och få dig att öppna en adress till Skicka en fil som pekar på det. Sidan skulle då visa deras fil som den du valde, och skicka den om du fortsatte. I Safari når sidan inte heller deras program, så ingen fil kommer fram. Det godtar vi tills vidare, så kontrollera filens namn och storlek innan du skickar. Webbläsarens historik sparar troligen också adressen, med ett värde som slutar fungera så snart sidan har laddats (i Safari när kommandot stoppas). Sidan läser in hela filen i webbläsarens minne innan den skickar den, och en stor fil kan webbläsaren spara som kopia på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Chrome kan också fråga om webbplatsen får nå tjänster på den här enheten, och komma ihåg ditt svar.",
           "Webbläsaren och filen måste finnas på samma dator, så det fungerar inte över SSH. Våra tester kör det mot en lokal kopia av Fidant i Chromium och Firefox, och i WebKit kontrollerar de Safaris meddelande. Hur Chrome och Firefox beter sig mot fidant.se är ännu inte testat.",
@@ -373,7 +374,10 @@ export const sv: { technical: Technical } = {
         what: { legend: "Vad skickar du?", options: { file: "En fil", secret: "En hemlighet" } },
         link: {
           legend: "Hur når länken mottagaren?",
-          options: { self: "Jag skickar den själv" },
+          options: {
+            self: "Jag skickar den själv",
+            slack: "Jag postar den i Slack från sidan som vårt Slack-kommando öppnade",
+          },
         },
         route: {
           legend: "Vilken väg tar den krypterade trafiken?",
@@ -408,6 +412,14 @@ export const sv: { technical: Technical } = {
               "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
             ],
             [
+              "slack",
+              "Varje inlägg med ”Posta i #kanal” skickar mottagarens länk, nyckeln också, från den här fliken direkt till Slack, aldrig till våra servrar, vilket ger Slack din IP-adress, dina webbläsaruppgifter och tiden. Fliken räknar inläggen i sitt minne tills du stänger den.",
+            ],
+            [
+              "",
+              "Om du lade till vår Slack-app i en arbetsyta från fidant.se: adressen som Slack skickade tillbaka din webbläsare till, med en engångskod som vår server förbrukar direkt om den inte är upptagen, kanske i webbläsarens historik tills du rensar den.",
+            ],
+            [
               "file",
               "En fil du väljer ligger kvar där den är. Sidan läser den för att kryptera den och kopierar den ingenstans.",
             ],
@@ -417,11 +429,11 @@ export const sv: { technical: Technical } = {
             ],
             [
               "file",
-              "Om du skickade med kommandot fidant: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links den utskrivna länken i den pipe eller fil den gick till, så länge det som läser eller sparar den behåller den.",
+              "Om du skickade med kommandot fidant: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links de utskrivna länkarna i den pipe eller fil de gick till, så länge det som läser eller sparar dem behåller dem.",
             ],
             [
               "secret",
-              "Om du skickade med fidant --secret: kommandot med mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Hemligheten ingår inte i kommandoraden, så den finns i ingen av dem, utom en sen del av en inklistrad text (se nedan). Om du skickade den via en pipe, till exempel pass show db | fidant --secret --print-links, sparar historiken det kommandot, men inte hemligheten, och programmet som skrev den, eller filen du läste med <, behåller sina egna spår. Hemligheten i kommandots minne tills det avslutas. Den dolda inmatningen visar inget den läser. Om du klistrar in en lång hemlighet i en terminal som inte markerar inklistringar, visas en del som kommer efter att inmatningen har avslutats, till exempel över en långsam anslutning eller efter att du stoppat kommandot, på skärmen och kan nå skalet, och med det skalets historik. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links den utskrivna länken i den pipe eller fil den gick till, så länge det som läser eller sparar den behåller den.",
+              "Om du skickade med fidant --secret: kommandot med mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Hemligheten ingår inte i kommandoraden, så den finns i ingen av dem, utom en sen del av en inklistrad text (se nedan). Om du skickade den via en pipe, till exempel pass show db | fidant --secret --print-links, sparar historiken det kommandot, men inte hemligheten, och programmet som skrev den, eller filen du läste med <, behåller sina egna spår. Hemligheten i kommandots minne tills det avslutas. Den dolda inmatningen visar inget den läser. Om du klistrar in en lång hemlighet i en terminal som inte markerar inklistringar, visas en del som kommer efter att inmatningen har avslutats, till exempel över en långsam anslutning eller efter att du stoppat kommandot, på skärmen och kan nå skalet, och med det skalets historik. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links de utskrivna länkarna i den pipe eller fil de gick till, så länge det som läser eller sparar dem behåller dem.",
             ],
             [
               "file",
@@ -470,6 +482,26 @@ export const sv: { technical: Technical } = {
             ],
           ],
         },
+        slack: {
+          name: "Slack",
+          kept: "Så länge Slack sparar det",
+          never:
+            "Din fil, dess namn eller hemligheten, om inte någon skriver dem efter ett av våra Slack-kommandon.",
+          lines: [
+            [
+              "",
+              "Om du började med ett av våra Slack-kommandon: vem som körde det, i vilken kanal och arbetsyta och när, det som skrevs efter det, och vårt svar, som bara du ser, med länken till Skicka-sidan.",
+            ],
+            [
+              "slack",
+              "Mottagarens länk, nyckeln också, efter en rad om att den fungerar en gång och bara medan din sida är öppen, i konversationen för alla där, även efter leveransen, när länken inte längre fungerar. Inlägget stänger av förhandsvisning av länken.",
+            ],
+            [
+              "",
+              "Om någon lade till vår Slack-app i arbetsytan från fidant.se: vem som lade till den, i vilken arbetsyta och när, och den token som Slack skapade för den. Slack ser också vår servers adress och tiden när den gör klart installationen.",
+            ],
+          ],
+        },
         server: {
           name: "Vår server, i minnet",
           kept: "Medan sidorna är öppna, och upp till en minut efter",
@@ -499,6 +531,14 @@ export const sv: { technical: Technical } = {
             [
               "",
               "Om du skickade med kommandot fidant och angav en annan signalserver med --signaling: den servern, inte vår, får de här spåren i stället, din IP-adress medräknad. En länk ansluter bara om mottagarens sida använder samma server.",
+            ],
+            [
+              "",
+              "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn och Slacks adress för att svara.",
+            ],
+            [
+              "",
+              "Om någon lade till vår Slack-app från fidant.se: Slacks engångskod, som den skickar tillbaka till Slack en gång med appens egen hemlighet, och Slacks svar, som innehåller arbetsytans token, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Den läser bara om installationen lyckades, sparar och loggar inget av det och kastar båda när den har svarat, inom ungefär 5 sekunder.",
             ],
           ],
         },
@@ -555,6 +595,10 @@ export const sv: { technical: Technical } = {
               "",
               "Dess åtkomst- och anslutningsloggar är avstängda. AWS sparar hur många förfrågningar, anslutningar och fel den har haft, i upp till 15 månader.",
             ],
+            [
+              "",
+              "Om du började med ett av våra Slack-kommandon: Slacks anrop, med det som skrevs efter kommandot. Om någon lade till vår Slack-app från fidant.se: adressen som Slack skickar tillbaka deras webbläsare till, med engångskoden.",
+            ],
           ],
         },
         log: {
@@ -586,6 +630,10 @@ export const sv: { technical: Technical } = {
             [
               "",
               "Om en sidas anslutning till vår server bryts under överföringen och sidan ansluter igen: en rad om att den tog tillbaka sin plats, eller om att den nekades. Den visar att en sidas anslutning bröts, och när, men inte vems.",
+            ],
+            [
+              "",
+              "Om någon lade till vår Slack-app från fidant.se: en rad om att den lades till eller inte, och när, utan något annat.",
             ],
           ],
         },

@@ -4,13 +4,13 @@
 /** The three choices that set a transfer's path. */
 export type Choice = {
   what: "file" | "secret";
-  link: "self" | "email";
+  link: "self" | "email" | "slack";
   route: "direct" | "relay" | "norelay";
 };
 
 export const CHOICES = {
   what: ["file", "secret"],
-  link: ["self"], // Emailed links are off until FID-380 (docs/decisions/0030-email-off-until-verified-transfers.md).
+  link: ["self", "slack"], // Emailed links are off until FID-380 (docs/decisions/0030-email-off-until-verified-transfers.md).
   route: ["direct", "relay", "norelay"],
 } as const satisfies { [K in keyof Choice]: readonly Choice[K][] };
 

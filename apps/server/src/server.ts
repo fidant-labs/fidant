@@ -5,11 +5,16 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { createServer, type Server } from "node:https";
 import { type BlockList, isIP } from "node:net";
 import { extname, join, resolve, sep } from "node:path";
-import { HANDOFF_PAGES } from "@fidant/protocol";
+import {
+  HANDOFF_PAGES,
+  SLACK_INSTALLED_PAGE,
+  SLACK_NOT_INSTALLED_PAGE,
+  SLACK_OAUTH_PATH,
+} from "@fidant/protocol";
 import type { Mailer } from "./mail.ts";
 import type { Relays } from "./relays.ts";
 import { attachSignaling, type Logger } from "./signaling.ts";
-import { type Slack, slackAnswer, slackBodyCap } from "./slack.ts";
+import { finishInstall, type Slack, slackAnswer, slackBodyCap } from "./slack.ts";
 
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -257,6 +262,49 @@ export function serveSlack(
   };
 }
 
+const maxSlackExchanges = 4;
+
+/** Answers GET /slack/oauth while the client secret and PUBLIC_ORIGIN are set, and passes the rest to `next`. */
+export function serveSlackInstall(
+  clientSecret: string | undefined,
+  origin: string | undefined,
+  api: string,
+  log: Logger,
+  next: RequestListener,
+): RequestListener {
+  if (clientSecret === undefined || origin === undefined) {
+    return next;
+  }
+  let inFlight = 0;
+  return (req, res) => {
+    const url = URL.parse(req.url ?? "/", "https://localhost");
+    if (url?.pathname !== SLACK_OAUTH_PATH) {
+      next(req, res);
+      return;
+    }
+    const headers = { "cache-control": "no-store", ...securityHeaders };
+    if (req.method !== "GET") {
+      res.writeHead(405, { allow: "GET", ...headers }).end();
+      return;
+    }
+    const land = (ok: boolean) => {
+      log(ok ? "slack-installed" : "slack-not-installed");
+      const page = ok ? SLACK_INSTALLED_PAGE : SLACK_NOT_INSTALLED_PAGE;
+      res.writeHead(302, { location: `${origin}${page}`, ...headers }).end();
+    };
+    if (inFlight >= maxSlackExchanges) {
+      land(false);
+      return;
+    }
+    inFlight++;
+    finishInstall(url.searchParams, clientSecret, api)
+      .finally(() => {
+        inFlight--;
+      })
+      .then(land);
+  };
+}
+
 export function ensureCert(dir: string, hosts: string[]): { key: Buffer; cert: Buffer } {
   const keyPath = join(dir, "key.pem");
   const certPath = join(dir, "cert.pem");
@@ -302,6 +350,9 @@ export function startServer(options: {
   startingMs?: number | undefined;
   keepAliveMs?: number | undefined;
   slack?: Slack | undefined;
+  slackClientSecret?: string | undefined;
+  /** Where Slack's Web API is: https://slack.com, or a test's stub. */
+  slackApi?: string | undefined;
 }): Promise<{ server: Server; signaling: { close(): void } }> {
   const ms = options.keepAliveMs;
   const server = createServer(
@@ -309,12 +360,18 @@ export function startServer(options: {
       ...ensureCert(options.certDir, options.hosts),
       ...(ms === undefined ? {} : { keepAliveTimeout: ms, headersTimeout: ms + 1000 }),
     },
-    serveSlack(
-      options.slack,
+    serveSlackInstall(
+      options.slackClientSecret,
       options.siteOrigin,
-      serveRelays(
-        options.relays,
-        options.root === undefined ? notFound : serveStatic(options.root),
+      options.slackApi ?? "https://slack.com",
+      options.log ?? (() => {}),
+      serveSlack(
+        options.slack,
+        options.siteOrigin,
+        serveRelays(
+          options.relays,
+          options.root === undefined ? notFound : serveStatic(options.root),
+        ),
       ),
     ),
   );
