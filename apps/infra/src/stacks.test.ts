@@ -313,6 +313,7 @@ function idNamed(signal: Template, type: string, prefix: string): string {
 
 const secretNamed = (signal: Template, prefix: string) =>
   idNamed(signal, "AWS::SecretsManager::Secret", prefix);
+const slackSecrets = ["SlackSigningSecret", "SlackTargetKey", "SlackClientSecret"];
 const groupNamed = (signal: Template, prefix: string) =>
   idNamed(signal, "AWS::EC2::SecurityGroup", prefix);
 
@@ -414,7 +415,7 @@ test("the task runs the live image as node on a read-only root, with one writabl
   });
 });
 
-test("the container gets exactly the image's settings, and the relay master and Slack's two only as secrets", () => {
+test("the container gets exactly the image's settings, and the relay master and Slack's three only as secrets", () => {
   const { signal } = signalApp();
   const { Environment, Secrets } = container(signal);
   const subnets: string[] = Object.values(signal.findResources("AWS::EC2::Subnet")).map(
@@ -431,7 +432,12 @@ test("the container gets exactly the image's settings, and the relay master and 
     { Name: "HTTP_KEEP_ALIVE_MS", Value: "125000" },
     { Name: "SLACK_SIGNING_SECRET_FILE", Value: "/run/fidant/slack-signing-secret" },
     { Name: "SLACK_TARGET_KEY_FILE", Value: "/run/fidant/slack-target-key" },
+    { Name: "SLACK_CLIENT_SECRET_FILE", Value: "/run/fidant/slack-client-secret" },
   ]);
+  assert.ok(
+    Environment.every(({ Name }: { Name: string }) => Name !== "SLACK_API_ORIGIN"),
+    "SLACK_API_ORIGIN is for tests only: fidant.se's server calls https://slack.com",
+  );
   assert.equal(subnets.length, 2);
   for (const range of subnets) {
     const [address = "", bits = ""] = range.split("/");
@@ -442,14 +448,15 @@ test("the container gets exactly the image's settings, and the relay master and 
     { Name: "RELAY_MASTER", ValueFrom: { Ref: secretNamed(signal, "RelayMaster") } },
     { Name: "SLACK_SIGNING_SECRET", ValueFrom: { Ref: secretNamed(signal, "SlackSigningSecret") } },
     { Name: "SLACK_TARGET_KEY", ValueFrom: { Ref: secretNamed(signal, "SlackTargetKey") } },
+    { Name: "SLACK_CLIENT_SECRET", ValueFrom: { Ref: secretNamed(signal, "SlackClientSecret") } },
   ]);
 });
 
-test("Slack's two secrets start as a generated JSON placeholder, which the server takes as unset", () => {
+test("Slack's three secrets start as a generated JSON placeholder, which the server takes as unset", () => {
   const { signal } = signalApp();
   const secrets = signal.findResources("AWS::SecretsManager::Secret");
-  assert.equal(Object.keys(secrets).length, 3);
-  for (const prefix of ["SlackSigningSecret", "SlackTargetKey"]) {
+  assert.equal(Object.keys(secrets).length, 4);
+  for (const prefix of slackSecrets) {
     const id = secretNamed(signal, prefix);
     assert.match(id, new RegExp(`^${prefix}[0-9A-F]{8}$`));
     assert.deepEqual(secrets[id], {
@@ -505,7 +512,7 @@ test("the relay master is 64 lowercase hex characters that AWS generates, and a 
     Name: "RELAY_MASTER",
     ValueFrom: { Ref: nextSecret },
   });
-  for (const prefix of ["SlackSigningSecret", "SlackTargetKey"]) {
+  for (const prefix of slackSecrets) {
     assert.equal(secretNamed(next, prefix), secretNamed(signal, prefix), prefix);
   }
 });
@@ -519,7 +526,7 @@ test("the service waits for the start-up role's policy, so a new task can read a
   assert.ok(services[0]?.DependsOn?.includes(policies[0]), JSON.stringify(services[0]?.DependsOn));
 });
 
-test("the task role holds nothing, and the start-up role may only pull the image, write the logs and read the three secrets", () => {
+test("the task role holds nothing, and the start-up role may only pull the image, write the logs and read the four secrets", () => {
   const { signal } = signalApp();
   const task = onlyOf(signal, "AWS::ECS::TaskDefinition").properties;
   const taskRole = task.TaskRoleArn["Fn::GetAtt"][0];
@@ -568,7 +575,7 @@ test("the task role holds nothing, and the start-up role may only pull the image
       Effect: "Allow",
       Resource: { "Fn::GetAtt": [onlyOf(signal, "AWS::Logs::LogGroup").id, "Arn"] },
     },
-    ...["RelayMaster", "SlackSigningSecret", "SlackTargetKey"].map((prefix) => ({
+    ...["RelayMaster", ...slackSecrets].map((prefix) => ({
       Action: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
       Effect: "Allow",
       Resource: { Ref: secretNamed(signal, prefix) },

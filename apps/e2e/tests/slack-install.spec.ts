@@ -1,0 +1,50 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "../src/fixtures.ts";
+import { stubInstallCode, stubInstallToken } from "../src/stack/slack.ts";
+
+const addToSlack =
+  "https://slack.com/oauth/v2/authorize?client_id=9600771733474.12749250429927&scope=commands&redirect_uri=https%3A%2F%2Fsto.signal.fidant.se%2Fslack%2Foauth";
+
+test("/slack adds the app through the server, which lands on a page that says whether it worked", async ({
+  actor,
+  leaks,
+  baseURL,
+}) => {
+  leaks.watchText("token from the install stub", stubInstallToken);
+  const secretFile = process.env.FIDANT_E2E_SLACK_CLIENT_SECRET_FILE ?? "";
+  leaks.watchText("Slack's client secret", (await readFile(secretFile, "utf8")).trim());
+  const { page } = await actor("installer");
+
+  for (const [path, title, add] of [
+    ["/slack", "Fidant in Slack", "Add to Slack"],
+    ["/sv/slack", "Fidant i Slack", "Lägg till i Slack"],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.locator("main h1")).toHaveText(title);
+    await expect(page.getByRole("link", { name: add })).toHaveAttribute("href", addToSlack);
+    await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  }
+
+  for (const [path, title] of [
+    ["/slack/installed", "Fidant was added to Slack"],
+    ["/sv/slack/installerad", "Fidant lades till i Slack"],
+    ["/slack/not-installed", "Fidant was not added to Slack"],
+    ["/sv/slack/inte-installerad", "Fidant lades inte till i Slack"],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.locator("main h1")).toHaveText(title);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex");
+  }
+  await page.getByRole("link", { name: "Försök igen" }).click();
+  await expect(page).toHaveURL(`${baseURL}/sv/slack`);
+
+  await page.goto(`/slack/oauth?code=${stubInstallCode}&state=y`);
+  await expect(page).toHaveURL(`${baseURL}/slack/installed`);
+  await expect(page.locator("main h1")).toHaveText("Fidant was added to Slack");
+
+  for (const query of ["?error=access_denied&state=y", "?code=not-the-stub-code"]) {
+    await page.goto(`/slack/oauth${query}`);
+    await expect(page, query).toHaveURL(`${baseURL}/slack/not-installed`);
+    await expect(page.locator("main h1")).toHaveText("Fidant was not added to Slack");
+  }
+});
