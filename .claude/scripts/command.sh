@@ -4,7 +4,6 @@
 _prefix=$'(^|[;&|({`\n])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|then|do|else|if|while|until|!|time|command|env|exec|nohup|timeout[[:space:]]+[0-9.]+[smhd]?)[[:space:]]+)*'
 _ropt=$'([[:space:]]+(-R|--repo)([[:space:]]+|=)[^[:space:]]+)*'
 GH_PR="gh${_ropt}"$'[[:space:]]+pr'"${_ropt}"$'[[:space:]]+'
-GIT_PUSH=$'git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+push'
 
 # read_input: sets $cmd from the hook's JSON on stdin and moves into the session's folder.
 read_input() {
@@ -24,14 +23,13 @@ runs() {
   args=${args%%[;&|$'\n']*}
 }
 
-# enter_target: moves into the folder the command runs in: the last literal `cd` in $before,
-# then `git -C <dir>` in $match. Returns 1 when a target holds a variable or does not exist.
+# enter_target: moves into the folder the command runs in: the last literal `cd` in $before.
+# Returns 1 when a target holds a variable or does not exist.
 enter_target() {
   local t
   t=$(grep -oE "(^|[;&|(])[[:space:]]*cd[[:space:]]+(\"[^\"]+\"|'[^']+'|[^[:space:];&|)]+)" <<<"$before" \
     | tail -1 | sed -E "s/^.*cd[[:space:]]+//")
   _enter "$t" || return 1
-  [[ $match =~ -C[[:space:]]+([^[:space:]]+) ]] && { _enter "${BASH_REMATCH[1]}" || return 1; }
   return 0
 }
 
