@@ -158,6 +158,9 @@ export type Route =
   | "about"
   | "terms"
   | "security"
+  | "slack"
+  | "slackInstalled"
+  | "slackNotInstalled"
   | "notFound";
 
 /** The send page in each mode. `/send` alone opens file mode too. */

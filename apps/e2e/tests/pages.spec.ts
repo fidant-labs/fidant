@@ -343,7 +343,7 @@ test("every internal link on a Swedish page leads to a Swedish page", async ({ p
   const swedish = [...sitemap.matchAll(/<loc>https:\/\/fidant\.se(\/sv[^<]*)<\/loc>/g)].map(
     (m) => m[1] ?? "",
   );
-  expect(swedish).toHaveLength(20);
+  expect(swedish).toHaveLength(21);
   // The menu's /sv/skicka is left out of the sitemap, which lists its canonical /sv/skicka/fil.
   const linkable = [...swedish, "/sv/skicka"];
   for (const path of swedish) {

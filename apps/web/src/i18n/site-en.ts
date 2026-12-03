@@ -238,6 +238,18 @@ const traces: TraceTexts = {
   },
 };
 
+// The Slack app's rows under "What our server and the CDN see", which /slack shows too.
+const slackFacts = {
+  command: [
+    "A Slack command",
+    "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends that recipient's link, key included, with a short line before it, straight to Slack, which posts it in the conversation and keeps it. The link never passes through us. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when.",
+  ],
+  install: [
+    "Adding our Slack app",
+    "When someone adds our Slack app to a workspace from fidant.se, Slack sends their browser back to our server with a one-time code, and the browser's history can keep that address. Our server sends the code to Slack once, with our app's own secret, to finish adding the app. Slack answers with a token for the workspace, which our server drops at once without using, keeping or logging it: we keep no Slack token. Our log notes only whether the app was added, and when. Slack keeps who added the app to which workspace, and when.",
+  ],
+} as const;
+
 export const en = {
   product: "Fidant",
   // Browser tab titles, one per page (WCAG 2.4.2).
@@ -251,6 +263,9 @@ export const en = {
     about: "About – Fidant",
     terms: "Terms of use – Fidant",
     security: "Security – Fidant",
+    slack: "Slack app – Fidant",
+    slackInstalled: "Added to Slack – Fidant",
+    slackNotInstalled: "Not added to Slack – Fidant",
     notFound: "Page not found – Fidant",
     insecure: "Secure connection needed – Fidant",
   },
@@ -1006,6 +1021,42 @@ export const en = {
       },
     ] as Sections,
   },
+  slack: {
+    title: "Fidant in Slack",
+    lede: "Share a secret or send a file from a Slack conversation, without pasting it into Slack.",
+    commandsHeading: "Three commands",
+    commands: [
+      ["/fidant", "opens Share a secret, for a password, a key or any other secret"],
+      ["/send-secret", "does the same"],
+      ["/send-file", "opens Send a file"],
+    ] as ReadonlyArray<readonly [string, string]>,
+    commandsBody: [
+      "Slack shows the reply only to you. Its link opens the page, where you write the secret or pick the file and create a link for each recipient. Each recipient's card can post that link into the conversation with “Post in #channel”. The safety number is on by default, so you confirm who opened the link before anything goes.",
+      "Never type a secret, a file name or a link after the command: Slack sends it to us.",
+    ],
+    seesHeading: "What Slack and we see",
+    sees: [slackFacts.command, slackFacts.install] as ReadonlyArray<readonly [string, string]>,
+    addHeading: "Add it to your workspace",
+    unlisted:
+      "Slack shows “App not approved by Slack” when you add Fidant, because the app is unlisted: it isn't in the Slack Marketplace. It asks Slack only for its commands, so it can't read messages.",
+    privacyLink: ["What we see and keep, on the privacy page", "/privacy"] as readonly [
+      string,
+      string,
+    ],
+    add: "Add to Slack",
+  },
+  slackInstalled: {
+    title: "Fidant was added to Slack",
+    lede: "Type /fidant in any conversation in that workspace to share a secret, or /send-file to send a file.",
+    body: [
+      "Slack shows the reply only to you, with a link to the page. Never type a secret, a file name or a link after the command: Slack sends it to us.",
+    ],
+  },
+  slackNotInstalled: {
+    title: "Fidant was not added to Slack",
+    lede: "Adding the app was cancelled, or it didn't finish.",
+    again: "Try again",
+  },
   privacy: {
     title: "Privacy",
     lede: "We never get your file or shared secret, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Below is what we see and keep, and for how long.",
@@ -1062,10 +1113,8 @@ export const en = {
         "When a transfer's connection drops",
         "If the connection between the two browsers drops during a transfer, the recipient's page asks our server to help them find a route again. So we see that this transfer's connection dropped, and when. Our log notes it as one more line that a recipient joined or was refused, and the sizes of the new setup messages. We don't see why it dropped or how far the transfer had got. If a page's connection to our server drops too, as when a laptop changes network, the page connects again and takes its place in the transfer back. Then we also see that its new IP address belongs to the same transfer. Our log notes that a page took its place back, or was refused.",
       ],
-      [
-        "A Slack command",
-        "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends that recipient's link, key included, with a short line before it, straight to Slack, which posts it in the conversation and keeps it. The link never passes through us. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when.",
-      ],
+      slackFacts.command,
+      slackFacts.install,
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
     keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals, what AWS itself counts and reports, any security analytics logs from our move, and any mail you send to limit@relay.fidant.se, described below. The totals count all traffic in and out of our relay and, until we deleted the box, our old app box, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened. AWS counts the CDN's and the load balancer's traffic, such as requests and errors, and keeps the counts for up to 15 months. CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested page addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address. The CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs, with each visitor's IP address and the page's address. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in those logs until AWS deletes them after 30 days. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",

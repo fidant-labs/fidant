@@ -24,7 +24,13 @@ export const PAGES: readonly string[] = [
   "/privacy",
   "/security",
   "/terms",
+  "/slack",
+  "/slack/installed",
+  "/slack/not-installed",
 ];
+
+/** Pages only Slack's install sends a browser to: kept out of search, the sitemap and llms.txt. */
+export const UNLISTED: readonly string[] = ["/slack/installed", "/slack/not-installed"];
 
 /** Any path no page has: it renders the not-found page. */
 export const NOT_FOUND = "/404";
