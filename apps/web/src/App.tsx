@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
-import { HowPage, howStep } from "./how/HowPage.tsx";
-import type { Messages } from "./i18n/en.ts";
+import type { HowPage } from "./how/HowPage.tsx";
+import { howStep } from "./how/step-list.ts";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
+import type { Messages } from "./i18n/site-en.ts";
+import { loadTechnical } from "./i18n/texts.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
 import { chatMarker } from "./lib/chat.ts";
@@ -23,9 +25,9 @@ import {
   slackTarget,
 } from "./lib/slack-target.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
-import { ReceivePage, type ReceivePreview } from "./receive/ReceivePage.tsx";
+import type { ReceivePage, ReceivePreview } from "./receive/ReceivePage.tsx";
 import type { ChatPost } from "./send/RecipientList.tsx";
-import { SendPage, type SendPreview } from "./send/SendPage.tsx";
+import type { SendPage, SendPreview } from "./send/SendPage.tsx";
 import { pageUrl } from "./site-files.ts";
 import { applyTheme, type Theme } from "./theme.ts";
 import {
@@ -70,7 +72,7 @@ function NotFoundPage() {
 const NAMED: ReadonlyArray<Route> = ["privacy", "how", "send", "about", "terms", "security"];
 
 /** The route of a page's English path, as barePath returns it. */
-function routeOf(path: string): Route {
+export function routeOf(path: string): Route {
   if (/^\/send\/secret\/?$/.test(path)) {
     return "secret";
   }
@@ -107,12 +109,27 @@ export function pageDescription(t: Messages, path: string): string {
   return route === "notFound" ? t.notFound.body : t[route].lede;
 }
 
+/** The pages whose code is not in the main script, once loadRoute has loaded it. */
+const pages: { send?: typeof SendPage; receive?: typeof ReceivePage; how?: typeof HowPage } = {};
+
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. Both send modes share it. */
+export async function loadRoute(route: Route, lang: Lang): Promise<void> {
+  if (route === "send" || route === "secret") {
+    pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
+  } else if (route === "receive") {
+    pages.receive ??= (await import("./receive/ReceivePage.tsx")).ReceivePage;
+  } else if (route === "how") {
+    const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang)]);
+    pages.how ??= how.HowPage;
+  }
+}
+
 type Place = { path: string; hash: string };
 
 /**
- * Navigation never reloads the page (see `navigate`). The send, secret and receive
- * pages hold a transfer only in memory, so once opened they stay mounted, hidden
- * while another page shows.
+ * Navigation never reloads a page that holds a transfer (see `navigate`). The send, secret and
+ * receive pages hold a transfer only in memory, so once opened they stay mounted, hidden while
+ * another page shows.
  */
 export function App({
   secure,
@@ -198,6 +215,9 @@ export function App({
     setTheme(next);
   };
   const kept = useRef(new Set<Route>());
+  // Counts moves, so a load that finishes after a later move doesn't override it.
+  const pops = useRef(0);
+  const shown = useRef("");
   // Each send page is the only writer of its report (lib/send-lock.ts): App never sets a status.
   const [sendReport, setSendReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [secretReport, setSecretReport] = useState<SendReport>({ status: "idle", newSend: 0 });
@@ -258,6 +278,7 @@ export function App({
   useLayoutEffect(() => {
     if (path !== place.path) {
       history.replaceState(history.state, "", localizedPath(path, lang) + chat);
+      pops.current++;
       setPlace(where());
       setRerouted((n) => n + 1);
     }
@@ -274,6 +295,7 @@ export function App({
       // Past navigate(): its link rule still holds the lock that this render ends.
       history.pushState(null, "", localizedPath(FILE_HREF, lang) + chat);
       at = where();
+      pops.current++;
       setPlace(at);
     }
     setNewSend((last) => ({ count: last.count + 1, opens: "send", at }));
@@ -299,6 +321,19 @@ export function App({
         : receiveOpen && route !== "receive"
           ? "receive"
           : undefined;
+  // Passive, so it runs after SendPage strips the handoff token from the address.
+  useEffect(() => {
+    shown.current = location.href;
+  }, [place]);
+  // Before paint, so a load that fails just after a switch restores the address in the new language.
+  useLayoutEffect(() => {
+    if (!shown.current) {
+      return;
+    }
+    const at = new URL(shown.current);
+    at.pathname = localizedPath(at.pathname, lang);
+    shown.current = at.href;
+  }, [lang]);
   useLayoutEffect(() => {
     // Back or forward to an entry made before a language switch shows the page in the current language.
     const onPop = () => {
@@ -306,11 +341,27 @@ export function App({
       if (current !== location.pathname) {
         history.replaceState(history.state, "", current + location.search + location.hash);
       }
-      setPlace(where());
+      // The page shown stays until the next one's code loads, or the address loads in full or is restored; the last move wins.
+      const next = where();
+      const pop = ++pops.current;
+      loadRoute(routeOf(next.path), lang).then(
+        () => pop === pops.current && setPlace(next),
+        () => {
+          if (pop !== pops.current) {
+            return;
+          }
+          // A kept page may hold a transfer or a shown secret that a reload would drop; without Web Crypto none mounts.
+          if (!secure || kept.current.size === 0) {
+            location.reload();
+          } else {
+            history.replaceState(history.state, "", shown.current);
+          }
+        },
+      );
     };
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
-  }, [lang]);
+  }, [lang, secure]);
 
   useEffect(() => {
     document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path);
@@ -356,6 +407,7 @@ export function App({
   if (route === "receive" && !receiveUrl.current) {
     receiveUrl.current = location.pathname + location.hash;
   }
+  const { send: Send, receive: Receive, how: How } = pages;
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
@@ -368,24 +420,24 @@ export function App({
           {route === "landing" && <LandingPage />}
           {/* The privacy page uses no crypto, so it opens even without a secure connection. */}
           {route === "privacy" && <PrivacyPage />}
-          {route === "how" && <HowPage path={path} />}
+          {route === "how" && How && <How path={path} />}
           {(route === "about" || route === "terms" || route === "security") && (
             <InfoPage page={route} />
           )}
           {route === "notFound" && <NotFoundPage />}
           {insecureShown && <InsecurePage />}
-          {secure && kept.current.has("receive") && (
+          {secure && kept.current.has("receive") && Receive && (
             <div id="receive" hidden={route !== "receive"}>
-              <ReceivePage
+              <Receive
                 onStatus={setReceiveStatus}
                 preview={preview?.receive}
                 shown={route === "receive"}
               />
             </div>
           )}
-          {secure && kept.current.has("send") && (
+          {secure && kept.current.has("send") && Send && (
             <div hidden={route !== "send"} inert={prerender !== undefined}>
-              <SendPage
+              <Send
                 kind="file"
                 chat={chat}
                 post={post}
@@ -401,9 +453,9 @@ export function App({
               />
             </div>
           )}
-          {secure && kept.current.has("secret") && (
+          {secure && kept.current.has("secret") && Send && (
             <div hidden={route !== "secret"} inert={prerender !== undefined}>
-              <SendPage
+              <Send
                 kind="text"
                 chat={chat}
                 post={post}

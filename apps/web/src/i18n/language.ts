@@ -1,11 +1,6 @@
 // Which language the page shows: chosen in this browser, and named by the page's path (/sv for Swedish).
 
-import { en, type Messages } from "./en.ts";
-import { sv } from "./sv.ts";
-
 export type Lang = "sv" | "en";
-
-export const MESSAGES: Record<Lang, Messages> = { sv, en };
 
 /** Each language's own name, so people find theirs whatever language is showing. */
 export const LANGUAGE_NAMES: Record<Lang, string> = { sv: "Svenska", en: "English" };
