@@ -246,7 +246,7 @@ const slackFacts = {
   ],
   install: [
     "Adding our Slack app",
-    "When someone adds our Slack app to a workspace from fidant.se, Slack sends their browser back to our server with a one-time code, and the browser's history can keep that address. Our server sends the code to Slack once, with our app's own secret, to finish adding the app. Slack answers with a token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. Our server reads none of it but whether the install worked, and drops all of it at once without using, keeping or logging it: we keep no Slack token. Our log notes only whether the app was added, and when. Slack keeps who added the app to which workspace, and when.",
+    "When someone adds our Slack app to a workspace from fidant.se, Slack sends their browser back to our server with a one-time code, and the browser's history can keep that address. Our server sends the code to Slack once, with our app's own secret, to finish adding the app. Slack answers with a token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. Our server reads none of it except whether the install worked, and drops all of it at once without using, keeping or logging it: we keep no Slack token. Our log notes only whether the app was added, and when. Slack keeps who added the app to which workspace, and when.",
   ],
 } as const;
 

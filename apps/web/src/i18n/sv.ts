@@ -417,7 +417,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om du lade till vår Slack-app i en arbetsyta från fidant.se: adressen som Slack skickade tillbaka din webbläsare till, med en engångskod som vår server förbrukar direkt, kanske i webbläsarens historik tills du rensar den.",
+              "Om du lade till vår Slack-app i en arbetsyta från fidant.se: adressen som Slack skickade tillbaka din webbläsare till, med en engångskod som vår server förbrukar direkt om den inte är upptagen, kanske i webbläsarens historik tills du rensar den.",
             ],
             [
               "file",
@@ -538,7 +538,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om någon lade till vår Slack-app från fidant.se: Slacks engångskod, som den skickar tillbaka till Slack en gång med appens egen hemlighet, och Slacks svar, som innehåller arbetsytans token, dess namn och ID, Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID, som den kastar utan att använda, spara eller logga det, medan den svarar, högst ungefär 5 sekunder.",
+              "Om någon lade till vår Slack-app från fidant.se: Slacks engångskod, som den skickar tillbaka till Slack en gång med appens egen hemlighet, och Slacks svar, som innehåller arbetsytans token, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Den läser bara om installationen lyckades, sparar och loggar inget av det och kastar båda när den har svarat, inom ungefär 5 sekunder.",
             ],
           ],
         },
