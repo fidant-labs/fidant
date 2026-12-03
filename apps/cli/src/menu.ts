@@ -346,18 +346,36 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   const onSignal = (signal: NodeJS.Signals) =>
     end(SIGNAL_CODES[signal as keyof typeof SIGNAL_CODES] ?? 1);
   const onCrash = (error: unknown) => end(1, error);
+  let ending = false;
+  /**
+   * Restores the terminal, then exits with `code` once the sender's socket has closed, which
+   * Sender.close caps at CLOSE_WAIT_MS, so the server sees a 1000 close rather than a 1006
+   * (0033). Exits at once when no sender is running. Runs once.
+   */
   const end = (code: number, error?: unknown) => {
+    if (ending) {
+      return;
+    }
+    ending = true;
+    // The exit below decides the code: a quit or a failed start while the socket closes doesn't.
+    finish = () => {};
+    let closing: Promise<void> | undefined;
     try {
       unlisten();
       restore();
     } finally {
       try {
-        sender?.close();
+        closing = sender?.close();
       } finally {
         if (error !== undefined) {
           stderr.write(`${printable(message(error))}\n`);
         }
-        exit(code);
+        if (closing) {
+          const leave = () => exit(code);
+          closing.then(leave, leave);
+        } else {
+          exit(code);
+        }
       }
     }
   };
@@ -389,12 +407,15 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     if (failure) {
       stderr.write(`${printable(failure)}\n`);
     }
-    sender?.close();
+    // Starts the close before the summary and waits for it after, so the caller exits only once
+    // the socket's 1000 close frame is out, or Sender.close's cap has passed.
+    const closing = sender?.close();
     // A summary that stays in the scrollback: names and outcomes, never links.
     for (const recipient of senderState?.recipients ?? []) {
       stdout.write(
         `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade)}\n`,
       );
     }
+    await closing;
   }
 }

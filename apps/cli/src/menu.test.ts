@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { type Recipient, TOO_SMALL_FOR_TEXT } from "@fidant/transfer/sender-state";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
 import { copyToClipboard, type MenuIo, runMenu } from "./menu.ts";
+import { createSender } from "./sender.ts";
+import { fakes } from "./sender-fakes.ts";
 
 type Outcome = "missing" | "fails" | "copies";
 
@@ -417,4 +419,125 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
       "Anna's link couldn't connect directly. Select it and press r to allow our relay.",
     ),
   );
+});
+
+/**
+ * A sender with Anna waiting, whose close resolves only once `release` runs, as a socket whose
+ * close frame isn't out yet. `closes` counts the calls.
+ */
+function heldSender() {
+  const recipients: Recipient[] = [];
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let closes = 0;
+  const createSender: MenuIo["createSender"] = async () => ({
+    file: { name: "file", size: 1 },
+    state: () => ({ recipients }),
+    add(name) {
+      recipients.push({
+        name,
+        linkId: `id-${name}`,
+        secret: "key",
+        url: `https://fidant.test/r/id-${name}#key`,
+        status: "waiting",
+        bytesSent: 0,
+      });
+      return `id-${name}`;
+    },
+    remove() {},
+    allow() {},
+    close() {
+      closes++;
+      return held;
+    },
+  });
+  return { createSender, release: () => release(), closes: () => closes, recipients };
+}
+
+/** Starts the menu with Anna and waits until its sender has started. */
+async function startedMenu(fake: ReturnType<typeof fakeIo>) {
+  const ran = runMenu(
+    {
+      path: file,
+      size: 1,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[B\x1b[B\x1b[B\r"));
+  const deadline = Date.now() + 4000;
+  while (!fake.screen.join("").includes("Select a recipient and press c")) {
+    assert.ok(Date.now() < deadline, "the menu started the sender");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  // Wrapped, so awaiting this doesn't await the menu's end.
+  return { ran };
+}
+
+test("SIGINT restores the terminal at once and exits only after the socket closed", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  const fake = fakeIo(held.createSender);
+  await startedMenu(fake);
+  fake.events.emit("SIGINT", "SIGINT");
+  assert.ok(fake.restored());
+  assert.equal(held.closes(), 1);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(fake.exits, [], "no exit while the close frame may not be out");
+  held.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fake.exits, [130]);
+});
+
+test("a crash exits within the close cap when the socket never closes", {
+  timeout: 5000,
+}, async () => {
+  const f = fakes();
+  // A server that never answers the close frame.
+  f.holdClose();
+  const fake = fakeIo((options) => createSender({ ...options, ...f.seams, closeWaitMs: 50 }));
+  await startedMenu(fake);
+  const at = Date.now();
+  fake.events.emit("uncaughtException", new Error("boom"));
+  assert.ok(fake.restored());
+  assert.deepEqual(fake.errors, ["boom\n"]);
+  assert.equal(f.closes(), 1);
+  assert.deepEqual(fake.exits, []);
+  const deadline = Date.now() + 4000;
+  while (fake.exits.length === 0) {
+    assert.ok(Date.now() < deadline, "the menu exited");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.deepEqual(fake.exits, [1]);
+  assert.ok(Date.now() - at >= 40, "it waited for the cap");
+});
+
+test("quitting prints the summary, then returns only after the socket closed", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  const fake = fakeIo(held.createSender);
+  const { ran } = await startedMenu(fake);
+  let returned = false;
+  void ran.then(() => {
+    returned = true;
+  });
+  fake.stdin.emit("data", Buffer.from("q"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(held.closes(), 1);
+  assert.equal(
+    fake.screen.at(-1),
+    "Anna: waiting for them to open the link\n",
+    "the summary is out",
+  );
+  assert.equal(returned, false, "runMenu waits for the close");
+  held.release();
+  assert.equal(await ran, 1);
+  assert.deepEqual(fake.exits, []);
 });
