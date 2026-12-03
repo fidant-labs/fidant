@@ -189,6 +189,17 @@ for (const { what, size, cut = false } of cases) {
             false,
           );
         }
+        // The recipient's page holds its own token for the same attempt, under the same rule.
+        const pageTokens = (await recipientFrames("frame-received")).filter(
+          (message) => message.t === "resume" && typeof message.token === "string",
+        );
+        expect(pageTokens.length, "the recipient's tokens").toBeGreaterThan(0);
+        for (const [index, { token }] of pageTokens.entries()) {
+          leaks.watchKey(`recipient resume token ${index}`, String(token), "K", {
+            link: id ?? "",
+            frames: ["received resume", "sent resume"],
+          });
+        }
       }
     } finally {
       if (command) {
