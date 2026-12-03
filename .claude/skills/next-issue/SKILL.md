@@ -161,11 +161,11 @@ Tell the user: the issue, the PR URL, the commit list, what the bot review raise
 
 ## 10. Watch, and merge once it is ready
 
-The work is not done when the bot approves. Keep watching the PR, and merge it yourself once it is ready, so the user never has to report a conflict, a red check or a merge, or merge a ready PR by hand. Start this watcher with Bash `run_in_background`. It exits, and so wakes you, on the first of: the PR merged or closed, a merge conflict it was not told about, a failed check it was not told about, a new review or comment by `github-actions[bot]`, or the PR ready to merge. A state that is already known and has nothing to push, such as a check red at `Fail unless approved` or a conflict that needs the user, wakes it only once.
+The work is not done when the bot approves. Keep watching the PR, and merge it yourself once it is ready, so the user never has to report a conflict, a red check or a merge, or merge a ready PR by hand. Start this watcher with Bash `run_in_background`. It exits, and so wakes you, on the first of: the PR merged or closed, a merge conflict it was not told about, a failed or cancelled check it was not told about (any check on the PR, required or not, and a re-run that fails again counts as new), a new review or comment by `github-actions[bot]`, or the PR ready to merge. A state that is already known and has nothing to push, such as a check red at `Fail unless approved` or a conflict that needs the user, wakes it only once.
 
 Ready, for the watcher, means GitHub calls the PR `CLEAN` (no conflict, and the required checks and reviews the rulesets ask for are there), every check on the head has passed or been skipped, and the latest bot verdict on the head is `APPROVED`. It wakes once per head commit for it.
 
-The watcher keeps what it knows in a JSON file in the git directory: the head commit, the count of bot items it has seen, the failing checks it knows, whether it knows of a conflict and the head it last reported ready. It reads the file at start and writes it on exit, so every start is the same command and you paste nothing. With no file it starts fresh. When the head commit differs from the stored one, it forgets the known checks and the conflict and counts the bot items again, because a push makes every check run anew, and 8.1 to 8.4 have by then read every bot item. Set `n` to the PR number:
+The watcher keeps what it knows in a JSON file in the git directory: the head commit, the count of bot items it has seen, the links of the failed or cancelled check runs it knows (a re-run gets a new link), whether it knows of a conflict and the head it last reported ready. It reads the file at start and writes it on exit, so every start is the same command and you paste nothing. With no file it starts fresh. When the head commit differs from the stored one, it forgets the known checks and the conflict and counts the bot items again, because a push makes every check run anew, and 8.1 to 8.4 have by then read every bot item. Set `n` to the PR number:
 
 ```sh
 r=fidant-labs/fidant; n=<number>; f=$(git rev-parse --path-format=absolute --git-path "watch-pr-$n.json")
@@ -182,10 +182,10 @@ while sleep 60; do
     CONFLICTING) [ "$kc" = 1 ] || { kc=1; ev=CONFLICT; break; } ;;
     MERGEABLE) kc=0 ;;
   esac
-  ch=$(gh pr checks "$n" --repo "$r" --json name,bucket 2>/dev/null)
-  all=$(jq -c '[.[] | select(.bucket == "fail") | .name]' <<<"$ch" 2>/dev/null)
-  new=$(jq -r --argjson k "$known" '[.[] | select(. as $x | $k | index($x) | not)] | join(", ")' <<<"$all")
-  [ -n "$all" ] && known=$all
+  ch=$(gh pr checks "$n" --repo "$r" --json name,bucket,link 2>/dev/null)
+  bad=$(jq -c '[.[] | select(.bucket == "fail" or .bucket == "cancel")]' <<<"$ch" 2>/dev/null)
+  new=$(jq -r --argjson k "$known" '[.[] | select(.link as $x | $k | index($x) | not) | .name] | join(", ")' <<<"$bad")
+  [ -n "$bad" ] && known=$(jq -c '[.[].link]' <<<"$bad")
   [ -n "$new" ] && { ev="FAILED: $new"; break; }
   c=$(bot) || continue
   [ "$c" != "$seen" ] && { seen=$c; ev=BOT; break; }
@@ -204,7 +204,7 @@ echo "$ev"
 When it exits, act on what it printed, then always start it again with the same command. Only `MERGED` or `CLOSED` ends the watch, so a state you could not fix, which you report to the user, still gets watched.
 
 - `BOT`: read and handle the new points with 8.2 and 8.3. A push goes back to 8.1.
-- `FAILED: <checks>`: read the failed job's log (`gh run view <run id> --repo fidant-labs/fidant --log-failed`). Fix a real failure, run `review-changes` on the fix, push and go back to 8.1. A required check that fails for a reason `origin/main` already fixes is the second case in FID-621's rule: merge `origin/main` as under "Merging `origin/main`" below. A check that fails only at `Fail unless approved` carries a verdict; read it with 8.2, and if its points do not hold, say why under Notes. A failure that the branch did not cause and main does not fix, such as a flaky test, gets one re-run (`gh run rerun <run id> --failed`); if it fails again, report it to the user. The watcher already knows these check names, so it stays quiet until a different check fails.
+- `FAILED: <checks>`: read the failed job's log (`gh run view <run id> --repo fidant-labs/fidant --log-failed`). Fix a real failure, run `review-changes` on the fix, push and go back to 8.1. A required check that fails for a reason `origin/main` already fixes is the second case in FID-621's rule: merge `origin/main` as under "Merging `origin/main`" below. A check that fails only at `Fail unless approved` carries a verdict; read it with 8.2, and if its points do not hold, say why under Notes. A failure that the branch did not cause and main does not fix, such as a flaky test, gets one re-run (`gh run rerun <run id> --failed`); if it fails again, report it to the user. A cancelled check, which the branch did not cancel, gets one re-run the same way. Every check counts, required or not, because the PR merges only when all of them pass. The watcher already knows these runs, so it stays quiet until another check fails or a re-run fails again.
 - `CONFLICT`: this is the first case in FID-621's rule. Merge `origin/main` as under "Merging `origin/main`" below. If you cannot resolve it, tell the user and start the watcher again; it remembers the conflict.
 - `READY`: merge it, as under "Merging the PR" below, once every condition there holds.
 - `CLOSED`: the PR closed without a merge. The watcher has deleted its file. Tell the user, leave the worktree and the Linear issue as they are, and stop.
@@ -213,6 +213,7 @@ When it exits, act on what it printed, then always start it again with the same 
 Merging the PR. The watcher's `READY` is only a hint, so check each of these yourself at that moment, against the head SHA it woke on:
 
 - The PR looks good: no blocking point from 8.3 or from your own reading of the diff is open, and every bot point is fixed, or listed or answered under Notes as 8.3 says.
+- Every check on the head, required or not, has passed or been skipped: `gh pr checks <number> --repo fidant-labs/fidant --json name,bucket` lists none in any other bucket, and lists at least one.
 - 8.4's approval rule holds on the head: the bot's latest verdict there is `APPROVED`, the `Claude review` run on that SHA concluded `success`, and no `base_ref_changed` event is newer than that run's `createdAt`.
 - `AGENTS.md`'s Merging rules hold: a member of the `maintainers` team opened the PR, its base is `main`, it does not remove a relay (no entry gone from `apps/server/relays.json`), and every commit on the branch was made by a maintainer or by you in this session, not by an outside contributor.
 
