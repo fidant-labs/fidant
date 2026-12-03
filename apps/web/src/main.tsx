@@ -1,7 +1,7 @@
 import { render } from "preact";
-import { App } from "./App.tsx";
+import { App, loadRoute, routeOf } from "./App.tsx";
 import { I18nProvider } from "./i18n/I18n.tsx";
-import { startLanguage } from "./i18n/language.ts";
+import { barePath, startLanguage } from "./i18n/language.ts";
 import { applyTheme, initialTheme } from "./theme.ts";
 
 /** Encryption needs Web Crypto, which browsers only offer on HTTPS or localhost. */
@@ -37,7 +37,8 @@ const root = document.getElementById("app");
 if (root && !document.documentElement.hidden) {
   // The dev panel (src/dev) wraps the app in the dev server only: a build drops this import.
   const Root = import.meta.env.DEV ? (await import("./dev/DevApp.tsx")).DevApp : App;
-  // Over the page the server sent, render reuses its elements and corrects any that differ.
+  // Loaded first, so render reuses the elements of the page the server sent, correcting any that differ.
+  await loadRoute(routeOf(barePath(location.pathname)));
   render(
     <I18nProvider initial={startLanguage(location.pathname)}>
       <Root secure={hasSecureCrypto()} theme={initialTheme()} />

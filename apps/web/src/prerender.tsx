@@ -1,10 +1,12 @@
 // Renders the public pages at build time (see vite.config.ts), with no browser around.
 
 import { renderToString } from "preact-render-to-string";
-import { App, pageDescription, pageTitle } from "./App.tsx";
-import { STEPS } from "./how/steps.tsx";
+import { App, loadRoute, pageDescription, pageTitle } from "./App.tsx";
+import { STEPS } from "./how/step-list.ts";
 import { I18nProvider } from "./i18n/I18n.tsx";
 import { type Lang, MESSAGES } from "./i18n/language.ts";
+
+await Promise.all((["send", "receive", "how"] as const).map(loadRoute));
 
 /** Every public page, by its English path. */
 export const PAGES: readonly string[] = [

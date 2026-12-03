@@ -1,107 +1,15 @@
-// The /how steps and their technical detail: the reader's version of docs/how-fidant-works.md,
-// split over the pages at /how/<slug>.
+// The technical detail of each /how step in step-list.ts: the reader's version of
+// docs/how-fidant-works.md, split over the pages at /how/<slug>.
 // Keep every sentence true of what the code does today.
 
 import type { Messages, Section } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
 import { SectionLink } from "../ui.tsx";
 import { type ArtId, Drawing, DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
+import type { Block, Step } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";
 
-type Technical = Messages["technical"];
-type Modes = Technical["modes"];
-
-/**
- * A piece of a step's detail: a text section, with a drawing unless the step's own drawing already
- * shows it; a group of mode cards (each drawn with the drawing of the same name); a table; or the
- * word list.
- */
-type Block =
-  | { section: keyof Technical["sections"]; art?: ArtId }
-  | {
-      [G in keyof Modes]: { modes: G; cards: ReadonlyArray<keyof Modes[G]["items"] & ArtId> };
-    }[keyof Modes]
-  | { table: "protect" | "data" | "linkRisks" }
-  | { glossary: true }
-  | { explorer: true };
-
-/** The /how steps in order: their text on /how, their English URL slug (the Swedish one is in SWEDISH_PATHS), drawing and technical detail. */
-export const STEPS = [
-  {
-    id: "stays",
-    slug: "file",
-    art: "stays",
-    detail: [
-      { section: "parts", art: "parts" },
-      { modes: "send", cards: ["file", "secret"] },
-      { section: "secret" },
-      { section: "slack" },
-      { section: "command" },
-    ],
-  },
-  {
-    id: "encryption",
-    slug: "encryption",
-    art: "layers",
-    detail: [{ section: "keys", art: "keys" }, { section: "layers" }],
-  },
-  {
-    id: "link",
-    slug: "link",
-    art: "link",
-    detail: [
-      { modes: "link", cards: ["link"] },
-      { section: "link" },
-      { table: "linkRisks" },
-      { section: "recipients", art: "recipients" },
-    ],
-  },
-  { id: "open", slug: "connect", art: "open", detail: [{ section: "signal", art: "signal" }] },
-  {
-    id: "direct",
-    slug: "direct",
-    art: "direct",
-    detail: [{ modes: "route", cards: ["local", "stun"] }, { section: "travel" }],
-  },
-  {
-    id: "relay",
-    slug: "relay",
-    art: "relay",
-    detail: [
-      { modes: "route", cards: ["relay", "norelay"] },
-      { section: "relaying" },
-      { section: "norelay" },
-    ],
-  },
-  { id: "transfer", slug: "transfer", art: "frames", detail: [{ section: "frames" }] },
-  { id: "verification", slug: "verification", art: "check", detail: [{ section: "check" }] },
-  { id: "masking", slug: "masking", art: "padding", detail: [{ section: "padding" }] },
-  {
-    id: "never",
-    slug: "traces",
-    art: "never",
-    detail: [{ explorer: true }, { table: "data" }],
-  },
-  {
-    id: "protection",
-    slug: "protection",
-    art: "site",
-    detail: [
-      { table: "protect" },
-      { section: "site" },
-      { section: "limits" },
-      { section: "planned" },
-    ],
-  },
-  { id: "tech", slug: "tech", art: "parts", detail: [{ glossary: true }] },
-] as const satisfies ReadonlyArray<{
-  id: keyof Messages["how"]["sections"];
-  slug: string;
-  art: ArtId;
-  detail: ReadonlyArray<Block>;
-}>;
-
-export type Step = (typeof STEPS)[number];
+type Modes = Messages["technical"]["modes"];
 
 /**
  * A table that never scrolls sideways: from md up its columns share the width, below md each row
