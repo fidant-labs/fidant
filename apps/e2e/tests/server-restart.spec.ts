@@ -19,6 +19,9 @@ import {
   test,
 } from "../src/transfer.ts";
 
+/** STARTING_RETRY_MS in apps/web/src/receive/ReceivePage.tsx: a recipient joins again this long after a `starting` refusal. */
+const STARTING_RETRY_MS = 1_000;
+
 test.describe("through a server restart", () => {
   // The client's reconnect backoff and the recipient's rejoins add to the transfer time.
   test.describe.configure({ timeout: 120_000 });
@@ -208,15 +211,22 @@ test.describe("through a server restart", () => {
         (m) => m.reason === "starting",
       ).length;
     await expect.poll(() => startings("late-recipient")).toBeGreaterThan(0);
-    // Just over the 15 s that recipients used to wait before calling the link inactive (FID-88).
-    // Each join re-arms the 30 s connect timeout, so a jump of 16 s fires none armed before it;
-    // a jump past 30 s would fire one before the retried join's answer could arrive.
-    const waitingBefore = await startings("recipient");
-    const openerBefore = await startings("late-recipient");
-    await Promise.all([waiting.clock.fastForward(16_000), opener.clock.fastForward(16_000)]);
-    // Both still join again on `starting` after the jump, so neither attempt has ended.
-    await expect.poll(() => startings("recipient")).toBeGreaterThan(waitingBefore);
-    await expect.poll(() => startings("late-recipient")).toBeGreaterThan(openerBefore);
+    // Just over the 15 s that recipients used to wait before calling the link inactive (FID-88),
+    // as 16 steps of one retry delay on both clocks. A page retries a refused `starting` join with
+    // a one-shot timer that it re-arms only after the server's answer, so one 16 s jump fires it
+    // once, where 16 s of real time saw about 16 retries. After each step, both pages must have
+    // joined again, so a cap on the retries fails here. Each step is far below the 30 s connect
+    // timeout, and each retried join re-arms that timeout, so none armed before a step fires.
+    for (let step = 0; step < 16; step++) {
+      const waitingBefore = await startings("recipient");
+      const openerBefore = await startings("late-recipient");
+      await Promise.all([
+        waiting.clock.fastForward(STARTING_RETRY_MS),
+        opener.clock.fastForward(STARTING_RETRY_MS),
+      ]);
+      await expect.poll(() => startings("recipient")).toBeGreaterThan(waitingBefore);
+      await expect.poll(() => startings("late-recipient")).toBeGreaterThan(openerBefore);
+    }
     for (const page of [waiting, opener]) {
       await expect(connecting(page)).toBeVisible();
       await expect(page.getByText("This link isn't active")).toHaveCount(0);
