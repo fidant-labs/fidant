@@ -199,7 +199,7 @@ const traces: TraceTexts = {
   },
 };
 
-// The Slack app's rows under "What our server and the CDN see", which /slack shows too.
+// The Slack app's rows under "What our server and the CDN see", which /apps/slack shows too.
 const slackFacts = {
   command: [
     "Ett Slack-kommando",
