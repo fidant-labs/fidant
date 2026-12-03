@@ -8,7 +8,7 @@ This record is Proposed and amends nothing yet. Whichever option it settles on, 
 
 - 0061's CI section (`0061-print-links-for-scripts.md`, "CI" under Decision), which says FID-518 "may relax or replace this rule".
 - 0041's reading of 0001's class K (`0041-send-from-the-command-line.md`, "Where content and keys may appear"), which allows a link's key in the memory of the `fidant` process and on the sender's own stdout, clipboard and screen.
-- The key invariant in `AGENTS.md` ("Keys live only in the URL fragment, in browser memory, or in the memory of the `fidant` command on the sender's own machine"), since a hosted runner is not the sender's own machine.
+- The key invariant in `AGENTS.md` ("Keys live only in the URL fragment, in browser memory, or in the memory of the `fidant` command on the sender's own machine"), whose "the sender's own machine" doesn't say whether a hosted runner, a machine the CI provider operates, counts as one (see "The sender's machine" under Decision).
 
 ## Context
 
@@ -87,8 +87,72 @@ In a and b the page is open before the job runs, and today's server refuses a `j
 
 ## Decision
 
-Pending.
+Request links (option b) for a job that a person waits for, a held `join` (the first way under "How a request page waits for the job") to let the page wait, and the tightened file (option e) for a job nobody waits for. Not the webhook (c), and not masking (f). This is policy for the follow-up pull requests in Consequences to build. Until the first of them merges, the command and the server work as 0061 and the Context above say.
+
+### Request links
+
+- The recipient opens a new page, "Ask for a file", at `/a/`. It makes a non-extractable ECDH P-256 key pair and a link ID, and shows the request link `https://fidant.se/a/<linkId>#<public key>`. The private key never leaves the page's memory.
+- The request link holds no secret. It may sit in a `workflow_dispatch` input, a CI variable, an issue or a job log. Whoever reads it can send the recipient a file (below), but can't open one.
+- The job runs `fidant --answer <request link> <file>`. The flag name is a proposal for the command's pull request to settle. It is refused with exit 2 together with `--to`, `--print-links` or `--browser`, since it makes no link to pass on and names its one recipient itself. It is allowed with `--secret`: a job sending a secret it holds to the person who asked for it is useful.
+- The job makes a throwaway ECDH P-256 key pair and derives the link secret as HKDF(ECDH shared bits, salt = the link ID's bytes, info `fidant/v1/request`). From there `keys.ts`, the frames and `peer.ts` run unchanged: the job hosts the link ID, the page joins it, the job offers and the page answers, with the SDP sealed under the signal key as 0001 asks.
+- The job's public key reaches the page unsealed through signaling, in the job's first `relay` message, before its sealed offer. It is not secret, and needs no sealing: a key that sealed it would have to come from the exchange it starts. 0001's "Not secret" list gains both public keys in the pull request that builds this.
+- One request takes one file. Several files go as one archive, which the job makes with `tar`. The first sender to host the link ID wins: the server already refuses a second host with `already-hosted` (`host()` in `apps/server/src/signaling.ts`), so a job that comes second fails with exit 1 and says the request was taken. Once the page has its file, it stops joining.
+- `--from <name>`, which the command already has, lets the job name itself. The name goes in META's `from` field under the file key, as today (`packages/transfer/src/frames.ts`), never in plaintext signaling, and the page shows it marked as unverified, since the job types it.
+- A check code made from both public keys, recipient's first, shows on the page, and the job prints it on stderr. It is a value computed only from public keys, so it is not secret and is safe in a log. The recipient compares it with the job's log to tell the job from anyone else who sent (below).
+- Runner minutes: the recipient is online before the job runs, so the job connects within seconds. In request mode `--wait` covers only a page that closed before the job hosted, and its default there is 2 minutes, not 10.
+
+### What a request link doesn't stop
+
+A public key in the link means the exchange is not authenticated. This is accepted, and stated as it is:
+
+- **Anyone holding the request link can send the recipient a file of their own.** In a public repository, that is anyone who can read the run. They host the link ID first, and the real job then fails visibly, as above.
+- **A hostile signaling server can swap the job's public key for its own.** The page then derives its secret from the server's key, so the server can finish the exchange with the page and send it a file of its own in place of the job's. It cannot read the job's file: the job derives its secret from its own private key and the recipient's public key, which it reads from the request link and not from the server, and the server holds neither private key. The job's sealed offer stays closed to it, and the job fails or runs out its `--wait`. The same holds for a third party who races the job.
+- **Whoever can change the request link on its way to the job decides who gets the file.** The link is public but must reach the job unaltered. Someone who can edit the CI variable or dispatch the workflow with a link of their own receives the job's file. On GitHub, dispatching a workflow needs write access to the repository; a job that reads the link from a place more people can write is the job's own choice.
+- What helps: one sender per request, the `--from` name marked unverified, and the check code, which differs between page and job log whenever a key was swapped or someone else sent. BankID and verified transfers will add a sender identity later, and FID-517's safety numbers are the same kind of comparison.
+
+### Jobs nobody waits for
+
+- They keep 0061's file path, tightened as option e: `--print-links` is also refused when stdout is the same file, by device and inode, as any path in `GITHUB_STEP_SUMMARY`, `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_STATE` or `GITHUB_PATH`. That is FID-616's fix, built in FID-616.
+- The command can't see an uploaded artifact, GitLab's `artifacts:reports:dotenv`, or a job that prints the file into its log. The docs say so. What a job does with the link next is the job's own act, like pasting a link into a chat.
+- The docs tell such a job to set `--wait` and the job's `timeout-minutes`, since a download under way is never cut off.
+
+### Not chosen
+
+- **The webhook (c)** is rejected. It needs a new exception to both invariants, and the command would POST keys to any URL a secret names. A job that wants a link in a chat can already write it to a file and post it with its own `curl`, which is its own act. Revisit if users ask for it.
+- **Masking (f)** is not relied on. It works only on GitHub, only after the mask is set, and whether the mask line shows the value is untested. GitLab can't mask a value a job makes at run time.
+
+### The sender's machine
+
+A CI runner counts as "the sender's machine" in the key invariant: the key is in the memory of the `fidant` process on the machine the sender runs it on, a hosted runner included. `AGENTS.md`'s wording changes in the request-link pull request, which needs a maintainer's approval for that file, not here.
 
 ## Consequences
 
-Pending.
+- Nothing on `main` changes with this record: no code, no `AGENTS.md`, no `docs/how-fidant-works.md` and no web text. 0061 is not edited. Its CI section is amended from FID-616's merge, and this record names the replacement then.
+- This record stays Proposed. It becomes Accepted when the command's request-link pull request merges, and that pull request amends 0041's reading of class K and the key invariant, as the header says.
+
+### Follow-up work
+
+- **The server issue.** The held `join`: the server parks one guest per link while its socket is open and pairs it when someone hosts the link, with a cap on parked guests per address. A new log event for the parked join, added to `packages/protocol`, to "Every path and its traces" in `docs/how-fidant-works.md`, to the `/how/traces` text and to `packages/protocol/src/transfer-paths.test.ts`.
+- **The core issue.** `packages/transfer/src/request.ts`: make a request, read a request link, derive its secret, and make the check code, with unit tests. The leak detector treats the page's private key and the derived secret as class K and both public keys as not secret.
+- **The page issue.** The request page in `apps/web`: its route in `PAGES` in `apps/infra/edge/site.js`, which needs a maintainer's approval, and in `apps/e2e/src/pages.test.ts`; `docs/how-fidant-works.md`; the `technical` text in `en.ts` and `sv.ts`; `/how`, `/privacy` and `/security` wherever they become untrue.
+- **The command issue.** `fidant --answer`, the check code on stderr, the 2-minute `--wait` default in request mode, `--help`, an e2e spec, and the `AGENTS.md` invariant wording for a CI runner.
+- **Parity.** The send page answers a request link in the same pull request as the command issue, or that pull request adds a gap to `apps/cli/src/parity.ts`. Today the page has no such path, so the command leads here.
+- **FID-616** gains the five-file refusal.
+- **CI recipes** for GitHub Actions and GitLab, with `--wait` and `timeout-minutes`, in the command's own docs, not in the web text.
+- **FID-517** gets a note that the check code is the same kind of comparison as its safety numbers, so the two should look and read alike.
+
+### The command floor
+
+- A request link is a new link kind, but the frames don't change, so `FRAME_VERSION` and the test that pairs it with the floor don't move.
+- 0055 raises the floor for a change that breaks a form a released command uses. A released command only sends: it hosts, offers and never joins, and it never reads a request link. The held `join`, its new log event and any new message to a parked guest reach only pages. The job's public key rides in an ordinary `relay` message that only `--answer` sends. These are additive, so `AGENTS.md`'s rule asks for no version bump and no new `MINIMUM_COMMAND`. If the server issue changes a message the released command does receive, such as `joined` or `refused`, that pull request bumps the version and raises the floor as 0055 says.
+
+### Accepted risks
+
+- Anyone with the request link, a hostile signaling server included, can send the recipient a file of their own, and a hostile server can swap the job's public key to do so. Neither can read the job's file. The real job then fails. The check code is the only way to tell, until verified transfers.
+- Whoever can change the request link on its way to the job receives the job's file.
+- A job nobody waits for still passes a link with its key on, and the command sees only five of the places that link can go.
+
+### The untested items in Context
+
+- Still matter: who can see a step summary, and whether a bad line in `$GITHUB_OUTPUT` echoes into the log, for what FID-616's docs say about a job that writes there itself; and how GitHub rounds minutes and whether a job without `timeout-minutes` stops at 360 minutes, for the recipes' advice to jobs nobody waits for.
+- No longer matter: whether `workflow_dispatch` inputs show on the run page, in the API or in the log, which mattered only for a request link that holds a key (option a); whether the `::add-mask::` line shows its value, whether GitHub reads workflow commands on stderr, and whether GitLab can mask a run-time value, which mattered only for masking (f).
