@@ -1,8 +1,9 @@
-// English text of /how's technical detail, which only /how loads. The rest is in site-en.ts.
+// English text of /how's technical detail and of /cli, which only those pages load. The rest is in
+// site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
 import type { Line } from "../how/traces.ts";
-import type { Section } from "./site-en.ts";
+import type { Section, Sections } from "./site-en.ts";
 
 /** A place on the /how/traces explorer and the traces it keeps. */
 export type Place = { name: string; kept: string; never: string; lines: readonly Line[] };
@@ -10,6 +11,20 @@ export type Place = { name: string; kept: string; never: string; lines: readonly
 export const en = {
   // A reader's version of docs/how-fidant-works.md, the source of truth. Change both together.
   technical: {
+    // The `fidant` command's page, /cli. Its title and lede are in site-en.ts.
+    cli: {
+      sections: [
+        {
+          heading: "What it does",
+          body: [
+            "fidant <file> sends a file, and fidant --secret a secret text, from your own computer. It runs the same code as the Send a file and Share a secret pages: the same links, keys and encryption, over a direct connection to each recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page.",
+            "In a terminal it opens a menu, where you choose whether the relay may be used, add recipients, copy or show each recipient's link and follow each transfer. With --print-links it opens no menu: it prints one link for a script to pass on, only into a pipe or a file, never onto the terminal, and sends to whoever opens it first. Without a terminal, or with -y, it needs --print-links and otherwise stops. A secret comes from a pipe or from a hidden prompt, never from an argument, and a piped secret always needs --print-links.",
+            "Without the menu, its exit status says how the send ended: 0 when the recipient's checksum matched, 20 when they declined, 21 when the transfer failed, 124 when nobody took it before --wait ran out (10 minutes unless you set it), 2 for a bad or conflicting option or argument and 1 for any other error. Quitting the menu gives 0 only when every recipient's checksum matched.",
+            "A few things the send page does are still missing from the command. fidant --help lists them.",
+          ],
+        },
+      ] satisfies Sections,
+    },
     sections: {
       parts: {
         heading: "The parts",

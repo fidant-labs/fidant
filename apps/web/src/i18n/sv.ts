@@ -1,12 +1,27 @@
-// Swedish text of /how's technical detail, which only /how loads. The rest is in site-sv.ts.
+// Swedish text of /how's technical detail and of /cli, which only those pages load. The rest is in
+// site-sv.ts.
 // Same keys as en.ts.
 
 import type { Technical } from "./en.ts";
-import type { Section } from "./site-en.ts";
+import type { Section, Sections } from "./site-en.ts";
 
 export const sv: { technical: Technical } = {
   // En läsarversion av docs/how-fidant-works.md, som är källan. Ändra båda tillsammans.
   technical: {
+    // Kommandot fidants sida, /cli. Rubriken och ingressen finns i site-sv.ts.
+    cli: {
+      sections: [
+        {
+          heading: "Vad det gör",
+          body: [
+            "fidant <fil> skickar en fil, och fidant --secret en hemlig text, från din egen dator. Det kör samma kod som sidorna Skicka en fil och Dela en hemlighet: samma länkar, nycklar och kryptering, över en direkt anslutning till varje mottagares webbläsare, eller, om du tillåter det och ingen direkt väg ansluter, genom vårt relä. Mottagaren öppnar länken på den vanliga sidan.",
+            "I en terminal öppnar det en meny där du väljer om reläet får användas, lägger till mottagare, kopierar eller visar varje mottagares länk och följer varje överföring. Med --print-links öppnar det ingen meny utan skriver ut en länk som ett skript kan skicka vidare, bara till en pipe eller en fil, aldrig i terminalen, och skickar till den som öppnar den först. Utan terminal, eller med -y, kräver det --print-links och stoppar annars. En hemlighet kommer från en pipe eller från en dold prompt, aldrig från ett argument, och en hemlighet från en pipe kräver alltid --print-links.",
+            "Utan menyn talar dess slutstatus om hur det gick: 0 när mottagarens kontrollsumma stämde, 20 när mottagaren tackade nej, 21 när överföringen misslyckades, 124 när ingen tog emot innan --wait tog slut (10 minuter om du inte anger något annat), 2 för ett felaktigt eller motstridigt alternativ eller argument och 1 för alla andra fel. Avslutar du menyn blir det 0 bara när varje mottagares kontrollsumma stämde.",
+            "Några saker som skicka-sidan gör saknas fortfarande i kommandot. fidant --help listar dem.",
+          ],
+        },
+      ] satisfies Sections,
+    },
     sections: {
       parts: {
         heading: "Delarna",

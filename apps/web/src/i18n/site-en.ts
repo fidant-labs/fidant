@@ -251,6 +251,7 @@ export const en = {
     about: "About – Fidant",
     terms: "Terms of use – Fidant",
     security: "Security – Fidant",
+    cli: "The fidant command – Fidant",
     notFound: "Page not found – Fidant",
     insecure: "Secure connection needed – Fidant",
   },
@@ -899,6 +900,7 @@ export const en = {
     about: "About",
     terms: "Terms",
     security: "Security",
+    cli: "The fidant command",
     source: "Source code",
     license: "Open source, MIT license",
   },
@@ -963,6 +965,10 @@ export const en = {
         link: ["History of this text", "https://github.com/fidant-labs/fidant/commits/main"],
       },
     ] as Sections,
+  },
+  cli: {
+    title: "The fidant command",
+    lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
   },
   security: {
     title: "Security",

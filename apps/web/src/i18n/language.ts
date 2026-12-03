@@ -57,6 +57,7 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/privacy": "/integritet",
   "/security": "/sakerhet",
   "/terms": "/villkor",
+  "/cli": "/cli",
 };
 
 const ENGLISH_PATHS: Readonly<Record<string, string>> = Object.fromEntries(

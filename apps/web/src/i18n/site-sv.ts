@@ -211,6 +211,7 @@ export const sv: Messages = {
     about: "Om Fidant – Fidant",
     terms: "Användarvillkor – Fidant",
     security: "Säkerhet – Fidant",
+    cli: "Kommandot fidant – Fidant",
     notFound: "Sidan finns inte – Fidant",
     insecure: "Säker anslutning krävs – Fidant",
   },
@@ -853,6 +854,7 @@ export const sv: Messages = {
     about: "Om Fidant",
     terms: "Villkor",
     security: "Säkerhet",
+    cli: "Kommandot fidant",
     source: "Källkod",
     license: "Öppen källkod, MIT-licens",
   },
@@ -917,6 +919,10 @@ export const sv: Messages = {
         link: ["Historiken för texten", "https://github.com/fidant-labs/fidant/commits/main"],
       },
     ] as Sections,
+  },
+  cli: {
+    title: "Kommandot fidant",
+    lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
   },
   security: {
     title: "Säkerhet",

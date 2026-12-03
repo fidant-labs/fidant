@@ -158,6 +158,7 @@ export type Route =
   | "about"
   | "terms"
   | "security"
+  | "cli"
   | "notFound";
 
 /** The send page in each mode. `/send` alone opens file mode too. */
@@ -473,11 +474,12 @@ export function Header({
 }
 
 const FOOTER_LINKS: ReadonlyArray<
-  readonly ["file" | "how" | "secret" | "privacy" | "about" | "terms" | "security", string]
+  readonly ["file" | "how" | "secret" | "cli" | "privacy" | "about" | "terms" | "security", string]
 > = [
   ["file", FILE_HREF],
   ["secret", SECRET_HREF],
   ["how", "/how"],
+  ["cli", "/cli"],
   ["about", "/about"],
   ["privacy", "/privacy"],
   ["terms", "/terms"],

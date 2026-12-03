@@ -69,7 +69,7 @@ test("the send page fetches the same fonts whatever the file is called", async (
 test("every page in the sitemap answers with its own canonical", async ({ request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1] ?? "");
-  expect(urls).toHaveLength(40);
+  expect(urls).toHaveLength(42);
   for (const url of urls) {
     const res = await request.get(url.replace("https://fidant.se", ""), { maxRedirects: 0 });
     expect(res.status(), url).toBe(200);

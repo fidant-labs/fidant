@@ -24,6 +24,7 @@ export const PAGES: readonly string[] = [
   "/privacy",
   "/security",
   "/terms",
+  "/cli",
 ];
 
 /** Any path no page has: it renders the not-found page. */
