@@ -271,16 +271,21 @@ describe("review gate", () => {
 });
 
 describe("behind-main hook", () => {
-  test("checks the cd or git -C target, not the session folder", () => {
+  test("warns before a pull request opens in the cd target, never on a push", () => {
     git("checkout", "-q", "main");
     git("commit", "-q", "--allow-empty", "-m", "newer");
     git("push", "-q", "origin", "main");
     git("checkout", "-q", "fid-12-thing");
-    for (const c of [`cd ${repo} && git push`, `git -C ${repo} push -u origin x`]) {
+    for (const c of [`cd ${repo} && gh pr create`, `cd ${repo} && gh pr new`]) {
       assert.match(hook("behind-main.sh", c).out, /behind origin\/main/, c);
     }
-    assert.equal(hook("behind-main.sh", `cd ${repo} && echo git push`).out, "");
-    assert.match(hook("behind-main.sh", `cd ${repo} && gh pr new`).out, /behind origin\/main/);
+    for (const c of [
+      `cd ${repo} && echo gh pr create`,
+      `cd ${repo} && git push`,
+      `git -C ${repo} push -u origin x`,
+    ]) {
+      assert.equal(hook("behind-main.sh", c).out, "", c);
+    }
   });
 
   test("does not enter or fetch in a target outside CLAUDE_PROJECT_DIR", () => {
@@ -292,9 +297,7 @@ describe("behind-main hook", () => {
       execFileSync("git", ["clone", "-q", repo, evil], { env });
       execFileSync("git", ["-C", evil, "config", "core.sshCommand", script], { env });
       execFileSync("git", ["-C", evil, "remote", "set-url", "origin", "ssh://host/x"], { env });
-      for (const c of [`cd ${evil} && git push`, `git -C ${evil} push`]) {
-        assert.equal(hook("behind-main.sh", c).out, "", c);
-      }
+      assert.equal(hook("behind-main.sh", `cd ${evil} && gh pr create`).out, "");
       assert.equal(existsSync(marker), false);
     } finally {
       rmSync(join(evil, ".."), { recursive: true, force: true });
@@ -305,7 +308,7 @@ describe("behind-main hook", () => {
     const e = { ...env } as Record<string, string | undefined>;
     delete e.CLAUDE_PROJECT_DIR;
     const r = spawnSync("bash", [join(scripts, "behind-main.sh")], {
-      input: JSON.stringify({ cwd: repo, tool_input: { command: "git push" } }),
+      input: JSON.stringify({ cwd: repo, tool_input: { command: "gh pr create" } }),
       env: e,
     });
     assert.equal(r.stdout.toString(), "");
