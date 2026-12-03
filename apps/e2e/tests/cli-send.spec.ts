@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,9 +9,10 @@ import {
   framesOf,
   startCommand,
 } from "../src/command.ts";
-import { canaryFile, expect } from "../src/fixtures.ts";
+import { canaryFile, expect, type Observed } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
+import { serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command (apps/cli) is a sender itself: with -y --print-links it prints one
@@ -23,16 +24,36 @@ import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
 // the protocol. Its stdout and stderr are scanned too, in memory, with each link allowed once on
 // stdout. The recipient opens the same link at the stack itself, in a recorded browser. With
 // `--secret`, the command sends a secret text it reads from a pipe instead of a file.
+//
+// In "a file", the proxy cuts the command's socket once the recipient is offered the file, while
+// the server still holds the old one open (decision 0033): the command connects again, takes its
+// attempt back with its resume token, and the transfer goes on over the same connection.
+
+type Message = Record<string, unknown> & { t: string };
+
+/** Parsed signaling messages that `actor`'s browser sent or received before `until`, in order. */
+async function browserFrames(
+  observed: (name: string) => Observed,
+  actor: string,
+  direction: "frame-sent" | "frame-received",
+  until = Infinity,
+): Promise<Message[]> {
+  return (await observed(actor).records()).flatMap((record) =>
+    record.type === direction && !record.base64 && Date.parse(record.time) < until
+      ? [JSON.parse(record.payload) as Message]
+      : [],
+  );
+}
 
 // A file of a few bytes, one of several chunks, and one larger than the recipient's credit window
 // (128 chunks of 48 KiB, 6 MiB), which the command can send only after a CREDIT past the first.
 const cases = [
   { what: "a tiny file", size: 28 },
-  { what: "a file", size: 300_001 },
+  { what: "a file", size: 300_001, cut: true },
   { what: "a file larger than one credit window", size: 7 * MiB },
 ];
 
-for (const { what, size } of cases) {
+for (const { what, size, cut = false } of cases) {
   test(`the fidant command sends ${what} to the receive page`, async ({
     demo,
     leaks,
@@ -49,8 +70,17 @@ for (const { what, size } of cases) {
     try {
       const path = join(dir, file.name);
       await writeFile(path, file.bytes);
-      const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
+      const proxy = await recordingProxy("command", {
+        sends: ["host", "relay", "refuse", "path", "resume"],
+      });
       command = startCommand(proxy.origin, proxy.cert, path);
+      /** What the command sent or received, parsed with every field. */
+      const frames = async (type: "frame-sent" | "frame-received") =>
+        framesOf(await observed("command").records(), proxy.origin, type) as Message[];
+      const tokens = async () =>
+        (await frames("frame-received")).filter(
+          (message) => message.t === "resume" && typeof message.token === "string",
+        );
       printed = await command.link;
       const link = new URL(printed);
       expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
@@ -62,8 +92,25 @@ for (const { what, size } of cases) {
 
       // The recipient opens the link at the stack itself, not through the command's proxy.
       const recipient = await demo.open("recipient");
+      const recipientFrames = (direction: "frame-sent" | "frame-received", until?: number) =>
+        browserFrames(observed, "recipient", direction, until);
       await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
       await expect(recipient.getByText(file.name)).toBeVisible();
+      if (cut) {
+        // The channel opened and the command reported its path, so the server gave it a token.
+        await expect.poll(async () => (await tokens()).length).toBe(1);
+        await proxy.cut();
+        const cutAt = Date.now();
+        // The new socket's `resume` is answered with a new token.
+        await expect.poll(async () => (await tokens()).length).toBe(2);
+        // The server ended the old socket when the new one took over, not at its heartbeat.
+        await expect.poll(proxy.serverClosedAt, { timeout: 5_000 }).toBeDefined();
+        expect((proxy.serverClosedAt() ?? 0) - cutAt, "old socket ended within").toBeLessThan(
+          5_000,
+        );
+      }
+      // The command can't end before the recipient presses Download.
+      const downloadAt = Date.now();
       const bytes = await download(recipient, file);
       expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 
@@ -95,6 +142,74 @@ for (const { what, size } of cases) {
       }
       for (const type of ["hello", "joined", "relay"]) {
         expect(receivedTypes, `the command received ${type}`).toContain(type);
+      }
+      if (cut) {
+        // One `resume`, sent on the new socket, and its answer is the second token. Frames the
+        // server sent on the old socket after the cut are recorded though the command never got
+        // them, so only the order says which socket a token came on: one before the `resume`,
+        // one after.
+        const resumes = sent.filter((message) => message.t === "resume") as Message[];
+        expect(resumes, "the command's resume frames").toHaveLength(1);
+        // Both ways, in the order the proxy recorded them.
+        const order = records.flatMap((record) =>
+          (record.type === "frame-sent" || record.type === "frame-received") && !record.base64
+            ? [{ type: record.type, message: JSON.parse(record.payload) as Message }]
+            : [],
+        );
+        const isToken = ({ type, message }: (typeof order)[number]) =>
+          type === "frame-received" && message.t === "resume" && typeof message.token === "string";
+        const resumedAt = order.findIndex(
+          ({ type, message }) => type === "frame-sent" && message.t === "resume",
+        );
+        const tokenAt = order.flatMap((frame, index) => (isToken(frame) ? [index] : []));
+        expect(tokenAt.length, "the command's tokens").toBe(2);
+        expect(tokenAt[0], "the first token came before the resume").toBeLessThan(resumedAt);
+        expect(tokenAt[1], "the second token answered the resume").toBeGreaterThan(resumedAt);
+        const all = received as Message[];
+        // One attempt: the recipient's joins and every resume name the same one.
+        const recipientSent = await recipientFrames("frame-sent");
+        const attempts = new Set(
+          [
+            ...recipientSent.filter((message) => message.t === "join"),
+            ...resumes,
+            ...all.filter((message) => message.t === "resume" || message.t === "joined"),
+          ].map((message) => message.attempt),
+        );
+        expect([...attempts], "attempt IDs").toHaveLength(1);
+        // The recipient never saw the sender go while the command was sending. Once the file is
+        // delivered the command closes its socket, and the server may tell the recipient so.
+        expect(
+          (await recipientFrames("frame-received", downloadAt)).filter(
+            (message) => message.t === "host-gone",
+          ),
+          "host-gone",
+        ).toHaveLength(0);
+        // Each token is a key that only the `resume` frames about its link may carry, and the
+        // server never logs it.
+        const logs = (
+          await Promise.all([serverStdoutLog, serverStderrLog].map((log) => readFile(log, "utf8")))
+        ).join("\n");
+        for (const [index, { token }] of (await tokens()).entries()) {
+          expect(token).toMatch(/^[\w-]{22}$/);
+          leaks.watchKey(`resume token ${index}`, String(token), "K", {
+            link: id ?? "",
+            frames: ["received resume", "sent resume"],
+          });
+          expect(logs.includes(String(token)), `resume token ${index} in the server log`).toBe(
+            false,
+          );
+        }
+        // The recipient's page holds its own token for the same attempt, under the same rule.
+        const pageTokens = (await recipientFrames("frame-received")).filter(
+          (message) => message.t === "resume" && typeof message.token === "string",
+        );
+        expect(pageTokens.length, "the recipient's tokens").toBeGreaterThan(0);
+        for (const [index, { token }] of pageTokens.entries()) {
+          leaks.watchKey(`recipient resume token ${index}`, String(token), "K", {
+            link: id ?? "",
+            frames: ["received resume", "sent resume"],
+          });
+        }
       }
     } finally {
       if (command) {

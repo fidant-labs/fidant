@@ -30,9 +30,16 @@
 //   gets a new connection, and the recipient's ACCEPT names the offset it kept,
 //   so the file continues from there (send-file.ts). The command never calls
 //   the peer's `rejoined`, which would try the restart.
-// - No `resume` (0033): a dropped signaling socket ends the attempts in
-//   progress, as `server-lost` does on a page without tokens.
 // - No safety number and no email: every link is a plain one.
+//
+// A dropped signaling socket is taken over as the page does (0033): the
+// command keeps each link's resume token for its attempt in memory only, and
+// never logs or prints it. `server-lost` leaves an armed recipient as it is,
+// and the new socket sends `resume` for each before `host`, which waits for
+// the answers. After the takeover the server may send `joined` for the same
+// attempt, which the page answers with an ICE restart. Here, as for any join
+// again once the channel opened, it ends the attempt with "turn", and the
+// recipient's page joins again as a new attempt (FID-564).
 //
 // A secret text goes as the page sends one with its check off (FID-536): an
 // in-memory File from textFile, whose size pads it to one chunk, a connection
@@ -50,6 +57,7 @@ import { createLink } from "@fidant/transfer/link";
 import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
 import { sendFile } from "@fidant/transfer/send-file";
 import {
+  armedLinks,
   findRecipient,
   hostedLinks,
   initialSenderState,
@@ -219,20 +227,39 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   // The one pending re-host after `already-hosted`. Any `host` replaces it: its answer decides again.
   let rehost: ReturnType<typeof setTimeout> | undefined;
   let closing: Promise<void> | undefined;
+  // Decision 0033: each link's unsent resume token and the attempt it is for, only in memory and
+  // never logged or printed; and the links whose `resume` went out on this socket and wait for an answer.
+  const tokens = new Map<string, { attempt: string; token: string }>();
+  const resuming = new Set<string>();
+  // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
+  // server after the `host` that carries its grant (decision 0036).
+  let heldTurnRefusals: { linkId: string; attempt: string }[] = [];
 
   const host = () => {
+    // The last answer to a `resume` hosts, once the server said which links it gave back.
+    if (resuming.size > 0) {
+      return;
+    }
     clearTimeout(rehost);
     rehost = undefined;
-    if (connected) {
-      const grants = turnLinks(state);
-      // As the page's `host` with its relay box unticked, plus the links a stall granted.
-      const sent = signaling.send({
-        t: "host",
-        links: hostedLinks(state),
-        turn: false,
-        ...(grants.length > 0 && { turnLinks: grants }),
-      });
-      grantsSent ||= sent && grants.length > 0;
+    if (!connected) {
+      return;
+    }
+    const grants = turnLinks(state);
+    const links = hostedLinks(state);
+    // As the page's `host` with its relay box unticked, plus the links a stall granted.
+    const sent = signaling.send({
+      t: "host",
+      links,
+      turn: false,
+      ...(grants.length > 0 && { turnLinks: grants }),
+    });
+    grantsSent ||= sent && grants.length > 0;
+    const held = heldTurnRefusals;
+    heldTurnRefusals = [];
+    // A link that stopped being hosted meanwhile has no recipient left to refuse.
+    for (const { linkId, attempt } of held.filter(({ linkId }) => links.includes(linkId))) {
+      signaling.send({ t: "refuse", link: linkId, attempt, reason: "turn" });
     }
   };
 
@@ -262,6 +289,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       return;
     }
     closeConnection(linkId);
+    // A new attempt: the token was for the one before.
+    tokens.delete(linkId);
     const connection: Connection = { abort: new AbortController(), early: [] };
     connections.set(linkId, connection);
     connection.deadline = setTimeout(() => {
@@ -292,7 +321,12 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       check: false,
       rtc: rtcFor(baseRtc, iceServers),
       onPath,
-      onDisconnected: host,
+      // Only for the link's current connection: a replaced one has nothing left to recover.
+      onDisconnected: () => {
+        if (connections.get(linkId) === connection) {
+          host();
+        }
+      },
       onSetupStalled() {
         if (connections.get(linkId) !== connection) {
           return;
@@ -422,6 +456,10 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         closeConnection(effect.linkId);
         break;
       case "refuse":
+        if (effect.reason === "turn" && resuming.size > 0) {
+          heldTurnRefusals.push({ linkId: effect.linkId, attempt: effect.attempt });
+          break;
+        }
         signaling.send({
           t: "refuse",
           link: effect.linkId,
@@ -500,7 +538,27 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           dispatch({ type: "grants-refused" });
         }
         break;
-      // TODO(FID-519): keep `resume` tokens and take the attempt back on a new socket (0033).
+      case "resume": {
+        const linkId = message.link;
+        const answered = resuming.has(linkId);
+        if (message.token !== undefined) {
+          // A token for the attempt in progress: from its arming, or the answer to our `resume`.
+          if (findRecipient(state, linkId)?.attempt === message.attempt) {
+            tokens.set(linkId, { attempt: message.attempt, token: message.token });
+          }
+        } else if (answered) {
+          // The link still counts as waiting, so the reducer's change hosts nothing yet, and
+          // the `host` below leaves out the link it unbound.
+          dispatch({ type: "resume-refused", linkId });
+        }
+        if (answered) {
+          resuming.delete(linkId);
+          if (resuming.size === 0) {
+            host();
+          }
+        }
+        break;
+      }
       default:
         break;
     }
@@ -516,17 +574,36 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       lost = false;
       log("Reconnected to the server.");
     }
+    // Take back each held attempt before `host`, which then names its link on this socket too.
+    const armed = armedLinks(state, tokens);
+    for (const [linkId, { attempt, token }] of [...tokens]) {
+      tokens.delete(linkId);
+      if (armed.includes(linkId) && signaling.send({ t: "resume", link: linkId, attempt, token })) {
+        resuming.add(linkId);
+      }
+    }
     host();
   });
   signaling.onClose((info) => {
     connected = false;
-    if (!info.byClient) {
-      if (!lost) {
-        lost = true;
-        log("Lost the server. Reconnecting…");
-      }
-      dispatch({ type: "server-lost" });
+    if (info.byClient) {
+      return;
     }
+    if (!lost) {
+      lost = true;
+      log("Lost the server. Reconnecting…");
+    }
+    // A `resume` this socket never answered may have been refused: the token is spent either way.
+    const unanswered = [...resuming];
+    resuming.clear();
+    // The server unbound those recipients with the socket, so there is nothing left to refuse.
+    heldTurnRefusals = [];
+    for (const linkId of unanswered) {
+      dispatch({ type: "resume-refused", linkId });
+    }
+    // The server forgot these joins with the socket, except the attempts it holds for a takeover;
+    // the other recipients will join again.
+    dispatch({ type: "server-lost", armed: armedLinks(state, tokens) });
   });
 
   return {
@@ -553,6 +630,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       }
       clearTimeout(rehost);
       rehost = undefined;
+      tokens.clear();
+      resuming.clear();
+      heldTurnRefusals = [];
       hashing.abort();
       for (const linkId of [...connections.keys()]) {
         closeConnection(linkId);
