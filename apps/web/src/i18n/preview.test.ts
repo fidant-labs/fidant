@@ -145,10 +145,12 @@ test("a link preview shows the share line only when the description is too long 
 
 test("pageHeading reads the one h1 as text", () => {
   assert.equal(
-    pageHeading(`<main><h1 class="x">A &amp; <b>B</b> &quot;C&quot; &lt;D></h1></main>`),
-    `A & B "C" <D>`,
+    pageHeading(`<main><h1 class="x">A &amp;amp; B &quot;C&quot; &lt;D></h1></main>`),
+    `A &amp; B "C" <D>`,
   );
   assert.throws(() => pageHeading("<h1>a</h1><h1>b</h1>"), /found 2/);
+  assert.throws(() => pageHeading("<main></main>"), /found 0/);
+  assert.throws(() => pageHeading("<h1>A <b>B</b></h1>"), /more than text/);
 });
 
 test("a page's head preview is its own image and heading when listed, the shared image when not", () => {

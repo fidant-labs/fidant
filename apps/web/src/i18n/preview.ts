@@ -56,17 +56,17 @@ export function pageHeadPreview(
   return { ...pagePreview(path, lang), ogTitle: pageHeading(markup) };
 }
 
-/** The text of the one h1 in a page's prerendered markup. */
+/** The text of the one h1 in a page's prerendered markup, which must hold text only. */
 export function pageHeading(markup: string): string {
-  const h1 = markup.match(/<h1\b[^>]*>(.*?)<\/h1>/gs);
-  if (h1?.length !== 1) {
-    throw new Error(`pageHeading: expected one h1, found ${h1?.length ?? 0}`);
+  const count = markup.match(/<h1\b/g)?.length ?? 0;
+  if (count !== 1) {
+    throw new Error(`pageHeading: expected one h1, found ${count}`);
   }
-  return h1[0]
-    .replace(/<[^>]*>/g, "")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&amp;", "&");
+  const text = /<h1\b[^>]*>([^<]*)<\/h1>/.exec(markup)?.[1];
+  if (text === undefined) {
+    throw new Error("pageHeading: the h1 holds more than text");
+  }
+  return text.replaceAll("&lt;", "<").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
 /** A copy of the built index.html with this page's head, text and markup; link previews and crawlers read only this. */
