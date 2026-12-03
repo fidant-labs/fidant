@@ -1,7 +1,14 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Command, closed, expectRecorded, framesOf, startCommand } from "../src/command.ts";
+import {
+  type Command,
+  closeCodes,
+  closed,
+  expectRecorded,
+  framesOf,
+  startCommand,
+} from "../src/command.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
@@ -70,6 +77,8 @@ for (const { what, size } of cases) {
       await expect
         .poll(async () => closed(await observed("command").records(), proxy.origin))
         .toBe(true);
+      // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
+      expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
       const records = await observed("command").records();
       expectRecorded(records, proxy.origin);
       const sent = framesOf(records, proxy.origin, "frame-sent");
@@ -144,6 +153,8 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
     await expect
       .poll(async () => closed(await observed("command").records(), proxy.origin))
       .toBe(true);
+    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
+    expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
     const records = await observed("command").records();
     expectRecorded(records, proxy.origin);
     // The offer went out over the relayed signaling before --wait ran out.
@@ -206,6 +217,8 @@ test("the fidant command sends a secret text from stdin to the receive page", as
     await expect
       .poll(async () => closed(await observed("command").records(), proxy.origin))
       .toBe(true);
+    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
+    expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
     expectRecorded(await observed("command").records(), proxy.origin);
   } finally {
     if (command) {
