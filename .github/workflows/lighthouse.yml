@@ -42,7 +42,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The failed assertions (page, assertion, expected and found value) go on the run's page too.
+      # The failed assertions go on the run's page too.
       - run: |
           pnpm lighthouse 2>&1 | tee "$RUNNER_TEMP/lighthouse.log" || {
             failed=$(sed -n '/^Checking assertions/,/^Assertion failed/p' "$RUNNER_TEMP/lighthouse.log" | sed 's/\x1b\[[0-9;]*m//g')
