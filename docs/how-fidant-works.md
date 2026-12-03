@@ -683,28 +683,28 @@ Checked by `apps/e2e/tests/delivery.spec.ts` ("refuses used, unknown and malform
 
 `packages/protocol/src/signaling.ts`. The server reads every field listed here. None carries file content, a file name, type or size, or a key, except `email`.
 
-| Message     | Direction                | Fields                                         | Path                  | Sensitive                                                  |
-| ----------- | ------------------------ | ---------------------------------------------- | --------------------- | ---------------------------------------------------------- |
-| `hello`     | server → page            | `mail`                                         | all                   | no                                                         |
-| `host`      | sender → server          | `links` (IDs), `turn`, `turnLinks` (IDs)       | all                   | no; `turn` and `turnLinks` are never logged                |
-| `join`      | recipient → server       | `link`, `attempt`, `token` on an emailed link  | all                   | `token` is a bearer value, never logged                    |
-| `joined`    | server → both            | `link`, `attempt`, `iceServers`, `turn`        | all                   | TURN credential, never logged                              |
-| `turn-up`   | server → both            | `link`, `attempt`                              | all                   | no; never logged                                           |
-| `relay`     | page → server → page     | `link`, `data` sealed with the signal key      | all                   | sealed; server can't read it (except on emailed paths)     |
-| `refuse`    | sender → server          | `link`, `attempt`, `reason`                    | failures and refusals | no; the reason `turn` is never logged                      |
-| `refused`   | server → recipient       | `reason`                                       | failures and refusals | no                                                         |
-| `left`      | server → sender          | `link`                                         | all                   | no                                                         |
-| `host-gone` | server → recipient       | none                                           | failures and refusals | no                                                         |
-| `error`     | server → page            | `code`                                         | failures and refusals | no                                                         |
-| `path`      | sender → server          | `link`, `path`                                 | all                   | no; logged without the link                                |
-| `email`     | sender → server          | `link`, `to`, `secret`, `from`, `lang`         | emailed               | **yes: the link's secret, the address and the typed name** |
-| `email`     | server → sender          | `link`, `status`, `mark`                       | emailed               | `mark` is the value, never logged                          |
-| `gate`      | recipient ⇄ server       | `link`, `mark` / `link`, `to` (masked address) | emailed               | `mark`, never logged                                       |
-| `send-code` | recipient → server       | `link`, `mark`                                 | emailed               | `mark`, never logged                                       |
-| `code`      | recipient ⇄ server       | `link`, `code`, `mark` / `link`, `result`      | emailed               | `code`, never logged                                       |
-| `token`     | server → recipient       | `link`, `token`                                | emailed               | `token`, never logged                                      |
-| `resume`    | page or command → server | `link`, `attempt`, `token`                     | failures and refusals | `token` is a bearer value, never logged                    |
-| `resume`    | server → page or command | `link`, `attempt`, `token` (none if refused)   | all                   | `token` is a bearer value, never logged                    |
+| Message     | Direction                | Fields                                                                           | Path                  | Sensitive                                                        |
+| ----------- | ------------------------ | -------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------- |
+| `hello`     | server → page            | `mail`                                                                           | all                   | no                                                               |
+| `host`      | sender → server          | `links` (IDs), `turn`, `turnLinks` (IDs)                                         | all                   | no; `turn` and `turnLinks` are never logged                      |
+| `join`      | recipient → server       | `link`, `attempt`, `token` on an emailed link, `wait` from a request page (0073) | all                   | `token` is a bearer value, never logged; `wait` is not sensitive |
+| `joined`    | server → both            | `link`, `attempt`, `iceServers`, `turn`                                          | all                   | TURN credential, never logged                                    |
+| `turn-up`   | server → both            | `link`, `attempt`                                                                | all                   | no; never logged                                                 |
+| `relay`     | page → server → page     | `link`, `data` sealed with the signal key                                        | all                   | sealed; server can't read it (except on emailed paths)           |
+| `refuse`    | sender → server          | `link`, `attempt`, `reason`                                                      | failures and refusals | no; the reason `turn` is never logged                            |
+| `refused`   | server → recipient       | `reason`                                                                         | failures and refusals | no                                                               |
+| `left`      | server → sender          | `link`                                                                           | all                   | no                                                               |
+| `host-gone` | server → recipient       | none                                                                             | failures and refusals | no                                                               |
+| `error`     | server → page            | `code`                                                                           | failures and refusals | no                                                               |
+| `path`      | sender → server          | `link`, `path`                                                                   | all                   | no; logged without the link                                      |
+| `email`     | sender → server          | `link`, `to`, `secret`, `from`, `lang`                                           | emailed               | **yes: the link's secret, the address and the typed name**       |
+| `email`     | server → sender          | `link`, `status`, `mark`                                                         | emailed               | `mark` is the value, never logged                                |
+| `gate`      | recipient ⇄ server       | `link`, `mark` / `link`, `to` (masked address)                                   | emailed               | `mark`, never logged                                             |
+| `send-code` | recipient → server       | `link`, `mark`                                                                   | emailed               | `mark`, never logged                                             |
+| `code`      | recipient ⇄ server       | `link`, `code`, `mark` / `link`, `result`                                        | emailed               | `code`, never logged                                             |
+| `token`     | server → recipient       | `link`, `token`                                                                  | emailed               | `token`, never logged                                            |
+| `resume`    | page or command → server | `link`, `attempt`, `token`                                                       | failures and refusals | `token` is a bearer value, never logged                          |
+| `resume`    | server → page or command | `link`, `attempt`, `token` (none if refused)                                     | all                   | `token` is a bearer value, never logged                          |
 
 The sealed `data` of a `relay` message is a `commit`, an `offer`, an `answer`, an `ice` candidate (each page's first is its version marker) or, when the relay is added or a dropped route is recovered, a `restart-offer` or a `restart-answer` (`packages/transfer/src/peer.ts`).
 

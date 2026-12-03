@@ -160,9 +160,17 @@ export type HostMessage = { t: "host"; links: string[]; turn: boolean; turnLinks
  * (same shape as a link ID) for this attempt, so a refusal can name the attempt it refuses. It is
  * not secret, but the server never logs it. `token`, the answer to a right code, is never logged.
  * A bound recipient sends the same message again, on the same socket, to get fresh ICE servers
- * when its open connection dropped (decision 0031).
+ * when its open connection dropped (decision 0031). `wait`, sent only by a request page and never
+ * with `token`, asks the server to hold the join until a sender hosts the link, instead of
+ * answering `unknown` or `starting` (decision 0073). It is not secret.
  */
-export type JoinMessage = { t: "join"; link: string; attempt: string; token?: string };
+export type JoinMessage = {
+  t: "join";
+  link: string;
+  attempt: string;
+  token?: string;
+  wait?: true;
+};
 /** An encrypted payload for the other end of a link. */
 export type RelayMessage = { t: "relay"; link: string; data: string };
 /** The sender turns away the recipient on a link, if it is still the one from `attempt`. */
@@ -514,7 +522,14 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       return { t: "host", links: [...links], turn, turnLinks: [...turnLinks] };
     }
     case "join": {
-      const { link, attempt, token } = value;
+      const { link, attempt, token, wait } = value;
+      // `wait` is only ever `true`, and never comes with `token` (decision 0073).
+      if (wait !== undefined) {
+        if (wait !== true || !hasKeys(value, ["t", "link", "attempt", "wait"])) {
+          return undefined;
+        }
+        return isLinkId(link) && isLinkId(attempt) ? { t: "join", link, attempt, wait } : undefined;
+      }
       const keys =
         token === undefined ? ["t", "link", "attempt"] : ["t", "link", "attempt", "token"];
       if (!hasKeys(value, keys) || !isLinkId(link) || !isLinkId(attempt)) {
