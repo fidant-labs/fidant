@@ -1,4 +1,12 @@
-import { barText, choose, continueToLinks, expect, makeName, test } from "../src/fixtures.ts";
+import {
+  barText,
+  choose,
+  continueToLinks,
+  expect,
+  makeName,
+  ownScripts,
+  test,
+} from "../src/fixtures.ts";
 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
@@ -231,6 +239,7 @@ test("switching language while sharing keeps the share, and the recipient still 
   const text = `language-switch-${makeName(leaks, canary, "text")}`;
   leaks.watchContent("text", text);
   const { page: sender } = await actor("sender");
+  const scripts = ownScripts(sender);
   await sender.goto("/send/secret");
   await sender.getByLabel("Your secret").fill(text);
   await continueToLinks(sender);
@@ -240,8 +249,10 @@ test("switching language while sharing keeps the share, and the recipient still 
   leaks.watchKey("link secret", new URL(link).hash.slice(1));
 
   await sender.evaluate(() => Object.assign(window, { notReloaded: true }));
+  expect(scripts).not.toContain("site-sv");
   await choose(sender, "Language", "Svenska");
   await expect(sender).toHaveURL(/\/sv\/skicka\/hemlighet$/);
+  expect(scripts).toContain("site-sv");
   await expect(sender.locator("html")).toHaveAttribute("lang", "sv");
   expect(await sender.evaluate(() => "notReloaded" in window)).toBe(true);
   await expect(sender.getByLabel(`Länk till ${name}`, { exact: true })).toHaveText(link);
