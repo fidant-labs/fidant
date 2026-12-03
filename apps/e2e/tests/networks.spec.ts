@@ -93,6 +93,8 @@ interface Scenario {
   ask?: true;
   /** Both browsers are in site A: check that only signaling and STUN crossed its edge. */
   staysInSite?: true;
+  /** Tag the row `@recovery`, which CI runs in its own job. */
+  recovery?: true;
 }
 
 const scenarios: Scenario[] = [
@@ -154,6 +156,7 @@ const scenarios: Scenario[] = [
     recipient: "b1",
     routerB: "symmetric",
     path: "none",
+    recovery: true,
   },
   {
     title: "slow lossy link",
@@ -162,6 +165,7 @@ const scenarios: Scenario[] = [
     routerB: "lossy",
     path: /^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/,
     progress: true,
+    recovery: true,
   },
 ];
 
@@ -287,7 +291,7 @@ test("the leak scan sees what reaches coturn", async ({ leaks, canary }) => {
 });
 
 for (const row of scenarios) {
-  test.describe(row.title, () => {
+  test.describe(row.title, { tag: row.recovery ? "@recovery" : [] }, () => {
     test.use({
       remoteBrowsers: {
         sender: remoteBrowsers[row.sender],
@@ -512,7 +516,7 @@ for (const row of scenarios) {
 
 // No relay up: the server stops offering one only after its checks fail twice in a row, so this
 // waits for that and then for the checks to find coturn again.
-test.describe("no relay up", () => {
+test.describe("no relay up", { tag: "@recovery" }, () => {
   test.use({
     remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
   });
@@ -578,7 +582,7 @@ test.describe("no relay up", () => {
 
 // Decision 0031: a route that drops mid-transfer and comes back is recovered by an ICE restart on
 // the same connection. The sender refuses the relay, so only the restored route can carry the file.
-test.describe("a route cut mid-transfer", () => {
+test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
   test.use({ remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 } });
 
   test("is recovered by an ICE restart, and the file arrives without starting over", async ({
@@ -768,6 +772,7 @@ test.describe("the fidant command", () => {
 
   // The command can't restart ICE (node-datachannel has no restartIce), so a drop ends its attempt
   // and the recipient's page joins again as a new one, which resumes from what it has (FID-533).
+  // A recovery test, left untagged so CI's recovery job stays near 4 minutes.
   test("recovers from a route cut on a new attempt, without starting over", async ({
     actor,
     observed,
@@ -902,7 +907,7 @@ test.describe("the fidant command", () => {
 // peer-to-peer flow both die at once. Its page takes its attempt back on a new socket, and the
 // sender's ICE restart (0031) finds the new address. On the pages of the edge function, so b1's
 // socket goes through alb, the stand-in for the load balancer, as it will on fidant.se.
-test.describe("a public address that changes mid-transfer", () => {
+test.describe("a public address that changes mid-transfer", { tag: "@recovery" }, () => {
   test.use({
     baseURL: pagesOrigin,
     remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
