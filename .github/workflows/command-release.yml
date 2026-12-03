@@ -120,7 +120,7 @@ jobs:
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile
-      - name: Read the formula plan read
+      - name: Read the formula that plan read
         env:
           GH_TOKEN: ${{ github.token }}
           FORMULA_SHA: ${{ needs.plan.outputs.formula_sha }}
@@ -191,6 +191,9 @@ jobs:
           [ "$(shasum -a 256 "$file" | cut -c1-64)" = "$DIGEST" ] || { echo "::error::the artifact is not the build"; exit 1; }
           brew update
           brew tap fidant-labs/tap
+          # Homebrew loads a formula from a tap outside its own only once it is trusted. `brew install` with the
+          # full name trusts it, but reading the cache path below loads it first.
+          brew trust --formula fidant-labs/tap/fidant
           cp "$RUNNER_TEMP/command/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
           if [ "$PUBLISHED" = true ]; then
             # The release already has a file, so Homebrew would fetch it, find its size differs from the cached build's,
@@ -365,6 +368,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       attestations: read
+    env:
+      HOMEBREW_NO_ANALYTICS: "1"
     steps:
       - name: Install from the tap
         env:

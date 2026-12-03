@@ -40,6 +40,7 @@ type Job = {
   strategy?: { "fail-fast"?: boolean; matrix?: { include?: Record<string, unknown>[] } };
   "timeout-minutes"?: unknown;
   "runs-on"?: string;
+  env?: Record<string, string>;
   steps: Step[];
 };
 type Workflow = {
@@ -403,6 +404,13 @@ test("only a run of a published version points the local formula at a missing ur
   assert.doesNotMatch(put, /sed[^\n]*command\/fidant\.rb/);
   // ...and the cache path depends on the url, so it comes after.
   assert.ok(put.indexOf("brew --cache") > put.indexOf("\nfi\n", sed));
+  // Homebrew loads a third-party tap's formula only once it is trusted, and reading the cache path loads it.
+  const trust = put.indexOf("\nbrew trust --formula fidant-labs/tap/fidant\n");
+  const tap = put.indexOf("\nbrew tap fidant-labs/tap\n");
+  assert.ok(tap >= 0 && tap < trust && trust < put.indexOf("brew --cache"));
+  // CI's own installs send no Homebrew analytics.
+  assert.equal(jobs.brew?.env?.HOMEBREW_NO_ANALYTICS, "1");
+  assert.equal(jobs.verify?.env?.HOMEBREW_NO_ANALYTICS, "1");
   const env = jobs.brew?.steps.find(
     (x) => x.name === "Put the formula and the tarball in place",
   )?.env;
