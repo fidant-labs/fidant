@@ -599,7 +599,7 @@ export const en = {
             ],
             [
               "",
-              "If a recipient's page asks our server to wait until its sender connects (a page where someone asks a sender for a file, which we're building, will do this): the link ID while that page's connection is open.",
+              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: the link ID while that page's connection is open.",
             ],
           ],
         },
@@ -691,7 +691,7 @@ export const en = {
             ],
             [
               "",
-              "If a recipient's page asks our server to wait until its sender connects (a page where someone asks a sender for a file, which we're building, will do this): a line that it is waiting, with the link's first 6 characters. If the page closes before the sender connects, no line says so.",
+              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: a line that it is waiting, with the link's first 6 characters. If the page closes before the sender connects, no line says so.",
             ],
           ],
         },
