@@ -217,9 +217,9 @@ export const sv: { technical: Technical } = {
       slack: {
         heading: "Att börja i Slack",
         body: [
-          "Vår Slack-app har tre kommandon: /fidant och /send-secret öppnar sidan Dela en hemlighet, och /send-file sidan Skicka en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har inga knappar. Dess botanvändare, som Slack kräver för kommandon, ger den bara ett namn i Slack, och ingen kan skicka meddelanden till den. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen, den adressen och tiden efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
+          "Vår Slack-app har tre kommandon: /fidant och /fidant-secret öppnar sidan Dela en hemlighet, och /fidant-file sidan Skicka en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har inga knappar. Dess botanvändare, som Slack kräver för kommandon, ger den bara ett namn i Slack, och ingen kan skicka meddelanden till den. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen, ditt användar-id, den adressen och tiden efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
           "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår lastbalanserare och server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",
-          "När sidan öppnas från svaret kontrollerar den signaturen med vår servers publika nyckel, att länken är yngre än 30 minuter och att Slacks adress ligger på hooks.slack.com. Sedan erbjuder varje mottagares kort ”Posta i #kanal”, med kanalens och arbetsytans namn, om inte kanalen heter directmessage, namnet som Slack ger ett direktmeddelande, eller privategroup, namnet som Slack enligt uppgift ger vissa privata kanaler, eftersom de namnen inte säger vart inlägget skulle gå. Då kopierar du länken i stället. Knappen skickar mottagarens länk, efter en rad om att den fungerar en gång och bara medan din sida är öppen, från din webbläsare direkt till Slack, som postar den i konversationen för alla där. Inlägget går aldrig via våra servrar, men Slack sparar det, med nyckeln. Aldrig filen, dess namn eller hemligheten: de lämnar din webbläsare bara krypterade. Slack tar emot fem inlägg per kommando inom 30 minuter, så efter det, eller när ett inlägg misslyckas, erbjuder kortet bara kopiering.",
+          "När sidan öppnas från svaret kontrollerar den signaturen med vår servers publika nyckel, att länken är yngre än 30 minuter och att Slacks adress ligger på hooks.slack.com. Sedan skapar du en länk till kanalen för varje person som ska få den, och varje länks kort erbjuder ”Posta i #kanal”, med kanalens och arbetsytans namn, om inte kanalen heter directmessage, namnet som Slack ger ett direktmeddelande, eller privategroup, namnet som Slack enligt uppgift ger vissa privata kanaler, eftersom de namnen inte säger vart inlägget skulle gå. Då kopierar du länken i stället. Knappen skickar länken, efter en rad som nämner dig och en rad om att den fungerar en gång och bara medan din sida är öppen, från din webbläsare direkt till Slack, som postar den i konversationen för alla där. Inlägget går aldrig via våra servrar, men Slack sparar det, med nyckeln. Aldrig filen, dess namn eller hemligheten: de lämnar din webbläsare bara krypterade. Slack tar emot fem inlägg per kommando inom 30 minuter, så efter det, eller när ett inlägg misslyckas, erbjuder kortet bara kopiering.",
           "Vem som helst kan lägga till appen i en arbetsyta från fidant.se/sv/slack. Appen finns inte i Slacks Marketplace, så Slack visar ”App not approved by Slack”. När du har tillåtit den skickar Slack din webbläsare till vår server med en engångskod, och webbläsarens historik kan spara den adressen. Vår server skickar tillbaka koden till Slack en gång, med appens egen hemlighet, för att göra klart installationen. Det är det enda anrop våra servrar gör till Slack. Slack svarar med en token för arbetsytan, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Vår server läser inget av det utom om installationen lyckades, och kastar allt utan att använda, spara eller logga det, så vi sparar ingen Slack-token. Vår server loggar bara om appen lades till, och skickar sedan din webbläsare till en sida som säger det. Slack sparar vem som lade till appen i vilken arbetsyta, och när.",
         ],
       },
@@ -490,11 +490,11 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
+              "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet men kan innehålla kanalen, arbetsytan och ditt användar-id i Slack, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
             ],
             [
               "slack",
-              "Varje inlägg med ”Posta i #kanal” skickar mottagarens länk, nyckeln också, från den här fliken direkt till Slack, aldrig till våra servrar, vilket ger Slack din IP-adress, dina webbläsaruppgifter och tiden. Fliken räknar inläggen i sitt minne tills du stänger den.",
+              "Varje inlägg med ”Posta i #kanal” skickar länken, nyckeln också, med en rad som nämner dig, från den här fliken direkt till Slack, aldrig till våra servrar, vilket ger Slack din IP-adress, dina webbläsaruppgifter och tiden. Fliken räknar inläggen i sitt minne tills du stänger den.",
             ],
             [
               "",
@@ -555,7 +555,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "slack",
-              "Mottagarens länk, nyckeln också, efter en rad om att den fungerar en gång och bara medan din sida är öppen, i konversationen för alla där, även efter leveransen, när länken inte längre fungerar. Inlägget stänger av förhandsvisning av länken.",
+              "Länken, nyckeln också, efter en rad som nämner dig och en rad om att den fungerar en gång och bara medan din sida är öppen, i konversationen för alla där, även efter leveransen, när länken inte längre fungerar. Inlägget stänger av förhandsvisning av länken.",
             ],
             [
               "",
@@ -591,7 +591,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn och Slacks adress för att svara.",
+              "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara.",
             ],
             [
               "",

@@ -9,7 +9,8 @@ import { testTargetKey } from "../src/stack/slack.ts";
 import { makeFile } from "../src/transfer.ts";
 
 const RESPONSE_URL = "https://hooks.slack.com/commands/T0001/1/x";
-const WHERE = "#general (example)";
+const WHERE = "#general (example.slack.com)";
+const USER = "U0E2E0001";
 
 const WORDS = {
   en: {
@@ -22,11 +23,18 @@ const WORDS = {
     linkFor: (name: string) => `Link for ${name}`,
     copyFor: (name: string) => `Copy link for ${name}`,
     removeFor: (name: string) => `Remove ${name}`,
+    removeChannel: (label: string) => `Remove the link for ${label}`,
+    create: "Create a link for #general",
+    unposted: "Not posted yet",
+    waiting: "Waiting for someone in #general to open it",
+    lead: { secret: "shared a secret with Fidant:", file: "shared a file with Fidant:" },
     post: `Post in ${WHERE}`,
     postFor: (name: string) => `Post in ${WHERE}, link for ${name}`,
-    posted: `Posted in ${WHERE}.`,
+    posted: /^Posted in #general at \d{2}:\d{2}$/,
     failed: `Couldn't post in ${WHERE}. Copy the link instead.`,
     over: "Slack takes no more posts from this command. Copy the link instead.",
+    closed:
+      "Slack takes no more posts from this command, so name each recipient and send them their link.",
     line: "Open this link now. It works once, and only while the sender's Fidant page is open.",
   },
   sv: {
@@ -39,11 +47,18 @@ const WORDS = {
     linkFor: (name: string) => `Länk till ${name}`,
     copyFor: (name: string) => `Kopiera länken till ${name}`,
     removeFor: (name: string) => `Ta bort ${name}`,
+    removeChannel: (label: string) => `Ta bort länken till ${label}`,
+    create: "Skapa en länk till #general",
+    unposted: "Inte postad än",
+    waiting: "Väntar på att någon i #general öppnar den",
+    lead: { secret: "delade en hemlighet med Fidant:", file: "delade en fil med Fidant:" },
     post: `Posta i ${WHERE}`,
     postFor: (name: string) => `Posta i ${WHERE}, länken till ${name}`,
-    posted: `Postad i ${WHERE}.`,
+    posted: /^Postad i #general kl\. \d{2}:\d{2}$/,
     failed: `Det gick inte att posta i ${WHERE}. Kopiera länken i stället.`,
     over: "Slack tar inte emot fler inlägg från det här kommandot. Kopiera länken i stället.",
+    closed:
+      "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
     line: "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.",
   },
 } as const;
@@ -74,7 +89,7 @@ function marker(
 /** Runs a Slack command against the stack, signed as Slack signs it, and returns the path and fragment of its reply's link. */
 async function command(
   request: APIRequestContext,
-  name: "/fidant" | "/send-file",
+  name: "/fidant" | "/fidant-file",
 ): Promise<string> {
   const secret = (
     await readFile(process.env.FIDANT_E2E_SLACK_SIGNING_SECRET_FILE ?? "", "utf8")
@@ -84,6 +99,7 @@ async function command(
     response_url: RESPONSE_URL,
     channel_name: "general",
     team_domain: "example",
+    user_id: USER,
     text: "",
   }).toString();
   const timestamp = Math.floor(Date.now() / 1000);
@@ -122,14 +138,14 @@ async function stubSlack(page: Page, status: number): Promise<Post[]> {
   return posts;
 }
 
-/** The body the page must post for `link`: exactly the link and its line. */
-const postBody = (lang: Lang, link: string) =>
+/** The body the page must post for `link`: exactly the link and its line, after a line that mentions the sender when the target names them. */
+const postBody = (lang: Lang, link: string, mention?: Mode) =>
   JSON.stringify({
     response_type: "in_channel",
     replace_original: false,
     unfurl_links: false,
     unfurl_media: false,
-    text: `${WORDS[lang].line}\n${link}`,
+    text: `${mention ? `<@${USER}> ${WORDS[lang].lead[mention]}\n` : ""}${WORDS[lang].line}\n${link}`,
   });
 
 /**
@@ -155,13 +171,14 @@ async function openSender(
   return { page, posts };
 }
 
-/** Fills step 1 of `mode` with a watched text or file and continues to step 2. */
+/** Fills step 1 of `mode` with a watched text or file and continues to step 2, which asks for a name unless the page can post to the channel. */
 async function fillAndContinue(
   page: Page,
   lang: Lang,
   mode: Mode,
   leaks: Leaks,
   canary: SeededRandom,
+  posts = true,
 ): Promise<void> {
   const words = WORDS[lang];
   if (mode === "secret") {
@@ -178,7 +195,37 @@ async function fillAndContinue(
     await expect(page.getByLabel(words.name).filter({ visible: true })).toBeFocused();
   }
   await page.getByRole("button", { name: words.continue }).click();
-  await expect(page.getByRole("textbox", { name: words.who })).toBeFocused();
+  if (posts) {
+    await expect(page.getByRole("button", { name: words.create })).toBeFocused();
+    await expect(page.getByRole("textbox", { name: words.who })).toHaveCount(0);
+  } else {
+    await expect(page.getByRole("textbox", { name: words.who })).toBeFocused();
+  }
+}
+
+/** Watches `link`'s secret and, when `posted`, allows it only in the post to Slack. */
+function watchLink(leaks: Leaks, label: string, link: string, posted: boolean): void {
+  const { pathname, hash } = new URL(link);
+  const secret = hash.slice(1);
+  expect(secret, `link secret for ${label}`).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  const allowed = { link: pathname.slice(3), frames: [], post: RESPONSE_URL };
+  leaks.watchKey(`link secret for ${label}`, secret, "K", posted ? allowed : undefined);
+}
+
+/** Creates the next link for #general, expects its card to be called `label`, and returns the link. */
+async function create(
+  page: Page,
+  lang: Lang,
+  leaks: Leaks,
+  label: string,
+  posted: boolean,
+): Promise<string> {
+  await page.getByRole("button", { name: WORDS[lang].create }).click();
+  const link =
+    (await page.getByLabel(WORDS[lang].linkFor(label), { exact: true }).textContent()) ?? "";
+  watchLink(leaks, label, link, posted);
+  await expect(card(page, label).getByText(WORDS[lang].unposted, { exact: true })).toBeVisible();
+  return link;
 }
 
 /** Adds `name` and returns the link, its secret watched and, when `posted`, allowed only in the post to Slack. */
@@ -194,15 +241,12 @@ async function add(
   await who.press("Enter");
   const link =
     (await page.getByLabel(WORDS[lang].linkFor(name), { exact: true }).textContent()) ?? "";
-  const { pathname, hash } = new URL(link);
-  const secret = hash.slice(1);
-  expect(secret, `link secret for ${name}`).toMatch(/^[A-Za-z0-9_-]{43}$/);
-  const allowed = { link: pathname.slice(3), frames: [], post: RESPONSE_URL };
-  leaks.watchKey(`link secret for ${name}`, secret, "K", posted ? allowed : undefined);
+  watchLink(leaks, name, link, posted);
   return link;
 }
 
-const card = (page: Page, name: string) => page.getByRole("listitem").filter({ hasText: name });
+const card = (page: Page, name: string) =>
+  page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
 
 /** Posts `name`'s card and expects it to say so, with copying still offered. */
 async function post(page: Page, lang: Lang, name: string): Promise<void> {
@@ -214,18 +258,19 @@ async function post(page: Page, lang: Lang, name: string): Promise<void> {
     0,
   );
   await button.click();
-  const note = card(page, name).getByText(words.posted, { exact: true });
+  const note = card(page, name).getByText(words.posted);
   await expect(note).toBeFocused();
   await expect(note).toHaveAttribute("aria-live", "polite");
+  await expect(card(page, name).getByText(words.waiting, { exact: true })).toBeVisible();
   await expect(button).toHaveCount(0);
-  await expect(page.getByRole("button", { name: words.copyFor(name) })).toBeVisible();
+  await expect(page.getByRole("button", { name: words.copyFor(name), exact: true })).toBeVisible();
 }
 
 for (const { lang, mode, name } of [
   { lang: "en", mode: "secret", name: "/fidant" },
-  { lang: "sv", mode: "file", name: "/send-file" },
+  { lang: "sv", mode: "file", name: "/fidant-file" },
 ] as const) {
-  test(`${lang}: ${name} opens the ${mode} page, whose card posts its link and line into the channel once`, async ({
+  test(`${lang}: ${name} opens the ${mode} page, which makes links for #general, and a card posts its link into the channel once, naming the sender`, async ({
     actor,
     leaks,
     canary,
@@ -238,11 +283,14 @@ for (const { lang, mode, name } of [
     const { page, posts } = await openSender(actor, lang, opened);
     await expect(page).toHaveURL((url) => url.pathname === words.paths[mode] && url.hash === hash);
     await fillAndContinue(page, lang, mode, leaks, canary);
-    const anna = makeName(leaks, canary, "Anna");
-    const link = await add(page, lang, leaks, anna, true);
-    await post(page, lang, anna);
+    const link = await create(page, lang, leaks, "#general", true);
+    await create(page, lang, leaks, "#general (2)", false);
+    await post(page, lang, "#general");
+    await expect(
+      card(page, "#general (2)").getByText(words.unposted, { exact: true }),
+    ).toBeVisible();
     expect(posts).toEqual([
-      { url: RESPONSE_URL, method: "POST", type: "text/plain", body: postBody(lang, link) },
+      { url: RESPONSE_URL, method: "POST", type: "text/plain", body: postBody(lang, link, mode) },
     ]);
   });
 }
@@ -256,14 +304,14 @@ test("sv: both modes share the command's five posts, and the cards after them of
   const { page, posts } = await openSender(actor, "sv", `${words.paths.secret}${marker(leaks)}`);
   const links: string[] = [];
   await fillAndContinue(page, "sv", "secret", leaks, canary.fork("secret"));
-  const first = ["Anna", "Bo", "Cia"].map((first) => makeName(leaks, canary, first));
-  for (const name of first) {
-    links.push(await add(page, "sv", leaks, name, true));
-    await post(page, "sv", name);
+  const first = ["#general", "#general (2)", "#general (3)"];
+  for (const label of first) {
+    links.push(await create(page, "sv", leaks, label, true));
+    await post(page, "sv", label);
   }
   // Removing everyone ends the one-send lock, so the other mode opens.
-  for (const name of first) {
-    await page.getByRole("button", { name: words.removeFor(name) }).click();
+  for (const label of first) {
+    await page.getByRole("button", { name: words.removeChannel(label), exact: true }).click();
   }
   await page
     .getByRole("navigation", { name: words.modes.label })
@@ -273,14 +321,14 @@ test("sv: both modes share the command's five posts, and the cards after them of
   await expect(page).toHaveURL((url) => url.pathname === words.paths.file);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await fillAndContinue(page, "sv", "file", leaks, canary.fork("file"));
-  const next = ["Dan", "Eva", "Fia"].map((first) => makeName(leaks, canary, first));
-  for (const [i, name] of next.entries()) {
-    links.push(await add(page, "sv", leaks, name, i < 2));
-    if (i < 2) {
-      await post(page, "sv", name);
-    }
+  for (const label of ["#general", "#general (2)"]) {
+    links.push(await create(page, "sv", leaks, label, true));
+    await post(page, "sv", label);
   }
-  const last = next[2] ?? "";
+  // Slack takes no more posts, so step 2 asks for a name again.
+  await expect(page.getByRole("button", { name: words.create })).toHaveCount(0);
+  const last = makeName(leaks, canary, "Fia");
+  links.push(await add(page, "sv", leaks, last, false));
   await expect(card(page, last).getByText(words.over, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: words.postFor(last) })).toHaveCount(0);
   await expect(page.getByRole("button", { name: words.copyFor(last) })).toBeVisible();
@@ -297,13 +345,15 @@ test("en: a post Slack refuses says so on the card, and copying the link stays t
     status: 404,
   });
   await fillAndContinue(page, "en", "file", leaks, canary);
-  const anna = makeName(leaks, canary, "Anna");
-  const link = await add(page, "en", leaks, anna, true);
-  await page.getByRole("button", { name: words.postFor(anna), exact: true }).click();
-  await expect(card(page, anna).getByText(words.failed, { exact: true })).toBeFocused();
-  await expect(page.getByRole("button", { name: words.postFor(anna) })).toHaveCount(0);
+  const label = "#general";
+  const link = await create(page, "en", leaks, label, true);
+  await page.getByRole("button", { name: words.postFor(label), exact: true }).click();
+  await expect(card(page, label).getByText(words.failed, { exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: words.postFor(label) })).toHaveCount(0);
+  await expect(card(page, label).getByText(words.unposted, { exact: true })).toBeVisible();
+  await expect(card(page, label).getByText(words.waiting, { exact: true })).toHaveCount(0);
   expect(posts.map((p) => p.body)).toEqual([postBody("en", link)]);
-  await page.getByRole("button", { name: words.copyFor(anna) }).click();
+  await page.getByRole("button", { name: words.copyFor(label), exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe(`${words.line}\n${link}`);
@@ -321,10 +371,10 @@ test("en: the page stops offering the post once the target is 30 minutes old", a
     clock: true,
   });
   await fillAndContinue(page, "en", "secret", leaks, canary);
-  const anna = makeName(leaks, canary, "Anna");
-  await add(page, "en", leaks, anna, false);
-  const button = page.getByRole("button", { name: words.postFor(anna), exact: true });
-  const over = card(page, anna).getByText(words.over, { exact: true });
+  const label = "#general";
+  await create(page, "en", leaks, label, false);
+  const button = page.getByRole("button", { name: words.postFor(label), exact: true });
+  const over = card(page, label).getByText(words.over, { exact: true });
   await expect(button).toBeVisible();
   await page.clock.fastForward(30_000);
   await expect(button).toBeVisible();
@@ -332,6 +382,25 @@ test("en: the page stops offering the post once the target is 30 minutes old", a
   await page.clock.fastForward(15_000);
   await expect(over).toBeVisible();
   await expect(button).toHaveCount(0);
+  await expect(card(page, label).getByText(words.unposted, { exact: true })).toBeVisible();
+  await expect(card(page, label).getByText(words.waiting, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: words.who })).toBeVisible();
+  await expect(
+    page.locator("p:not(.sr-only)").getByText(words.closed, { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("p.sr-only[role=status]").getByText(words.closed)).toHaveCount(1);
+  const lookalike = "#general (2)";
+  await add(page, "en", leaks, lookalike, false);
+  await expect(card(page, lookalike).getByText(words.unposted, { exact: true })).toHaveCount(0);
+  await expect(card(page, lookalike).getByText(/^Waiting for someone in /)).toHaveCount(0);
+  await expect(
+    card(page, lookalike).getByRole("button", { name: words.postFor(lookalike) }),
+  ).toHaveCount(0);
+  await expect(
+    card(page, lookalike).getByText(`Waiting for ${lookalike}'s link to be opened`, {
+      exact: true,
+    }),
+  ).toBeVisible();
   expect(posts).toEqual([]);
 });
 
@@ -361,7 +430,7 @@ for (const { what, hash } of NO_POST) {
   test(`en: a card offers no post with ${what}, only copying`, async ({ actor, leaks, canary }) => {
     const words = WORDS.en;
     const { page, posts } = await openSender(actor, "en", `${words.paths.secret}${hash(leaks)}`);
-    await fillAndContinue(page, "en", "secret", leaks, canary);
+    await fillAndContinue(page, "en", "secret", leaks, canary, false);
     const anna = makeName(leaks, canary, "Anna");
     await add(page, "en", leaks, anna, false);
     await expect(page.getByRole("button", { name: words.copyFor(anna) })).toBeVisible();
