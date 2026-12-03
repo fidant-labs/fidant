@@ -3,7 +3,7 @@
 // secret text it prints no progress, since that would show the secret's length, and never the
 // secret itself. A frame version mismatch gets the menu's words (menu-view.ts), as a sentence.
 
-import { EXIT } from "./exit-codes.ts";
+import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./menu-view.ts";
 import { printable } from "./printable.ts";
@@ -40,6 +40,8 @@ export async function runSend(
     /** For tests: stdout and stderr, and the sender's seams. */
     io?: SendIO;
     sender?: SenderSeams;
+    /** For tests: where SIGHUP, SIGINT and SIGTERM arrive; `process` by default. */
+    events?: Pick<NodeJS.Process, "once" | "off">;
   },
 ): Promise<number> {
   const { out, err } = options.io ?? processIO;
@@ -48,37 +50,61 @@ export async function runSend(
   const input: SenderInput = secret ? { text: options.text } : { path: options.path };
   const log = (line: string) => err.write(`${printable(line)}\n`);
   let shown = -1;
-  const outcome = await send({
-    ...input,
-    origin: options.origin,
-    signalingUrl: options.signalingUrl,
-    relay: options.relay ?? false,
-    ...(options.from && { from: options.from }),
-    waitMs: options.waitMs,
-    log,
-    ...(options.sender && { sender: options.sender }),
-    onLink(url) {
-      // The link carries the recipient's key: it goes to stdout only, once, and only with
-      // --print-links into a pipe or a file (0061, link-output.ts).
-      out(url);
-      log("Send this link to the recipient. Waiting for them to open it…");
-    },
-    onProgress(sent, size) {
-      if (secret) {
-        return;
-      }
-      const percent = size === 0 ? 100 : Math.floor((sent / size) * 100);
-      if (err.isTTY) {
-        // \x1b[K clears what a longer line before it left at the end.
-        err.write(`\rSent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)\x1b[K`);
-      } else if (percent >= shown + 10 || (percent === 100 && shown !== 100)) {
-        shown = percent;
-        log(`Sent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)`);
-      }
-    },
-  });
+  // A signal ends the run through send()'s abort, so the sender closes its socket with 1000
+  // (capped at CLOSE_WAIT_MS) rather than leaving the server a 1006 (0033), and the command
+  // exits 128 plus the signal's number, as the menu does, with no outcome line.
+  const events = options.events ?? process;
+  const abort = new AbortController();
+  let signalled: keyof typeof SIGNAL_EXIT | undefined;
+  const onSignal = (signal: NodeJS.Signals) => {
+    signalled ??= signal as keyof typeof SIGNAL_EXIT;
+    abort.abort();
+  };
+  for (const signal of Object.keys(SIGNAL_EXIT)) {
+    events.once(signal, onSignal);
+  }
+  let outcome: SendOutcome;
+  try {
+    outcome = await send({
+      ...input,
+      origin: options.origin,
+      signalingUrl: options.signalingUrl,
+      relay: options.relay ?? false,
+      ...(options.from && { from: options.from }),
+      waitMs: options.waitMs,
+      log,
+      ...(options.sender && { sender: options.sender }),
+      onLink(url) {
+        // The link carries the recipient's key: it goes to stdout only, once, and only with
+        // --print-links into a pipe or a file (0061, link-output.ts).
+        out(url);
+        log("Send this link to the recipient. Waiting for them to open it…");
+      },
+      onProgress(sent, size) {
+        if (secret) {
+          return;
+        }
+        const percent = size === 0 ? 100 : Math.floor((sent / size) * 100);
+        if (err.isTTY) {
+          // \x1b[K clears what a longer line before it left at the end.
+          err.write(`\rSent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)\x1b[K`);
+        } else if (percent >= shown + 10 || (percent === 100 && shown !== 100)) {
+          shown = percent;
+          log(`Sent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)`);
+        }
+      },
+      signal: abort.signal,
+    });
+  } finally {
+    for (const signal of Object.keys(SIGNAL_EXIT)) {
+      events.off(signal, onSignal);
+    }
+  }
   if (err.isTTY && !secret) {
     err.write("\n");
+  }
+  if (signalled) {
+    return SIGNAL_EXIT[signalled];
   }
   log(messageFor(outcome, what, options.upgrade ?? upgradeHow(installKind())));
   return exitCodeFor(outcome);

@@ -18,3 +18,9 @@ export const EXIT = {
   /** --wait ran out with nobody taking the file or secret. */
   timeout: 124,
 } as const;
+
+/**
+ * Without the menu, a signal's exit: 128 plus its number, as a shell reports a process the
+ * signal ended. The menu and the secret prompt keep their own literals (0057).
+ */
+export const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;

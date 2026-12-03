@@ -225,6 +225,27 @@ test("an abort ends the send as failed", async (t) => {
   assert.equal(await settledYet(r.outcome), "failed");
 });
 
+test("an abort before the sender has started ends the send as failed, with no link", async () => {
+  const f = fakes();
+  const abort = new AbortController();
+  abort.abort();
+  const links: string[] = [];
+  const outcome = await send({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    log() {},
+    onLink(url) {
+      links.push(url);
+    },
+    signal: abort.signal,
+    sender: f.seams,
+  });
+  assert.equal(outcome, "failed");
+  assert.deepEqual(links, [], "no link handed out");
+  assert.equal(f.closes(), 1, "the socket is closed");
+});
+
 test("send returns only once the signaling socket has closed", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const abort = new AbortController();

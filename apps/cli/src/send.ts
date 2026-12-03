@@ -134,7 +134,10 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   }
   const onAbort = () => finish("failed");
   options.signal?.addEventListener("abort", onAbort, { once: true });
-  if (recipient) {
+  if (options.signal?.aborted) {
+    // Aborted while the sender started: no listener fires for an abort that came before it.
+    finish("failed");
+  } else if (recipient) {
     options.onLink(recipient.url);
   } else {
     finish("failed");

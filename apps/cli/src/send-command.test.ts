@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -214,4 +215,110 @@ test("without an upgrade given, the hint is for how this copy was installed (a c
     ),
   );
   assert.equal(run.out.length, 1, "stdout holds only the link");
+});
+
+/** A stand-in for `process` as where signals arrive. */
+function signals() {
+  const emitter = new EventEmitter();
+  const events = emitter as unknown as Pick<NodeJS.Process, "once" | "off">;
+  const listening = () =>
+    ["SIGHUP", "SIGINT", "SIGTERM"].reduce((n, signal) => n + emitter.listenerCount(signal), 0);
+  return { emitter, events, listening };
+}
+
+/** Runs the command on the fakes with `events` until the link is out. */
+async function linkedWith(events: Pick<NodeJS.Process, "once" | "off">) {
+  const f = fakes();
+  const out: string[] = [];
+  const err = { text: "" };
+  let printed: () => void = () => {};
+  const linked = new Promise<void>((resolve) => {
+    printed = resolve;
+  });
+  const code = runSend({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    waitMs: WAIT_MS,
+    sender: f.seams,
+    events,
+    io: {
+      out(line) {
+        out.push(line);
+        printed();
+      },
+      err: {
+        write(text) {
+          err.text += text;
+        },
+      },
+    },
+  });
+  await linked;
+  f.open();
+  return { f, code, out, err };
+}
+
+for (const [signal, exit] of [
+  ["SIGHUP", 129],
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const) {
+  test(`${signal} without the menu closes the socket, then exits ${exit} with no outcome line`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const s = signals();
+    const run = await linkedWith(s.events);
+    assert.equal(s.listening(), 3, "a handler for each signal");
+    const release = run.f.holdClose();
+    s.emitter.emit(signal, signal);
+    const pending = new Promise<"pending">((resolve) => setImmediate(() => resolve("pending")));
+    assert.equal(await Promise.race([run.code, pending]), "pending", "waits for the close");
+    assert.equal(run.f.closes(), 1, "the socket is closing");
+    release();
+    assert.equal(await run.code, exit);
+    assert.equal(s.listening(), 0, "the handlers are gone after the run");
+    assert.ok(!run.err.text.includes("The transfer failed."));
+    assert.equal(run.out.length, 1, "stdout holds only the link");
+  });
+}
+
+test("a signal before the link is out exits 128+N with no link", async () => {
+  const s = signals();
+  const f = fakes();
+  const out: string[] = [];
+  let err = "";
+  const code = runSend({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    waitMs: WAIT_MS,
+    sender: f.seams,
+    events: s.events,
+    io: {
+      out(line) {
+        out.push(line);
+      },
+      err: {
+        write(text) {
+          err += text;
+        },
+      },
+    },
+  });
+  s.emitter.emit("SIGINT", "SIGINT");
+  assert.equal(await code, 130);
+  assert.deepEqual(out, [], "no link");
+  assert.equal(err, "");
+  assert.equal(f.closes(), 1, "the socket is closed");
+  assert.equal(s.listening(), 0);
+});
+
+test("a run that ends on its own leaves no signal handler behind", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const s = signals();
+  const run = await linkedWith(s.events);
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.equal(s.listening(), 0);
+  assert.match(run.err.text, /Nobody took the file in time\.\n$/);
 });
