@@ -567,3 +567,49 @@ test("a change or a log while the close is held paints nothing on the main scree
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(fake.exits, [143]);
 });
+
+test("a crash while a signal's close is held is caught, not left to Node's handler", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  const fake = fakeIo(held.createSender);
+  await startedMenu(fake);
+  fake.events.emit("SIGTERM", "SIGTERM");
+  // Without a listener, Node's default handler would print the error raw and exit with its code.
+  for (const event of ["uncaughtException", "unhandledRejection"]) {
+    assert.equal(fake.events.listenerCount(event), 1, event);
+    fake.events.emit(event, new Error("late \x07"));
+  }
+  assert.deepEqual(fake.errors, [], "a late error is ignored");
+  assert.deepEqual(fake.exits, []);
+  held.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fake.exits, [143], "the signal's code stands");
+  assert.equal(held.closes(), 1);
+  for (const event of ["uncaughtException", "unhandledRejection"]) {
+    assert.equal(fake.events.listenerCount(event), 0, event);
+  }
+});
+
+test("a crash while a quit's close is held is caught and keeps the quit's code", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  const fake = fakeIo(held.createSender);
+  const { ran } = await startedMenu(fake);
+  fake.stdin.emit("data", Buffer.from("q"));
+  await new Promise((resolve) => setImmediate(resolve));
+  const errors = fake.errors.length;
+  for (const event of ["uncaughtException", "unhandledRejection"]) {
+    assert.equal(fake.events.listenerCount(event), 1, event);
+    fake.events.emit(event, new Error("late"));
+  }
+  assert.equal(fake.errors.length, errors, "a late error is ignored");
+  held.release();
+  assert.equal(await ran, 1);
+  assert.deepEqual(fake.exits, []);
+  assert.equal(held.closes(), 1);
+  for (const event of ["uncaughtException", "unhandledRejection"]) {
+    assert.equal(fake.events.listenerCount(event), 0, event);
+  }
+});

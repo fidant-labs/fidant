@@ -85,7 +85,7 @@ export type MenuIo = {
   stdout: Pick<NodeJS.WriteStream, "write" | "on" | "off" | "hasColors">;
   stderr: Pick<NodeJS.WriteStream, "write">;
   /** Where the signal and crash handlers go. */
-  events: Pick<NodeJS.Process, "once" | "off">;
+  events: Pick<NodeJS.Process, "on" | "once" | "off">;
   exit(code: number): void;
   createSender: typeof createSender;
 };
@@ -355,12 +355,16 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   // In raw mode ctrl-c arrives as a key, but `kill -INT` still sends SIGINT.
   const onSignal = (signal: NodeJS.Signals) =>
     end(SIGNAL_CODES[signal as keyof typeof SIGNAL_CODES] ?? 1);
+  // Stays installed while the close is awaited, after a signal, a crash or a quit, so a late
+  // error, such as one from the peer's teardown, is ignored there instead of reaching Node's
+  // default handler, which would print it raw and exit with its own code. end() ignores it.
   const onCrash = (error: unknown) => end(1, error);
   let ending = false;
   /**
    * Restores the terminal, then exits with `code` once the sender's socket has closed, which
    * Sender.close caps at CLOSE_WAIT_MS, so the server sees a 1000 close rather than a 1006
-   * (0033). Exits at once when no sender is running. Runs once.
+   * (0033). Exits at once when no sender is running. Runs once. A signal while it waits ends
+   * the process at once, since the signal handlers are gone.
    */
   const end = (code: number, error?: unknown) => {
     if (ending) {
@@ -371,7 +375,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     finish = () => {};
     let closing: Promise<void> | undefined;
     try {
-      unlisten();
+      unlistenSignals();
       restore();
     } finally {
       try {
@@ -380,27 +384,33 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         if (error !== undefined) {
           stderr.write(`${printable(message(error))}\n`);
         }
+        const leave = () => {
+          unlistenCrashes();
+          exit(code);
+        };
         if (closing) {
-          const leave = () => exit(code);
           closing.then(leave, leave);
         } else {
-          exit(code);
+          leave();
         }
       }
     }
   };
-  const unlisten = () => {
+  const unlistenSignals = () => {
     for (const signal of Object.keys(SIGNAL_CODES)) {
       events.off(signal, onSignal);
     }
+  };
+  const unlistenCrashes = () => {
     events.off("uncaughtException", onCrash);
     events.off("unhandledRejection", onCrash);
   };
   for (const signal of Object.keys(SIGNAL_CODES)) {
     events.once(signal, onSignal);
   }
-  events.once("uncaughtException", onCrash);
-  events.once("unhandledRejection", onCrash);
+  // `on`, not `once`: a second error, as during the close's wait, must not reach Node's handler.
+  events.on("uncaughtException", onCrash);
+  events.on("unhandledRejection", onCrash);
 
   stdout.write("\x1b[?1049h\x1b[?25l");
   stdin.setRawMode(true);
@@ -412,7 +422,9 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   try {
     return await finished;
   } finally {
-    unlisten();
+    // A late error while the socket closes is ignored (onCrash), and the code stays the quit's.
+    ending = true;
+    unlistenSignals();
     restore();
     if (failure) {
       stderr.write(`${printable(failure)}\n`);
@@ -426,6 +438,10 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade)}\n`,
       );
     }
-    await closing;
+    try {
+      await closing;
+    } finally {
+      unlistenCrashes();
+    }
   }
 }
