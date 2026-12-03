@@ -21,7 +21,7 @@ import {
 } from "@fidant/transfer/sender-state";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
-import { allDelivered, createSender, type Sender } from "./sender.ts";
+import { allDelivered, CLOSE_WAIT_MS, createSender, type Sender } from "./sender.ts";
 import {
   acceptingChannel,
   type Fakes,
@@ -54,6 +54,7 @@ async function start(
   rehostAfterMs?: number,
   from?: string,
   asks?: boolean,
+  closeWaitMs?: number,
 ): Promise<Harness> {
   const f = fakes();
   const logs: string[] = [];
@@ -68,6 +69,7 @@ async function start(
     ...(rehostAfterMs !== undefined && { rehostAfterMs }),
     ...(from !== undefined && { from }),
     ...(asks !== undefined && { asks }),
+    ...(closeWaitMs !== undefined && { closeWaitMs }),
   });
   harness = { ...f, sender, logs };
   return harness;
@@ -406,7 +408,7 @@ test("connects to the signaling address it was given and builds links on the ori
     subscribe: () => () => {},
     onOpen: () => () => {},
     onClose: () => () => {},
-    close() {},
+    async close() {},
   } as unknown as SignalingClient;
   const sender = await createSender({
     path: join(dir, "file.txt"),
@@ -495,6 +497,43 @@ test("close clears a pending re-host", async () => {
   h.sender.close();
   await wait(60);
   assert.equal(h.sent.length, before);
+});
+
+test("close waits at most CLOSE_WAIT_MS for a socket that never closes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await start(false);
+  h.open();
+  h.holdClose();
+  let settled = false;
+  const closing = h.sender.close().then(() => {
+    settled = true;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(CLOSE_WAIT_MS - 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, "still waiting for the socket");
+  t.mock.timers.tick(1);
+  await closing;
+  assert.equal(h.closes(), 1);
+});
+
+test("close settles as soon as the socket closed, leaves no timer, and a second call waits on the same close", async () => {
+  const h = await start(false, undefined, undefined, undefined, undefined, 60_000);
+  h.open();
+  const release = h.holdClose();
+  const timers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+  const before = timers();
+  let settled = false;
+  const closing = h.sender.close().then(() => {
+    settled = true;
+  });
+  assert.equal(h.sender.close(), h.sender.close(), "the same promise");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, "waits for the socket");
+  release();
+  await closing;
+  assert.equal(timers(), before, "the cap's timer is cleared");
+  assert.equal(h.closes(), 1, "the socket is closed once");
 });
 
 test("a new socket's host replaces a pending re-host", async () => {
@@ -785,6 +824,23 @@ test("a new connection on the link drops the last attempt's token, and close dro
     h.sent.slice(before).some((m) => m.t === "resume"),
     false,
   );
+});
+
+test("close while a resume waits for its answer: nothing the server sends after close is answered", async () => {
+  const h = await start(false);
+  h.open();
+  const { linkId } = await armed(h, "Anna", ATTEMPT, TOKEN);
+  h.drop();
+  h.open();
+  assert.equal(h.sent.at(-1)?.t, "resume");
+  await h.sender.close();
+  assert.equal(h.closes(), 1);
+  const before = h.sent.length;
+  h.receive({ t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN_2 });
+  // Without the guard, the sender would refuse this join as busy.
+  h.receive({ t: "joined", link: linkId, attempt: ATTEMPT_2, iceServers: [], turn: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(h.sent.slice(before), []);
 });
 
 test("after a takeover, a join again on the same attempt refuses it with turn and the next is a new peer", async () => {

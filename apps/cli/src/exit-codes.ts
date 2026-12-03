@@ -20,6 +20,12 @@ export const EXIT = {
 } as const;
 
 /**
+ * Without the menu, a signal's exit: 128 plus its number, as a shell reports a process the
+ * signal ended. The menu and the secret prompt keep their own literals (0057).
+ */
+export const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
+
+/**
  * Without the menu, the run's code when recipients end differently, most severe first; 0 only
  * when every recipient's checksum matched (docs/decisions/0070-several-recipients-without-the-menu.md).
  * Ranked by what each end asks of a person: a failure needs someone to look into it, a decline

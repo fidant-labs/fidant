@@ -1,7 +1,14 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Command, closed, expectRecorded, framesOf, startCommand } from "../src/command.ts";
+import {
+  type Command,
+  closeCodes,
+  closed,
+  expectRecorded,
+  framesOf,
+  startCommand,
+} from "../src/command.ts";
 import { canaryFile, expect, type Observed } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
@@ -118,6 +125,9 @@ for (const { what, size, cut = false } of cases) {
       await expect
         .poll(async () => closed(await observed("command").records(), proxy.origin))
         .toBe(true);
+      // One close frame, 1000: the command exited only after it went out, so the server holds
+      // nothing. A cut socket dropped with none, so the one frame is the last socket's.
+      expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
       const records = await observed("command").records();
       expectRecorded(records, proxy.origin);
       const sent = framesOf(records, proxy.origin, "frame-sent");
@@ -260,6 +270,8 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
     await expect
       .poll(async () => closed(await observed("command").records(), proxy.origin))
       .toBe(true);
+    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
+    expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
     const records = await observed("command").records();
     expectRecorded(records, proxy.origin);
     // The offer went out over the relayed signaling before --wait ran out.
@@ -351,6 +363,8 @@ test("the fidant command sends to two named recipients and combines how they end
       .poll(async () => closed(await observed("command").records(), proxy.origin))
       .toBe(true);
     const records = await observed("command").records();
+    // One close frame, 1000, after the last recipient ended, though a link was removed before it.
+    expect(closeCodes(records, proxy.origin)).toEqual([1000]);
     expectRecorded(records, proxy.origin);
     expect(
       framesOf(records, proxy.origin, "frame-sent").some(
@@ -425,6 +439,8 @@ test("the fidant command sends a secret text from stdin to the receive page", as
     await expect
       .poll(async () => closed(await observed("command").records(), proxy.origin))
       .toBe(true);
+    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
+    expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
     expectRecorded(await observed("command").records(), proxy.origin);
   } finally {
     if (command) {
