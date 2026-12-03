@@ -478,20 +478,16 @@ export function Header({
 }
 
 const FOOTER_LINKS: ReadonlyArray<
-  readonly [
-    "file" | "how" | "secret" | "privacy" | "about" | "terms" | "security" | "slack" | "cli",
-    string,
-  ]
+  readonly ["file" | "how" | "secret" | "privacy" | "about" | "terms" | "security" | "apps", string]
 > = [
   ["file", FILE_HREF],
   ["secret", SECRET_HREF],
   ["how", "/how"],
-  ["cli", "/apps/cli"],
+  ["apps", "/apps"],
   ["about", "/about"],
   ["privacy", "/privacy"],
   ["terms", "/terms"],
   ["security", "/security"],
-  ["slack", "/apps/slack"],
 ];
 
 export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme): void }) {

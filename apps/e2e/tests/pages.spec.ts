@@ -56,6 +56,10 @@ test.describe("without JavaScript", () => {
       await page.goto(path);
       await expect(page.locator("main h1"), path).toHaveText(h1);
       await expect(page, path).toHaveTitle(title);
+      await expect(
+        page.locator("footer").getByRole("link", { name: h1, exact: true }),
+        path,
+      ).toHaveAttribute("href", path);
       for (const [name, href] of links) {
         await expect(
           page.locator("main").getByRole("link", { name, exact: true }),
