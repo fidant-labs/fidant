@@ -393,7 +393,7 @@ export const sv: { technical: Technical } = {
           name: "Din webbläsare",
           kept: "Mest tills du stänger fliken",
           never:
-            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över. Raderna ovan säger var kopior ändå kan hamna.",
+            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över.",
           lines: [
             [
               "",

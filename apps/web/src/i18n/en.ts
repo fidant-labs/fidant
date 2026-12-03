@@ -396,7 +396,7 @@ export const en = {
           name: "Your browser",
           kept: "Mostly until you close the tab",
           never:
-            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it. The lines above say where copies can still end up.",
+            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it.",
           lines: [
             [
               "",
