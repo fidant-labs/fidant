@@ -78,6 +78,7 @@ export function TraceExplorer() {
       </ul>
       <div class="mt-6">
         <SectionLink link={text.link} />
+        <SectionLink link={text.commandLink} />
       </div>
     </DrawnSection>
   );

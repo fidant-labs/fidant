@@ -74,3 +74,18 @@ test("the /cli text names the command's requests and options", () => {
     }
   }
 });
+
+// The web text describes the web app and only links to /cli for the command (AGENTS.md,
+// Invariants), so the command's options, requests and terminal traces stay in `technical.cli`.
+test("the web text describes the web app, not the fidant command", () => {
+  const banned =
+    /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/command\.json|\/signals\.json/i;
+  for (const [messages, { technical }] of [
+    [en, enHow],
+    [sv, svHow],
+  ] as const) {
+    const { cli: _cli, ...rest } = technical;
+    assert.doesNotMatch(JSON.stringify(messages), banned);
+    assert.doesNotMatch(JSON.stringify(rest), banned);
+  }
+});
