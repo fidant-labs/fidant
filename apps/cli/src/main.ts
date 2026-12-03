@@ -261,6 +261,26 @@ if (
   }
 }
 
+/**
+ * Reads the origin's floor for this command (floor.ts). Below it, the command stops here, before
+ * any socket, listen, prompt or handoff. Gives reachProblem's text when the origin gave no answer,
+ * and the line to print when a newer command is available.
+ */
+async function readFloor(): Promise<{ unreachable?: string; notice?: string }> {
+  const { behindText, belowText, checkFloor } = await import("./floor.ts");
+  const floor = await checkFloor(origin, cli.version);
+  switch (floor.kind) {
+    case "below":
+      return fail(belowText(cli.version, origin, floor.minimum));
+    case "unreachable":
+      return { unreachable: floor.problem };
+    case "behind":
+      return { notice: `fidant: ${behindText(cli.version, floor.current)}` };
+    case "ok":
+      return {};
+  }
+}
+
 if (sending) {
   // As the send page checks a chosen file or a typed secret, before anything goes over the
   // network. With --browser, browser-command.ts checks the file with fileProblem and no type,
@@ -287,14 +307,20 @@ if (sending) {
   if (problem) {
     usageError(problem);
   }
-  const input: { path: string; size: number } | { text: string } = file ?? {
-    text: await readSecret(),
-  };
-  const { checkReach } = await import("./reach.ts");
-  const unreachable = await checkReach(origin);
-  if (unreachable) {
-    fail(unreachable);
+  // A piped secret is read and checked before the floor, a typed one after it, so nobody types
+  // a secret only to be told to upgrade.
+  const piped = secret && !process.stdin.isTTY ? await readSecret() : undefined;
+  const floor = await readFloor();
+  if (floor.unreachable) {
+    fail(floor.unreachable);
   }
+  // Without the menu the notice comes first; with it, once the menu has closed.
+  if (floor.notice && !menuOpen) {
+    console.error(floor.notice);
+  }
+  const input: { path: string; size: number } | { text: string } = file ?? {
+    text: piped ?? (await readSecret()),
+  };
   // Links stay on the origin; only the socket goes where its pages connect.
   const { findSignaling } = await import("./signaling.ts");
   const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
@@ -304,7 +330,13 @@ if (sending) {
   const signalingUrl = found.url;
   if (menuOpen) {
     const { runMenu } = await import("./menu.ts");
-    process.exit(await runMenu({ ...input, origin, signalingUrl, relay, names, from }));
+    const code = await runMenu({ ...input, origin, signalingUrl, relay, names, from });
+    // After the menu has given the terminal back; a menu ended by a signal or a crash exits
+    // without it.
+    if (floor.notice) {
+      console.error(floor.notice);
+    }
+    process.exit(code);
   }
   const { runSend } = await import("./send-command.ts");
   let sender: import("./sender.ts").SenderSeams | undefined;
@@ -330,6 +362,12 @@ if (sending) {
 if (!file) {
   // --secret with --browser was refused above.
   usageError("--secret can't be used with --browser: type the secret on the send page.");
+}
+// The send page needs the origin, not the command, so an origin that can't be reached here
+// is left for the browser to report.
+const { notice } = await readFloor();
+if (notice) {
+  console.error(notice);
 }
 const { runBrowser } = await import("./browser-command.ts");
 process.exit(await runBrowser({ path: file.path, origin, waitMs, open: !values["no-open"] }));

@@ -8,6 +8,7 @@ import { basename } from "node:path";
 import { findRecipient, isActive, type SenderState } from "@fidant/transfer/sender-state";
 import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { fileType } from "./file-type.ts";
+import { installKind, upgradeHow } from "./install.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render, type What } from "./menu-view.ts";
 import { printable } from "./printable.ts";
@@ -112,6 +113,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       ? { name: TEXT_NAME, size: Buffer.byteLength(options.text, "utf8"), secret: true }
       : { name: basename(options.path), size: options.size };
   const style = stdout.hasColors?.() ? ansi : plain;
+  const upgrade = upgradeHow(installKind());
 
   let menu: MenuState = initialMenu(options.names ?? [], options.relay ?? false, {
     ...(options.from && { from: options.from }),
@@ -141,6 +143,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       menu,
       file,
       style,
+      upgrade,
       speeds,
       messages,
       ...(senderState ? { sender: senderState } : {}),
@@ -361,7 +364,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     // A summary that stays in the scrollback: names and outcomes, never links.
     for (const recipient of senderState?.recipients ?? []) {
       stdout.write(
-        `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what)}\n`,
+        `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade)}\n`,
       );
     }
   }

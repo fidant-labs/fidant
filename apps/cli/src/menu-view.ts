@@ -67,29 +67,32 @@ const PATHS: Record<string, string> = { direct: "direct", stun: "direct", relay:
 /** What is sent: a file, or a secret text. */
 export type What = "file" | "secret";
 
-// The reducer words its errors for the send page; this is the command's wording.
-const errors = (what: What): Record<string, string> => ({
+// The reducer words its errors for the send page; this is the command's wording. `upgrade`
+// is install.ts's upgradeHow for how this copy was installed.
+const errors = (what: What, upgrade: string): Record<string, string> => ({
   [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
   [CHECKSUM_MISMATCH]: "their checksum did not match",
   [TOO_SMALL_FOR_TEXT]: "the secret wasn't sent: its length would have shown on this connection",
   [CHECK_DIFFERS]: "the safety numbers didn't match, so nothing was sent",
   [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
   [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
-  [SENDER_OUTDATED]: "this command is older than the recipient's page; update it",
+  [SENDER_OUTDATED]: `this command is older than the recipient's page; ${upgrade}`,
   [RECIPIENT_OUTDATED]: "the recipient's page is older; they should reload it",
 });
-const ERRORS = { file: errors("file"), secret: errors("secret") };
-
-/** One recipient's state in words, with a bar while the file is on its way. */
+/**
+ * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how
+ * to upgrade this command (install.ts's upgradeHow).
+ */
 export function recipientStatus(
   recipient: Recipient,
   size: number,
   speed: number | undefined,
   style: Style,
   relay: boolean,
-  what: What = "file",
+  what: What,
+  upgrade: string,
 ): string {
-  const words = ERRORS[what];
+  const words = errors(what, upgrade);
   const path = recipient.path ? `, ${PATHS[recipient.path] ?? recipient.path}` : "";
   switch (recipient.status) {
     case "waiting":
@@ -155,6 +158,8 @@ export type ViewInput = {
   /** The latest status lines from the sender. */
   messages?: readonly string[];
   style: Style;
+  /** How to upgrade this command, from install.ts's upgradeHow. */
+  upgrade: string;
 };
 
 function cursorLine(selected: boolean, text: string, style: Style): string {
@@ -217,6 +222,7 @@ export function render(input: ViewInput): string[] {
         style,
         menu.relay,
         what,
+        input.upgrade,
       );
       lines.push(
         cursorLine(menu.cursor === i, `${pad(printable(recipient.name), width)}${status}`, style),
