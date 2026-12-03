@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { pageHtml } from "./preview.ts";
+import { SAME_AS, UNLISTED } from "../site-files.ts";
+import { SWEDISH_PATHS } from "./language.ts";
+import { pageHeading, pageHtml, pagePreview } from "./preview.ts";
+import { SHARE_LINES } from "./share-lines.ts";
 
 const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
@@ -97,4 +100,49 @@ test("an English page names its language chunks for the pre-paint script, a Swed
   });
   assert.ok(sv.includes(`<link rel="modulepreload" crossorigin href="/assets/site-sv-x.js" />`));
   assert.ok(!sv.includes("data-preload"));
+});
+
+const listed = ["/", ...Object.keys(SWEDISH_PATHS)].filter((path) => !UNLISTED.includes(path));
+
+test("every listed page has a share line in both languages, and no other page has one", () => {
+  const pages = [...new Set(listed.map((path) => SAME_AS[path] ?? path))].sort();
+  for (const lang of ["en", "sv"] as const) {
+    assert.deepEqual(Object.keys(SHARE_LINES[lang]).sort(), pages, lang);
+  }
+});
+
+test("every listed page has its own preview image in both languages, and every image a head names exists", () => {
+  const own = listed.flatMap((path) =>
+    (["en", "sv"] as const).map((lang) => pagePreview(path, lang).image),
+  );
+  const publicDir = new URL("../../public/", import.meta.url);
+  for (const image of ["preview.png", "preview-receive.png", ...own]) {
+    assert.ok(
+      existsSync(new URL(image, publicDir)),
+      `${image} is missing: run pnpm --filter @fidant/e2e previews`,
+    );
+  }
+  assert.deepEqual(
+    readdirSync(new URL("og/", publicDir)).sort(),
+    [...new Set(own)].map((image) => image.slice("og/".length)).sort(),
+  );
+});
+
+test("a link preview shows the share line only when the description is too long for it", () => {
+  const head = { lang: "en", title: "t", image: "og/how-en.png", share: "Short." } as const;
+  const long = "x".repeat(161);
+  const cut = pageHtml(html, { ...head, description: long });
+  assert.ok(cut.includes(`<meta property="og:description" content="Short." />`));
+  assert.ok(cut.includes(`<meta name="description" content="${long}" />`));
+  assert.ok(cut.includes(`<meta property="og:image" content="https://fidant.se/og/how-en.png" />`));
+  const kept = pageHtml(html, { ...head, description: "x".repeat(160) });
+  assert.ok(kept.includes(`<meta property="og:description" content="${"x".repeat(160)}" />`));
+});
+
+test("pageHeading reads the one h1 as text", () => {
+  assert.equal(
+    pageHeading(`<main><h1 class="x">A &amp; <b>B</b> &quot;C&quot; &lt;D></h1></main>`),
+    `A & B "C" <D>`,
+  );
+  assert.throws(() => pageHeading("<h1>a</h1><h1>b</h1>"), /found 2/);
 });

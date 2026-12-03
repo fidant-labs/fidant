@@ -5,10 +5,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
 import { writeGeist } from "./scripts/geist.ts";
 import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./src/i18n/language.ts";
-import { MESSAGES, pageHtml } from "./src/i18n/preview.ts";
+import { MESSAGES, pageHeading, pageHtml, pagePreview } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
 import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
-import { llmsTxt, pageUrl, sitemap } from "./src/site-files.ts";
+import { llmsTxt, pageUrl, sitemap, UNLISTED } from "./src/site-files.ts";
 
 const signalsFile = process.env.SIGNALS_FILE;
 
@@ -110,7 +110,7 @@ export default defineConfig({
           logLevel: "warn",
         });
         try {
-          const { NOT_FOUND, PAGES, UNLISTED, renderPage } = (await server.ssrLoadModule(
+          const { NOT_FOUND, PAGES, renderPage } = (await server.ssrLoadModule(
             "/src/prerender.tsx",
           )) as typeof import("./src/prerender.tsx");
           for (const path of Object.keys(SWEDISH_PATHS)) {
@@ -145,7 +145,9 @@ export default defineConfig({
                 pageHtml(shell, {
                   lang,
                   ...page,
-                  image: "preview.png",
+                  ...(unlisted
+                    ? { image: "preview.png" as const }
+                    : { ...pagePreview(path, lang), ogTitle: pageHeading(page.markup) }),
                   path,
                   noindex: unlisted,
                   script: { src, sv },
