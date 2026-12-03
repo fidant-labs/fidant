@@ -1,5 +1,6 @@
-import { ORIGIN, pageUrl } from "../site-files.ts";
+import { ORIGIN, pageUrl, SAME_AS, UNLISTED } from "../site-files.ts";
 import type { Lang } from "./language.ts";
+import { SHARE_LINES } from "./share-lines.ts";
 import { en, type Messages } from "./site-en.ts";
 import { sv } from "./site-sv.ts";
 
@@ -12,7 +13,9 @@ export type PageHead = {
   description: string;
   /** The link preview's title, when it differs from the tab title. */
   ogTitle?: string;
-  image: "preview.png" | "preview-receive.png";
+  image: "preview.png" | "preview-receive.png" | `og/${string}.png`;
+  /** The page's share line: the link preview's description when the page's own is too long for one. */
+  share?: string;
   /** A public page's English path: adds its canonical and hreflang links. */
   path?: string;
   /** Asks search engines to leave the page out. */
@@ -27,16 +30,57 @@ export type PageHead = {
   languagePreload?: readonly string[];
 };
 
+/** A listed page's own preview image, made by `pnpm --filter @fidant/e2e previews`, and its share line, by its English path. */
+export function pagePreview(
+  path: string,
+  lang: Lang,
+): { image: `og/${string}.png`; share: string } {
+  const page = SAME_AS[path] ?? path;
+  const share = SHARE_LINES[lang][page];
+  if (share === undefined) {
+    throw new Error(`pagePreview: ${page} has no ${lang} share line in share-lines.ts`);
+  }
+  const slug = page === "/" ? "index" : page.slice(1).replaceAll("/", "-");
+  return { image: `og/${slug}-${lang}.png`, share };
+}
+
+/** The head fields a page's build output takes from its path, language and prerendered markup. */
+export function pageHeadPreview(
+  path: string,
+  lang: Lang,
+  markup: string,
+): Pick<PageHead, "image" | "ogTitle" | "share"> {
+  if (UNLISTED.includes(path)) {
+    return { image: "preview.png" };
+  }
+  return { ...pagePreview(path, lang), ogTitle: pageHeading(markup) };
+}
+
+/** The text of the one h1 in a page's prerendered markup, which must hold text only. */
+export function pageHeading(markup: string): string {
+  const count = markup.match(/<h1\b/g)?.length ?? 0;
+  if (count !== 1) {
+    throw new Error(`pageHeading: expected one h1, found ${count}`);
+  }
+  const text = /<h1\b[^>]*>([^<]*)<\/h1>/.exec(markup)?.[1];
+  if (text === undefined) {
+    throw new Error("pageHeading: the h1 holds more than text");
+  }
+  return text.replaceAll("&lt;", "<").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+}
+
 /** A copy of the built index.html with this page's head, text and markup; link previews and crawlers read only this. */
 export function pageHtml(html: string, page: PageHead): string {
   const t = MESSAGES[page.lang];
   const description = attribute(page.description);
+  const preview =
+    page.share !== undefined && page.description.length > 160 ? attribute(page.share) : description;
   const tags = [
     `<meta name="description" content="${description}" />`,
     `<meta property="og:site_name" content="Fidant" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:title" content="${attribute(page.ogTitle ?? page.title)}" />`,
-    `<meta property="og:description" content="${description}" />`,
+    `<meta property="og:description" content="${preview}" />`,
     // Previews can't reach a local server, so the image always names the live site.
     `<meta property="og:image" content="${ORIGIN}/${page.image}" />`,
     `<meta property="og:image:width" content="1200" />`,
