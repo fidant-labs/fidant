@@ -20,7 +20,7 @@ This record amends four records in the places where they give the `fidant` comma
 - Every refusal in `apps/cli/src/main.ts` goes through `fail()`, which exits 1: a bad or conflicting flag, a missing file argument, an unreadable file, a file name that can't be sent, a refused secret, an origin it can't reach and a signaling list it can't read. An uncaught exception also exits 1, Node's own code for it.
 - The menu exits 0 when the person quits and every recipient has the file, and 1 otherwise or when it can't start sending (`apps/cli/src/menu.ts`). After SIGHUP, SIGINT or SIGTERM it exits 128 plus the signal's number, as a shell reports a process that a signal ended. The secret prompt's Ctrl-C ends with 130 and its Ctrl-D with 1 (0054).
 - Node gives its own failures exit codes 1, 3 to 7, 9, 10, 12, 13 and 14, keeps 2 unused ("reserved by Bash for builtin misuse"), uses 124 when its `--process-timeout` runs out, and 128 plus the signal's number for a fatal signal (https://nodejs.org/api/process.html#exit-codes). Bash returns 2 for a builtin's incorrect usage, 126 for a command it found but can't run, 127 for one it can't find, and 128 plus N after signal N (https://www.gnu.org/software/bash/manual/html_node/Exit-Status.html). GNU `timeout` exits 124 when the command it runs times out, 125 when `timeout` itself fails, and passes on 126 and 127 (https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html).
-- No release of the command is in the Homebrew tap yet (`0050-command-releases-in-the-tap.md`), so no installed script depends on today's codes.
+- No release of the command is in the Homebrew tap yet (`0068-command-releases-in-the-tap.md`), so no installed script depends on today's codes.
 
 ## Options considered
 
