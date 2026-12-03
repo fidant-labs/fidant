@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
+import { CliPage } from "./cli/CliPage.tsx";
 import type { HowPage } from "./how/HowPage.tsx";
 import { howStep } from "./how/step-list.ts";
 import { useI18n } from "./i18n/I18n.tsx";
@@ -78,6 +79,7 @@ const NAMED: ReadonlyArray<Route> = [
   "terms",
   "security",
   "slack",
+  "cli",
 ];
 
 /** The route of a page's English path, as barePath returns it. */
@@ -127,7 +129,7 @@ export function pageDescription(t: Messages, path: string): string {
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
 const pages: { send?: typeof SendPage; receive?: typeof ReceivePage; how?: typeof HowPage } = {};
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. Both send modes share it. */
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how and /cli the technical text. Both send modes share it. */
 export async function loadRoute(route: Route, lang: Lang): Promise<void> {
   if (route === "send" || route === "secret") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
@@ -136,6 +138,8 @@ export async function loadRoute(route: Route, lang: Lang): Promise<void> {
   } else if (route === "how") {
     const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang)]);
     pages.how ??= how.HowPage;
+  } else if (route === "cli") {
+    await loadTechnical(lang);
   }
 }
 
@@ -436,6 +440,7 @@ export function App({
           {/* The privacy page uses no crypto, so it opens even without a secure connection. */}
           {route === "privacy" && <PrivacyPage />}
           {route === "how" && How && <How path={path} />}
+          {route === "cli" && <CliPage />}
           {(route === "about" || route === "terms" || route === "security") && (
             <InfoPage page={route} />
           )}

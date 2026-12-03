@@ -13,6 +13,7 @@
         "https://fidant.test:8444/terms",
         "https://fidant.test:8444/security",
         "https://fidant.test:8444/how/traces",
+        "https://fidant.test:8444/cli",
         "https://fidant.test:8444/sv/sakerhet"
       ],
       "settings": {
@@ -54,7 +55,7 @@
           }
         },
         {
-          "matchingUrlPattern": ":8444/(how|send)(/|$)",
+          "matchingUrlPattern": ":8444/(how|send|cli)(/|$)",
           "assertions": {
             "resource-summary:script:size": [
               "error",
@@ -65,7 +66,7 @@
           }
         },
         {
-          "matchingUrlPattern": ":8444/(?!(how|send)(/|$))",
+          "matchingUrlPattern": ":8444/(?!(how|send|cli)(/|$))",
           "assertions": {
             "resource-summary:script:size": [
               "error",
