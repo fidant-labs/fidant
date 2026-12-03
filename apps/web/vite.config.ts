@@ -21,7 +21,7 @@ function readSignals(file: string): string {
 
 const signals = buildSignals(signalsFile ? readSignals(signalsFile) : undefined);
 
-const coreGeist = /^assets\/geist-core-[\w-]+\.woff2$/;
+const latinGeist = /^assets\/geist-latin-[\w-]+\.woff2$/;
 const LANGS = ["en", "sv"] as const;
 
 let root = "";
@@ -190,10 +190,10 @@ export default defineConfig({
       name: "preload-geist",
       apply: "build",
       transformIndexHtml(_html, ctx) {
-        const fonts = Object.keys(ctx.bundle ?? {}).filter((key) => coreGeist.test(key));
+        const fonts = Object.keys(ctx.bundle ?? {}).filter((key) => latinGeist.test(key));
         if (fonts.length !== 1) {
           throw new Error(
-            `preload-geist: expected one bundle file matching ${coreGeist}, found ${fonts.length}`,
+            `preload-geist: expected one bundle file matching ${latinGeist}, found ${fonts.length}`,
           );
         }
         return [

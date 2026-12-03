@@ -55,10 +55,7 @@ test("the send page fetches the same fonts whatever the file is called", async (
   });
   await page.goto("/send/file");
   await page.evaluate(() => document.fonts.ready);
-  expect(fonts.map((name) => name.split("-").slice(0, 2).join("-")).sort()).toEqual([
-    "geist-core",
-    "geist-rest",
-  ]);
+  expect(fonts.map((name) => name.split("-").slice(0, 2).join("-"))).toEqual(["geist-latin"]);
   const before = [...fonts];
   const name = "Łódź Müller Жук.pdf";
   await page
