@@ -132,14 +132,20 @@ const postBody = (lang: Lang, link: string) =>
     text: `${WORDS[lang].line}\n${link}`,
   });
 
-/** Opens `address` as the sender with Slack stubbed, the clipboard allowed and, for Swedish, Swedish stored. */
+/**
+ * Opens `address` as the sender with Slack stubbed to answer `status`, the clipboard allowed and, for Swedish, Swedish stored.
+ * `clock` fakes the page's clock from load, starting at the real time, for a test to move it with `page.clock`.
+ */
 async function openSender(
   actor: (name: string) => Promise<Actor>,
   lang: Lang,
   address: string,
-  status = 200,
+  { status = 200, clock = false }: { status?: number; clock?: boolean } = {},
 ): Promise<{ page: Page; posts: Post[] }> {
   const { context, page } = await actor("sender");
+  if (clock) {
+    await page.clock.install();
+  }
   if (lang === "sv") {
     await context.addInitScript(() => localStorage.setItem("lang", "sv"));
   }
@@ -287,7 +293,9 @@ test("en: a post Slack refuses says so on the card, and copying the link stays t
   canary,
 }) => {
   const words = WORDS.en;
-  const { page, posts } = await openSender(actor, "en", `${words.paths.file}${marker(leaks)}`, 404);
+  const { page, posts } = await openSender(actor, "en", `${words.paths.file}${marker(leaks)}`, {
+    status: 404,
+  });
   await fillAndContinue(page, "en", "file", leaks, canary);
   const anna = makeName(leaks, canary, "Anna");
   const link = await add(page, "en", leaks, anna, true);
@@ -306,18 +314,23 @@ test("en: the page stops offering the post once the target is 30 minutes old", a
   leaks,
   canary,
 }) => {
-  test.setTimeout(120_000);
   const words = WORDS.en;
+  // The page's clock starts at the real time and runs on, so the target has 45 s left, less the setup's time.
   const hash = marker(leaks, { ageMs: 30 * 60_000 - 45_000 });
-  const { page, posts } = await openSender(actor, "en", `${words.paths.secret}${hash}`);
+  const { page, posts } = await openSender(actor, "en", `${words.paths.secret}${hash}`, {
+    clock: true,
+  });
   await fillAndContinue(page, "en", "secret", leaks, canary);
   const anna = makeName(leaks, canary, "Anna");
   await add(page, "en", leaks, anna, false);
   const button = page.getByRole("button", { name: words.postFor(anna), exact: true });
+  const over = card(page, anna).getByText(words.over, { exact: true });
   await expect(button).toBeVisible();
-  await expect(card(page, anna).getByText(words.over, { exact: true })).toBeVisible({
-    timeout: 50_000,
-  });
+  await page.clock.fastForward(30_000);
+  await expect(button).toBeVisible();
+  await expect(over).toHaveCount(0);
+  await page.clock.fastForward(15_000);
+  await expect(over).toBeVisible();
   await expect(button).toHaveCount(0);
   expect(posts).toEqual([]);
 });
