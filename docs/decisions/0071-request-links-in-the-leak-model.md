@@ -1,4 +1,4 @@
-# 0070: Request links in the leak model
+# 0071: Request links in the leak model
 
 - Status: Accepted
 - Date: 2026-12-03
@@ -60,6 +60,6 @@ This record changes no detector code in `apps/e2e/src/leaks/`. The detector chec
 
 ## Consequences
 
-- `AGENTS.md`'s "What counts as a leak" bullet lists 0070 among the records that amend 0001. 0063 is not listed: it is Proposed and amends nothing yet.
+- `AGENTS.md`'s "What counts as a leak" bullet lists 0071 among the records that amend 0001. 0063 is not listed: it is Proposed and amends nothing yet.
 - No exception is added to the invariants in `AGENTS.md`: the public keys and the fingerprint are not keys, and the private keys and the derived secret are allowed nowhere. The job's private key and secret will sit in the memory of the `fidant` process, often on a CI runner. 0063 says FID-645 amends 0041's reading of class K and the key invariant for that. This record doesn't.
 - The request page (FID-644) and the command (FID-645) build on these classes. Each adds its e2e spec, and the first test that plays a side of a request watches its secret and shared bits as above.

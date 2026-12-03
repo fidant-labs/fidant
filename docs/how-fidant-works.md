@@ -756,7 +756,7 @@ A page that takes its attempt back on a new socket logs `resumed`, or `resume-re
 
 ## Planned: request links
 
-Not in use yet. `packages/transfer/src/request.ts` holds the core, for a CI job that sends a file to a person who waits for it (`docs/decisions/0063-send-from-ci.md`, `docs/decisions/0070-request-links-in-the-leak-model.md`):
+Not in use yet. `packages/transfer/src/request.ts` holds the core, for a CI job that sends a file to a person who waits for it (`docs/decisions/0063-send-from-ci.md`, `docs/decisions/0071-request-links-in-the-leak-model.md`):
 
 - The recipient's page makes a link ID and an ECDH P-256 key pair whose private key can't be exported, and shows a request link, `https://fidant.se/a/<link ID>#<public key>`. The fragment holds only the page's public key, the raw uncompressed point as 87 base64url characters, so the request link holds no secret.
 - The job makes its own throwaway pair and is to send its public key to the page in signaling. Each side derives the link secret from its own private key and the other's public key: 256 bits of ECDH shared bits, then HKDF-SHA256 with the link ID's bytes as salt and, as info, `fidant/v1/request` followed by the recipient's public key and then the job's. The secret is 43 base64url characters, like a link's, and the keys, frames and transfer use it as they use a link's secret.
