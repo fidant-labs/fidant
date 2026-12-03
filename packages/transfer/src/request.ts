@@ -1,0 +1,150 @@
+// Request links: `${origin}/a/${linkId}#${public key}` (docs/decisions/0063-send-from-ci.md).
+//
+// The recipient's page makes a non-extractable ECDH P-256 key pair and a link
+// ID, and shows the request link. Its fragment holds only the page's public
+// key, so the link holds no secret. The job (the `fidant` command) makes its
+// own throwaway pair, sends its public key to the page, and both derive the
+// link secret:
+//
+// Shared bits  = ECDH(own private key, other public key), 256 bits (the x coordinate)
+// Link secret  = HKDF-SHA256(shared bits, salt = linkId bytes,
+//                            info "fidant/v1/request" || recipient's key || job's key)
+// Fingerprint  = first 16 bytes of SHA-256(job's key), base64url (22 characters)
+//
+// Each public key is its raw uncompressed SEC1 point (65 bytes, first byte
+// 0x04), base64url without padding (87 characters). The link secret is 32
+// bytes as 43 base64url characters, like a recipient link's, so keys.ts, the
+// frames and peer.ts run unchanged from there.
+//
+// Both public keys are bound into the info, recipient's first, whichever side
+// derives. The shared bits are only the x coordinate, so a P-256 point and its
+// negation give the same bits. With both keys in the info, a swapped key or a
+// negated point makes the two sides derive different secrets, so the exchange
+// fails closed and not only in the fingerprint comparison.
+//
+// The fingerprint is computed from a public key only, so it is not secret. It
+// is long on purpose: the exchange has no commitment step, so only its length
+// stops a hostile server from grinding key pairs until one matches. Never
+// shorten it.
+
+import { isLinkId } from "@fidant/protocol";
+import { decodeBase64url, encodeBase64url } from "./base64url.ts";
+import { createLinkId } from "./link.ts";
+
+export const REQUEST_INFO = "fidant/v1/request";
+export const PUBLIC_KEY_BYTES = 65;
+export const FINGERPRINT_BYTES = 16;
+const PUBLIC_KEY_PATTERN = /^[A-Za-z0-9_-]{87}$/;
+const SHARED_BITS = 256;
+const SECRET_BITS = 256;
+const ECDH = { name: "ECDH", namedCurve: "P-256" } as const;
+const encoder = new TextEncoder();
+
+/** Which side of a request derives: the recipient's page or the sending job. */
+export type RequestRole = "recipient" | "job";
+
+export type Request = { linkId: string; keys: CryptoKeyPair; publicKey: string; url: string };
+
+/** Makes a fresh ECDH P-256 key pair whose private key can't be exported. Both sides use it. */
+export function createRequestKeyPair(): Promise<CryptoKeyPair> {
+  return crypto.subtle.generateKey(ECDH, false, ["deriveBits"]);
+}
+
+/** The pair's public key as a raw uncompressed point in base64url (87 characters). */
+export async function encodePublicKey(pair: CryptoKeyPair): Promise<string> {
+  return encodeBase64url(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
+}
+
+/** Makes a fresh request: a link ID, a key pair and the request link. `origin` is like `https://fidant.se`. */
+export async function createRequest(origin: string): Promise<Request> {
+  const linkId = createLinkId();
+  const keys = await createRequestKeyPair();
+  const publicKey = await encodePublicKey(keys);
+  return { linkId, keys, publicKey, url: `${origin}/a/${linkId}#${publicKey}` };
+}
+
+/** Decodes a public key's 65 raw bytes, or undefined unless it is 87 characters of an uncompressed point. */
+function decodePublicKey(publicKey: unknown): Uint8Array<ArrayBuffer> | undefined {
+  if (typeof publicKey !== "string" || !PUBLIC_KEY_PATTERN.test(publicKey)) {
+    return undefined;
+  }
+  const bytes = decodeBase64url(publicKey);
+  return bytes?.length === PUBLIC_KEY_BYTES && bytes[0] === 0x04 ? bytes : undefined;
+}
+
+/**
+ * Reads the link ID and public key from a request page location (`/a/<linkId>` plus
+ * `#<public key>`). Returns undefined if either is malformed. Whether the key is a point on the
+ * curve is checked when a secret is derived from it.
+ */
+export function parseRequestLocation(location: {
+  pathname: string;
+  hash: string;
+}): { linkId: string; publicKey: string } | undefined {
+  const match = /^\/a\/([^/]+)\/?$/.exec(location.pathname);
+  const linkId = match?.[1];
+  if (!isLinkId(linkId)) {
+    return undefined;
+  }
+  const publicKey = location.hash.startsWith("#") ? location.hash.slice(1) : "";
+  return decodePublicKey(publicKey) ? { linkId, publicKey } : undefined;
+}
+
+/**
+ * Derives a request's link secret (43 base64url characters) from this side's key pair and the
+ * other side's public key. `role` is this side's. Rejects a malformed link ID, a malformed key or
+ * one not on the curve, and another key equal to this side's own.
+ */
+export async function deriveRequestSecret(
+  own: CryptoKeyPair,
+  role: RequestRole,
+  linkId: string,
+  otherPublicKey: string,
+): Promise<string> {
+  const salt = isLinkId(linkId) ? decodeBase64url(linkId) : undefined;
+  if (!salt) {
+    throw new Error("invalid link ID");
+  }
+  const other = decodePublicKey(otherPublicKey);
+  if (!other) {
+    throw new Error("invalid public key");
+  }
+  const ownBytes = new Uint8Array(await crypto.subtle.exportKey("raw", own.publicKey));
+  if (ownBytes.length === other.length && ownBytes.every((byte, i) => byte === other[i])) {
+    throw new Error("the other public key is this side's own");
+  }
+  let otherKey: CryptoKey;
+  try {
+    otherKey = await crypto.subtle.importKey("raw", other, ECDH, true, []);
+  } catch {
+    throw new Error("invalid public key");
+  }
+  const shared = await crypto.subtle.deriveBits(
+    { name: "ECDH", public: otherKey },
+    own.privateKey,
+    SHARED_BITS,
+  );
+  const [recipientKey, jobKey] = role === "recipient" ? [ownBytes, other] : [other, ownBytes];
+  const label = encoder.encode(REQUEST_INFO);
+  const info = new Uint8Array(label.length + 2 * PUBLIC_KEY_BYTES);
+  info.set(label);
+  info.set(recipientKey, label.length);
+  info.set(jobKey, label.length + PUBLIC_KEY_BYTES);
+  const base = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveBits"]);
+  const secret = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt, info },
+    base,
+    SECRET_BITS,
+  );
+  return encodeBase64url(new Uint8Array(secret));
+}
+
+/** The key fingerprint of a public key: SHA-256 of its 65 raw bytes, first 16 bytes, base64url. */
+export async function keyFingerprint(publicKey: string): Promise<string> {
+  const bytes = decodePublicKey(publicKey);
+  if (!bytes) {
+    throw new Error("invalid public key");
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return encodeBase64url(digest.subarray(0, FINGERPRINT_BYTES));
+}
