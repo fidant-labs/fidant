@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { EXIT } from "./exit-codes.ts";
+import { REFUSALS } from "./file-problem.ts";
 
 const main = fileURLToPath(new URL("./main.ts", import.meta.url));
 
@@ -109,7 +110,11 @@ test("an unreadable file is refused at once with the reason, in every mode", {
     ]) {
       const result = await run([...args, ...UNREACHABLE, path]);
       assert.equal(result.code, 1, args.join(" "));
-      assert.equal(result.stderr, `fidant: cannot read ${path}: EACCES\n`, args.join(" "));
+      assert.equal(
+        result.stderr,
+        `fidant: cannot read ${path}: permission denied (EACCES)\n`,
+        args.join(" "),
+      );
     }
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -161,7 +166,7 @@ test("a file name the send page would refuse is refused before the server is che
       await writeFile(file, "hello");
       const result = await run(["-y", "--print-links", ...UNREACHABLE, file]);
       assert.equal(result.code, 1, name);
-      assert.match(result.stderr, /This file name contains characters that can't be sent/, name);
+      assert.equal(result.stderr, `fidant: ${REFUSALS.unsafe}\n`, name);
     }
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -203,6 +203,7 @@ export const STATES: readonly DevState[] = [
   send("File could not be read", () => ({ file: FILE, hash: { status: "failed" } })),
   send("File name not allowed", () => ({ fileError: "unsafe" })),
   send("File name too long", () => ({ fileError: "tooLong" })),
+  send("File too big", () => ({ fileError: "tooBig" })),
   send("Form errors", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },

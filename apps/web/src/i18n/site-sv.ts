@@ -490,6 +490,7 @@ export const sv: Messages = {
       unsafe:
         "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
+      tooBig: "Filen är för stor för att kunna skickas. Fidant skickar filer upp till 4 PiB.",
       local: "Filen från kommandot fidant kom inte fram. Kör kommandot igen, eller välj filen här.",
       localSafari:
         "Safari kan inte ta emot en fil från kommandot fidant. Stoppa kommandot och välj sedan filen här, eller kör det igen utan --browser för att skicka filen från terminalen.",

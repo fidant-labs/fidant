@@ -69,6 +69,7 @@ const SEND = [
 // command on 127.0.0.1 (a Swedish browser is sent from the first to the second with its fragment).
 const SEND_PAGE = "/send/file";
 const SEND_PAGE_SV = "/sv/skicka/fil";
+const HANDOFF = [`/pages${SEND_PAGE}/index.html`, `/pages${SEND_PAGE_SV}/index.html`];
 const LOOPBACK = " http://127.0.0.1:*";
 const RELAY_SECRET = "/relay-secret/";
 const KINDS = ["receive", "page", "send"];
@@ -281,7 +282,7 @@ function viewerResponse(request, response) {
   }
   const type = kind === "file" ? TYPES[decision.ext] : TYPES[".html"];
   headers["content-type"] = { value: type || "application/octet-stream" };
-  if (kind === "send") {
+  if (kind === "send" && HANDOFF.includes(served)) {
     headers["content-security-policy"].value += LOOPBACK;
   }
   if (kind === "receive") {
