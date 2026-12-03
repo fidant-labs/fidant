@@ -1,7 +1,7 @@
 import { createHmac, createPrivateKey, type KeyObject, sign, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
-import { SLACK_CLIENT_ID, SLACK_REDIRECT_URI } from "@fidant/protocol";
+import { SLACK_CLIENT_ID, SLACK_REDIRECT_URI, SLACK_USER_ID } from "@fidant/protocol";
 
 export type Slack = { signingSecret: string; targetKey: KeyObject };
 
@@ -82,9 +82,6 @@ export async function finishInstall(
   }
 }
 
-/** Slack's user IDs; a member of an Enterprise Grid org can have one starting with W. */
-const userId = /^[UW][A-Z0-9]{2,31}$/;
-
 /** A lasting contract (0032, "The post target"): version 2 appends the user the post mentions, version 1 has none. */
 export function postTarget(
   key: KeyObject,
@@ -140,7 +137,12 @@ export function slackAnswer(
     return { status: 400 };
   }
   const user = form.get("user_id") ?? "";
-  const target = postTarget(slack.targetKey, fields, nowMs, userId.test(user) ? user : undefined);
+  const target = postTarget(
+    slack.targetKey,
+    fields,
+    nowMs,
+    SLACK_USER_ID.test(user) ? user : undefined,
+  );
   const address = `${origin}${page.path}`;
   const link = `<${address}#chat.${target}|${address}>`;
   return {

@@ -1,5 +1,6 @@
 // docs/decisions/0032-slack-and-mattermost-commands.md, "The post target" and "The post".
 
+import { SLACK_USER_ID } from "@fidant/protocol";
 import { decodeBase64url } from "@fidant/transfer/base64url";
 
 /** Where a valid target posts, until when (ms since 1970), and from version 2 the Slack user its post mentions. */
@@ -19,7 +20,6 @@ const SKEW_MS = 5 * 60_000;
 const ORIGIN = "https://hooks.slack.com";
 // Names that tell the sender nothing: Slack's for a direct message, and one reported for some private channels.
 const NO_LABEL = new Set(["directmessage", "privategroup"]);
-const USER = /^[UW][A-Z0-9]{2,31}$/;
 
 declare const __SLACK_TARGET_KEYS__: readonly string[];
 
@@ -81,7 +81,7 @@ export async function slackTarget(
     return undefined;
   }
   const [responseUrl, channel, team, seconds, user] = fields as unknown[];
-  if (version === "2" && (typeof user !== "string" || !USER.test(user))) {
+  if (version === "2" && (typeof user !== "string" || !SLACK_USER_ID.test(user))) {
     return undefined;
   }
   if (
