@@ -312,9 +312,9 @@ async function readFloor(): Promise<{ unreachable?: string; notice?: string }> {
 }
 
 if (sending) {
-  // As the send page checks a chosen file or a typed secret, before anything goes over the
-  // network. With --browser, browser-command.ts checks the file with fileProblem and no type,
-  // as the page does for a handed file.
+  // As the send page checks a chosen file or a typed secret, before signaling; the secret's order
+  // around the floor request is below. With --browser, browser-command.ts checks the file with
+  // fileProblem and no type, as the page does for a handed file.
   let meta: { name: string; type: string; size: number };
   if (file) {
     const name = basename(file.path);
