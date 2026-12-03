@@ -262,9 +262,9 @@ export function serveSlack(
   };
 }
 
-/** Answers GET /slack/oauth while the client secret and PUBLIC_ORIGIN are set, and passes the rest to `next`. */
 const maxSlackExchanges = 4;
 
+/** Answers GET /slack/oauth while the client secret and PUBLIC_ORIGIN are set, and passes the rest to `next`. */
 export function serveSlackInstall(
   clientSecret: string | undefined,
   origin: string | undefined,
