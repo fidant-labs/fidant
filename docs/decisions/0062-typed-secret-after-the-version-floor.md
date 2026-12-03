@@ -4,11 +4,16 @@
 - Date: 2026-12-03
 - Linear: FID-627
 
-This record amends 0054 (`0054-send-a-secret-from-the-command.md`) in one place: in its Context, "Either way the secret is checked as the page checks a typed one, before any network request" no longer holds for a secret typed at the prompt. Read it with the Decision below. It changes nothing in what counts as a leak (0001): the floor request carries nothing of the secret, the file, its name or a key.
+This record amends 0054 (`0054-send-a-secret-from-the-command.md`) in two places, which no longer hold for a secret typed at the prompt. Read them with the Decision below:
+
+- In its Options considered, the chosen row of "Choices inside that approach": "The secret is checked before the menu or any network request."
+- In its Decision: "Either way the secret is checked as the page checks a typed one, before any network request".
+
+It changes nothing in what counts as a leak (0001): the floor request carries nothing of the secret, the file, its name or a key.
 
 ## Context
 
-- 0055 (`0055-installed-command-version-skew.md`) has the command read the version floor with one `GET /command.json` at start, and stop with exit 1 when it is older than the floor, before any socket, handoff or prompt.
+- 0055 (`0055-installed-command-version-skew.md`) has the command read the version floor with one `GET /command.json` at start, and stop with exit 1 when it is older than the floor, before any socket or handoff. It says nothing about the secret prompt.
 - With `--secret`, 0054 reads and checks the secret before any network request: to its end when stdin is a pipe or a file, or at a hidden prompt when stdin is a terminal.
 - A sender who types or pastes a secret at the prompt, only to be told that the command is too old, has to do it again after the upgrade.
 
