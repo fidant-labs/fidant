@@ -104,10 +104,16 @@ function usageError(message: string): never {
 // shell's history, and needn't be on the screen or in a log too.
 const SECRET_ARGUMENT = "--secret takes no argument: pipe the secret in, or type it at the prompt.";
 
+// parseArgs's errors quote the option they stumble on ("Unknown option '--hunter2pw'"), and
+// beside --secret that option can be a mistyped secret (FID-598), so none of its words is shown.
+const SECRET_PARSE_ERROR =
+  "an option or its value wasn't understood, and with --secret it isn't shown in case it is the secret: pipe the secret in, or type it at the prompt. fidant --help lists the options.";
+
 function parse() {
   const args = process.argv.slice(2);
   const end = args.indexOf("--");
-  if ((end === -1 ? args : args.slice(0, end)).some((arg) => arg.startsWith("--secret="))) {
+  const flags = end === -1 ? args : args.slice(0, end);
+  if (flags.some((arg) => arg.startsWith("--secret="))) {
     usageError(SECRET_ARGUMENT);
   }
   try {
@@ -130,6 +136,10 @@ function parse() {
       allowPositionals: true,
     });
   } catch (error) {
+    // Any --secret before `--` counts, even as another option's value: showing less is safe.
+    if (flags.includes("--secret")) {
+      return usageError(SECRET_PARSE_ERROR);
+    }
     return usageError(`${(error as Error).message}\n\n${usage}`);
   }
 }

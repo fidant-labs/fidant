@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import {
   CHECKSUM_MISMATCH,
+  RECIPIENT_OUTDATED,
   type Recipient,
+  SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
 import { outcomeOf, type SendOptions, type SendOutcome, type SendResult, send } from "./send.ts";
@@ -94,7 +96,9 @@ test("outcomeOf maps each ending, and nothing while the transfer can change", ()
   assert.equal(outcomeOf(as("declined")), "declined");
   assert.equal(outcomeOf(as("failed", CHECKSUM_MISMATCH)), "mismatch");
   assert.equal(outcomeOf(as("failed", TOO_SMALL_FOR_TEXT)), "unsendable");
-  assert.equal(outcomeOf(as("failed", "recipient-outdated")), "failed");
+  assert.equal(outcomeOf(as("failed", SENDER_OUTDATED)), "outdated");
+  assert.equal(outcomeOf(as("failed", RECIPIENT_OUTDATED)), "peer-outdated");
+  assert.equal(outcomeOf(as("failed", "some other error")), "failed");
   for (const status of ["waiting", "connecting", "offered", "receiving"] as const) {
     assert.equal(outcomeOf(as(status)), undefined, status);
   }
@@ -128,7 +132,7 @@ test("a joined recipient is not cut off by the wait, and an ended attempt ends t
   assert.equal(await settledYet(r.outcome), "pending");
   // A plain drop sends the recipient back to waiting; an outdated page ends the link.
   peer.onClose?.("peer-outdated", "", undefined);
-  assert.equal(await settledYet(r.outcome), "failed");
+  assert.equal(await settledYet(r.outcome), "peer-outdated");
 });
 
 /** An attempt ID as the server makes them: 22 base64url characters. */

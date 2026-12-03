@@ -1,10 +1,12 @@
 // The terminal side of `fidant <file>` without the menu (--print-links, 0061): prints the link,
 // or one name<TAB>link line per --to name (0063), on stdout and status and progress on stderr,
 // and turns the outcomes into one exit code. For a secret text it prints no progress, since that
-// would show the secret's length, and never the secret itself.
+// would show the secret's length, and never the secret itself. A frame version mismatch gets the
+// menu's words (menu-view.ts), as a sentence.
 
 import { EXIT, SEVERITY } from "./exit-codes.ts";
-import { formatBytes } from "./menu-view.ts";
+import { installKind, upgradeHow } from "./install.ts";
+import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./menu-view.ts";
 import { printable } from "./printable.ts";
 import { type SendOutcome, send } from "./send.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
@@ -39,6 +41,8 @@ export async function runSend(
     from?: string;
     /** The --to names, trimmed. Empty: one unnamed link, printed bare. */
     names?: readonly string[];
+    /** How to upgrade this command (install.ts's upgradeHow); by default for how this copy was installed. */
+    upgrade?: string;
     /** For tests: stdout and stderr, and the sender's seams. */
     io?: SendIO;
     sender?: SenderSeams;
@@ -51,6 +55,7 @@ export async function runSend(
   const names = options.names ?? [];
   const named = names.length > 0;
   const log = (line: string) => err.write(`${printable(line)}\n`);
+  const upgrade = () => options.upgrade ?? upgradeHow(installKind());
   // The last 10 % step each link's progress line showed.
   const shown = new Map<string, number>();
   let linked = 0;
@@ -99,7 +104,7 @@ export async function runSend(
     },
     onEnd(name, outcome) {
       if (named) {
-        log(`${name}: ${namedMessageFor(outcome, what)}`);
+        log(`${name}: ${namedMessageFor(outcome, what, upgrade())}`);
       }
     },
   });
@@ -111,12 +116,17 @@ export async function runSend(
   }
   // One unnamed link gives exactly one result.
   const outcome = results[0]?.outcome ?? "failed";
-  log(messageFor(outcome, what));
+  log(messageFor(outcome, what, upgrade()));
   return exitCodeFor(outcome);
 }
 
-/** The stderr line for each outcome; `what` is "file" or "secret". */
-function messageFor(outcome: SendOutcome, what: string): string {
+/** The menu's words as a sentence: a capital first letter and a full stop. */
+function sentence(words: string): string {
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+}
+
+/** The stderr line for each outcome; `what` is "file" or "secret", `upgrade` from upgradeHow. */
+function messageFor(outcome: SendOutcome, what: string, upgrade: string): string {
   switch (outcome) {
     case "delivered":
       return "Delivered: the recipient's checksum matches.";
@@ -128,13 +138,17 @@ function messageFor(outcome: SendOutcome, what: string): string {
       return `Nobody took the ${what} in time.`;
     case "unsendable":
       return UNSENDABLE;
+    case "outdated":
+      return sentence(senderOutdatedWords(upgrade));
+    case "peer-outdated":
+      return sentence(RECIPIENT_OUTDATED_WORDS);
     case "failed":
       return "The transfer failed.";
   }
 }
 
-/** A named recipient's end line, after its name; `what` is "file" or "secret". */
-function namedMessageFor(outcome: SendOutcome, what: string): string {
+/** A named recipient's end line, after its name; `what` is "file" or "secret", `upgrade` from upgradeHow. */
+function namedMessageFor(outcome: SendOutcome, what: string, upgrade: string): string {
   switch (outcome) {
     case "delivered":
       return "delivered, the checksum matches.";
@@ -146,6 +160,10 @@ function namedMessageFor(outcome: SendOutcome, what: string): string {
       return `nobody took the ${what} in time.`;
     case "unsendable":
       return UNSENDABLE;
+    case "outdated":
+      return `${senderOutdatedWords(upgrade)}.`;
+    case "peer-outdated":
+      return `${RECIPIENT_OUTDATED_WORDS}.`;
     case "failed":
       return "the transfer failed.";
   }
@@ -160,6 +178,8 @@ export function exitCodeFor(outcome: SendOutcome): number {
       return EXIT.declined;
     case "mismatch":
     case "unsendable":
+    case "outdated":
+    case "peer-outdated":
     case "failed":
       return EXIT.failed;
     case "timeout":

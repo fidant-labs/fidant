@@ -93,6 +93,8 @@ interface Scenario {
   ask?: true;
   /** Both browsers are in site A: check that only signaling and STUN crossed its edge. */
   staysInSite?: true;
+  /** Tag the row `@recovery`, which CI runs in its own job. */
+  recovery?: true;
 }
 
 const scenarios: Scenario[] = [
@@ -154,6 +156,7 @@ const scenarios: Scenario[] = [
     recipient: "b1",
     routerB: "symmetric",
     path: "none",
+    recovery: true,
   },
   {
     title: "slow lossy link",
@@ -162,6 +165,7 @@ const scenarios: Scenario[] = [
     routerB: "lossy",
     path: /^srflx\/(srflx|prflx) srflx\/(srflx|prflx)$/,
     progress: true,
+    recovery: true,
   },
 ];
 
@@ -255,6 +259,12 @@ async function expectHonestProgress(
   await expect(delivered).toBeAttached();
 }
 
+/** SETUP_TIMEOUT_MS in packages/transfer/src/sender-state.ts: the sender ends an attempt whose connection hasn't opened by then. */
+const SETUP_TIMEOUT_MS = 20_000;
+
+/** RELAY_FALLBACK_MS in packages/transfer/src/peer.ts: how long after the answer a peer with no relay counts as stalled. */
+const RELAY_FALLBACK_MS = 3_000;
+
 const sizeOf = async (file: string) => (await readFile(file).catch(() => Buffer.alloc(0))).length;
 
 /** Whether the server counts any relay as up. It checks them every 5 s here (RELAY_CHECK_MS), and a check of a relay that doesn't answer takes 5 s more. */
@@ -287,7 +297,7 @@ test("the leak scan sees what reaches coturn", async ({ leaks, canary }) => {
 });
 
 for (const row of scenarios) {
-  test.describe(row.title, () => {
+  test.describe(row.title, { tag: row.recovery ? "@recovery" : [] }, () => {
     test.use({
       remoteBrowsers: {
         sender: remoteBrowsers[row.sender],
@@ -512,7 +522,7 @@ for (const row of scenarios) {
 
 // No relay up: the server stops offering one only after its checks fail twice in a row, so this
 // waits for that and then for the checks to find coturn again.
-test.describe("no relay up", () => {
+test.describe("no relay up", { tag: "@recovery" }, () => {
   test.use({
     remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
   });
@@ -532,6 +542,9 @@ test.describe("no relay up", () => {
       const name = makeName(leaks, canary, "Anna");
 
       const sender = await actor("sender");
+      // The setup timeout is the sender page's timer, so the test moves that page's clock to it.
+      await sender.page.clock.install();
+      await recordPeerConnections(sender.context);
       await sender.page.goto("/send");
       await chooseFile(sender.page, { name: file.name, mimeType: file.mime, buffer: file.bytes });
       await sender.page.getByLabel("Who is it for?").fill(name);
@@ -539,23 +552,55 @@ test.describe("no relay up", () => {
       const link =
         (await sender.page.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
       leaks.watchKey("link secret", new URL(link).hash.slice(1));
+      const noConnect = sender.page
+        .getByRole("list", { name: "Recipients" })
+        .getByText(
+          `${name}'s link was opened but couldn't connect directly, and our relay isn't available right now.`,
+        );
+      const ask = sender.page.getByRole("button", {
+        name: `Allow our relay for ${name}`,
+        exact: true,
+      });
 
+      const now = () => sender.page.evaluate(() => performance.now());
+      // The sender sees the join after this, so its deadline is at least SETUP_TIMEOUT_MS later.
+      const beforeJoin = await now();
       const recipient = await actor("recipient");
+      // The recipient says the relay wasn't used only when its own peer stalled before the sender
+      // gave up, so its clock is moved past that too.
+      await recipient.page.clock.install();
       await recipient.page.goto(link);
-      // The sender's 20 s setup timeout ends the attempt.
-      await expect(
-        sender.page
-          .getByRole("list", { name: "Recipients" })
-          .getByText(
-            `${name}'s link was opened but couldn't connect directly, and our relay isn't available right now.`,
-          ),
-      ).toBeVisible({ timeout: 45_000 });
+      // Each peer starts its relay fallback (RELAY_FALLBACK_MS) once it has the answer: the
+      // recipient as it sends it, the sender as it sets it. The jumps below fire both before the
+      // deadline, as the real clock does, so a relay offered by mistake would ask then, and the
+      // attempt would end in the ask, not the timeout.
+      await expect
+        .poll(
+          async () =>
+            (await readPeerConnections(sender.page))[0]?.events.some(
+              (event) => event.signalingState === "stable",
+            ) ?? false,
+          { timeout: 30_000 },
+        )
+        .toBe(true);
+      // ... and at most SETUP_TIMEOUT_MS after this.
+      const answered = await now();
+      await recipient.page.clock.fastForward(RELAY_FALLBACK_MS);
+      // Two seconds short of the earliest deadline, the clock runs on for half a second with
+      // neither the timeout nor an ask.
+      await sender.page.clock.fastForward(
+        Math.max(0, beforeJoin + SETUP_TIMEOUT_MS - 2_000 - (await now())),
+      );
+      await sender.page.waitForTimeout(500);
+      await expect(noConnect, "the sender 2 s before the deadline").toHaveCount(0);
+      await expect(ask, "the sender 2 s before the deadline").toHaveCount(0);
+      // The sender's setup timeout ends the attempt.
+      await sender.page.clock.fastForward(Math.max(0, answered + SETUP_TIMEOUT_MS - (await now())));
+      await expect(noConnect).toBeVisible({ timeout: 10_000 });
       await expect(
         recipient.page.getByText("Couldn't connect directly to the sender", { exact: true }),
       ).toBeVisible({ timeout: 30_000 });
-      await expect(
-        sender.page.getByRole("button", { name: `Allow our relay for ${name}`, exact: true }),
-      ).toHaveCount(0);
+      await expect(ask).toHaveCount(0);
       await expect(
         recipient.page.getByText("Waiting for the sender to allow our relay."),
       ).toHaveCount(0);
@@ -578,7 +623,7 @@ test.describe("no relay up", () => {
 
 // Decision 0031: a route that drops mid-transfer and comes back is recovered by an ICE restart on
 // the same connection. The sender refuses the relay, so only the restored route can carry the file.
-test.describe("a route cut mid-transfer", () => {
+test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
   test.use({ remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 } });
 
   test("is recovered by an ICE restart, and the file arrives without starting over", async ({
@@ -768,6 +813,7 @@ test.describe("the fidant command", () => {
 
   // The command can't restart ICE (node-datachannel has no restartIce), so a drop ends its attempt
   // and the recipient's page joins again as a new one, which resumes from what it has (FID-533).
+  // A recovery test, left untagged so CI's recovery job stays near 4 minutes.
   test("recovers from a route cut on a new attempt, without starting over", async ({
     actor,
     observed,
@@ -902,7 +948,7 @@ test.describe("the fidant command", () => {
 // peer-to-peer flow both die at once. Its page takes its attempt back on a new socket, and the
 // sender's ICE restart (0031) finds the new address. On the pages of the edge function, so b1's
 // socket goes through alb, the stand-in for the load balancer, as it will on fidant.se.
-test.describe("a public address that changes mid-transfer", () => {
+test.describe("a public address that changes mid-transfer", { tag: "@recovery" }, () => {
   test.use({
     baseURL: pagesOrigin,
     remoteBrowsers: { sender: remoteBrowsers.a1, recipient: remoteBrowsers.b1 },
