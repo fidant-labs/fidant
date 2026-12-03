@@ -128,22 +128,27 @@ export function logCaptures(file: string, slice: LogSlice): Capture[] {
   }));
 }
 
-/** What replaces the one copy of the link that a command may print on stdout. */
+/** What replaces the one copy of each link that a command may print on stdout. */
 export const linkPlaceholder = "<link>";
 
 /**
  * One capture per line of a command's output, at points such as `command stdout:1` and
- * `command stderr:3`, after `prefix`. The command prints its link on stdout once (decision 0041),
- * so the first exact copy of `link` there is replaced with `linkPlaceholder` before the scan. A
- * second copy, or the link's secret on its own anywhere, is still found. stderr is never masked.
+ * `command stderr:3`, after `prefix`. The command prints each link on stdout once (decisions 0041
+ * and 0063), so the first exact copy of each of `links` there is replaced with `linkPlaceholder`
+ * before the scan. A second copy, or a link's secret on its own anywhere, is still found. stderr
+ * is never masked.
  * A final newline ends the last line rather than starting an empty one.
  */
 export function commandOutputCaptures(
   prefix: string,
   output: { stdout: string; stderr: string },
-  link?: string,
+  links?: string | readonly string[],
 ): Capture[] {
-  const stdout = link ? output.stdout.replace(link, () => linkPlaceholder) : output.stdout;
+  const masked = typeof links === "string" ? [links] : (links ?? []);
+  const stdout = masked.reduce(
+    (text, link) => (link ? text.replace(link, () => linkPlaceholder) : text),
+    output.stdout,
+  );
   return [
     ...outputLines(`${prefix} stdout`, stdout),
     ...outputLines(`${prefix} stderr`, output.stderr),

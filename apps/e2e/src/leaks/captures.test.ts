@@ -217,6 +217,21 @@ test("captures a command's output line by line, masking only the first link on s
   ]);
 });
 
+test("masks the first copy of each of several links on stdout", () => {
+  const other = "https://127.0.0.1:8443/r/BBBBBBBBBBBBBBBBBBBBBB#other-part";
+  const captures = commandOutputCaptures(
+    "c",
+    { stdout: `Anna\t${outputLink}\nBuild box\t${other}\n${other}\n`, stderr: `${other}\n` },
+    [outputLink, other],
+  );
+  assert.deepEqual(shown(captures), [
+    `c stdout:1 = Anna\t${linkPlaceholder}`,
+    `c stdout:2 = Build box\t${linkPlaceholder}`,
+    `c stdout:3 = ${other}`,
+    `c stderr:1 = ${other}`,
+  ]);
+});
+
 test("masks nothing without a link and captures nothing from empty output", () => {
   assert.deepEqual(shown(commandOutputCaptures("c", { stdout: `${outputLink}`, stderr: "" })), [
     `c stdout:1 = ${outputLink}`,

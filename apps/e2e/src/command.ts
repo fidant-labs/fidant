@@ -6,8 +6,8 @@ import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
 import type { ObservationRecord } from "./observations.ts";
 
 // The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
-// checkout, which sends the file itself and, with --print-links, prints one link on stdout
-// (decisions 0041 and 0061). A spec runs
+// checkout, which sends the file itself and, with --print-links, prints one link on stdout, or one
+// `name<TAB>link` line per --to name (decisions 0041, 0061 and 0063). A spec runs
 // it through the `recordingProxy` fixture, so its floor check and signaling are recorded (0049).
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
@@ -30,6 +30,8 @@ export interface CommandOptions {
   env?: Record<string, string>;
   /** Piped to the command's stdin, which then ends; without it, stdin is closed. */
   stdin?: string;
+  /** Names given as `--to`, in order, after `args`; `links` resolves with one link per name. */
+  to?: readonly string[];
 }
 
 export interface Ended {
@@ -42,6 +44,11 @@ export interface Command {
   child: ChildProcess;
   /** Resolves with the link the command prints, or rejects if it exits first. */
   link: Promise<string>;
+  /**
+   * With `to`, resolves with each `name<TAB>link` line's link by its name once there is one line
+   * per name, or rejects if the command exits first.
+   */
+  links: Promise<Map<string, string>>;
   /** Resolves once the process has ended and its output is complete. */
   exited: Promise<Ended>;
 }
@@ -56,9 +63,17 @@ export function startCommand(
   origin: string,
   cert: string,
   path: string,
-  { args = [], yes = true, env = {}, stdin }: CommandOptions = {},
+  { args = [], yes = true, env = {}, stdin, to = [] }: CommandOptions = {},
 ): Command {
-  const argv = [...args, ...(yes ? ["-y", "--print-links"] : []), "--origin", origin, path];
+  const named = to.flatMap((name) => ["--to", name]);
+  const argv = [
+    ...args,
+    ...named,
+    ...(yes ? ["-y", "--print-links"] : []),
+    "--origin",
+    origin,
+    path,
+  ];
   const [file, fileArgs] = installed ? [installed, argv] : [process.execPath, [main, ...argv]];
   const child: ChildProcess = spawn(file, fileArgs, {
     // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
@@ -92,7 +107,24 @@ export function startCommand(
       reject(new Error(`the command exited with ${ended.code}: ${ended.stdout}${ended.stderr}`)),
     );
   });
-  return { child, link, exited };
+  const links = new Promise<Map<string, string>>((resolve, reject) => {
+    child.stdout?.on("data", () => {
+      const found = new Map<string, string>();
+      for (const [, name = "", url = ""] of stdout.matchAll(/^([^\t\n]+)\t(https:\S+#\S+)$/gm)) {
+        found.set(name, url);
+      }
+      if (to.length > 0 && found.size >= to.length) {
+        resolve(found);
+      }
+    });
+    void exited.then((ended) =>
+      reject(new Error(`the command exited with ${ended.code}: ${ended.stdout}${ended.stderr}`)),
+    );
+  });
+  // A spec awaits only one of the two, so neither one's rejection on exit is unhandled.
+  link.catch(() => {});
+  links.catch(() => {});
+  return { child, link, links, exited };
 }
 
 /** A signaling message the command sent or received, as the proxy recorded it. */
