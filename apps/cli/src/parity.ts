@@ -27,8 +27,6 @@ export const GAPS: Readonly<Record<string, Gap>> = {
     issue: "FID-380",
     why: "Email is off (0030); it returns with verified transfers.",
   },
-  "action:resume-refused": { issue: "FID-534", why: "No resume tokens (0033)." },
-  "message:resume": { issue: "FID-534", why: "No resume tokens (0033)." },
   "action:reset": { issue: null, why: "The command sends one file per run." },
 };
 
@@ -36,6 +34,6 @@ export const GAPS: Readonly<Record<string, Gap>> = {
 export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   {
     issue: "FID-564",
-    why: "The relay fallback after a stall is a new join, not the page's ICE restart: one round slower, and one-sided, because the recipient's page adds the relay only on a restart offer. Only the command reserves a relay address, so a recipient that can reach the relay only over TCP or TLS can't connect.",
+    why: "The relay fallback after a stall is a new join, not the page's ICE restart: one round slower, and one-sided, because the recipient's page adds the relay only on a restart offer. After a takeover (0033), too, a recipient's ask for a restart ends its attempt and it joins again. Only the command reserves a relay address, so a recipient that can reach the relay only over TCP or TLS can't connect.",
   },
 ];
