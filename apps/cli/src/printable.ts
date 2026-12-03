@@ -3,6 +3,8 @@
 // sequences that the terminal would act on. Everything the command writes to the
 // terminal passes such text through here first.
 
+import { getSystemErrorMessage, getSystemErrorName } from "node:util";
+
 const CONTROL = /[\p{Cc}\p{Cf}]/gu;
 
 /** The text with every control and format character replaced by "?". */
@@ -10,10 +12,33 @@ export function printable(text: string): string {
   return text.replace(CONTROL, "?");
 }
 
-/** An error's code, like EACCES or EADDRINUSE, or else its message, ready to print. */
+/**
+ * Why an error happened, ready to print: a system error's message in words beside
+ * its code, like "permission denied (EACCES)", when its errno names that code; else
+ * its code, like EADDRINUSE, or else its message.
+ */
 export function errorReason(error: unknown): string {
-  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
-  const reason =
-    typeof code === "string" ? code : typeof message === "string" ? message : String(error);
-  return printable(reason);
+  const { code, errno, message } = (error ?? {}) as {
+    code?: unknown;
+    errno?: unknown;
+    message?: unknown;
+  };
+  if (typeof code === "string") {
+    const words = systemMessage(errno, code);
+    return printable(words === undefined ? code : `${words} (${code})`);
+  }
+  return printable(typeof message === "string" ? message : String(error));
+}
+
+/** The system's own words for errno, only when errno is the system error named code. */
+function systemMessage(errno: unknown, code: string): string | undefined {
+  if (typeof errno !== "number") {
+    return undefined;
+  }
+  try {
+    return getSystemErrorName(errno) === code ? getSystemErrorMessage(errno) : undefined;
+  } catch {
+    // Not a system error number at all (getSystemErrorName throws on 0 or positive).
+    return undefined;
+  }
 }

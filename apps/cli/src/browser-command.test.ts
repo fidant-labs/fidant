@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test } from "node:test";
 import { runBrowser } from "./browser-command.ts";
+import { REFUSALS } from "./file-problem.ts";
 import type { Handoff, HandoffEnd, HandoffFailure, HandoffOptions } from "./handoff.ts";
 
 const ORIGIN = "https://fidant.test";
@@ -58,7 +59,9 @@ test("a port it can't listen on is said in one line and closes the file", async 
     });
   });
   assert.equal(result.code, 1);
-  assert.deepEqual(result.err, ["fidant: could not listen on 127.0.0.1: EADDRINUSE"]);
+  assert.deepEqual(result.err, [
+    "fidant: could not listen on 127.0.0.1: EADDRINUSE; stopped. Run the command again.",
+  ]);
   assert.deepEqual(result.out, []);
   assert.ok(file);
   // A closed handle refuses to read.
@@ -70,7 +73,7 @@ test("a read error while handing the file over says so and stops", async () => {
   const result = await run(start);
   assert.equal(result.code, 1);
   assert.deepEqual(result.err, [
-    `fidant: could not read ${path} while handing it over: EIO; stopped.`,
+    `fidant: could not read ${path} while handing it over: EIO; stopped. Run the command again.`,
   ]);
 });
 
@@ -79,7 +82,7 @@ test("a server error after listening says so and stops", async () => {
   const result = await run(start);
   assert.equal(result.code, 1);
   assert.deepEqual(result.err, [
-    "fidant: the handoff's server on 127.0.0.1 failed: ECONNRESET; stopped.",
+    "fidant: the handoff's server on 127.0.0.1 failed: ECONNRESET; stopped. Run the command again.",
   ]);
 });
 
@@ -96,7 +99,7 @@ test("an unreadable file is refused before anything listens", {
   }, unreadable);
   assert.equal(result.code, 1);
   assert.equal(started, false);
-  assert.deepEqual(result.err, [`fidant: cannot read ${unreadable}: EACCES`]);
+  assert.deepEqual(result.err, [`fidant: cannot read ${unreadable}: permission denied (EACCES)`]);
 });
 
 test("a handed file exits 0", async () => {
@@ -119,13 +122,7 @@ test("a name the send page would refuse is refused before anything listens", asy
     assert.equal(result.code, 1, name);
     assert.equal(started, false, name);
     assert.deepEqual(result.out, [], name);
-    assert.deepEqual(
-      result.err,
-      [
-        "fidant: the send page can't take this file's name: it has characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
-      ],
-      name,
-    );
+    assert.deepEqual(result.err, [`fidant: ${REFUSALS.unsafe}`], name);
   }
 });
 
@@ -148,26 +145,48 @@ test("a page that moved on to another file stops the command at once", async () 
   }
 });
 
+test("each way a handoff stops says its own line and exits 1", async () => {
+  const lines: [HandoffEnd, string][] = [
+    [
+      "changed",
+      "fidant: the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
+    ],
+    [
+      "refused",
+      "fidant: too many wrong or missing tokens; stopped. Run the command again for a new address.",
+    ],
+    [
+      "reused",
+      "fidant: the address was used twice, so someone else may have read it and taken the file; stopped.",
+    ],
+  ];
+  for (const [end, line] of lines) {
+    const result = await run(endingWith(end));
+    assert.equal(result.code, 1, end);
+    assert.deepEqual(result.err, [line], end);
+  }
+});
+
 test("no page taking the file within --wait exits 124 and closes the handoff", async () => {
-  let closed = false;
+  let closed = 0;
   const result = await run(
     async (options) => ({
       port: 1234,
       token: "t".repeat(43),
-      // A handoff that never ends, so only --wait ends the command.
+      // No page ever takes the file.
       done: new Promise<HandoffEnd>(() => {}),
       failure: undefined,
       close: async () => {
-        closed = true;
+        closed++;
         await options.file.close();
       },
     }),
     path,
-    10,
+    20,
   );
   assert.equal(result.code, 124);
-  assert.equal(closed, true);
   assert.deepEqual(result.err, [
-    "fidant: no browser took the file in time. Safari can't take it; run fidant without --browser to send it from here.",
+    "fidant: no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
   ]);
+  assert.equal(closed, 1);
 });

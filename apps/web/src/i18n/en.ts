@@ -428,7 +428,7 @@ export const en = {
             ],
             [
               "file",
-              "If you ran fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read, and use until the page has loaded (in Safari, until the command stops). In the command's memory until it exits, the file's path, name, size and modification time, the two tokens and an open handle to the file, and while it sends the file, a piece of it. In Safari, probably the address in the browser's history, with a token that works until the command stops.",
+              "If you ran fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read, and use until the page has loaded (in Safari, until the command stops). In the command's memory until it exits, the file's path, name, size and modification time, the two tokens and an open handle to the file, and while it sends the file, pieces of it, the last held back until the file proved unchanged. In Safari, probably the address in the browser's history, with a token that works until the command stops.",
             ],
             [
               "file",

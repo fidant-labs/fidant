@@ -531,6 +531,7 @@ export const en = {
       unsafe:
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
       tooLong: "This file name is too long to send. Rename the file and try again.",
+      tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
       local:
         "The file from the fidant command didn't arrive. Run the command again, or choose the file here.",
       localSafari:

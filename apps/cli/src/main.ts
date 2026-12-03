@@ -12,11 +12,11 @@ import { fstatSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { hasForbiddenCharacters, metaFits } from "@fidant/transfer/frames";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import cli from "../package.json" with { type: "json" };
 import { EXIT } from "./exit-codes.ts";
+import { fileRefusal } from "./file-problem.ts";
 import { fileType } from "./file-type.ts";
 import { linkOutput } from "./link-output.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
@@ -312,20 +312,16 @@ async function readFloor(): Promise<{ unreachable?: string; notice?: string }> {
 }
 
 if (sending) {
-  // As the send page checks a chosen file or a typed secret, before signaling; the secret's order
-  // around the floor request is below. With --browser, browser-command.ts checks the file with
-  // fileProblem and no type, as the page does for a handed file.
+  // As the send page checks a chosen file or a typed secret, before signaling, in the page's words
+  // (file-problem.ts); the secret's order around the floor request is below. With --browser,
+  // browser-command.ts makes the same check with no type, as the page does for a handed file.
   let meta: { name: string; type: string; size: number };
   if (file) {
     const name = basename(file.path);
     meta = { name, type: fileType(name), size: file.size };
-    if (hasForbiddenCharacters(name)) {
-      fail(
-        "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
-      );
-    }
-    if (!metaFits(meta)) {
-      fail("This file name is too long to send. Rename the file and try again.");
+    const refusal = fileRefusal(meta);
+    if (refusal) {
+      fail(refusal);
     }
   } else {
     // The secret's META as sender.ts sends it, with the largest size any secret can have
