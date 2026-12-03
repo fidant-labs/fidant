@@ -94,6 +94,11 @@ const items: Nouns = {
 
 /** A link ID as the log shows it: its 6-character prefix and an ellipsis. */
 const id = (link: string) => `${link}…`;
+/** `channel` is set on a card made for a chat's channel, whose name is a label like `#general (2)`, not a person's. */
+const linkOf = (name: string, channel?: string) =>
+  channel ? `the link for ${name}` : `${name}'s link`;
+const LinkOf = (name: string, channel?: string) =>
+  channel ? `The link for ${name}` : `${name}'s link`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 const traces: TraceTexts = {
@@ -242,7 +247,7 @@ const traces: TraceTexts = {
 const slackFacts = {
   command: [
     "A Slack command",
-    "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends that recipient's link, key included, with a short line before it, straight to Slack, which posts it in the conversation and keeps it. The link never passes through us. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when.",
+    "If you run one of our Slack commands, Slack tells us which Slack user ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command. We never use or keep that text. Only the channel and workspace names, your user ID, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends the link you created for the channel, key included, straight to Slack, after a line that mentions you and a line saying it works once. Slack posts it in the conversation and keeps it. The link never passes through us. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when.",
   ],
   install: [
     "Adding our Slack app",
@@ -530,8 +535,8 @@ export const en = {
     allowRelay: "Use our relay if needed",
     allowRelayHint: (kind: Kind) =>
       `Some networks block direct connections. Tick this and ${items[kind].the} then goes through our relay in Stockholm, still encrypted. The relay sees both IP addresses${kind === "file" ? " and roughly the size" : ""}, but can't open ${items[kind].it}. Leave it unticked and this page asks you when a link can't connect directly and our relay is available. You can then allow the relay for that link. Either way the relay sees each IP address, because each browser learns its public address from the relay.`,
-    ask: (name: string) =>
-      `${name}'s link was opened but couldn't connect directly. It is waiting for you to allow our relay.`,
+    ask: (name: string, channel?: string) =>
+      `${LinkOf(name, channel)} was opened but couldn't connect directly. It is waiting for you to allow our relay.`,
     allowRelayFor: (name: string) => `Allow our relay for ${name}`,
     askTitle: "A link is waiting for you",
     askBody: "It couldn't connect directly. Open Fidant to allow our relay.",
@@ -576,7 +581,8 @@ export const en = {
     check: {
       hint: (kind: Kind) =>
         `With a safety number, you compare 6 digits with them by phone or in person before ${items[kind].the} is sent, so you know nobody is in between.`,
-      ask: (name: string) => `Ask ${name} to read the number on their screen. Does it match?`,
+      ask: (name: string, channel?: string) =>
+        `Ask ${channel ? `whoever opened it in ${channel}` : name} to read the number on their screen. Does it match?`,
       matches: "It matches",
       differs: "It differs",
       matchesFor: (name: string) => `It matches for ${name}`,
@@ -590,8 +596,8 @@ export const en = {
         "The numbers didn't match, so nothing was sent. Someone may have been in between. The link still works if you want to try again.",
       expired:
         "The safety number wasn't confirmed within 5 minutes, so nothing was sent. The link still works if you want to try again.",
-      limit: (times: number) =>
-        `The check failed ${times} times, so this link no longer works. Someone may be trying to get between you. Add the recipient again for a new link.`,
+      limit: (times: number, channel?: string) =>
+        `The check failed ${times} times, so this link no longer works. Someone may be trying to get between you. ${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
     },
     fileFirst: "Choose a file first.",
     full: (max: number) => `You can send to up to ${max} people at a time.`,
@@ -608,23 +614,23 @@ export const en = {
       connecting: (name: string) => `Connecting through ${name}'s link…`,
       checking: (name: string) => `${name}'s link has been opened. Compare the safety number.`,
       offered: (name: string) => `${name}'s link has been opened`,
-      declined: (name: string) =>
-        `${name}'s link was opened and the file was declined. The link still works.`,
-      receiving: (name: string) => `Sending through ${name}'s link`,
-      delivered: (name: string) => `Delivered through ${name}'s link`,
-      interrupted: (name: string) =>
-        `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
-      failed: (name: string) =>
-        `The file didn't arrive intact through ${name}'s link. The link can be opened again to retry.`,
-      senderOutdated: (name: string) =>
-        `${name}'s link was opened on a newer version of Fidant. To send through a new link, reload this page and add ${name} again. Reloading clears every link on this page.`,
-      recipientOutdated: (name: string) =>
-        `${name}'s link was opened on an older version of Fidant. Nothing is wrong with the file. Ask them to reload that page.`,
+      declined: (name: string, channel?: string) =>
+        `${LinkOf(name, channel)} was opened and the file was declined. The link still works.`,
+      receiving: (name: string, channel?: string) => `Sending through ${linkOf(name, channel)}`,
+      delivered: (name: string, channel?: string) => `Delivered through ${linkOf(name, channel)}`,
+      interrupted: (name: string, channel?: string) =>
+        `The transfer through ${linkOf(name, channel)} was interrupted. The link can be opened again to retry.`,
+      failed: (name: string, channel?: string) =>
+        `The file didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
+      senderOutdated: (name: string, channel?: string) =>
+        `${LinkOf(name, channel)} was opened on a newer version of Fidant. To send through a new link, reload this page and ${channel ? "create the link again" : `add ${name} again`}. Reloading clears every link on this page.`,
+      recipientOutdated: (name: string, channel?: string) =>
+        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with the file. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
     },
-    noConnect: (name: string) =>
-      `${name}'s link was opened but couldn't connect to your computer. The link still works if they try again.`,
-    noRelay: (name: string) =>
-      `${name}'s link was opened but couldn't connect directly, and our relay isn't available right now. The link still works if they try again.`,
+    noConnect: (name: string, channel?: string) =>
+      `${LinkOf(name, channel)} was opened but couldn't connect to your computer. The link still works if they try again.`,
+    noRelay: (name: string, channel?: string) =>
+      `${LinkOf(name, channel)} was opened but couldn't connect directly, and our relay isn't available right now. The link still works if they try again.`,
     /** `to` is the masked address, like a***@example.se. */
     mail: {
       sending: (to: string) => `Sending email to ${to}…`,
@@ -646,16 +652,38 @@ export const en = {
       failed: "Couldn't copy. Select the link below and copy it yourself.",
     },
     remove: "Remove",
-    removeFor: (name: string) => `Remove ${name}`,
+    removeFor: (name: string, channel?: string) =>
+      channel ? `Remove the link for ${name}` : `Remove ${name}`,
     linkFor: (name: string) => `Link for ${name}`,
     chatLine: "Open this link now. It works once, and only while the sender's Fidant page is open.",
-    /** "Post in #channel" on a page opened from a Slack command. `where` is `#general (acme)`: the channel and the workspace. */
+    /** "Post in #channel" on a page opened from a Slack command. `where` is `#general (acme.slack.com)`: the channel and the workspace. */
     post: {
       to: (where: string) => `Post in ${where}`,
       toFor: (where: string, name: string) => `Post in ${where}, link for ${name}`,
-      posted: (where: string) => `Posted in ${where}.`,
       failed: (where: string) => `Couldn't post in ${where}. Copy the link instead.`,
       over: "Slack takes no more posts from this command. Copy the link instead.",
+    },
+    /** A page opened from a chat with a target it can post to. `channel` is the channel alone, as `#general`. */
+    chat: {
+      title: (kind: Kind, channel: string) =>
+        kind === "file" ? `Send a file in ${channel}` : `Share a secret in ${channel}`,
+      heading: (channel: string) => `Post it in ${channel}`,
+      lede: (kind: Kind, channel: string) =>
+        `Each link goes to ${channel}, and only the first person who opens it gets ${items[kind].the}. Create one link for each person who should get it.`,
+      create: (channel: string) => `Create a link for ${channel}`,
+      closed:
+        "Slack takes no more posts from this command, so name each recipient and send them their link.",
+      linksLede: (channel: string) =>
+        `Post each link in ${channel}, or copy it. Keep this page open until everyone has it.`,
+      unposted: "Not posted yet",
+      waiting: (channel: string) => `Waiting for someone in ${channel} to open it`,
+      opened: (channel: string) => `Opened in ${channel}`,
+      checking: (channel: string) => `Opened in ${channel}. Compare the safety number.`,
+      /** `time` is the local time, as 14:32. */
+      posted: (channel: string, time: string) => `Posted in ${channel} at ${time}`,
+      /** After a mention of the sender, on the post's first line. */
+      lead: (kind: Kind): string =>
+        kind === "file" ? "shared a file with Fidant:" : "shared a secret with Fidant:",
     },
   },
   receive: {
@@ -883,15 +911,15 @@ export const en = {
       "Our server will see this link's key once, to write the email. It doesn't store or log the key, but our mail service and anyone who reads the email on its way can see the key too. The link, key included, stays in the recipient's mailbox: anyone who can read that mailbox could receive the secret. For this link, our server could also put itself between you and the recipient. To see if it does, choose Safety number and compare it with the recipient. Sending the link yourself avoids all of this.",
     // Only the statuses whose file wording would be wrong; the rest come from send.status.
     status: {
-      declined: (name: string) =>
-        `${name}'s link was opened and the secret was declined. The link still works.`,
-      failed: (name: string) =>
-        `The secret didn't arrive intact through ${name}'s link. The link can be opened again to retry.`,
-      recipientOutdated: (name: string) =>
-        `${name}'s link was opened on an older version of Fidant. Nothing is wrong with the secret. Ask them to reload that page.`,
+      declined: (name: string, channel?: string) =>
+        `${LinkOf(name, channel)} was opened and the secret was declined. The link still works.`,
+      failed: (name: string, channel?: string) =>
+        `The secret didn't arrive intact through ${linkOf(name, channel)}. The link can be opened again to retry.`,
+      recipientOutdated: (name: string, channel?: string) =>
+        `${LinkOf(name, channel)} was opened on an older version of Fidant. Nothing is wrong with the secret. Ask ${channel ? `whoever opened it in ${channel}` : "them"} to reload that page.`,
     },
-    unsendable: (name: string) =>
-      `The secret wasn't sent through ${name}'s link, because its length would have shown on this connection. The link still works.`,
+    unsendable: (name: string, channel?: string) =>
+      `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
     offerTitle: "You've been sent a secret",
     show: "Show",
     receivingTitle: "Opening the secret…",
@@ -1040,18 +1068,20 @@ export const en = {
     commandsHeading: "Three commands",
     commands: [
       ["/fidant", "opens Share a secret, for a password, a key or any other secret"],
-      ["/send-secret", "does the same"],
-      ["/send-file", "opens Send a file"],
+      ["/fidant-secret", "does the same"],
+      ["/fidant-file", "opens Send a file"],
     ] as ReadonlyArray<readonly [string, string]>,
     commandsBody: [
-      "Slack shows the reply only to you. Its link opens the page, where you write the secret or pick the file and create a link for each recipient. Each recipient's card can post that link into the conversation with “Post in #channel”. The safety number is on by default, so you confirm who opened the link before anything goes.",
+      "Slack shows the reply only to you. Its link opens the page, where you write the secret or pick the file, create a link for the channel and post it there with “Post in #channel”. The post names you, and only the first person who opens the link gets what you send. The safety number is on by default, so you confirm who opened the link before anything goes.",
       "Never type a secret, a file name or a link after the command: Slack sends it to us.",
     ],
     seesHeading: "What Slack and we see",
     sees: [slackFacts.command, slackFacts.install] as ReadonlyArray<readonly [string, string]>,
     addHeading: "Add it to your workspace",
+    approval:
+      "Slack will show “App not approved by Slack” because Fidant isn't in Slack's directory.",
     unlisted:
-      "Slack shows “App not approved by Slack” when you add Fidant, because the app is unlisted: it isn't in the Slack Marketplace. It asks Slack only for its commands, so it can't read messages.",
+      "Fidant is unlisted: it isn't in the Slack Marketplace. It asks Slack only for its commands, so it can't read messages.",
     privacyLink: ["What we see and keep, on the privacy page", "/privacy"] as readonly [
       string,
       string,
@@ -1060,7 +1090,7 @@ export const en = {
   },
   slackInstalled: {
     title: "Fidant was added to Slack",
-    lede: "Type /fidant in any conversation in that workspace to share a secret, or /send-file to send a file.",
+    lede: "Type /fidant in any conversation in that workspace to share a secret, or /fidant-file to send a file.",
     body: [
       "Slack shows the reply only to you, with a link to the page. Never type a secret, a file name or a link after the command: Slack sends it to us.",
     ],
