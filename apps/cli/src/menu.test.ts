@@ -541,3 +541,29 @@ test("quitting prints the summary, then returns only after the socket closed", {
   assert.equal(await ran, 1);
   assert.deepEqual(fake.exits, []);
 });
+
+test("a change or a log while the close is held paints nothing on the main screen", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  let given: Parameters<MenuIo["createSender"]>[0] | undefined;
+  const fake = fakeIo(async (options) => {
+    given = options;
+    return held.createSender(options);
+  });
+  await startedMenu(fake);
+  fake.stdin.emit("data", Buffer.from("s"));
+  fake.events.emit("SIGTERM", "SIGTERM");
+  assert.ok(fake.restored());
+  const at = fake.screen.length;
+  // A late change and a log line, as a sender or the queue would send. Each schedules a draw
+  // 100 ms later, which the wait below lets run.
+  given?.onChange?.({ recipients: held.recipients });
+  given?.log?.("late line");
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.deepEqual(fake.screen.slice(at), [], "nothing is written after the terminal is restored");
+  assert.deepEqual(fake.exits, []);
+  held.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fake.exits, [143]);
+});

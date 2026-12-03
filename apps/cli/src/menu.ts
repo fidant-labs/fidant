@@ -139,10 +139,16 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     finish = resolve;
   });
 
+  let restored = false;
   let drawn = false;
   let pending: ReturnType<typeof setTimeout> | undefined;
   const draw = () => {
     pending = undefined;
+    // After restore() the main screen is the user's: a late change must not paint the menu, and
+    // its links, into the scrollback. The exit summary and error message are written elsewhere.
+    if (restored) {
+      return;
+    }
     const lines = render({
       menu,
       file,
@@ -157,6 +163,9 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     drawn = true;
   };
   const redraw = (now = false) => {
+    if (restored) {
+      return;
+    }
     if (now || !drawn) {
       clearTimeout(pending);
       draw();
@@ -216,7 +225,9 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
           ...menu,
           notice: `${recipient.name}'s link couldn't connect directly. Select it and press r to allow our relay.`,
         };
-        stdout.write("\x07");
+        if (!restored) {
+          stdout.write("\x07");
+        }
       }
     }
   };
@@ -318,7 +329,6 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   };
 
   const onResize = () => redraw(true);
-  let restored = false;
   /** Leaves the alternate screen and gives the terminal back as it was. Runs once. */
   const restore = () => {
     if (restored) {
