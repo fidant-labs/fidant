@@ -4,6 +4,7 @@ import {
   type PlaywrightWorkerOptions,
   type Project,
 } from "@playwright/test";
+import { groups, pickGroup } from "./src/groups.ts";
 import {
   albIp,
   pagesIp,
@@ -18,6 +19,11 @@ import {
 
 // `pnpm e2e:networks` runs only tests/networks.spec.ts, in browsers inside Docker networks.
 const networks = Boolean(process.env.FIDANT_E2E_NETWORKS);
+// `FIDANT_E2E_GROUP=transfer pnpm e2e` runs one group of specs (src/groups.ts); unset, every group.
+const group = pickGroup(process.env.FIDANT_E2E_GROUP || undefined);
+if (networks && group) {
+  throw new Error("`pnpm e2e:networks` runs networks.spec.ts only. Unset FIDANT_E2E_GROUP.");
+}
 // `FIDANT_E2E_BROWSER=firefox pnpm e2e` picks the engine; unset, Chromium.
 const browser = process.env.FIDANT_E2E_BROWSER || "chromium";
 if (!["chromium", "firefox", "webkit"].includes(browser)) {
@@ -35,7 +41,11 @@ const deadEnd = { server: "http://127.0.0.1:9", bypass: "localhost,127.0.0.1" };
 
 export default defineConfig({
   testDir: "tests",
-  ...(networks ? { testMatch: "networks.spec.ts" } : { testIgnore: "networks.spec.ts" }),
+  ...(networks
+    ? { testMatch: "networks.spec.ts" }
+    : group
+      ? { testMatch: groups[group] }
+      : { testIgnore: "networks.spec.ts" }),
   outputDir: "test-results",
   globalSetup: "./global-setup.ts",
   workers: 1,
