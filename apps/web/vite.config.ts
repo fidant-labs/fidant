@@ -57,22 +57,22 @@ export default defineConfig({
           throw new Error("pages: expected index.html in the bundle");
         }
         const shell = index.source;
-        const chunks = Object.values(bundle).flatMap((file) =>
-          file.type === "chunk" ? [file] : [],
-        );
         /** The script files of these modules and of what they import, apart from those the shell loads. */
         const preload = (...modules: string[]): string[] => {
           const files = new Set<string>();
           const add = (file: string) => {
             if (!files.has(file) && !shell.includes(`/${file}"`)) {
               files.add(file);
-              for (const next of chunks.find((c) => c.fileName === file)?.imports ?? []) {
+              const chunk = bundle[file];
+              for (const next of chunk?.type === "chunk" ? chunk.imports : []) {
                 add(next);
               }
             }
           };
           for (const module of modules) {
-            const chunk = chunks.find((c) => c.facadeModuleId === join(root, "src", module));
+            const chunk = Object.values(bundle).find(
+              (c) => c.type === "chunk" && c.facadeModuleId === join(root, "src", module),
+            );
             if (!chunk) {
               throw new Error(`pages: no chunk of its own for src/${module}`);
             }
@@ -118,8 +118,13 @@ export default defineConfig({
               const route = path.startsWith("/send")
                 ? ["send/SendPage.tsx"]
                 : path.startsWith("/how")
-                  ? ["how/HowPage.tsx", `i18n/${lang}.ts`]
+                  ? ["how/HowPage.tsx"]
                   : [];
+              const text = [
+                `i18n/site-${lang}.ts`,
+                ...(path.startsWith("/how") ? [`i18n/${lang}.ts`] : []),
+              ];
+              const routeFiles = preload(...route);
               emit(
                 `pages${local === "/" ? "" : local}/index.html`,
                 pageHtml(shell, {
@@ -128,7 +133,8 @@ export default defineConfig({
                   image: "preview.png",
                   path,
                   script: { src, sv },
-                  preload: preload(`i18n/site-${lang}.ts`, ...route),
+                  preload: routeFiles,
+                  languagePreload: preload(...text).filter((f) => !routeFiles.includes(f)),
                 }),
               );
               const url = pageUrl(path, lang);

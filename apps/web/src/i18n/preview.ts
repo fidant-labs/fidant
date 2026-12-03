@@ -21,6 +21,8 @@ export type PageHead = {
   markup?: string;
   /** Scripts the page imports as it starts, fetched beside the main script instead of after it. */
   preload?: readonly string[];
+  /** Like preload, but named on the pre-paint script when it can redirect, so only the language that stays is fetched. */
+  languagePreload?: readonly string[];
 };
 
 /** A copy of the built index.html with this page's head, text and markup; link previews and crawlers read only this. */
@@ -49,7 +51,8 @@ export function pageHtml(html: string, page: PageHead): string {
       `<link rel="alternate" hreflang="x-default" href="${url("en")}" />`,
     );
   }
-  for (const src of page.preload ?? []) {
+  const deferred = page.script?.sv !== undefined;
+  for (const src of [...(page.preload ?? []), ...(deferred ? [] : (page.languagePreload ?? []))]) {
     tags.push(`<link rel="modulepreload" crossorigin href="${attribute(src)}" />`);
   }
   const english = `<meta name="description" content="${attribute(MESSAGES.en.footer.tagline)}" />`;
@@ -59,11 +62,15 @@ export function pageHtml(html: string, page: PageHead): string {
   out = replaceOnce(out, `>${MESSAGES.en.noscript}<`, `>${attribute(t.noscript)}<`);
   if (page.script) {
     const sv = page.script.sv === undefined ? "" : ` data-sv="${attribute(page.script.sv)}"`;
+    const later =
+      deferred && page.languagePreload?.length
+        ? ` data-preload="${attribute(page.languagePreload.join(" "))}"`
+        : "";
     const charset = `<meta charset="utf-8" />`;
     out = replaceOnce(
       out,
       charset,
-      `${charset}\n    <script src="${page.script.src}"${sv}></script>`,
+      `${charset}\n    <script src="${page.script.src}"${sv}${later}></script>`,
     );
   }
   if (page.markup !== undefined) {

@@ -74,3 +74,27 @@ test("pageHtml refuses a page whose anchors moved", () => {
     /expected <html lang="en"> once/,
   );
 });
+
+test("an English page names its language chunks for the pre-paint script, a Swedish page preloads them", () => {
+  const head = { title: "t", description: "d", image: "preview.png" as const };
+  const en = pageHtml(html, {
+    ...head,
+    lang: "en",
+    script: { src: "/assets/prepaint-x.js", sv: "/sv" },
+    preload: ["/assets/ui-x.js"],
+    languagePreload: ["/assets/site-en-x.js", "/assets/en-x.js"],
+  });
+  assert.ok(en.includes(`data-preload="/assets/site-en-x.js /assets/en-x.js"`));
+  assert.ok(en.includes(`href="/assets/ui-x.js"`));
+  assert.ok(!en.includes(`<link rel="modulepreload" crossorigin href="/assets/site-en-x.js"`));
+  assert.ok(!en.includes(`href="/assets/en-x.js"`));
+
+  const sv = pageHtml(html, {
+    ...head,
+    lang: "sv",
+    script: { src: "/assets/prepaint-x.js" },
+    languagePreload: ["/assets/site-sv-x.js"],
+  });
+  assert.ok(sv.includes(`<link rel="modulepreload" crossorigin href="/assets/site-sv-x.js" />`));
+  assert.ok(!sv.includes("data-preload"));
+});

@@ -222,12 +222,36 @@ test.describe("in a Swedish browser", () => {
     expect(seen.filter(([path, hidden]) => path === "/" && !hidden)).toEqual([]);
   });
 
+  test("/ and /how/encryption download only the Swedish text", async ({ page }) => {
+    const scripts = ownScripts(page);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/sv$/);
+    await page.goto("/how/encryption");
+    await expect(page).toHaveURL(/\/sv\/sa-fungerar-det\/kryptering$/);
+    await expect(page.locator("main h1")).toBeVisible();
+    expect(scripts).toContain("site-sv");
+    expect(scripts).toContain("sv");
+    expect(scripts).not.toContain("site-en");
+    expect(scripts).not.toContain("en");
+  });
+
   test("a stored choice of English keeps the English page", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("lang", "en"));
     await page.goto("/about");
     await expect(page).toHaveURL(/\/about$/);
     await expect(page.locator("main h1")).toHaveText("About Fidant");
   });
+});
+
+test("an English visitor preloads and loads the English text once", async ({ page }) => {
+  const scripts = ownScripts(page);
+  await page.goto("/how/encryption");
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page.locator('link[rel="modulepreload"][href*="/site-en-"]')).toHaveCount(1);
+  expect(scripts.filter((s) => s === "site-en")).toHaveLength(1);
+  expect(scripts.filter((s) => s === "en")).toHaveLength(1);
+  expect(scripts).not.toContain("site-sv");
+  expect(scripts).not.toContain("sv");
 });
 
 test("switching language while sharing keeps the share, and the recipient still gets it", async ({
