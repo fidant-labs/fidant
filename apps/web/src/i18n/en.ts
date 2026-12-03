@@ -597,6 +597,10 @@ export const en = {
               "",
               "If someone added our Slack app from fidant.se: Slack's one-time code, which it sends back to Slack once with the app's own secret, and Slack's answer, which holds the token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. It reads only whether the install worked, keeps and logs none of it, and drops both once it has answered, within about 5 seconds.",
             ],
+            [
+              "",
+              "If a recipient's page asks our server to wait until its sender connects, as the coming page for asking for a file will: the link ID while that page's connection is open.",
+            ],
           ],
         },
         cdn: {
@@ -684,6 +688,10 @@ export const en = {
             [
               "",
               "If someone added our Slack app from fidant.se: one line saying whether it was added, and when, with nothing else.",
+            ],
+            [
+              "",
+              "If a recipient's page asks our server to wait until its sender connects, as the coming page for asking for a file will: a line that it is waiting, with the link's first 6 characters. If the page closes before the sender connects, no line says so.",
             ],
           ],
         },
