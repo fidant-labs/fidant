@@ -53,6 +53,7 @@ async function start(
   setupTimeoutMs?: number,
   rehostAfterMs?: number,
   from?: string,
+  asks?: boolean,
 ): Promise<Harness> {
   const f = fakes();
   const logs: string[] = [];
@@ -66,6 +67,7 @@ async function start(
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
     ...(rehostAfterMs !== undefined && { rehostAfterMs }),
     ...(from !== undefined && { from }),
+    ...(asks !== undefined && { asks }),
   });
   harness = { ...f, sender, logs };
   return harness;
@@ -980,4 +982,136 @@ test("a file still goes on a connection too small for a text", async () => {
   await two;
   assert.equal(frames.length, 2);
   assert.notEqual(h.sender.state().recipients[0]?.status, "failed");
+});
+
+/** A sender as the menu runs it, with the relay refused: it asks, and `allow` answers. */
+const asking = (setupTimeoutMs?: number) =>
+  start(false, setupTimeoutMs, undefined, undefined, true);
+
+/** Joins a link, says a relay is up and stalls the attempt, as the server and the peer would. */
+async function stall(h: Harness, linkId: string, attempt: string) {
+  const peer = await h.join(linkId, attempt);
+  h.receive({ t: "turn-up", link: linkId, attempt });
+  const before = h.sent.length;
+  peer.onSetupStalled?.();
+  return { peer, after: () => h.sent.slice(before) };
+}
+
+test("asked, a stall with a relay up reports the path failed, closes and refuses nothing, even at the setup timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await asking(50);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const { peer, after } = await stall(h, linkId, "a1");
+
+  assert.deepEqual(after(), [{ t: "path", link: linkId, path: "failed" }]);
+  assert.equal(peer.closed, true);
+  const asked = h.sender.state().recipients[0];
+  assert.equal(asked?.status, "waiting");
+  assert.equal(asked?.ask, "a1");
+  t.mock.timers.tick(100);
+  assert.deepEqual(after(), [{ t: "path", link: linkId, path: "failed" }], "no timeout refusal");
+  assert.equal(h.sender.state().recipients[0]?.ask, "a1");
+});
+
+test("allow grants the asking link, refuses the attempt with turn, and the next join has TURN", async () => {
+  const h = await asking();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const { after } = await stall(h, linkId, "a1");
+  h.sender.allow(linkId);
+
+  assert.deepEqual(after(), [
+    { t: "path", link: linkId, path: "failed" },
+    { t: "host", links: [linkId], turn: false, turnLinks: [linkId] },
+    { t: "refuse", link: linkId, attempt: "a1", reason: "turn" },
+  ]);
+  assert.equal(h.sender.state().recipients[0]?.ask, undefined);
+  const second = await h.join(linkId, "a2");
+  assert.equal(hasTurn(second.iceServers), true);
+  assert.equal(hasTurn(h.configs.at(-1)?.iceServers), true, "TURN from the start");
+});
+
+test("allow grants only its own link", async () => {
+  const h = await asking();
+  h.open();
+  const anna = h.sender.add("Anna");
+  const bo = h.sender.add("Bo");
+  assert.ok(anna && bo);
+  await stall(h, anna, "a1");
+  await stall(h, bo, "b1");
+  const before = h.sent.length;
+  h.sender.allow(bo);
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "host", links: [anna, bo], turn: false, turnLinks: [bo] },
+    { t: "refuse", link: bo, attempt: "b1", reason: "turn" },
+  ]);
+  assert.equal(h.sender.state().recipients[0]?.ask, "a1", "Anna still asks");
+});
+
+test("allow on a link that doesn't ask sends nothing", async () => {
+  const h = await asking();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  await h.join(linkId, "a1");
+  const before = h.sent.length;
+  h.sender.allow(linkId);
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(h.sender.state().recipients[0]?.relay, undefined);
+});
+
+test("a recipient that leaves takes the ask away, and allow then sends nothing", async () => {
+  const h = await asking();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  await stall(h, linkId, "a1");
+  h.receive({ t: "left", link: linkId });
+  assert.equal(h.sender.state().recipients[0]?.ask, undefined);
+  const before = h.sent.length;
+  h.sender.allow(linkId);
+  assert.deepEqual(h.sent.slice(before), []);
+});
+
+test("a bad-message after a grant the sender allowed drops it", async () => {
+  const h = await asking();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  await stall(h, linkId, "a1");
+  h.sender.allow(linkId);
+  h.receive({ t: "error", code: "bad-message" } as ServerMessage);
+  h.open();
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
+});
+
+test("asked, a stall without a relay up sends nothing and only marks the recipient", async () => {
+  const h = await asking();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, "a1");
+  const before = h.sent.length;
+  first.onSetupStalled?.();
+  assert.deepEqual(h.sent.slice(before), []);
+  const stalled = h.sender.state().recipients[0];
+  assert.equal(stalled?.status, "connecting");
+  assert.equal(stalled?.stalled, true);
+  assert.equal(stalled?.ask, undefined);
+});
+
+test("a late close of the stalled connection keeps the ask", async () => {
+  const h = await asking();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const { peer, after } = await stall(h, linkId, "a1");
+  peer.onClose?.("connection-failed");
+  assert.deepEqual(after(), [{ t: "path", link: linkId, path: "failed" }]);
+  const recipient = h.sender.state().recipients[0];
+  assert.equal(recipient?.status, "waiting");
+  assert.equal(recipient?.ask, "a1");
 });

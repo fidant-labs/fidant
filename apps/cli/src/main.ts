@@ -31,13 +31,15 @@ const usage = `Usage: fidant [options] <file>
 Sends the file, or a secret text, straight from this machine to each
 recipient's browser.
 In a terminal it opens a menu: choose the relay, add recipients, copy each
-recipient's link and follow the transfers. With --print-links it opens no
-menu: it prints one link on stdout and sends to whoever opens it first.
+recipient's link and follow the transfers, and allow our relay for a link
+that can't connect directly. With --print-links it opens no menu: it prints
+one link on stdout and sends to whoever opens it first.
 
 Options:
   --to <name>          Add a recipient (repeat for more; menu only)
   --from <name>        Your name, shown to each recipient (not verified)
-  --relay              Allow our relay when a direct connection fails
+  --relay              Allow our relay whenever a direct connection fails
+                       (without it, the menu asks per link)
   --secret             Send a secret text instead of a file. It is read from
                        stdin when piped (pass show db | fidant --secret
                        --print-links), or else typed at a hidden prompt;
