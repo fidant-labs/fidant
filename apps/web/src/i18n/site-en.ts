@@ -1,4 +1,4 @@
-// English text, apart from /how's technical detail in en.ts. site-sv.ts must have the same keys;
+// English text, apart from the technical text of /how and /cli in en.ts. site-sv.ts must have the same keys;
 // messages.test.ts checks it.
 // Plain strings, or functions for text with numbers or names in it.
 
@@ -268,6 +268,7 @@ export const en = {
     about: "About – Fidant",
     terms: "Terms of use – Fidant",
     security: "Security – Fidant",
+    cli: "The fidant command – Fidant",
     slack: "Slack app – Fidant",
     slackInstalled: "Added to Slack – Fidant",
     slackNotInstalled: "Not added to Slack – Fidant",
@@ -338,7 +339,6 @@ export const en = {
         body: [
           "You choose a file in your browser. It is not uploaded anywhere.",
           "Your browser locks it before it leaves your computer.",
-          "If you work in a terminal, the fidant command can send a file straight from there, or hand it to your browser on the same computer. Neither uploads it.",
         ],
       },
       link: {
@@ -940,6 +940,7 @@ export const en = {
     about: "About",
     terms: "Terms",
     security: "Security",
+    cli: "The fidant command",
     slack: "Slack",
     source: "Source code",
     license: "Open source, MIT license",
@@ -989,7 +990,7 @@ export const en = {
       {
         heading: "Your files are yours",
         body: [
-          "Files go from the sender's browser, or the fidant command, to the recipient's browser, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
+          "Files go from the sender's computer to the recipient's browser, encrypted the whole way. We never have the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se, and we never keep it (except in such a mail, until 30 days after it arrives, after which Amazon S3 removes it), so we can't recover, delete or check your files for you. Only send files you have the right to share, and only to people you mean to share them with.",
           "Don't use Fidant for anything illegal.",
         ],
       },
@@ -1006,6 +1007,10 @@ export const en = {
       },
     ] as Sections,
   },
+  cli: {
+    title: "The fidant command",
+    lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+  },
   security: {
     title: "Security",
     lede: "How your file is protected, what Fidant doesn't protect against, and how to tell us about a problem.",
@@ -1013,8 +1018,8 @@ export const en = {
       {
         heading: "How the file is protected",
         body: [
-          "Your browser, or the fidant command when it sends the file itself, encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link.",
-          "The file goes directly between the two ends: the two browsers, or the fidant command and the recipient's browser. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two ends, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
+          "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link.",
+          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
           "The pages may connect only to our own site and our server's own address. The Send a file page may also connect to 127.0.0.1 on your own computer, for a file the fidant command hands it and to tell the command when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post that recipient's link, key included, into the conversation.",
         ],
@@ -1035,6 +1040,13 @@ export const en = {
           "How to check what fidant.se serves",
           "https://github.com/fidant-labs/fidant/blob/main/docs/how-fidant-works.md#checking-what-fidantse-serves",
         ],
+      },
+      {
+        heading: "The fidant command",
+        body: [
+          "This page covers the web app. The fidant command sends from a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
+        ],
+        link: ["The fidant command", "/cli"],
       },
       {
         heading: "Report a vulnerability",
@@ -1111,7 +1123,7 @@ export const en = {
     sees: [
       [
         "Your IP address and browser details",
-        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, and the text of the language you use, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. Its script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a send or receive page connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
+        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, the text of How it works and of the page about the fidant command, and the text of the language you use, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. Its script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a send or receive page connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
       ],
       [
         "A link ID",
