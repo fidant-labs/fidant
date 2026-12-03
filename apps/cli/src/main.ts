@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // fidant <file>: sends the file itself over WebRTC, from a menu in an interactive
-//   terminal (menu.ts, FID-522) or with one printed link otherwise (send.ts).
+//   terminal (menu.ts, FID-522) or, with --print-links, with one link printed on stdout
+//   (send.ts). Without the menu and without --print-links it prints nothing and stops (0061).
 // fidant --secret: sends a secret text the same two ways (FID-536). The secret comes from a
 //   pipe, read to its end, or from a hidden prompt on the terminal (secret-input.ts), never
 //   from an argument, which would land in the shell's history and the process list. A piped
-//   secret always gets one printed link: the pipe holds stdin, so there is no menu.
+//   secret holds stdin, so it never gets the menu, and needs --print-links.
 // fidant --browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 
+import { fstatSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -16,6 +18,7 @@ import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-sec
 import cli from "../package.json" with { type: "json" };
 import { EXIT } from "./exit-codes.ts";
 import { fileType } from "./file-type.ts";
+import { linkOutput } from "./link-output.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
@@ -28,19 +31,24 @@ const usage = `Usage: fidant [options] <file>
 Sends the file, or a secret text, straight from this machine to each
 recipient's browser.
 In a terminal it opens a menu: choose the relay, add recipients, copy each
-recipient's link and follow the transfers. Elsewhere, with -y or with a
-piped secret, it prints one link and sends to whoever opens it first.
+recipient's link and follow the transfers. With --print-links it opens no
+menu: it prints one link on stdout and sends to whoever opens it first.
 
 Options:
   --to <name>          Add a recipient (repeat for more; menu only)
   --from <name>        Your name, shown to each recipient (not verified)
   --relay              Allow our relay when a direct connection fails
   --secret             Send a secret text instead of a file. It is read from
-                       stdin when piped (pass show db | fidant --secret), or
-                       else typed at a hidden prompt; never from an argument.
-                       Pipe in a secret of several lines: at the prompt, Enter
-                       sends it, unless the terminal marks the lines as pasted
-  -y, --no-interactive Don't open the menu
+                       stdin when piped (pass show db | fidant --secret
+                       --print-links), or else typed at a hidden prompt;
+                       never from an argument. Pipe in a secret of several
+                       lines: at the prompt, Enter sends it, unless the
+                       terminal marks the lines as pasted
+  --print-links        Print each link on stdout, for a script to pass on.
+                       Each link holds its key: whatever reads stdout can
+                       open it. Only into a pipe or a file, never onto a
+                       terminal; in CI (CI set), only into a file
+  -y, --no-interactive Don't open the menu (needs --print-links)
   --browser            Open Fidant's send page with the file chosen instead
                        (not in Safari, which can't take it)
   --origin <url>       Fidant to use (default https://fidant.se)
@@ -107,6 +115,7 @@ function parse() {
         relay: { type: "boolean" },
         secret: { type: "boolean" },
         "no-interactive": { type: "boolean", short: "y" },
+        "print-links": { type: "boolean" },
         browser: { type: "boolean" },
         "no-open": { type: "boolean" },
         help: { type: "boolean", short: "h" },
@@ -182,6 +191,38 @@ if (waitMs === undefined) {
   usageError("--wait must be at least 1 second and at most 35791 minutes");
 }
 
+/** Whether stdout is a regular file, as in `> links.tsv`; false when fd 1 can't be read. */
+function stdoutIsFile(): boolean {
+  try {
+    return fstatSync(1).isFile();
+  } catch {
+    return false;
+  }
+}
+
+const relay = values.relay ?? false;
+const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
+// Where the link goes (0061), decided before the file or a piped secret is read and before any
+// request, so a refused run reads and sends nothing.
+const output = linkOutput({
+  printLinks: values["print-links"] ?? false,
+  noInteractive: values["no-interactive"] ?? false,
+  browser: values.browser ?? false,
+  to: names.length > 0,
+  stdinTTY: process.stdin.isTTY === true,
+  stdoutTTY: process.stdout.isTTY === true,
+  stdoutIsFile: stdoutIsFile(),
+  env: process.env,
+});
+if ("problem" in output) {
+  usageError(output.problem);
+}
+const menuOpen = output.output === "menu";
+if (sending && menuOpen && values.wait !== undefined) {
+  // The menu waits until the sender quits; taking --wait here would silently drop it.
+  usageError("--wait only applies without the menu (--print-links).");
+}
+
 /** The file to send, checked now; undefined with --secret. */
 async function chosenFile(): Promise<{ path: string; size: number } | undefined> {
   if (secret) {
@@ -204,19 +245,8 @@ async function chosenFile(): Promise<{ path: string; size: number } | undefined>
 }
 const file = await chosenFile();
 
-const relay = values.relay ?? false;
-const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
 // As the send page trims it; one name for the whole run.
 const from = values.from?.trim() ?? "";
-// A piped secret holds stdin, so it never gets the menu.
-const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
-if (sending && !menuOpen && names.length > 0) {
-  usageError("--to needs the menu; without it the command makes one link.");
-}
-if (sending && menuOpen && values.wait !== undefined) {
-  // The menu waits until the sender quits; taking --wait here would silently drop it.
-  usageError("--wait only applies without the menu (-y).");
-}
 
 /**
  * The secret, read and checked as the send page checks a typed one. A pipe is read to its
