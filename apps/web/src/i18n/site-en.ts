@@ -1019,7 +1019,7 @@ export const en = {
       ],
       [
         "Recipients' names",
-        "Not the names you give the people you send to, unless you put them in a mail to limit@relay.fidant.se.",
+        "Not the names you give the people you send to, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     seesHeading: "What our server and the CDN see",
@@ -1067,7 +1067,7 @@ export const en = {
     logRetention:
       "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours.",
     relayLog:
-      "Our relay, which can carry the locked file when two browsers can't connect directly, keeps no log of the traffic. We turn one on only to fix a fault or stop abuse. The log then records, for each relayed connection, both IP addresses and ports, when the connection started and ended, and how much data passed through. Never names, keys or file data. We turn it off and delete it within 7 days. Separately, while the relay renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. Those are Let's Encrypt's checks and internet scanners, never browsers, and they are deleted within about five weeks.",
+      "Our relay, which can carry the locked file when two browsers can't connect directly, keeps no log of the traffic. We turn one on only to fix a fault or stop abuse. The log then records, for each relayed connection, both IP addresses and ports, when the connection started and ended, and how much data passed through. Never names, keys or file data. We turn it off and delete it within 7 days. Separately, while the relay renews its certificate, a few seconds every two months or so, it logs the addresses that reach it on port 80. Those are Let's Encrypt's checks and internet scanners, never the browsers in a transfer, and they are deleted within about five weeks.",
     relayMail:
       "Mail you send to limit@relay.fidant.se goes to Amazon's mail service, Amazon SES, which checks it for spam and viruses and stores it for us in AWS's Stockholm region. SES stores the raw message: your mail address and name as your mail shows them, what you write, any attachment, and the details your mail provider adds, such as the servers it passed through and the network address it used. It isn't end-to-end encrypted, so AWS can read it, and so can the automated jobs that set up our AWS services, through what they set up. We read it to handle your request. Please don't put a Fidant link, a file name or a secret in your mail. We send no automatic reply. The stored mail is kept until 30 days after it arrives, and Amazon S3 removes it after that. Each mail also sends us an alert with its size, a checksum of it and the time it came, which we keep until we delete it. AWS also keeps counts and sizes of these mails, and when they came, in its own metrics, which it keeps for up to 15 months, and in our bill. They name no one, but on a quiet day they can show roughly how big one mail was and when it came. Your own mail provider keeps a copy too, in your Sent folder.",
     limitsHeading: "What we can't protect you from",

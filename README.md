@@ -26,7 +26,7 @@ Send a file:
 
 1. On the sending device, open the LAN address the server printed (like `https://192.168.1.20:8443`), not `localhost`. Links made on `localhost` won't work on other devices, and the page warns about it.
 2. Accept the certificate warning. Do this once on each device.
-3. Optionally type your name, then choose a file. The page computes its SHA-256 first. The name only travels inside the encrypted file description, and the recipient sees it marked as not verified.
+3. Optionally type your name, then choose a file. The page computes its SHA-256 first. The name only travels inside the encrypted file description and, for a link Fidant emails (off by default), in the email too. The recipient sees it marked as not verified.
 4. Add each recipient by name. Each one gets their own link. Names stay in the sender's browser.
 5. Copy each link and send it to that person yourself, for example in a chat.
 6. The recipient opens the link, sees the file name and size, and clicks Download. Browsers with a save picker (desktop Chrome and Edge) ask where to save the file; others start the download by themselves when the transfer is done, with a "Save file" button as a fallback.
@@ -54,10 +54,10 @@ A link works once: after a confirmed delivery, opening it again shows "This link
 It never sees keys, file content, file names, sizes or types, with two exceptions. While email is on (it is off, see `docs/decisions/0030-email-off-until-verified-transfers.md`), it sees the key of a link it emails, and with that key it could get that link's file, name, size and type by putting itself between the browsers or opening the link itself, unless the sender compares the safety number with the recipient (see `docs/how-fidant-works.md`, "The safety number"). Second, it sees whatever someone types by mistake after one of our Slack commands (see `docs/how-fidant-works.md`). The three points below hold for everything else:
 
 - Each link's secret is in the URL fragment (the part after `#`). Browsers don't send the fragment to the server.
-- The file, its name, size and type travel only over the encrypted connection between the sender's browser, or the `fidant` command, and the recipient's browser. `fidant --browser` first hands the file to the sender's own browser over 127.0.0.1.
+- In a transfer, the file, its name, size and type travel only over the encrypted connection between the sender's browser, or the `fidant` command, and the recipient's browser. `fidant --browser` first hands the file to the sender's own browser over 127.0.0.1.
 - On that connection, file sizes are padded, so the network sees only a rounded size.
 
-Server stdout is one JSON object per line, with allowlisted fields only: the event name, the first six characters of a link ID, a count of links, a message length in bytes, a reason or error code, and the port. Messages for humans go to stderr.
+Server stdout is one JSON object per line, with allowlisted fields only: the event name, the first six characters of a link ID, a count of links, a message length in bytes, a reason or error code, the connection path (direct, stun, relay or failed), and the port. Messages for humans go to stderr.
 
 ## Known limits of the demo
 
