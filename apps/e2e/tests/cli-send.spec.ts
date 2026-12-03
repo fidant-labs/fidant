@@ -125,7 +125,8 @@ for (const { what, size, cut = false } of cases) {
       await expect
         .poll(async () => closed(await observed("command").records(), proxy.origin))
         .toBe(true);
-      // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
+      // One close frame, 1000: the command exited only after it went out, so the server holds
+      // nothing. A cut socket dropped with none, so the one frame is the last socket's.
       expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
       const records = await observed("command").records();
       expectRecorded(records, proxy.origin);

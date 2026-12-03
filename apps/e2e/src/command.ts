@@ -193,14 +193,23 @@ export function expectRecorded(records: readonly ObservationRecord[], origin: st
   ).toBe(true);
 }
 
-/** Whether the proxy has seen the command's `/signal` socket close. */
-export const closed = (records: readonly ObservationRecord[], origin: string) =>
-  records.some((record) => record.type === "websocket-close" && record.url === signalOf(origin));
+/**
+ * Whether the proxy has seen every `/signal` socket the command opened close. A test that cuts
+ * one (decision 0033) sees that socket end while the command goes on with the next.
+ */
+export const closed = (records: readonly ObservationRecord[], origin: string) => {
+  const count = (type: string) =>
+    records.filter((record) => record.type === type && record.url === signalOf(origin)).length;
+  const opened = count("websocket-open");
+  return opened > 0 && count("websocket-close") === opened;
+};
 
 /**
  * The codes of the close frames the command sent on the proxy's `/signal`. The proxy records a
  * close frame before it records the socket's end, so once `closed` holds, this list is complete.
  * A command that exits before its close frame goes out leaves none: the proxy records no 1006.
+ * Nor does a socket the proxy cut, which the command saw drop and never closed itself, so a
+ * command that sent the close frame on its last socket leaves exactly one.
  */
 export const closeCodes = (records: readonly ObservationRecord[], origin: string) =>
   records.flatMap((record) =>
