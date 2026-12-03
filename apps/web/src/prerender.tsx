@@ -1,5 +1,6 @@
 // Renders the public pages at build time (see vite.config.ts), with no browser around.
 
+import { SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE } from "@fidant/protocol";
 import { renderToString } from "preact-render-to-string";
 import { App, loadRoute, pageDescription, pageTitle } from "./App.tsx";
 import { STEPS } from "./how/step-list.ts";
@@ -25,12 +26,12 @@ export const PAGES: readonly string[] = [
   "/security",
   "/terms",
   "/slack",
-  "/slack/installed",
-  "/slack/not-installed",
+  SLACK_INSTALLED_PAGE,
+  SLACK_NOT_INSTALLED_PAGE,
 ];
 
 /** Pages only Slack's install sends a browser to: kept out of search, the sitemap and llms.txt. */
-export const UNLISTED: readonly string[] = ["/slack/installed", "/slack/not-installed"];
+export const UNLISTED: readonly string[] = [SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE];
 
 /** Any path no page has: it renders the not-found page. */
 export const NOT_FOUND = "/404";

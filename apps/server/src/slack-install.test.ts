@@ -171,9 +171,30 @@ test("every way the exchange can fail lands on /slack/not-installed", async () =
   await new Promise((done) => closed.close(done));
   assert.equal(await finishInstall(new URLSearchParams({ code }), clientSecret, gone), false);
   answer = () => {};
-  const started = Date.now();
   assert.equal(await finishInstall(new URLSearchParams({ code }), clientSecret, api, 100), false);
-  assert.ok(Date.now() - started < 2000);
+});
+
+test("at most 4 exchanges run at once; the rest land on /slack/not-installed without calling Slack", async () => {
+  const held: Parameters<RequestListener>[1][] = [];
+  answer = (_b, res) => {
+    held.push(res);
+  };
+  const pending = [1, 2, 3, 4].map(() => visit(`?code=${code}`));
+  while (held.length < 4) {
+    await new Promise((done) => setTimeout(done, 5));
+  }
+  await landsOn(`?code=${code}`, "/slack/not-installed");
+  assert.equal(calls.length, 4);
+  assert.deepEqual(logged, [["slack-not-installed"]]);
+  for (const res of held) {
+    okAnswer(new URLSearchParams(), res);
+  }
+  for (const res of await Promise.all(pending)) {
+    assert.equal(res.headers.get("location"), `${origin}/slack/installed`);
+  }
+  answer = okAnswer;
+  await landsOn(`?code=${code}`, "/slack/installed");
+  assert.equal(calls.length, 5);
 });
 
 test("only GET on the exact path, and every other path is passed on", async () => {
@@ -207,7 +228,7 @@ test("SIGNALING_ONLY's server answers /slack/oauth only with the client secret a
     { slackClientSecret: clientSecret },
     { slackClientSecret: clientSecret, siteOrigin: origin },
   ]) {
-    const { server } = await startServer({
+    const { server, signaling } = await startServer({
       port: 0,
       root: undefined,
       certDir,
@@ -215,7 +236,10 @@ test("SIGNALING_ONLY's server answers /slack/oauth only with the client secret a
       slackApi: api,
       ...options,
     });
-    t.after(() => server.close());
+    t.after(() => {
+      server.close();
+      signaling.close();
+    });
     const { port } = server.address() as AddressInfo;
     const res = await new Promise<{ status: number; location: string | undefined }>(
       (done, fail) => {

@@ -263,6 +263,8 @@ export function serveSlack(
 }
 
 /** Answers GET /slack/oauth while the client secret and PUBLIC_ORIGIN are set, and passes the rest to `next`. */
+const maxSlackExchanges = 4;
+
 export function serveSlackInstall(
   clientSecret: string | undefined,
   origin: string | undefined,
@@ -273,6 +275,7 @@ export function serveSlackInstall(
   if (clientSecret === undefined || origin === undefined) {
     return next;
   }
+  let inFlight = 0;
   return (req, res) => {
     const url = URL.parse(req.url ?? "/", "https://localhost");
     if (url?.pathname !== SLACK_OAUTH_PATH) {
@@ -284,11 +287,21 @@ export function serveSlackInstall(
       res.writeHead(405, { allow: "GET", ...headers }).end();
       return;
     }
-    finishInstall(url.searchParams, clientSecret, api).then((ok) => {
+    const land = (ok: boolean) => {
       log(ok ? "slack-installed" : "slack-not-installed");
       const page = ok ? SLACK_INSTALLED_PAGE : SLACK_NOT_INSTALLED_PAGE;
       res.writeHead(302, { location: `${origin}${page}`, ...headers }).end();
-    });
+    };
+    if (inFlight >= maxSlackExchanges) {
+      land(false);
+      return;
+    }
+    inFlight++;
+    finishInstall(url.searchParams, clientSecret, api)
+      .finally(() => {
+        inFlight--;
+      })
+      .then(land);
   };
 }
 
