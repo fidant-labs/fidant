@@ -127,9 +127,9 @@ export async function loadRoute(route: Route, lang: Lang): Promise<void> {
 type Place = { path: string; hash: string };
 
 /**
- * Navigation never reloads the page (see `navigate`). The send, secret and receive
- * pages hold a transfer only in memory, so once opened they stay mounted, hidden
- * while another page shows.
+ * Navigation never reloads a page that holds a transfer (see `navigate`). The send, secret and
+ * receive pages hold a transfer only in memory, so once opened they stay mounted, hidden while
+ * another page shows.
  */
 export function App({
   secure,
@@ -215,6 +215,9 @@ export function App({
     setTheme(next);
   };
   const kept = useRef(new Set<Route>());
+  // Counts moves, so a load that finishes after a later move doesn't override it.
+  const pops = useRef(0);
+  const shown = useRef("");
   // Each send page is the only writer of its report (lib/send-lock.ts): App never sets a status.
   const [sendReport, setSendReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [secretReport, setSecretReport] = useState<SendReport>({ status: "idle", newSend: 0 });
@@ -275,6 +278,7 @@ export function App({
   useLayoutEffect(() => {
     if (path !== place.path) {
       history.replaceState(history.state, "", localizedPath(path, lang) + chat);
+      pops.current++;
       setPlace(where());
       setRerouted((n) => n + 1);
     }
@@ -291,6 +295,7 @@ export function App({
       // Past navigate(): its link rule still holds the lock that this render ends.
       history.pushState(null, "", localizedPath(FILE_HREF, lang) + chat);
       at = where();
+      pops.current++;
       setPlace(at);
     }
     setNewSend((last) => ({ count: last.count + 1, opens: "send", at }));
@@ -316,7 +321,19 @@ export function App({
         : receiveOpen && route !== "receive"
           ? "receive"
           : undefined;
-  const pops = useRef(0);
+  // Passive, so it runs after SendPage strips the handoff token from the address.
+  useEffect(() => {
+    shown.current = location.href;
+  }, [place]);
+  // Before paint, so a load that fails just after a switch restores the address in the new language.
+  useLayoutEffect(() => {
+    if (!shown.current) {
+      return;
+    }
+    const at = new URL(shown.current);
+    at.pathname = localizedPath(at.pathname, lang);
+    shown.current = at.href;
+  }, [lang]);
   useLayoutEffect(() => {
     // Back or forward to an entry made before a language switch shows the page in the current language.
     const onPop = () => {
@@ -324,17 +341,27 @@ export function App({
       if (current !== location.pathname) {
         history.replaceState(history.state, "", current + location.search + location.hash);
       }
-      // The page shown stays until the next one's code loads, or the address loads in full; the last move wins.
+      // The page shown stays until the next one's code loads, or the address loads in full or is restored; the last move wins.
       const next = where();
       const pop = ++pops.current;
       loadRoute(routeOf(next.path), lang).then(
         () => pop === pops.current && setPlace(next),
-        () => pop === pops.current && location.reload(),
+        () => {
+          if (pop !== pops.current) {
+            return;
+          }
+          // A kept page may hold a transfer or a shown secret that a reload would drop; without Web Crypto none mounts.
+          if (!secure || kept.current.size === 0) {
+            location.reload();
+          } else {
+            history.replaceState(history.state, "", shown.current);
+          }
+        },
       );
     };
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
-  }, [lang]);
+  }, [lang, secure]);
 
   useEffect(() => {
     document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path);

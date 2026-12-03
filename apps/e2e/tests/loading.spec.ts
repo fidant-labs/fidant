@@ -170,3 +170,38 @@ test("a page whose script fails to load opens as a full page load instead", asyn
   await expect(page.locator("main h1")).toHaveText("How it works");
   expect(await page.evaluate(() => "notReloaded" in window)).toBe(false);
 });
+
+test("a page whose script fails to load leaves a kept page and its address alone", async ({
+  page,
+}) => {
+  await page.route(/\/assets\/HowPage-[\w-]{8}\.js$/, (route) => route.abort());
+  await page.goto("/send/file");
+  await started(page);
+  await page.evaluate(() => Object.assign(window, { notReloaded: true }));
+  const failed = page.waitForEvent("requestfailed");
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await failed;
+  await expect(page).toHaveURL(/\/send\/file$/);
+  await expect(shown(page)).toHaveText("Send a file");
+  expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
+});
+
+test("a language switch while a page loads keeps the kept page's address in that language", async ({
+  page,
+}) => {
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route(/\/assets\/HowPage-[\w-]{8}\.js$/, async (route) => {
+    await held;
+    await route.abort();
+  });
+  await page.goto("/send/file");
+  await started(page);
+  const requested = page.waitForRequest(/\/assets\/HowPage-[\w-]{8}\.js$/);
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await requested;
+  await choose(page, "Language", "Svenska");
+  await expect(page.locator("html")).toHaveAttribute("lang", "sv");
+  release();
+  await expect(shown(page)).toHaveText("Skicka en fil");
+  await expect(page).toHaveURL(/\/sv\/skicka\/fil$/);
+});
