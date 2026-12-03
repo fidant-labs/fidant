@@ -121,7 +121,7 @@ test("an answer over 64 KiB is refused, whether its length is declared or not", 
   });
 });
 
-test("a network error gives the reach check's words", async () => {
+test("a network error gives reachProblem's words, as the floor check does", async () => {
   const refused = fake(() => {
     throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
   });
