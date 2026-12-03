@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SAME_AS, UNLISTED } from "../site-files.ts";
 import { SWEDISH_PATHS } from "./language.ts";
-import { pageHeading, pageHtml, pagePreview } from "./preview.ts";
+import { pageHeading, pageHeadPreview, pageHtml, pagePreview } from "./preview.ts";
 import { SHARE_LINES } from "./share-lines.ts";
 
 const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
@@ -122,6 +122,10 @@ test("every listed page has its own preview image in both languages, and every i
       `${image} is missing: run pnpm --filter @fidant/e2e previews`,
     );
   }
+  for (const image of own) {
+    const header = readFileSync(new URL(image, publicDir)).subarray(16, 24);
+    assert.deepEqual([header.readUInt32BE(0), header.readUInt32BE(4)], [1200, 630], image);
+  }
   assert.deepEqual(
     readdirSync(new URL("og/", publicDir)).sort(),
     [...new Set(own)].map((image) => image.slice("og/".length)).sort(),
@@ -145,4 +149,39 @@ test("pageHeading reads the one h1 as text", () => {
     `A & B "C" <D>`,
   );
   assert.throws(() => pageHeading("<h1>a</h1><h1>b</h1>"), /found 2/);
+});
+
+test("a page's head preview is its own image and heading when listed, the shared image when not", () => {
+  const markup = "<h1>X</h1>";
+  for (const lang of ["en", "sv"] as const) {
+    for (const path of listed) {
+      const { image, share } = pagePreview(path, lang);
+      assert.deepEqual(pageHeadPreview(path, lang, markup), { image, share, ogTitle: "X" });
+    }
+    assert.equal(
+      pageHeadPreview("/send", lang, markup).image,
+      pagePreview("/send/file", lang).image,
+    );
+    for (const path of UNLISTED) {
+      assert.deepEqual(pageHeadPreview(path, lang, markup), { image: "preview.png" });
+    }
+  }
+});
+
+test("only the build reads the share lines and only the build reads the preview module", () => {
+  const src = new URL("../", import.meta.url);
+  const preview = new URL("preview.ts", import.meta.url).href;
+  const shareLines = new URL("share-lines.ts", import.meta.url).href;
+  for (const name of readdirSync(src, { recursive: true, encoding: "utf8" })) {
+    if (!/\.tsx?$/.test(name) || /\.test\.tsx?$/.test(name)) {
+      continue;
+    }
+    const file = new URL(name, src);
+    const text = readFileSync(file, "utf8");
+    for (const [, specifier] of text.matchAll(/(?:from|import)\s*\(?\s*"(\.[^"]*)"/g)) {
+      const target = new URL(specifier ?? "", file).href;
+      assert.notEqual(target, preview, `${name} imports preview.ts`);
+      assert.ok(target !== shareLines || file.href === preview, `${name} imports share-lines.ts`);
+    }
+  }
 });

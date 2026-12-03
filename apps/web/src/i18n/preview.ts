@@ -1,4 +1,4 @@
-import { ORIGIN, pageUrl, SAME_AS } from "../site-files.ts";
+import { ORIGIN, pageUrl, SAME_AS, UNLISTED } from "../site-files.ts";
 import type { Lang } from "./language.ts";
 import { SHARE_LINES } from "./share-lines.ts";
 import { en, type Messages } from "./site-en.ts";
@@ -42,6 +42,18 @@ export function pagePreview(
   }
   const slug = page === "/" ? "index" : page.slice(1).replaceAll("/", "-");
   return { image: `og/${slug}-${lang}.png`, share };
+}
+
+/** The head fields a page's build output takes from its path, language and prerendered markup. */
+export function pageHeadPreview(
+  path: string,
+  lang: Lang,
+  markup: string,
+): Pick<PageHead, "image" | "ogTitle" | "share"> {
+  if (UNLISTED.includes(path)) {
+    return { image: "preview.png" };
+  }
+  return { ...pagePreview(path, lang), ogTitle: pageHeading(markup) };
 }
 
 /** The text of the one h1 in a page's prerendered markup. */
