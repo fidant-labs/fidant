@@ -53,5 +53,11 @@ test("each path shows exactly the places it uses", () => {
       assert.ok(used(id), `${path}: ${id}`);
     }
     assert.equal(used("channel"), choice.link === "self", `${path}: channel`);
+    const self = tracesFor(places.slack.lines, { ...choice, link: "self" }).length;
+    assert.equal(
+      tracesFor(places.slack.lines, choice).length > self,
+      choice.link === "slack",
+      `${path}: slack`,
+    );
   }
 });

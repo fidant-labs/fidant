@@ -1,7 +1,7 @@
 name: Command release
 
 # Releases the fidant command to fidant-labs/homebrew-tap when apps/cli/package.json's version is not
-# released yet (docs/decisions/0069-release-the-command-from-ci.md, read with 0068 and 0056).
+# released yet (docs/decisions/0070-release-the-command-from-ci.md, read with 0068 and 0056).
 # A pull request runs build and brew as a dry run: it attests and publishes nothing.
 on:
   push:
@@ -165,7 +165,7 @@ jobs:
           - runner: macos-26
             platform: darwin-arm64
             timeout: 45
-          # Homebrew builds no Node bottle for Intel (Tier 3), so this leg compiles Node (0069).
+          # Homebrew builds no Node bottle for Intel (Tier 3), so this leg compiles Node (0070).
           - runner: macos-26-intel
             platform: darwin-x64
             timeout: 120
@@ -195,14 +195,14 @@ jobs:
           if [ "$PUBLISHED" = true ]; then
             # The release already has a file, so Homebrew would fetch it, find its size differs from the cached build's,
             # drop the cache and fail the new build's sha256. A url that answers 404 keeps the cache, so brew checks
-            # the new build on a push too, and publish's byte check decides (0069).
+            # the new build on a push too, and publish's byte check decides (0070).
             # Only the local tap copy changes: the artifact's fidant.rb, which publish commits, does not.
             sed -i '' -E 's|^(  url ".*/)v[^/]+/(fidant-[^/]*\.tgz")$|\1v'"$VERSION"'-dry-run/\2|' "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
             grep -q "^  url \".*/v$VERSION-dry-run/fidant-$VERSION\.tgz\"$" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb" ||
               { echo "::error::could not point the local formula at a missing url"; exit 1; }
           fi
           # Homebrew installs a file already at this path, after checking its sha256, when it can't fetch the url or
-          # the url's file has the same size and an older date (0069). The path depends on the url, so it comes last.
+          # the url's file has the same size and an older date (0070). The path depends on the url, so it comes last.
           cache=$(brew --cache --build-from-source fidant-labs/tap/fidant)
           mkdir -p "$(dirname "$cache")"
           cp "$file" "$cache"

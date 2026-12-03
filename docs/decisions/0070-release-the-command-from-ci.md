@@ -1,4 +1,4 @@
-# 0069: CI releases the command to the tap when its version changes
+# 0070: CI releases the command to the tap when its version changes
 
 - Status: Accepted
 - Date: 2026-12-03
@@ -98,5 +98,5 @@ These rest on GitHub's and Homebrew's documentation or on reading their code, no
 
 | 0068 says                                                                                                                                                                               | Read instead                                                                                                                                                                                                       |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Consequences: "A new version reaches people with `brew upgrade fidant` once CI has published its release and moved the formula. Until FID-530 is done, a maintainer does both by hand." | "A new version reaches people with `brew upgrade fidant` once `command-release.yml` has published its release and moved the formula, after a push to `main` that changes the version (0069)."                      |
-| Decision: "A ruleset on the default branch that lets only the `maintainers` team and the CI credential below update it, and refuses deleting it or moving it other than forward."       | "Two rulesets on the default branch: `main-writers` lets only the `maintainers` team and the App below update it, and `main-forward`, with no bypass, refuses deleting it or moving it other than forward (0069)." |
+| Consequences: "A new version reaches people with `brew upgrade fidant` once CI has published its release and moved the formula. Until FID-530 is done, a maintainer does both by hand." | "A new version reaches people with `brew upgrade fidant` once `command-release.yml` has published its release and moved the formula, after a push to `main` that changes the version (0070)."                      |
+| Decision: "A ruleset on the default branch that lets only the `maintainers` team and the CI credential below update it, and refuses deleting it or moving it other than forward."       | "Two rulesets on the default branch: `main-writers` lets only the `maintainers` team and the App below update it, and `main-forward`, with no bypass, refuses deleting it or moving it other than forward (0070)." |

@@ -1,5 +1,6 @@
 // Draws the menu as lines of text, with no terminal: menu.ts writes them out. For a secret
-// text it shows neither the text nor its length: no size in the header, no speed.
+// text it shows neither the text nor its length: no size in the header, no speed. A link that
+// asks to allow our relay reads "no direct route" and, on its row only, says that r allows it.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import {
@@ -105,6 +106,10 @@ export function recipientStatus(
   const path = recipient.path ? `, ${PATHS[recipient.path] ?? recipient.path}` : "";
   switch (recipient.status) {
     case "waiting":
+      // The sender is asked to allow our relay for this link (decision 0036); render() adds the key.
+      if (recipient.ask !== undefined) {
+        return style.red("no direct route");
+      }
       // A drop or a failed check puts the recipient back to waiting with the
       // reason in `error`; the link still works, so say both.
       if (recipient.error && words[recipient.error]) {
@@ -114,13 +119,13 @@ export function recipientStatus(
         return style.red(
           relay
             ? "couldn't connect; waiting for them to try again"
-            : "no direct route, and the relay is off",
+            : "no direct route, and our relay isn't available",
         );
       }
       if (recipient.noConnect) {
         return style.red("couldn't connect; waiting for them to try again");
       }
-      // A stall granted the relay: their page joins again (sender.ts).
+      // A stall granted the relay, or the sender allowed it when asked: their page joins again.
       if (recipient.relay) {
         return style.dim("no direct route; waiting for them to connect through the relay");
       }
@@ -134,7 +139,7 @@ export function recipientStatus(
         ? style.red(
             relay
               ? "no direct route, and the relay is down"
-              : "no direct route, and the relay is off",
+              : "no direct route, and our relay isn't available",
           )
         : "connecting…";
     case "checking":
@@ -192,7 +197,9 @@ export function render(input: ViewInput): string[] {
 
   if (menu.phase === "setup") {
     const rows = setupRows(menu);
-    const relay = menu.relay ? "(•) Use our relay if needed" : "( ) Direct only";
+    const relay = menu.relay
+      ? "(•) Use our relay if needed"
+      : "( ) Ask when a link can't connect directly";
     lines.push(cursorLine(menu.cursor === 0, `Relay       ${relay}`, style));
     lines.push(
       menu.field === "from" && menu.editing !== undefined
@@ -220,7 +227,9 @@ export function render(input: ViewInput): string[] {
     const recipients = input.sender?.recipients ?? [];
     const width =
       Math.min(MAX_NAME, Math.max(10, ...recipients.map((r) => [...r.name].length))) + 2;
-    lines.push(`  ${style.dim(menu.relay ? "Relay allowed if needed" : "Direct only")}`);
+    lines.push(
+      `  ${style.dim(menu.relay ? "Relay allowed if needed" : "Our relay: asked per link")}`,
+    );
     lines.push(`  ${style.dim("From")}  ${from}`);
     lines.push("");
     recipients.forEach((recipient, i) => {
@@ -233,8 +242,13 @@ export function render(input: ViewInput): string[] {
         what,
         input.upgrade,
       );
+      const ask = recipient.ask !== undefined ? style.dim(" · r allows our relay") : "";
       lines.push(
-        cursorLine(menu.cursor === i, `${pad(printable(recipient.name), width)}${status}`, style),
+        cursorLine(
+          menu.cursor === i,
+          `${pad(printable(recipient.name), width)}${status}${ask}`,
+          style,
+        ),
       );
       if (menu.shown === recipient.linkId) {
         lines.push(`      ${recipient.url}`);
@@ -250,8 +264,9 @@ export function render(input: ViewInput): string[] {
     lines.push("");
     lines.push(`  ${done} of ${recipients.length} delivered`);
     lines.push("");
+    const allow = recipients.some((r) => r.ask !== undefined) ? " · r allow relay" : "";
     lines.push(
-      `  ${style.dim("↑↓ move · c copy link · s show link · a/+ add · d remove · q quit")}`,
+      `  ${style.dim(`↑↓ move · c copy link · s show link${allow} · a/+ add · d remove · q quit`)}`,
     );
   }
   if (menu.notice) {

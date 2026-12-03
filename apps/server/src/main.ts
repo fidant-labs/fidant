@@ -8,7 +8,7 @@ import { loadRelays, type Relays, readOrCreateMaster, startRelays } from "./rela
 import { startServer } from "./server.ts";
 import { type SiteSettings, siteSettings } from "./settings.ts";
 import type { Logger } from "./signaling.ts";
-import { loadSlack } from "./slack.ts";
+import { loadSlack, loadSlackClient } from "./slack.ts";
 
 let site: SiteSettings;
 try {
@@ -33,6 +33,17 @@ const relayCheckEnv = process.env.RELAY_CHECK_MS;
 // At most 9 digits: setInterval runs a delay over 2^31 - 1 ms every millisecond instead.
 if (relayCheckEnv !== undefined && !/^[1-9]\d{3,8}$/.test(relayCheckEnv)) {
   console.error("RELAY_CHECK_MS must be a whole number of milliseconds from 1000 to 999999999.");
+  process.exit(1);
+}
+
+// For tests only: where Slack's Web API is, so the e2e stack can finish an install against a stub.
+const slackApi = process.env.SLACK_API_ORIGIN;
+const parsedApi = slackApi === undefined ? undefined : URL.parse(slackApi);
+if (
+  slackApi !== undefined &&
+  (!/^https?:$/.test(parsedApi?.protocol ?? "") || parsedApi?.origin !== slackApi)
+) {
+  console.error("SLACK_API_ORIGIN must be an http:// or https:// origin.");
   process.exit(1);
 }
 
@@ -93,6 +104,8 @@ const { server, signaling } = await startServer({
   startingMs: startingEnv === undefined ? undefined : Number(startingEnv),
   keepAliveMs: site.keepAliveMs,
   slack: loadSlack(process.env),
+  slackClientSecret: loadSlackClient(process.env),
+  slackApi,
 });
 
 const { port } = server.address() as AddressInfo;

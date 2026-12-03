@@ -7,6 +7,7 @@ import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { SLACK_REDIRECT_URI } from "@fidant/protocol";
 import { ensureCert, serveSlack, startServer } from "./server.ts";
 import { loadSlack, postTarget, type Slack, slackBodyCap } from "./slack.ts";
 
@@ -309,7 +310,7 @@ test("without both secrets and PUBLIC_ORIGIN, /slack/command is a path like any 
   }
 });
 
-test("the Slack app asks for the commands scope only and has nothing on 0032's never list", () => {
+test("the Slack app asks for the commands scope only, sends installs back to the server and has nothing on 0032's never list", () => {
   const manifest = JSON.parse(
     readFileSync(new URL("../slack-manifest.json", import.meta.url), "utf8"),
   );
@@ -348,7 +349,7 @@ test("the Slack app asks for the commands scope only and has nothing on 0032's n
         slash("/send-file", "Send a file through Fidant"),
       ],
     },
-    oauth_config: { scopes: { bot: ["commands"] } },
+    oauth_config: { redirect_urls: [SLACK_REDIRECT_URI], scopes: { bot: ["commands"] } },
     settings: {
       org_deploy_enabled: false,
       socket_mode_enabled: false,
