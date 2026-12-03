@@ -618,8 +618,22 @@ export function attachSignaling(
       send(socket, { t: "refused", reason });
       return;
     }
+    bind(socket, peer, link, attempt, hostSocket, bound === socket);
+  }
+
+  /**
+   * Binds a guest to a hosted link and pairs the two. A repeated join (0031) gets no `turn-up`.
+   */
+  function bind(
+    socket: WebSocket,
+    peer: Peer,
+    link: string,
+    attempt: string,
+    hostSocket: WebSocket,
+    repeated: boolean,
+  ): void {
     guests.set(link, socket);
-    pairings.set(link, paired + 1);
+    pairings.set(link, (pairings.get(link) ?? 0) + 1);
     noEmail.add(link);
     peer.joined = link;
     peer.attempt = attempt;
@@ -627,11 +641,11 @@ export function attachSignaling(
     // An armed attempt keeps the relay choice of the socket that hosted it until a new socket
     // that took it over sends `host` (0033).
     const hostPeer = peers.get(hostSocket);
-    const turn = record?.turn ?? (hostPeer ? turnFor(hostPeer, link) : false);
+    const turn = armed.get(link)?.turn ?? (hostPeer ? turnFor(hostPeer, link) : false);
     pair(link, attempt, turn, socket, hostSocket);
     // Tells both pages that asking the sender is worth it. A repeated join comes only after the
     // channel opened, when there is nothing to ask. Never logged (decision 0036).
-    if (!turn && bound !== socket && relayUp()) {
+    if (!turn && !repeated && relayUp()) {
       const turnUp: ServerMessage = { t: "turn-up", link, attempt };
       send(socket, turnUp);
       send(hostSocket, turnUp);
