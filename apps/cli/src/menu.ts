@@ -85,7 +85,7 @@ export type MenuIo = {
   stdout: Pick<NodeJS.WriteStream, "write" | "on" | "off" | "hasColors">;
   stderr: Pick<NodeJS.WriteStream, "write">;
   /** Where the signal and crash handlers go. */
-  events: Pick<NodeJS.Process, "once" | "off">;
+  events: Pick<NodeJS.Process, "on" | "once" | "off">;
   exit(code: number): void;
   createSender: typeof createSender;
 };
@@ -139,10 +139,16 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     finish = resolve;
   });
 
+  let restored = false;
   let drawn = false;
   let pending: ReturnType<typeof setTimeout> | undefined;
   const draw = () => {
     pending = undefined;
+    // After restore() the main screen is the user's: a late change must not paint the menu, and
+    // its links, into the scrollback. The exit summary and error message are written elsewhere.
+    if (restored) {
+      return;
+    }
     const lines = render({
       menu,
       file,
@@ -157,6 +163,9 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     drawn = true;
   };
   const redraw = (now = false) => {
+    if (restored) {
+      return;
+    }
     if (now || !drawn) {
       clearTimeout(pending);
       draw();
@@ -216,7 +225,9 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
           ...menu,
           notice: `${recipient.name}'s link couldn't connect directly. Select it and press r to allow our relay.`,
         };
-        stdout.write("\x07");
+        if (!restored) {
+          stdout.write("\x07");
+        }
       }
     }
   };
@@ -318,7 +329,6 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   };
 
   const onResize = () => redraw(true);
-  let restored = false;
   /** Leaves the alternate screen and gives the terminal back as it was. Runs once. */
   const restore = () => {
     if (restored) {
@@ -345,34 +355,66 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   // In raw mode ctrl-c arrives as a key, but `kill -INT` still sends SIGINT.
   const onSignal = (signal: NodeJS.Signals) =>
     end(SIGNAL_CODES[signal as keyof typeof SIGNAL_CODES] ?? 1);
+  // Stays installed while the close is awaited, after a signal, a crash or a quit, so a late
+  // error, such as one from the peer's teardown, is ignored there instead of reaching Node's
+  // default handler, which would print it raw and exit with its own code. end() ignores it.
   const onCrash = (error: unknown) => end(1, error);
+  let ending = false;
+  /**
+   * Restores the terminal, then exits with `code` once the sender's socket has closed, which
+   * Sender.close caps at CLOSE_WAIT_MS, so the server sees a 1000 close rather than a 1006
+   * (0033). Exits at once when no sender is running. Runs once. A signal while it waits ends
+   * the process at once, since the signal handlers are gone.
+   */
   const end = (code: number, error?: unknown) => {
+    if (ending) {
+      return;
+    }
+    ending = true;
+    // The exit below decides the code: a quit or a failed start while the socket closes doesn't.
+    finish = () => {};
+    let closing: Promise<void> | undefined;
+    // Whatever throws below, the exit is still scheduled and the crash handlers given back.
     try {
-      unlisten();
-      restore();
-    } finally {
       try {
-        sender?.close();
+        unlistenSignals();
+        restore();
       } finally {
-        if (error !== undefined) {
-          stderr.write(`${printable(message(error))}\n`);
+        try {
+          closing = sender?.close();
+        } finally {
+          if (error !== undefined) {
+            stderr.write(`${printable(message(error))}\n`);
+          }
         }
+      }
+    } finally {
+      const leave = () => {
+        unlistenCrashes();
         exit(code);
+      };
+      if (closing) {
+        closing.then(leave, leave);
+      } else {
+        leave();
       }
     }
   };
-  const unlisten = () => {
+  const unlistenSignals = () => {
     for (const signal of Object.keys(SIGNAL_CODES)) {
       events.off(signal, onSignal);
     }
+  };
+  const unlistenCrashes = () => {
     events.off("uncaughtException", onCrash);
     events.off("unhandledRejection", onCrash);
   };
   for (const signal of Object.keys(SIGNAL_CODES)) {
     events.once(signal, onSignal);
   }
-  events.once("uncaughtException", onCrash);
-  events.once("unhandledRejection", onCrash);
+  // `on`, not `once`: a second error, as during the close's wait, must not reach Node's handler.
+  events.on("uncaughtException", onCrash);
+  events.on("unhandledRejection", onCrash);
 
   stdout.write("\x1b[?1049h\x1b[?25l");
   stdin.setRawMode(true);
@@ -384,17 +426,27 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   try {
     return await finished;
   } finally {
-    unlisten();
-    restore();
-    if (failure) {
-      stderr.write(`${printable(failure)}\n`);
-    }
-    sender?.close();
-    // A summary that stays in the scrollback: names and outcomes, never links.
-    for (const recipient of senderState?.recipients ?? []) {
-      stdout.write(
-        `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade)}\n`,
-      );
+    // A late error while the socket closes is ignored (onCrash), and the code stays the quit's.
+    ending = true;
+    // Opened at once, so a synchronous throw below still gives the crash handlers back.
+    try {
+      unlistenSignals();
+      restore();
+      if (failure) {
+        stderr.write(`${printable(failure)}\n`);
+      }
+      // Starts the close before the summary and waits for it after, so the caller exits only once
+      // the socket's 1000 close frame is out, or Sender.close's cap has passed.
+      const closing = sender?.close();
+      // A summary that stays in the scrollback: names and outcomes, never links.
+      for (const recipient of senderState?.recipients ?? []) {
+        stdout.write(
+          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade)}\n`,
+        );
+      }
+      await closing;
+    } finally {
+      unlistenCrashes();
     }
   }
 }

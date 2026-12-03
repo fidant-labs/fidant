@@ -1,7 +1,14 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Command, closed, expectRecorded, framesOf, startCommand } from "../src/command.ts";
+import {
+  type Command,
+  closeCodes,
+  closed,
+  expectRecorded,
+  framesOf,
+  startCommand,
+} from "../src/command.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { coturnLog, serverStdoutLog } from "../src/paths.ts";
@@ -136,6 +143,8 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
     await expect
       .poll(async () => closed(await observed("command").records(), proxy.origin))
       .toBe(true);
+    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
+    expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
     const records = await observed("command").records();
     expectRecorded(records, proxy.origin);
     const sent = framesOf(records, proxy.origin, "frame-sent");

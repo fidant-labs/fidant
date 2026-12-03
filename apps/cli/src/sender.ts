@@ -108,10 +108,23 @@ export type SenderOptions = SenderInput & {
   setupTimeoutMs?: number;
   /** For tests: how long to wait before hosting again after `already-hosted`. REHOST_AFTER_MS without it. */
   rehostAfterMs?: number;
+  /** For tests: how long close waits for the signaling socket to close. CLOSE_WAIT_MS without it. */
+  closeWaitMs?: number;
 };
 
-/** The seams a test replaces: the signaling client, the peer, its connection class and the setup timeout. */
-export type SenderSeams = Pick<SenderOptions, "connect" | "createPeer" | "rtc" | "setupTimeoutMs">;
+/** The seams a test replaces: the signaling client, the peer, its connection class and the timeouts. */
+export type SenderSeams = Pick<
+  SenderOptions,
+  "connect" | "createPeer" | "rtc" | "setupTimeoutMs" | "closeWaitMs"
+>;
+
+/**
+ * How long close waits for the signaling socket to close. A command that exits before the
+ * socket's 1000 close frame is out leaves the server a 1006, which keeps an armed attempt's
+ * sender side held (0033). Node's WebSocket fires no close while the server never answers the
+ * close frame, so the wait has this cap.
+ */
+export const CLOSE_WAIT_MS = 1000;
 
 export type Sender = {
   readonly file: { name: string; size: number };
@@ -122,7 +135,12 @@ export type Sender = {
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
-  close(): void;
+  /**
+   * Ends every connection and closes the signaling socket. Resolves once the socket has closed,
+   * or after CLOSE_WAIT_MS if it hasn't, so a caller can exit after it. Never rejects. A second
+   * call returns the same promise.
+   */
+  close(): Promise<void>;
 };
 
 type Connection = {
@@ -201,12 +219,14 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const baseRtc = options.rtc ?? NodeRTC;
   const setupTimeoutMs = options.setupTimeoutMs ?? SETUP_TIMEOUT_MS;
   const rehostAfterMs = options.rehostAfterMs ?? REHOST_AFTER_MS;
+  const closeWaitMs = options.closeWaitMs ?? CLOSE_WAIT_MS;
   const signaling = connect({ url: options.signalingUrl });
   let connected = false;
   // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
   let grantsSent = false;
   // The one pending re-host after `already-hosted`. Any `host` replaces it: its answer decides again.
   let rehost: ReturnType<typeof setTimeout> | undefined;
+  let closing: Promise<void> | undefined;
   // Decision 0033: each link's unsent resume token and the attempt it is for, only in memory and
   // never logged or printed; and the links whose `resume` went out on this socket and wait for an answer.
   const tokens = new Map<string, { attempt: string; token: string }>();
@@ -470,6 +490,12 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   }
 
   const onMessage = (message: ServerMessage) => {
+    // Once close() has started, nothing from the server counts. Node's WebSocket already drops
+    // frames after close(); this doesn't rely on that, so whatever client `connect` returns, a late
+    // `resume` can't put a token back in memory, nor a late `joined` start or refuse a connection.
+    if (closing) {
+      return;
+    }
     switch (message.t) {
       case "joined":
         dispatch({
@@ -605,6 +631,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       dispatch({ type: "allow", linkId });
     },
     close() {
+      if (closing) {
+        return closing;
+      }
       clearTimeout(rehost);
       rehost = undefined;
       tokens.clear();
@@ -614,7 +643,17 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       for (const linkId of [...connections.keys()]) {
         closeConnection(linkId);
       }
-      signaling.close();
+      const socketClosed = signaling.close();
+      closing = new Promise<void>((resolve) => {
+        // Not unref'd: it is what keeps the process alive until the close frame is out.
+        const cap = setTimeout(resolve, closeWaitMs);
+        const done = () => {
+          clearTimeout(cap);
+          resolve();
+        };
+        socketClosed.then(done, done);
+      });
+      return closing;
     },
   };
 }
