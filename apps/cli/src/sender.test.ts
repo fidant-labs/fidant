@@ -187,10 +187,9 @@ const ATTEMPT_2 = "BBBBBBBBBBBBBBBBBBBBBA";
  * Resolves once the recipient's status is `status`; a test fails instead of hanging. It waits
  * for a length of time, not a number of event-loop turns: the file read and WebCrypto run off
  * the main thread, and on a busy runner they can outlast any fixed count of turns (FID-599).
- * `performance.now()` keeps the deadline real even in a test that mocks `Date`.
  */
-async function statusOf(h: Harness, status: Recipient["status"], ms = 5000): Promise<void> {
-  const deadline = performance.now() + ms;
+async function statusOf(h: Harness, status: Recipient["status"]): Promise<void> {
+  const deadline = performance.now() + 5000;
   while (h.sender.state().recipients[0]?.status !== status) {
     if (performance.now() > deadline) {
       assert.fail(`never ${status}`);
@@ -199,11 +198,17 @@ async function statusOf(h: Harness, status: Recipient["status"], ms = 5000): Pro
   }
 }
 
-test("statusOf fails with the status it waited for once its time is up", async () => {
+test("statusOf waits for a status that comes later than any fixed count of event-loop turns", async () => {
   const h = await start(false);
   h.open();
-  assert.ok(h.sender.add("Anna"));
-  await assert.rejects(statusOf(h, "receiving", 20), { message: "never receiving" });
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const first = await h.join(linkId, ATTEMPT);
+  // A slow runner, as in FID-599: the channel opens only after 500 ms of real time, long after
+  // 1,000 idle event-loop turns (about 50 ms) have run out.
+  setTimeout(() => first.onOpen?.(acceptingChannel(secret, ATTEMPT), openInfo("direct")), 500);
+  await statusOf(h, "receiving");
 });
 
 test("a join again once the file is on its way asks for a new attempt, which gets a new connection", async () => {
