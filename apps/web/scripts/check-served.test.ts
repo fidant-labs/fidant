@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { servedAt } from "./check-served.ts";
+import { buildEnv, servedAt, verdict } from "./check-served.ts";
 
 type Fields = Record<string, { value: string }>;
 type Answer = { uri?: string; statusCode?: number; headers: Fields };
@@ -64,14 +64,16 @@ test("the two 404 pages are the bodies of 404 answers, under / and /sv", () => {
   assertServes("pages/sv/404.html");
 });
 
-test("the two receive pages are served under /r/ by Accept-Language", () => {
+test("the two receive pages are served under a link-shaped /r/ path by Accept-Language", () => {
+  const en = servedAt("index.receive.en.html") as { path: string };
+  assert.match(en.path, /^\/r\/[\w-]{22}$/);
   assert.deepEqual(servedAt("index.receive.en.html"), {
-    path: "/r/x",
+    path: en.path,
     status: 200,
     language: "en",
   });
   assert.deepEqual(servedAt("index.receive.sv.html"), {
-    path: "/r/x",
+    path: en.path,
     status: 200,
     language: "sv",
   });
@@ -104,4 +106,39 @@ test("the root index.html, and any other .html or extensionless file, is skipped
     assert.ok("skip" in servedAt(file), file);
   }
   assert.equal(edge("/index.html", "en").key, "pages/404.html");
+});
+
+test("a file is the same only with the expected status and the built bytes", () => {
+  const built = Buffer.from("page");
+  assert.equal(verdict({ status: 200 }, { status: 200, body: built }, built), "same");
+  assert.equal(verdict({ status: 404 }, { status: 404, body: built }, built), "same");
+  assert.equal(
+    verdict({ status: 200 }, { status: 301, body: built }, built),
+    "different: status 301, expected 200, same body",
+  );
+  assert.equal(
+    verdict({ status: 404 }, { status: 200, body: built }, built),
+    "different: status 200, expected 404, same body",
+  );
+  assert.equal(
+    verdict({ status: 200 }, { status: 200, body: Buffer.from("pagf") }, built),
+    "different: status 200, body differs",
+  );
+});
+
+test("the build env drops what the release does not set and keeps the rest", () => {
+  const env = buildEnv({
+    PATH: "/bin",
+    HOME: "/h",
+    FIDANT_E2E_SLACK_KEY: "1",
+    NODE_ENV: "development",
+    VITE_X: "y",
+    SIGNALS_FILE: "other.json",
+  });
+  assert.equal(env.PATH, "/bin");
+  assert.equal(env.HOME, "/h");
+  assert.equal(env.SIGNALS_FILE, "signals.json");
+  assert.equal(env.FIDANT_E2E_SLACK_KEY, undefined);
+  assert.equal(env.NODE_ENV, undefined);
+  assert.equal("VITE_X" in env, false);
 });
