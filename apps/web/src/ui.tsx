@@ -310,10 +310,10 @@ function Choice<T extends string>({
             box.style.left = `${Math.max(8, at.right - box.offsetWidth)}px`;
             box.style.top = `${at.top - box.offsetHeight - 8}px`;
           }
-          // A keyboard open enters the menu; a pointer open leaves focus on the button, without a ring.
+          // A keyboard open enters the menu; a pointer open leaves focus on the button, without a ring, unless it is already in the menu.
           if (keyboard) {
             enter();
-          } else {
+          } else if (!box.contains(document.activeElement)) {
             button.focus({ focusVisible: false });
           }
         }}
