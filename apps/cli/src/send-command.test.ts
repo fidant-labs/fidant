@@ -238,7 +238,7 @@ test("several recipients exit 0 only when all were delivered, else failed > decl
 });
 
 /** Runs the command with --to names on the fakes until every link is out. */
-async function named(input: SenderInput, names: string[], isTTY: boolean) {
+async function named(input: SenderInput, names: string[], isTTY: boolean, upgrade?: string) {
   const f = fakes();
   const out: string[] = [];
   const err = { text: "" };
@@ -252,6 +252,7 @@ async function named(input: SenderInput, names: string[], isTTY: boolean) {
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
     names,
+    ...(upgrade && { upgrade }),
     sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
     io: {
       out(line) {
@@ -326,6 +327,29 @@ for (const isTTY of [false, true]) {
     assertNoLinks(run.err.text, run.links);
   });
 }
+
+test("a frame version mismatch ends a named recipient with the menu's words after its name", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await named(
+    { path: join(dir, "file.txt") },
+    ["Anna", "Bo"],
+    false,
+    upgradeHow("brew"),
+  );
+  const anna = await run.join(0, ATTEMPT);
+  anna.peer.onClose?.("outdated", "", undefined);
+  const bo = await run.join(1, `${"B".repeat(21)}A`);
+  bo.peer.onClose?.("peer-outdated", "", undefined);
+  assert.equal(await run.code, EXIT.failed);
+  assert.ok(
+    run.err.text.includes(
+      "Anna: this command is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
+    ),
+  );
+  assert.ok(run.err.text.includes("Bo: the recipient's page is older; they should reload it.\n"));
+  assert.equal(run.out.length, 2, "stdout holds only the two lines");
+  assertNoLinks(run.err.text, run.links);
+});
 
 test("one --to name prints one name<TAB>link line and ends with its own code", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
