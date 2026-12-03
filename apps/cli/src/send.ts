@@ -203,6 +203,11 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     }
   };
   options.signal?.addEventListener("abort", onAbort, { once: true });
+  if (options.signal?.aborted) {
+    // Aborted while the sender started: no listener fires for an abort that came before it,
+    // and no link goes out.
+    onAbort();
+  }
   for (const t of tracked) {
     if (done) {
       break;
@@ -222,9 +227,6 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     }
     options.onLink(t.name, recipient.url);
   }
-  if (options.signal?.aborted) {
-    onAbort();
-  }
   try {
     await finished;
     return tracked.map((t) => ({ name: t.name, outcome: t.outcome ?? "failed" }));
@@ -233,6 +235,8 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       t.timer?.stop();
     }
     options.signal?.removeEventListener("abort", onAbort);
-    sender.close();
+    // Returns only once the socket's close frame is out, or the cap ran out, so a caller that
+    // exits after it doesn't leave the server a 1006.
+    await sender.close();
   }
 }
