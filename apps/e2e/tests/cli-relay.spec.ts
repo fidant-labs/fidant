@@ -12,7 +12,16 @@ import {
 import { canaryFile, expect } from "../src/fixtures.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { coturnLog, serverStdoutLog } from "../src/paths.ts";
-import { allocations, relayOnly, relayUp, since, sizeOf } from "../src/relay.ts";
+import {
+  allocations,
+  relayCandidatesOnly,
+  relayOnly,
+  relayUp,
+  reportedPaths,
+  since,
+  sizeOf,
+  stalling,
+} from "../src/relay.ts";
 import { download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file> --relay` command as a sender whose direct route stalls, so it grants its link
@@ -42,46 +51,6 @@ test.beforeAll(({ playwright }) => relayUp(playwright));
 
 /** The types the command may send, for the shape check of the recording proxy. */
 const sends = ["host", "relay", "refuse", "path"] as const;
-
-/** The hooks that make the command's direct route stall on loopback, then let the relay through. */
-const stalling = {
-  FIDANT_TEST_BIND_ADDRESS: "127.0.0.1",
-  FIDANT_TEST_DROP_REMOTE: "direct",
-  FIDANT_TEST_STALL_MS: "200",
-};
-
-/**
- * Init script: the page's peer connections ignore every candidate of the command but its relay
- * one, in the offer's SDP and trickled. The command ignores the page's candidates on an attempt
- * without the relay, but its ICE agent still answers the page's checks to its own 127.0.0.1
- * candidates (as peer-reflexive), so without this the first attempt connects before it stalls.
- */
-function relayCandidatesOnly() {
-  const relayed = (candidate: string | undefined) =>
-    !candidate || / typ relay( |$)/.test(candidate);
-  const Native = globalThis.RTCPeerConnection;
-  globalThis.RTCPeerConnection = class extends Native {
-    override setRemoteDescription(description: RTCSessionDescriptionInit) {
-      const sdp = description.sdp
-        ?.split("\r\n")
-        .filter((line) => !line.startsWith("a=candidate:") || relayed(line))
-        .join("\r\n");
-      return super.setRemoteDescription(sdp === undefined ? description : { ...description, sdp });
-    }
-    override addIceCandidate(candidate?: RTCIceCandidateInit | null) {
-      return relayed(candidate?.candidate)
-        ? super.addIceCandidate(candidate ?? undefined)
-        : Promise.resolve();
-    }
-  };
-}
-
-/** The server's log lines since `start` bytes that report a connection's path. */
-const paths = async (start: number) =>
-  (await since(serverStdoutLog, start))
-    .toString()
-    .split("\n")
-    .filter((line) => line.startsWith('{"event":"path"'));
 
 test("the fidant command gets the relay for a link whose direct route stalls", async ({
   demo,
@@ -132,8 +101,8 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
 
     // The first attempt stalled, which the command reports as `failed`, and the attempt after the
     // grant connected (see the top of this file for why its path isn't pinned to `relay`).
-    await expect.poll(async () => (await paths(stdoutStart)).length).toBe(2);
-    const [stalled, granted] = await paths(stdoutStart);
+    await expect.poll(async () => (await reportedPaths(stdoutStart)).length).toBe(2);
+    const [stalled, granted] = await reportedPaths(stdoutStart);
     expect(stalled).toBe('{"event":"path","path":"failed"}');
     expect(granted).toMatch(/^\{"event":"path","path":"(relay|stun)"\}$/);
     // The granted attempt allocated a relay address on coturn, apart from the server's relay checks.
@@ -225,7 +194,7 @@ test("a recipient that can use only the relay can't reach the fidant command yet
 
     // Every attempt the command reported failed. Where the page waits, the first stalled and got
     // the grant, and the command's granted connection allocated a relay address.
-    const reported = await paths(stdoutStart);
+    const reported = await reportedPaths(stdoutStart);
     expect(
       reported.every((line) => line === '{"event":"path","path":"failed"}'),
       reported.join("\n"),
