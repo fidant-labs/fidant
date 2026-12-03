@@ -13,6 +13,7 @@ import { parseArgs } from "node:util";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import cli from "../package.json" with { type: "json" };
+import { EXIT } from "./exit-codes.ts";
 import { fileRefusal } from "./file-problem.ts";
 import { fileType } from "./file-type.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
@@ -54,12 +55,35 @@ Options:
   -V, --version        Show the version
   -h, --help           Show this help
 
+Exit status:
+  ${String(EXIT.delivered).padEnd(6)}Done: the recipient's checksum matched. With --browser, the
+        page took the file; in the menu, quit with every recipient's
+        checksum matched
+  ${String(EXIT.error).padEnd(6)}Any other error
+  ${String(EXIT.usage).padEnd(6)}A bad or conflicting option or argument
+  ${String(EXIT.declined).padEnd(6)}The recipient declined (without the menu)
+  ${String(EXIT.failed).padEnd(6)}The transfer failed, as on a checksum mismatch (without
+        the menu)
+  ${String(EXIT.timeout).padEnd(6)}--wait ran out with nobody taking it (without the menu,
+        or with --browser)
+  128+N Ended by signal N, as 130 after Ctrl-C
+
 Not in the command yet, but on the send page:
 ${[...new Set([...Object.values(GAPS), ...OTHER_GAPS].filter((gap) => gap.issue).map((gap) => `  - ${gap.why}`))].join("\n")}`;
 
+/** Stops on a problem that is not the way the command was called: a file, a secret, the network. */
 function fail(message: string): never {
   console.error(`fidant: ${message}`);
-  process.exit(1);
+  process.exit(EXIT.error);
+}
+
+/**
+ * Stops on a bad or conflicting flag, argument or flag value, found before anything is sent
+ * (docs/decisions/0057-command-exit-codes.md).
+ */
+function usageError(message: string): never {
+  console.error(`fidant: ${message}`);
+  process.exit(EXIT.usage);
 }
 
 // The refusal names no part of the secret: a secret given as an argument is already in the
@@ -70,7 +94,7 @@ function parse() {
   const args = process.argv.slice(2);
   const end = args.indexOf("--");
   if ((end === -1 ? args : args.slice(0, end)).some((arg) => arg.startsWith("--secret="))) {
-    fail(SECRET_ARGUMENT);
+    usageError(SECRET_ARGUMENT);
   }
   try {
     return parseArgs({
@@ -91,7 +115,7 @@ function parse() {
       allowPositionals: true,
     });
   } catch (error) {
-    return fail(`${(error as Error).message}\n\n${usage}`);
+    return usageError(`${(error as Error).message}\n\n${usage}`);
   }
 }
 const { values, positionals } = parse();
@@ -107,16 +131,16 @@ if (values.version) {
 const sending = !values.browser;
 const secret = values.secret ?? false;
 if (secret && positionals.length > 0) {
-  fail(SECRET_ARGUMENT);
+  usageError(SECRET_ARGUMENT);
 }
 if (secret && values.browser) {
-  fail("--secret can't be used with --browser: type the secret on the send page.");
+  usageError("--secret can't be used with --browser: type the secret on the send page.");
 }
 if (!secret && positionals.length !== 1) {
-  fail(`name one file.\n\n${usage}`);
+  usageError(`name one file.\n\n${usage}`);
 }
 if (!values.browser && values["no-open"]) {
-  fail("--no-open only applies with --browser.");
+  usageError("--no-open only applies with --browser.");
 }
 if (values.browser) {
   // The send page chooses these itself; taking them here would silently drop them.
@@ -126,13 +150,15 @@ if (values.browser) {
     values["no-interactive"] && "--no-interactive",
   ].filter(Boolean);
   if (ignored.length > 0) {
-    fail(`${ignored.join(", ")} can't be used with --browser: choose that on the send page.`);
+    usageError(`${ignored.join(", ")} can't be used with --browser: choose that on the send page.`);
   }
   if (values.signaling !== undefined) {
-    fail("--signaling can't be used with --browser: the send page uses its own signaling server.");
+    usageError(
+      "--signaling can't be used with --browser: the send page uses its own signaling server.",
+    );
   }
   if (values.from !== undefined) {
-    fail("--from can't be used with --browser: type your name on the send page.");
+    usageError("--from can't be used with --browser: type your name on the send page.");
   }
 }
 
@@ -144,16 +170,16 @@ try {
   }
   origin = url.origin;
 } catch {
-  fail("--origin must be an https:// origin, like https://fidant.se");
+  usageError("--origin must be an https:// origin, like https://fidant.se");
 }
 
 if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
-  fail("--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal");
+  usageError("--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal");
 }
 
 const waitMs = waitMilliseconds(values.wait ?? "10");
 if (waitMs === undefined) {
-  fail("--wait must be at least 1 second and at most 35791 minutes");
+  usageError("--wait must be at least 1 second and at most 35791 minutes");
 }
 
 /** The file to send, checked now; undefined with --secret. */
@@ -185,11 +211,11 @@ const from = values.from?.trim() ?? "";
 // A piped secret holds stdin, so it never gets the menu.
 const menuOpen = !values["no-interactive"] && process.stdin.isTTY && process.stdout.isTTY;
 if (sending && !menuOpen && names.length > 0) {
-  fail("--to needs the menu; without it the command makes one link.");
+  usageError("--to needs the menu; without it the command makes one link.");
 }
 if (sending && menuOpen && values.wait !== undefined) {
   // The menu waits until the sender quits; taking --wait here would silently drop it.
-  fail("--wait only applies without the menu (-y).");
+  usageError("--wait only applies without the menu (-y).");
 }
 
 /**
@@ -228,7 +254,7 @@ if (
   const { parseTestHooks } = await import("./test-hooks.ts");
   const parsed = parseTestHooks(process.env);
   if ("problem" in parsed) {
-    fail(parsed.problem);
+    usageError(parsed.problem);
   }
   if (Object.keys(parsed).length > 0) {
     testHooks = parsed;
@@ -255,7 +281,7 @@ if (sending) {
   }
   const problem = fromProblem(meta, from);
   if (problem) {
-    fail(problem);
+    usageError(problem);
   }
   const input: { path: string; size: number } | { text: string } = file ?? {
     text: await readSecret(),
@@ -299,7 +325,7 @@ if (sending) {
 
 if (!file) {
   // --secret with --browser was refused above.
-  fail("--secret can't be used with --browser: type the secret on the send page.");
+  usageError("--secret can't be used with --browser: type the secret on the send page.");
 }
 const { runBrowser } = await import("./browser-command.ts");
 process.exit(await runBrowser({ path: file.path, origin, waitMs, open: !values["no-open"] }));

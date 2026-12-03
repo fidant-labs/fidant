@@ -167,7 +167,7 @@ test("each way a handoff stops says its own line and exits 1", async () => {
   }
 });
 
-test("a page that takes nothing within --wait stops the command and closes the handoff", async () => {
+test("no page taking the file within --wait exits 124 and closes the handoff", async () => {
   let closed = 0;
   const result = await run(
     async (options) => ({
@@ -184,7 +184,7 @@ test("a page that takes nothing within --wait stops the command and closes the h
     path,
     20,
   );
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 124);
   assert.deepEqual(result.err, [
     "fidant: no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
   ]);

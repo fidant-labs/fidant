@@ -1,5 +1,10 @@
 import { ORIGIN, pageUrl } from "../site-files.ts";
-import { type Lang, MESSAGES } from "./language.ts";
+import type { Lang } from "./language.ts";
+import { en, type Messages } from "./site-en.ts";
+import { sv } from "./site-sv.ts";
+
+/** Both languages' text, for the build; the app loads only the one it shows (texts.ts). */
+export const MESSAGES: Record<Lang, Messages> = { sv, en };
 
 export type PageHead = {
   lang: Lang;
@@ -14,6 +19,10 @@ export type PageHead = {
   script?: { src: string; sv?: string | undefined };
   /** The page rendered at build time. */
   markup?: string;
+  /** Scripts the page imports as it starts, fetched beside the main script instead of after it. */
+  preload?: readonly string[];
+  /** Like preload, but named on the pre-paint script when it can redirect, so only the language that stays is fetched. */
+  languagePreload?: readonly string[];
 };
 
 /** A copy of the built index.html with this page's head, text and markup; link previews and crawlers read only this. */
@@ -42,6 +51,10 @@ export function pageHtml(html: string, page: PageHead): string {
       `<link rel="alternate" hreflang="x-default" href="${url("en")}" />`,
     );
   }
+  const deferred = page.script?.sv !== undefined;
+  for (const src of [...(page.preload ?? []), ...(deferred ? [] : (page.languagePreload ?? []))]) {
+    tags.push(`<link rel="modulepreload" crossorigin href="${attribute(src)}" />`);
+  }
   const english = `<meta name="description" content="${attribute(MESSAGES.en.footer.tagline)}" />`;
   let out = replaceOnce(html, `<html lang="en">`, `<html lang="${page.lang}">`);
   out = replaceOnce(out, `<title>Fidant</title>`, `<title>${attribute(page.title)}</title>`);
@@ -49,11 +62,15 @@ export function pageHtml(html: string, page: PageHead): string {
   out = replaceOnce(out, `>${MESSAGES.en.noscript}<`, `>${attribute(t.noscript)}<`);
   if (page.script) {
     const sv = page.script.sv === undefined ? "" : ` data-sv="${attribute(page.script.sv)}"`;
+    const later =
+      deferred && page.languagePreload?.length
+        ? ` data-preload="${attribute(page.languagePreload.join(" "))}"`
+        : "";
     const charset = `<meta charset="utf-8" />`;
     out = replaceOnce(
       out,
       charset,
-      `${charset}\n    <script src="${page.script.src}"${sv}></script>`,
+      `${charset}\n    <script src="${page.script.src}"${sv}${later}></script>`,
     );
   }
   if (page.markup !== undefined) {

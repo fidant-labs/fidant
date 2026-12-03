@@ -40,7 +40,7 @@ Each piece is read into a fresh buffer outside Node's shared pool (`Buffer.alloc
 ### The command's checks, replacing parts of 0047's section
 
 - Both modes run one check, `fileRefusal` in `apps/cli/src/file-problem.ts`, over the page's own `fileProblem` in `packages/transfer/src/frames.ts`. `fidant <file>` passes the type it sends, `fileType(name)`. `fidant --browser <file>` passes no type, as the page gives a handed file.
-- A refused file ends the command with `fidant: ` and the page's own words for it (`send.fileError` in `apps/web/src/i18n/en.ts`), which `apps/cli/src/file-problem.test.ts` checks stay equal. The name still isn't printed.
+- A refused file ends the command with `fidant: ` and the page's own words for it (`send.fileError` in `apps/web/src/i18n/site-en.ts`), which `apps/cli/src/file-problem.test.ts` checks stay equal. The name still isn't printed.
 - A new refusal, "tooBig": a file over 2^52 bytes (4 PiB) gets `This file is too big to send. Fidant sends files up to 4 PiB.`, in both modes and on the page, which shows the same words when such a file is picked. `fileProblem` checks the name for characters it can't send first, then the size, then whether the name and type fit.
 - `<reason>` in every line that names one, `cannot read <path>: <reason>` included, is the system's words with the code in brackets, such as `permission denied (EACCES)`, when the error's number is the system error its code names; otherwise the code alone, or else the error's message (`errorReason` in `apps/cli/src/printable.ts`).
 - A port it can't listen on ends with `fidant: could not listen on 127.0.0.1: <reason>; stopped. Run the command again.`

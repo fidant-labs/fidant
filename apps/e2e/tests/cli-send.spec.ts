@@ -130,7 +130,8 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
     await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
 
     const ended = await command.exited;
-    expect(ended.code, ended.stderr).toBe(1);
+    // 124: --wait ran out (docs/decisions/0057-command-exit-codes.md).
+    expect(ended.code, ended.stderr).toBe(124);
     expect(ended.stderr).toContain("Nobody took the file in time.");
     expect(ended.stderr).not.toContain(secret);
     await expect(

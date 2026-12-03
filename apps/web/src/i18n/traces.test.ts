@@ -10,6 +10,9 @@ import {
   type What,
 } from "../lib/trace-log.ts";
 import type { Lang } from "./language.ts";
+import { loadLanguage } from "./texts.ts";
+
+await Promise.all([loadLanguage("en"), loadLanguage("sv")]);
 
 // One line of each kind. Typed by kind, so a new kind fails the typecheck until it is added here.
 const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {

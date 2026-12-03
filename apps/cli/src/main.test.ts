@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { EXIT } from "./exit-codes.ts";
 import { REFUSALS } from "./file-problem.ts";
 
 const main = fileURLToPath(new URL("./main.ts", import.meta.url));
@@ -44,27 +45,38 @@ test("--browser refuses the sender's own options instead of ignoring them", asyn
     ["-y", "--no-interactive"],
   ] as const) {
     const result = await run(["--browser", "--no-open", flag, ...UNREACHABLE, main]);
-    assert.equal(result.code, 1, flag);
+    assert.equal(result.code, 2, flag);
     assert.match(result.stderr, new RegExp(`${name} can't be used with --browser`), flag);
   }
 });
 
 test("send is not a subcommand: it counts as a second file", async () => {
   const result = await run(["send", ...UNREACHABLE, main]);
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, /name one file/);
 });
 
 test("--to without the menu is refused before the server is checked", async () => {
   const result = await run(["--to", "Anna", ...UNREACHABLE, main]);
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, /--to needs the menu/);
 });
 
 test("--no-open without --browser is refused before the server is checked", async () => {
   const result = await run(["--no-open", ...UNREACHABLE, main]);
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, /--no-open only applies with --browser/);
+});
+
+test("an unknown option or a bad --origin exits with the usage code", async () => {
+  for (const [args, problem] of [
+    [["--nonsense", main], /Unknown option '--nonsense'/],
+    [["-y", "--origin", "http://fidant.se", main], /--origin must be an https:\/\/ origin/],
+  ] as const) {
+    const result = await run([...args]);
+    assert.equal(result.code, 2, args.join(" "));
+    assert.match(result.stderr, problem, args.join(" "));
+  }
 });
 
 test("--version prints the version in package.json and nothing else", async () => {
@@ -113,7 +125,7 @@ test("--signaling that isn't a plain wss:// /signal address is refused before th
     "nonsense",
   ]) {
     const result = await run(["-y", "--signaling", value, ...UNREACHABLE, main]);
-    assert.equal(result.code, 1, value);
+    assert.equal(result.code, 2, value);
     assert.match(result.stderr, /--signaling must be a wss:\/\/ address/, value);
   }
 });
@@ -127,7 +139,7 @@ test("--signaling with --browser is refused", async () => {
     ...UNREACHABLE,
     main,
   ]);
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, /--signaling can't be used with --browser/);
 });
 
@@ -164,7 +176,7 @@ test("--from the send page would refuse is refused before the server is checked"
     ["Anna   Berg", /Your name contains characters that can't be sent/],
   ] as const) {
     const result = await run(["-y", "--from", from, ...UNREACHABLE, main]);
-    assert.equal(result.code, 1, from);
+    assert.equal(result.code, 2, from);
     assert.match(result.stderr, problem, from);
   }
 });
@@ -179,7 +191,7 @@ test("--from is trimmed before it is checked", async () => {
 
 test("--from with --browser is refused", async () => {
   const result = await run(["--browser", "--no-open", "--from", "Anna", ...UNREACHABLE, main]);
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, /--from can't be used with --browser/);
 });
 
@@ -205,7 +217,7 @@ test("--secret refuses a secret given as an argument without showing it", async 
   ]) {
     // stdin holds a secret too, so only the argument can be the reason for the refusal.
     const result = await run([...args, ...UNREACHABLE], "piped\n");
-    assert.equal(result.code, 1, args.join(" "));
+    assert.equal(result.code, 2, args.join(" "));
     assert.equal(result.stderr, SECRET_ARGUMENT, args.join(" "));
     assert.equal(result.stdout, "", args.join(" "));
   }
@@ -213,7 +225,7 @@ test("--secret refuses a secret given as an argument without showing it", async 
 
 test("--secret with --browser is refused", async () => {
   const result = await run(["--secret", "--browser", "--no-open", ...UNREACHABLE], "hunter2\n");
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, /--secret can't be used with --browser/);
   assert.doesNotMatch(result.stderr, /hunter2/);
 });
@@ -252,7 +264,7 @@ test("a piped secret that can be sent goes on to the reach check, never shown", 
 
 test("--from is checked beside a piped secret before the server is checked", async () => {
   const result = await run(["--secret", "--from", "x".repeat(101), ...UNREACHABLE], "hunter2\n");
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, /Your name is too long/);
   assert.doesNotMatch(result.stderr, /hunter2/);
 });
@@ -260,13 +272,13 @@ test("--from is checked beside a piped secret before the server is checked", asy
 test("--from is checked before the secret is read, so nobody types a secret to be refused", async () => {
   // Empty stdin would be refused as empty if it were read first.
   const result = await run(["--secret", "--from", "x".repeat(101), ...UNREACHABLE], "");
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, /Your name is too long/);
 });
 
 test("--to with a piped secret is refused, since a pipe gets no menu", async () => {
   const result = await run(["--secret", "--to", "Anna", ...UNREACHABLE], "hunter2\n");
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, /--to needs the menu/);
 });
 
@@ -278,6 +290,16 @@ test("--help lists --secret and no longer lists the secret as a gap", async () =
   assert.doesNotMatch(stdout, /no secret text/);
 });
 
+test("--help lists every exit code", async () => {
+  const { stdout } = await run(["--help"]);
+  const status = stdout.slice(stdout.indexOf("Exit status:"));
+  assert.ok(stdout.includes("Exit status:"));
+  for (const code of Object.values(EXIT)) {
+    assert.match(status, new RegExp(`^  ${code} +\\S`, "m"), String(code));
+  }
+  assert.match(status, /^ {2}128\+N +Ended by signal N/m);
+});
+
 test("a bad FIDANT_TEST_* setting is refused before the server is checked", async () => {
   for (const env of [
     { FIDANT_TEST_STALL_MS: "0" },
@@ -285,7 +307,7 @@ test("a bad FIDANT_TEST_* setting is refused before the server is checked", asyn
     { FIDANT_TEST_STALL_MS: "100", FIDANT_TEST_TYPO: "1" },
   ]) {
     const result = await run(["-y", ...UNREACHABLE, main], undefined, env);
-    assert.equal(result.code, 1, JSON.stringify(env));
+    assert.equal(result.code, 2, JSON.stringify(env));
     assert.match(result.stderr, /fidant: FIDANT_TEST_/, JSON.stringify(env));
   }
 });
@@ -309,7 +331,8 @@ test("good FIDANT_TEST_* settings let the command go on to the server check", as
 });
 
 test("FIDANT_TEST_* settings are ignored by --browser", async () => {
-  // --browser serves the file until its wait ends, here after about a second.
+  // --browser serves the file until its wait ends, here after about a second, and then exits
+  // with the timeout code (decision 0057).
   const result = await run(
     ["--browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main],
     undefined,
@@ -317,7 +340,7 @@ test("FIDANT_TEST_* settings are ignored by --browser", async () => {
       FIDANT_TEST_STALL_MS: "0",
     },
   );
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 124);
   assert.doesNotMatch(result.stderr, /FIDANT_TEST_/);
 });
 

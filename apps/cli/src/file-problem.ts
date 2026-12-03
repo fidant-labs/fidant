@@ -1,5 +1,5 @@
 // One check and one wording for a file the command refuses by its name or size, in both modes:
-// `fidant <file>` and `fidant --browser <file>`. The words are the send page's (en.ts,
+// `fidant <file>` and `fidant --browser <file>`. The words are the send page's (site-en.ts,
 // send.fileError), so a refused file reads the same in the terminal as on the page;
 // file-problem.test.ts checks they stay equal.
 

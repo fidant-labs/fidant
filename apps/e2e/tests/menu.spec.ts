@@ -290,8 +290,6 @@ test("the theme menu sets System, Light and Dark, and the choice survives a relo
       }
       await footer(page).getByRole("button", { name: "Theme" }).click();
       await expect(page.getByRole("menuitemradio", { name: option })).toBeChecked();
-      // Radix moves focus into the menu just after it opens; Escape before that does nothing.
-      await expect(page.getByRole("menu")).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("menu")).toBeHidden();
       if (step === "chosen") {
@@ -387,8 +385,7 @@ test("scrolling over the traces drawer leaves the page behind it where it was", 
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
-// A modal Radix dialog or menu injects a <style> that the CSP blocks, so the Sheet and the
-// footer's menus are used only non-modal (docs/decisions/0038-non-modal-sheet-passes-the-csp.md).
+// The CSP blocks an inline <style>, so the traces sheet and the footer's menus must add none (0059).
 test("the traces sheet and the theme menu open without a CSP violation", async ({ page }) => {
   await page.addInitScript(() => {
     const seen: string[] = [];
@@ -419,15 +416,13 @@ test("the traces sheet and the theme menu open without a CSP violation", async (
     await sheet.getByRole("button", { name: "Close" }).click();
     await expect(sheet).toHaveCount(0);
   }
-  // The footer's theme menu, a Radix DropdownMenu.
+  // The footer's theme menu, a popover.
   await page.locator("footer").getByRole("button", { name: "Theme" }).click();
   await expect(page.getByRole("menu")).toBeVisible();
   expect(await violations(), "theme menu, open").toEqual([]);
   expect(logged, "theme menu, open").toEqual([]);
-  // Radix moves focus into the menu just after it opens; Escape before that does nothing.
-  await expect(page.getByRole("menu")).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByRole("menu")).toBeHidden();
   expect(await violations()).toEqual([]);
   expect(logged).toEqual([]);
   // The check sees a violation: an inline <style> like the one a modal dialog adds is reported.
@@ -451,7 +446,7 @@ test("focus moved into the page while the traces panel slides out stays there", 
   await button.click();
   await expect(panel).toBeVisible();
   await panel.getByRole("button", { name: "Close" }).click();
-  // Before the panel has slid out, which is when Radix hands the focus back to the button.
+  // While the panel slides out.
   await name.focus();
   await expect(panel).toHaveCount(0);
   await expect(name).toBeFocused();
@@ -461,4 +456,147 @@ test("focus moved into the page while the traces panel slides out stays there", 
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toHaveCount(0);
   await expect(button).toBeFocused();
+});
+
+test("the footer menus work from the keyboard, and a pointer open leaves the focus on the button", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  const html = page.locator("html");
+  const button = footer(page).getByRole("button", { name: "Theme" });
+  const menu = page.getByRole("menu");
+  const item = (name: string) => page.getByRole("menuitemradio", { name });
+  await button.focus();
+  // Enter opens the menu on the checked choice; the arrows wrap, and Home and End jump.
+  await page.keyboard.press("Enter");
+  await expect(item("System")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Light")).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(item("Dark")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("System")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(item("Dark")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(item("System")).toBeFocused();
+  // Enter on a choice takes it, closes the menu and gives the focus back to the button.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeHidden();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await expect(button).toBeFocused();
+  await expect(footer(page).locator("button:focus-visible")).toHaveAccessibleName(/^Theme/);
+  // ArrowDown on the button opens the menu and enters it; Escape closes it onto the button.
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Light")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+  // Space opens it too, and Tab leaves it closed.
+  await page.keyboard.press("Space");
+  await expect(item("Light")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(menu).toBeHidden();
+  // A pointer open leaves the focus on the button, from where ArrowDown enters the menu.
+  await button.click();
+  await expect(menu).toBeVisible();
+  await expect(button).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Light")).toBeFocused();
+  // Escape, or Tab, from a menu a pointer opened takes the focus to the button before the menu closes.
+  await page.evaluate(() => {
+    (window as unknown as { closing: Promise<string> }).closing = new Promise((resolve) =>
+      document.addEventListener(
+        "beforetoggle",
+        (event) =>
+          event.newState === "closed" &&
+          resolve(document.activeElement?.getAttribute("aria-haspopup") ?? ""),
+        { once: true, capture: true },
+      ),
+    );
+  });
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  expect(
+    await page.evaluate(() => (window as unknown as { closing: Promise<string> }).closing),
+  ).toBe("menu");
+  await expect(button).toBeFocused();
+  await button.click();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Light")).toBeFocused();
+  const closing = await page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        document.addEventListener(
+          "beforetoggle",
+          (event) =>
+            event.newState === "closed" &&
+            resolve(document.activeElement?.getAttribute("aria-haspopup") ?? ""),
+          { once: true, capture: true },
+        );
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Tab", bubbles: true }),
+        );
+      }),
+  );
+  expect(closing).toBe("menu");
+  await expect(menu).toBeHidden();
+  await button.click();
+  await expect(menu).toBeVisible();
+  // A second click on the button closes the menu.
+  await button.click();
+  await expect(menu).toBeHidden();
+  await choose(page, "Theme", "System");
+  await expect(html).not.toHaveAttribute("data-theme");
+});
+
+test("ArrowDown before a pointer open's toggle event still enters the menu", async ({ page }) => {
+  await page.goto("/privacy");
+  const button = footer(page).getByRole("button", { name: "Theme" });
+  // One task, so the popover's toggle event runs after the key.
+  await button.evaluate((node: HTMLElement) => {
+    node.click();
+    node.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  // Set by the toggle event, so the focus is checked after it ran.
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("menuitemradio", { name: "System" })).toBeFocused();
+});
+
+test("Tab wraps inside the traces drawer, and moves on out of the panel beside the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto("/send");
+  const button = page.getByRole("button", { name: "Traces" });
+  const sheet = page.getByRole("dialog", { name: "Traces" });
+  const close = sheet.getByRole("button", { name: "Close" });
+  // The drawer covers the page and takes the focus.
+  await button.click();
+  await expect(close).toBeFocused();
+  await sheet.evaluate((node) => {
+    const extra = document.createElement("button");
+    extra.type = "button";
+    extra.textContent = "Extra";
+    node.append(extra);
+  });
+  const last = sheet.getByRole("button", { name: "Extra" });
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(button).toBeFocused();
+  // From lg the panel sits beside the page: it takes no focus, and Tab moves on out of it.
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await button.click();
+  await expect(sheet).toBeVisible();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r))));
+  await expect(sheet.locator(":focus")).toHaveCount(0);
+  await close.focus();
+  await page.keyboard.press("Tab");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator(":focus")).toHaveCount(0);
 });
