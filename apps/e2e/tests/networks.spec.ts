@@ -812,7 +812,7 @@ test.describe("the fidant command", () => {
     }
   });
 
-  // The command's relay route, which the loopback stack can't pin (tests/cli-relay.spec.ts). With
+  // The command's relay route, which `pnpm e2e`'s loopback stack can't pin (FID-591). With
   // router-b symmetric the command has no direct route to b1: both routers drop inbound packets
   // nobody asked for, and b1 gets a new public port for every address it sends to, so the port the
   // command learns from b1's STUN or checks is never the one b1 would accept it on. The first
