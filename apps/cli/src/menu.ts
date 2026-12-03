@@ -2,6 +2,8 @@
 // nothing it shows, a link included, stays in the scrollback after it quits.
 // Keys go through menu-state.ts, drawing through menu-view.ts, and the sending
 // through sender.ts. It sends a file or a secret text, and never shows the text or its length.
+// With the relay refused, a link that can't connect directly asks the sender to allow our relay
+// for it (decision 0036): the menu rings the terminal's bell once and says so, and r answers.
 
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
@@ -128,6 +130,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   const messages: string[] = [];
   const speeds = new Map<string, number>();
   const samples = new Map<string, { at: number; bytes: number }>();
+  /** The attempt each link last asked with, so a new ask rings once and a redraw never does. */
+  const asked = new Map<string, string>();
   /** Why the menu ended early, written to stderr once the terminal is restored. */
   let failure: string | undefined;
   let finish: (code: number) => void = () => {};
@@ -187,16 +191,35 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       origin: options.origin,
       signalingUrl: options.signalingUrl,
       relay,
+      // The menu answers the ask to allow our relay for one link (r).
+      asks: true,
       from,
       log,
       onChange(state) {
         senderState = state;
+        noticeAsks(state);
         if (allDelivered(state)) {
           menu = { ...menu, notice: `Every recipient has the ${what}. a adds another, q quits.` };
         }
         redraw();
       },
     });
+
+  /** Rings once and says so when a link newly asks to allow our relay. */
+  const noticeAsks = (state: SenderState) => {
+    for (const recipient of state.recipients) {
+      if (recipient.ask === undefined) {
+        asked.delete(recipient.linkId);
+      } else if (asked.get(recipient.linkId) !== recipient.ask) {
+        asked.set(recipient.linkId, recipient.ask);
+        menu = {
+          ...menu,
+          notice: `${recipient.name}'s link couldn't connect directly. Select it and press r to allow our relay.`,
+        };
+        stdout.write("\x07");
+      }
+    }
+  };
 
   const run = async (command: MenuCommand) => {
     switch (command.type) {
@@ -241,6 +264,11 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         senderState = sender?.state();
         redraw(true);
         break;
+      case "allow":
+        sender?.allow(command.linkId);
+        senderState = sender?.state();
+        redraw(true);
+        break;
       case "copy":
         await copy(command.linkId);
         redraw(true);
@@ -272,6 +300,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
             linkIds: senderState.recipients.map((r) => r.linkId),
             names: senderState.recipients.map((r) => r.name),
             active: senderState.recipients.filter(isActive).map((r) => r.linkId),
+            asking: senderState.recipients.filter((r) => r.ask !== undefined).map((r) => r.linkId),
           }
         : undefined;
       const next = press(menu, key, view);

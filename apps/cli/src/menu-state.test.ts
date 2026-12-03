@@ -289,3 +289,39 @@ test("Esc while sending cancels a pending quit, a pending remove and a shown lin
   assert.equal(keys(sending, [{ char: "s" }, "escape"], busy).state.shown, undefined);
   assert.deepEqual(keys(sending, ["escape", "escape"], busy).commands, []);
 });
+
+test("r on a row that asks allows our relay for that link only", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: [], asking: ["l2"] };
+  assert.deepEqual(keys(sending, ["down", { char: "r" }], view).commands, [
+    { type: "allow", linkId: "l2" },
+  ]);
+  // A row that doesn't ask, the add row, or no ask at all: r does nothing and says nothing.
+  for (const before of [[], ["down", "down"]] as Key[][]) {
+    const { state, commands } = keys(sending, [...before, { char: "r" }], view);
+    assert.deepEqual(commands, []);
+    assert.equal(state.notice, undefined);
+  }
+  const { asking: _, ...quiet } = view;
+  assert.deepEqual(keys(sending, ["down", { char: "r" }], quiet).commands, []);
+});
+
+test("r drops a pending quit or remove, as other keys do", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: ["l1"], asking: ["l2"] };
+  const quit = keys(sending, [{ char: "q" }, { char: "r" }], view);
+  assert.equal(quit.state.quitting, undefined);
+  assert.equal(quit.state.notice, undefined);
+  assert.deepEqual(quit.commands, []);
+  const remove = keys(sending, [{ char: "d" }, "down", { char: "r" }], view);
+  assert.equal(remove.state.removing, undefined);
+  assert.deepEqual(remove.commands, [{ type: "allow", linkId: "l2" }]);
+});
+
+test("r in a name being typed is part of the name", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1"], names: ["Anna"], active: [], asking: ["l1"] };
+  assert.deepEqual(keys(sending, [{ char: "a" }, ...type("Rr r"), "enter"], view).commands, [
+    { type: "add", name: "Rr r" },
+  ]);
+});
