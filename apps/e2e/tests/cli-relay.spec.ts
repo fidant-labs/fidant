@@ -22,7 +22,7 @@ import { download, sha256Hex, test } from "../src/transfer.ts";
 // as `pnpm e2e:networks` has (FID-591).
 //
 // As in cli-send.spec.ts, the command's `--origin` is a recording proxy in front of the stack
-// (decision 0049): its reach check and every signaling frame both ways are recorded as the actor
+// (decision 0049): its floor check and every signaling frame both ways are recorded as the actor
 // "command", scanned by the leak check and checked against the protocol, here with the `host` that
 // carries `turnLinks` and the `refuse` the direct path never sends. Its stdout and stderr are
 // scanned in memory. What stays unrecorded is its peer connection's UDP to the recipient and to
