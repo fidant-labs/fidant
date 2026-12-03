@@ -738,6 +738,16 @@ A page that takes its attempt back on a new socket logs `resumed`, or `resume-re
 - **Copied secrets.** When the recipient copies a shared secret, it goes to the operating system's clipboard, where clipboard history, cloud clipboard sync and other apps can read it. Once a shared secret has been shown, Fidant can't reach it: it can't take it back or clear it from the recipient's screen, memory or clipboard.
 - **No independent audit yet.**
 
+## Planned: request links
+
+Not in use yet. `packages/transfer/src/request.ts` holds the core, for a CI job that sends a file to a person who waits for it (`docs/decisions/0063-send-from-ci.md`, `docs/decisions/0070-request-links-in-the-leak-model.md`):
+
+- The recipient's page makes a link ID and an ECDH P-256 key pair whose private key can't be exported, and shows a request link, `https://fidant.se/a/<link ID>#<public key>`. The fragment holds only the page's public key, the raw uncompressed point as 87 base64url characters, so the request link holds no secret.
+- The job makes its own throwaway pair and is to send its public key to the page in signaling. Each side derives the link secret from its own private key and the other's public key: 256 bits of ECDH shared bits, then HKDF-SHA256 with the link ID's bytes as salt and, as info, `fidant/v1/request` followed by the recipient's public key and then the job's. The secret is 43 base64url characters, like a link's, and the keys, frames and transfer use it as they use a link's secret.
+- The key fingerprint is the first 16 bytes of the SHA-256 of the job's public key, as 22 base64url characters. The job is to print it, and the recipient may compare it in the page. It is computed from a public key, so it is not secret.
+
+No page or command uses it yet, and nothing serves `/a/`. It adds no path, signaling message or trace, so "Every path and its traces" is unchanged. When the request page and the command ship, this document and the pages below describe them.
+
 ## Planned: verified transfers
 
 Not built. Designed in `docs/decisions/0001-e2e-tests-and-leak-model.md`, `0002-evidence-model.md`, `0003-audit-log.md` and `0004-one-store-dynamodb.md`:
