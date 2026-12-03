@@ -1,4 +1,4 @@
-// The Slack app's install, shared by the server, which finishes it, and the /slack page, which
+// The Slack app's install, shared by the server, which finishes it, and the /apps/slack page, which
 // starts it (decision 0032, "The install"). Browser-neutral: no Node imports.
 
 /** The app's public client ID, from its Basic Information page in Slack. */
@@ -14,5 +14,5 @@ export const SLACK_OAUTH_PATH = new URL(SLACK_REDIRECT_URI).pathname;
 export const SLACK_INSTALL_URL = `https://slack.com/oauth/v2/authorize?client_id=${SLACK_CLIENT_ID}&scope=commands&redirect_uri=${encodeURIComponent(SLACK_REDIRECT_URI)}`;
 
 /** The pages the server sends the browser on to, on PUBLIC_ORIGIN. */
-export const SLACK_INSTALLED_PAGE = "/slack/installed";
-export const SLACK_NOT_INSTALLED_PAGE = "/slack/not-installed";
+export const SLACK_INSTALLED_PAGE = "/apps/slack/installed";
+export const SLACK_NOT_INSTALLED_PAGE = "/apps/slack/not-installed";

@@ -945,7 +945,7 @@ export const sv: Messages = {
         body: [
           "Dela en hemlighet eller skicka en fil från en konversation i Slack, utan att klistra in den i Slack. Tre kommandon öppnar Dela en hemlighet eller Skicka en fil, och svaret som bara du ser länkar till sidan. Lägg till appen i din arbetsyta från dess sida.",
         ],
-        link: ["Fidant i Slack", "/slack"],
+        link: ["Fidant i Slack", "/apps/slack"],
       },
       {
         heading: "Kommandot fidant",

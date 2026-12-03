@@ -65,6 +65,12 @@ const moved: Record<string, string> = {
   "/sv/hemlighet": "/sv/skicka/hemlighet",
   "/cli": "/apps/cli",
   "/sv/cli": "/sv/appar/cli",
+  "/slack": "/apps/slack",
+  "/slack/installed": "/apps/slack/installed",
+  "/slack/not-installed": "/apps/slack/not-installed",
+  "/sv/slack": "/sv/appar/slack",
+  "/sv/slack/installerad": "/sv/appar/slack/installerad",
+  "/sv/slack/inte-installerad": "/sv/appar/slack/inte-installerad",
 };
 
 /** Where the build puts a page: pages/index.html for /, pages/<path>/index.html for the rest. */

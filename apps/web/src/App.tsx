@@ -79,7 +79,6 @@ const NAMED: ReadonlyArray<Route> = [
   "terms",
   "security",
   "apps",
-  "slack",
 ];
 
 /** The route of a page's English path, as barePath returns it. */
@@ -93,10 +92,13 @@ export function routeOf(path: string): Route {
   if (/^\/apps\/cli\/?$/.test(path)) {
     return "cli";
   }
-  if (/^\/slack\/installed\/?$/.test(path)) {
+  if (/^\/apps\/slack\/?$/.test(path)) {
+    return "slack";
+  }
+  if (/^\/apps\/slack\/installed\/?$/.test(path)) {
     return "slackInstalled";
   }
-  if (/^\/slack\/not-installed\/?$/.test(path)) {
+  if (/^\/apps\/slack\/not-installed\/?$/.test(path)) {
     return "slackNotInstalled";
   }
   const named = NAMED.find((name) => new RegExp(`^/${name}/?$`).test(path));

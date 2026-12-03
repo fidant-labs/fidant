@@ -127,6 +127,14 @@ test("a moved path or a page's path with a slash is redirected, with its query",
     ["/sv/cli", "/sv/appar/cli"],
     ["/sv/cli/", "/sv/appar/cli"],
     ["/apps/cli/", "/apps/cli"],
+    ["/slack", "/apps/slack"],
+    ["/slack/?a=1", "/apps/slack?a=1"],
+    ["/slack/installed", "/apps/slack/installed"],
+    ["/slack/not-installed/", "/apps/slack/not-installed"],
+    ["/sv/slack", "/sv/appar/slack"],
+    ["/sv/slack/installerad", "/sv/appar/slack/installerad"],
+    ["/sv/slack/inte-installerad?a=1", "/sv/appar/slack/inte-installerad?a=1"],
+    ["/apps/slack/", "/apps/slack"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.statusCode, 301, target);

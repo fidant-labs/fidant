@@ -61,9 +61,9 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/terms": "/villkor",
   "/apps": "/appar",
   "/apps/cli": "/appar/cli",
-  "/slack": "/slack",
-  [SLACK_INSTALLED_PAGE]: "/slack/installerad",
-  [SLACK_NOT_INSTALLED_PAGE]: "/slack/inte-installerad",
+  "/apps/slack": "/appar/slack",
+  [SLACK_INSTALLED_PAGE]: "/appar/slack/installerad",
+  [SLACK_NOT_INSTALLED_PAGE]: "/appar/slack/inte-installerad",
 };
 
 const ENGLISH_PATHS: Readonly<Record<string, string>> = Object.fromEntries(

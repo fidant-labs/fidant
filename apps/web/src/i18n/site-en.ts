@@ -991,7 +991,7 @@ export const en = {
         body: [
           "Share a secret or send a file from a Slack conversation, without pasting it into Slack. Three commands open Share a secret or Send a file, and the reply only you see links to the page. Add the app to your workspace from its page.",
         ],
-        link: ["Fidant in Slack", "/slack"],
+        link: ["Fidant in Slack", "/apps/slack"],
       },
       {
         heading: "The fidant command",

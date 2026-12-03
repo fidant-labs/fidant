@@ -491,7 +491,7 @@ const FOOTER_LINKS: ReadonlyArray<
   ["privacy", "/privacy"],
   ["terms", "/terms"],
   ["security", "/security"],
-  ["slack", "/slack"],
+  ["slack", "/apps/slack"],
 ];
 
 export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme): void }) {

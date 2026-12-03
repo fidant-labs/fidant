@@ -47,6 +47,12 @@ for (const page of [
   "sv/sa-fungerar-det/lamnas-kvar/index",
   "apps/cli/index",
   "sv/appar/cli/index",
+  "apps/slack/index",
+  "apps/slack/installed/index",
+  "apps/slack/not-installed/index",
+  "sv/appar/slack/index",
+  "sv/appar/slack/installerad/index",
+  "sv/appar/slack/inte-installerad/index",
   "404",
   "sv/404",
 ]) {
@@ -272,6 +278,14 @@ test("a trailing slash and the old addresses redirect to the page", async () => 
     ["/sv/cli", "/sv/appar/cli"],
     ["/sv/cli/", "/sv/appar/cli"],
     ["/apps/cli/", "/apps/cli"],
+    ["/slack", "/apps/slack"],
+    ["/slack/?a=1", "/apps/slack?a=1"],
+    ["/slack/installed", "/apps/slack/installed"],
+    ["/slack/not-installed/", "/apps/slack/not-installed"],
+    ["/sv/slack", "/sv/appar/slack"],
+    ["/sv/slack/installerad", "/sv/appar/slack/installerad"],
+    ["/sv/slack/inte-installerad?a=1", "/sv/appar/slack/inte-installerad?a=1"],
+    ["/apps/slack/", "/apps/slack"],
   ] as const) {
     const res = await page(path);
     assert.equal(res.status, 301, path);

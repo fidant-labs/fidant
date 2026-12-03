@@ -13,6 +13,12 @@ const MOVED = {
   "/sv/hemlighet": "/sv/skicka/hemlighet",
   "/cli": "/apps/cli",
   "/sv/cli": "/sv/appar/cli",
+  "/slack": "/apps/slack",
+  "/slack/installed": "/apps/slack/installed",
+  "/slack/not-installed": "/apps/slack/not-installed",
+  "/sv/slack": "/sv/appar/slack",
+  "/sv/slack/installerad": "/sv/appar/slack/installerad",
+  "/sv/slack/inte-installerad": "/sv/appar/slack/inte-installerad",
 };
 const PAGES = [
   "/",
@@ -38,9 +44,9 @@ const PAGES = [
   "/terms",
   "/apps",
   "/apps/cli",
-  "/slack",
-  "/slack/installed",
-  "/slack/not-installed",
+  "/apps/slack",
+  "/apps/slack/installed",
+  "/apps/slack/not-installed",
   "/sv",
   "/sv/skicka",
   "/sv/skicka/fil",
@@ -64,9 +70,9 @@ const PAGES = [
   "/sv/villkor",
   "/sv/appar",
   "/sv/appar/cli",
-  "/sv/slack",
-  "/sv/slack/installerad",
-  "/sv/slack/inte-installerad",
+  "/sv/appar/slack",
+  "/sv/appar/slack/installerad",
+  "/sv/appar/slack/inte-installerad",
 ];
 // The send page posts a link through Slack's response_url (decision 0032, "The post").
 const SEND = [
