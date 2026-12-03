@@ -599,7 +599,7 @@ export const en = {
             ],
             [
               "",
-              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: the link ID while that page's connection is open.",
+              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: the link ID and the page's attempt ID while its connection is open, and how many pages wait from its address.",
             ],
           ],
         },

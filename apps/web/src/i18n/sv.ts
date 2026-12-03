@@ -599,7 +599,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: länkens ID medan sidans anslutning är öppen.",
+              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: länkens ID och sidans försöks-ID medan dess anslutning är öppen, och hur många sidor som väntar från dess adress.",
             ],
           ],
         },
