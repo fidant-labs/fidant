@@ -1,5 +1,5 @@
 // `fidant <file>` without the menu (--print-links, 0061): one plain link, or one per `--to` name
-// (0063), each sent to the first browser that opens it, with the file or a secret text. A view
+// (0070), each sent to the first browser that opens it, with the file or a secret text. A view
 // of the sender in sender.ts.
 
 import {
@@ -102,7 +102,7 @@ type Tracked = {
 /**
  * Sends the file at `path`, or the secret `text`, on one link per name (or one unnamed link),
  * each to the first browser that opens it. Each recipient ends on its own; a link that ends
- * other than delivered is removed while the others go on (0063). Resolves once every
+ * other than delivered is removed while the others go on (0070). Resolves once every
  * recipient has ended, with their outcomes in `names` order.
  */
 export async function send(options: SendOptions): Promise<SendResult[]> {

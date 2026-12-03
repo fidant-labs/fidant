@@ -8,7 +8,7 @@ import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command (apps/cli) is a sender itself: with -y --print-links it prints one
-// link on stdout, or one `name<TAB>link` line per --to name (decisions 0061 and 0063), and sends
+// link on stdout, or one `name<TAB>link` line per --to name (decisions 0061 and 0070), and sends
 // the file over WebRTC to the receive page that opens it (decision 0041). The command is a Node
 // process, not a browser, so its `--origin` is a recording proxy in front of the stack
 // (0001's "Signaling frames" point, decision 0049): its floor check and every signaling frame
@@ -161,7 +161,7 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
   }
 });
 
-// With several --to names (decision 0063) the command makes one link per name and prints them as
+// With several --to names (decision 0070) the command makes one link per name and prints them as
 // `name<TAB>link` lines in --to order. Each recipient ends on its own: a declined link leaves the
 // next `host` while the other recipient goes on, and the run ends once both have ended, with the
 // declined code (20) since one was declined and the other delivered.
@@ -222,7 +222,7 @@ test("the fidant command sends to two named recipients and combines how they end
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 
     const ended = await command.exited;
-    // 20: one declined, the other delivered (docs/decisions/0063-several-recipients-without-the-menu.md).
+    // 20: one declined, the other delivered (docs/decisions/0070-several-recipients-without-the-menu.md).
     expect(ended.code, ended.stderr).toBe(20);
     // Each link goes to stdout once, on its name's line, and nowhere else the command writes.
     expect(ended.stdout).toBe(`Anna\t${printed[0]}\nBuild box\t${printed[1]}\n`);

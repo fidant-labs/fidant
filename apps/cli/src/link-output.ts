@@ -1,7 +1,7 @@
 // Where the command hands its link over (decision 0061): to the menu, which copies it after `c`
 // or shows it after `s`, or on stdout, which only --print-links allows, only into a pipe or a file, and in
 // CI only into a file. Decided before the file or a piped secret is read and before any request.
-// Several `--to` names print one `name<TAB>link` line each (0063), once namesProblem passes them.
+// Several `--to` names print one `name<TAB>link` line each (0070), once namesProblem passes them.
 
 import { MAX_LINKS } from "@fidant/protocol";
 import { MAX_NAME } from "./menu-state.ts";
@@ -65,7 +65,7 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
 const CONTROL = /[\p{Cc}\p{Cf}]/u;
 
 /**
- * Why the `--to` names, as given, can't be printed as `name<TAB>link` lines (0063), or undefined.
+ * Why the `--to` names, as given, can't be printed as `name<TAB>link` lines (0070), or undefined.
  * Each name is checked for control and format characters as given, and trimmed for the rest.
  * The message names no name: one with a control character would act on the terminal.
  */

@@ -134,7 +134,7 @@ export const linkPlaceholder = "<link>";
 /**
  * One capture per line of a command's output, at points such as `command stdout:1` and
  * `command stderr:3`, after `prefix`. The command prints each link on stdout once (decisions 0041
- * and 0063), so the first exact copy of each of `links` there is replaced with `linkPlaceholder`
+ * and 0070), so the first exact copy of each of `links` there is replaced with `linkPlaceholder`
  * before the scan. A second copy, or a link's secret on its own anywhere, is still found. stderr
  * is never masked.
  * A final newline ends the last line rather than starting an empty one.

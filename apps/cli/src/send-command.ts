@@ -1,5 +1,5 @@
 // The terminal side of `fidant <file>` without the menu (--print-links, 0061): prints the link,
-// or one name<TAB>link line per --to name (0063), on stdout and status and progress on stderr,
+// or one name<TAB>link line per --to name (0070), on stdout and status and progress on stderr,
 // and turns the outcomes into one exit code. For a secret text it prints no progress, since that
 // would show the secret's length, and never the secret itself. A frame version mismatch gets the
 // menu's words (menu-view.ts), as a sentence.
@@ -188,7 +188,7 @@ export function exitCodeFor(outcome: SendOutcome): number {
 }
 
 /**
- * The run's exit code for every recipient's outcome (docs/decisions/0063-several-recipients-without-the-menu.md):
+ * The run's exit code for every recipient's outcome (docs/decisions/0070-several-recipients-without-the-menu.md):
  * 0 only when every one was delivered, else the most severe of their codes.
  */
 export function combinedExitCode(outcomes: readonly SendOutcome[]): number {

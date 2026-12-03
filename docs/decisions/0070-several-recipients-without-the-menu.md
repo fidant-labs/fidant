@@ -1,4 +1,4 @@
-# 0063: Several recipients without the menu
+# 0070: Several recipients without the menu
 
 - Status: Accepted
 - Date: 2026-12-03

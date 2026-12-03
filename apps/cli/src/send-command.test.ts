@@ -216,7 +216,7 @@ test("without an upgrade given, the hint is for how this copy was installed (a c
   assert.equal(run.out.length, 1, "stdout holds only the link");
 });
 
-test("several recipients exit 0 only when all were delivered, else failed > declined > timeout (0063)", () => {
+test("several recipients exit 0 only when all were delivered, else failed > declined > timeout (0070)", () => {
   const cases: [SendOutcome[], number][] = [
     [["delivered"], 0],
     [["delivered", "delivered", "delivered"], 0],

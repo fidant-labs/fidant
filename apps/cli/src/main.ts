@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // fidant <file>: sends the file itself over WebRTC, from a menu in an interactive
 //   terminal (menu.ts, FID-522) or, with --print-links, with one link printed on stdout, or one
-//   name<TAB>link line per --to (send.ts, 0063). Without the menu and without --print-links it
+//   name<TAB>link line per --to (send.ts, 0070). Without the menu and without --print-links it
 //   prints nothing and stops (0061).
 // fidant --secret: sends a secret text the same two ways (FID-536). The secret comes from a
 //   pipe, read to its end, or from a hidden prompt on the terminal (secret-input.ts), never
@@ -235,7 +235,7 @@ const output = linkOutput({
 if ("problem" in output) {
   usageError(output.problem);
 }
-// Printed names become name<TAB>link lines (0063), so they are checked as given, before the file
+// Printed names become name<TAB>link lines (0070), so they are checked as given, before the file
 // or a piped secret is read and before any request. The menu keeps its own rules.
 if (output.output === "print") {
   const problem = namesProblem(given);

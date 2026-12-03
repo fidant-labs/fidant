@@ -21,7 +21,7 @@ export const EXIT = {
 
 /**
  * Without the menu, the run's code when recipients end differently, most severe first; 0 only
- * when every recipient's checksum matched (docs/decisions/0063-several-recipients-without-the-menu.md).
+ * when every recipient's checksum matched (docs/decisions/0070-several-recipients-without-the-menu.md).
  * Ranked by what each end asks of a person: a failure needs someone to look into it, a decline
  * is the recipient's choice that a retry won't change, and a timeout is the only end a retry may fix.
  */

@@ -7,7 +7,7 @@ import type { ObservationRecord } from "./observations.ts";
 
 // The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
 // checkout, which sends the file itself and, with --print-links, prints one link on stdout, or one
-// `name<TAB>link` line per --to name (decisions 0041, 0061 and 0063). A spec runs
+// `name<TAB>link` line per --to name (decisions 0041, 0061 and 0070). A spec runs
 // it through the `recordingProxy` fixture, so its floor check and signaling are recorded (0049).
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
