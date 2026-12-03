@@ -554,12 +554,6 @@ export function attachSignaling(
       const guestPeer = peers.get(guest);
       const attempt = guestPeer?.attempt;
       if (!guestPeer || attempt === undefined) {
-        // Never expected; ends the park so it can't keep the link or a slot.
-        if (guestPeer) {
-          unpark(link, guestPeer);
-        } else {
-          waiting.delete(link);
-        }
         continue;
       }
       unpark(link, guestPeer);
