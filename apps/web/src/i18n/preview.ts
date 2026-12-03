@@ -19,6 +19,8 @@ export type PageHead = {
   script?: { src: string; sv?: string | undefined };
   /** The page rendered at build time. */
   markup?: string;
+  /** Scripts the page imports as it starts, fetched beside the main script instead of after it. */
+  preload?: readonly string[];
 };
 
 /** A copy of the built index.html with this page's head, text and markup; link previews and crawlers read only this. */
@@ -46,6 +48,9 @@ export function pageHtml(html: string, page: PageHead): string {
       `<link rel="alternate" hreflang="sv" href="${url("sv")}" />`,
       `<link rel="alternate" hreflang="x-default" href="${url("en")}" />`,
     );
+  }
+  for (const src of page.preload ?? []) {
+    tags.push(`<link rel="modulepreload" crossorigin href="${attribute(src)}" />`);
   }
   const english = `<meta name="description" content="${attribute(MESSAGES.en.footer.tagline)}" />`;
   let out = replaceOnce(html, `<html lang="en">`, `<html lang="${page.lang}">`);

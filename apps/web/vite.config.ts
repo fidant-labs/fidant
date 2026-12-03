@@ -57,6 +57,29 @@ export default defineConfig({
           throw new Error("pages: expected index.html in the bundle");
         }
         const shell = index.source;
+        const chunks = Object.values(bundle).flatMap((file) =>
+          file.type === "chunk" ? [file] : [],
+        );
+        /** The script files of these modules and of what they import, apart from those the shell loads. */
+        const preload = (...modules: string[]): string[] => {
+          const files = new Set<string>();
+          const add = (file: string) => {
+            if (!files.has(file) && !shell.includes(`/${file}"`)) {
+              files.add(file);
+              for (const next of chunks.find((c) => c.fileName === file)?.imports ?? []) {
+                add(next);
+              }
+            }
+          };
+          for (const module of modules) {
+            const chunk = chunks.find((c) => c.facadeModuleId === join(root, "src", module));
+            if (!chunk) {
+              throw new Error(`pages: no chunk of its own for src/${module}`);
+            }
+            add(chunk.fileName);
+          }
+          return [...files].map((file) => `/${file}`);
+        };
         const emit = (fileName: string, source: string) =>
           this.emitFile({ type: "asset", fileName, source });
         const prepaint = this.emitFile({
@@ -91,9 +114,22 @@ export default defineConfig({
                 throw new Error(`pages: ${path} has no Swedish address in SWEDISH_PATHS`);
               }
               const sv = lang === "en" ? localizedPath(path, "sv") : undefined;
+              // The modules App's loadRoute loads for this path, and the page's language.
+              const route = path.startsWith("/send")
+                ? ["send/SendPage.tsx"]
+                : path.startsWith("/how")
+                  ? ["how/HowPage.tsx", `i18n/${lang}.ts`]
+                  : [];
               emit(
                 `pages${local === "/" ? "" : local}/index.html`,
-                pageHtml(shell, { lang, ...page, image: "preview.png", path, script: { src, sv } }),
+                pageHtml(shell, {
+                  lang,
+                  ...page,
+                  image: "preview.png",
+                  path,
+                  script: { src, sv },
+                  preload: preload(`i18n/site-${lang}.ts`, ...route),
+                }),
               );
               const url = pageUrl(path, lang);
               if (!pages.some((listed) => listed.url === url)) {
@@ -104,7 +140,13 @@ export default defineConfig({
             const missing = renderPage(NOT_FOUND, lang);
             emit(
               lang === "en" ? "pages/404.html" : "pages/sv/404.html",
-              pageHtml(shell, { lang, ...missing, image: "preview.png", script: { src } }),
+              pageHtml(shell, {
+                lang,
+                ...missing,
+                image: "preview.png",
+                script: { src },
+                preload: preload(`i18n/site-${lang}.ts`),
+              }),
             );
             const t = MESSAGES[lang];
             emit(
@@ -115,6 +157,7 @@ export default defineConfig({
                 description: t.preview.receiveDescription,
                 ogTitle: t.preview.receiveTitle,
                 image: "preview-receive.png",
+                preload: preload("receive/ReceivePage.tsx"),
               }),
             );
           }
