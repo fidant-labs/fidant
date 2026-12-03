@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  HANDOFF_DROP,
   HANDOFF_FILE,
   HANDOFF_NAME_HEADER,
   HANDOFF_SESSION,
@@ -186,7 +187,7 @@ test("stray requests without a token to guess never end the handoff", async () =
     const right = { authorization: `Bearer ${handoff.token}` };
     const evil = "https://evil.test";
     const stray: { method?: string; path?: string; headers?: Record<string, string> }[] = [];
-    for (const path of [HANDOFF_SESSION, HANDOFF_FILE]) {
+    for (const path of [HANDOFF_SESSION, HANDOFF_FILE, HANDOFF_DROP]) {
       stray.push(
         { path, headers: { ...right, host: `rebound.test:${handoff.port}` } },
         { path, headers: { ...right, host: `localhost:${handoff.port}` } },
@@ -204,7 +205,7 @@ test("stray requests without a token to guess never end the handoff", async () =
       { path: "/file/", headers: { authorization: `Bearer ${newToken()}` } },
       { path: "/favicon.ico" },
     );
-    assert.equal(stray.length, 20);
+    assert.equal(stray.length, 28);
     for (const options of stray) {
       const reply = await send(handoff.port, options);
       assert.ok(reply.status === 204 || reply.status >= 400, JSON.stringify(options));
@@ -299,7 +300,7 @@ test("preflights never count, on either path", async () => {
   const handoff = await start();
   try {
     for (let i = 0; i < MAX_REFUSALS + 2; i++) {
-      for (const path of [HANDOFF_SESSION, HANDOFF_FILE]) {
+      for (const path of [HANDOFF_SESSION, HANDOFF_FILE, HANDOFF_DROP]) {
         const reply = await send(handoff.port, { method: "OPTIONS", path });
         assert.equal(reply.status, 204);
         assert.equal(reply.headers["access-control-allow-origin"], ORIGIN);
@@ -318,8 +319,8 @@ test("another method gets 405 before any token is read, and uses up none", async
   try {
     const right = { authorization: `Bearer ${handoff.token}` };
     for (let i = 0; i < MAX_REFUSALS; i++) {
-      for (const method of ["POST", "PUT"]) {
-        for (const path of [HANDOFF_SESSION, HANDOFF_FILE]) {
+      for (const method of ["POST", "PUT", "DELETE"]) {
+        for (const path of [HANDOFF_SESSION, HANDOFF_FILE, HANDOFF_DROP]) {
           const reply = await send(handoff.port, { method, path, headers: right });
           assert.equal(reply.status, 405, `${method} ${path}`);
           assert.equal(reply.headers.allow, "GET");
@@ -331,10 +332,13 @@ test("another method gets 405 before any token is read, and uses up none", async
     assert.equal(await state(handoff.done), "pending");
     const session = await trade(handoff.port, handoff.token);
     const auth = { authorization: `Bearer ${session}` };
-    for (const method of ["POST", "PUT"]) {
-      const reply = await send(handoff.port, { method, headers: auth });
-      assert.equal(reply.status, 405);
-      assert.equal(reply.body, "");
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      for (const path of [HANDOFF_FILE, HANDOFF_DROP]) {
+        const reply = await send(handoff.port, { method, path, headers: auth });
+        assert.equal(reply.status, 405, `${method} ${path}`);
+        assert.equal(reply.headers.allow, "GET");
+        assert.equal(reply.body, "");
+      }
     }
     const reply = await send(handoff.port, { headers: auth });
     assert.equal(reply.status, 200);
@@ -572,6 +576,168 @@ test("a read error while handing the file over ends the handoff as failed", asyn
     assert.equal(reply.complete, false);
     assert.equal(await handoff.done, "failed");
     assert.deepEqual(handoff.failure, { during: "read", reason: "EIO" });
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("the preflight for /drop answers as the one for /file", async () => {
+  const handoff = await start();
+  try {
+    const file = await send(handoff.port, { method: "OPTIONS", path: HANDOFF_FILE });
+    const drop = await send(handoff.port, { method: "OPTIONS", path: HANDOFF_DROP });
+    assert.equal(drop.status, 204);
+    assert.equal(drop.body, "");
+    for (const header of [
+      "access-control-allow-origin",
+      "access-control-allow-methods",
+      "access-control-allow-headers",
+      "access-control-allow-private-network",
+      "access-control-max-age",
+      "cache-control",
+      "vary",
+    ]) {
+      assert.equal(drop.headers[header], file.headers[header], header);
+    }
+    assert.equal(drop.headers["access-control-allow-origin"], ORIGIN);
+    assert.equal(drop.headers["access-control-allow-methods"], "GET");
+    assert.equal(drop.headers["access-control-allow-headers"], "authorization");
+    assert.equal(drop.headers["access-control-allow-private-network"], "true");
+    assert.equal(drop.headers["access-control-max-age"], "60");
+    assert.equal(await state(handoff.done), "pending");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("a drop with the session token ends the handoff as dropped", async () => {
+  const handoff = await start();
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const auth = { authorization: `Bearer ${session}` };
+    const reply = await send(handoff.port, { path: HANDOFF_DROP, headers: auth });
+    assert.equal(reply.status, 204);
+    assert.equal(reply.body, "");
+    assert.equal(reply.headers["access-control-allow-origin"], ORIGIN);
+    assert.equal(reply.headers.vary, "origin");
+    assert.equal(reply.headers["cache-control"], "no-store");
+    assert.equal(await handoff.done, "dropped");
+    // Ended: neither the file nor a second drop gets anything now.
+    for (const path of [HANDOFF_FILE, HANDOFF_DROP]) {
+      const late = await send(handoff.port, { path, headers: auth });
+      assert.equal(late.status, 403, path);
+      assert.equal(late.body, "", path);
+    }
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("a drop while the file is on its way cuts it and never ends as handed", {
+  timeout: 10_000,
+}, async () => {
+  // Larger than the loopback socket buffers, so the download stays under way while unread.
+  const big = Buffer.alloc(32 * 1024 * 1024, 5);
+  const bigPath = join(dir, "dropped.bin");
+  await writeFile(bigPath, big);
+  const handoff = await startFor(bigPath, "dropped.bin");
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const auth = { authorization: `Bearer ${session}` };
+    let markDropped: () => void = () => {};
+    const dropped = new Promise<void>((resolve) => {
+      markDropped = resolve;
+    });
+    let received = 0;
+    const cut = new Promise<{ complete: boolean }>((resolve, reject) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port: handoff.port,
+          path: HANDOFF_FILE,
+          headers: { host: `127.0.0.1:${handoff.port}`, origin: ORIGIN, ...auth },
+        },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          // Unread until the drop has been answered, so the command waits on back-pressure.
+          res.pause();
+          res.on("error", () => {});
+          res.on("data", (chunk: Buffer) => {
+            received += chunk.length;
+          });
+          res.on("close", () => resolve({ complete: res.complete }));
+          dropped.then(() => res.resume(), reject);
+        },
+      );
+      req.on("error", () => {});
+      req.end();
+    });
+    // Let the answer's headers arrive and the command fill the socket.
+    await delay(100);
+    assert.equal(await state(handoff.done), "pending");
+    const reply = await send(handoff.port, { path: HANDOFF_DROP, headers: auth });
+    assert.equal(reply.status, 204);
+    assert.equal(reply.body, "");
+    markDropped();
+    assert.equal(await handoff.done, "dropped");
+    const download = await cut;
+    assert.equal(download.complete, false);
+    assert.ok(received < big.length, `${received} of ${big.length}`);
+  } finally {
+    await handoff.close();
+    await rm(bigPath, { force: true });
+  }
+});
+
+test("a drop without the session token is refused and counts", async () => {
+  const handoff = await start();
+  try {
+    // Before any trade: no token, and the address token, are both wrong tokens for /drop.
+    const before = [{}, { authorization: `Bearer ${handoff.token}` }];
+    for (const headers of before) {
+      const reply = await send(handoff.port, { path: HANDOFF_DROP, headers });
+      assert.equal(reply.status, 403);
+      assert.equal(reply.body, "");
+      assert.equal(reply.headers["access-control-allow-origin"], undefined);
+    }
+    assert.equal(await state(handoff.done), "pending");
+    await trade(handoff.port, handoff.token);
+    const after = [
+      { authorization: `Bearer ${handoff.token}` },
+      { authorization: `Bearer ${newToken()}` },
+    ];
+    assert.equal(before.length + after.length + 1, MAX_REFUSALS);
+    for (const headers of after) {
+      const reply = await send(handoff.port, { path: HANDOFF_DROP, headers });
+      assert.equal(reply.status, 403);
+      assert.equal(reply.body, "");
+    }
+    assert.equal(await state(handoff.done), "pending");
+    // The fifth wrong token, on /file, ends it: both paths count toward one limit.
+    const last = await send(handoff.port, { headers: {} });
+    assert.equal(last.status, 403);
+    assert.equal(await handoff.done, "refused");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("a drop after the file was handed changes nothing and doesn't count", async () => {
+  const handoff = await start();
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await send(handoff.port, { headers: { authorization: `Bearer ${session}` } });
+    assert.equal(reply.status, 200);
+    assert.equal(await handoff.done, "handed");
+    for (let i = 0; i < MAX_REFUSALS + 1; i++) {
+      const late = await send(handoff.port, {
+        path: HANDOFF_DROP,
+        headers: { authorization: `Bearer ${i % 2 ? session : newToken()}` },
+      });
+      assert.equal(late.status, 403);
+      assert.equal(late.body, "");
+    }
+    assert.equal(await handoff.done, "handed");
   } finally {
     await handoff.close();
   }

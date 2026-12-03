@@ -1,4 +1,12 @@
-import { barText, choose, continueToLinks, expect, makeName, test } from "../src/fixtures.ts";
+import {
+  barText,
+  choose,
+  continueToLinks,
+  expect,
+  makeName,
+  ownScripts,
+  test,
+} from "../src/fixtures.ts";
 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
@@ -214,12 +222,36 @@ test.describe("in a Swedish browser", () => {
     expect(seen.filter(([path, hidden]) => path === "/" && !hidden)).toEqual([]);
   });
 
+  test("/ and /how/encryption download only the Swedish text", async ({ page }) => {
+    const scripts = ownScripts(page);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/sv$/);
+    await page.goto("/how/encryption");
+    await expect(page).toHaveURL(/\/sv\/sa-fungerar-det\/kryptering$/);
+    await expect(page.locator("main h1")).toBeVisible();
+    expect(scripts).toContain("site-sv");
+    expect(scripts).toContain("sv");
+    expect(scripts).not.toContain("site-en");
+    expect(scripts).not.toContain("en");
+  });
+
   test("a stored choice of English keeps the English page", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("lang", "en"));
     await page.goto("/about");
     await expect(page).toHaveURL(/\/about$/);
     await expect(page.locator("main h1")).toHaveText("About Fidant");
   });
+});
+
+test("an English visitor preloads and loads the English text once", async ({ page }) => {
+  const scripts = ownScripts(page);
+  await page.goto("/how/encryption");
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page.locator('link[rel="modulepreload"][href*="/site-en-"]')).toHaveCount(1);
+  expect(scripts.filter((s) => s === "site-en")).toHaveLength(1);
+  expect(scripts.filter((s) => s === "en")).toHaveLength(1);
+  expect(scripts).not.toContain("site-sv");
+  expect(scripts).not.toContain("sv");
 });
 
 test("switching language while sharing keeps the share, and the recipient still gets it", async ({
@@ -231,6 +263,7 @@ test("switching language while sharing keeps the share, and the recipient still 
   const text = `language-switch-${makeName(leaks, canary, "text")}`;
   leaks.watchContent("text", text);
   const { page: sender } = await actor("sender");
+  const scripts = ownScripts(sender);
   await sender.goto("/send/secret");
   await sender.getByLabel("Your secret").fill(text);
   await continueToLinks(sender);
@@ -240,8 +273,10 @@ test("switching language while sharing keeps the share, and the recipient still 
   leaks.watchKey("link secret", new URL(link).hash.slice(1));
 
   await sender.evaluate(() => Object.assign(window, { notReloaded: true }));
+  expect(scripts).not.toContain("site-sv");
   await choose(sender, "Language", "Svenska");
   await expect(sender).toHaveURL(/\/sv\/skicka\/hemlighet$/);
+  expect(scripts).toContain("site-sv");
   await expect(sender.locator("html")).toHaveAttribute("lang", "sv");
   expect(await sender.evaluate(() => "notReloaded" in window)).toBe(true);
   await expect(sender.getByLabel(`Länk till ${name}`, { exact: true })).toHaveText(link);
@@ -265,6 +300,21 @@ test("back after a language switch shows the earlier page in the new language", 
   await expect(page.locator("main h1")).toHaveText("Integritet");
   await page.locator("header nav").getByRole("link", { name: "Skicka", exact: true }).click();
   await expect(page).toHaveURL(/\/sv\/skicka$/);
+});
+
+test("back pressed at once after a language switch shows the earlier page in the new language", async ({
+  page,
+}) => {
+  await page.goto("/privacy");
+  await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
+  await expect(page).toHaveURL(/\/how$/);
+  await page.getByRole("button", { name: /^Language/ }).click();
+  await page.getByRole("menuitemradio", { name: "Svenska" }).evaluate((item: HTMLElement) => {
+    item.click();
+    history.back();
+  });
+  await expect(page).toHaveURL(/\/sv\/integritet$/);
+  await expect(page.locator("main h1")).toHaveText("Integritet");
 });
 
 test("every internal link on a Swedish page leads to a Swedish page", async ({ page, request }) => {

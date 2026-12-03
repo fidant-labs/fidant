@@ -6,6 +6,10 @@
 // GET /file from 127.0.0.1 with the session token, takes the response as the
 // chosen file and sends it as usual. Nothing here talks to Fidant's servers.
 //
+// When the person picks another file, adds a link or starts a new send first, the page tells the
+// command with GET /drop and the session token (decision 0052). The command then cuts a GET /file
+// answer still on its way, answers an empty 204 and ends the handoff as "dropped".
+//
 // The token in the address works once (decision 0042): other users of the
 // machine can read it in the process list. A second use of it means someone
 // else traded it, so the command stops. A request is answered only with the
@@ -21,6 +25,7 @@ import type { FileHandle } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
+  HANDOFF_DROP,
   HANDOFF_FILE,
   HANDOFF_NAME_HEADER,
   HANDOFF_SESSION,
@@ -48,10 +53,11 @@ export interface HandoffOptions {
 /**
  * How a handoff ended: the file was handed over in full, too many wrong or missing tokens came, the
  * address token was used a second time, which means someone else may have the file, the file
- * changed while it was read, so the page got a cut answer instead of it, or reading the file or the
- * server itself failed (`Handoff.failure` says which and why).
+ * changed while it was read, so the page got a cut answer instead of it, reading the file or the
+ * server itself failed (`Handoff.failure` says which and why), or the page said with the session
+ * token that it took another file. The first end stays: no end replaces another.
  */
-export type HandoffEnd = "handed" | "refused" | "reused" | "changed" | "failed";
+export type HandoffEnd = "handed" | "refused" | "reused" | "changed" | "failed" | "dropped";
 
 /** Why a handoff ended "failed": reading the file, or the server after it listened, and the error's code. */
 export interface HandoffFailure {
@@ -63,7 +69,7 @@ export interface Handoff {
   port: number;
   /** The token in the address. It works for one GET /session only. */
   token: string;
-  /** Settles once the file was handed over in full, after too many wrong or missing tokens, on a reuse, a change or a failure. */
+  /** Settles once the file was handed over in full, after too many wrong or missing tokens, on a reuse, a change, a failure or a drop. */
   done: Promise<HandoffEnd>;
   /** Set when the handoff ended "failed". */
   readonly failure: HandoffFailure | undefined;
@@ -88,6 +94,8 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   let refusals = 0;
   let handed = false;
   let ended = false;
+  // The GET /file answer on its way, which a drop cuts.
+  let fileAnswer: ServerResponse | undefined;
   let failure: HandoffFailure | undefined;
   let settle: (end: HandoffEnd) => void = () => {};
   const done = new Promise<HandoffEnd>((resolve) => {
@@ -96,7 +104,11 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
 
   const server: Server = createServer((req, res) => handle(req, res));
 
+  /** Ends the handoff once: later requests get 403, and a later end changes nothing. */
   function end(how: HandoffEnd) {
+    if (ended) {
+      return;
+    }
     ended = true;
     settle(how);
   }
@@ -129,15 +141,16 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
 
   // Only a wrong or missing token counts toward MAX_REFUSALS, since only a token can be
   // guessed. A wrong Host, path, Origin or method, a preflight, a request after the end and a
-  // second fetch while the file is on its way never do, so a stray request from another page
-  // or program can't end the handoff before its own page takes the file.
+  // second fetch while the file is on its way never do, and neither does a drop with the session
+  // token, so a stray request from another page or program can't end the handoff before its own
+  // page takes the file.
   function handle(req: IncomingMessage, res: ServerResponse) {
     const { port } = server.address() as AddressInfo;
     // Only this server's own name: a page whose host name points at 127.0.0.1 is refused.
     if (req.headers.host !== `127.0.0.1:${port}`) {
       return answer(res, 421);
     }
-    if (req.url !== HANDOFF_SESSION && req.url !== HANDOFF_FILE) {
+    if (req.url !== HANDOFF_SESSION && req.url !== HANDOFF_FILE && req.url !== HANDOFF_DROP) {
       return answer(res, 404);
     }
     if (req.headers.origin !== options.origin || ended) {
@@ -183,7 +196,11 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       return;
     }
     if (!session || !sameToken(given, session)) {
+      // Before any trade this includes the address token, on /file and /drop alike.
       return refuse(res);
+    }
+    if (req.url === HANDOFF_DROP) {
+      return drop(res, cors);
     }
     if (handed) {
       // The right session token while the file is on its way: the page asked again. Not a guess.
@@ -199,7 +216,9 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
     });
     // At once, so a page whose file changed always sees this answer cut short, however small.
     res.flushHeaders();
+    fileAnswer = res;
     res.on("close", () => {
+      fileAnswer = undefined;
       if (res.writableFinished) {
         end("handed");
       } else {
@@ -213,6 +232,21 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       res.destroy();
       fail("read", error);
     });
+  }
+
+  /**
+   * The page took another file (decision 0052). The handoff ends at once, so later requests get
+   * 403 and no other end can replace this one, and a GET /file answer still on its way is cut, so
+   * the page never takes it as the file. The end settles only once the 204 has gone out, so closing
+   * the server after it can't cut the answer.
+   */
+  function drop(res: ServerResponse, cors: Record<string, string>) {
+    ended = true;
+    fileAnswer?.destroy();
+    const dropped = () => settle("dropped");
+    res.once("finish", dropped);
+    res.once("close", dropped);
+    res.writeHead(204, cors).end();
   }
 
   /** Waits until the answer takes more bytes or closes. */

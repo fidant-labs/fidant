@@ -204,11 +204,11 @@ test.describe("pages of different versions", () => {
     await recipient.goto(link);
 
     await expect(
-      recipient.getByRole("heading", { name: "The sender's page is out of date" }),
+      recipient.getByRole("heading", { name: "The sender's Fidant is out of date" }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       recipient.getByText(
-        "Nothing is wrong with the file. Ask the sender to reload their page and send you a new link.",
+        "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or update the fidant command, and send you a new link.",
       ),
     ).toBeVisible();
     await expect(

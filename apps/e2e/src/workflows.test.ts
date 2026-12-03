@@ -97,6 +97,24 @@ test("every nightly leg runs the suite with FIDANT_E2E_LEAK_FULL=1 passed throug
   );
 });
 
+test("nightly's report job needs every other nightly job and reports any that failed or was cancelled", () => {
+  const jobs = parse("nightly.yml").jobs as Record<
+    string,
+    { needs?: string | string[]; if?: string }
+  >;
+  const report = jobs.report;
+  assert.ok(report, "no report job");
+  const needs = typeof report.needs === "string" ? [report.needs] : (report.needs ?? []);
+  const others = Object.keys(jobs).filter((id) => id !== "report");
+  assert.deepEqual(
+    [...needs].sort(),
+    others.sort(),
+    "a nightly job that fails would open no issue",
+  );
+  assert.match(report.if ?? "", /contains\(needs\.\*\.result, 'failure'\)/);
+  assert.match(report.if ?? "", /contains\(needs\.\*\.result, 'cancelled'\)/);
+});
+
 test("deploy-infra.yml skips a push that changes only Markdown under apps/infra, and no infra code reads Markdown", () => {
   assert.deepEqual(parse("deploy-infra.yml").on, {
     push: {
