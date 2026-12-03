@@ -59,10 +59,18 @@ const handoffPageHeaders = {
 
 /** Lowercase segments only, so a redirect built from it can never name another host. */
 const pagePath = /^(?:\/[a-z]+(?:-[a-z]+)*)*\/?$/;
-const moved: Record<string, string> = {
+export const moved: Readonly<Record<string, string>> = {
   "/technical": "/how",
   "/secret": "/send/secret",
   "/sv/hemlighet": "/sv/skicka/hemlighet",
+  "/cli": "/apps/cli",
+  "/sv/cli": "/sv/appar/cli",
+  "/slack": "/apps/slack",
+  "/slack/installed": "/apps/slack/installed",
+  "/slack/not-installed": "/apps/slack/not-installed",
+  "/sv/slack": "/sv/appar/slack",
+  "/sv/slack/installerad": "/sv/appar/slack/installerad",
+  "/sv/slack/inte-installerad": "/sv/appar/slack/inte-installerad",
 };
 
 /** Where the build puts a page: pages/index.html for /, pages/<path>/index.html for the rest. */

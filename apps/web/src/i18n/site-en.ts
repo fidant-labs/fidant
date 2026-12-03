@@ -1,4 +1,4 @@
-// English text, apart from the technical text of /how and /cli in en.ts. site-sv.ts must have the same keys;
+// English text, apart from the technical text of /how and /apps/cli in en.ts. site-sv.ts must have the same keys;
 // messages.test.ts checks it.
 // Plain strings, or functions for text with numbers or names in it.
 
@@ -243,7 +243,7 @@ const traces: TraceTexts = {
   },
 };
 
-// The Slack app's rows under "What our server and the CDN see", which /slack shows too.
+// The Slack app's rows under "What our server and the CDN see", which /apps/slack shows too.
 const slackFacts = {
   command: [
     "A Slack command",
@@ -268,6 +268,7 @@ export const en = {
     about: "About – Fidant",
     terms: "Terms of use – Fidant",
     security: "Security – Fidant",
+    apps: "Apps – Fidant",
     cli: "The fidant command – Fidant",
     slack: "Slack app – Fidant",
     slackInstalled: "Added to Slack – Fidant",
@@ -942,8 +943,7 @@ export const en = {
     about: "About",
     terms: "Terms",
     security: "Security",
-    cli: "The fidant command",
-    slack: "Slack",
+    apps: "Apps",
     source: "Source code",
     license: "Open source, MIT license",
   },
@@ -1009,6 +1009,26 @@ export const en = {
       },
     ] as Sections,
   },
+  apps: {
+    title: "Apps",
+    lede: "Besides fidant.se in your browser, you can start a send from Slack or send from a terminal on your own computer.",
+    sections: [
+      {
+        heading: "Slack",
+        body: [
+          "Share a secret or send a file from a Slack conversation, without pasting it into Slack. Three commands open Share a secret or Send a file, and the reply only you see links to the page. Add the app to your workspace from its page.",
+        ],
+        link: ["Fidant in Slack", "/apps/slack"],
+      },
+      {
+        heading: "The fidant command",
+        body: [
+          "fidant sends a file or a secret from a terminal on your own computer, with the same encryption as the send page. The recipient opens the link in their browser as usual.",
+        ],
+        link: ["The fidant command", "/apps/cli"],
+      },
+    ] as Sections,
+  },
   cli: {
     title: "The fidant command",
     lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
@@ -1048,7 +1068,7 @@ export const en = {
         body: [
           "This page covers the web app. The fidant command sends from a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
         ],
-        link: ["The fidant command", "/cli"],
+        link: ["The fidant command", "/apps/cli"],
       },
       {
         heading: "Report a vulnerability",

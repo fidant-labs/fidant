@@ -1,4 +1,4 @@
-// English text of /how's technical detail and of /cli, which only those pages load. The rest is in
+// English text of /how's technical detail and of /apps/cli, which only those pages load. The rest is in
 // site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
@@ -11,7 +11,7 @@ export type Place = { name: string; kept: string; never: string; lines: readonly
 export const en = {
   // A reader's version of docs/how-fidant-works.md, the source of truth. Change both together.
   technical: {
-    // The `fidant` command's page, /cli. Its title and lede are in site-en.ts.
+    // The `fidant` command's page, /apps/cli. Its title and lede are in site-en.ts.
     cli: {
       sections: [
         {
@@ -223,7 +223,7 @@ export const en = {
           "Our Slack app has three commands: /fidant and /fidant-secret open the Share a secret page, and /fidant-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no buttons. Its bot user, which Slack requires for commands, only gives it a name in Slack, and nobody can send it messages there. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, your Slack user ID, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, your user ID, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
           "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
           "When the page opens from the reply, it checks the signature with our server's public key, that the link is less than 30 minutes old and that Slack's address is on hooks.slack.com. You then create a link for the channel for each person who should get it, and each link's card offers “Post in #channel”, naming the channel and the workspace, unless the channel's name is directmessage, the name Slack gives a direct message, or privategroup, the name Slack is reported to give some private channels, because those names don't tell you where the post would go. Then you copy the link instead. The button sends that link, after a line that mentions you and a line saying it works once and only while your page is open, from your browser straight to Slack, which posts it in the conversation for everyone there. The post never passes through our servers, but Slack keeps it, key included. Never the file, its name or the secret: they leave your browser only encrypted. Slack takes five posts per command within 30 minutes, so after that, or when a post fails, the card offers copying only.",
-          "Anyone can add the app to a workspace from fidant.se/slack. The app isn't listed in Slack's Marketplace, so Slack shows “App not approved by Slack”. After you allow it, Slack sends your browser to our server with a one-time code, and your browser's history can keep that address. Our server sends the code back to Slack once, with the app's own secret, to finish the install. This is the only call our servers make to Slack. Slack answers with a token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. Our server reads none of it except whether the install worked, and drops all of it without using, keeping or logging it, so we keep no Slack token. Our server logs only whether the app was added, and then sends your browser to a page that says so. Slack keeps who added the app to which workspace, and when.",
+          "Anyone can add the app to a workspace from fidant.se/apps/slack. The app isn't listed in Slack's Marketplace, so Slack shows “App not approved by Slack”. After you allow it, Slack sends your browser to our server with a one-time code, and your browser's history can keep that address. Our server sends the code back to Slack once, with the app's own secret, to finish the install. This is the only call our servers make to Slack. Slack answers with a token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. Our server reads none of it except whether the install worked, and drops all of it without using, keeping or logging it, so we keep no Slack token. Our server logs only whether the app was added, and then sends your browser to a page that says so. Slack keeps who added the app to which workspace, and when.",
         ],
       },
       command: {
@@ -231,7 +231,7 @@ export const en = {
         body: [
           "The fidant command sends a file or a secret from a terminal with the same code. These pages describe the web app. The command has its own page, which says what it does differently and what it leaves behind.",
         ],
-        link: ["The fidant command", "/cli"],
+        link: ["The fidant command", "/apps/cli"],
       },
       site: {
         heading: "The site itself",
@@ -403,7 +403,7 @@ export const en = {
       rows: [
         [
           "Our server or our host reads the file",
-          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /cli).",
+          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /apps/cli).",
         ],
         [
           "Our server puts itself between the two browsers",
@@ -475,13 +475,13 @@ export const en = {
       never: "Never",
       notUsed: "Not part of this path.",
       link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-      commandLink: ["The fidant command's traces", "/cli"] as readonly [string, string],
+      commandLink: ["The fidant command's traces", "/apps/cli"] as readonly [string, string],
       places: {
         sender: {
           name: "Your browser",
           kept: "Mostly until you close the tab",
           never:
-            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /cli).",
+            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /apps/cli).",
           lines: [
             [
               "",

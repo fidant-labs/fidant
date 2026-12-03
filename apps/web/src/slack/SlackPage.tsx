@@ -1,4 +1,4 @@
-// /slack and the two pages the server sends a browser to after Slack's install (decision 0032).
+// /apps/slack and the two pages the server sends a browser to after Slack's install (decision 0032).
 // The text lives in i18n/site-en.ts and i18n/site-sv.ts under the route's name.
 
 import { SLACK_INSTALL_URL } from "@fidant/protocol";
@@ -33,7 +33,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         <p class={lede}>{s.lede}</p>
         <p>{s.added}</p>
         <p>
-          <Link href="/slack" class="font-medium underline underline-offset-4">
+          <Link href="/apps/slack" class="font-medium underline underline-offset-4">
             {s.again}
           </Link>
         </p>
