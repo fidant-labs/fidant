@@ -1,4 +1,4 @@
-// Swedish text, apart from /how's technical detail in sv.ts. Same keys as site-en.ts.
+// Swedish text, apart from the technical text of /how and /cli in sv.ts. Same keys as site-en.ts.
 
 import type { LogFields } from "@fidant/protocol";
 import type { Kind, Messages, Nouns, Sections, TraceTexts } from "./site-en.ts";
@@ -1051,7 +1051,7 @@ export const sv: Messages = {
     sees: [
       [
         "Din IP-adress och uppgifter om din webbläsare",
-        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en avsändar- eller mottagarsida ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
+        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, texten till Så fungerar det och till sidan om kommandot fidant, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en avsändar- eller mottagarsida ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
       ],
       [
         "Ett länk-ID",
