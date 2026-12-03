@@ -56,7 +56,7 @@ Without the menu, with `--print-links`, `--to` names one or more recipients. The
 
 ### Names
 
-- With `--print-links`, the names are trimmed and checked before the file or a piped secret is read and before any request. Each refusal exits 2 and prints nothing on stdout. Refused: a name with a character of Unicode category `Cc` or `Cf` (the menu's own rule for typed names), a name over 40 code points, a blank name, a name equal to another, and more than 256 names.
+- With `--print-links`, the names are checked before the file or a piped secret is read and before any request. Each refusal exits 2 and prints nothing on stdout. Refused: a name with a character of Unicode category `Cc` or `Cf` (the menu's own rule for typed names), checked on the name as given, untrimmed, so a tab or line break at its start or end is refused too; a name over 40 code points, a blank name and a name equal to another, each checked on the trimmed name; and more than 256 names. The run then uses the trimmed names.
 - The menu keeps its rules. These checks apply only when the links are printed.
 - `--to` without the menu and without `--print-links` is refused like any run without the menu, with 0061's message for a missing `--print-links`.
 - With `--secret`, every link carries the same secret.
