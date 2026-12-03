@@ -73,10 +73,8 @@ test("releases the formula's own version while its release is missing", () => {
   });
 });
 
-const tapSha = "bfe39a6105b668a36e309d469ef8e526262e96193c495e4be61d0c276670ee58";
-
 test("does nothing once the release exists, the formula names it and its sha256 is the file's", () => {
-  const plan = releasePlan({ version: "0.1.0", formula: tapFormula, assetSha256: tapSha });
+  const plan = releasePlan({ version: "0.1.0", formula: tapFormula, assetSha256: tapSha256 });
   assert.equal(plan.release, false);
   assert.equal(plan.published, true);
   assert.match(plan.reason, /already released/);
@@ -182,7 +180,7 @@ test("the command prints the plan for GITHUB_OUTPUT and points the formula", () 
     assert.equal(plan.stdout, "version=0.2.0\nrelease=true\npublished=false\n");
     assert.equal(plan.stderr, "release fidant 0.2.0\n");
 
-    const done = run("plan", "0.1.0", path, tapSha);
+    const done = run("plan", "0.1.0", path, tapSha256);
     assert.equal(done.stdout, "version=0.1.0\nrelease=false\npublished=true\n");
 
     const stale = run("plan", "0.1.0", path, digest);

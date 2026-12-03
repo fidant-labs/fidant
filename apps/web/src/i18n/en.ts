@@ -447,6 +447,10 @@ export const en = {
               "If you installed the fidant command from its release tarball: the npm registry saw your computer's address when you installed it. npm's cache on your computer keeps the packages until you clear it, and npm's log keeps the install's command line and working directory until npm has written 10 newer logs and runs again. The folder you unpacked the tarball into and ran npm ci in keeps the command and the packages npm put in it until you delete it.",
             ],
             [
+              "file",
+              "If you installed the fidant command with Homebrew: GitHub saw your computer's address when Homebrew fetched our tap and the command's tarball, and counts each download of that tarball, which anyone can read. GitHub's package registry also saw it when Homebrew fetched ready-built packages: on an Apple silicon Mac for Node and all its dependencies, on an Intel Mac only for the few built for every Mac. On an Intel Mac, Homebrew fetches the source of the rest, and of what it needs to build them, from each one's own site, such as nodejs.org, and those sites saw it. Unless you turned Homebrew's analytics off, Homebrew counts the install under our tap's name, with your Mac's processor and major macOS version, keeps that for a year, and its public totals may include it. Homebrew's download cache keeps the command's tarball and the packages npm fetched, and its logs keep the install's output, both until brew cleanup, which brew install and brew upgrade also run now and then. Homebrew keeps its copy of our tap, with the formula's history, until you untap it. Its trust list keeps the command's name until you uninstall it or run brew untrust. The command and its packages stay installed until you uninstall it, and an older version until brew cleanup. The signed record that our workflow built the command's tarball is public and names no one who installs it.",
+            ],
+            [
               "secret",
               "The secret, in its text box until you close the tab. The browser can also save it with the session, to restore it after a crash or a reopened tab.",
             ],
