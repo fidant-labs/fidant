@@ -183,16 +183,28 @@ test("with the relay refused, a direct route that opens after the stall reports 
 
 const ATTEMPT_2 = "BBBBBBBBBBBBBBBBBBBBBA";
 
-/** Resolves once the recipient's status is `status`; a test fails instead of hanging. */
-async function statusOf(h: Harness, status: Recipient["status"]): Promise<void> {
-  for (let i = 0; i < 1000; i++) {
-    if (h.sender.state().recipients[0]?.status === status) {
-      return;
+/**
+ * Resolves once the recipient's status is `status`; a test fails instead of hanging. It waits
+ * for a length of time, not a number of event-loop turns: the file read and WebCrypto run off
+ * the main thread, and on a busy runner they can outlast any fixed count of turns (FID-599).
+ * `performance.now()` keeps the deadline real even in a test that mocks `Date`.
+ */
+async function statusOf(h: Harness, status: Recipient["status"], ms = 5000): Promise<void> {
+  const deadline = performance.now() + ms;
+  while (h.sender.state().recipients[0]?.status !== status) {
+    if (performance.now() > deadline) {
+      assert.fail(`never ${status}`);
     }
     await new Promise((resolve) => setImmediate(resolve));
   }
-  assert.fail(`never ${status}`);
 }
+
+test("statusOf fails with the status it waited for once its time is up", async () => {
+  const h = await start(false);
+  h.open();
+  assert.ok(h.sender.add("Anna"));
+  await assert.rejects(statusOf(h, "receiving", 20), { message: "never receiving" });
+});
 
 test("a join again once the file is on its way asks for a new attempt, which gets a new connection", async () => {
   const h = await start(true);
