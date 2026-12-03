@@ -31,7 +31,8 @@ import {
 import { readPeerConnections, recordPeerConnections, selectedPair } from "../src/ice.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { checkServerLog, serverLogAllowlist } from "../src/leaks/server-log.ts";
-import { serverStdoutLog, signalLog } from "../src/paths.ts";
+import { coturnLog, serverStdoutLog, signalLog } from "../src/paths.ts";
+import { allocations } from "../src/relay.ts";
 import {
   albIp,
   applyRelaySecret,
@@ -808,6 +809,113 @@ test.describe("the fidant command", () => {
       expect(records.some((r) => r.type === "frame-received")).toBe(true);
     } finally {
       await command.stop();
+    }
+  });
+
+  // The command's relay route, which the loopback stack can't pin (tests/cli-relay.spec.ts). With
+  // router-b symmetric the command has no direct route to b1: both routers drop inbound packets
+  // nobody asked for, and b1 gets a new public port for every address it sends to, so the port the
+  // command learns from b1's STUN or checks is never the one b1 would accept it on. The first
+  // attempt stalls and the command grants the link its relay; on the next attempt b1's checks to
+  // the command's relay address get through, because coturn matches a permission by IP alone (RFC
+  // 8656). The page reserves no relay address of its own (FID-564), so only the command's carries.
+  test("sends through its relay when the recipient's NAT is symmetric", async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    test.setTimeout(120_000);
+    // A relay left down by an earlier test fails here, not as a stall that never gets one.
+    await expect.poll(someRelayUp, { timeout: 30_000, intervals: [1_000] }).toBe(true);
+    const stdoutStart = await sizeOf(serverStdoutLog);
+    const coturnStart = await sizeOf(coturnLog);
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
+    const origin = new URL(baseURL ?? "").origin;
+    let command: Awaited<ReturnType<typeof startCommand>> | undefined;
+    // The routers are shared across the run, so router-b goes back to its compose default.
+    try {
+      await routerMode("router-b", "symmetric");
+      command = await startCommand("a1", { origin, file, args: ["--relay"] });
+      const printed = await command.link;
+      const secret = new URL(printed).hash.slice(1);
+      leaks.watchKey("link secret from the command", secret);
+
+      const recipient = await actor("recipient");
+      await recordPeerConnections(recipient.context);
+      await recipient.page.goto(printed);
+      const downloading = recipient.page.waitForEvent("download", { timeout: 90_000 });
+      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      await expect(downloadButton).toBeVisible({ timeout: 60_000 });
+      await downloadButton.click();
+      await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
+      // path() is not available from a remote browser.
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+
+      const ended = await command.exited;
+      expect(ended.code, ended.stderr).toBe(0);
+      expect(ended.stderr).toContain("Connected (relay)");
+      expect(ended.stderr).not.toMatch(/Connected \((direct|stun)\)/);
+      expect(ended.stderr).toContain("Delivered");
+      // Compared as booleans, so a failure message never prints the key.
+      expect(ended.stdout.trim() === printed, "stdout is the printed link alone").toBe(true);
+      expect(ended.stderr.includes(secret), "the secret on stderr").toBe(false);
+
+      // The command reported the stalled attempt, then the one through its relay.
+      const paths = async () =>
+        (await readFile(serverStdoutLog))
+          .subarray(stdoutStart)
+          .toString()
+          .split("\n")
+          .filter((line) => line.startsWith('{"event":"path"'));
+      await expect.poll(async () => (await paths()).length).toBe(2);
+      expect(await paths()).toEqual([
+        '{"event":"path","path":"failed"}',
+        '{"event":"path","path":"relay"}',
+      ]);
+      // coturn allocated the command's relay address: evidence apart from the command's own stats.
+      expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
+
+      // A connection per attempt, and the page gathered no relay candidate (FID-564).
+      const connections = await readPeerConnections(recipient.page);
+      expect(connections.length, "recipient peer connections").toBe(2);
+      const gathered = connections.flatMap((pc) => pc.gathered);
+      expect(gathered, "recipient gathered").not.toContain("relay");
+      // Both attempts' passwords, the stalled one's too, which never connected.
+      for (const pc of connections) {
+        for (const pwd of new Set(pc.events.map((event) => event.pwd))) {
+          if (pwd) {
+            leaks.watchKey("recipient ICE pwd", pwd);
+          }
+        }
+      }
+
+      const records = await observed("recipient").records();
+      expect(
+        records.some((r) => r.type === "websocket-open" && new URL(r.url).pathname === "/signal"),
+        "recipient websocket-open on /signal",
+      ).toBe(true);
+      expect(records.some((r) => r.type === "frame-sent")).toBe(true);
+      expect(records.some((r) => r.type === "frame-received")).toBe(true);
+    } catch (error) {
+      const ended = await command?.stop();
+      if (ended) {
+        // stdout is the link with its key: print it with the fragment masked.
+        console.error(
+          `The command's output:\n${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`,
+        );
+      }
+      throw error;
+    } finally {
+      try {
+        await command?.stop();
+      } finally {
+        await routerMode("router-b", "cone");
+      }
     }
   });
 
