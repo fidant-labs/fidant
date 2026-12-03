@@ -1,10 +1,10 @@
-// Each listed page's share line, by English path. Only the build and the previews script import it, so the client never loads it.
+// The client must never import this file: it would ship every share line to visitors.
 
 import type { Lang } from "./language.ts";
 
 export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>>> = {
   en: {
-    "/": "Encrypted in your browser, never stored, and only someone with the link can open it.",
+    "/": "Encrypted in your browser, never stored along the way, and only someone with the link can open it.",
     "/send/file": "Choose a file and who gets it. It goes to them encrypted and is never uploaded.",
     "/send/secret":
       "Send a password or an API key, encrypted, to the people you choose. Nothing is uploaded.",
@@ -41,7 +41,7 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "Share a secret or send a file from a Slack conversation, without pasting it into Slack.",
   },
   sv: {
-    "/": "Krypteras i din webbläsare, sparas aldrig och kan bara öppnas av den som har länken.",
+    "/": "Krypteras i din webbläsare, sparas aldrig på vägen och kan bara öppnas av den som har länken.",
     "/send/file":
       "Välj en fil och vem som får den. Den går krypterad till dem och laddas aldrig upp.",
     "/send/secret":
