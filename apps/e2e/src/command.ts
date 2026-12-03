@@ -1,20 +1,31 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { realpathSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect } from "@playwright/test";
+import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
 import type { ObservationRecord } from "./observations.ts";
 
 // The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
 // checkout, which sends the file itself and, with --print-links, prints one link on stdout
 // (decisions 0041 and 0061). A spec runs
-// it through the `recordingProxy` fixture, so its reach check and signaling are recorded (0049).
+// it through the `recordingProxy` fixture, so its floor check and signaling are recorded (0049).
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 // FIDANT_E2E_CLI names an installed `fidant` instead, such as one from the release tarball (FID-527).
 const installed = process.env.FIDANT_E2E_CLI;
 
+/**
+ * The upgrade the command names for how the copy a spec runs was installed: the checkout's, or
+ * for FIDANT_E2E_CLI the one its own module's path gives, as Node resolves its symlinks.
+ */
+export const commandUpgradeHow = () =>
+  upgradeHow(installKindOf(pathToFileURL(installed ? realpathSync(installed) : main).href));
+
 export interface CommandOptions {
   /** Flags placed before `-y --print-links --origin <origin> <path>`, such as `--wait`. */
   args?: string[];
+  /** False leaves out `-y` and `--print-links`, as `--browser` needs. */
+  yes?: boolean;
   /** Variables added to the command's environment, over the harness's own. */
   env?: Record<string, string>;
   /** Piped to the command's stdin, which then ends; without it, stdin is closed. */
@@ -45,9 +56,9 @@ export function startCommand(
   origin: string,
   cert: string,
   path: string,
-  { args = [], env = {}, stdin }: CommandOptions = {},
+  { args = [], yes = true, env = {}, stdin }: CommandOptions = {},
 ): Command {
-  const argv = [...args, "-y", "--print-links", "--origin", origin, path];
+  const argv = [...args, ...(yes ? ["-y", "--print-links"] : []), "--origin", origin, path];
   const [file, fileArgs] = installed ? [installed, argv] : [process.execPath, [main, ...argv]];
   const child: ChildProcess = spawn(file, fileArgs, {
     // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
@@ -111,7 +122,8 @@ export function framesOf(
 
 /**
  * Guards that the proxy at `origin` saw the command's traffic, so the leak and shape checks had it
- * to scan: its reach check and `/signals.json` with their responses, and the `/signal` handshake.
+ * to scan: its floor check (`/command.json`) and `/signals.json` with their responses, and the
+ * `/signal` handshake.
  */
 export function expectRecorded(records: readonly ObservationRecord[], origin: string) {
   const signal = signalOf(origin);
@@ -123,8 +135,15 @@ export function expectRecorded(records: readonly ObservationRecord[], origin: st
     records.some(
       (record) => record.type === "response" && record.url === url && record.status === status,
     );
-  expect(requested("HEAD", `${origin}/`), "the reach check was recorded").toBe(true);
-  expect(answered(`${origin}/`, 200), "the reach check's response was recorded").toBe(true);
+  const floor = `${origin}/command.json`;
+  expect(requested("GET", floor), "the floor check was recorded").toBe(true);
+  expect(answered(floor, 200), "the floor check's response was recorded").toBe(true);
+  expect(
+    records.filter(
+      (record) => record.type === "request" && record.url.startsWith(floor) && record.url !== floor,
+    ),
+    "the floor check carries no query",
+  ).toEqual([]);
   expect(requested("GET", `${origin}/signals.json`), "the /signals.json request was recorded").toBe(
     true,
   );

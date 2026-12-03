@@ -36,7 +36,7 @@ function run(
   });
 }
 
-// Nothing listens there, so a reach check would fail with another message.
+// Nothing listens there, so a floor check would fail with another message.
 const UNREACHABLE = ["--origin", "https://127.0.0.1:9"];
 
 test("--browser refuses the sender's own options instead of ignoring them", async () => {
@@ -182,7 +182,7 @@ test("--from the send page would refuse is refused before the server is checked"
 });
 
 test("--from is trimmed before it is checked", async () => {
-  // Spaces around the name would be three in a row if kept; trimmed, the reach check runs.
+  // Spaces around the name would be three in a row if kept; trimmed, the floor check runs.
   const result = await run(["-y", "--print-links", "--from", "   Anna   ", ...UNREACHABLE, main]);
   assert.equal(result.code, 1);
   assert.doesNotMatch(result.stderr, /Your name/);
@@ -254,7 +254,7 @@ test("a piped secret the send page would refuse is refused before the server is 
   }
 });
 
-test("a piped secret that can be sent goes on to the reach check, never shown", async () => {
+test("a piped secret that can be sent goes on to the floor check, never shown", async () => {
   const result = await run(["--secret", "--print-links", ...UNREACHABLE], "hunter2\n");
   assert.equal(result.code, 1);
   assert.match(result.stderr, /Can't reach/);
@@ -374,7 +374,7 @@ test("without the menu and without --print-links, nothing is read or sent and no
   ] as const) {
     const result = await run([...args], stdin);
     assert.equal(result.code, 2, args.join(" "));
-    // The refusal, not the reach check's "Can't reach": no request was sent.
+    // The refusal, not the floor check's "Can't reach": no request was sent.
     assert.equal(result.stderr, NEEDS_FLAG, args.join(" "));
     assert.equal(result.stdout, "", args.join(" "));
   }
@@ -444,4 +444,10 @@ test("--help lists --print-links and says -y needs it", async () => {
   assert.match(stdout, /--print-links {8}Print each link on stdout, for a script to pass on\./);
   assert.match(stdout, /-y, --no-interactive Don't open the menu \(needs --print-links\)/);
   assert.match(stdout, /pass show db \| fidant --secret\n\s+--print-links\)/);
+});
+
+test("--browser goes on when the floor check can't reach the origin", async () => {
+  const result = await run(["--browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main]);
+  assert.match(result.stdout, /^Open this address in your browser:\n/);
+  assert.doesNotMatch(result.stderr, /Can't reach|Nothing answers/);
 });

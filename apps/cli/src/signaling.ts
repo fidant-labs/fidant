@@ -26,10 +26,13 @@ export function fallbackSignaling(origin: string): string {
 
 const useFlag = "Name the signaling server with --signaling wss://<host>/signal.";
 
-/** The body's bytes, or undefined when there are more than the cap. */
-async function readCapped(response: Response): Promise<Uint8Array | undefined> {
+/** The body's bytes, or undefined when there are more than `cap`. Throws when the read fails. */
+export async function readCapped(
+  response: Response,
+  cap: number = MAX_SIGNALS_BYTES,
+): Promise<Uint8Array | undefined> {
   const declared = Number(response.headers.get("content-length"));
-  if (declared > MAX_SIGNALS_BYTES) {
+  if (declared > cap) {
     await response.body?.cancel();
     return undefined;
   }
@@ -45,7 +48,7 @@ async function readCapped(response: Response): Promise<Uint8Array | undefined> {
       break;
     }
     size += value.byteLength;
-    if (size > MAX_SIGNALS_BYTES) {
+    if (size > cap) {
       await reader.cancel();
       return undefined;
     }
