@@ -20,3 +20,4 @@ cdk.out/
 spikes/split-key/.runs/
 .lighthouseci/
 .playwright-mcp/
+apps/web/generated/

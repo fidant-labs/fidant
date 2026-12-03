@@ -517,6 +517,10 @@ export const en = {
             ],
             [
               "",
+              "Every page fetches the same font file, whatever it shows, so font requests say nothing about a file's name or what you type.",
+            ],
+            [
+              "",
               "Its access and firewall logs are off, its firewall is set to keep no sample of requests, and the firewall's security analytics, which AWS turns on by default and which keeps full request logs, is off. Even so, CloudFront's plan has counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. Requests in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days.",
             ],
             [
