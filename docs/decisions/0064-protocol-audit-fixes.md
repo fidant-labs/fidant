@@ -1,4 +1,4 @@
-# 0017: A file key per recipient attempt, a new link after a refused email, and hosting around a taken link
+# 0064: A file key per recipient attempt, a new link after a refused email, and hosting around a taken link
 
 - Status: Accepted
 - Date: 2026-11-25

@@ -228,6 +228,32 @@ test("--secret refuses a secret given as an argument without showing it", async 
   }
 });
 
+test("--secret refuses a mistyped secret that looks like an option without showing it", async () => {
+  for (const args of [
+    ["--secret", "--hunter2"],
+    ["--secret", "-xyz"],
+    ["-xyz", "--secret"],
+    ["--secret", "--hunter2=pw"],
+    ["--secret", "--from"],
+  ]) {
+    const result = await run([...args, ...UNREACHABLE], "piped\n");
+    const label = args.join(" ");
+    assert.equal(result.code, 2, label);
+    assert.equal(
+      result.stderr,
+      "fidant: an option or its value wasn't understood, and with --secret it isn't shown in case it is the secret: pipe the secret in, or type it at the prompt. fidant --help lists the options.\n",
+      label,
+    );
+    assert.equal(result.stdout, "", label);
+  }
+});
+
+test("without --secret, an unknown option is still named", async () => {
+  const result = await run(["--hunter2", ...UNREACHABLE, main]);
+  assert.equal(result.code, 2);
+  assert.match(result.stderr, /Unknown option '--hunter2'/);
+});
+
 test("--secret with --browser is refused", async () => {
   const result = await run(["--secret", "--browser", "--no-open", ...UNREACHABLE], "hunter2\n");
   assert.equal(result.code, 2);
