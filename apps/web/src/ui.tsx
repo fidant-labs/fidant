@@ -158,6 +158,7 @@ export type Route =
   | "about"
   | "terms"
   | "security"
+  | "cli"
   | "slack"
   | "slackInstalled"
   | "slackNotInstalled"
@@ -477,13 +478,14 @@ export function Header({
 
 const FOOTER_LINKS: ReadonlyArray<
   readonly [
-    "file" | "how" | "secret" | "privacy" | "about" | "terms" | "security" | "slack",
+    "file" | "how" | "secret" | "privacy" | "about" | "terms" | "security" | "slack" | "cli",
     string,
   ]
 > = [
   ["file", FILE_HREF],
   ["secret", SECRET_HREF],
   ["how", "/how"],
+  ["cli", "/cli"],
   ["about", "/about"],
   ["privacy", "/privacy"],
   ["terms", "/terms"],

@@ -15,9 +15,14 @@ const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 export type Link = { linkId: string; secret: string; url: string };
 
+/** Makes a fresh random link ID: 16 bytes as 22 base64url characters. */
+export function createLinkId(): string {
+  return encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
+}
+
 /** Makes a fresh link ID and secret. `origin` is like `https://192.168.1.5:8443`. */
 export function createLink(origin: string): Link {
-  const linkId = encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES)));
+  const linkId = createLinkId();
   const secret = encodeBase64url(crypto.getRandomValues(new Uint8Array(SECRET_BYTES)));
   return { linkId, secret, url: `${origin}/r/${linkId}#${secret}` };
 }

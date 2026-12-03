@@ -9,11 +9,12 @@ import { serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command (apps/cli) is a sender itself: with -y --print-links it prints one
-// link on stdout (decision 0061) and sends the file over WebRTC to the receive page that opens it (decision 0041). The command is
-// a Node process, not a browser, so its `--origin` is a recording proxy in front of the stack
+// link on stdout, or one `name<TAB>link` line per --to name (decisions 0061 and 0070), and sends
+// the file over WebRTC to the receive page that opens it (decision 0041). The command is a Node
+// process, not a browser, so its `--origin` is a recording proxy in front of the stack
 // (0001's "Signaling frames" point, decision 0049): its floor check and every signaling frame
 // both ways are recorded as the actor "command", scanned by the leak check and checked against
-// the protocol. Its stdout and stderr are scanned too, in memory, with the link allowed once on
+// the protocol. Its stdout and stderr are scanned too, in memory, with each link allowed once on
 // stdout. The recipient opens the same link at the stack itself, in a recorded browser. With
 // `--secret`, the command sends a secret text it reads from a pipe instead of a file.
 //
@@ -274,6 +275,109 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+// With several --to names (decision 0070) the command makes one link per name and prints them as
+// `name<TAB>link` lines in --to order. Each recipient ends on its own: a declined link leaves the
+// next `host` while the other recipient goes on, and the run ends once both have ended, with the
+// declined code (20) since one was declined and the other delivered.
+test("the fidant command sends to two named recipients and combines how they end", async ({
+  demo,
+  leaks,
+  canary,
+  baseURL,
+  observed,
+  recordingProxy,
+}) => {
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 28 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const names = ["Anna", "Build box"];
+  let command: Command | undefined;
+  let printed: string[] = [];
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
+    command = startCommand(proxy.origin, proxy.cert, path, { to: names });
+    const links = await command.links;
+    expect([...links.keys()], "one line per name, in --to order").toEqual(names);
+    printed = names.map((name) => links.get(name) ?? "");
+    const [anna, box] = printed.map((printedLink) => {
+      const link = new URL(printedLink);
+      expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
+      const secret = link.hash.slice(1);
+      expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
+      leaks.watchKey("link secret from the command", secret);
+      const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1] ?? "";
+      expect(id, "the link's ID").toBeTruthy();
+      return { link, secret, id };
+    }) as [Linked, Linked];
+    expect(box.id, "each name has its own link").not.toBe(anna.id);
+    expect(box.secret, "each link has its own secret").not.toBe(anna.secret);
+
+    // Build box opens its link and declines; its link leaves the next host, Anna's stays.
+    const declining = await demo.open("build-box");
+    await declining.goto(new URL(box.link.pathname + box.link.hash, baseURL).href);
+    await declining.getByRole("button", { name: "Decline" }).click();
+    await expect
+      .poll(async () =>
+        framesOf(await observed("command").records(), proxy.origin, "frame-sent").some(
+          (message) =>
+            message.t === "host" &&
+            message.links?.includes(anna.id) &&
+            !message.links.includes(box.id),
+        ),
+      )
+      .toBe(true);
+
+    // Anna then downloads the file, which ends the run.
+    const recipient = await demo.open("anna");
+    await recipient.goto(new URL(anna.link.pathname + anna.link.hash, baseURL).href);
+    await expect(recipient.getByText(file.name)).toBeVisible();
+    const bytes = await download(recipient, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+
+    const ended = await command.exited;
+    // 20: one declined, the other delivered (docs/decisions/0070-several-recipients-without-the-menu.md).
+    expect(ended.code, ended.stderr).toBe(20);
+    // Each link goes to stdout once, on its name's line, and nowhere else the command writes.
+    expect(ended.stdout).toBe(`Anna\t${printed[0]}\nBuild box\t${printed[1]}\n`);
+    expect(ended.stderr).toContain("Anna: delivered");
+    expect(ended.stderr).toContain("Build box: declined the file.");
+    for (const { secret } of [anna, box]) {
+      expect(ended.stderr).not.toContain(secret);
+    }
+
+    await expect
+      .poll(async () => closed(await observed("command").records(), proxy.origin))
+      .toBe(true);
+    const records = await observed("command").records();
+    expectRecorded(records, proxy.origin);
+    expect(
+      framesOf(records, proxy.origin, "frame-sent").some(
+        (message) =>
+          message.t === "host" &&
+          message.links?.includes(anna.id) &&
+          message.links.includes(box.id),
+      ),
+      "a host message names both links",
+    ).toBe(true);
+  } finally {
+    if (command) {
+      command.child.kill();
+      const ended = await command.exited;
+      // In memory only, never written to observations/; each link may appear once, on stdout.
+      leaks.capture(commandOutputCaptures("command", ended, printed));
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+/** A link the command printed, with its secret and ID. */
+interface Linked {
+  link: URL;
+  secret: string;
+  id: string;
+}
 
 test("the fidant command sends a secret text from stdin to the receive page", async ({
   actor,

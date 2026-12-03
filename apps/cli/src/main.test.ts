@@ -58,10 +58,11 @@ test("send is not a subcommand: it counts as a second file", async () => {
   assert.match(result.stderr, /name one file/);
 });
 
-test("--to without the menu is refused before the server is checked", async () => {
+test("--to without the menu needs --print-links, refused before the server is checked", async () => {
   const result = await run(["--to", "Anna", ...UNREACHABLE, main]);
   assert.equal(result.code, 2);
-  assert.match(result.stderr, /--to needs the menu/);
+  assert.equal(result.stderr, NEEDS_FLAG);
+  assert.equal(result.stdout, "");
 });
 
 test("--no-open without --browser is refused before the server is checked", async () => {
@@ -313,10 +314,10 @@ test("--from is checked before the secret is read, so nobody types a secret to b
   assert.match(result.stderr, /Your name is too long/);
 });
 
-test("--to with a piped secret is refused, since a pipe gets no menu", async () => {
+test("--to with a piped secret needs --print-links, since a pipe gets no menu", async () => {
   const result = await run(["--secret", "--to", "Anna", ...UNREACHABLE], "hunter2\n");
   assert.equal(result.code, 2);
-  assert.match(result.stderr, /--to needs the menu/);
+  assert.equal(result.stderr, NEEDS_FLAG);
 });
 
 test("--help lists --secret and no longer lists the secret as a gap", async () => {
@@ -418,11 +419,47 @@ test("without --print-links, the file is not read: a missing one gets the same r
   assert.equal(result.stdout, "");
 });
 
-test("--to with --print-links is refused until FID-612", async () => {
-  const result = await run(["--to", "Anna", "--print-links", ...UNREACHABLE, main]);
-  assert.equal(result.code, 2);
-  assert.match(result.stderr, /--to can't be used with --print-links yet/);
-  assert.equal(result.stdout, "");
+test("--print-links refuses --to names it can't print, before anything is read or sent", async () => {
+  const many = Array.from({ length: 257 }, (_, i) => `--to=r${i}`);
+  for (const [args, stdin, problem] of [
+    [["--to", "An\tna", "--print-links", ...UNREACHABLE, main], undefined, /control character/],
+    [["--to", "Anna\n", "--print-links", ...UNREACHABLE, main], undefined, /control character/],
+    [["--to", "  ", "--print-links", ...UNREACHABLE, main], undefined, /can't be blank/],
+    [["--to", "x".repeat(41), "--print-links", ...UNREACHABLE, main], undefined, /at most 40/],
+    [
+      ["--to", "Anna", "--to", " Anna", "--print-links", ...UNREACHABLE, main],
+      undefined,
+      /the same/,
+    ],
+    [[...many, "--print-links", ...UNREACHABLE, main], undefined, /at most 256 recipients/],
+    // A missing file isn't read: the names are refused first.
+    [["--to", "", "--print-links", ...UNREACHABLE, "/nonexistent/fidant-file"], undefined, /blank/],
+    // Empty stdin would be refused as empty if the secret were read first.
+    [["--secret", "--to", "Anna", "--to", "Anna", "--print-links", ...UNREACHABLE], "", /the same/],
+  ] as const) {
+    const result = await run([...args], stdin);
+    const label = args.slice(0, 4).join(" ");
+    assert.equal(result.code, 2, label);
+    assert.match(result.stderr, problem, label);
+    // The refusal, not the floor check's "Can't reach": no request was sent.
+    assert.doesNotMatch(result.stderr, /Can't reach/, label);
+    assert.equal(result.stdout, "", label);
+  }
+});
+
+test("--to names with --print-links into a pipe go on to the server check", async () => {
+  for (const [args, stdin] of [
+    [["--to", "Anna", "--to", "Build box", "--print-links", ...UNREACHABLE, main], undefined],
+    [
+      ["--secret", "--to", " Anna ", "--to", "Build box", "--print-links", ...UNREACHABLE],
+      "hunter2\n",
+    ],
+  ] as const) {
+    const result = await run([...args], stdin);
+    assert.equal(result.code, 1, args.join(" "));
+    assert.match(result.stderr, /Can't reach/, args.join(" "));
+    assert.equal(result.stdout, "", args.join(" "));
+  }
 });
 
 test("--print-links with --browser is refused", async () => {
@@ -475,6 +512,21 @@ test("--help lists --print-links and says -y needs it", async () => {
   assert.match(stdout, /--print-links {8}Print each link on stdout, for a script to pass on\./);
   assert.match(stdout, /-y, --no-interactive Don't open the menu \(needs --print-links\)/);
   assert.match(stdout, /pass show db \| fidant --secret\n\s+--print-links\)/);
+  assert.match(stdout, /one name<TAB>link line per --to/);
+});
+
+test("--help says --to repeats and needs --print-links without the menu, and how codes combine", async () => {
+  const { stdout } = await run(["--help"]);
+  assert.match(
+    stdout,
+    /--to <name> {10}Add a recipient \(repeat for more\); without the menu,\n\s+needs --print-links\n/,
+  );
+  assert.doesNotMatch(stdout, /menu only/);
+  const status = stdout.slice(stdout.indexOf("Exit status:"));
+  assert.match(
+    status,
+    /Several recipients without the menu: it waits for every one, then exits\n\s+with 21 if any transfer failed, else 20 if any declined, else 124, and\n\s+with 0 only when every recipient's checksum matched\./,
+  );
 });
 
 test("--browser goes on when the floor check can't reach the origin", async () => {
