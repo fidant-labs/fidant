@@ -1,5 +1,5 @@
 // The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
-// sender's own browser (handoff.ts, decisions 0040 and 0042) and turns how the handoff
+// sender's own browser (handoff.ts, decisions 0040, 0042 and 0052) and turns how the handoff
 // ended into an exit code.
 
 import { execFile } from "node:child_process";
@@ -132,6 +132,10 @@ export async function runBrowser(options: {
           ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped.`
           : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped.`,
       );
+    case "dropped":
+      // The page drops the handoff when the person picks a file, adds a link or starts a new send,
+      // so the line names none of them (decision 0052).
+      return fail("the send page moved on without the file; stopped.");
     case "reused":
       return fail(
         "the address was used twice, so someone else may have read it and taken the file; stopped.",

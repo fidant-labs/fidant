@@ -1,7 +1,8 @@
 // Display helpers shared by the sender and recipient pages.
 
-import type { TraceContext } from "../i18n/en.ts";
-import { type Lang, MESSAGES } from "../i18n/language.ts";
+import type { Lang } from "../i18n/language.ts";
+import type { TraceContext } from "../i18n/site-en.ts";
+import { siteText } from "../i18n/texts.ts";
 import { duration, placeOf, type Role, type TraceEntry, type What, type Who } from "./trace-log.ts";
 
 /** Lowercase hex, as `shasum -a 256` prints it. */
@@ -18,7 +19,7 @@ const UNITS = ["KB", "MB", "GB", "TB"];
 /** A human-readable size in decimal units, like Finder shows: "8.4 MB", "512 bytes" ("8,4 MB", "512 byte" in Swedish). */
 export function formatBytes(bytes: number, lang: Lang): string {
   if (bytes < 1000) {
-    return MESSAGES[lang].format.bytes(bytes);
+    return siteText(lang).format.bytes(bytes);
   }
   let value = bytes;
   let unit = "";
@@ -45,7 +46,7 @@ export function displayName(typed: string): string {
 /** "45% · 1.1 MB of 2.4 MB" ("45 % · 1,1 MB av 2,4 MB"). An empty file counts as done. */
 export function formatProgress(bytes: number, total: number, lang: Lang): string {
   const percent = total > 0 ? Math.min(100, Math.floor((bytes / total) * 100)) : 100;
-  return MESSAGES[lang].format.progress(
+  return siteText(lang).format.progress(
     new Intl.NumberFormat(lang, { style: "percent" }).format(percent / 100),
     formatBytes(bytes, lang),
     formatBytes(total, lang),
@@ -81,7 +82,7 @@ export function formatTimeLeft(seconds: number, lang: Lang): string {
   const duration = new Intl.NumberFormat(lang, { style: "unit", unit, unitDisplay: "long" }).format(
     value,
   );
-  return MESSAGES[lang].format.timeLeft(duration);
+  return siteText(lang).format.timeLeft(duration);
 }
 
 /** A local 24-hour time with seconds, like "14:02:40". */
@@ -129,7 +130,7 @@ export function describeTrace(
   what: string;
   duration: string;
 } {
-  const texts = MESSAGES[lang].traces;
+  const texts = siteText(lang).traces;
   // Each kind's text takes its own kind of line; TypeScript can't follow that through the lookup.
   const what = texts.what[entry.what.kind] as (what: What, context: TraceContext) => string;
   const place = placeOf(entry.what, role);

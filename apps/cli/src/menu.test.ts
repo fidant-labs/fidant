@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import type { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
+import { type Recipient, TOO_SMALL_FOR_TEXT } from "@fidant/transfer/sender-state";
+import { TEXT_NAME } from "@fidant/transfer/text-secret";
 import { copyToClipboard, type MenuIo, runMenu } from "./menu.ts";
 
 type Outcome = "missing" | "fails" | "copies";
@@ -110,7 +112,7 @@ function fakeIo(createSender: MenuIo["createSender"]) {
       await new Promise((resolve) => setTimeout(resolve, 1));
     }
   };
-  return { io, stdin, events, errors, exits, restored, started };
+  return { io, stdin, screen, events, errors, exits, restored, started };
 }
 
 const file = import.meta.filename;
@@ -211,4 +213,122 @@ test("quitting removes the handlers and restores the terminal once", {
     assert.equal(fake.events.listenerCount(event), 0, event);
   }
   assert.deepEqual(fake.exits, []);
+});
+
+test("a secret is sent as text, shown as Secret, and its unsendable end reads in the summary", {
+  timeout: 5000,
+}, async () => {
+  const text = "hunter2 is the password";
+  const given: Parameters<MenuIo["createSender"]>[0][] = [];
+  const recipients: Recipient[] = [];
+  const fakeSender: MenuIo["createSender"] = async (options) => {
+    given.push(options);
+    return {
+      file: { name: TEXT_NAME, size: Buffer.byteLength(text) },
+      state: () => ({ recipients }),
+      add(name) {
+        recipients.push({
+          name,
+          linkId: `id-${name}`,
+          secret: "key",
+          url: `https://fidant.test/r/id-${name}#key`,
+          status: "failed",
+          error: TOO_SMALL_FOR_TEXT,
+          bytesSent: 0,
+        });
+        return `id-${name}`;
+      },
+      remove() {},
+      close() {},
+    };
+  };
+  const fake = fakeIo(fakeSender);
+  const ran = runMenu(
+    {
+      text,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+      from: "Erik",
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[B\x1b[B\x1b[B\r"));
+  const deadline = Date.now() + 4000;
+  while (given.length === 0) {
+    assert.ok(Date.now() < deadline, "the menu started the sender");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  // Lets the start command finish before quitting.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+
+  assert.equal(given[0]?.text, text);
+  assert.equal(given[0]?.path, undefined);
+  assert.equal(given[0]?.from, "Erik");
+  const screen = fake.screen.join("");
+  assert.ok(screen.includes("\x1b[H\x1b[K\r\n  Secret\x1b[K\r\n"), "the header reads Secret alone");
+  assert.ok(!screen.includes("hunter2"), "the secret never reaches the screen");
+  assert.ok(!screen.includes(TEXT_NAME));
+  assert.ok(!screen.includes(`${Buffer.byteLength(text)} B`), "nor its length");
+  assert.ok(
+    screen.endsWith(
+      "Anna: the secret wasn't sent: its length would have shown on this connection\n",
+    ),
+  );
+  assert.ok(!fake.errors.join("").includes("hunter2"));
+});
+
+test("a secret every recipient has says the secret, never the text", {
+  timeout: 5000,
+}, async () => {
+  const text = "hunter2 is the password";
+  const recipients: Recipient[] = [];
+  let started = false;
+  const fakeSender: MenuIo["createSender"] = async (options) => {
+    started = true;
+    return {
+      file: { name: TEXT_NAME, size: Buffer.byteLength(text) },
+      state: () => ({ recipients }),
+      add(name) {
+        recipients.push({
+          name,
+          linkId: `id-${name}`,
+          secret: "key",
+          url: `https://fidant.test/r/id-${name}#key`,
+          status: "delivered",
+          bytesSent: Buffer.byteLength(text),
+        });
+        setImmediate(() => options.onChange?.({ recipients }));
+        return `id-${name}`;
+      },
+      remove() {},
+      close() {},
+    };
+  };
+  const fake = fakeIo(fakeSender);
+  const ran = runMenu(
+    {
+      text,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[B\x1b[B\x1b[B\r"));
+  const deadline = Date.now() + 4000;
+  while (!started || !fake.screen.join("").includes("Every recipient")) {
+    assert.ok(Date.now() < deadline, "the menu said every recipient has it");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 0);
+  const screen = fake.screen.join("");
+  assert.match(screen, /Every recipient has the secret\. a adds another, q quits\./);
+  assert.ok(screen.endsWith("Anna: delivered ✓\n"));
+  assert.ok(!screen.includes("hunter2"));
 });

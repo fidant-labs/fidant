@@ -373,7 +373,7 @@ test("a recipient who loses the sender during the offer sees the text wording", 
   await sender.close();
   await expect(closed.getByText("The sender's page is closed")).toBeVisible();
   await expect(closed.getByText("The secret comes straight from their browser")).toBeVisible();
-  await expect(closed.getByText("The file comes straight from their browser")).toHaveCount(0);
+  await expect(closed.getByText("The file comes straight from the sender")).toHaveCount(0);
 });
 
 for (const check of [false, true]) {

@@ -170,6 +170,12 @@ export type PeerOptions = {
    * browser's own (the command line). Defaults to the global one.
    */
   rtc?: typeof RTCPeerConnection;
+  /**
+   * How long ICE gets without the relay before the fallback or onSetupStalled,
+   * in milliseconds. Defaults to RELAY_FALLBACK_MS. Only apps/e2e sets it, through
+   * the command's test hooks, to reach the relay sooner; the send page never does.
+   */
+  relayFallbackMs?: number;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */
   onOpen(channel: RTCDataChannel, info: PeerOpenInfo): void;
   /**
@@ -179,7 +185,7 @@ export type PeerOptions = {
    */
   onClose(reason: PeerCloseReason, detail?: string, name?: string): void;
   /**
-   * Nothing has connected RELAY_FALLBACK_MS after the answer, and this peer got
+   * Nothing has connected relayFallbackMs after the answer, and this peer got
    * no TURN URL to add. Called at most once. The peer stays as it is.
    */
   onSetupStalled?(): void;
@@ -492,6 +498,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   const hasTurn = options.iceServers.some((server) =>
     urlsOf(server).some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
   );
+  const relayFallbackMs = options.relayFallbackMs ?? RELAY_FALLBACK_MS;
 
   let pc: RTCPeerConnection | undefined;
   let closed = false;
@@ -755,7 +762,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         sendSignal({ kind: "answer", sdp: answer.sdp }, true);
         answered = true;
         if (!hasTurn && !closed) {
-          relayTimer = setTimeout(stalled, RELAY_FALLBACK_MS);
+          relayTimer = setTimeout(stalled, relayFallbackMs);
         }
         theirFingerprint = theirs;
         resolveNumber(await checkNumber(theirs, answer.fingerprint));
@@ -773,7 +780,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         answerAccepted = true;
         theirFingerprint = theirs;
         if (!closed) {
-          relayTimer = setTimeout(hasTurn ? fallBackToRelay : stalled, RELAY_FALLBACK_MS);
+          relayTimer = setTimeout(hasTurn ? fallBackToRelay : stalled, relayFallbackMs);
         }
         resolveNumber(await checkNumber(offerFingerprint, theirs));
         return;
