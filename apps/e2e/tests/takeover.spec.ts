@@ -168,7 +168,7 @@ for (const { lost, stallFirst } of variants) {
     const download = await downloading;
     expect(sha256Hex(await readFile(await download.path()))).toBe(sha256Hex(file.bytes));
     await expect(recipient.page.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    await expect(recipient.page.getByText("The sender's page is closed")).toHaveCount(0);
+    await expect(recipient.page.getByText("The sender is no longer connected")).toHaveCount(0);
     await expect(delivered(sender.page, name)).toBeAttached();
     await expect(
       sender.page.getByText(`The transfer through ${name}'s link was interrupted`),

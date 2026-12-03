@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import { runBrowser } from "./browser-command.ts";
 import type { Handoff, HandoffEnd, HandoffFailure, HandoffOptions } from "./handoff.ts";
 
@@ -19,13 +19,17 @@ before(async () => {
 after(() => rm(dir, { recursive: true, force: true }));
 
 /** Runs the command's --browser side with a fake handoff start, and collects what it prints. */
-async function run(start: (options: HandoffOptions) => Promise<Handoff>, filePath = path) {
+async function run(
+  start: (options: HandoffOptions) => Promise<Handoff>,
+  filePath = path,
+  waitMs = 5000,
+) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runBrowser({
     path: filePath,
     origin: ORIGIN,
-    waitMs: 5000,
+    waitMs,
     open: false,
     start,
     out: (line) => out.push(line),
@@ -122,5 +126,24 @@ test("a name the send page would refuse is refused before anything listens", asy
       ],
       name,
     );
+  }
+});
+
+test("a page that moved on to another file stops the command at once", async () => {
+  // An odd wait, so its timer is told from any other.
+  const waitMs = 4_321_000;
+  const setTimer = mock.method(globalThis, "setTimeout");
+  const clearTimer = mock.method(globalThis, "clearTimeout");
+  try {
+    const result = await run(endingWith("dropped"), path, waitMs);
+    assert.equal(result.code, 1);
+    assert.deepEqual(result.err, ["fidant: the send page moved on without the file; stopped."]);
+    const wait = setTimer.mock.calls.filter((call) => call.arguments[1] === waitMs);
+    assert.equal(wait.length, 1);
+    // The --wait timer is cleared, so it neither fires nor keeps the command running.
+    assert.ok(clearTimer.mock.calls.some((call) => call.arguments[0] === wait[0]?.result));
+  } finally {
+    setTimer.mock.restore();
+    clearTimer.mock.restore();
   }
 });

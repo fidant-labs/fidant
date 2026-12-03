@@ -1,0 +1,143 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { expect } from "@playwright/test";
+import type { ObservationRecord } from "./observations.ts";
+
+// The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
+// checkout, which sends the file itself and prints one link on stdout (decision 0041). A spec runs
+// it through the `recordingProxy` fixture, so its reach check and signaling are recorded (0049).
+
+const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
+// FIDANT_E2E_CLI names an installed `fidant` instead, such as one from the release tarball (FID-527).
+const installed = process.env.FIDANT_E2E_CLI;
+
+export interface CommandOptions {
+  /** Flags placed before `-y --origin <origin> <path>`, such as `--wait`. */
+  args?: string[];
+  /** Variables added to the command's environment, over the harness's own. */
+  env?: Record<string, string>;
+  /** Piped to the command's stdin, which then ends; without it, stdin is closed. */
+  stdin?: string;
+}
+
+export interface Ended {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+export interface Command {
+  child: ChildProcess;
+  /** Resolves with the link the command prints, or rejects if it exits first. */
+  link: Promise<string>;
+  /** Resolves once the process has ended and its output is complete. */
+  exited: Promise<Ended>;
+}
+
+/**
+ * Starts `fidant -y --origin <origin> <path>`, or with `--secret` as `path` the secret command
+ * that reads `stdin`, adding the PEM certificate `cert` to the roots it
+ * trusts: the recording proxy's throwaway certificate, not the stack's, so the command reaches the
+ * stack only through the proxy (decision 0049).
+ */
+export function startCommand(
+  origin: string,
+  cert: string,
+  path: string,
+  { args = [], env = {}, stdin }: CommandOptions = {},
+): Command {
+  const argv = [...args, "-y", "--origin", origin, path];
+  const [file, fileArgs] = installed ? [installed, argv] : [process.execPath, [main, ...argv]];
+  const child: ChildProcess = spawn(file, fileArgs, {
+    // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
+    env: { ...process.env, ...env, NODE_EXTRA_CA_CERTS: cert },
+    stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+  });
+  child.stdin?.end(stdin);
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (data: Buffer) => {
+    stdout += data.toString();
+  });
+  child.stderr?.on("data", (data: Buffer) => {
+    stderr += data.toString();
+  });
+  // `close`, not `exit`: stdio can still be open at `exit`, so the last chunk would be missed.
+  const exited = new Promise<Ended>((resolve) => {
+    child.once("close", (code) => resolve({ code, stdout, stderr }));
+    child.once("error", (error) => resolve({ code: null, stdout, stderr: `${stderr}${error}` }));
+  });
+  const link = new Promise<string>((resolve, reject) => {
+    child.stdout?.on("data", () => {
+      const found = /^https:\S+#\S+$/m.exec(stdout)?.[0];
+      if (found) {
+        resolve(found);
+      }
+    });
+    void exited.then((ended) =>
+      reject(new Error(`the command exited with ${ended.code}: ${ended.stdout}${ended.stderr}`)),
+    );
+  });
+  return { child, link, exited };
+}
+
+/** A signaling message the command sent or received, as the proxy recorded it. */
+export interface Frame {
+  t: string;
+  links?: string[];
+  turnLinks?: string[];
+  reason?: string;
+}
+
+/** The `/signal` URL of the proxy at `origin`. */
+const signalOf = (origin: string) => `${origin.replace(/^https:/, "wss:")}/signal`;
+
+/** The text frames the command sent or received on the proxy's `/signal`, parsed. */
+export function framesOf(
+  records: readonly ObservationRecord[],
+  origin: string,
+  type: "frame-sent" | "frame-received",
+): Frame[] {
+  const signal = signalOf(origin);
+  return records.flatMap((record) =>
+    record.type === type && record.url === signal && !record.base64
+      ? [JSON.parse(record.payload) as Frame]
+      : [],
+  );
+}
+
+/**
+ * Guards that the proxy at `origin` saw the command's traffic, so the leak and shape checks had it
+ * to scan: its reach check and `/signals.json` with their responses, and the `/signal` handshake.
+ */
+export function expectRecorded(records: readonly ObservationRecord[], origin: string) {
+  const signal = signalOf(origin);
+  const requested = (method: string, url: string) =>
+    records.some(
+      (record) => record.type === "request" && record.method === method && record.url === url,
+    );
+  const answered = (url: string, status: number) =>
+    records.some(
+      (record) => record.type === "response" && record.url === url && record.status === status,
+    );
+  expect(requested("HEAD", `${origin}/`), "the reach check was recorded").toBe(true);
+  expect(answered(`${origin}/`, 200), "the reach check's response was recorded").toBe(true);
+  expect(requested("GET", `${origin}/signals.json`), "the /signals.json request was recorded").toBe(
+    true,
+  );
+  expect(answered(`${origin}/signals.json`, 404), "the /signals.json response was recorded").toBe(
+    true,
+  );
+  expect(
+    records.some((record) => record.type === "request" && record.url === signal),
+    "the /signal handshake was recorded",
+  ).toBe(true);
+  expect(
+    records.some((record) => record.type === "websocket-open" && record.url === signal),
+    "the /signal socket's opening was recorded",
+  ).toBe(true);
+}
+
+/** Whether the proxy has seen the command's `/signal` socket close. */
+export const closed = (records: readonly ObservationRecord[], origin: string) =>
+  records.some((record) => record.type === "websocket-close" && record.url === signalOf(origin));

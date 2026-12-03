@@ -1,5 +1,5 @@
 // The command's sender: hosts any number of links on the signaling server and
-// sends the file over WebRTC to each browser that opens one, with the send page's
+// sends the file, or a secret text, over WebRTC to each browser that opens one, with the send page's
 // own modules: the link, signal sealing and the peer (peer.ts), the frame
 // protocol with its backpressure (send-file.ts) and the sender reducer
 // (sender-state.ts). Only the wiring the page does in SendPage.tsx is repeated
@@ -31,8 +31,13 @@
 //   progress, as `server-lost` does on a page without tokens.
 // - No safety number and no email: every link is a plain one.
 //
-// Nothing here prints the file's content or a key. The links carry their
-// secrets; the views decide what to do with them (FID-516).
+// A secret text goes as the page sends one with its check off (FID-536): an
+// in-memory File from textFile, whose size pads it to one chunk, a connection
+// that can't carry the longest text in one chunk refused with `unsendable`
+// before anything is sent, and `minChunkBytes` so sendFile refuses one too.
+//
+// Nothing here prints the file's content, the secret text or a key. The links
+// carry their secrets; the views decide what to do with them (FID-516).
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
@@ -58,12 +63,15 @@ import {
   REHOST_AFTER_MS,
   type SignalingClient,
 } from "@fidant/transfer/signaling-client";
+import { MAX_TEXT_BYTES, textFile, textFitsOneChunk } from "@fidant/transfer/text-secret";
 import { fileType } from "./file-type.ts";
 import { hashBlob } from "./hash.ts";
 import { NodeRTC } from "./rtc.ts";
 
-export type SenderOptions = {
-  path: string;
+/** What to send: the file at `path`, or a secret `text` (at most MAX_TEXT_LENGTH UTF-16 units, not empty). */
+export type SenderInput = { path: string; text?: never } | { text: string; path?: never };
+
+export type SenderOptions = SenderInput & {
   /** Like https://fidant.se. Links are built on it. */
   origin: string;
   /** Like wss://fidant.se/signal: the signaling server the origin's pages use (signaling.ts). */
@@ -139,13 +147,28 @@ function rtcFor(base: typeof RTCPeerConnection, iceServers: IceServer[]): typeof
   }) as unknown as typeof RTCPeerConnection;
 }
 
+async function fileAt(path: string): Promise<File> {
+  const blob = await openAsBlob(path);
+  const name = basename(path);
+  // As a browser's File.type: guessed from the extension, "" when unknown.
+  return new File([blob], name, { type: fileType(name) });
+}
+
+/** The page's in-memory File for a text. The caller checks the text first (secretProblem). */
+function secretFile(text: string): File {
+  const file = textFile(text);
+  if (!file) {
+    // Says nothing of the text itself.
+    throw new Error("the secret is empty or too long");
+  }
+  return file;
+}
+
 export async function createSender(options: SenderOptions): Promise<Sender> {
   const { origin, log } = options;
   const relay = options.relay ?? false;
-  const blob = await openAsBlob(options.path);
-  const name = basename(options.path);
-  // As a browser's File.type: guessed from the extension, "" when unknown.
-  const file = new File([blob], name, { type: fileType(name) });
+  const text = options.text !== undefined;
+  const file = text ? secretFile(options.text) : await fileAt(options.path);
   const hashing = new AbortController();
   // Hashes the same File that sendFile reads, so END carries the hash of the bytes sent.
   const sha256 = hashBlob(file, hashing.signal);
@@ -258,7 +281,22 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       },
       onOpen(channel, info) {
         clearTimeout(connection.deadline);
-        connection.pathDone = info.path.then(onPath);
+        const pathDone = info.path.then(onPath);
+        connection.pathDone = pathDone;
+        // As the page with its check off: judged by the longest text, so a refusal says
+        // nothing about this text's length, and nothing is sent, not even INIT.
+        if (text && !textFitsOneChunk(info.maxMessageSize)) {
+          // Report the path first, as for a receipt: without the menu the run closes the
+          // signaling socket right after this refusal, which would cut the `path` message off.
+          // Only while this connection is still the link's: a join again can have started a new
+          // attempt by the time the path is read, and `unsendable` names no attempt.
+          void pathDone.then(() => {
+            if (connections.get(linkId) === connection) {
+              dispatch({ type: "unsendable", linkId });
+            }
+          });
+          return;
+        }
         dispatch({ type: "channel-open", linkId });
         sendFile({
           channel,
@@ -269,6 +307,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           attempt,
           sha256,
           signal: connection.abort.signal,
+          ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
           onAccepted: () => dispatch({ type: "accepted", linkId }),
           onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
         }).then(
@@ -279,6 +318,11 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
               dispatch({ type: "receipt", linkId, match: result.match });
             } else if (result.type === "declined") {
               dispatch({ type: "declined", linkId });
+            } else if (result.type === "too-small") {
+              await connection.pathDone;
+              if (connections.get(linkId) === connection) {
+                dispatch({ type: "unsendable", linkId });
+              }
             } else {
               dispatch({ type: "dropped", linkId });
             }
