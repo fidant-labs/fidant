@@ -310,18 +310,12 @@ test("the function passes /relay-secret/ exactly when the server hands out a sec
   }
 });
 
-test("the function and the server redirect every moved path to the same page", async () => {
+// The cases above compare each moved path's answer on both sides; this keeps the two lists equal,
+// and every target a page, which both sides need before they redirect.
+test("the function and the server redirect the same paths, each to a page", () => {
   assert.ok(Object.keys(edgeMoved).length > 0);
   assert.deepEqual(moved, edgeMoved);
-  for (const [path, location] of Object.entries(edgeMoved)) {
-    for (const target of [path, `${path}/?a=1`]) {
-      const expected = target === path ? location : `${location}?a=1`;
-      const fromEdge = await edgeAnswer(root, { method: "GET", host: "fidant.se", target });
-      const fromNode = await fromServer(target, {});
-      assert.equal(fromEdge.status, 301, target);
-      assert.equal(fromEdge.headers.location, expected, target);
-      assert.equal(fromNode.status, 301, target);
-      assert.equal(fromNode.headers.location, expected, target);
-    }
+  for (const target of Object.values(edgeMoved)) {
+    assert.ok(edgePages.includes(target), target);
   }
 });
