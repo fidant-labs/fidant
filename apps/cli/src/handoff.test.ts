@@ -9,7 +9,7 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
-import { type IncomingMessage, request } from "node:http";
+import { type IncomingMessage, request, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -22,6 +22,7 @@ import {
   HANDOFF_TOKEN_PATTERN,
 } from "@fidant/protocol";
 import { MAX_REFUSALS, newToken, startHandoff } from "./handoff.ts";
+import { errorReason } from "./printable.ts";
 
 const ORIGIN = "https://fidant.test";
 const CONTENT = "hello from the terminal\n";
@@ -576,6 +577,236 @@ test("a read error while handing the file over ends the handoff as failed", asyn
     assert.equal(reply.complete, false);
     assert.equal(await handoff.done, "failed");
     assert.deepEqual(handoff.failure, { during: "read", reason: "EIO" });
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("a read that fails while the answer waits to drain ends the handoff as failed", async () => {
+  const piece = 64 * 1024;
+  const content = Buffer.alloc(3 * piece + 100, 7);
+  const size = content.length;
+  const mtimeMs = 1_000_000;
+  const eio = () => Object.assign(new Error("i/o error"), { code: "EIO" });
+  // The first read succeeds; the one for the next piece, started while the first piece waits to
+  // drain, fails at once, before any drain event can arrive.
+  let reads = 0;
+  const file = {
+    read: (buffer: Buffer, offset: number, length: number, position: number) => {
+      reads += 1;
+      if (reads > 1) {
+        return Promise.reject(eio());
+      }
+      const bytesRead = content.copy(buffer, offset, position, position + length);
+      return Promise.resolve({ bytesRead, buffer });
+    },
+    stat: () => Promise.resolve({ size, mtimeMs }),
+    close: () => Promise.resolve(),
+  } as unknown as FileHandle;
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  // The answer holds its bytes back for a while, as a page that stops reading would make it, so
+  // the write reports a full buffer and the drain comes late, however much the system takes.
+  const write = ServerResponse.prototype.write;
+  ServerResponse.prototype.write = function (this: ServerResponse, ...args: unknown[]) {
+    this.cork();
+    setTimeout(() => this.uncork(), 200).unref();
+    return (write as (...all: unknown[]) => boolean).apply(this, args);
+  } as typeof write;
+  const handoff = await startHandoff({ file, name: "drain.bin", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    // The page takes the headers and then stops reading the body, so the answer fills up.
+    const req = request({
+      host: "127.0.0.1",
+      port: handoff.port,
+      path: HANDOFF_FILE,
+      headers: {
+        host: `127.0.0.1:${handoff.port}`,
+        origin: ORIGIN,
+        authorization: `Bearer ${session}`,
+      },
+    });
+    req.on("response", (res) => res.pause());
+    req.on("error", () => {});
+    req.end();
+    try {
+      assert.equal(await handoff.done, "failed");
+      await delay(50);
+      assert.deepEqual(unhandled, []);
+      assert.deepEqual(handoff.failure, { during: "read", reason: errorReason(eio()) });
+    } finally {
+      req.destroy();
+    }
+  } finally {
+    ServerResponse.prototype.write = write;
+    process.off("unhandledRejection", onUnhandled);
+    await handoff.close();
+  }
+});
+
+test("the read of each next piece starts before the piece before it is written", async () => {
+  const piece = 64 * 1024;
+  const content = Buffer.alloc(3 * piece + 100);
+  for (let i = 0; i < content.length; i += 1) {
+    content[i] = i % 253;
+  }
+  const real = await open(await fileWith("overlap.bin", content));
+  const { size, mtimeMs } = await real.stat();
+  // The real file, counting the reads asked of it.
+  let reads = 0;
+  const file = {
+    read: (...args: Parameters<FileHandle["read"]>) => {
+      reads += 1;
+      return real.read(...args);
+    },
+    stat: () => real.stat(),
+    close: () => real.close(),
+  } as unknown as FileHandle;
+  // How many reads had been asked for when each piece was written.
+  const asked: number[] = [];
+  const write = ServerResponse.prototype.write;
+  ServerResponse.prototype.write = function (this: ServerResponse, ...args: unknown[]) {
+    asked.push(reads);
+    return (write as (...all: unknown[]) => boolean).apply(this, args);
+  } as typeof write;
+  const handoff = await startHandoff({ file, name: "overlap.bin", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.ok(reply.complete);
+    assert.ok(reply.body.equals(content));
+    assert.equal(await handoff.done, "handed");
+    // Pieces 1 to 3 go out with write, each once the next read was asked for; the last with end.
+    assert.deepEqual(asked, [2, 3, 4]);
+  } finally {
+    ServerResponse.prototype.write = write;
+    await handoff.close();
+  }
+});
+
+test("only the bytes each read reports are sent, from where the last read stopped", async () => {
+  const content = Buffer.alloc(150_000);
+  for (let i = 0; i < content.length; i += 1) {
+    content[i] = (i * 7) % 251;
+  }
+  const size = content.length;
+  const mtimeMs = 1_000_000;
+  // A file whose reads fill at most 1000 bytes of the piece asked for and the rest with 0xff, a
+  // byte the content never has.
+  const positions: number[] = [];
+  const file = {
+    read: (buffer: Buffer, offset: number, length: number, position: number) => {
+      positions.push(position);
+      buffer.fill(0xff, offset, offset + length);
+      const bytesRead = content.copy(buffer, offset, position, position + Math.min(length, 1000));
+      return Promise.resolve({ bytesRead, buffer });
+    },
+    stat: () => Promise.resolve({ size, mtimeMs }),
+    close: () => Promise.resolve(),
+  } as unknown as FileHandle;
+  const handoff = await startHandoff({ file, name: "short.bin", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const reply = await download(handoff.port, session);
+    assert.ok(reply.complete);
+    assert.equal(reply.body.length, size);
+    assert.ok(reply.body.equals(content));
+    assert.equal(reply.body.includes(0xff), false);
+    assert.deepEqual(
+      positions,
+      Array.from({ length: Math.ceil(size / 1000) }, (_, i) => i * 1000),
+    );
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("a download that breaks off while its read is pending never sends that read", {
+  timeout: 10_000,
+}, async () => {
+  const real = await open(path);
+  const { size, mtimeMs } = await real.stat();
+  await real.close();
+  // A file whose reads wait until the test settles them, and which counts its stat calls.
+  const reads: { settle: (bytes: Buffer) => void }[] = [];
+  let stats = 0;
+  const file = {
+    read: (buffer: Buffer, offset: number, length: number) =>
+      new Promise((resolve) => {
+        reads.push({
+          settle: (bytes) => {
+            const bytesRead = bytes.copy(buffer, offset, 0, length);
+            resolve({ bytesRead, buffer });
+          },
+        });
+      }),
+    stat: () => {
+      stats += 1;
+      return Promise.resolve({ size, mtimeMs });
+    },
+    close: () => Promise.resolve(),
+  } as unknown as FileHandle;
+  const until = async (done: () => boolean) => {
+    while (!done()) {
+      await delay(5);
+    }
+  };
+  const handoff = await startHandoff({ file, name: "notes.txt", size, mtimeMs, origin: ORIGIN });
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    // The first download gets its headers, then breaks off while its read is still pending.
+    const first = request({
+      host: "127.0.0.1",
+      port: handoff.port,
+      path: HANDOFF_FILE,
+      headers: {
+        host: `127.0.0.1:${handoff.port}`,
+        origin: ORIGIN,
+        authorization: `Bearer ${session}`,
+      },
+    });
+    first.on("error", () => {});
+    const headers = new Promise<IncomingMessage>((resolve) => first.on("response", resolve));
+    first.end();
+    assert.equal((await headers).statusCode, 200);
+    await until(() => reads.length === 1);
+    first.destroy();
+
+    // Until the command has seen the break-off it answers 403, which never counts. Then the
+    // second download starts its own read, and waits on it.
+    let second: Promise<Download> | undefined;
+    while (!second) {
+      const attempt = download(handoff.port, session);
+      let refused: Download | undefined;
+      void attempt.then((reply) => {
+        refused = reply;
+      });
+      await until(() => refused !== undefined || reads.length > 1);
+      if (refused) {
+        assert.equal(refused.status, 403);
+        await delay(20);
+      } else {
+        second = attempt;
+      }
+    }
+
+    // The first read ends only now, with bytes that must go nowhere.
+    const marker = Buffer.alloc(size, "!");
+    reads[0]?.settle(marker);
+    await delay(50);
+    assert.equal(stats, 0, "the broken-off answer went on after its read");
+    reads[1]?.settle(Buffer.from(CONTENT));
+
+    const reply = await second;
+    assert.equal(reply.status, 200);
+    assert.ok(reply.complete);
+    assert.equal(reply.body.toString(), CONTENT);
+    assert.equal(reply.body.includes(marker), false);
+    assert.equal(await handoff.done, "handed");
+    assert.equal(stats, 1);
   } finally {
     await handoff.close();
   }

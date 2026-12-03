@@ -6,8 +6,8 @@ import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { handoffUrl } from "@fidant/protocol";
-import { fileProblem } from "@fidant/transfer/frames";
 import { EXIT } from "./exit-codes.ts";
+import { fileRefusal } from "./file-problem.ts";
 import { startHandoff } from "./handoff.ts";
 import { errorReason, printable } from "./printable.ts";
 
@@ -74,19 +74,14 @@ export async function runBrowser(options: {
     await file.close();
     return fail(`${printable(path)} is not a file`);
   }
-  // The page refuses a handed file whose name it can't send (fileProblem), and a handed file has
-  // no type. Refused here, before anything listens, so the command never says it handed it. The
-  // name isn't printed: printable() leaves line and paragraph separators and runs of spaces, which the page refuses.
-  const problem = fileProblem({ name: basename(path), type: "", size: measured.size });
-  if (problem) {
+  // The page refuses a handed file whose name it can't send, and a handed file has no type.
+  // Refused here, before anything listens, so the command never says it handed it, in the
+  // page's words, as `fidant <file>` refuses it (file-problem.ts). The name isn't printed:
+  // printable() leaves line and paragraph separators and runs of spaces, which the page refuses.
+  const refusal = fileRefusal({ name: basename(path), type: "", size: measured.size });
+  if (refusal) {
     await file.close();
-    return fail(
-      `the send page can't take this file's name: ${
-        problem === "unsafe"
-          ? "it has characters that can't be sent, or three or more spaces in a row"
-          : "it is too long to send"
-      }. Rename the file and try again.`,
-    );
+    return fail(refusal);
   }
   let handoff: Awaited<ReturnType<typeof startHandoff>>;
   try {
@@ -100,7 +95,9 @@ export async function runBrowser(options: {
   } catch (error) {
     // Said in one line, like EADDRINUSE, without a stack trace.
     await file.close().catch(() => {});
-    return fail(`could not listen on 127.0.0.1: ${errorReason(error)}`);
+    return fail(
+      `could not listen on 127.0.0.1: ${errorReason(error)}; stopped. Run the command again.`,
+    );
   }
   const url = handoffUrl(origin, handoff.port, handoff.token);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -122,18 +119,22 @@ export async function runBrowser(options: {
     case "late":
       // --wait ran out with no page taking the file: the timeout code (decision 0057).
       return fail(
-        "no browser took the file in time. Safari can't take it; run fidant without --browser to send it from here.",
+        "no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
         EXIT.timeout,
       );
     case "refused":
-      return fail("too many wrong or missing tokens; stopped.");
+      return fail(
+        "too many wrong or missing tokens; stopped. Run the command again for a new address.",
+      );
     case "changed":
-      return fail("the file changed while it was being handed over; stopped.");
+      return fail(
+        "the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
+      );
     case "failed":
       return fail(
         handoff.failure?.during === "server"
-          ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped.`
-          : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped.`,
+          ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped. Run the command again.`
+          : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped. Run the command again.`,
       );
     case "dropped":
       // The page drops the handoff when the person picks a file, adds a link or starts a new send,
