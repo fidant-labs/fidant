@@ -613,3 +613,68 @@ test("a crash while a quit's close is held is caught and keeps the quit's code",
     assert.equal(fake.events.listenerCount(event), 0, event);
   }
 });
+
+/** A sender with Anna waiting whose close throws at once, as a peer.close() that fails. */
+function throwingSender(): MenuIo["createSender"] {
+  return async () => ({
+    file: { name: "file", size: 1 },
+    state: () => ({ recipients: [] }),
+    add: (name) => `id-${name}`,
+    remove() {},
+    allow() {},
+    close() {
+      throw new Error("close failed");
+    },
+  });
+}
+
+test("a close that throws on quit rejects and leaves no crash handlers behind", {
+  timeout: 5000,
+}, async () => {
+  const fake = fakeIo(throwingSender());
+  const { ran } = await startedMenu(fake);
+  const outcome = ran.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.match(String(await outcome), /close failed/);
+  for (const event of ["uncaughtException", "unhandledRejection", "SIGINT", "SIGTERM", "SIGHUP"]) {
+    assert.equal(fake.events.listenerCount(event), 0, event);
+  }
+  assert.ok(fake.restored());
+});
+
+test("a crash whose close throws still exits and gives the crash handlers back", {
+  timeout: 5000,
+}, async () => {
+  const fake = fakeIo(throwingSender());
+  await startedMenu(fake);
+  assert.throws(() => fake.events.emit("uncaughtException", new Error("boom")), /close failed/);
+  assert.deepEqual(fake.exits, [1]);
+  assert.match(fake.errors.join(""), /boom/);
+  assert.equal(fake.events.listenerCount("uncaughtException"), 0);
+  assert.equal(fake.events.listenerCount("unhandledRejection"), 0);
+});
+
+test("a crash whose error cannot be written still exits", { timeout: 5000 }, async () => {
+  const fake = fakeIo(failing);
+  const ran = runMenu(
+    {
+      path: file,
+      size: 1,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.io.stderr.write = () => {
+    throw new Error("stderr gone");
+  };
+  assert.throws(() => fake.events.emit("uncaughtException", new Error("boom")), /stderr gone/);
+  assert.deepEqual(fake.exits, [1]);
+  assert.equal(fake.events.listenerCount("uncaughtException"), 0);
+  void ran.catch(() => {});
+});

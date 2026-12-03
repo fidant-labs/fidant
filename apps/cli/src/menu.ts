@@ -374,25 +374,29 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     // The exit below decides the code: a quit or a failed start while the socket closes doesn't.
     finish = () => {};
     let closing: Promise<void> | undefined;
+    // Whatever throws below, the exit is still scheduled and the crash handlers given back.
     try {
-      unlistenSignals();
-      restore();
-    } finally {
       try {
-        closing = sender?.close();
+        unlistenSignals();
+        restore();
       } finally {
-        if (error !== undefined) {
-          stderr.write(`${printable(message(error))}\n`);
+        try {
+          closing = sender?.close();
+        } finally {
+          if (error !== undefined) {
+            stderr.write(`${printable(message(error))}\n`);
+          }
         }
-        const leave = () => {
-          unlistenCrashes();
-          exit(code);
-        };
-        if (closing) {
-          closing.then(leave, leave);
-        } else {
-          leave();
-        }
+      }
+    } finally {
+      const leave = () => {
+        unlistenCrashes();
+        exit(code);
+      };
+      if (closing) {
+        closing.then(leave, leave);
+      } else {
+        leave();
       }
     }
   };
@@ -424,21 +428,22 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   } finally {
     // A late error while the socket closes is ignored (onCrash), and the code stays the quit's.
     ending = true;
-    unlistenSignals();
-    restore();
-    if (failure) {
-      stderr.write(`${printable(failure)}\n`);
-    }
-    // Starts the close before the summary and waits for it after, so the caller exits only once
-    // the socket's 1000 close frame is out, or Sender.close's cap has passed.
-    const closing = sender?.close();
-    // A summary that stays in the scrollback: names and outcomes, never links.
-    for (const recipient of senderState?.recipients ?? []) {
-      stdout.write(
-        `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade)}\n`,
-      );
-    }
+    // Opened at once, so a synchronous throw below still gives the crash handlers back.
     try {
+      unlistenSignals();
+      restore();
+      if (failure) {
+        stderr.write(`${printable(failure)}\n`);
+      }
+      // Starts the close before the summary and waits for it after, so the caller exits only once
+      // the socket's 1000 close frame is out, or Sender.close's cap has passed.
+      const closing = sender?.close();
+      // A summary that stays in the scrollback: names and outcomes, never links.
+      for (const recipient of senderState?.recipients ?? []) {
+        stdout.write(
+          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade)}\n`,
+        );
+      }
       await closing;
     } finally {
       unlistenCrashes();
