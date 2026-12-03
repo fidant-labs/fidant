@@ -59,6 +59,7 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/privacy": "/integritet",
   "/security": "/sakerhet",
   "/terms": "/villkor",
+  "/apps": "/appar",
   "/cli": "/cli",
   "/slack": "/slack",
   [SLACK_INSTALLED_PAGE]: "/slack/installerad",

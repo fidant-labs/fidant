@@ -78,6 +78,7 @@ const NAMED: ReadonlyArray<Route> = [
   "about",
   "terms",
   "security",
+  "apps",
   "slack",
   "cli",
 ];
@@ -441,7 +442,7 @@ export function App({
           {route === "privacy" && <PrivacyPage />}
           {route === "how" && How && <How path={path} />}
           {route === "cli" && <CliPage />}
-          {(route === "about" || route === "terms" || route === "security") && (
+          {(route === "about" || route === "terms" || route === "security" || route === "apps") && (
             <InfoPage page={route} />
           )}
           {(route === "slack" || route === "slackInstalled" || route === "slackNotInstalled") && (

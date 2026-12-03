@@ -263,6 +263,7 @@ export const en = {
     about: "About – Fidant",
     terms: "Terms of use – Fidant",
     security: "Security – Fidant",
+    apps: "Apps – Fidant",
     cli: "The fidant command – Fidant",
     slack: "Slack app – Fidant",
     slackInstalled: "Added to Slack – Fidant",
@@ -978,6 +979,26 @@ export const en = {
         heading: "Changes",
         body: ["These terms can change. Every change is visible in the project's public history."],
         link: ["History of this text", "https://github.com/fidant-labs/fidant/commits/main"],
+      },
+    ] as Sections,
+  },
+  apps: {
+    title: "Apps",
+    lede: "Besides fidant.se in your browser, you can start a send from Slack or send from a terminal on your own computer.",
+    sections: [
+      {
+        heading: "Slack",
+        body: [
+          "Share a secret or send a file from a Slack conversation, without pasting it into Slack. Three commands open Share a secret or Send a file, and the reply only you see links to the page. Add the app to your workspace from its page.",
+        ],
+        link: ["Fidant in Slack", "/slack"],
+      },
+      {
+        heading: "The fidant command",
+        body: [
+          "fidant sends a file or a secret from a terminal on your own computer, with the same encryption as the send page. The recipient opens the link in their browser as usual.",
+        ],
+        link: ["The fidant command", "/cli"],
       },
     ] as Sections,
   },

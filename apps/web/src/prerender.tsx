@@ -25,6 +25,7 @@ export const PAGES: readonly string[] = [
   "/privacy",
   "/security",
   "/terms",
+  "/apps",
   "/cli",
   "/slack",
   SLACK_INSTALLED_PAGE,

@@ -223,6 +223,7 @@ export const sv: Messages = {
     about: "Om Fidant – Fidant",
     terms: "Användarvillkor – Fidant",
     security: "Säkerhet – Fidant",
+    apps: "Appar – Fidant",
     cli: "Kommandot fidant – Fidant",
     slack: "Slack-appen – Fidant",
     slackInstalled: "Tillagd i Slack – Fidant",
@@ -932,6 +933,26 @@ export const sv: Messages = {
         heading: "Ändringar",
         body: ["Villkoren kan ändras. Varje ändring syns i projektets offentliga historik."],
         link: ["Historiken för texten", "https://github.com/fidant-labs/fidant/commits/main"],
+      },
+    ] as Sections,
+  },
+  apps: {
+    title: "Appar",
+    lede: "Förutom fidant.se i webbläsaren kan du börja skicka från Slack eller skicka från en terminal på din egen dator.",
+    sections: [
+      {
+        heading: "Slack",
+        body: [
+          "Dela en hemlighet eller skicka en fil från en konversation i Slack, utan att klistra in den i Slack. Tre kommandon öppnar Dela en hemlighet eller Skicka en fil, och svaret som bara du ser länkar till sidan. Lägg till appen i din arbetsyta från dess sida.",
+        ],
+        link: ["Fidant i Slack", "/slack"],
+      },
+      {
+        heading: "Kommandot fidant",
+        body: [
+          "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kryptering som skicka-sidan. Mottagaren öppnar länken i sin webbläsare som vanligt.",
+        ],
+        link: ["Kommandot fidant", "/cli"],
       },
     ] as Sections,
   },

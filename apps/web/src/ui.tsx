@@ -158,6 +158,7 @@ export type Route =
   | "about"
   | "terms"
   | "security"
+  | "apps"
   | "cli"
   | "slack"
   | "slackInstalled"
