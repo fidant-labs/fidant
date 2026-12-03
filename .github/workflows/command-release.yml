@@ -64,8 +64,14 @@ jobs:
           if release=$(gh api "repos/fidant-labs/homebrew-tap/releases/tags/v$version" 2>"$RUNNER_TEMP/release.err"); then
             [ "$(jq -r .draft <<<"$release")" = false ] || { echo "::error::release v$version answered as a draft"; exit 1; }
             published=true
+            # The one file's digest, which the formula's sha256 must equal for V to count as released.
+            name="fidant-$version.tgz"
+            asset_sha256=$(jq -r --arg name "$name" 'if (.assets | length) == 1 and .assets[0].name == $name then (.assets[0].digest // "" | sub("^sha256:"; "")) else "" end' <<<"$release")
+            [[ $asset_sha256 =~ ^[0-9a-f]{64}$ ]] ||
+              { echo "::error::release v$version must hold exactly one file, $name, with a sha256 digest"; exit 1; }
           elif grep -q '(HTTP 404)' "$RUNNER_TEMP/release.err"; then
             published=false
+            asset_sha256=none
           else
             cat "$RUNNER_TEMP/release.err" >&2
             echo "::error::could not read the tap's release v$version"
@@ -74,16 +80,17 @@ jobs:
           {
             echo "formula_sha=$formula_sha"
             echo "published=$published"
+            echo "asset_sha256=$asset_sha256"
           } >>"$GITHUB_OUTPUT"
       - name: Plan
         id: plan
         env:
           EVENT: ${{ github.event_name }}
-          PUBLISHED: ${{ steps.tap.outputs.published }}
+          ASSET_SHA256: ${{ steps.tap.outputs.asset_sha256 }}
         run: |
           set -euo pipefail
           version=$(jq -r .version apps/cli/package.json)
-          plan=$(node apps/cli/scripts/formula.ts plan "$version" "$RUNNER_TEMP/tap.rb" "$PUBLISHED")
+          plan=$(node apps/cli/scripts/formula.ts plan "$version" "$RUNNER_TEMP/tap.rb" "$ASSET_SHA256")
           if [ "$EVENT" = pull_request ]; then
             # A dry run builds and installs even a released version, to test the workflow itself.
             plan=${plan/release=false/release=true}
@@ -177,6 +184,7 @@ jobs:
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           DIGEST: ${{ needs.build.outputs.digest }}
+          PUBLISHED: ${{ needs.plan.outputs.published }}
         run: |
           set -euo pipefail
           file="$RUNNER_TEMP/command/fidant-$VERSION.tgz"
@@ -184,7 +192,17 @@ jobs:
           brew update
           brew tap fidant-labs/tap
           cp "$RUNNER_TEMP/command/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
-          # Homebrew installs a file already at this path after checking its sha256 (0069).
+          if [ "$PUBLISHED" = true ]; then
+            # The release already has a file, so Homebrew would fetch it, find its size differs from the cached build's,
+            # drop the cache and fail the new build's sha256. A url that answers 404 keeps the cache, so brew checks
+            # the new build on a push too, and publish's byte check decides (0069).
+            # Only the local tap copy changes: the artifact's fidant.rb, which publish commits, does not.
+            sed -i '' -E 's|^(  url ".*/)v[^/]+/(fidant-[^/]*\.tgz")$|\1v'"$VERSION"'-dry-run/\2|' "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
+            grep -q "^  url \".*/v$VERSION-dry-run/fidant-$VERSION\.tgz\"$" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb" ||
+              { echo "::error::could not point the local formula at a missing url"; exit 1; }
+          fi
+          # Homebrew installs a file already at this path, after checking its sha256, when it can't fetch the url or
+          # the url's file has the same size and an older date (0069). The path depends on the url, so it comes last.
           cache=$(brew --cache --build-from-source fidant-labs/tap/fidant)
           mkdir -p "$(dirname "$cache")"
           cp "$file" "$cache"

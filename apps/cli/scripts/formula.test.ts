@@ -66,36 +66,46 @@ test("reads the version from the tap's formula", () => {
 });
 
 test("releases the formula's own version while its release is missing", () => {
-  assert.deepEqual(releasePlan({ version: "0.1.0", formula: tapFormula, published: false }), {
+  assert.deepEqual(releasePlan({ version: "0.1.0", formula: tapFormula, assetSha256: null }), {
     release: true,
     published: false,
     reason: "release fidant 0.1.0",
   });
 });
 
-test("does nothing once the release exists and the formula names it", () => {
-  const plan = releasePlan({ version: "0.1.0", formula: tapFormula, published: true });
+const tapSha = "bfe39a6105b668a36e309d469ef8e526262e96193c495e4be61d0c276670ee58";
+
+test("does nothing once the release exists, the formula names it and its sha256 is the file's", () => {
+  const plan = releasePlan({ version: "0.1.0", formula: tapFormula, assetSha256: tapSha });
   assert.equal(plan.release, false);
+  assert.equal(plan.published, true);
   assert.match(plan.reason, /already released/);
 });
 
+test("releases when the release exists and the formula names it but its sha256 differs", () => {
+  const plan = releasePlan({ version: "0.1.0", formula: tapFormula, assetSha256: digest });
+  assert.equal(plan.release, true);
+  assert.equal(plan.published, true);
+  assert.match(plan.reason, /sha256/);
+});
+
 test("releases a bumped version", () => {
-  const plan = releasePlan({ version: "0.2.0", formula: tapFormula, published: false });
+  const plan = releasePlan({ version: "0.2.0", formula: tapFormula, assetSha256: null });
   assert.equal(plan.release, true);
   assert.equal(plan.published, false);
 });
 
 test("points the formula at a release that exists but that the formula doesn't name", () => {
-  const plan = releasePlan({ version: "0.2.0", formula: tapFormula, published: true });
+  const plan = releasePlan({ version: "0.2.0", formula: tapFormula, assetSha256: digest });
   assert.equal(plan.release, true);
   assert.equal(plan.published, true);
 });
 
 test("refuses a version below the formula's", () => {
   const formula = pointFormula(tapFormula, "0.10.0", digest);
-  for (const published of [true, false]) {
+  for (const assetSha256 of [digest, null]) {
     assert.throws(
-      () => releasePlan({ version: "0.9.0", formula, published }),
+      () => releasePlan({ version: "0.9.0", formula, assetSha256 }),
       /0\.9\.0 is below the formula's 0\.10\.0/,
     );
   }
@@ -167,20 +177,23 @@ test("the command prints the plan for GITHUB_OUTPUT and points the formula", () 
     const run = (...args: string[]) =>
       spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
 
-    const plan = run("plan", "0.2.0", path, "false");
+    const plan = run("plan", "0.2.0", path, "none");
     assert.equal(plan.status, 0, plan.stderr);
     assert.equal(plan.stdout, "version=0.2.0\nrelease=true\npublished=false\n");
     assert.equal(plan.stderr, "release fidant 0.2.0\n");
 
-    const done = run("plan", "0.1.0", path, "true");
+    const done = run("plan", "0.1.0", path, tapSha);
     assert.equal(done.stdout, "version=0.1.0\nrelease=false\npublished=true\n");
 
-    const downgrade = run("plan", "0.0.9", path, "false");
+    const stale = run("plan", "0.1.0", path, digest);
+    assert.equal(stale.stdout, "version=0.1.0\nrelease=true\npublished=true\n");
+
+    const downgrade = run("plan", "0.0.9", path, "none");
     assert.equal(downgrade.status, 1);
     assert.equal(downgrade.stdout, "");
     assert.match(downgrade.stderr, /^formula: version 0\.0\.9 is below/);
 
-    assert.equal(run("plan", "0.2.0", path, "yes").status, 2);
+    assert.equal(run("plan", "0.2.0", path, "true").status, 2);
     assert.equal(run("point", path, "0.2.0").status, 2);
 
     const stdout = run("point", path, "0.2.0", digest);

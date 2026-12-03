@@ -310,7 +310,7 @@ function withStub(
   }
 }
 
-function release(dir: string, assets: { name: string; digest: string }[]) {
+function release(dir: string, assets: { name: string; digest?: string }[]) {
   const path = join(dir, "release.json");
   writeFileSync(path, JSON.stringify({ draft: false, tag_name: "v0.1.0", assets }));
   return path;
@@ -320,12 +320,28 @@ test("plan reads a 404 as not released, a release as released, and fails on any 
   withStub("0.1.0", (run, dir) => {
     const missing = run("plan", "Read the tap", { STUB_RELEASE: "404" });
     assert.equal(missing.status, 0, missing.stderr);
-    assert.equal(missing.output, `formula_sha=${blobSha}\npublished=false\n`);
+    assert.equal(missing.output, `formula_sha=${blobSha}\npublished=false\nasset_sha256=none\n`);
     assert.equal(readFileSync(join(dir, "temp/tap.rb"), "utf8"), tapFormula);
 
-    const found = run("plan", "Read the tap", { STUB_RELEASE: release(dir, []) });
+    const file = { name: "fidant-0.1.0.tgz", digest: `sha256:${"b".repeat(64)}` };
+    const found = run("plan", "Read the tap", { STUB_RELEASE: release(dir, [file]) });
     assert.equal(found.status, 0, found.stderr);
-    assert.equal(found.output, `formula_sha=${blobSha}\npublished=true\n`);
+    assert.equal(
+      found.output,
+      `formula_sha=${blobSha}\npublished=true\nasset_sha256=${"b".repeat(64)}\n`,
+    );
+
+    // A published release must hold exactly its one file, with a digest.
+    for (const assets of [
+      [],
+      [{ ...file, name: "other.tgz" }],
+      [file, { ...file, name: "extra" }],
+      [{ name: file.name }],
+    ]) {
+      const odd = run("plan", "Read the tap", { STUB_RELEASE: release(dir, assets) });
+      assert.equal(odd.status, 1, JSON.stringify(assets));
+      assert.equal(odd.output, "");
+    }
 
     const broken = run("plan", "Read the tap", { STUB_RELEASE: "500" });
     assert.equal(broken.status, 1);
@@ -343,26 +359,57 @@ test("plan reads a 404 as not released, a release as released, and fails on any 
   });
 });
 
-test("plan releases an unreleased version, skips a released one on push, and always builds on a pull request", () => {
+test("plan releases an unreleased version, skips a version whose formula holds the release's digest on push, and always builds on a pull request", () => {
+  const formulaSha = "bfe39a6105b668a36e309d469ef8e526262e96193c495e4be61d0c276670ee58";
   withStub("0.1.0", (run) => {
     assert.equal(run("plan", "Read the tap", { STUB_RELEASE: "404" }).status, 0);
-    const plan = (event: string, published: string) => {
-      const result = run("plan", "Plan", { EVENT: event, PUBLISHED: published });
+    const plan = (event: string, sha: string) => {
+      const result = run("plan", "Plan", { EVENT: event, ASSET_SHA256: sha });
       assert.equal(result.status, 0, result.stderr);
       return result.output;
     };
-    assert.equal(plan("push", "false"), "version=0.1.0\nrelease=true\npublished=false\n");
-    assert.equal(plan("push", "true"), "version=0.1.0\nrelease=false\npublished=true\n");
-    assert.equal(plan("pull_request", "true"), "version=0.1.0\nrelease=true\npublished=true\n");
+    assert.equal(plan("push", "none"), "version=0.1.0\nrelease=true\npublished=false\n");
+    assert.equal(plan("push", formulaSha), "version=0.1.0\nrelease=false\npublished=true\n");
+    // A release the formula's checksum doesn't match is not done, so a later run repairs it.
+    assert.equal(plan("push", "c".repeat(64)), "version=0.1.0\nrelease=true\npublished=true\n");
+    assert.equal(plan("pull_request", formulaSha), "version=0.1.0\nrelease=true\npublished=true\n");
   });
   withStub("0.0.9", (run) => {
     assert.equal(run("plan", "Read the tap", { STUB_RELEASE: "404" }).status, 0);
     for (const event of ["push", "pull_request"]) {
-      const down = run("plan", "Plan", { EVENT: event, PUBLISHED: "false" });
+      const down = run("plan", "Plan", { EVENT: event, ASSET_SHA256: "none" });
       assert.equal(down.status, 1, event);
       assert.equal(down.output, "", event);
       assert.match(down.stderr, /bump the version/);
     }
+  });
+});
+
+test("only a run of a published version points the local formula at a missing url, after which the cache path is computed", () => {
+  const put = step("brew", "Put the formula and the tarball in place");
+  const sed = put.indexOf("sed -i");
+  assert.ok(sed > 0);
+  assert.ok(put.includes("-dry-run/"));
+  // The sed sits in the one branch for a published release, on a push or a pull request...
+  const guard = put.lastIndexOf("if ", sed);
+  assert.match(put.slice(guard, sed), /^if \[ "\$PUBLISHED" = true \]; then\n/);
+  assert.ok(put.indexOf("\nfi\n", sed) > sed);
+  // ...it edits only the local tap copy, never the artifact's formula...
+  assert.equal(put.match(/sed -i/g)?.length, 1);
+  assert.match(
+    put.slice(sed, put.indexOf("\n", sed)),
+    /brew --repository fidant-labs\/tap\)\/Formula\/fidant\.rb"$/,
+  );
+  assert.doesNotMatch(put, /sed[^\n]*command\/fidant\.rb/);
+  // ...and the cache path depends on the url, so it comes after.
+  assert.ok(put.indexOf("brew --cache") > put.indexOf("\nfi\n", sed));
+  const env = jobs.brew?.steps.find(
+    (x) => x.name === "Put the formula and the tarball in place",
+  )?.env;
+  assert.deepEqual(env, {
+    VERSION: `\${{ needs.plan.outputs.version }}`,
+    DIGEST: `\${{ needs.build.outputs.digest }}`,
+    PUBLISHED: `\${{ needs.plan.outputs.published }}`,
   });
 });
 
