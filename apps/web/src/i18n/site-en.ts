@@ -914,6 +914,7 @@ export const en = {
     about: "About",
     terms: "Terms",
     security: "Security",
+    slack: "Slack",
     source: "Source code",
     license: "Open source, MIT license",
   },
@@ -1055,6 +1056,7 @@ export const en = {
   slackNotInstalled: {
     title: "Fidant was not added to Slack",
     lede: "Adding the app was cancelled, or it didn't finish.",
+    added: "If /fidant already answers in your workspace, Fidant was added after all.",
     again: "Try again",
   },
   privacy: {

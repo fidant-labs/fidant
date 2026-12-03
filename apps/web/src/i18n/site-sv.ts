@@ -868,6 +868,7 @@ export const sv: Messages = {
     about: "Om Fidant",
     terms: "Villkor",
     security: "Säkerhet",
+    slack: "Slack",
     source: "Källkod",
     license: "Öppen källkod, MIT-licens",
   },
@@ -1009,6 +1010,7 @@ export const sv: Messages = {
   slackNotInstalled: {
     title: "Fidant lades inte till i Slack",
     lede: "Att lägga till appen avbröts, eller så blev det inte klart.",
+    added: "Om /fidant redan svarar i din arbetsyta lades Fidant till ändå.",
     again: "Försök igen",
   },
   privacy: {

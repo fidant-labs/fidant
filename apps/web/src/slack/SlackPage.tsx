@@ -31,6 +31,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
       <Page>
         <h1>{s.title}</h1>
         <p class={lede}>{s.lede}</p>
+        <p>{s.added}</p>
         <p>
           <Link href="/slack" class="font-medium underline underline-offset-4">
             {s.again}
