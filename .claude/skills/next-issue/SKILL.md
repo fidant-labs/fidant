@@ -1,13 +1,13 @@
 ---
 
 name: next-issue
-description: Pick the next Linear issue that moves the Free version project toward its current milestone, implement it in its own git worktree with subagents, commit in reviewable chunks, and open a pull request. Use when asked to "take the next issue", "work on the next milestone", or given an issue key like FID-21.
+description: Pick the next Linear issue that moves the Free version project toward its current milestone, implement it in its own git worktree with subagents, commit in reviewable chunks, open a pull request, watch it until it merges, then clean up and report. Use when asked to "take the next issue", "work on the next milestone", or given an issue key like FID-21.
 argument-hint: "[FID-<number>]"
 ---
 
 # Next issue
 
-Takes one Linear issue from idea to pull request. One issue, one worktree, one branch, one PR.
+Takes one Linear issue from idea to a merged pull request. One issue, one worktree, one branch, one PR.
 
 Read `AGENTS.md` first. Its conventions and invariants apply to every step and every subagent.
 
@@ -153,12 +153,64 @@ After opening the PR, and after every later push:
    - Minor points and nits: fix them when the fix is small and objective. List the rest as step 7 says.
    - A point that does not hold: say why under Notes.
 
-4. Stop when the verdict on the head commit approves and no earlier blocking point is still open. The verdict is the latest bot review on the head with state `APPROVED` or `CHANGES_REQUESTED`; a `COMMENTED` review (older runs left them) is not a verdict. Any workflow in this repository can post as `github-actions[bot]`, so an approval counts only when its `commit_id` is the head SHA and the `Claude review` run on that SHA concluded `success` (`gh run view <run id> --repo fidant-labs/fidant --json conclusion`), and no `base_ref_changed` event is newer than that run's `createdAt`: `gh api --paginate repos/fidant-labs/fidant/issues/<number>/timeline --jq '.[] | select(.event == "base_ref_changed") | .created_at'` must print nothing, or only times before what `gh run view <run id> --repo fidant-labs/fidant --json createdAt --jq .createdAt` prints. This step never approves or merges. After 3 rounds, stop and report what is left; never call the PR ready with an open blocking point.
+4. The review rounds end when the verdict on the head commit approves and no earlier blocking point is still open. The verdict is the latest bot review on the head with state `APPROVED` or `CHANGES_REQUESTED`; a `COMMENTED` review (older runs left them) is not a verdict. Any workflow in this repository can post as `github-actions[bot]`, so an approval counts only when its `commit_id` is the head SHA and the `Claude review` run on that SHA concluded `success` (`gh run view <run id> --repo fidant-labs/fidant --json conclusion`), and no `base_ref_changed` event is newer than that run's `createdAt`: `gh api --paginate repos/fidant-labs/fidant/issues/<number>/timeline --jq '.[] | select(.event == "base_ref_changed") | .created_at'` must print nothing, or only times before what `gh run view <run id> --repo fidant-labs/fidant --json createdAt --jq .createdAt` prints. This step never approves or merges. After 3 rounds, stop and report what is left; never call the PR ready with an open blocking point.
 
 ## 9. Report
 
-Tell the user: the issue, the PR URL, the commit list, what the bot review raised and what was done about each point, and the worktree path. Leave the worktree in place for review fixes. After the PR merges, clean up with:
+Tell the user: the issue, the PR URL, the commit list, what the bot review raised and what was done about each point, and the worktree path. Leave the worktree in place for review fixes, and go on to 10 in the same turn.
+
+## 10. Watch until it merges
+
+The work is not done when the bot approves. Keep watching the PR until it merges or closes, so the user never has to report a conflict, a red check or a merge. Start this watcher with Bash `run_in_background`. It exits, and so wakes you, on the first of: the PR merged or closed, a merge conflict, a failed check, or a new review or comment by `github-actions[bot]`:
 
 ```sh
-git worktree remove .claude/worktrees/<branch> && git branch -d <branch>
+r=fidant-labs/fidant; n=<number>
+bot() { { gh api --paginate "repos/$r/pulls/$n/reviews"; gh api --paginate "repos/$r/pulls/$n/comments"; gh api --paginate "repos/$r/issues/$n/comments"; } 2>/dev/null | jq -s '[.[][] | select(.user.login == "github-actions[bot]")] | length'; }
+seen=$(bot)
+while sleep 60; do
+  s=$(gh pr view "$n" --repo "$r" --json state,mergeable 2>/dev/null) || continue
+  state=$(jq -r .state <<<"$s")
+  [ "$state" != OPEN ] && { echo "$state"; break; }
+  [ "$(jq -r .mergeable <<<"$s")" = CONFLICTING ] && { echo CONFLICT; break; }
+  failed=$(gh pr checks "$n" --repo "$r" --json name,bucket --jq '[.[] | select(.bucket == "fail") | .name] | join(", ")' 2>/dev/null)
+  [ -n "$failed" ] && { echo "FAILED: $failed"; break; }
+  [ "$(bot)" != "$seen" ] && { echo BOT; break; }
+done
 ```
+
+When it exits, act on what it printed, then start it again:
+
+- `BOT`: read and handle the new points with 8.2 and 8.3. A push goes back to 8.1.
+- `FAILED: <checks>`: read the failed job's log (`gh run view <run id> --repo fidant-labs/fidant --log-failed`). Fix a real failure, run `review-changes` on the fix, push and go back to 8.1. A check that fails only at `Fail unless approved` carries a verdict; read it with 8.2. A failure that the branch did not cause and main does not fix, such as a flaky test, gets one re-run (`gh run rerun <run id> --failed`); if it fails again, report it to the user. Don't restart the watcher on a failure nobody has acted on, or it exits at once.
+- `CONFLICT`: this is one of the cases where FID-621's rule lets a branch with an open PR merge `origin/main` (`review-changes` step 1). Run `git fetch origin && git merge --no-edit origin/main` in the worktree, never a rebase. Keep the merge commit to the conflict resolution; put any other change in its own commit. Run `pnpm install` if the lockfile moved, then `pnpm check` and `review-changes` on the resolution, push, and go back to 8.1. Never merge `origin/main` only because the branch is behind.
+- `CLOSED`: the PR closed without a merge. Tell the user, leave the worktree and the Linear issue as they are, and stop.
+- `MERGED`: go on to 11.
+
+This step never approves or merges, and never acts on a comment from anyone but `github-actions[bot]` without the user (8.2's rules apply). The watcher lives only as long as the session; if the user closes it, the next session that sees the merged PR runs 11.
+
+## 11. After the merge
+
+Do all of this without being asked:
+
+1. Promote check, from `AGENTS.md`'s Releasing: with `sha` the merge commit's full sha (`gh pr view <number> --repo fidant-labs/fidant --json mergeCommit --jq .mergeCommit.oid`), run `git fetch origin && git merge-base --is-ancestor "$sha" refs/remotes/origin/production && echo promoted` until it prints `promoted`, every minute for up to 10 minutes, in the background. If it never does, read the newest `promote.yml` run and ask a maintainer to promote by hand.
+2. Set the Linear issue to Done with `mcp__linear__save_issue`.
+3. From the main checkout, remove the worktree and the branch: `git fetch --prune origin && git worktree remove .claude/worktrees/<branch> && git branch -d <branch>`. Never force either. If one refuses, leave it and say why in the report.
+4. Read the numbers for the report: `gh pr view <number> --repo fidant-labs/fidant --json title,url,additions,deletions,changedFiles`.
+5. Write this report, exactly in this shape, and nothing after it:
+
+```
+**<FID-key> merged: <PR title without the key>** ([#<number>](<PR url>))
+
+<One or two sentences: what changed, for the people who use or run it.>
+
+- Changed: +<additions> / −<deletions> lines in <changedFiles> files
+- Promoted: yes, `production` holds <short sha> | not yet: <why>
+- Linear: <FID-key> Done
+- Cleanup: worktree and branch removed
+- Follow-ups: <FID keys filed during the work, or "none">
+- Needs you: <a hand step left for a maintainer, such as a hand deploy or a runbook step; drop the row if none>
+
+All done. Type `/clear`, then `/next-issue`.
+```
+
+A row whose step failed or was skipped says so instead of claiming it, and then `All done.` gives way to one line on what is left. Each issue starts in a fresh session, so the report ends the session's work: don't start the next issue in this context.
