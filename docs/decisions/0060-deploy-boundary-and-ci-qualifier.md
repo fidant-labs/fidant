@@ -1,7 +1,7 @@
 # 0060: A permissions boundary on every deploy, and `FidantCi` on its own bootstrap
 
-- Status: Proposed
-- Date: 2026-12-02
+- Status: Accepted
+- Date: 2026-12-03
 - Linear: FID-229
 
 This record merges as Proposed with FID-229's pull request, which holds the code it describes, and amends 0023, which stays Accepted, 0015 as 0023 replaces it, and 0043, from that merge: read them with the rows under "Replacements". The boundary reaches the default bootstrap's roles only with the runbook's step 5, after the merge. Once step 6 has passed in both accounts, a maintainer sets this record Accepted in a later pull request.
