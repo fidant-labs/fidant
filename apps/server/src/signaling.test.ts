@@ -3057,9 +3057,9 @@ test("hands TURN to a taken-over attempt once the new socket grants it in turnLi
   await heardJoined([guest, back], link, attempt, true, false);
 });
 
-// The tests below park a request page's join until a sender hosts its link (decision 0073).
+// The tests below park a request page's join until a sender hosts its link (decision 0074).
 
-/** Sends a join that waits and checks it was parked: the server answers nothing (0073). */
+/** Sends a join that waits and checks it was parked: the server answers nothing (0074). */
 async function park(side: WsSide, link: string, attempt: string): Promise<void> {
   side.send({ t: "join", link, attempt, wait: true });
   await silent(side);
@@ -3085,7 +3085,7 @@ async function parkOnceFree(side: WsSide, link: string, attempt: string): Promis
   }
 }
 
-test("parks a waiting join for a link nobody hosts and pairs it when a sender hosts the link (0073)", async (t) => {
+test("parks a waiting join for a link nobody hosts and pairs it when a sender hosts the link (0074)", async (t) => {
   const { url, lines } = await holdServer(t, { limits: { pairingsPerLink: 1 } });
   const link = linkId();
   const guest = await wsClient(t, url);
@@ -3117,7 +3117,7 @@ test("parks a waiting join for a link nobody hosts and pairs it when a sender ho
   assert.deepEqual(await next.next(), { t: "refused", reason: "busy" });
 });
 
-test("parks a waiting join during warm-up, while a plain join still gets starting and then unknown (0018, 0073)", async (t) => {
+test("parks a waiting join during warm-up, while a plain join still gets starting and then unknown (0018, 0074)", async (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
   const { url } = await holdServer(t, { startingMs: 1000 });
   const link = linkId();
@@ -3136,7 +3136,7 @@ test("parks a waiting join during warm-up, while a plain join still gets startin
   assert.deepEqual(await guest.next(), { t: "joined", link, attempt, iceServers: [], turn: false });
 });
 
-test("keeps one parked join per link and refuses a second as busy until the first closes (0073)", async (t) => {
+test("keeps one parked join per link and refuses a second as busy until the first closes (0074)", async (t) => {
   const { url, lines } = await holdServer(t);
   const link = linkId();
   const first = await wsClient(t, url);
@@ -3162,7 +3162,7 @@ test("keeps one parked join per link and refuses a second as busy until the firs
   });
 });
 
-test("frees a parked join's link and park slot when its socket closes, with nothing logged (0073)", async (t) => {
+test("frees a parked join's link and park slot when its socket closes, with nothing logged (0074)", async (t) => {
   const { url, lines } = await holdServer(t, { limits: { parkedPerAddress: 1 } });
   for (const how of ["close", "terminate"] as const) {
     // Random, so its logged prefix differs from that of every linkId().
@@ -3191,7 +3191,7 @@ test("frees a parked join's link and park slot when its socket closes, with noth
   }
 });
 
-test("caps parked joins per address and frees a slot when a parked join pairs (0073)", async (t) => {
+test("caps parked joins per address and frees a slot when a parked join pairs (0074)", async (t) => {
   const { url, lines } = await holdServer(t, { limits: { parkedPerAddress: 1 } });
   const [link, other] = [linkId(), linkId()];
   const first = await wsClient(t, url);
@@ -3210,7 +3210,7 @@ test("caps parked joins per address and frees a slot when a parked join pairs (0
   await park(second, other, linkId());
 });
 
-test("gives a parked socket wrong-role on host, already-joined on join, not-on-link on relay and a refused resume (0073)", async (t) => {
+test("gives a parked socket wrong-role on host, already-joined on join, not-on-link on relay and a refused resume (0074)", async (t) => {
   const { url } = await holdServer(t);
   // An armed attempt whose recipient token the parked socket holds.
   const armed = await pairAndReport(t, url, "direct");
@@ -3243,7 +3243,7 @@ test("gives a parked socket wrong-role on host, already-joined on join, not-on-l
   });
 });
 
-test("pairs a waiting join for a hosted link at once and refuses one for a bound link as busy (0073)", async (t) => {
+test("pairs a waiting join for a hosted link at once and refuses one for a bound link as busy (0074)", async (t) => {
   const { url, has } = await holdServer(t);
   const link = linkId();
   const host = await wsClient(t, url);
@@ -3260,7 +3260,7 @@ test("pairs a waiting join for a hosted link at once and refuses one for a bound
   assert.ok(!has("parked"));
 });
 
-test("sends turn-up to both when a parked join pairs with a sender that allows no relay while one is up (0036, 0073)", async (t) => {
+test("sends turn-up to both when a parked join pairs with a sender that allows no relay while one is up (0036, 0074)", async (t) => {
   const { url } = await holdServer(t, { relayUp: () => true });
   const link = linkId();
   const guest = await wsClient(t, url);
@@ -3271,7 +3271,7 @@ test("sends turn-up to both when a parked join pairs with a sender that allows n
   await heardJoined([guest, host], link, attempt, false, true);
 });
 
-test("refuses a parked join as busy when its link is past pairingsPerLink as it is hosted (0073)", async (t) => {
+test("refuses a parked join as busy when its link is past pairingsPerLink as it is hosted (0074)", async (t) => {
   const { url, lines } = await holdServer(t, { limits: { pairingsPerLink: 1 } });
   const link = linkId();
   const host = await wsClient(t, url);
@@ -3295,7 +3295,7 @@ test("refuses a parked join as busy when its link is past pairingsPerLink as it 
   await park(parked, linkId(), linkId());
 });
 
-test("does not park a paired guest again after its sender leaves (0073)", async (t) => {
+test("does not park a paired guest again after its sender leaves (0074)", async (t) => {
   const { url } = await holdServer(t);
   const link = linkId();
   const guest = await wsClient(t, url);
@@ -3313,7 +3313,7 @@ test("does not park a paired guest again after its sender leaves (0073)", async 
   await silent(guest);
 });
 
-test("refuses a waiting join as busy on a link whose sender's side is held (0033, 0073)", async (t) => {
+test("refuses a waiting join as busy on a link whose sender's side is held (0033, 0074)", async (t) => {
   const { url, lines, has } = await holdServer(t);
   const pair = await pairAndReport(t, url);
   await holdSide(pair, "host", lines);
@@ -3323,7 +3323,7 @@ test("refuses a waiting join as busy on a link whose sender's side is held (0033
   assert.ok(!has("parked"));
 });
 
-test("pairs a parked join with a sender that allows the relay for its link, with no turn-up (0036, 0073)", async (t) => {
+test("pairs a parked join with a sender that allows the relay for its link, with no turn-up (0036, 0074)", async (t) => {
   const { url } = await holdServer(t, { relayUp: () => true });
   const link = linkId();
   const guest = await wsClient(t, url);
@@ -3339,7 +3339,7 @@ test("pairs a parked join with a sender that allows the relay for its link, with
   }
 });
 
-test("leaves a parked socket the server is closing parked and pairs nothing with it (0073)", async (t) => {
+test("leaves a parked socket the server is closing parked and pairs nothing with it (0074)", async (t) => {
   const { url, has } = await holdServer(t);
   const link = linkId();
   const guest = await wsClient(t, url);

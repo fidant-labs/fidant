@@ -163,7 +163,7 @@ export type HostMessage = { t: "host"; links: string[]; turn: boolean; turnLinks
  * A bound recipient sends the same message again, on the same socket, to get fresh ICE servers
  * when its open connection dropped (decision 0031). `wait`, sent only by a request page and never
  * with `token`, asks the server to hold the join until a sender hosts the link, instead of
- * answering `unknown` or `starting` (decision 0073). It is not secret.
+ * answering `unknown` or `starting` (decision 0074). It is not secret.
  */
 export type JoinMessage = {
   t: "join";
@@ -524,7 +524,7 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
     }
     case "join": {
       const { link, attempt, token, wait } = value;
-      // `wait` is only ever `true`, and never comes with `token` (decision 0073).
+      // `wait` is only ever `true`, and never comes with `token` (decision 0074).
       if (wait !== undefined) {
         if (wait !== true || !hasKeys(value, ["t", "link", "attempt", "wait"])) {
           return undefined;

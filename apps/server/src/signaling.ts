@@ -73,7 +73,7 @@ export const LIMITS = {
   pairingsPerLink: 10,
   /**
    * Joins one client address may have parked at once, each waiting for a sender to host its link
-   * (decision 0073). A request page parks one; a few tabs of different requests fit. The socket
+   * (decision 0074). A request page parks one; a few tabs of different requests fit. The socket
    * caps still bound the rest, and a park lasts only while its socket is open.
    */
   parkedPerAddress: 8,
@@ -127,7 +127,7 @@ type Peer = {
   joined: string | undefined;
   /** The attempt ID the guest joined with, or parked with. Never logged. */
   attempt: string | undefined;
-  /** The link this socket's join waits on until a sender hosts it (decision 0073). */
+  /** The link this socket's join waits on until a sender hosts it (decision 0074). */
   waiting: string | undefined;
   alive: boolean;
   /** Messages received in the current heartbeat window. */
@@ -349,7 +349,7 @@ export function attachSignaling(
   const pairings = new Map<string, number>();
   /** Open sockets per client address. */
   const perAddress = new Map<string, number>();
-  /** The one parked socket per link nobody hosts, waiting for its sender (decision 0073). */
+  /** The one parked socket per link nobody hosts, waiting for its sender (decision 0074). */
   const waiting = new Map<string, WebSocket>();
   /** Parked sockets per client address, keyed as `perAddress`. */
   const parkedByAddress = new Map<string, number>();
@@ -543,7 +543,7 @@ export function attachSignaling(
       log("host", { links: next.size });
     }
     // A link that has a parked socket was nobody's until now, so it pairs as a plain join
-    // would: no bound guest, no held side and no email binding can be on it yet (0073).
+    // would: no bound guest, no held side and no email binding can be on it yet (0074).
     for (const link of next) {
       const guest = waiting.get(link);
       // A socket the server ended, or whose close handshake runs, stays parked until its close
@@ -629,7 +629,7 @@ export function attachSignaling(
     }
     // A bound socket may only repeat its own join, to get fresh ICE servers when its open
     // connection dropped (decision 0031). The repeat passes every check below, as a first join.
-    // A parked socket takes no join at all (0073).
+    // A parked socket takes no join at all (0074).
     if (
       peer.waiting !== undefined ||
       (peer.joined !== undefined && (peer.joined !== link || peer.attempt !== attempt))
@@ -647,7 +647,7 @@ export function attachSignaling(
     }
     const hostSocket = hosts.get(link);
     // A request page's join for a link nobody hosts waits for its sender, in the warm-up window
-    // too, one per link and `parkedPerAddress` per address. It is told nothing (0073).
+    // too, one per link and `parkedPerAddress` per address. It is told nothing (0074).
     if (wait && !hostSocket) {
       const parked = parkedByAddress.get(peer.address) ?? 0;
       if (waiting.has(link) || parked >= limits.parkedPerAddress) {
@@ -1181,7 +1181,7 @@ export function attachSignaling(
       }
       peer.hosted.clear();
     }
-    // A park ends with its socket: nothing is held or logged (0073).
+    // A park ends with its socket: nothing is held or logged (0074).
     if (peer.waiting !== undefined && waiting.get(peer.waiting) === socket) {
       unpark(peer.waiting, peer);
     }

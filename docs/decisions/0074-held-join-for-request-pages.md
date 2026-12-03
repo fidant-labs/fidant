@@ -1,4 +1,4 @@
-# 0073: A request page's join waits for its sender
+# 0074: A request page's join waits for its sender
 
 - Status: Accepted
 - Date: 2026-12-03
@@ -62,7 +62,7 @@ This record amends 0018 (`0018-restart-warm-up-window.md`): read the "Starting" 
 
 | Where 0018 says                                                                                                                                                                            | Read                                                                                                                                                                                                                                      |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Decision, "Starting": "For `STARTING_MS` after the server starts, a `join` for a link nobody hosts gets `starting` instead of `unknown`; a link with a recipient bound still gets `busy`." | The same for a `join` without `wait`. A `join` with `wait` for a link nobody hosts is parked, during the window and after it, and gets `busy` when the link already has a parked socket or its address is over `parkedPerAddress` (0073). |
+| Decision, "Starting": "For `STARTING_MS` after the server starts, a `join` for a link nobody hosts gets `starting` instead of `unknown`; a link with a recipient bound still gets `busy`." | The same for a `join` without `wait`. A `join` with `wait` for a link nobody hosts is parked, during the window and after it, and gets `busy` when the link already has a parked socket or its address is over `parkedPerAddress` (0074). |
 
 ## Consequences
 
