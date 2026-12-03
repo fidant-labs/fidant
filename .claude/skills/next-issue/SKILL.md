@@ -127,15 +127,16 @@ The `Claude review` workflow reviews every push to a pull request into `main` th
 
 After opening the PR, and after every later push:
 
-1. Wait for the run on the PR's head commit:
+1. Check that the PR has no merge conflict, then wait for the run on the PR's head commit. GitHub starts no `pull_request` run while a PR conflicts with its base (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request), so a conflict shows here as a run that never starts, and no check goes red:
 
    ```sh
+   gh pr view <number> --repo fidant-labs/fidant --json mergeable --jq .mergeable
    sha=$(gh pr view <number> --repo fidant-labs/fidant --json headRefOid --jq .headRefOid)
    gh run list --repo fidant-labs/fidant --workflow "Claude review" --commit "$sha" --json databaseId --jq '.[0].databaseId // empty'
    gh run watch <run id> --repo fidant-labs/fidant --exit-status --compact --interval 30
    ```
 
-   Run `gh run watch` in the background. If the list is empty, the run has not started yet; list again after a minute. If it is still empty after a few minutes, or the run ends cancelled or skipped, or fails at a step before `Fail unless approved` (`gh run view <run id> --repo fidant-labs/fidant --json jobs --jq '.jobs[].steps[] | select(.conclusion == "failure") | .name'`), stop and report: there is no verdict to read. A run that fails only at `Fail unless approved` posted a review that requests changes; read it in 2.
+   `mergeable` prints `MERGEABLE`, `CONFLICTING` or `UNKNOWN`. `UNKNOWN` means GitHub has not worked it out yet, which it does after a push or a change to `main`; ask again after half a minute. On `CONFLICTING`, merge `origin/main` as under "Merging `origin/main`" in 10, which pushes and comes back here. If you cannot resolve the conflict, stop and tell the user. Run `gh run watch` in the background. If the list is empty, the run has not started yet; check `mergeable` again, since `main` can move while you wait, and list again after a minute. If it is still empty after a few minutes and the PR is `MERGEABLE`, or the run ends cancelled or skipped, or fails at a step before `Fail unless approved` (`gh run view <run id> --repo fidant-labs/fidant --json jobs --jq '.jobs[].steps[] | select(.conclusion == "failure") | .name'`), stop and report: there is no verdict to read. A run that fails only at `Fail unless approved` posted a review that requests changes; read it in 2.
 
 2. Read every bot review and inline comment, on all commits, not only the head:
 
