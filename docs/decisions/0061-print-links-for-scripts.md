@@ -14,6 +14,7 @@ This record amends these passages, which let the command print a link without th
 - In 0041, under "The leak checks", the spec that "runs `fidant -y --origin <the stack's origin> <file>`". See Consequences.
 - In 0049, under "Replacements to 0041", the bullet that "runs `fidant -y --origin <the proxy's origin> <file>`". See Consequences.
 - In 0057 (`0057-command-exit-codes.md`), under Decision, the words "and stdout still carries exactly one line without the menu: the link". See "Opt in".
+- In 0057, under Decision, the table's row for code 2 (Usage), whose list of usage errors names only flags and arguments. See "Help text and messages".
 
 0041's sentences quoted above are also amended by 0057, which gives a decline exit 20 and a checksum mismatch exit 21. The replacement below keeps 0057's codes.
 
@@ -99,7 +100,7 @@ Opt in with `--print-links`, only into a pipe or a file, and in CI only into a f
 
 - Stdout holds only link lines, each ending in `\n`, each written as soon as its link exists. Status and errors go to stderr, as now.
 - Without `--to`: the bare link, as today.
-- With `--to` (FID-612): `name<TAB>link`, one line per name, in the order of `--to`. `cut -f2` gives the links in both forms. A name with a tab, a line break or another control character is refused with exit 2, as are two equal names and a name over 40 characters, the menu's limit (`MAX_NAME` in `apps/cli/src/menu-state.ts`). When a run with several links ends, and its exit code, are FID-612's; the exit codes of a run with one recipient are FID-523's.
+- With `--to` (FID-612): `name<TAB>link`, one line per name, in the order of `--to`. `cut -f2` gives the links in both forms. A name with a tab, a line break or another control character is refused with exit 2, as are two equal names and a name over 40 characters, the menu's limit (`MAX_NAME` in `apps/cli/src/menu-state.ts`). When a run with several links ends, and its exit code, are FID-612's; the exit codes of a run with one recipient are 0057's.
 
 ### `+` to add a recipient
 
@@ -120,7 +121,7 @@ Opt in with `--print-links`, only into a pipe or a file, and in CI only into a f
 
 Its introduction says: "With --print-links it opens no menu: it prints one link on stdout and sends to whoever opens it first." The `--secret` example gains `--print-links`.
 
-The refusals, each with exit 2 (0057's usage code):
+The refusals, each with exit 2. This adds them to the list in 0057's row for code 2 (Usage): a run without the menu and without `--print-links`, `--print-links` with stdout a terminal, in CI with stdout not a regular file, or with `--browser`, and `--to` with `--print-links`:
 
 - Without the flag and without the menu: "Without the menu, the link goes only to stdout: add --print-links. Whatever reads stdout gets the link and its key."
 - Stdout a terminal: "--print-links won't print on a terminal, where the link would stay in the scrollback. Pipe it to a program or a file, or leave out --print-links and -y for the menu."

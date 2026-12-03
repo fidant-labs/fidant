@@ -1,4 +1,4 @@
-// `fidant <file>` without the menu (-y): one plain link, sent to the first browser that
+// `fidant <file>` without the menu (--print-links, 0061): one plain link, sent to the first browser that
 // opens it, with the file or a secret text. A view of the sender in sender.ts.
 
 import {

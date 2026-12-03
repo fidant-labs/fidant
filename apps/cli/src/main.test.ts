@@ -383,6 +383,8 @@ test("without the menu and without --print-links, nothing is read or sent and no
 test("without --print-links, the file is not read: a missing one gets the same refusal", async () => {
   const result = await run(["-y", ...UNREACHABLE, "/nonexistent/fidant-file"]);
   assert.equal(result.stderr, NEEDS_FLAG);
+  assert.equal(result.code, 2);
+  assert.equal(result.stdout, "");
 });
 
 test("--to with --print-links is refused until FID-612", async () => {
