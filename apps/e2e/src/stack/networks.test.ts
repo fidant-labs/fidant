@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { load } from "js-yaml";
 import {
   otherRun,
   projectName,
@@ -54,14 +55,15 @@ test("the command image installs the node-datachannel prebuild of apps/cli's ver
     ]),
   );
   assert.deepEqual(Object.keys(sums).sort(), ["arm64", "x64"]);
-  const lock = readFileSync(new URL("../../../../pnpm-lock.yaml", import.meta.url), "utf8");
+  const lock = load(
+    readFileSync(new URL("../../../../pnpm-lock.yaml", import.meta.url), "utf8"),
+  ) as { packages: Record<string, { resolution: { integrity: string } } | undefined> };
   for (const [arch, sum] of Object.entries(sums)) {
-    const locked = new RegExp(
-      `^ {2}'@node-datachannel/linux-${arch}-gnu@${version}':\\n {4}resolution: \\{integrity: (sha512-[\\w+/=]+)\\}$`,
-      "m",
-    ).exec(lock);
-    assert.ok(locked, `pnpm-lock.yaml has no linux-${arch}-gnu@${version}`);
-    assert.equal(sum, locked[1], `the ${arch} sum is pnpm-lock.yaml's`);
+    assert.equal(
+      sum,
+      lock.packages[`@node-datachannel/linux-${arch}-gnu@${version}`]?.resolution.integrity,
+      `the ${arch} sum is pnpm-lock.yaml's`,
+    );
   }
   // The build compares the packed tarball with the sum before it installs that tarball.
   assert.match(dockerfile, /\[ "\$got" = "\$sum" \] \|\| \{[^}]*exit 1; \}/);
