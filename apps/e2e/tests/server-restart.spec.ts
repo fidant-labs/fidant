@@ -19,6 +19,9 @@ import {
   test,
 } from "../src/transfer.ts";
 
+/** STARTING_RETRY_MS in apps/web/src/receive/ReceivePage.tsx: a recipient joins again this long after a `starting` refusal. */
+const STARTING_RETRY_MS = 1_000;
+
 test.describe("through a server restart", () => {
   // The client's reconnect backoff and the recipient's rejoins add to the transfer time.
   test.describe.configure({ timeout: 120_000 });
@@ -187,6 +190,8 @@ test.describe("through a server restart", () => {
     // One recipient is still connecting when the server restarts.
     const waiting = await demo.open("recipient");
     await waiting.addInitScript(stallFirstOffer);
+    // The wait below is the recipients' pages' timers, so the test moves their clocks.
+    await waiting.clock.install();
     await waiting.goto(earlyLink);
     await waiting.waitForFunction(
       () => (globalThis as { offerStalled?: boolean }).offerStalled === true,
@@ -196,20 +201,32 @@ test.describe("through a server restart", () => {
       (globalThis as HostHold).holdHost = true;
     });
     await restartServer();
-    const restarted = Date.now();
     // The other opens their link after the restart, before the sender has hosted it again.
     const opener = await demo.open("late-recipient");
+    await opener.clock.install();
     await opener.goto(lateLink);
     await expect(connecting(opener)).toBeVisible();
-    await expect
-      .poll(async () =>
-        (await messages(observed, "late-recipient", "refused", "frame-received")).map(
-          (m) => m.reason,
-        ),
-      )
-      .toContain("starting");
-    // Just over the 15 s that recipients used to wait before calling the link inactive (FID-88).
-    await opener.waitForTimeout(16_000 - (Date.now() - restarted));
+    const startings = async (actor: string) =>
+      (await messages(observed, actor, "refused", "frame-received")).filter(
+        (m) => m.reason === "starting",
+      ).length;
+    await expect.poll(() => startings("late-recipient")).toBeGreaterThan(0);
+    // Just over the 15 s that recipients used to wait before calling the link inactive (FID-88),
+    // as 16 steps of one retry delay on both clocks. A page retries a refused `starting` join with
+    // a one-shot timer that it re-arms only after the server's answer, so one 16 s jump fires it
+    // once, where 16 s of real time saw about 16 retries. After each step, both pages must have
+    // joined again, so a cap on the retries fails here. Each step is far below the 30 s connect
+    // timeout, and each retried join re-arms that timeout, so none armed before a step fires.
+    for (let step = 0; step < 16; step++) {
+      const waitingBefore = await startings("recipient");
+      const openerBefore = await startings("late-recipient");
+      await Promise.all([
+        waiting.clock.fastForward(STARTING_RETRY_MS),
+        opener.clock.fastForward(STARTING_RETRY_MS),
+      ]);
+      await expect.poll(() => startings("recipient")).toBeGreaterThan(waitingBefore);
+      await expect.poll(() => startings("late-recipient")).toBeGreaterThan(openerBefore);
+    }
     for (const page of [waiting, opener]) {
       await expect(connecting(page)).toBeVisible();
       await expect(page.getByText("This link isn't active")).toHaveCount(0);
