@@ -240,7 +240,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
       },
       remove() {},
       allow() {},
-      close() {},
+      async close() {},
     };
   };
   const fake = fakeIo(fakeSender);
@@ -307,7 +307,7 @@ test("a secret every recipient has says the secret, never the text", {
       },
       remove() {},
       allow() {},
-      close() {},
+      async close() {},
     };
   };
   const fake = fakeIo(fakeSender);
@@ -361,7 +361,7 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
       allow(linkId) {
         allowed.push(linkId);
       },
-      close() {},
+      async close() {},
     };
   };
   const fake = fakeIo(fakeSender);

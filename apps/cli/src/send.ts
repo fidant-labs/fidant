@@ -144,6 +144,8 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
   } finally {
     timer?.stop();
     options.signal?.removeEventListener("abort", onAbort);
-    sender.close();
+    // Returns only once the socket's close frame is out, or the cap ran out, so a caller that
+    // exits after it doesn't leave the server a 1006.
+    await sender.close();
   }
 }

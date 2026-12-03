@@ -44,6 +44,13 @@ export type Fakes = {
   open(): void;
   /** What a server with 0036 would answer: `turn` for the link from the last `host`. */
   join(linkId: string, attempt: string): Promise<FakePeer>;
+  /** How often the sender closed the signaling client. */
+  closes(): number;
+  /**
+   * Keeps the signaling socket from closing, as a server that never answers the close frame,
+   * until the returned function runs.
+   */
+  holdClose(): () => void;
 };
 
 /** Records the configuration each peer connection was made with. */
@@ -66,6 +73,8 @@ export function fakes(): Fakes {
   const configs: RTCConfiguration[] = [];
   const listeners: ((message: ServerMessage) => void)[] = [];
   const opens: (() => void)[] = [];
+  let closes = 0;
+  let held: Promise<void> | undefined;
   const client: SignalingClient = {
     send(message) {
       sent.push(message);
@@ -82,7 +91,10 @@ export function fakes(): Fakes {
     onClose() {
       return () => {};
     },
-    async close() {},
+    close() {
+      closes++;
+      return held ?? Promise.resolve();
+    },
   };
   const receive = (message: ServerMessage) => {
     for (const listener of listeners) {
@@ -121,6 +133,14 @@ export function fakes(): Fakes {
     peers,
     configs,
     receive,
+    closes: () => closes,
+    holdClose() {
+      let release: () => void = () => {};
+      held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
     open() {
       for (const listener of opens) {
         listener();
