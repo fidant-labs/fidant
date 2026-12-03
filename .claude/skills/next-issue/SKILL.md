@@ -161,30 +161,48 @@ Tell the user: the issue, the PR URL, the commit list, what the bot review raise
 
 ## 10. Watch until it merges
 
-The work is not done when the bot approves. Keep watching the PR until it merges or closes, so the user never has to report a conflict, a red check or a merge. Start this watcher with Bash `run_in_background`. It exits, and so wakes you, on the first of: the PR merged or closed, a merge conflict, a failed check, or a new review or comment by `github-actions[bot]`:
+The work is not done when the bot approves. Keep watching the PR until it merges or closes, so the user never has to report a conflict, a red check or a merge. Start this watcher with Bash `run_in_background`. It exits, and so wakes you, on the first of: the PR merged or closed, a merge conflict it was not told about, a failed check it was not told about, or a new review or comment by `github-actions[bot]`. A state that is already known and has nothing to push, such as a check red at `Fail unless approved` or a conflict that needs the user, wakes it only once.
+
+The watcher keeps what it knows in a JSON file in the git directory: the head commit, the count of bot items it has seen, the failing checks it knows and whether it knows of a conflict. It reads the file at start and writes it on exit, so every start is the same command and you paste nothing. With no file it starts fresh. When the head commit differs from the stored one, it forgets the known checks and the conflict and counts the bot items again, because a push makes every check run anew, and 8.1 to 8.4 have by then read every bot item. Set `n` to the PR number:
 
 ```sh
-r=fidant-labs/fidant; n=<number>
-bot() { { gh api --paginate "repos/$r/pulls/$n/reviews"; gh api --paginate "repos/$r/pulls/$n/comments"; gh api --paginate "repos/$r/issues/$n/comments"; } 2>/dev/null | jq -s '[.[][] | select(.user.login == "github-actions[bot]")] | length'; }
-seen=$(bot)
+r=fidant-labs/fidant; n=<number>; f=$(git rev-parse --path-format=absolute --git-path "watch-pr-$n.json")
+bot() { local o; o=$({ gh api --paginate "repos/$r/pulls/$n/reviews" && gh api --paginate "repos/$r/pulls/$n/comments" && gh api --paginate "repos/$r/issues/$n/comments"; } 2>/dev/null) || return 1; jq -s '[.[][] | select(.user.login == "github-actions[bot]")] | length' <<<"$o"; }
+st=$(cat "$f" 2>/dev/null); jq -e type <<<"$st" >/dev/null 2>&1 || st='{}'
+head=$(jq -r '.head // ""' <<<"$st"); seen=$(jq -r '.seen // 0' <<<"$st"); kc=$(jq -r '.kc // 0' <<<"$st")
+known=$(jq -c '.known | if type == "array" then . else [] end' <<<"$st")
 while sleep 60; do
-  s=$(gh pr view "$n" --repo "$r" --json state,mergeable 2>/dev/null) || continue
-  state=$(jq -r .state <<<"$s")
-  [ "$state" != OPEN ] && { echo "$state"; break; }
-  [ "$(jq -r .mergeable <<<"$s")" = CONFLICTING ] && { echo CONFLICT; break; }
-  failed=$(gh pr checks "$n" --repo "$r" --json name,bucket --jq '[.[] | select(.bucket == "fail") | .name] | join(", ")' 2>/dev/null)
-  [ -n "$failed" ] && { echo "FAILED: $failed"; break; }
-  [ "$(bot)" != "$seen" ] && { echo BOT; break; }
+  s=$(gh pr view "$n" --repo "$r" --json state,mergeable,headRefOid 2>/dev/null) || continue
+  ev=$(jq -r .state <<<"$s"); [ "$ev" != OPEN ] && break
+  h=$(jq -r .headRefOid <<<"$s")
+  [ "$h" = "$head" ] || { until seen=$(bot); do sleep 30; done; head=$h; known='[]'; kc=0; }
+  case $(jq -r .mergeable <<<"$s") in
+    CONFLICTING) [ "$kc" = 1 ] || { kc=1; ev=CONFLICT; break; } ;;
+    MERGEABLE) kc=0 ;;
+  esac
+  all=$(gh pr checks "$n" --repo "$r" --json name,bucket 2>/dev/null | jq -c '[.[] | select(.bucket == "fail") | .name]')
+  new=$(jq -r --argjson k "$known" '[.[] | select(. as $x | $k | index($x) | not)] | join(", ")' <<<"$all")
+  [ -n "$all" ] && known=$all
+  [ -n "$new" ] && { ev="FAILED: $new"; break; }
+  c=$(bot) || continue
+  [ "$c" != "$seen" ] && { seen=$c; ev=BOT; break; }
 done
+case $ev in
+  MERGED|CLOSED) rm -f "$f" ;;
+  *) jq -n --arg h "$head" --argjson s "$seen" --argjson k "$known" --argjson c "$kc" '{head: $h, seen: $s, known: $k, kc: $c}' >"$f" ;;
+esac
+echo "$ev"
 ```
 
-When it exits, act on what it printed, then start it again:
+When it exits, act on what it printed, then always start it again with the same command. Only `MERGED` or `CLOSED` ends the watch, so a state you could not fix, which you report to the user, still gets watched.
 
 - `BOT`: read and handle the new points with 8.2 and 8.3. A push goes back to 8.1.
-- `FAILED: <checks>`: read the failed job's log (`gh run view <run id> --repo fidant-labs/fidant --log-failed`). Fix a real failure, run `review-changes` on the fix, push and go back to 8.1. A check that fails only at `Fail unless approved` carries a verdict; read it with 8.2. A failure that the branch did not cause and main does not fix, such as a flaky test, gets one re-run (`gh run rerun <run id> --failed`); if it fails again, report it to the user. Don't restart the watcher on a failure nobody has acted on, or it exits at once.
-- `CONFLICT`: this is one of the cases where FID-621's rule lets a branch with an open PR merge `origin/main` (`review-changes` step 1). Run `git fetch origin && git merge --no-edit origin/main` in the worktree, never a rebase. Keep the merge commit to the conflict resolution; put any other change in its own commit. Run `pnpm install` if the lockfile moved, then `pnpm check` and `review-changes` on the resolution, push, and go back to 8.1. Never merge `origin/main` only because the branch is behind.
-- `CLOSED`: the PR closed without a merge. Tell the user, leave the worktree and the Linear issue as they are, and stop.
+- `FAILED: <checks>`: read the failed job's log (`gh run view <run id> --repo fidant-labs/fidant --log-failed`). Fix a real failure, run `review-changes` on the fix, push and go back to 8.1. A required check that fails for a reason `origin/main` already fixes is the second case in FID-621's rule: merge `origin/main` as under "Merging `origin/main`" below. A check that fails only at `Fail unless approved` carries a verdict; read it with 8.2, and if its points do not hold, say why under Notes. A failure that the branch did not cause and main does not fix, such as a flaky test, gets one re-run (`gh run rerun <run id> --failed`); if it fails again, report it to the user. The watcher already knows these check names, so it stays quiet until a different check fails.
+- `CONFLICT`: this is the first case in FID-621's rule. Merge `origin/main` as under "Merging `origin/main`" below. If you cannot resolve it, tell the user and start the watcher again; it remembers the conflict.
+- `CLOSED`: the PR closed without a merge. The watcher has deleted its file. Tell the user, leave the worktree and the Linear issue as they are, and stop.
 - `MERGED`: go on to 11.
+
+Merging `origin/main` (FID-621, `review-changes` step 1). Do it only for a conflict or a required check that main fixes, never because the branch is behind and never as a rebase. In the branch's worktree, run `git fetch origin && git merge --no-edit origin/main`. Outside a worktree, ask before making that merge commit. Keep the merge commit to the conflict resolution; put any other change in its own commit. Run `pnpm install` if the lockfile moved, then `pnpm check` and `review-changes` on the result, push, and go back to 8.1.
 
 This step never approves or merges, and never acts on a comment from anyone but `github-actions[bot]` without the user (8.2's rules apply). The watcher lives only as long as the session; if the user closes it, the next session that sees the merged PR runs 11.
 
@@ -193,10 +211,11 @@ This step never approves or merges, and never acts on a comment from anyone but 
 Do all of this without being asked:
 
 1. Promote check, from `AGENTS.md`'s Releasing: with `sha` the merge commit's full sha (`gh pr view <number> --repo fidant-labs/fidant --json mergeCommit --jq .mergeCommit.oid`), run `git fetch origin && git merge-base --is-ancestor "$sha" refs/remotes/origin/production && echo promoted` until it prints `promoted`, every minute for up to 10 minutes, in the background. If it never does, read the newest `promote.yml` run and ask a maintainer to promote by hand.
-2. Set the Linear issue to Done with `mcp__linear__save_issue`.
-3. From the main checkout, remove the worktree and the branch: `git fetch --prune origin && git worktree remove .claude/worktrees/<branch> && git branch -d <branch>`. Never force either. If one refuses, leave it and say why in the report.
-4. Read the numbers for the report: `gh pr view <number> --repo fidant-labs/fidant --json title,url,additions,deletions,changedFiles`.
-5. Write this report, exactly in this shape, and nothing after it:
+2. Delete the watcher's file if it is still there: `rm -f "$(git rev-parse --path-format=absolute --git-path watch-pr-<number>.json)"`, from the worktree.
+3. Set the Linear issue to Done with `mcp__linear__save_issue`.
+4. From the main checkout, remove the worktree and the branch: `git fetch origin && git merge-base --is-ancestor <branch> refs/remotes/origin/main && git worktree remove .claude/worktrees/<branch> && git branch -D <branch>`. The ancestor check is what makes `-D` safe: `-d` would compare with a stale local `main` and refuse after a merge. Never use `--force`. If a step refuses, leave the rest and say why in the report. Then, if the main checkout is on `main` with a clean tree (`[ "$(git branch --show-current)" = main ] && [ -z "$(git status --porcelain)" ]`), run `git merge --ff-only origin/main`.
+5. Read the numbers for the report: `gh pr view <number> --repo fidant-labs/fidant --json title,url,additions,deletions,changedFiles`.
+6. Write this report, exactly in this shape, and nothing after it:
 
 ```
 **<FID-key> merged: <PR title without the key>** ([#<number>](<PR url>))
