@@ -513,6 +513,10 @@ export const en = {
             ],
             [
               "",
+              "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page or How it works inside the app, when either of you switches language, and which language the recipient's page shows. It can't tell whether you send a file or a secret: both use the same script.",
+            ],
+            [
+              "",
               "Its access and firewall logs are off, its firewall is set to keep no sample of requests, and the firewall's security analytics, which AWS turns on by default and which keeps full request logs, is off. Even so, CloudFront's plan has counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. Requests in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days.",
             ],
             [
