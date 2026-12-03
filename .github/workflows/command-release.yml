@@ -275,6 +275,37 @@ jobs:
         with:
           name: command
           path: ${{ runner.temp }}/command
+      - name: Make the formula
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+          FORMULA_SHA: ${{ needs.plan.outputs.formula_sha }}
+        run: |
+          set -euo pipefail
+          repo=fidant-labs/homebrew-tap
+          [[ $FORMULA_SHA =~ ^[0-9a-f]{40}$ ]] || { echo "::error::unexpected formula sha"; exit 1; }
+          [[ $DIGEST =~ ^[0-9a-f]{64}$ ]] || { echo "::error::unexpected digest"; exit 1; }
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unexpected version"; exit 1; }
+          # The formula comes from the tap, not from build, which installed dependencies and ran repository
+          # code: only its url and sha256 change, to this release's file and the build's digest, which the tarball
+          # must match before anything is published (0072).
+          gh api "repos/$repo/git/blobs/$FORMULA_SHA" --jq .content | tr -d '\n' | base64 -d >"$RUNNER_TEMP/tap.rb"
+          [ "$(git hash-object "$RUNNER_TEMP/tap.rb")" = "$FORMULA_SHA" ] ||
+            { echo "::error::the tap's formula blob does not match its sha"; exit 1; }
+          for key in url sha256; do
+            [ "$(grep -cE "^[[:space:]]*$key[[:space:]]" "$RUNNER_TEMP/tap.rb")" = 1 ] &&
+              [ "$(grep -cE "^  $key \"[^\"]*\"$" "$RUNNER_TEMP/tap.rb")" = 1 ] ||
+              { echo "::error::the tap's formula has no single top-level $key line"; exit 1; }
+          done
+          url="https://github.com/fidant-labs/homebrew-tap/releases/download/v$VERSION/fidant-$VERSION.tgz"
+          formula="$RUNNER_TEMP/fidant.rb"
+          sed -E -e 's|^  url "[^"]*"$|  url "'"$url"'"|' -e 's|^  sha256 "[^"]*"$|  sha256 "'"$DIGEST"'"|' \
+            "$RUNNER_TEMP/tap.rb" >"$formula"
+          # brew installed the artifact's formula, so publish commits only that same text, and checks it before
+          # it publishes anything.
+          cmp -s "$formula" "$RUNNER_TEMP/command/fidant.rb" ||
+            { echo "::error::the build's formula is not the tap's with this url and sha256"; exit 1; }
       - name: Publish the release
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -341,31 +372,11 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           VERSION: ${{ needs.plan.outputs.version }}
-          DIGEST: ${{ needs.build.outputs.digest }}
           FORMULA_SHA: ${{ needs.plan.outputs.formula_sha }}
         run: |
           set -euo pipefail
           repo=fidant-labs/homebrew-tap
-          [[ $FORMULA_SHA =~ ^[0-9a-f]{40}$ ]] || { echo "::error::unexpected formula sha"; exit 1; }
-          [[ $DIGEST =~ ^[0-9a-f]{64}$ ]] || { echo "::error::unexpected digest"; exit 1; }
-          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unexpected version"; exit 1; }
-          # The formula comes from the tap, not from build, which installed dependencies and ran repository
-          # code: only its url and sha256 change, to this release's file and the digest checked above (0072).
-          gh api "repos/$repo/git/blobs/$FORMULA_SHA" --jq .content | tr -d '\n' | base64 -d >"$RUNNER_TEMP/tap.rb"
-          [ "$(git hash-object "$RUNNER_TEMP/tap.rb")" = "$FORMULA_SHA" ] ||
-            { echo "::error::the tap's formula blob does not match its sha"; exit 1; }
-          for key in url sha256; do
-            [ "$(grep -cE "^[[:space:]]*$key[[:space:]]" "$RUNNER_TEMP/tap.rb")" = 1 ] &&
-              [ "$(grep -cE "^  $key \"[^\"]*\"$" "$RUNNER_TEMP/tap.rb")" = 1 ] ||
-              { echo "::error::the tap's formula has no single top-level $key line"; exit 1; }
-          done
-          url="https://github.com/fidant-labs/homebrew-tap/releases/download/v$VERSION/fidant-$VERSION.tgz"
           formula="$RUNNER_TEMP/fidant.rb"
-          sed -E -e 's|^  url "[^"]*"$|  url "'"$url"'"|' -e 's|^  sha256 "[^"]*"$|  sha256 "'"$DIGEST"'"|' \
-            "$RUNNER_TEMP/tap.rb" >"$formula"
-          # brew installed the artifact's formula, so publish commits only that same text.
-          cmp -s "$formula" "$RUNNER_TEMP/command/fidant.rb" ||
-            { echo "::error::the build's formula is not the tap's with this url and sha256"; exit 1; }
           gh api "repos/$repo/contents/Formula/fidant.rb?ref=main" >"$RUNNER_TEMP/contents.json"
           jq -j '.content | gsub("\\s"; "") | @base64d' "$RUNNER_TEMP/contents.json" >"$RUNNER_TEMP/now.rb"
           if cmp -s "$RUNNER_TEMP/now.rb" "$formula"; then
