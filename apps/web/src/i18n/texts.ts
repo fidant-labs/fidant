@@ -1,5 +1,5 @@
 // Each language's text, loaded when the page first needs it, so a visitor downloads only the
-// language the page shows, and the technical text only with /how or /cli.
+// language the page shows, and the technical text only with /how or /apps/cli.
 
 import type { Technical } from "./en.ts";
 import type { Lang } from "./language.ts";
@@ -19,7 +19,7 @@ async function loadTechnicalIn(lang: Lang) {
     lang === "sv" ? (await import("./sv.ts")).sv.technical : (await import("./en.ts")).en.technical;
 }
 
-/** Loads a language's text, with the technical text once /how or /cli has started opening, so a switch never shows /how or /cli in two languages. */
+/** Loads a language's text, with the technical text once /how or /apps/cli has started opening, so a switch never shows /how or /apps/cli in two languages. */
 export async function loadLanguage(lang: Lang): Promise<void> {
   await Promise.all([loadSite(lang), technicalOpened && loadTechnicalIn(lang)]);
   if (technicalOpened) {
@@ -27,7 +27,7 @@ export async function loadLanguage(lang: Lang): Promise<void> {
   }
 }
 
-/** Loads the technical text of /how and /cli in `lang`, the language the page shows. */
+/** Loads the technical text of /how and /apps/cli in `lang`, the language the page shows. */
 export async function loadTechnical(lang: Lang): Promise<void> {
   technicalOpened = true;
   await loadTechnicalIn(lang);

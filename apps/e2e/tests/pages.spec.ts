@@ -40,7 +40,7 @@ test.describe("without JavaScript", () => {
         "Apps – Fidant",
         [
           ["Fidant in Slack", "/slack"],
-          ["The fidant command", "/cli"],
+          ["The fidant command", "/apps/cli"],
         ],
       ],
       [
@@ -49,7 +49,7 @@ test.describe("without JavaScript", () => {
         "Appar – Fidant",
         [
           ["Fidant i Slack", "/sv/slack"],
-          ["Kommandot fidant", "/sv/cli"],
+          ["Kommandot fidant", "/sv/appar/cli"],
         ],
       ],
     ] as const) {

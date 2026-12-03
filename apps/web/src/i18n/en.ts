@@ -1,4 +1,4 @@
-// English text of /how's technical detail and of /cli, which only those pages load. The rest is in
+// English text of /how's technical detail and of /apps/cli, which only those pages load. The rest is in
 // site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
@@ -11,7 +11,7 @@ export type Place = { name: string; kept: string; never: string; lines: readonly
 export const en = {
   // A reader's version of docs/how-fidant-works.md, the source of truth. Change both together.
   technical: {
-    // The `fidant` command's page, /cli. Its title and lede are in site-en.ts.
+    // The `fidant` command's page, /apps/cli. Its title and lede are in site-en.ts.
     cli: {
       sections: [
         {
@@ -231,7 +231,7 @@ export const en = {
         body: [
           "The fidant command sends a file or a secret from a terminal with the same code. These pages describe the web app. The command has its own page, which says what it does differently and what it leaves behind.",
         ],
-        link: ["The fidant command", "/cli"],
+        link: ["The fidant command", "/apps/cli"],
       },
       site: {
         heading: "The site itself",
@@ -403,7 +403,7 @@ export const en = {
       rows: [
         [
           "Our server or our host reads the file",
-          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /cli).",
+          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /apps/cli).",
         ],
         [
           "Our server puts itself between the two browsers",
@@ -475,13 +475,13 @@ export const en = {
       never: "Never",
       notUsed: "Not part of this path.",
       link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-      commandLink: ["The fidant command's traces", "/cli"] as readonly [string, string],
+      commandLink: ["The fidant command's traces", "/apps/cli"] as readonly [string, string],
       places: {
         sender: {
           name: "Your browser",
           kept: "Mostly until you close the tab",
           never:
-            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /cli).",
+            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /apps/cli).",
           lines: [
             [
               "",

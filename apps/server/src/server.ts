@@ -63,6 +63,8 @@ const moved: Record<string, string> = {
   "/technical": "/how",
   "/secret": "/send/secret",
   "/sv/hemlighet": "/sv/skicka/hemlighet",
+  "/cli": "/apps/cli",
+  "/sv/cli": "/sv/appar/cli",
 };
 
 /** Where the build puts a page: pages/index.html for /, pages/<path>/index.html for the rest. */

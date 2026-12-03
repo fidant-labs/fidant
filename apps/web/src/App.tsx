@@ -80,7 +80,6 @@ const NAMED: ReadonlyArray<Route> = [
   "security",
   "apps",
   "slack",
-  "cli",
 ];
 
 /** The route of a page's English path, as barePath returns it. */
@@ -90,6 +89,9 @@ export function routeOf(path: string): Route {
   }
   if (/^\/send\/file\/?$/.test(path)) {
     return "send";
+  }
+  if (/^\/apps\/cli\/?$/.test(path)) {
+    return "cli";
   }
   if (/^\/slack\/installed\/?$/.test(path)) {
     return "slackInstalled";
@@ -130,7 +132,7 @@ export function pageDescription(t: Messages, path: string): string {
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
 const pages: { send?: typeof SendPage; receive?: typeof ReceivePage; how?: typeof HowPage } = {};
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and on /how and /cli the technical text. Both send modes share it. */
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how and /apps/cli the technical text. Both send modes share it. */
 export async function loadRoute(route: Route, lang: Lang): Promise<void> {
   if (route === "send" || route === "secret") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;

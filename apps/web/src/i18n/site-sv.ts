@@ -1,4 +1,4 @@
-// Swedish text, apart from the technical text of /how and /cli in sv.ts. Same keys as site-en.ts.
+// Swedish text, apart from the technical text of /how and /apps/cli in sv.ts. Same keys as site-en.ts.
 
 import type { LogFields } from "@fidant/protocol";
 import type { Kind, Messages, Nouns, Sections, TraceTexts } from "./site-en.ts";
@@ -952,7 +952,7 @@ export const sv: Messages = {
         body: [
           "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kryptering som skicka-sidan. Mottagaren öppnar länken i sin webbläsare som vanligt.",
         ],
-        link: ["Kommandot fidant", "/cli"],
+        link: ["Kommandot fidant", "/apps/cli"],
       },
     ] as Sections,
   },
@@ -995,7 +995,7 @@ export const sv: Messages = {
         body: [
           "Den här sidan gäller webbappen. Kommandot fidant skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
-        link: ["Kommandot fidant", "/cli"],
+        link: ["Kommandot fidant", "/apps/cli"],
       },
       {
         heading: "Rapportera en sårbarhet",

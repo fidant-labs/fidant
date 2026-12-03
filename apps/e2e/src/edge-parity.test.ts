@@ -8,7 +8,14 @@ import { after, before, test } from "node:test";
 import { HANDOFF_PAGES } from "@fidant/protocol";
 // ponytail: relative import, not a workspace dependency on the server, for two functions.
 import { serveRelays, serveStatic } from "../../server/src/server.ts";
-import { type EdgeAnswer, edgeAnswer, edgePages, edgeSendPages, viewerRequest } from "./edge.ts";
+import {
+  type EdgeAnswer,
+  edgeAnswer,
+  edgeMoved,
+  edgePages,
+  edgeSendPages,
+  viewerRequest,
+} from "./edge.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fidant-edge-"));
 const files: Record<string, string> = {
@@ -166,6 +173,7 @@ const cases: [string, Record<string, string>?][] = [
   ["/a\\..\\favicon.svg"],
   ["/.env"],
   ...edgePages.map((page): [string] => [page]),
+  ...Object.keys(edgeMoved).flatMap((path): [string][] => [[path], [`${path}/?a=1`]]),
 ];
 
 // The send-a-file page, in both languages, alone may reach the `fidant` command on 127.0.0.1 (decision 0040).
@@ -297,5 +305,20 @@ test("the function passes /relay-secret/ exactly when the server hands out a sec
     }
   } finally {
     server.close();
+  }
+});
+
+test("the function and the server redirect every moved path to the same page", async () => {
+  assert.ok(Object.keys(edgeMoved).length > 0);
+  for (const [path, location] of Object.entries(edgeMoved)) {
+    for (const target of [path, `${path}/?a=1`]) {
+      const expected = target === path ? location : `${location}?a=1`;
+      const fromEdge = await edgeAnswer(root, { method: "GET", host: "fidant.se", target });
+      const fromNode = await fromServer(target, {});
+      assert.equal(fromEdge.status, 301, target);
+      assert.equal(fromEdge.headers.location, expected, target);
+      assert.equal(fromNode.status, 301, target);
+      assert.equal(fromNode.headers.location, expected, target);
+    }
   }
 });

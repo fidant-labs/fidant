@@ -64,9 +64,9 @@ test("the public pages don't mention emailed links", () => {
   }
 });
 
-// /cli is where the command's requests and options are described (docs/how-fidant-works.md,
+// /apps/cli is where the command's requests and options are described (docs/how-fidant-works.md,
 // "Sending from the command"), in both languages.
-test("the /cli text names the command's requests and options", () => {
+test("the /apps/cli text names the command's requests and options", () => {
   for (const { technical } of [enHow, svHow]) {
     const text = JSON.stringify(technical.cli);
     for (const needle of ["/command.json", "/signals.json", "--signaling", "--from"]) {
@@ -75,7 +75,7 @@ test("the /cli text names the command's requests and options", () => {
   }
 });
 
-// The web text describes the web app and only links to /cli for the command (AGENTS.md,
+// The web text describes the web app and only links to /apps/cli for the command (AGENTS.md,
 // Invariants), so the command's options, requests and terminal traces stay in `technical.cli`.
 test("the web text describes the web app, not the fidant command", () => {
   const banned =

@@ -1,4 +1,4 @@
-// Swedish text of /how's technical detail and of /cli, which only those pages load. The rest is in
+// Swedish text of /how's technical detail and of /apps/cli, which only those pages load. The rest is in
 // site-sv.ts.
 // Same keys as en.ts.
 
@@ -8,7 +8,7 @@ import type { Section, Sections } from "./site-en.ts";
 export const sv: { technical: Technical } = {
   // En läsarversion av docs/how-fidant-works.md, som är källan. Ändra båda tillsammans.
   technical: {
-    // Kommandot fidants sida, /cli. Rubriken och ingressen finns i site-sv.ts.
+    // Kommandot fidants sida, /apps/cli. Rubriken och ingressen finns i site-sv.ts.
     cli: {
       sections: [
         {
@@ -228,7 +228,7 @@ export const sv: { technical: Technical } = {
         body: [
           "Kommandot fidant skickar en fil eller en hemlighet från en terminal med samma kod. De här sidorna beskriver webbappen. Kommandot har en egen sida, som säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
-        link: ["Kommandot fidant", "/cli"],
+        link: ["Kommandot fidant", "/apps/cli"],
       },
       site: {
         heading: "Själva webbplatsen",
@@ -400,7 +400,7 @@ export const sv: { technical: Technical } = {
       rows: [
         [
           "Vår server eller vårt värdföretag läser filen",
-          "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för kommandot fidant, se /sv/cli).",
+          "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för kommandot fidant, se /sv/appar/cli).",
         ],
         [
           "Vår server ställer sig mellan de två webbläsarna",
@@ -472,13 +472,13 @@ export const sv: { technical: Technical } = {
       never: "Aldrig",
       notUsed: "Ingår inte i den här vägen.",
       link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
-      commandLink: ["Spåren från kommandot fidant", "/cli"] as readonly [string, string],
+      commandLink: ["Spåren från kommandot fidant", "/apps/cli"] as readonly [string, string],
       places: {
         sender: {
           name: "Din webbläsare",
           kept: "Mest tills du stänger fliken",
           never:
-            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över (se /sv/cli).",
+            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över (se /sv/appar/cli).",
           lines: [
             [
               "",

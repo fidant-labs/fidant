@@ -11,6 +11,8 @@ const MOVED = {
   "/technical": "/how",
   "/secret": "/send/secret",
   "/sv/hemlighet": "/sv/skicka/hemlighet",
+  "/cli": "/apps/cli",
+  "/sv/cli": "/sv/appar/cli",
 };
 const PAGES = [
   "/",
@@ -35,7 +37,7 @@ const PAGES = [
   "/security",
   "/terms",
   "/apps",
-  "/cli",
+  "/apps/cli",
   "/slack",
   "/slack/installed",
   "/slack/not-installed",
@@ -61,7 +63,7 @@ const PAGES = [
   "/sv/sakerhet",
   "/sv/villkor",
   "/sv/appar",
-  "/sv/cli",
+  "/sv/appar/cli",
   "/sv/slack",
   "/sv/slack/installerad",
   "/sv/slack/inte-installerad",

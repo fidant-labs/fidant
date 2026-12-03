@@ -1,4 +1,4 @@
-// English text, apart from the technical text of /how and /cli in en.ts. site-sv.ts must have the same keys;
+// English text, apart from the technical text of /how and /apps/cli in en.ts. site-sv.ts must have the same keys;
 // messages.test.ts checks it.
 // Plain strings, or functions for text with numbers or names in it.
 
@@ -998,7 +998,7 @@ export const en = {
         body: [
           "fidant sends a file or a secret from a terminal on your own computer, with the same encryption as the send page. The recipient opens the link in their browser as usual.",
         ],
-        link: ["The fidant command", "/cli"],
+        link: ["The fidant command", "/apps/cli"],
       },
     ] as Sections,
   },
@@ -1041,7 +1041,7 @@ export const en = {
         body: [
           "This page covers the web app. The fidant command sends from a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
         ],
-        link: ["The fidant command", "/cli"],
+        link: ["The fidant command", "/apps/cli"],
       },
       {
         heading: "Report a vulnerability",

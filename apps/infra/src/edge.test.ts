@@ -122,6 +122,11 @@ test("a moved path or a page's path with a slash is redirected, with its query",
     ["/secret/?a=1", "/send/secret?a=1"],
     ["/sv/hemlighet", "/sv/skicka/hemlighet"],
     ["/sv/hemlighet/", "/sv/skicka/hemlighet"],
+    ["/cli", "/apps/cli"],
+    ["/cli/?a=1", "/apps/cli?a=1"],
+    ["/sv/cli", "/sv/appar/cli"],
+    ["/sv/cli/", "/sv/appar/cli"],
+    ["/apps/cli/", "/apps/cli"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.statusCode, 301, target);

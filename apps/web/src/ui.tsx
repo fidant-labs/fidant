@@ -486,7 +486,7 @@ const FOOTER_LINKS: ReadonlyArray<
   ["file", FILE_HREF],
   ["secret", SECRET_HREF],
   ["how", "/how"],
-  ["cli", "/cli"],
+  ["cli", "/apps/cli"],
   ["about", "/about"],
   ["privacy", "/privacy"],
   ["terms", "/terms"],

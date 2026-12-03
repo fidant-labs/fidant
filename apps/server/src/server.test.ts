@@ -45,6 +45,8 @@ for (const page of [
   "sv/skicka/fil/index",
   "sv/skicka/hemlighet/index",
   "sv/sa-fungerar-det/lamnas-kvar/index",
+  "apps/cli/index",
+  "sv/appar/cli/index",
   "404",
   "sv/404",
 ]) {
@@ -265,6 +267,11 @@ test("a trailing slash and the old addresses redirect to the page", async () => 
     ["/secret/?a=1", "/send/secret?a=1"],
     ["/sv/hemlighet", "/sv/skicka/hemlighet"],
     ["/sv/hemlighet/", "/sv/skicka/hemlighet"],
+    ["/cli", "/apps/cli"],
+    ["/cli/?a=1", "/apps/cli?a=1"],
+    ["/sv/cli", "/sv/appar/cli"],
+    ["/sv/cli/", "/sv/appar/cli"],
+    ["/apps/cli/", "/apps/cli"],
   ] as const) {
     const res = await page(path);
     assert.equal(res.status, 301, path);
