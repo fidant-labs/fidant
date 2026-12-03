@@ -299,7 +299,7 @@ export function App({
         : receiveOpen && route !== "receive"
           ? "receive"
           : undefined;
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Back or forward to an entry made before a language switch shows the page in the current language.
     const onPop = () => {
       const current = localizedPath(location.pathname, lang);
