@@ -1,7 +1,7 @@
 // Swedish text, apart from /how's technical detail in sv.ts. Same keys as site-en.ts.
 
 import type { LogFields } from "@fidant/protocol";
-import type { Kind, Messages, Nouns, Section, Sections, TraceTexts } from "./site-en.ts";
+import type { Kind, Messages, Nouns, Sections, TraceTexts } from "./site-en.ts";
 
 const items: Nouns = {
   file: {
