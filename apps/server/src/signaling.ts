@@ -352,7 +352,7 @@ export function attachSignaling(
   /** The one parked socket per link nobody hosts, waiting for its sender (decision 0073). */
   const waiting = new Map<string, WebSocket>();
   /** Parked sockets per client address, keyed as `perAddress`. */
-  const parkedPerAddress = new Map<string, number>();
+  const parkedByAddress = new Map<string, number>();
   const emailed = new Map<string, Emailed>();
   /**
    * Armed attempts by link. While a side is held, `hosts` or `guests` still maps the link to its
@@ -546,9 +546,20 @@ export function attachSignaling(
     // would: no bound guest, no held side and no email binding can be on it yet (0073).
     for (const link of next) {
       const guest = waiting.get(link);
-      const guestPeer = guest && peers.get(guest);
+      // A socket the server ended, or whose close handshake runs, stays parked until its close
+      // event unparks it: pairing it would send `joined` for a guest that never hears it.
+      if (!guest || guest.readyState !== WebSocket.OPEN) {
+        continue;
+      }
+      const guestPeer = peers.get(guest);
       const attempt = guestPeer?.attempt;
-      if (!guest || !guestPeer || attempt === undefined) {
+      if (!guestPeer || attempt === undefined) {
+        // Never expected; ends the park so it can't keep the link or a slot.
+        if (guestPeer) {
+          unpark(link, guestPeer);
+        } else {
+          waiting.delete(link);
+        }
         continue;
       }
       unpark(link, guestPeer);
@@ -566,11 +577,11 @@ export function attachSignaling(
   function unpark(link: string, peer: Peer): void {
     waiting.delete(link);
     peer.waiting = undefined;
-    const count = (parkedPerAddress.get(peer.address) ?? 1) - 1;
+    const count = (parkedByAddress.get(peer.address) ?? 1) - 1;
     if (count > 0) {
-      parkedPerAddress.set(peer.address, count);
+      parkedByAddress.set(peer.address, count);
     } else {
-      parkedPerAddress.delete(peer.address);
+      parkedByAddress.delete(peer.address);
     }
   }
 
@@ -644,14 +655,14 @@ export function attachSignaling(
     // A request page's join for a link nobody hosts waits for its sender, in the warm-up window
     // too, one per link and `parkedPerAddress` per address. It is told nothing (0073).
     if (wait && !hostSocket) {
-      const parked = parkedPerAddress.get(peer.address) ?? 0;
+      const parked = parkedByAddress.get(peer.address) ?? 0;
       if (waiting.has(link) || parked >= limits.parkedPerAddress) {
         log("refused", { link: short(link), reason: "busy" });
         send(socket, { t: "refused", reason: "busy" });
         return;
       }
       waiting.set(link, socket);
-      parkedPerAddress.set(peer.address, parked + 1);
+      parkedByAddress.set(peer.address, parked + 1);
       peer.waiting = link;
       peer.attempt = attempt;
       log("parked", { link: short(link) });

@@ -2365,13 +2365,18 @@ test("counts an IPv6 client's notices by its /48", async (t) => {
 
 // The tests below hold an armed attempt when its socket drops (decision 0033).
 
-/** A signaling server for the hold tests, with its log lines. */
+/**
+ * A signaling server for the hold and park tests, with its log lines, on 127.0.0.1 so every
+ * socket shares one address.
+ */
 async function holdServer(
   t: { after(fn: () => void): void },
   options: {
     takeoverMs?: number;
     heartbeatMs?: number;
-    limits?: { pairingsPerLink?: number };
+    startingMs?: number;
+    relayUp?: () => boolean;
+    limits?: Partial<typeof LIMITS>;
   } = {},
 ) {
   const lines: string[] = [];
@@ -3054,27 +3059,6 @@ test("hands TURN to a taken-over attempt once the new socket grants it in turnLi
 
 // The tests below park a request page's join until a sender hosts its link (decision 0073).
 
-/** A signaling server for the park tests, on 127.0.0.1 so every socket shares one address. */
-async function parkServer(
-  t: { after(fn: () => void): void },
-  options: { startingMs?: number; relayUp?: () => boolean; limits?: Partial<typeof LIMITS> } = {},
-) {
-  const lines: string[] = [];
-  const parking = createServer();
-  const parkingSignaling = attachSignaling(parking, {
-    log: (event, fields) => lines.push(JSON.stringify({ event, ...fields })),
-    startingMs: 0,
-    ...options,
-  });
-  t.after(() => {
-    parkingSignaling.close();
-    parking.close();
-  });
-  await new Promise<void>((done) => parking.listen(0, "127.0.0.1", done));
-  const url = `ws://127.0.0.1:${(parking.address() as AddressInfo).port}/signal`;
-  return { url, lines };
-}
-
 /** Sends a join that waits and checks it was parked: the server answers nothing (0073). */
 async function park(side: WsSide, link: string, attempt: string): Promise<void> {
   side.send({ t: "join", link, attempt, wait: true });
@@ -3101,10 +3085,8 @@ async function parkOnceFree(side: WsSide, link: string, attempt: string): Promis
   }
 }
 
-const events = (lines: string[]) => lines.map((line) => JSON.parse(line).event as string);
-
 test("parks a waiting join for a link nobody hosts and pairs it when a sender hosts the link (0073)", async (t) => {
-  const { url, lines } = await parkServer(t, { limits: { pairingsPerLink: 1 } });
+  const { url, lines } = await holdServer(t, { limits: { pairingsPerLink: 1 } });
   const link = linkId();
   const guest = await wsClient(t, url);
   const attempt = linkId();
@@ -3120,7 +3102,10 @@ test("parks a waiting join for a link nobody hosts and pairs it when a sender ho
   const joined = { t: "joined", link, attempt, iceServers: [], turn: false };
   assert.deepEqual(await guest.next(), joined);
   assert.deepEqual(await host.next(), joined);
-  assert.deepEqual(events(lines.slice(before)), ["host", "joined"]);
+  assert.deepEqual(
+    lines.slice(before).map((line) => JSON.parse(line).event),
+    ["host", "joined"],
+  );
   // The parked guest is now bound: it relays to the sender.
   guest.send({ t: "relay", link, data: "aGk" });
   assert.deepEqual(await host.next(), { t: "relay", link, data: "aGk" });
@@ -3134,7 +3119,7 @@ test("parks a waiting join for a link nobody hosts and pairs it when a sender ho
 
 test("parks a waiting join during warm-up, while a plain join still gets starting and then unknown (0018, 0073)", async (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
-  const { url } = await parkServer(t, { startingMs: 1000 });
+  const { url } = await holdServer(t, { startingMs: 1000 });
   const link = linkId();
   const guest = await wsClient(t, url);
   const attempt = linkId();
@@ -3152,7 +3137,7 @@ test("parks a waiting join during warm-up, while a plain join still gets startin
 });
 
 test("keeps one parked join per link and refuses a second as busy until the first closes (0073)", async (t) => {
-  const { url, lines } = await parkServer(t);
+  const { url, lines } = await holdServer(t);
   const link = linkId();
   const first = await wsClient(t, url);
   await park(first, link, linkId());
@@ -3178,7 +3163,7 @@ test("keeps one parked join per link and refuses a second as busy until the firs
 });
 
 test("frees a parked join's link and park slot when its socket closes, with nothing logged (0073)", async (t) => {
-  const { url, lines } = await parkServer(t, { limits: { parkedPerAddress: 1 } });
+  const { url, lines } = await holdServer(t, { limits: { parkedPerAddress: 1 } });
   for (const how of ["close", "terminate"] as const) {
     // Random, so its logged prefix differs from that of every linkId().
     const link = randomBytes(16).toString("base64url");
@@ -3207,7 +3192,7 @@ test("frees a parked join's link and park slot when its socket closes, with noth
 });
 
 test("caps parked joins per address and frees a slot when a parked join pairs (0073)", async (t) => {
-  const { url } = await parkServer(t, { limits: { parkedPerAddress: 1 } });
+  const { url, lines } = await holdServer(t, { limits: { parkedPerAddress: 1 } });
   const [link, other] = [linkId(), linkId()];
   const first = await wsClient(t, url);
   const attempt = linkId();
@@ -3215,6 +3200,10 @@ test("caps parked joins per address and frees a slot when a parked join pairs (0
   const second = await wsClient(t, url);
   second.send({ t: "join", link: other, attempt: linkId(), wait: true });
   assert.deepEqual(await second.next(), { t: "refused", reason: "busy" });
+  assert.equal(
+    lines.at(-1),
+    JSON.stringify({ event: "refused", link: other.slice(0, 6), reason: "busy" }),
+  );
   const host = await wsClient(t, url);
   host.send({ t: "host", links: [link], turn: false });
   assert.deepEqual(await host.next(), { t: "joined", link, attempt, iceServers: [], turn: false });
@@ -3222,7 +3211,7 @@ test("caps parked joins per address and frees a slot when a parked join pairs (0
 });
 
 test("gives a parked socket wrong-role on host, already-joined on join, not-on-link on relay and a refused resume (0073)", async (t) => {
-  const { url } = await parkServer(t);
+  const { url } = await holdServer(t);
   // An armed attempt whose recipient token the parked socket holds.
   const armed = await pairAndReport(t, url, "direct");
   const link = linkId();
@@ -3255,7 +3244,7 @@ test("gives a parked socket wrong-role on host, already-joined on join, not-on-l
 });
 
 test("pairs a waiting join for a hosted link at once and refuses one for a bound link as busy (0073)", async (t) => {
-  const { url, lines } = await parkServer(t);
+  const { url, has } = await holdServer(t);
   const link = linkId();
   const host = await wsClient(t, url);
   host.send({ t: "host", links: [link], turn: false });
@@ -3268,11 +3257,11 @@ test("pairs a waiting join for a hosted link at once and refuses one for a bound
   const late = await wsClient(t, url);
   late.send({ t: "join", link, attempt: linkId(), wait: true });
   assert.deepEqual(await late.next(), { t: "refused", reason: "busy" });
-  assert.ok(!events(lines).includes("parked"));
+  assert.ok(!has("parked"));
 });
 
 test("sends turn-up to both when a parked join pairs with a sender that allows no relay while one is up (0036, 0073)", async (t) => {
-  const { url } = await parkServer(t, { relayUp: () => true });
+  const { url } = await holdServer(t, { relayUp: () => true });
   const link = linkId();
   const guest = await wsClient(t, url);
   const attempt = linkId();
@@ -3283,7 +3272,7 @@ test("sends turn-up to both when a parked join pairs with a sender that allows n
 });
 
 test("refuses a parked join as busy when its link is past pairingsPerLink as it is hosted (0073)", async (t) => {
-  const { url } = await parkServer(t, { limits: { pairingsPerLink: 1 } });
+  const { url, lines } = await holdServer(t, { limits: { pairingsPerLink: 1 } });
   const link = linkId();
   const host = await wsClient(t, url);
   host.send({ t: "host", links: [link], turn: false });
@@ -3297,13 +3286,17 @@ test("refuses a parked join as busy when its link is past pairingsPerLink as it 
   const again = await wsClient(t, url);
   again.send({ t: "host", links: [link], turn: false });
   assert.deepEqual(await parked.next(), { t: "refused", reason: "busy" });
+  assert.equal(
+    lines.at(-1),
+    JSON.stringify({ event: "refused", link: link.slice(0, 6), reason: "busy" }),
+  );
   await silent(again);
   // The park ended: the socket may park again on another link.
   await park(parked, linkId(), linkId());
 });
 
 test("does not park a paired guest again after its sender leaves (0073)", async (t) => {
-  const { url } = await parkServer(t);
+  const { url } = await holdServer(t);
   const link = linkId();
   const guest = await wsClient(t, url);
   const attempt = linkId();
@@ -3318,4 +3311,46 @@ test("does not park a paired guest again after its sender leaves (0073)", async 
   back.send({ t: "host", links: [link], turn: false });
   await silent(back);
   await silent(guest);
+});
+
+test("refuses a waiting join as busy on a link whose sender's side is held (0033, 0073)", async (t) => {
+  const { url, lines, has } = await holdServer(t);
+  const pair = await pairAndReport(t, url);
+  await holdSide(pair, "host", lines);
+  const late = await wsClient(t, url);
+  late.send({ t: "join", link: pair.link, attempt: linkId(), wait: true });
+  assert.deepEqual(await late.next(), { t: "refused", reason: "busy" });
+  assert.ok(!has("parked"));
+});
+
+test("pairs a parked join with a sender that allows the relay for its link, with no turn-up (0036, 0073)", async (t) => {
+  const { url } = await holdServer(t, { relayUp: () => true });
+  const link = linkId();
+  const guest = await wsClient(t, url);
+  const attempt = linkId();
+  await park(guest, link, attempt);
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: true });
+  const joined = { t: "joined", link, attempt, iceServers: [], turn: true };
+  for (const side of [guest, host]) {
+    assert.deepEqual(await side.next(), joined);
+    // A turn-up would arrive before the answer to this round trip.
+    await silent(side);
+  }
+});
+
+test("leaves a parked socket the server is closing parked and pairs nothing with it (0073)", async (t) => {
+  const { url, has } = await holdServer(t);
+  const link = linkId();
+  const guest = await wsClient(t, url);
+  await park(guest, link, linkId());
+  // The guest stops reading, so it never answers the server's close frame and its socket stays
+  // in the close handshake, not yet closed, while the sender hosts.
+  guest.socket.pause();
+  guest.socket.send("not json");
+  await until(() => has("bad-message"), "the server's policy close");
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  await silent(host);
+  assert.ok(!has("joined"));
 });
