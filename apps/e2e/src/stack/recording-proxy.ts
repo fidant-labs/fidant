@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import {
   type IncomingHttpHeaders,
@@ -59,6 +60,20 @@ export interface RecordingProxy {
   origin: string;
   /** Path to the proxy's throwaway certificate in PEM, for the client's `NODE_EXTRA_CA_CERTS`. */
   cert: string;
+  /**
+   * Cuts every WebSocket that is open through the proxy the way a lost network does: the
+   * client's side ends with no close frame, so the client sees 1006, while the server's side
+   * stays open and nothing more passes either way. What the server still sends on it is
+   * recorded, as is its close, so the socket's records end as before. Resolves once the
+   * client's sides are closed, and rejects when no socket is open. Sockets opened after the cut
+   * pass and are recorded as before.
+   */
+  cut(): Promise<void>;
+  /**
+   * When the server had closed the server's side of every socket the last `cut()` cut, in
+   * `Date.now()` milliseconds, or undefined while one is still open or before any cut.
+   */
+  serverClosedAt(): number | undefined;
   /** Ends every open socket and request, stops the server and removes the certificate. */
   close(): Promise<void>;
 }
@@ -103,6 +118,9 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
   const agent = new Agent({ ca });
   const sockets = new Set<WebSocket>();
   const rawSockets = new Set<Duplex>();
+  /** Each socket whose client's side is open, with how to cut it. */
+  const live = new Set<{ cut: () => Promise<void>; serverClosedAt: () => number | undefined }>();
+  let lastCut: { serverClosedAt: () => number | undefined }[] = [];
   let origin = "";
 
   server.on("request", (req, res) => {
@@ -202,6 +220,21 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
     let down: WebSocket | undefined;
     let upClosed = false;
     let downClosed = false;
+    // Set by cut(): nothing passes either way from then on, and the server's side stays open.
+    let cut = false;
+    let upClosedAt: number | undefined;
+    const pair = {
+      cut: async () => {
+        cut = true;
+        const client = down;
+        if (client && client.readyState !== WebSocket.CLOSED) {
+          const closed = once(client, "close");
+          client.terminate();
+          await closed;
+        }
+      },
+      serverClosedAt: () => upClosedAt,
+    };
     const toDown = (send: (to: WebSocket) => void) => {
       if (down) {
         send(down);
@@ -251,6 +284,7 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
       wss.handleUpgrade(req, socket, head, (client) => {
         down = client;
         sockets.add(client);
+        live.add(pair);
         log.add({ type: "websocket-open", time: now(), url });
         client.on("message", (data, isBinary) => relay("frame-sent", data, isBinary, up));
         client.on("ping", (data) => control("control-sent", "ping", data, up));
@@ -258,10 +292,13 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
         client.on("error", () => client.terminate());
         client.on("close", (code, reason) => {
           sockets.delete(client);
+          live.delete(pair);
           closeFrame("control-sent", code, reason);
           downClosed = true;
           ended();
-          pass(code, reason, up);
+          if (!cut) {
+            pass(code, reason, up);
+          }
         });
         for (const send of early.splice(0)) {
           send(client);
@@ -271,6 +308,7 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
     up.on("close", (code, reason) => {
       sockets.delete(up);
       upClosed = true;
+      upClosedAt = Date.now();
       if (down) {
         closeFrame("control-received", code, reason);
         ended();
@@ -286,7 +324,8 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
     ): void {
       const bytes = toBuffer(data);
       log.add(frameRecord(type, url, isBinary ? bytes : bytes.toString("utf8")));
-      if (to.readyState === WebSocket.OPEN) {
+      // After a cut the proxy still records what the server sends, but passes nothing on.
+      if (!cut && to.readyState === WebSocket.OPEN) {
         to.send(bytes, { binary: isBinary });
       }
     }
@@ -299,7 +338,7 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
       to: WebSocket,
     ): void {
       log.add(controlRecord(type, url, { opcode, data }));
-      if (to.readyState === WebSocket.OPEN) {
+      if (!cut && to.readyState === WebSocket.OPEN) {
         if (opcode === "ping") {
           to.ping(data);
         } else {
@@ -343,6 +382,21 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
   return {
     origin,
     cert: certPath,
+    async cut() {
+      const pairs = [...live];
+      if (pairs.length === 0) {
+        throw new Error("No socket is open through the proxy to cut.");
+      }
+      lastCut = pairs;
+      await Promise.all(pairs.map((pair) => pair.cut()));
+    },
+    serverClosedAt() {
+      const times = lastCut.map((pair) => pair.serverClosedAt());
+      if (times.length === 0 || times.some((time) => time === undefined)) {
+        return undefined;
+      }
+      return Math.max(...(times as number[]));
+    },
     async close() {
       for (const socket of sockets) {
         socket.terminate();
