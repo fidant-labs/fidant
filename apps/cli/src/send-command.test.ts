@@ -6,7 +6,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { EXIT } from "./exit-codes.ts";
 import type { SendOutcome } from "./send.ts";
-import { exitCodeFor, runSend, UNSENDABLE } from "./send-command.ts";
+import { combinedExitCode, exitCodeFor, runSend, UNSENDABLE } from "./send-command.ts";
 import type { SenderInput } from "./sender.ts";
 import { acceptingChannel, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
@@ -184,4 +184,144 @@ test("a recipient on another frame version exits 21", async (t) => {
   assert.equal(await run.code, EXIT.failed);
   assert.match(run.err.text, /The transfer failed\.\n$/);
   assert.equal(run.out.length, 1);
+});
+
+test("several recipients exit 0 only when all were delivered, else failed > declined > timeout (0063)", () => {
+  const cases: [SendOutcome[], number][] = [
+    [["delivered"], 0],
+    [["delivered", "delivered", "delivered"], 0],
+    [["timeout"], 124],
+    [["declined"], 20],
+    [["failed"], 21],
+    [["delivered", "timeout"], 124],
+    [["timeout", "declined"], 20],
+    [["declined", "timeout", "delivered"], 20],
+    [["failed", "declined", "delivered"], 21],
+    [["timeout", "mismatch"], 21],
+    [["unsendable", "declined"], 21],
+    [["delivered", "failed", "timeout"], 21],
+    [[], 21],
+  ];
+  for (const [outcomes, code] of cases) {
+    assert.equal(combinedExitCode(outcomes), code, outcomes.join(", "));
+  }
+});
+
+/** Runs the command with --to names on the fakes until every link is out. */
+async function named(input: SenderInput, names: string[], isTTY: boolean) {
+  const f = fakes();
+  const out: string[] = [];
+  const err = { text: "" };
+  let printed: () => void = () => {};
+  const linked = new Promise<void>((resolve) => {
+    printed = resolve;
+  });
+  const code = runSend({
+    ...input,
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    waitMs: WAIT_MS,
+    names,
+    sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
+    io: {
+      out(line) {
+        out.push(line);
+        if (out.length === names.length) {
+          printed();
+        }
+      },
+      err: {
+        isTTY,
+        write(text) {
+          err.text += text;
+        },
+      },
+    },
+  } as Parameters<typeof runSend>[0]);
+  await linked;
+  f.open();
+  const host = f.sent.findLast((m) => m.t === "host");
+  const linkIds = host?.t === "host" ? host.links : [];
+  const links = out.map((line) => line.slice(line.indexOf("\t") + 1));
+  /** Joins the link at `index`; its recipient's secret is the link's fragment. */
+  const join = async (index: number, attempt: string) => ({
+    peer: await f.join(linkIds[index] ?? "", attempt),
+    secret: new URL(links[index] as string).hash.slice(1),
+  });
+  return { code, out, err, links, join };
+}
+
+/** Neither a link nor its key reaches stderr. */
+function assertNoLinks(err: string, links: string[]) {
+  for (const link of links) {
+    const url = new URL(link);
+    const parsed = parseRecipientLocation(url);
+    assert.ok(parsed, "a link the receive page reads");
+    for (const needle of [link, url.hash, parsed.secret]) {
+      assert.ok(!err.includes(needle), "stderr carries neither the link nor its key");
+    }
+  }
+}
+
+for (const isTTY of [false, true]) {
+  test(`--to names print one name<TAB>link line each, in order, and end one by one${isTTY ? " (a terminal)" : ""}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const run = await named({ path: join(dir, "file.txt") }, ["Anna", "Build box"], isTTY);
+    assert.equal(run.out.length, 2, "one line per name, before anyone joins");
+    assert.match(run.out[0] as string, /^Anna\thttps:\/\/fidant\.test\/\S+#\S+$/);
+    assert.match(run.out[1] as string, /^Build box\thttps:\/\/fidant\.test\/\S+#\S+$/);
+    assert.notEqual(run.links[0], run.links[1]);
+    assert.match(run.err.text, /^Send each link to its recipient\. Waiting for them to open it…\n/);
+
+    // Build box takes the file, then drops; Anna declines.
+    const box = await run.join(1, `${"B".repeat(21)}A`);
+    box.peer.onOpen?.(acceptingChannel(box.secret, `${"B".repeat(21)}A`, 1), openInfo());
+    while (!run.err.text.includes("Build box: Sent 5 B of 5 B (100%)\n")) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    box.peer.onClose?.("channel-closed");
+    const anna = await run.join(0, ATTEMPT);
+    anna.peer.onOpen?.(acceptingChannel(anna.secret, ATTEMPT, 0, 0, "decline"), openInfo());
+    while (!run.err.text.includes("Anna: declined the file.\n")) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    t.mock.timers.tick(WAIT_MS);
+    // A decline outranks a timeout.
+    assert.equal(await run.code, EXIT.declined);
+
+    assert.equal(run.out.length, 2, "stdout holds only the two lines");
+    assert.ok(run.err.text.endsWith("Build box: nobody took the file in time.\n"));
+    assert.ok(!run.err.text.includes("\r"), "named progress is never one rewritten line");
+    assert.doesNotMatch(run.err.text, /^The recipient|^Delivered|^Nobody/m, "no unnamed end line");
+    assertNoLinks(run.err.text, run.links);
+  });
+}
+
+test("one --to name prints one name<TAB>link line and ends with its own code", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await named({ path: join(dir, "file.txt") }, ["Anna"], false);
+  assert.equal(run.out.length, 1);
+  assert.ok((run.out[0] as string).startsWith("Anna\thttps://fidant.test/"));
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.equal(
+    run.err.text,
+    "Send this link to the recipient. Waiting for them to open it…\nAnna: nobody took the file in time.\n",
+  );
+});
+
+test("a secret to two names shows neither the secret nor its length, nor a link", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await named({ text: SECRET }, ["Anna", "Bo"], true);
+  assert.equal(run.out.length, 2);
+  const bo = await run.join(1, `${"B".repeat(21)}A`);
+  bo.peer.onOpen?.(acceptingChannel(bo.secret, `${"B".repeat(21)}A`, 0, 0, "decline"), openInfo());
+  while (!run.err.text.includes("Bo: declined the secret.\n")) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.declined);
+  assert.match(run.err.text, /Anna: nobody took the secret in time\.\n/);
+  assertNoSecret(run.err.text);
+  assertNoLinks(run.err.text, run.links);
 });

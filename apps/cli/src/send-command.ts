@@ -1,9 +1,9 @@
-// The terminal side of `fidant <file>` without the menu (--print-links, 0061): prints the link
-// on stdout and status and progress on stderr, and turns the outcome into an exit code. For a
-// secret text it prints no progress, since that would show the secret's length, and never the
-// secret itself.
+// The terminal side of `fidant <file>` without the menu (--print-links, 0061): prints the link,
+// or one name<TAB>link line per --to name (0063), on stdout and status and progress on stderr,
+// and turns the outcomes into one exit code. For a secret text it prints no progress, since that
+// would show the secret's length, and never the secret itself.
 
-import { EXIT } from "./exit-codes.ts";
+import { EXIT, SEVERITY } from "./exit-codes.ts";
 import { formatBytes } from "./menu-view.ts";
 import { printable } from "./printable.ts";
 import { type SendOutcome, send } from "./send.ts";
@@ -24,16 +24,21 @@ const processIO: SendIO = {
 export const UNSENDABLE =
   "The secret wasn't sent, because its length would have shown on this connection.";
 
-/** Sends the file at `path`, or the secret `text` (checked by secretProblem), and returns the exit code. */
+/**
+ * Sends the file at `path`, or the secret `text` (checked by secretProblem), on one link, or one
+ * per name (checked by namesProblem), and returns the exit code.
+ */
 export async function runSend(
   options: SenderInput & {
     origin: string;
     signalingUrl: string;
-    /** How long to wait for a recipient to start the download (see send.ts), validated by waitMilliseconds. */
+    /** How long to wait for each recipient to start the download (see send.ts), validated by waitMilliseconds. */
     waitMs: number;
     relay?: boolean;
     /** The sender's own name, checked by fromProblem. */
     from?: string;
+    /** The --to names, trimmed. Empty: one unnamed link, printed bare. */
+    names?: readonly string[];
     /** For tests: stdout and stderr, and the sender's seams. */
     io?: SendIO;
     sender?: SenderSeams;
@@ -43,43 +48,69 @@ export async function runSend(
   const secret = options.text !== undefined;
   const what = secret ? "secret" : "file";
   const input: SenderInput = secret ? { text: options.text } : { path: options.path };
+  const names = options.names ?? [];
+  const named = names.length > 0;
   const log = (line: string) => err.write(`${printable(line)}\n`);
-  let shown = -1;
-  const [result] = await send({
+  // The last 10 % step each link's progress line showed.
+  const shown = new Map<string, number>();
+  let linked = 0;
+  const results = await send({
     ...input,
     origin: options.origin,
     signalingUrl: options.signalingUrl,
     relay: options.relay ?? false,
     ...(options.from && { from: options.from }),
     waitMs: options.waitMs,
-    names: [],
+    names,
     log,
     ...(options.sender && { sender: options.sender }),
-    onLink(_name, url) {
+    onLink(name, url) {
       // The link carries the recipient's key: it goes to stdout only, once, and only with
-      // --print-links into a pipe or a file (0061, link-output.ts).
-      out(url);
-      log("Send this link to the recipient. Waiting for them to open it…");
+      // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
+      // break (namesProblem), so each line splits at its one tab.
+      out(named ? `${name}\t${url}` : url);
+      linked += 1;
+      if (names.length > 1) {
+        if (linked === names.length) {
+          log("Send each link to its recipient. Waiting for them to open it…");
+        }
+      } else {
+        log("Send this link to the recipient. Waiting for them to open it…");
+      }
     },
-    onProgress(_name, sent, size) {
+    onProgress(name, sent, size) {
       if (secret) {
         return;
       }
       const percent = size === 0 ? 100 : Math.floor((sent / size) * 100);
-      if (err.isTTY) {
+      const line = `Sent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)`;
+      if (err.isTTY && !named) {
         // \x1b[K clears what a longer line before it left at the end.
-        err.write(`\rSent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)\x1b[K`);
-      } else if (percent >= shown + 10 || (percent === 100 && shown !== 100)) {
-        shown = percent;
-        log(`Sent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)`);
+        err.write(`\r${line}\x1b[K`);
+        return;
+      }
+      // Several links' progress can't share one rewritten line, so named links always get
+      // a line per 10 % step.
+      const last = shown.get(name) ?? -1;
+      if (percent >= last + 10 || (percent === 100 && last !== 100)) {
+        shown.set(name, percent);
+        log(named ? `${name}: ${line}` : line);
+      }
+    },
+    onEnd(name, outcome) {
+      if (named) {
+        log(`${name}: ${namedMessageFor(outcome, what)}`);
       }
     },
   });
+  if (named) {
+    return combinedExitCode(results.map((result) => result.outcome));
+  }
   if (err.isTTY && !secret) {
     err.write("\n");
   }
   // One unnamed link gives exactly one result.
-  const outcome = result?.outcome ?? "failed";
+  const outcome = results[0]?.outcome ?? "failed";
   log(messageFor(outcome, what));
   return exitCodeFor(outcome);
 }
@@ -102,6 +133,24 @@ function messageFor(outcome: SendOutcome, what: string): string {
   }
 }
 
+/** A named recipient's end line, after its name; `what` is "file" or "secret". */
+function namedMessageFor(outcome: SendOutcome, what: string): string {
+  switch (outcome) {
+    case "delivered":
+      return "delivered, the checksum matches.";
+    case "declined":
+      return `declined the ${what}.`;
+    case "mismatch":
+      return "the checksum did not match.";
+    case "timeout":
+      return `nobody took the ${what} in time.`;
+    case "unsendable":
+      return UNSENDABLE;
+    case "failed":
+      return "the transfer failed.";
+  }
+}
+
 /** The exit code for each outcome without the menu (docs/decisions/0057-command-exit-codes.md). */
 export function exitCodeFor(outcome: SendOutcome): number {
   switch (outcome) {
@@ -116,4 +165,17 @@ export function exitCodeFor(outcome: SendOutcome): number {
     case "timeout":
       return EXIT.timeout;
   }
+}
+
+/**
+ * The run's exit code for every recipient's outcome (docs/decisions/0063-several-recipients-without-the-menu.md):
+ * 0 only when every one was delivered, else the most severe of their codes.
+ */
+export function combinedExitCode(outcomes: readonly SendOutcome[]): number {
+  const codes = new Set(outcomes.map(exitCodeFor));
+  if (codes.size === 0) {
+    // No recipient at all is not a delivery.
+    return EXIT.failed;
+  }
+  return SEVERITY.find((code) => codes.has(code)) ?? EXIT.delivered;
 }

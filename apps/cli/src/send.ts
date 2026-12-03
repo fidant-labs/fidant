@@ -40,6 +40,8 @@ export type SendOptions = SenderInput & {
   log(line: string): void;
   /** File bytes a recipient has taken so far, out of `size`. A secret text's size is its length: never show it. */
   onProgress?(name: string, sent: number, size: number): void;
+  /** Called once per recipient, as it ends, with the outcome the result will carry. */
+  onEnd?(name: string, outcome: SendOutcome): void;
   /**
    * Milliseconds to wait, for each recipient on its own, while nobody is on its link or it has
    * yet to press Download, starting over once the file is offered; a download under way is
@@ -108,6 +110,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     }
     t.outcome = outcome;
     t.timer?.stop();
+    options.onEnd?.(t.name, outcome);
     if (tracked.every((other) => other.outcome)) {
       done = true;
       resolve();
