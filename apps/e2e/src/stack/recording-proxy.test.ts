@@ -24,6 +24,8 @@ const seen = {
   pongs: [] as string[],
   requests: [] as { method: string; url: string; host: string }[],
   upgrades: [] as Record<string, string | string[] | undefined>[],
+  /** The server's side of each socket, in the order they opened. */
+  sockets: [] as WebSocket[],
 };
 const upstreamSockets = new Set<Duplex>();
 let upstream: Server;
@@ -59,6 +61,7 @@ before(async () => {
     }
     seen.upgrades.push(req.headers);
     wss.handleUpgrade(req, socket, head, (ws) => {
+      seen.sockets.push(ws);
       ws.send("hello");
       ws.on("message", (data, isBinary) => {
         const text = data.toString();
@@ -411,4 +414,81 @@ test("close() ends open sockets and removes the certificate", async () => {
   await until(() => upstreamSockets.size === 0);
   await assert.rejects(access(proxy.cert));
   assert.equal(kinds(await log.records()).at(-1), "websocket-close");
+});
+
+test("cut() ends the client's side with 1006 and leaves the server's side open and silent", async () => {
+  const { proxy, log, proxyCa } = await proxied();
+  try {
+    await assert.rejects(proxy.cut(), /No socket is open/);
+    const ws = await connect(proxy, proxyCa);
+    assert.equal((await nextMessage(ws)).data.toString(), "hello");
+    const server = seen.sockets.at(-1);
+    assert.ok(server);
+    const framesBefore = seen.frames.length;
+    const closesBefore = seen.closes.length;
+    const received: string[] = [];
+    ws.on("message", (data) => received.push(data.toString()));
+    const closed = once(ws, "close");
+
+    await proxy.cut();
+    const [code] = (await closed) as [number];
+    assert.equal(code, 1006);
+    assert.equal(proxy.serverClosedAt(), undefined);
+    // The server's side is still open and heard nothing: no frame and no close.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(server.readyState, WebSocket.OPEN);
+    assert.equal(seen.frames.length, framesBefore);
+    assert.equal(seen.closes.length, closesBefore);
+
+    // What the server sends now is recorded but goes nowhere.
+    server.send("into the void");
+    const pong = once(server, "pong").then(() => "pong");
+    server.ping("anyone");
+    const raced = await Promise.race([
+      pong,
+      new Promise((resolve) => setTimeout(() => resolve("silent"), 100)),
+    ]);
+    assert.equal(raced, "silent");
+    assert.deepEqual(received, []);
+
+    const beforeClose = Date.now();
+    server.close(4001, "held too long");
+    await until(() => proxy.serverClosedAt() !== undefined);
+    assert.ok((proxy.serverClosedAt() ?? 0) >= beforeClose);
+    await closeRecorded(log);
+    const records = await log.records();
+    assert.deepEqual(kinds(records), [
+      "request",
+      "response",
+      "websocket-open",
+      "frame-received",
+      "frame-received",
+      "control-received",
+      "control-received",
+      "websocket-close",
+    ]);
+    assert.deepEqual(controls(records), [
+      ["control-received", "ping", undefined, "anyone"],
+      ["control-received", "close", 4001, "held too long"],
+    ]);
+
+    // A socket opened after the cut passes and is recorded as before.
+    const next = await connect(proxy, proxyCa);
+    assert.equal((await nextMessage(next)).data.toString(), "hello");
+    const reply = nextMessage(next);
+    next.send("again");
+    assert.equal((await reply).data.toString(), "echo again");
+    next.close(1000);
+    await once(next, "close");
+    await until(
+      async () =>
+        (await log.records()).filter((record) => record.type === "websocket-close").length === 2,
+    );
+    assert.deepEqual(kinds(await log.records()).slice(8), [
+      ...["request", "response", "websocket-open", "frame-received", "frame-sent"],
+      ...["frame-received", "control-sent", "control-received", "websocket-close"],
+    ]);
+  } finally {
+    await proxy.close();
+  }
 });

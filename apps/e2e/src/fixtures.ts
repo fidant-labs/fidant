@@ -52,12 +52,20 @@ interface Fixtures {
    * by the leak check, and with every signaling frame checked against the protocol, the sent ones
    * only of the types in `sends`. The client opens `origin` and adds the PEM file `cert` to the
    * certificates it trusts. The proxy answers the paths in `answers` itself, with that body as
-   * JSON, such as a `/command.json` the stack doesn't serve.
+   * JSON, such as a `/command.json` the stack doesn't serve. `cut()` cuts the client's open
+   * sockets as a lost network does: the client sees 1006, the server's sides stay open and
+   * nothing more passes. `serverClosedAt()` says when the server had ended them, in
+   * `Date.now()` milliseconds. Sockets opened after a cut pass as before.
    */
   recordingProxy: (
     name: string,
     options: { sends: readonly ClientMessage["t"][]; answers?: Readonly<Record<string, string>> },
-  ) => Promise<{ origin: string; cert: string }>;
+  ) => Promise<{
+    origin: string;
+    cert: string;
+    cut(): Promise<void>;
+    serverClosedAt(): number | undefined;
+  }>;
   /**
    * Set with `test.use({ allowBlocked: true })` to keep requests outside the stack from failing
    * the test, for a test that checks the blocker itself. They are still aborted and recorded.
@@ -327,7 +335,12 @@ export const test = base.extend<Fixtures>({
         ...(answers && { answers }),
       });
       proxies.push(proxy);
-      return { origin: proxy.origin, cert: proxy.cert };
+      return {
+        origin: proxy.origin,
+        cert: proxy.cert,
+        cut: () => proxy.cut(),
+        serverClosedAt: () => proxy.serverClosedAt(),
+      };
     });
     for (const proxy of proxies) {
       await proxy.close();

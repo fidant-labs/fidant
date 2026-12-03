@@ -31,7 +31,8 @@ import {
   silentChannel,
 } from "./sender-fakes.ts";
 
-type Harness = Fakes & { sender: Sender };
+/** `logs`: every status line the sender logged. */
+type Harness = Fakes & { sender: Sender; logs: string[] };
 
 let dir = "";
 let harness: Harness | undefined;
@@ -55,19 +56,20 @@ async function start(
   asks?: boolean,
 ): Promise<Harness> {
   const f = fakes();
+  const logs: string[] = [];
   const sender = await createSender({
     ...f.seams,
     path: join(dir, "file.txt"),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     relay,
-    log() {},
+    log: (line) => logs.push(line),
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
     ...(rehostAfterMs !== undefined && { rehostAfterMs }),
     ...(from !== undefined && { from }),
     ...(asks !== undefined && { asks }),
   });
-  harness = { ...f, sender };
+  harness = { ...f, sender, logs };
   return harness;
 }
 
@@ -506,6 +508,319 @@ test("a new socket's host replaces a pending re-host", async () => {
   assert.equal(h.sent.length, before);
 });
 
+test("a dropped socket sends a connecting recipient back to waiting and closes its peer", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const peer = await h.join(linkId, ATTEMPT);
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
+  const before = h.sent.length;
+  h.drop();
+  assert.equal(h.sender.state().recipients[0]?.status, "waiting");
+  assert.equal(peer.closed, true);
+  assert.equal(h.sent.length, before, "nothing reaches a closed socket");
+});
+
+test("a dropped socket leaves a recipient whose channel opened as it is", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const peer = await h.join(linkId, ATTEMPT);
+  peer.onOpen?.(silentChannel(), openInfo("direct"));
+  await statusOf(h, "offered");
+  h.drop();
+  assert.equal(h.sender.state().recipients[0]?.status, "offered");
+  assert.equal(peer.closed, false, "the data channel needs no server");
+});
+
+test("a new socket after a drop hosts the links again", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  h.drop();
+  const before = h.sent.length;
+  h.open();
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [linkId], turn: false }]);
+});
+
+test("the lost and reconnected lines are logged once per outage", async () => {
+  const h = await start(false);
+  h.open();
+  h.sender.add("Anna");
+  const lost = "Lost the server. Reconnecting…";
+  const back = "Reconnected to the server.";
+  // Each failed reconnect attempt closes again.
+  h.drop();
+  h.drop(1001);
+  h.drop();
+  assert.deepEqual(h.logs, [lost]);
+  h.open();
+  assert.deepEqual(h.logs, [lost, back]);
+  h.drop();
+  h.open();
+  assert.deepEqual(h.logs, [lost, back, lost, back]);
+});
+
+// Decision 0033: resume tokens. Made-up values; the fakes parse nothing.
+const TOKEN = "TTTTTTTTTTTTTTTTTTTTTA";
+const TOKEN_2 = "TTTTTTTTTTTTTTTTTTTTTB";
+
+/** Adds `name`, joins `attempt`, opens its channel unless `open` is false, and arms it with `token`. */
+async function armed(h: Harness, name: string, attempt: string, token: string, open = true) {
+  const linkId = h.sender.add(name);
+  assert.ok(linkId);
+  const peer = await h.join(linkId, attempt);
+  if (open) {
+    peer.onOpen?.(silentChannel(), openInfo("direct"));
+    await statusOf(h, "offered");
+  }
+  h.receive({ t: "resume", link: linkId, attempt, token });
+  return { linkId, peer };
+}
+
+/** What the sender sent from `before` on, without the `path` reports of its opened channels. */
+const since = (h: Harness, before: number) => h.sent.slice(before).filter((m) => m.t !== "path");
+
+test("a new socket takes an armed attempt back with its token before it hosts", async () => {
+  const h = await start(false);
+  h.open();
+  const { linkId, peer } = await armed(h, "Anna", ATTEMPT, TOKEN);
+  h.drop();
+  const before = h.sent.length;
+  h.open();
+  assert.deepEqual(since(h, before), [
+    { t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN },
+  ]);
+  h.receive({ t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN_2 });
+  assert.deepEqual(since(h, before + 1), [{ t: "host", links: [linkId], turn: false }]);
+  assert.equal(h.sender.state().recipients[0]?.status, "offered");
+  assert.equal(peer.closed, false);
+  // Never logged or printed.
+  assert.equal(
+    h.logs.some((line) => line.includes(TOKEN) || line.includes(TOKEN_2)),
+    false,
+  );
+});
+
+test("a token for another attempt is ignored, and a later one replaces the last", async () => {
+  const h = await start(false);
+  h.open();
+  const { linkId } = await armed(h, "Anna", ATTEMPT, TOKEN);
+  h.receive({ t: "resume", link: linkId, attempt: ATTEMPT_2, token: TOKEN_2 });
+  h.drop();
+  let before = h.sent.length;
+  h.open();
+  assert.deepEqual(since(h, before)[0], {
+    t: "resume",
+    link: linkId,
+    attempt: ATTEMPT,
+    token: TOKEN,
+  });
+  h.receive({ t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN_2 });
+  h.drop();
+  before = h.sent.length;
+  h.open();
+  assert.deepEqual(since(h, before), [
+    { t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN_2 },
+  ]);
+});
+
+test("a dropped socket keeps an armed connecting recipient and its peer", async () => {
+  const h = await start(false);
+  h.open();
+  const { peer } = await armed(h, "Anna", ATTEMPT, TOKEN, false);
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
+  h.drop();
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
+  assert.equal(h.sender.state().recipients[0]?.attempt, ATTEMPT);
+  assert.equal(peer.closed, false);
+});
+
+test("two armed links each send one resume, and only the last answer hosts", async () => {
+  const h = await start(false);
+  h.open();
+  const anna = await armed(h, "Anna", ATTEMPT, TOKEN);
+  const bo = h.sender.add("Bo");
+  assert.ok(bo);
+  const boPeer = await h.join(bo, ATTEMPT_2);
+  boPeer.onOpen?.(silentChannel(), openInfo("direct"));
+  h.receive({ t: "resume", link: bo, attempt: ATTEMPT_2, token: TOKEN_2 });
+  h.drop();
+  const before = h.sent.length;
+  h.open();
+  assert.deepEqual(since(h, before), [
+    { t: "resume", link: anna.linkId, attempt: ATTEMPT, token: TOKEN },
+    { t: "resume", link: bo, attempt: ATTEMPT_2, token: TOKEN_2 },
+  ]);
+  h.receive({ t: "resume", link: bo, attempt: ATTEMPT_2, token: "TTTTTTTTTTTTTTTTTTTTTC" });
+  assert.equal(since(h, before).length, 2, "one answer is still missing");
+  h.receive({ t: "resume", link: anna.linkId, attempt: ATTEMPT, token: "TTTTTTTTTTTTTTTTTTTTTD" });
+  assert.deepEqual(since(h, before).slice(2), [
+    { t: "host", links: [anna.linkId, bo], turn: false },
+  ]);
+});
+
+test("a refused resume ends the attempt, hosts the link and sends no token again", async () => {
+  const h = await start(false);
+  h.open();
+  const { linkId, peer } = await armed(h, "Anna", ATTEMPT, TOKEN, false);
+  h.drop();
+  h.open();
+  const before = h.sent.length;
+  h.receive({ t: "resume", link: linkId, attempt: ATTEMPT });
+  assert.equal(h.sender.state().recipients[0]?.status, "waiting");
+  assert.equal(peer.closed, true);
+  assert.deepEqual(since(h, before), [{ t: "host", links: [linkId], turn: false }]);
+  h.drop();
+  const after = h.sent.length;
+  h.open();
+  assert.deepEqual(since(h, after), [{ t: "host", links: [linkId], turn: false }]);
+});
+
+test("a socket that closes before the answer refuses the resume, then loses the server", async () => {
+  const h = await start(false);
+  h.open();
+  const { linkId, peer } = await armed(h, "Anna", ATTEMPT, TOKEN, false);
+  h.drop();
+  h.open();
+  h.drop();
+  assert.equal(h.sender.state().recipients[0]?.status, "waiting");
+  assert.equal(peer.closed, true);
+  // The token is spent, and nothing waits for an answer: the next socket hosts at once.
+  const before = h.sent.length;
+  h.open();
+  assert.deepEqual(since(h, before), [{ t: "host", links: [linkId], turn: false }]);
+});
+
+test("while answers are pending, nothing hosts: a change, a disconnect or already-hosted", async () => {
+  const h = await start(false, undefined, 20);
+  h.open();
+  const { linkId, peer } = await armed(h, "Anna", ATTEMPT, TOKEN);
+  h.drop();
+  h.open();
+  const before = h.sent.length;
+  const bo = h.sender.add("Bo");
+  assert.ok(bo);
+  peer.onDisconnected?.();
+  h.receive({ t: "error", code: "already-hosted" });
+  await wait(60);
+  assert.deepEqual(h.sent.slice(before), []);
+  h.receive({ t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN_2 });
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [linkId, bo], turn: false }]);
+  await wait(60);
+  assert.equal(h.sent.length, before + 1, "the host replaced the pending re-host");
+});
+
+test("a turn refusal while answers are pending goes right after the host that grants it", async () => {
+  const h = await start(true);
+  h.open();
+  const { linkId, peer } = await armed(h, "Anna", ATTEMPT, TOKEN, false);
+  h.drop();
+  h.open();
+  h.receive({ t: "turn-up", link: linkId, attempt: ATTEMPT });
+  const before = h.sent.length;
+  peer.onSetupStalled?.();
+  assert.deepEqual(since(h, before), [], "held until the answer");
+  h.receive({ t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN_2 });
+  assert.deepEqual(since(h, before), [
+    { t: "host", links: [linkId], turn: false, turnLinks: [linkId] },
+    { t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" },
+  ]);
+});
+
+test("a held turn refusal goes nowhere once its link is gone or the socket closed", async () => {
+  const h = await start(true);
+  h.open();
+  const anna = await armed(h, "Anna", ATTEMPT, TOKEN, false);
+  h.drop();
+  h.open();
+  h.receive({ t: "turn-up", link: anna.linkId, attempt: ATTEMPT });
+  anna.peer.onSetupStalled?.();
+  h.sender.remove(anna.linkId);
+  const before = h.sent.length;
+  h.receive({ t: "resume", link: anna.linkId, attempt: ATTEMPT, token: TOKEN_2 });
+  assert.deepEqual(since(h, before), [{ t: "host", links: [], turn: false }]);
+
+  const bo = await armed(h, "Bo", ATTEMPT_2, TOKEN, false);
+  h.drop();
+  h.open();
+  h.receive({ t: "turn-up", link: bo.linkId, attempt: ATTEMPT_2 });
+  bo.peer.onSetupStalled?.();
+  h.drop();
+  const after = h.sent.length;
+  h.open();
+  assert.equal(
+    h.sent.slice(after).some((m) => m.t === "refuse"),
+    false,
+  );
+});
+
+test("a new connection on the link drops the last attempt's token, and close drops them all", async () => {
+  const h = await start(false);
+  h.open();
+  const { linkId, peer } = await armed(h, "Anna", ATTEMPT, TOKEN, false);
+  // Its connection fails before the channel opens, and so does the next attempt's. The first
+  // attempt's ID is no longer the one that just ended, so a join with it starts a connection.
+  peer.onClose?.("connection-failed", undefined, undefined);
+  const second = await h.join(linkId, ATTEMPT_2);
+  second.onClose?.("connection-failed", undefined, undefined);
+  await h.join(linkId, ATTEMPT);
+  assert.equal(h.sender.state().recipients[0]?.attempt, ATTEMPT);
+  h.drop();
+  let before = h.sent.length;
+  h.open();
+  assert.deepEqual(since(h, before), [{ t: "host", links: [linkId], turn: false }]);
+
+  // The drop sent that attempt back to waiting; the next one is armed when close drops its token.
+  const third = "CCCCCCCCCCCCCCCCCCCCCA";
+  await h.join(linkId, third);
+  h.receive({ t: "resume", link: linkId, attempt: third, token: TOKEN_2 });
+  h.sender.close();
+  before = h.sent.length;
+  h.open();
+  assert.equal(
+    h.sent.slice(before).some((m) => m.t === "resume"),
+    false,
+  );
+});
+
+test("after a takeover, a join again on the same attempt refuses it with turn and the next is a new peer", async () => {
+  const h = await start(false);
+  h.open();
+  const { linkId, peer } = await armed(h, "Anna", ATTEMPT, TOKEN);
+  h.drop();
+  h.open();
+  h.receive({ t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN_2 });
+  const before = h.sent.length;
+  h.receive({ t: "joined", link: linkId, attempt: ATTEMPT, iceServers: [], turn: false });
+  assert.deepEqual(since(h, before), [
+    { t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" },
+  ]);
+  assert.equal(peer.closed, true);
+  assert.equal(peer.rejoins, 0, "no ICE restart is tried");
+  const next = await h.join(linkId, ATTEMPT_2);
+  assert.notEqual(next, peer);
+  assert.equal(next.attempt, ATTEMPT_2);
+});
+
+test("only the link's current connection hosts again when it disconnects", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const first = await h.join(linkId, ATTEMPT);
+  first.onClose?.("connection-failed", undefined, undefined);
+  const second = await h.join(linkId, ATTEMPT_2);
+  const before = h.sent.length;
+  first.onDisconnected?.();
+  assert.deepEqual(h.sent.slice(before), []);
+  second.onDisconnected?.();
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [linkId], turn: false }]);
+});
+
 /** A sender of a secret text instead of the file. */
 async function startText(text: string, from?: string): Promise<Harness> {
   const f = fakes();
@@ -517,7 +832,7 @@ async function startText(text: string, from?: string): Promise<Harness> {
     log() {},
     ...(from !== undefined && { from }),
   });
-  harness = { ...f, sender };
+  harness = { ...f, sender, logs: [] };
   return harness;
 }
 

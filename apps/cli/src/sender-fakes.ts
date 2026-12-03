@@ -15,7 +15,7 @@ import {
 } from "@fidant/transfer/frames";
 import { deriveFileKey } from "@fidant/transfer/keys";
 import type { Peer, PeerOptions } from "@fidant/transfer/peer";
-import type { SignalingClient } from "@fidant/transfer/signaling-client";
+import type { SignalingClient, SignalingClose } from "@fidant/transfer/signaling-client";
 import type { SenderSeams } from "./sender.ts";
 
 const SERVERS: IceServer[] = [
@@ -42,6 +42,11 @@ export type Fakes = {
   receive(message: ServerMessage): void;
   /** Opens the signaling socket. */
   open(): void;
+  /**
+   * Drops the signaling socket as the network would (`byClient` false). Until the next `open`,
+   * `send` returns false and records nothing, as the real client does on a closed socket.
+   */
+  drop(code?: number): void;
   /** What a server with 0036 would answer: `turn` for the link from the last `host`. */
   join(linkId: string, attempt: string): Promise<FakePeer>;
 };
@@ -66,8 +71,13 @@ export function fakes(): Fakes {
   const configs: RTCConfiguration[] = [];
   const listeners: ((message: ServerMessage) => void)[] = [];
   const opens: (() => void)[] = [];
+  const closes: ((info: SignalingClose) => void)[] = [];
+  let dropped = false;
   const client: SignalingClient = {
     send(message) {
+      if (dropped) {
+        return false;
+      }
       sent.push(message);
       return true;
     },
@@ -79,7 +89,8 @@ export function fakes(): Fakes {
       opens.push(listener);
       return () => {};
     },
-    onClose() {
+    onClose(listener) {
+      closes.push(listener);
       return () => {};
     },
     close() {},
@@ -122,8 +133,15 @@ export function fakes(): Fakes {
     configs,
     receive,
     open() {
+      dropped = false;
       for (const listener of opens) {
         listener();
+      }
+    },
+    drop(code = 1006) {
+      dropped = true;
+      for (const listener of closes) {
+        listener({ code, byClient: false });
       }
     },
     async join(linkId, attempt) {
