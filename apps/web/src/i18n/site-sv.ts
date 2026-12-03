@@ -239,10 +239,10 @@ export const sv: Messages = {
   },
   landing: {
     title: "Skicka en fil som bara mottagaren kan öppna.",
-    lede: "Fidant krypterar filen i din webbläsare innan den går till personen du väljer. Filen sparas aldrig, och bara den som har länken kan öppna den.",
+    lede: "Fidant krypterar filen i din webbläsare innan den går till personen du väljer. Filen sparas aldrig på vägen, och bara den som har länken kan öppna den.",
     cta: "Skicka en fil",
     how: "Läs hur det fungerar",
-    noAccount: "Inget konto. Inget sparas.",
+    noAccount: "Inget konto. Ingen uppladdning.",
     linkHeading: "Hela knepet sitter i länken",
     linkId:
       "Länk-ID. Vår server använder det för att koppla ihop de två webbläsarna. CDN:et som levererar våra sidor ser det också.",
@@ -262,7 +262,8 @@ export const sv: Messages = {
     seesHeading: "Vår server och CDN:et ser",
     relayNote:
       "Om de två webbläsarna inte kan ansluta direkt kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då via det i stället, fortfarande krypterad. Reläet ser då ungefär hur stor filen är, men kan inte låsa upp den. Hur filen än går frågar varje webbläsare reläet om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop.",
-    caveat: "Haken: eftersom inget sparas måste fliken vara öppen tills filen har kommit fram.",
+    caveat:
+      "Haken: eftersom filen inte sparas på vägen måste fliken vara öppen tills den har kommit fram.",
     tryHeading: "Prova på dig själv",
     tryBody:
       "Skicka en fil till dig själv, öppna länken på mobilen och se den komma fram. Det tar ungefär en minut.",
@@ -292,7 +293,7 @@ export const sv: Messages = {
       open: {
         heading: "De öppnar länken medan din sida är öppen",
         body: [
-          "Inget sparas, så din sida måste vara öppen tills de har fått filen.",
+          "Filen sparas inte på vägen, så din sida måste vara öppen tills de har fått den.",
           "Vår server hjälper de två webbläsarna att hitta varandra. Den är som en telefonist som kopplar ett samtal. Den skickar vidare några små meddelanden. De som kopplar upp anslutningen är låsta, så den kan inte läsa dem.",
           "De ser filens namn och storlek och väljer om de vill ladda ner den.",
         ],
@@ -430,7 +431,7 @@ export const sv: Messages = {
     },
     continue: "Fortsätt",
     title: "Skicka en fil",
-    lede: "Välj en fil och lägg sedan till varje person du vill skicka den till. Din fil skickas från den här webbläsaren till dem. Den är krypterad hela vägen och laddas aldrig upp eller sparas.",
+    lede: "Välj en fil och lägg sedan till varje person du vill skicka den till. Din fil går från den här webbläsaren till dem, krypterad, och laddas aldrig upp eller sparas på vägen.",
     step: (n: number) => `Steg ${n} av 3`,
     peopleHeading: "Lägg till mottagare",
     peopleLede:
@@ -626,7 +627,7 @@ export const sv: Messages = {
     download: "Ladda ner",
     decline: "Tacka nej",
     offerCaption: (from: string) =>
-      `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterad, sparas aldrig på någon server.`,
+      `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterad, och sparas aldrig på vägen.`,
     receivingTitle: "Laddar ner…",
     progressLabel: "Förlopp för nedladdningen",
     receivingCaption: "Tar emot från avsändaren. Ha fliken öppen tills det är klart.",
@@ -771,7 +772,7 @@ export const sv: Messages = {
     },
   },
   secret: {
-    lede: "Klistra in ett lösenord, en API-nyckel eller en annan kort hemlighet. Den går från den här webbläsaren till dem du väljer, krypterad hela vägen, och laddas aldrig upp eller sparas.",
+    lede: "Klistra in ett lösenord, en API-nyckel eller en annan kort hemlighet. Den går från den här webbläsaren till dem du väljer, krypterad, och laddas aldrig upp eller sparas på vägen.",
     label: "Din hemlighet",
     hint: (max: number) => `Högst ${max.toLocaleString("sv")} tecken.`,
     count: (length: number, max: number) =>
@@ -848,7 +849,7 @@ export const sv: Messages = {
   footer: {
     file: "Skicka en fil",
     label: "Webbplats",
-    tagline: "Filer krypteras i din webbläsare. Bara länken kan låsa upp dem.",
+    tagline: "Filer krypteras hela vägen. Bara länken kan låsa upp dem.",
     about: "Om Fidant",
     terms: "Villkor",
     security: "Säkerhet",
@@ -862,7 +863,7 @@ export const sv: Messages = {
   },
   about: {
     title: "Om Fidant",
-    lede: "Fidant är ett sätt att skicka en fil till någon utan att behöva lita på någon på vägen, inte heller på oss.",
+    lede: "Fidant skickar en fil från din dator till någon annans, krypterad hela vägen.",
     sections: [
       {
         heading: "Vem som driver det",
@@ -937,7 +938,7 @@ export const sv: Messages = {
           "Den som får tag på en länk kan öppna filen. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
           "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
           "De två webbläsarna ser varandras IP-adress, precis som i ett videosamtal. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop, även när filen går direkt. När filen går via reläet ser det också ungefär hur stor filen är.",
-          "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
+          "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
           "Fidant har ännu inte granskats av någon oberoende part.",
           "Du kan köra ett kommando på din egen dator som bygger koden i grenen production på GitHub, som fidant.se byggs från, och ber fidant.se om samma filer. Det visar att fidant.se, på de adresser kommandot frågade efter och just då, svarade med samma filinnehåll. Det visar inte vad andra besökare eller webbläsare får, andra adresser, HTTP-huvudena som skickas med filerna eller vår server, och inte att koden är säker. Kommandot kör koden på din dator och litar på GitHubs svar om vilken version fidant.se kör.",
@@ -978,7 +979,7 @@ export const sv: Messages = {
       ],
       [
         "Mottagarnas namn",
-        "Inte namnen du ger dem du skickar till, om du inte skriver dem i ett mejl till limit@relay.fidant.se.",
+        "Inte namnen du ger dem du skickar till, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
       ],
     ],
     seesHeading: "Det här ser vår server och CDN:et",
@@ -1026,13 +1027,13 @@ export const sv: Messages = {
     logRetention:
       "Loggraderna sparas i 14 dagar, och sedan raderar AWS dem, oftast inom 72 timmar.",
     relayLog:
-      "Vårt relä, som kan föra den låsta filen vidare när två webbläsare inte kan ansluta direkt, för ingen logg över trafiken. Vi slår bara på en för att åtgärda ett fel eller stoppa missbruk. Loggen sparar då för varje vidarebefordrad anslutning båda IP-adresserna och portarna, när anslutningen började och slutade och hur mycket data som gick igenom. Aldrig namn, nycklar eller fildata. Vi stänger av den och raderar den inom 7 dagar. Dessutom loggar reläet adresserna som når det på port 80 medan det förnyar sitt certifikat, några sekunder ungefär varannan månad. Det är Let's Encrypts kontroller och skannrar på internet, aldrig webbläsare, och de raderas inom ungefär fem veckor.",
+      "Vårt relä, som kan föra den låsta filen vidare när två webbläsare inte kan ansluta direkt, för ingen logg över trafiken. Vi slår bara på en för att åtgärda ett fel eller stoppa missbruk. Loggen sparar då för varje vidarebefordrad anslutning båda IP-adresserna och portarna, när anslutningen började och slutade och hur mycket data som gick igenom. Aldrig namn, nycklar eller fildata. Vi stänger av den och raderar den inom 7 dagar. Dessutom loggar reläet adresserna som når det på port 80 medan det förnyar sitt certifikat, några sekunder ungefär varannan månad. Det är Let's Encrypts kontroller och skannrar på internet, aldrig webbläsarna i en överföring, och de raderas inom ungefär fem veckor.",
     relayMail:
-      "Mejl du skickar till limit@relay.fidant.se går till Amazons mejltjänst, Amazon SES, som söker igenom det efter skräppost och virus och sparar det åt oss i AWS:s region i Stockholm. SES sparar hela meddelandet: din e-postadress och ditt namn så som ditt mejl visar dem, det du skriver, eventuella bilagor och de uppgifter din mejlleverantör lägger till, till exempel vilka servrar det passerade och vilken nätverksadress den använde. Det är inte krypterat från ände till ände, så AWS kan läsa det, och vi läser det för att hantera din begäran. Skriv inga Fidant-länkar, filnamn eller hemligheter i mejlet. Vi skickar inget automatiskt svar. Det sparade mejlet finns kvar tills 30 dagar efter att det kommit, och Amazon S3 tar bort det efter det. Varje mejl skickar oss också en avisering med dess storlek, en kontrollsumma av det och tiden det kom, som vi sparar tills vi raderar den. AWS sparar också antal och storlekar för sådana mejl, och när de kom, i sina egna mätvärden, som finns kvar i upp till 15 månader, och på vår faktura. De pekar inte ut någon, men en lugn dag kan de visa ungefär hur stort ett mejl var och när det kom. Din egen mejlleverantör sparar också en kopia, i mappen Skickat.",
+      "Mejl du skickar till limit@relay.fidant.se går till Amazons mejltjänst, Amazon SES, som söker igenom det efter skräppost och virus och sparar det åt oss i AWS:s region i Stockholm. SES sparar hela meddelandet: din e-postadress och ditt namn så som ditt mejl visar dem, det du skriver, eventuella bilagor och de uppgifter din mejlleverantör lägger till, till exempel vilka servrar det passerade och vilken nätverksadress den använde. Det är inte krypterat från ände till ände, så AWS kan läsa det, och det kan även de automatiska jobb som sätter upp våra AWS-tjänster, genom det de sätter upp. Vi läser det för att hantera din begäran. Skriv inga Fidant-länkar, filnamn eller hemligheter i mejlet. Vi skickar inget automatiskt svar. Det sparade mejlet finns kvar tills 30 dagar efter att det kommit, och Amazon S3 tar bort det efter det. Varje mejl skickar oss också en avisering med dess storlek, en kontrollsumma av det och tiden det kom, som vi sparar tills vi raderar den. AWS sparar också antal och storlekar för sådana mejl, och när de kom, i sina egna mätvärden, som finns kvar i upp till 15 månader, och på vår faktura. De pekar inte ut någon, men en lugn dag kan de visa ungefär hur stort ett mejl var och när det kom. Din egen mejlleverantör sparar också en kopia, i mappen Skickat.",
     limitsHeading: "Det här kan vi inte skydda dig mot",
     limits: [
       "Den som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
-      "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
+      "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
       "Den andra webbläsaren ser din IP-adress, precis som i ett videosamtal. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida. Så vår server får veta vem som skickar till vem, men inte vad.",
       "Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser varje IP-adress och kan oftast se vilka två som hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser båda IP-adresserna, när överföringen sker och ungefär hur stor filen är.",
     ],

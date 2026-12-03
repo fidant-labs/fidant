@@ -68,6 +68,15 @@ const PATHS: Record<string, string> = { direct: "direct", stun: "direct", relay:
 /** What is sent: a file, or a secret text. */
 export type What = "file" | "secret";
 
+/**
+ * The command's words for a frame version mismatch, which `fidant -y` (send-command.ts) also
+ * prints. `upgrade` is install.ts's upgradeHow for how this copy was installed.
+ */
+export function senderOutdatedWords(upgrade: string): string {
+  return `this command is older than the recipient's page; ${upgrade}`;
+}
+export const RECIPIENT_OUTDATED_WORDS = "the recipient's page is older; they should reload it";
+
 // The reducer words its errors for the send page; this is the command's wording. `upgrade`
 // is install.ts's upgradeHow for how this copy was installed.
 const errors = (what: What, upgrade: string): Record<string, string> => ({
@@ -77,8 +86,8 @@ const errors = (what: What, upgrade: string): Record<string, string> => ({
   [CHECK_DIFFERS]: "the safety numbers didn't match, so nothing was sent",
   [CHECK_LIMIT]: "the check failed too many times, so this link no longer works",
   [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
-  [SENDER_OUTDATED]: `this command is older than the recipient's page; ${upgrade}`,
-  [RECIPIENT_OUTDATED]: "the recipient's page is older; they should reload it",
+  [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
+  [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
 });
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how

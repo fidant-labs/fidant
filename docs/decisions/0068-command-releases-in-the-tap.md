@@ -1,4 +1,4 @@
-# 0050: The command's release tarballs live in the Homebrew tap's releases
+# 0068: The command's release tarballs live in the Homebrew tap's releases
 
 - Status: Accepted
 - Date: 2026-12-02
