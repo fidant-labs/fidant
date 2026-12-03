@@ -517,6 +517,10 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
+              "Varje sida hämtar samma typsnittsfil, vad den än visar, så typsnittsförfrågningarna säger inget om en fils namn eller vad du skriver.",
+            ],
+            [
+              "",
               "Om du använde kommandot fidant: vid varje körning en förfrågan efter /command.json, som säger vilka versioner av kommandot våra sidor fungerar med, och, om du inte körde fidant --browser eller angav en server med --signaling, en efter /signals.json, adressen till vår signalserver, var och en med din dators IP-adress. Ingen av dem innehåller något av din fil, dess namn, en nyckel eller ett värde.",
             ],
             [

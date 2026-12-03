@@ -517,6 +517,10 @@ export const en = {
             ],
             [
               "",
+              "Every page fetches the same font file, whatever it shows, so font requests say nothing about a file's name or what you type.",
+            ],
+            [
+              "",
               "If you used the fidant command: on each run, one request for /command.json, which says which versions of the command our pages work with, and, unless you ran fidant --browser or named a server with --signaling, one for /signals.json, the address of our signaling server, each with your computer's IP address. Neither holds anything of your file, its name, a key or a token.",
             ],
             [

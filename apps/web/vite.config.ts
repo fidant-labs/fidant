@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { commandFile } from "@fidant/transfer/command-floor";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
+import { writeGeist } from "./scripts/geist.ts";
 import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./src/i18n/language.ts";
 import { MESSAGES, pageHtml } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
@@ -26,7 +27,7 @@ const command = commandFile(
   JSON.parse(readFileSync(new URL("../cli/package.json", import.meta.url), "utf8")).version,
 );
 
-const latinGeist = /^assets\/geist-latin-wght-normal-[\w-]+\.woff2$/;
+const latinGeist = /^assets\/geist-latin-[\w-]+\.woff2$/;
 const LANGS = ["en", "sv"] as const;
 
 let root = "";
@@ -37,6 +38,13 @@ export default defineConfig({
     __SLACK_TARGET_KEYS__: JSON.stringify(trustedKeys(process.env)),
   },
   plugins: [
+    {
+      name: "geist-subset",
+      apply: (config) => !config.server?.middlewareMode,
+      async buildStart() {
+        await writeGeist(join(import.meta.dirname, "generated"));
+      },
+    },
     tailwindcss(),
     {
       name: "no-test-key",
