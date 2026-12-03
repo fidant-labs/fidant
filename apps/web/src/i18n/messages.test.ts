@@ -63,3 +63,14 @@ test("the public pages don't mention emailed links", () => {
     assert.doesNotMatch(text, banned);
   }
 });
+
+// /cli is where the command's requests and options are described (docs/how-fidant-works.md,
+// "Sending from the command"), in both languages.
+test("the /cli text names the command's requests and options", () => {
+  for (const { technical } of [enHow, svHow]) {
+    const text = JSON.stringify(technical.cli);
+    for (const needle of ["/command.json", "/signals.json", "--signaling", "--from"]) {
+      assert.ok(text.includes(needle), needle);
+    }
+  }
+});

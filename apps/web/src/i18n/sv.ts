@@ -20,6 +20,73 @@ export const sv: { technical: Technical } = {
             "Några saker som skicka-sidan gör saknas fortfarande i kommandot. fidant --help listar dem.",
           ],
         },
+        {
+          heading: "Innan det börjar",
+          body: [
+            "Varje körning frågar först ursprunget, fidant.se eller den webbplats du anger med --origin, vilka versioner av kommandot dess sidor fungerar med: en GET /command.json över HTTPS, utan frågesträng, innehåll eller cookies, och utan något av din fil, dess namn, en nyckel eller ett värde. Den följer ingen omdirigering och ger upp efter 10 sekunder eller 64 KiB.",
+            "Är ditt kommando äldre än den lägsta versionen i svaret avslutas det innan det öppnar någon anslutning eller inmatning, och säger hur du uppgraderar. Finns ett nyare kommando skriver det ut en rad om det: i början utan menyn, och när menyn har stängts med den. Bara en förfrågan som inte får något svar alls stoppar en sändning, eftersom länkarna behöver ursprunget. Med --browser fortsätter kommandot och överlåter det till sidan. Alla andra svar, till exempel en omdirigering, ett fel eller text det inte kan läsa, låter kommandot fortsätta som om inga versioner var publicerade. Kontrollen är alltså ingen nödbroms: ett nätverk som stoppar svaret låter ett gammalt kommando fortsätta.",
+            "För att skicka frågar det sedan ursprunget var dess sidor ansluter för att koppla upp: en GET /signals.json, med samma gränser, om du inte angav en server med --signaling eller körde fidant --browser. Svarar ursprunget 404 publicerar det ingen lista: för fidant.se använder kommandot adressen det byggdes med, och för alla andra ursprung wss://<värd>/signal. Alla andra svar, en omdirigering eller en lista det inte kan läsa stoppar det, och det föreslår att du anger servern med --signaling.",
+            "Det är de enda förfrågningar det skickar till ursprunget. Det skickar ingen HEAD / och inget annat. En hemlighet du skickar via en pipe läses och kontrolleras före den första förfrågan. Den dolda inmatningen öppnas först efter den, så du skriver aldrig en hemlighet bara för att få veta att du måste uppgradera.",
+          ],
+        },
+        {
+          heading: "En annan signalserver",
+          body: [
+            "Med --signaling wss://<värd>/signal använder kommandot den signalservern i stället för att fråga efter /signals.json. Adressen måste ha exakt den formen. Servern kan vara vår eller någon annans. Den skickar då vidare meddelandena för att koppla upp i stället för vår, och ser det vår skulle se: din och varje mottagares IP-adress, vilken mottagare som ansluter till dig och när, och hur många mottagare du har.",
+            "En länk ansluter bara om mottagarens sida använder samma server, eftersom sidan ansluter på egen hand, och en server som inte känner till länken kan inte koppla ihop er. Länkarna byggs fortfarande på ursprunget, så de öppnar ursprungets mottagarsida. --signaling går inte att använda med --browser, eftersom skicka-sidan använder sin egen server.",
+          ],
+        },
+        {
+          heading: "Ditt namn",
+          body: [
+            "--from <namn> anger ditt eget namn, med eller utan menyn. I menyn fyller det i raden From, som du kan ändra tills sändningen börjar. Namnet går till varje mottagare i den krypterade META, och de ser det som på sidan: skrivet av dig och inte verifierat.",
+            "Kommandot kontrollerar namnet som sidan gör, före varje förfrågan: högst 100 tecken, inga av de tecken sidan inte tillåter, och tillräckligt kort för att få plats i META bredvid filens namn. --from går inte att använda med --browser: skriv ditt namn på skicka-sidan i stället.",
+          ],
+        },
+        {
+          heading: "Filen",
+          body: [
+            "Före varje förfrågan kontrollerar kommandot filens namn och storlek som skicka-sidan kontrollerar en fil du väljer, och avslutas med sidans meddelande när sidan skulle vägra den: tecken som sidan inte tillåter i ett namn, ett för långt namn eller en storlek över 4 PiB.",
+            "En webbläsare talar om för sidan vilken typ en fil har. Kommandot har ingen webbläsare att fråga, så det gissar typen från namnets sista filändelse, ur en fast tabell som följer Chromiums. En filändelse det inte känner till ger en tom typ, som i en webbläsare. Typen följer med i den krypterade META, precis som namnet.",
+            "Det läser filen där den ligger, i bitar, och skriver inget till disk. Det räknar ut filens kontrollsumma med Nodes egen SHA-256-kod, över samma byte som det skickar.",
+          ],
+        },
+        {
+          heading: "Reläet",
+          body: [
+            "Som standard skickar kommandot som sidan gör när ”Använd vårt relä vid behov” inte är ikryssad: det använder vårt relä bara för att ta reda på din offentliga adress (STUN), aldrig för att skicka vidare överföringen. --relay, eller valet i menyn, tillåter det.",
+            "När reläet är tillåtet och de två sidorna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat avslutar kommandot försöket, och mottagarens sida ansluter på nytt. Sidan skulle lägga till reläet i den anslutning som stannat, men det kan inte kommandot. Därför reserverar det nya försöket, och varje senare försök på samma länk tills filen är levererad, en reläadress redan från början, även där en direkt väg skulle fungera. Bara kommandot reserverar en, inte mottagarens sida. En mottagare som bara når reläet över TCP eller TLS kan alltså inte ansluta via kommandot, fast den skulle kunna det från sidan.",
+            "När reläet inte är tillåtet skulle sidan fråga dig om du vill tillåta det. Kommandot kan inte svara på den frågan ännu, så ingen får frågan. Försöket fortsätter att försöka direkt och misslyckas om inget har anslutit efter 20 sekunder. Bryts en väg efter att överföringen har börjat ansluter mottagarens sida på nytt, och det nya försöket fortsätter filen där den slutade.",
+          ],
+        },
+        {
+          heading: "Att lämna över en fil till webbläsaren",
+          body: [
+            "Med fidant --browser <fil> lämnar kommandot i stället över den filen till sidan Skicka en fil i din standardwebbläsare. Innan det delar ut filen frågar det vår webbplats en gång vilka versioner av kommandot sidan fungerar med, och avslutas om det är för gammalt. Den förfrågan innehåller inget av filen, dess namn eller värdet. Utöver den pratar kommandot inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen och byter värdet mot ett nytt, som kommandot gör bara för den här sidan och som aldrig hamnar i en adress, så värdet i adressen fungerar bara en gång. Sedan hämtar sidan filen från den porten med det nya värdet och skickar den som om du hade valt den själv. Kommandot svarar bara Fidants sida, bara med det nya värdet och bara en gång, och avslutas sedan.",
+            "Om du väljer en fil, lägger till en mottagare eller börjar skicka något nytt innan filen har kommit fram behåller sidan ditt val och säger till kommandot med det nya värdet, och kommandot avslutas och säger att skicka-sidan gick vidare utan filen. Hade kommandot redan skickat hela filen säger det i stället att det har lämnat över filen, men sidan behåller filen du valde. Används värdet i adressen en andra gång avslutas kommandot och säger det, eftersom någon annan kan ha använt det. Det avslutas också efter 5 anrop med fel värde eller utan värde, eller efter 10 minuter. Andra anrop som inte hör dit, till exempel från en annan webbplats, räknas aldrig in bland de 5.",
+            "Safari låter inte en sida på fidant.se nå 127.0.0.1, så den kan inte ta emot filen, och sidan säger det. Webbläsaren och filen måste finnas på samma dator, så det fungerar inte över SSH. Våra tester kör det mot en lokal kopia av Fidant i Chromium och Firefox, och i WebKit kontrollerar de Safaris meddelande. Hur Chrome och Firefox beter sig mot fidant.se är ännu inte testat.",
+            "Det lämnar spår i din webbläsare. Sidan läser in hela filen i flikens minne innan den skickar den, och en stor fil kan webbläsaren spara som kopia på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Webbläsarens historik sparar troligen adressen som kommandot öppnade, med ett värde som slutar fungera så snart sidan har laddats (i Safari när kommandot stoppas). Det nya värdet finns i flikens minne medan sidan hämtar filen eller, om du valde något annat först, tills sidan har sagt till kommandot. Chrome kan också fråga om webbplatsen får nå tjänster på den här enheten, och komma ihåg ditt svar tills du återställer det.",
+            "Medan programmet som öppnar webbläsaren körs kan andra användare på samma dator läsa adressen med värdet i listan över program som körs, och skulle kunna använda det innan sidan har laddats och hämta filen. Då får din sida ingen fil, och om kommandot fortfarande körs avslutas det och säger att adressen användes två gånger. I Safari byter sidan aldrig ut värdet, så det fungerar tills kommandot stoppas, och sidan kan inte avslöja att någon annan har använt det först. En annan användare på samma dator skulle också kunna köra ett eget program på 127.0.0.1 och få dig att öppna en adress till Skicka en fil som pekar på det. Sidan skulle då visa deras fil som den du valde, och skicka den om du fortsatte. I Safari når sidan inte heller deras program, så ingen fil kommer fram. Det godtar vi tills vidare, så kontrollera filens namn och storlek innan du skickar.",
+          ],
+        },
+        {
+          heading: "Spår på din dator",
+          body: [
+            "När du skickar en fil: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links den utskrivna länken i den pipe eller fil den gick till, så länge det som läser eller sparar den behåller den. När menyn stängs sparar terminalen bara varje mottagares namn och hur det gick, aldrig en länk.",
+            "När du skickar med fidant --secret: samma sak, förutom att hemligheten inte ingår i kommandoraden, så den finns varken i skalets historik eller i listan över program som körs, utom en sen del av en inklistrad text (se nedan). Om du skickade den via en pipe, till exempel pass show db | fidant --secret --print-links, sparar historiken det kommandot, men inte hemligheten, och programmet som skrev den, eller filen du läste med <, behåller sina egna spår. Hemligheten finns i kommandots minne tills det avslutas. Den dolda inmatningen visar inget den läser. Om du klistrar in en lång hemlighet i en terminal som inte markerar inklistringar, visas en del som kommer efter att inmatningen har avslutats, till exempel över en långsam anslutning eller efter att du stoppat kommandot, på skärmen och kan nå skalet, och med det skalets historik. Skicka därför en hemlighet på flera rader via en pipe.",
+            "När du kör fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs. I kommandots minne tills det avslutas: filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan det skickar filen bitar av den.",
+            "Kommandot skriver inget till disk och loggar inget utöver det det skriver ut. Om du installerade det från dess release-paket behåller npm:s cache på din dator paketen tills du rensar den, och npm:s logg behåller installationens kommandorad och arbetskatalog tills npm har skrivit 10 nyare loggar och körs igen. Mappen där du packade upp paketet och körde npm ci behåller kommandot och paketen som npm lade där tills du raderar den.",
+          ],
+        },
+        {
+          heading: "Spår på andra ställen",
+          body: [
+            "CDN:et som levererar fidant.se:s sidor, eller den webbplats du angav med --origin, ser förfrågan efter /command.json vid varje körning och, om du inte körde fidant --browser eller angav en server med --signaling, den efter /signals.json, var och en med din dators IP-adress och node som user agent, som det ser när en sida laddas. Ingen av dem innehåller något av din fil, dess namn, en nyckel eller ett värde.",
+            "Vår signalserver, och AWS:s lastbalanserare framför den, ser det de ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare och inte skickar någon Origin-header. Med --signaling ser den server du angav det i stället, din IP-adress medräknad.",
+            "Vårt relä ser din IP-adress när kommandot frågar det efter din offentliga adress. När det skickar vidare överföringen ser det också mottagarens IP-adress, när överföringen sker och ungefär hur stor filen är. Varje mottagare ser din IP-adress, och filens namn, typ och storlek och ditt namn, som när du skickar från sidan.",
+            "Om du installerade kommandot från dess release-paket såg npm-registret, som inte är vårt, din dators adress när du installerade det.",
+          ],
+        },
       ] satisfies Sections,
     },
     sections: {
