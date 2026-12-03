@@ -33,6 +33,8 @@ const WORDS = {
     posted: /^Posted in #general at \d{2}:\d{2}$/,
     failed: `Couldn't post in ${WHERE}. Copy the link instead.`,
     over: "Slack takes no more posts from this command. Copy the link instead.",
+    closed:
+      "Slack takes no more posts from this command, so name each recipient and send them their link.",
     line: "Open this link now. It works once, and only while the sender's Fidant page is open.",
   },
   sv: {
@@ -55,6 +57,8 @@ const WORDS = {
     posted: /^Postad i #general kl\. \d{2}:\d{2}$/,
     failed: `Det gick inte att posta i ${WHERE}. Kopiera länken i stället.`,
     over: "Slack tar inte emot fler inlägg från det här kommandot. Kopiera länken i stället.",
+    closed:
+      "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
     line: "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.",
   },
 } as const;
@@ -346,6 +350,8 @@ test("en: a post Slack refuses says so on the card, and copying the link stays t
   await page.getByRole("button", { name: words.postFor(label), exact: true }).click();
   await expect(card(page, label).getByText(words.failed, { exact: true })).toBeFocused();
   await expect(page.getByRole("button", { name: words.postFor(label) })).toHaveCount(0);
+  await expect(card(page, label).getByText(words.unposted, { exact: true })).toBeVisible();
+  await expect(card(page, label).getByText(words.waiting, { exact: true })).toHaveCount(0);
   expect(posts.map((p) => p.body)).toEqual([postBody("en", link)]);
   await page.getByRole("button", { name: words.copyFor(label), exact: true }).click();
   await expect
@@ -376,7 +382,25 @@ test("en: the page stops offering the post once the target is 30 minutes old", a
   await page.clock.fastForward(15_000);
   await expect(over).toBeVisible();
   await expect(button).toHaveCount(0);
+  await expect(card(page, label).getByText(words.unposted, { exact: true })).toBeVisible();
+  await expect(card(page, label).getByText(words.waiting, { exact: true })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: words.who })).toBeVisible();
+  await expect(
+    page.locator("p:not(.sr-only)").getByText(words.closed, { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("p.sr-only[role=status]").getByText(words.closed)).toHaveCount(1);
+  const lookalike = "#general (2)";
+  await add(page, "en", leaks, lookalike, false);
+  await expect(card(page, lookalike).getByText(words.unposted, { exact: true })).toHaveCount(0);
+  await expect(card(page, lookalike).getByText(/^Waiting for someone in /)).toHaveCount(0);
+  await expect(
+    card(page, lookalike).getByRole("button", { name: words.postFor(lookalike) }),
+  ).toHaveCount(0);
+  await expect(
+    card(page, lookalike).getByText(`Waiting for ${lookalike}'s link to be opened`, {
+      exact: true,
+    }),
+  ).toBeVisible();
   expect(posts).toEqual([]);
 });
 

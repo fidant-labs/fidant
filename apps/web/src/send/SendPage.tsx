@@ -327,8 +327,8 @@ export function SendPage({
   // Emailing a link is opt-in: until the sender ticks it, there is no email field.
   const [useEmail, setUseEmail] = useState(false);
   const startKind: LinkKind = chat ? "check" : "plain";
-  // While the chat takes posts, each link is made for its channel, so step 2 asks for no name.
   const forChat = post?.open ? post.channel : undefined;
+  const [channelLinks, setChannelLinks] = useState<ReadonlySet<string>>(new Set());
   const [linkKind, setLinkKind] = useState<LinkKind>(startKind);
   // Each open check's number, by link ID: on screen only, gone with its connection.
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
@@ -1048,18 +1048,19 @@ export function SendPage({
     armSound();
     const form = event.currentTarget as HTMLFormElement;
     const input = form.elements.namedItem("name") as HTMLInputElement | null;
-    const name = input
-      ? input.value.trim()
-      : nextChannelCard(
-          forChat ?? "",
-          sender.recipients.map((r) => r.name),
-        );
+    const listed = senderRef.current.recipients;
+    const name = forChat
+      ? nextChannelCard(
+          forChat,
+          listed.map((r) => r.name),
+        )
+      : (input?.value.trim() ?? "");
     if (!name) {
       setNameError("missing");
       input?.focus();
       return;
     }
-    if (sender.recipients.some((r) => r.name === name)) {
+    if (listed.some((r) => r.name === name)) {
       setNameError("taken");
       input?.focus();
       return;
@@ -1073,7 +1074,7 @@ export function SendPage({
       emailInput?.focus();
       return;
     }
-    if (sender.recipients.length === 0) {
+    if (listed.length === 0) {
       const typed = from.trim();
       const problem = hasForbiddenCharacters(typed)
         ? "unsafe"
@@ -1087,8 +1088,11 @@ export function SendPage({
       }
       fromRef.current = typed;
     }
-    const first = sender.recipients.length === 0;
+    const first = listed.length === 0;
     const link = createLink(location.origin);
+    if (forChat) {
+      setChannelLinks((s) => new Set(s).add(link.linkId));
+    }
     const check = linkKind === "check";
     dispatchRef.current({ type: "add", link, name, check, ...(email && { email }) });
     // After `add`, so the server already hosts the link this names.
@@ -1296,6 +1300,13 @@ export function SendPage({
     : full
       ? t.send.full(MAX_LINKS)
       : undefined;
+  const wasChat = useRef(forChat !== undefined);
+  useEffect(() => {
+    if (wasChat.current && !forChat && document.activeElement?.id === id("add")) {
+      document.getElementById(id("recipient-name"))?.focus();
+    }
+    wasChat.current = forChat !== undefined;
+  }, [forChat]);
   const goToRecipients = () => {
     setContinued(true);
     // The frame comes after the render that adds step 2.
@@ -1620,6 +1631,7 @@ export function SendPage({
           <p class={lede}>
             {forChat ? t.send.chat.lede(text ? "secret" : "file", forChat) : t.send.peopleLede}
           </p>
+          {post && !forChat && <p class={lede}>{t.send.chat.closed}</p>}
           <form
             class={formRows}
             onSubmit={onAdd}
@@ -1839,6 +1851,7 @@ export function SendPage({
             visible={shown}
             chat={chat !== ""}
             post={post}
+            channelLinks={channelLinks}
             postLead={t.send.chat.lead(text ? "secret" : "file")}
           />
         </section>
@@ -1850,6 +1863,9 @@ export function SendPage({
       </p>
       <p class="sr-only" role="status">
         {hasRecipients && barText}
+      </p>
+      <p class="sr-only" role="status">
+        {post && !forChat && t.send.chat.closed}
       </p>
       <div
         data-bottom-bar

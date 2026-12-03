@@ -247,7 +247,7 @@ const traces: TraceTexts = {
 const slackFacts = {
   command: [
     "A Slack command",
-    "If you run one of our Slack commands, Slack tells us that someone in your workspace ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command, which we never use or keep. Only the channel and workspace names, your user ID, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends that link, key included, with a short line before it that mentions you, straight to Slack, which posts it in the conversation and keeps it. The link never passes through us. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when.",
+    "If you run one of our Slack commands, Slack tells us which Slack user ran it, and when. It also sends the user, channel and workspace names and IDs, and whatever you typed after the command. We never use or keep that text. Only the channel and workspace names, your user ID, Slack's address for replying there and the time go back to you, inside the reply's link, after the # sign and signed. We keep and log none of it. If you click “Post in #channel” on the page it opens, your browser sends the link you created for the channel, key included, straight to Slack, after a line that mentions you and a line saying it works once. Slack posts it in the conversation and keeps it. The link never passes through us. That request also tells Slack your IP address and browser details, that it came from fidant.se, and when.",
   ],
   install: [
     "Adding our Slack app",
@@ -596,8 +596,8 @@ export const en = {
         "The numbers didn't match, so nothing was sent. Someone may have been in between. The link still works if you want to try again.",
       expired:
         "The safety number wasn't confirmed within 5 minutes, so nothing was sent. The link still works if you want to try again.",
-      limit: (times: number) =>
-        `The check failed ${times} times, so this link no longer works. Someone may be trying to get between you. Add the recipient again for a new link.`,
+      limit: (times: number, channel?: string) =>
+        `The check failed ${times} times, so this link no longer works. Someone may be trying to get between you. ${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
     },
     fileFirst: "Choose a file first.",
     full: (max: number) => `You can send to up to ${max} people at a time.`,
@@ -656,7 +656,7 @@ export const en = {
       channel ? `Remove the link for ${name}` : `Remove ${name}`,
     linkFor: (name: string) => `Link for ${name}`,
     chatLine: "Open this link now. It works once, and only while the sender's Fidant page is open.",
-    /** "Post in #channel" on a page opened from a Slack command. `where` is `#general (acme)`: the channel and the workspace. */
+    /** "Post in #channel" on a page opened from a Slack command. `where` is `#general (acme.slack.com)`: the channel and the workspace. */
     post: {
       to: (where: string) => `Post in ${where}`,
       toFor: (where: string, name: string) => `Post in ${where}, link for ${name}`,
@@ -671,6 +671,8 @@ export const en = {
       lede: (kind: Kind, channel: string) =>
         `Each link goes to ${channel}, and only the first person who opens it gets ${items[kind].the}. Create one link for each person who should get it.`,
       create: (channel: string) => `Create a link for ${channel}`,
+      closed:
+        "Slack takes no more posts from this command, so name each recipient and send them their link.",
       linksLede: (channel: string) =>
         `Post each link in ${channel}, or copy it. Keep this page open until everyone has it.`,
       unposted: "Not posted yet",
@@ -1076,8 +1078,10 @@ export const en = {
     seesHeading: "What Slack and we see",
     sees: [slackFacts.command, slackFacts.install] as ReadonlyArray<readonly [string, string]>,
     addHeading: "Add it to your workspace",
+    approval:
+      "Slack will show “App not approved by Slack” because Fidant isn't in Slack's directory.",
     unlisted:
-      "Slack shows “App not approved by Slack” when you add Fidant, because the app is unlisted: it isn't in the Slack Marketplace. It asks Slack only for its commands, so it can't read messages.",
+      "Fidant is unlisted: it isn't in the Slack Marketplace. It asks Slack only for its commands, so it can't read messages.",
     privacyLink: ["What we see and keep, on the privacy page", "/privacy"] as readonly [
       string,
       string,

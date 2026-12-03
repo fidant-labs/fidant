@@ -34,7 +34,6 @@ import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
-import { isChannelCard } from "../lib/chat.ts";
 import { formatProgress } from "../lib/format.ts";
 import { CheckNumber, Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
 
@@ -155,13 +154,11 @@ type Props = {
   /** The page was opened from a chat: each link is copied and shared after a line that says it is live only. */
   chat: boolean;
   post?: ChatPost | undefined;
+  /** The links made for the chat's channel. */
+  channelLinks: ReadonlySet<string>;
   /** What the post says after its mention of the sender, as `shared a secret with Fidant:`. */
   postLead: string;
 };
-
-/** The channel a card was made for, or undefined for a card made for a person. */
-const channelOf = (name: string, post: ChatPost | undefined) =>
-  post && isChannelCard(name, post.channel) ? post.channel : undefined;
 
 export function RecipientList({
   recipients,
@@ -175,6 +172,7 @@ export function RecipientList({
   visible,
   chat,
   post,
+  channelLinks,
   postLead,
 }: Props) {
   const { t } = useI18n();
@@ -263,6 +261,7 @@ export function RecipientList({
             }
             chat={chat}
             post={post}
+            channel={channelLinks.has(recipient.linkId) ? post?.channel : undefined}
             postLead={postLead}
           />
         ))}
@@ -310,7 +309,10 @@ export function RecipientList({
               <CheckNumber number={checks[asking.linkId]?.number} />
             </div>
             <p class="mt-3 mb-0 text-[0.9rem]">
-              {t.send.check.ask(asking.name, channelOf(asking.name, post))}
+              {t.send.check.ask(
+                asking.name,
+                channelLinks.has(asking.linkId) ? post?.channel : undefined,
+              )}
             </p>
             <div class="mt-6 flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2">
               <Button
@@ -356,6 +358,8 @@ type RowProps = {
   onCompare: (() => void) | undefined;
   chat: boolean;
   post: ChatPost | undefined;
+  /** The channel this card was made for, or undefined for a card made for a person. */
+  channel: string | undefined;
   postLead: string;
 };
 
@@ -369,6 +373,7 @@ function RecipientRow({
   onCompare,
   chat,
   post,
+  channel,
   postLead,
 }: RowProps) {
   const {
@@ -397,7 +402,6 @@ function RecipientRow({
   const blocked = asked || noRelay || noConnect;
   const lost = open && unbound;
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
-  const channel = channelOf(name, post);
   // Keyed to the link, so a link swapped in after a refused email starts unposted.
   const [posting, setPosting] = useState<{
     url: string;
@@ -430,9 +434,9 @@ function RecipientRow({
   const chatStatus = !channel
     ? undefined
     : status === "waiting"
-      ? postable
-        ? t.send.chat.unposted
-        : t.send.chat.waiting(channel)
+      ? postState === "posted"
+        ? t.send.chat.waiting(channel)
+        : t.send.chat.unposted
       : status === "connecting" || status === "offered"
         ? t.send.chat.opened(channel)
         : status === "checking"
@@ -545,7 +549,7 @@ function RecipientRow({
                           : error === CHECK_EXPIRED
                             ? t.send.check.expired
                             : error === CHECK_LIMIT
-                              ? t.send.check.limit(CHECK_ATTEMPTS)
+                              ? t.send.check.limit(CHECK_ATTEMPTS, channel)
                               : error === SENDER_OUTDATED
                                 ? statusText.senderOutdated(name, channel)
                                 : error === RECIPIENT_OUTDATED
@@ -617,8 +621,8 @@ function RecipientRow({
             {shareable && (
               <Button
                 type="button"
-                // One main button per card: while the sender is asked, that is the answer, and on a channel's card or while a post is offered, the post.
-                variant={asked || postable || channel ? "outline" : "default"}
+                // One main button per card: while the sender is asked, that is the answer, and while a post is offered or after it, the post.
+                variant={asked || postable || postState === "posted" ? "outline" : "default"}
                 aria-label={t.send.copyFor(name)}
                 onClick={() => copy(passed)}
               >

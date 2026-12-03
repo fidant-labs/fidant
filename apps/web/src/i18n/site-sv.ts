@@ -203,7 +203,7 @@ const traces: TraceTexts = {
 const slackFacts = {
   command: [
     "Ett Slack-kommando",
-    "Om du kör ett av våra Slack-kommandon berättar Slack för oss att någon i din arbetsyta körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot, som vi aldrig använder eller sparar. Bara kanalens och arbetsytans namn, ditt användar-id, Slacks adress för att svara där och tiden går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det. Om du klickar på ”Posta i #kanal” på sidan som öppnas skickar din webbläsare länken, med nyckeln, med en kort rad före som nämner dig, direkt till Slack, som postar den i konversationen och sparar den. Länken går aldrig via oss. Anropet berättar också för Slack din IP-adress och webbläsaruppgifter, att det kom från fidant.se, och när.",
+    "Om du kör ett av våra Slack-kommandon berättar Slack för oss vilken Slack-användare som körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot. Den texten använder eller sparar vi aldrig. Bara kanalens och arbetsytans namn, ditt användar-id, Slacks adress för att svara där och tiden går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det. Om du klickar på ”Posta i #kanal” på sidan som öppnas skickar din webbläsare länken du skapade för kanalen, med nyckeln, direkt till Slack, efter en rad som nämner dig och en rad om att den fungerar en gång. Slack postar den i konversationen och sparar den. Länken går aldrig via oss. Anropet berättar också för Slack din IP-adress och webbläsaruppgifter, att det kom från fidant.se, och när.",
   ],
   install: [
     "Att lägga till vår Slack-app",
@@ -548,8 +548,8 @@ export const sv: Messages = {
         "Numren stämde inte, så inget skickades. Någon kan ha varit emellan. Länken fungerar fortfarande om du vill försöka igen.",
       expired:
         "Kontrollnumret bekräftades inte inom 5 minuter, så inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
-      limit: (times: number) =>
-        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. Någon kan försöka ta sig in mellan er. Lägg till mottagaren igen för en ny länk.`,
+      limit: (times: number, channel?: string) =>
+        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. Någon kan försöka ta sig in mellan er. ${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
     },
     fileFirst: "Välj en fil först.",
     full: (max: number) => `Du kan skicka till högst ${max} personer åt gången.`,
@@ -621,6 +621,8 @@ export const sv: Messages = {
       lede: (kind: Kind, channel: string) =>
         `Varje länk går till ${channel}, och bara den första som öppnar den får ${items[kind].the}. Skapa en länk för varje person som ska få ${items[kind].it}.`,
       create: (channel: string) => `Skapa en länk till ${channel}`,
+      closed:
+        "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
       linksLede: (channel: string) =>
         `Posta varje länk i ${channel}, eller kopiera den. Håll sidan öppen tills alla har fått den.`,
       unposted: "Inte postad än",
@@ -1025,8 +1027,10 @@ export const sv: Messages = {
     seesHeading: "Vad Slack och vi ser",
     sees: [slackFacts.command, slackFacts.install],
     addHeading: "Lägg till den i din arbetsyta",
+    approval:
+      "Slack visar ”App not approved by Slack” eftersom Fidant inte finns i Slacks katalog.",
     unlisted:
-      "Slack visar ”App not approved by Slack” när du lägger till Fidant, eftersom appen inte är listad: den finns inte i Slack Marketplace. Den ber Slack bara om sina kommandon, så den kan inte läsa meddelanden.",
+      "Fidant är inte listat: appen finns inte i Slack Marketplace. Den ber Slack bara om sina kommandon, så den kan inte läsa meddelanden.",
     privacyLink: ["Vad vi ser och sparar, på integritetssidan", "/privacy"],
     add: "Lägg till i Slack",
   },

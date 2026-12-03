@@ -13,9 +13,3 @@ export function nextChannelCard(channel: string, taken: readonly string[]): stri
   }
   return cardName(channel, n);
 }
-
-/** Whether `name` is one that nextChannelCard gives `channel`. */
-export function isChannelCard(name: string, channel: string): boolean {
-  const rest = name.slice(channel.length);
-  return name.startsWith(channel) && (rest === "" || /^ \([2-9]\d*\)$|^ \(1\d+\)$/.test(rest));
-}

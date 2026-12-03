@@ -52,6 +52,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
           {s.add}
         </a>
       </p>
+      <p class="mt-0 text-[0.9rem] text-muted-foreground">{s.approval}</p>
       <p class={lede}>{s.lede}</p>
       <section class={section} aria-labelledby="commands-heading">
         <h2 class={h2} id="commands-heading">
