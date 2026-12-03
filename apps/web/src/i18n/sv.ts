@@ -1,17 +1,99 @@
-// Swedish text of /how's technical detail, which only /how loads. The rest is in site-sv.ts.
+// Swedish text of /how's technical detail and of /cli, which only those pages load. The rest is in
+// site-sv.ts.
 // Same keys as en.ts.
 
 import type { Technical } from "./en.ts";
-import type { Section } from "./site-en.ts";
+import type { Section, Sections } from "./site-en.ts";
 
 export const sv: { technical: Technical } = {
   // En läsarversion av docs/how-fidant-works.md, som är källan. Ändra båda tillsammans.
   technical: {
+    // Kommandot fidants sida, /cli. Rubriken och ingressen finns i site-sv.ts.
+    cli: {
+      sections: [
+        {
+          heading: "Vad det gör",
+          body: [
+            "fidant <fil> skickar en fil, och fidant --secret en hemlig text, från din egen dator. Det kör samma kod som sidorna Skicka en fil och Dela en hemlighet: samma länkar, nycklar och kryptering, över en direkt anslutning till varje mottagares webbläsare, eller, om du tillåter det och ingen direkt väg ansluter, genom vårt relä. Mottagaren öppnar länken på den vanliga sidan. När kommandot skickar bygger skyddet av filen på koden i din egen kopia av det och dess beroenden, inte på koden vår webbplats levererar.",
+            "I en terminal öppnar det en meny där du väljer om reläet får användas eller ska efterfrågas per länk, lägger till mottagare, kopierar eller visar varje mottagares länk och följer varje överföring. Det kopierar en mottagares länk till urklipp när du trycker på c och visar den när du trycker på s, tills du trycker på s igen, trycker på Esc eller går vidare. Med --print-links öppnar det ingen meny utan skriver ut en länk som ett skript kan skicka vidare, eller, med --to, en rad per namn med namnet, en tabb och mottagarens länk, bara till en pipe eller en fil, aldrig i terminalen, och i CI bara till en fil. Varje länk går till den som öppnar den först. Kommandot skickar namnen till ingen server: de hamnar bara i det som det skriver ut, aldrig i en förfrågan eller ett meddelande för att koppla upp. Utan terminal, eller med -y, kräver det --print-links och stoppar annars. En hemlighet kommer från en pipe eller från en dold prompt, aldrig från ett argument, och en hemlighet från en pipe kräver alltid --print-links.",
+            "Utan menyn talar dess slutstatus om hur det gick: 0 när mottagarens kontrollsumma stämde, 20 när mottagaren tackade nej, 21 när överföringen misslyckades, 124 när ingen tog emot innan --wait tog slut (10 minuter om du inte anger något annat), 2 för ett felaktigt eller motstridigt alternativ eller argument, 1 för alla andra fel, och 128 plus signalens nummer när en signal stoppar det, till exempel 130 efter Ctrl-C. Med flera namn blir varje mottagare klar för sig, --wait räknas för var och en, och kommandot avslutas när alla är klara: 0 bara när varje kontrollsumma stämde, annars 21 om någon överföring misslyckades, annars 20 om någon tackade nej, annars 124. Avslutar du menyn blir det 0 bara när varje mottagares kontrollsumma stämde.",
+            "Några saker som skicka-sidan gör saknas fortfarande i kommandot. fidant --help listar dem.",
+          ],
+        },
+        {
+          heading: "Innan det börjar",
+          body: [
+            "Varje körning frågar först ursprunget, fidant.se eller den webbplats du anger med --origin, vilka versioner av kommandot dess sidor fungerar med: en GET /command.json över HTTPS, utan frågesträng, innehåll eller cookies, och utan något av din fil, dess namn, en nyckel eller ett värde. Den följer ingen omdirigering och ger upp efter 10 sekunder eller 64 KiB.",
+            "Är ditt kommando äldre än den lägsta versionen i svaret avslutas det innan det öppnar någon anslutning eller inmatning, och säger hur du uppgraderar. Finns ett nyare kommando skriver det ut en rad om det: i början utan menyn, och när menyn har stängts med den. Bara en förfrågan som inte får något svar alls stoppar en sändning, eftersom länkarna behöver ursprunget. Med --browser fortsätter kommandot och överlåter det till sidan. Alla andra svar, till exempel en omdirigering, ett fel eller text det inte kan läsa, låter kommandot fortsätta som om inga versioner var publicerade. Kontrollen är alltså ingen nödbroms: ett nätverk som stoppar svaret låter ett gammalt kommando fortsätta.",
+            "För att skicka frågar det sedan ursprunget var dess sidor ansluter för att koppla upp: en GET /signals.json, med samma gränser, om du inte angav en server med --signaling eller körde fidant --browser. Svarar ursprunget 404 publicerar det ingen lista: för fidant.se använder kommandot adressen det byggdes med, och för alla andra ursprung wss://<värd>/signal. Alla andra svar, en omdirigering eller en lista det inte kan läsa stoppar det, och det föreslår att du anger servern med --signaling.",
+            "Det är de enda förfrågningar det skickar till ursprunget. Det skickar ingen HEAD / och inget annat. En hemlighet du skickar via en pipe läses och kontrolleras före den första förfrågan. Den dolda inmatningen öppnas först efter den, så du skriver aldrig en hemlighet bara för att få veta att du måste uppgradera.",
+          ],
+        },
+        {
+          heading: "En annan signalserver",
+          body: [
+            "Med --signaling wss://<värd>/signal använder kommandot den signalservern i stället för att fråga efter /signals.json. Adressen måste ha exakt den formen. Servern kan vara vår eller någon annans. Den skickar då vidare meddelandena för att koppla upp i stället för vår, och ser det vår skulle se: din och varje mottagares IP-adress, vilken mottagare som ansluter till dig och när, och hur många mottagare du har.",
+            "En länk ansluter bara om mottagarens sida använder samma server, eftersom sidan ansluter på egen hand, och en server som inte känner till länken kan inte koppla ihop er. Länkarna byggs fortfarande på ursprunget, så de öppnar ursprungets mottagarsida. --signaling går inte att använda med --browser, eftersom skicka-sidan använder sin egen server.",
+          ],
+        },
+        {
+          heading: "Ditt namn",
+          body: [
+            "--from <namn> anger ditt eget namn, med eller utan menyn. I menyn fyller det i raden From, som du kan ändra tills sändningen börjar. Namnet går till varje mottagare i den krypterade META, och de ser det som på sidan: skrivet av dig och inte verifierat.",
+            "Kommandot kontrollerar namnet som sidan gör, före varje förfrågan: högst 100 tecken, inga av de tecken sidan inte tillåter, och tillräckligt kort för att få plats i META bredvid filens namn. --from går inte att använda med --browser: skriv ditt namn på skicka-sidan i stället.",
+          ],
+        },
+        {
+          heading: "Filen",
+          body: [
+            "Före varje förfrågan kontrollerar kommandot filens namn och storlek som skicka-sidan kontrollerar en fil du väljer, och avslutas med sidans meddelande när sidan skulle vägra den: tecken som sidan inte tillåter i ett namn, ett för långt namn eller en storlek över 4 PiB.",
+            "En webbläsare talar om för sidan vilken typ en fil har. Kommandot har ingen webbläsare att fråga, så det gissar typen från namnets sista filändelse, ur en fast tabell som följer Chromiums. En filändelse det inte känner till ger en tom typ, som i en webbläsare. Typen följer med i den krypterade META, precis som namnet.",
+            "Det läser filen där den ligger, i bitar, och skriver inget till disk. Det räknar ut filens kontrollsumma med Nodes egen SHA-256-kod, över samma byte som det skickar.",
+          ],
+        },
+        {
+          heading: "Reläet",
+          body: [
+            "Som standard skickar kommandot som sidan gör när ”Använd vårt relä vid behov” inte är ikryssad: det använder vårt relä bara för att ta reda på din offentliga adress (STUN), aldrig för att skicka vidare överföringen. --relay, eller valet i menyn, tillåter det.",
+            "När reläet är tillåtet och vårt relä är uppe, och de två sidorna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat, avslutar kommandot försöket, och mottagarens sida ansluter på nytt. Är vårt relä inte uppe fortsätter försöket att försöka direkt och misslyckas om inget har anslutit efter 20 sekunder. Sidan skulle lägga till reläet i den anslutning som stannat, men det kan inte kommandot. Därför reserverar det nya försöket, och varje senare försök på samma länk tills filen är levererad, en reläadress redan från början, även där en direkt väg skulle fungera. Bara kommandot reserverar en, inte mottagarens sida. En mottagare som bara når reläet över TCP eller TLS kan alltså inte ansluta via kommandot, fast den skulle kunna det från sidan.",
+            "När reläet inte är tillåtet och vårt relä är uppe frågar menyn dig, som sidan gör, om du vill tillåta vårt relä för en länk som inte kan ansluta direkt: den ringer terminalens klocka en gång och visar ett meddelande, och r på mottagarens rad tillåter det för just den länken. Mottagarens sida väntar tills du svarar. Sidan piper också igen efter en minut och efter fem och kan visa en notis, det gör inte menyn. Utan menyn får ingen frågan: försöket fortsätter att försöka direkt och misslyckas om inget har anslutit efter 20 sekunder. Bryts en väg efter att överföringen har börjat ansluter mottagarens sida på nytt, och det nya försöket fortsätter filen där den slutade.",
+          ],
+        },
+        {
+          heading: "Att lämna över en fil till webbläsaren",
+          body: [
+            "Med fidant --browser <fil> lämnar kommandot i stället över den filen till sidan Skicka en fil i din standardwebbläsare. Innan det delar ut filen frågar det vår webbplats en gång vilka versioner av kommandot sidan fungerar med, och avslutas om det är för gammalt. Den förfrågan innehåller inget av filen, dess namn eller värdet. Utöver den pratar kommandot inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen och byter värdet mot ett nytt, som kommandot gör bara för den här sidan och som aldrig hamnar i en adress, så värdet i adressen fungerar bara en gång. Sedan hämtar sidan filen från den porten med det nya värdet och skickar den som om du hade valt den själv. Kommandot svarar bara Fidants sida, bara med det nya värdet och bara en gång, och avslutas sedan.",
+            "Om du väljer en fil, lägger till en mottagare eller börjar skicka något nytt innan filen har kommit fram behåller sidan ditt val och säger till kommandot med det nya värdet, och kommandot avslutas och säger att skicka-sidan gick vidare utan filen. Hade kommandot redan skickat hela filen säger det i stället att det har lämnat över filen, men sidan behåller filen du valde. Används värdet i adressen en andra gång avslutas kommandot och säger det, eftersom någon annan kan ha använt det. Det avslutas också efter 5 anrop med fel värde eller utan värde, eller efter 10 minuter. Andra anrop som inte hör dit, till exempel från en annan webbplats, räknas aldrig in bland de 5.",
+            "Safari låter inte en sida på fidant.se nå 127.0.0.1, så den kan inte ta emot filen, och sidan säger det. Webbläsaren och filen måste finnas på samma dator, så det fungerar inte över SSH. Våra tester kör det mot en lokal kopia av Fidant i Chromium och Firefox, och i WebKit kontrollerar de Safaris meddelande. Hur Chrome och Firefox beter sig mot fidant.se är ännu inte testat.",
+            "Det lämnar spår i din webbläsare. Sidan läser in hela filen i flikens minne innan den skickar den, och en stor fil kan webbläsaren spara som kopia på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Webbläsarens historik sparar troligen adressen som kommandot öppnade, med ett värde som slutar fungera så snart sidan har laddats (i Safari när kommandot stoppas). Det nya värdet finns i flikens minne medan sidan hämtar filen eller, om du valde något annat först, tills sidan har sagt till kommandot. Chrome kan också fråga om webbplatsen får nå tjänster på den här enheten, och komma ihåg ditt svar tills du återställer det.",
+            "Medan programmet som öppnar webbläsaren körs kan andra användare på samma dator läsa adressen med värdet i listan över program som körs, och skulle kunna använda det innan sidan har laddats och hämta filen. Då får din sida ingen fil, och om kommandot fortfarande körs avslutas det och säger att adressen användes två gånger. I Safari byter sidan aldrig ut värdet, så det fungerar tills kommandot stoppas, och sidan kan inte avslöja att någon annan har använt det först. En annan användare på samma dator skulle också kunna köra ett eget program på 127.0.0.1 och få dig att öppna en adress till Skicka en fil som pekar på det. Sidan skulle då visa deras fil som den du valde, och skicka den om du fortsatte. I Safari når sidan inte heller deras program, så ingen fil kommer fram. Det godtar vi tills vidare, så kontrollera filens namn och storlek innan du skickar.",
+          ],
+        },
+        {
+          heading: "Spår på din dator",
+          body: [
+            "När du skickar en fil: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas, upp till en sekund efter att du avslutat eller stoppat det, efter att det har kraschat eller, med --print-links, efter att dess sista mottagare har avslutats, medan det stänger sin anslutning till vår server. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links de utskrivna länkarna, med de namn du angav med --to, i den pipe eller fil de gick till, så länge det som läser eller sparar dem behåller dem. När menyn stängs sparar terminalen bara varje mottagares namn och hur det gick, aldrig en länk; utan menyn gäller samma sak för raderna som det skriver till stderr, som börjar med varje namn du angav med --to, vart stderr än går, till exempel till loggen för ett CI-jobb.",
+            "När du skickar med fidant --secret: samma sak, förutom att hemligheten inte ingår i kommandoraden, så den finns varken i skalets historik eller i listan över program som körs, utom en sen del av en inklistrad text (se nedan). Om du skickade den via en pipe, till exempel pass show db | fidant --secret --print-links, sparar historiken det kommandot, men inte hemligheten, och programmet som skrev den, eller filen du läste med <, behåller sina egna spår. Hemligheten finns i kommandots minne tills det avslutas. Den dolda inmatningen visar inget den läser. Om du klistrar in en lång hemlighet i en terminal som inte markerar inklistringar, visas en del som kommer efter att inmatningen har avslutats, till exempel över en långsam anslutning eller efter att du stoppat kommandot, på skärmen och kan nå skalet, och med det skalets historik. Skicka därför en hemlighet på flera rader via en pipe.",
+            "När du kör fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs. I kommandots minne tills det avslutas: filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan det skickar filen bitar av den, där den sista hålls kvar tills filen visat sig oförändrad.",
+            "Kommandot skriver inget till disk och loggar inget utöver det det skriver ut. Om du installerade det från dess release-paket behåller npm:s cache på din dator paketen tills du rensar den, och npm:s logg behåller installationens kommandorad och arbetskatalog tills npm har skrivit 10 nyare loggar och körs igen. Mappen där du packade upp paketet och körde npm ci behåller kommandot och paketen som npm lade där tills du raderar den.",
+          ],
+        },
+        {
+          heading: "Spår på andra ställen",
+          body: [
+            "CDN:et som levererar fidant.se:s sidor, eller den webbplats du angav med --origin, ser förfrågan efter /command.json vid varje körning och, om du inte körde fidant --browser eller angav en server med --signaling, den efter /signals.json, var och en med din dators IP-adress och node som user agent, som det ser när en sida laddas. Ingen av dem innehåller något av din fil, dess namn, en nyckel eller ett värde.",
+            "Vår signalserver, och AWS:s lastbalanserare framför den, ser det de ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare och inte skickar någon Origin-header. Med --signaling ser den server du angav det i stället, din IP-adress medräknad. Kommandot stänger sin anslutning till vår server innan det avslutas, även när du stoppar det. Då håller vår server ingen plats åt det. Om kommandot dödas direkt, kraschar utan menyn, stoppas eller kraschar precis när menyn börjar skicka eller tappar nätverket, håller vår server dess plats i en pågående överföring i upp till 30 sekunder, som för en sida.",
+            "Vårt relä ser din IP-adress när kommandot frågar det efter din offentliga adress. När reläet är tillåtet och ett stopp har fått kommandot att reservera en reläadress på den länken kan reläet också få veta mottagarens IP-adress, även när en direkt väg bär filen. När det skickar vidare överföringen ser det också när överföringen sker och ungefär hur stor filen är. Varje mottagare ser din IP-adress, och filens namn, typ och storlek och ditt namn, som när du skickar från sidan.",
+            "Om du installerade kommandot från dess release-paket såg npm-registret, som inte är vårt, din dators adress när du installerade det.",
+          ],
+        },
+      ] satisfies Sections,
+    },
     sections: {
       parts: {
         heading: "Delarna",
         body: [
-          "Webbappen körs i avsändarens och mottagarens webbläsare och sköter all kryptering, utom när kommandot fidant själv skickar filen och då sköter avsändarens sida på den egna datorn. Amazon CloudFront, nätverket för innehållsleverans (CDN) hos Amazon Web Services (AWS), levererar webbappens filer från en plats nära varje besökare. Vår server i Stockholm skickar vidare meddelanden för att koppla upp avsändare och mottagare, över en WebSocket, och levererar inga sidor. Den körs hos AWS, bakom en lastbalanserare från AWS som dekrypterar anslutningen till vår server och skickar den vidare. Vårt relä, på en egen maskin i Stockholm, talar om för båda sidor vilken offentlig adress de har (STUN). Om avsändaren tillåter det och reläet är tillgängligt skickar reläet också vidare krypterad trafik (TURN). Det sker när de två sidorna inte har nått varandra direkt 3 sekunder efter att mottagaren har svarat.",
+          "Webbappen körs i avsändarens och mottagarens webbläsare och sköter krypteringen. Amazon CloudFront, nätverket för innehållsleverans (CDN) hos Amazon Web Services (AWS), levererar webbappens filer från en plats nära varje besökare. Vår server i Stockholm skickar vidare meddelanden för att koppla upp avsändare och mottagare, över en WebSocket, och levererar inga sidor. Den körs hos AWS, bakom en lastbalanserare från AWS som dekrypterar anslutningen till vår server och skickar den vidare. Vårt relä, på en egen maskin i Stockholm, talar om för båda sidor vilken offentlig adress de har (STUN). Om avsändaren tillåter det och reläet är tillgängligt skickar reläet också vidare krypterad trafik (TURN). Det sker när de två sidorna inte har nått varandra direkt 3 sekunder efter att mottagaren har svarat.",
           "Det finns inga konton, ingen lagring av filerna som skickas och ingen databas över personer eller överföringar, förutom mejl du skickar till limit@relay.fidant.se, som finns kvar tills 30 dagar efter att det kommit, och Amazon S3 tar bort det efter det. Webbappens filer ligger i en lagringsplats hos AWS som inte innehåller något annat. Servern har det den vet om sidor och överföringar bara i minnet, förutom raderna den loggar. Hemligheten som reläets hemlighet kommer från förvaras i AWS:s tjänst för hemligheter, som lämnar den till servern varje gång den startar, och servern har den bara i minnet. Vi kan också läsa den i den tjänsten, och det kan även de automatiska jobb som sätter upp våra AWS-tjänster, genom det de sätter upp. Den ger tillgång till vårt relä, inte till någon fil. Reläet har sin nuvarande och sin förra hemlighet i en liten databasfil.",
           "Allt är öppen källkod, så varje påstående på den här sidan går att kontrollera mot koden.",
         ],
@@ -49,7 +131,7 @@ export const sv: { technical: Technical } = {
       layers: {
         heading: "Två lager kryptering",
         body: [
-          "WebRTC krypterar anslutningen mellan de två ändarna med DTLS. Fidant litar inte bara på det: varje ram efter INIT krypteras också med AES-256-GCM under filnyckeln, som bara de två ändarna har: webbläsarna, eller kommandot fidant och mottagarens webbläsare.",
+          "WebRTC krypterar anslutningen mellan de två ändarna med DTLS. Fidant litar inte bara på det: varje ram efter INIT krypteras också med AES-256-GCM under filnyckeln, som bara de två ändarna har.",
           "Varje ram börjar med ett huvud på 10 byte med version, typ och löpnummer. Huvudet autentiseras tillsammans med ramen, och nonce byggs av riktningen och löpnumret, så de två riktningarna delar aldrig nonce. En webbläsare tar bara emot nästa löpnummer, så en ram som tappas, kastas om, upprepas eller ändras stoppar överföringen.",
         ],
       },
@@ -142,14 +224,11 @@ export const sv: { technical: Technical } = {
         ],
       },
       command: {
-        heading: "Att börja från kommandot",
+        heading: "Skicka från en terminal",
         body: [
-          "Kommandot fidant <fil> skickar själv en fil från din egen dator, med samma kod som sidan Skicka en fil: samma länkar, nycklar och kryptering, över en direkt anslutning till mottagarens webbläsare, eller, om du tillåter det och ingen direkt väg ansluter, genom vårt relä. Mottagaren öppnar länken på den vanliga sidan. Vår server ser det den ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare. Med --signaling kan du ange en annan signalserver, vår eller någon annans, som då ser det i stället; en länk ansluter bara om mottagarens sida använder samma server. I en terminal öppnar det en meny där du väljer relä, kan ange ditt namn, som mottagaren ser som på sidan, utan att det är verifierat, lägger till mottagare och följer varje överföring. Det kopierar en mottagares länk till urklipp när du trycker på c och visar den när du trycker på s, tills du trycker på s igen, trycker på Esc eller går vidare. När du avslutar sparar terminalen bara mottagarnas namn och hur det gick, men en inspelning av terminalen, till exempel med script eller asciinema, sparar en länk som visades. Med --print-links öppnar det ingen meny utan skriver ut en länk, eller en per mottagare som du anger med --to, som ett skript kan skicka vidare, bara till en pipe eller en fil, aldrig i terminalen, och i CI bara till en fil. Utan terminal, eller med -y, kräver det --print-links och stoppar annars.",
-          "Det lämnar spår på din dator: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik och, medan det körs, i listan över program som körs, som andra användare på samma dator kan läsa; en kopierad länk, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare; en länk som menyn visade, i en inspelning av terminalen; med --print-links de utskrivna länkarna i den pipe eller fil de gick till, och dit de skickas vidare. Några saker som sidan gör saknas fortfarande i kommandot. fidant --help listar dem.",
-          "Med fidant --browser <fil> lämnar kommandot i stället över den filen till sidan Skicka en fil i din standardwebbläsare. Innan det delar ut filen frågar det vår webbplats en gång vilka versioner av kommandot sidan fungerar med, och avslutas om det är för gammalt. Den förfrågan innehåller inget av filen, dess namn eller värdet. Utöver den pratar kommandot inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen och byter värdet mot ett nytt, som kommandot gör bara för den här sidan och som aldrig hamnar i en adress, så värdet i adressen fungerar bara en gång. Sedan hämtar sidan filen från den porten med det nya värdet och skickar den som om du hade valt den själv. Kommandot svarar bara Fidants sida, bara med det nya värdet och bara en gång, och avslutas sedan. Om du väljer en fil, lägger till en mottagare eller börjar skicka något nytt innan filen har kommit fram behåller sidan ditt val och säger till kommandot med det nya värdet, och kommandot avslutas och säger att skicka-sidan gick vidare utan filen. Hade kommandot redan skickat hela filen säger det i stället att det har lämnat över filen, men sidan behåller filen du valde. Används värdet i adressen en andra gång avslutas kommandot och säger det, eftersom någon annan kan ha använt det. Det avslutas också efter 5 anrop med fel värde eller utan värde, eller efter 10 minuter. Andra anrop som inte hör dit, till exempel från en annan webbplats, räknas aldrig in bland de 5. Safari låter inte en sida på fidant.se nå 127.0.0.1, så den kan inte ta emot filen, och sidan säger det.",
-          "Det lämnar spår på din dator. Skalets historik sparar kommandot med filens sökväg. Medan programmet som öppnar webbläsaren körs kan andra användare på samma dator läsa adressen med värdet i listan över program som körs, och skulle kunna använda det innan sidan har laddats och hämta filen. Då får din sida ingen fil, och om kommandot fortfarande körs avslutas det och säger att adressen användes två gånger. I Safari byter sidan aldrig ut värdet, så det fungerar tills kommandot stoppas, och sidan kan inte avslöja att någon annan har använt det först. En annan användare på samma dator skulle också kunna köra ett eget program på 127.0.0.1 och få dig att öppna en adress till Skicka en fil som pekar på det. Sidan skulle då visa deras fil som den du valde, och skicka den om du fortsatte. I Safari når sidan inte heller deras program, så ingen fil kommer fram. Det godtar vi tills vidare, så kontrollera filens namn och storlek innan du skickar. Webbläsarens historik sparar troligen också adressen, med ett värde som slutar fungera så snart sidan har laddats (i Safari när kommandot stoppas). Sidan läser in hela filen i webbläsarens minne innan den skickar den, och en stor fil kan webbläsaren spara som kopia på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Chrome kan också fråga om webbplatsen får nå tjänster på den här enheten, och komma ihåg ditt svar.",
-          "Webbläsaren och filen måste finnas på samma dator, så det fungerar inte över SSH. Våra tester kör det mot en lokal kopia av Fidant i Chromium och Firefox, och i WebKit kontrollerar de Safaris meddelande. Hur Chrome och Firefox beter sig mot fidant.se är ännu inte testat.",
+          "Kommandot fidant skickar en fil eller en hemlighet från en terminal med samma kod. De här sidorna beskriver webbappen. Kommandot har en egen sida, som säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
+        link: ["Kommandot fidant", "/cli"],
       },
       site: {
         heading: "Själva webbplatsen",
@@ -321,7 +400,7 @@ export const sv: { technical: Technical } = {
       rows: [
         [
           "Vår server eller vårt värdföretag läser filen",
-          "Filen krypteras i din webbläsare, eller i kommandot fidant när det själv skickar filen, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot), eller, när kommandot fidant skickar, på koden i din egen kopia av det och dess beroenden.",
+          "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för kommandot fidant, se /sv/cli).",
         ],
         [
           "Vår server ställer sig mellan de två webbläsarna",
@@ -369,6 +448,7 @@ export const sv: { technical: Technical } = {
       heading: "Se vad din överföring lämnar efter sig",
       body: [
         "Välj hur du skickar, så ser du varje plats som sparar ett spår av det: vad den sparar och hur länge. Platser som din väg inte använder säger det.",
+        "Det här gäller webbappen. Kommandot fidant lämnar andra spår, på din dator och på andra ställen, som dess egen sida räknar upp.",
       ],
       questions: {
         what: { legend: "Vad skickar du?", options: { file: "En fil", secret: "En hemlighet" } },
@@ -392,12 +472,13 @@ export const sv: { technical: Technical } = {
       never: "Aldrig",
       notUsed: "Ingår inte i den här vägen.",
       link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
+      commandLink: ["Spåren från kommandot fidant", "/cli"] as readonly [string, string],
       places: {
         sender: {
           name: "Din webbläsare",
           kept: "Mest tills du stänger fliken",
           never:
-            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över.",
+            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över (se /sv/cli).",
           lines: [
             [
               "",
@@ -422,26 +503,6 @@ export const sv: { technical: Technical } = {
             [
               "file",
               "En fil du väljer ligger kvar där den är. Sidan läser den för att kryptera den och kopierar den ingenstans.",
-            ],
-            [
-              "file",
-              "Om kommandot fidant lämnade över filen till den här sidan: hela filen i den här flikens minne, och en stor fil kan webbläsaren spara på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Adressen som kommandot öppnade, med ett värde som slutar fungera så snart sidan har laddats, troligen i webbläsarens historik tills du rensar den. Kommandots andra värde, i den här flikens minne medan sidan hämtar filen eller, om du valde något annat först, tills sidan har sagt till kommandot. I Chrome kanske ditt svar på om webbplatsen får nå tjänster på den här enheten, tills du återställer det. I Safari kommer ingen fil fram, och adressens värde fungerar tills kommandot stoppas.",
-            ],
-            [
-              "file",
-              "Om du skickade med kommandot fidant: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas, upp till en sekund efter att du avslutat eller stoppat det, efter att det har kraschat eller, med --print-links, efter att dess sista mottagare har avslutats, medan det stänger sin anslutning till vår server. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links de utskrivna länkarna i den pipe eller fil de gick till, så länge det som läser eller sparar dem behåller dem.",
-            ],
-            [
-              "secret",
-              "Om du skickade med fidant --secret: kommandot med mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Hemligheten ingår inte i kommandoraden, så den finns i ingen av dem, utom en sen del av en inklistrad text (se nedan). Om du skickade den via en pipe, till exempel pass show db | fidant --secret --print-links, sparar historiken det kommandot, men inte hemligheten, och programmet som skrev den, eller filen du läste med <, behåller sina egna spår. Hemligheten i kommandots minne tills det avslutas. Den dolda inmatningen visar inget den läser. Om du klistrar in en lång hemlighet i en terminal som inte markerar inklistringar, visas en del som kommer efter att inmatningen har avslutats, till exempel över en långsam anslutning eller efter att du stoppat kommandot, på skärmen och kan nå skalet, och med det skalets historik. Varje länk och nyckel i kommandots minne tills det avslutas, upp till en sekund efter att du avslutat eller stoppat det, efter att det har kraschat eller, med --print-links, efter att dess sista mottagare har avslutats, medan det stänger sin anslutning till vår server. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links de utskrivna länkarna i den pipe eller fil de gick till, så länge det som läser eller sparar dem behåller dem.",
-            ],
-            [
-              "file",
-              "Om du körde fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs, som andra användare på din dator kan läsa och använda tills sidan har laddats (i Safari tills kommandot stoppas). I kommandots minne tills det avslutas filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan det skickar filen bitar av den, där den sista hålls kvar tills filen visat sig oförändrad. I Safari troligen adressen i webbläsarens historik, med ett värde som fungerar tills kommandot stoppas.",
-            ],
-            [
-              "file",
-              "Om du installerade kommandot fidant från dess release-paket: npm-registret såg din dators adress när du installerade det. npm:s cache på din dator behåller paketen tills du rensar den, och npm:s logg behåller installationens kommandorad och arbetskatalog tills npm har skrivit 10 nyare loggar och körs igen. Mappen där du packade upp paketet och körde npm ci behåller kommandot och paketen som npm lade där tills du raderar den.",
             ],
             [
               "secret",
@@ -530,14 +591,6 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om du skickade med kommandot fidant: det stänger sin anslutning till vår server innan det avslutas, även när du stoppar det. Då håller vår server ingen plats åt det. Om kommandot dödas direkt, kraschar utan menyn, stoppas eller kraschar precis när menyn börjar skicka eller tappar nätverket, håller vår server dess plats i en pågående överföring i upp till 30 sekunder, som för en sida.",
-            ],
-            [
-              "",
-              "Om du skickade med kommandot fidant och angav en annan signalserver med --signaling: den servern, inte vår, får de här spåren i stället, din IP-adress medräknad. En länk ansluter bara om mottagarens sida använder samma server.",
-            ],
-            [
-              "",
               "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn och Slacks adress för att svara.",
             ],
             [
@@ -557,15 +610,11 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan eller Så fungerar det inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
+              "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det eller sidan om kommandot fidant inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
             ],
             [
               "",
               "Varje sida hämtar samma typsnittsfil, vad den än visar, så typsnittsförfrågningarna säger inget om en fils namn eller vad du skriver.",
-            ],
-            [
-              "",
-              "Om du använde kommandot fidant: vid varje körning en förfrågan efter /command.json, som säger vilka versioner av kommandot våra sidor fungerar med, och, om du inte körde fidant --browser eller angav en server med --signaling, en efter /signals.json, adressen till vår signalserver, var och en med din dators IP-adress. Ingen av dem innehåller något av din fil, dess namn, en nyckel eller ett värde.",
             ],
             [
               "",
@@ -653,7 +702,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "direct",
-              "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen. När kommandot fidant skickar och reläet är tillåtet ansluter mottagaren på nytt efter ett sådant stopp, och i det försöket och senare försök på samma länk, tills filen är levererad, är det bara kommandot som reserverar en reläadress, redan från början. En mottagare som bara når reläet över TCP kan då inte ansluta.",
+              "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen.",
             ],
             [
               "relay",

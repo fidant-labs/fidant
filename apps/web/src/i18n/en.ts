@@ -1,8 +1,9 @@
-// English text of /how's technical detail, which only /how loads. The rest is in site-en.ts.
+// English text of /how's technical detail and of /cli, which only those pages load. The rest is in
+// site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
 import type { Line } from "../how/traces.ts";
-import type { Section } from "./site-en.ts";
+import type { Section, Sections } from "./site-en.ts";
 
 /** A place on the /how/traces explorer and the traces it keeps. */
 export type Place = { name: string; kept: string; never: string; lines: readonly Line[] };
@@ -10,11 +11,92 @@ export type Place = { name: string; kept: string; never: string; lines: readonly
 export const en = {
   // A reader's version of docs/how-fidant-works.md, the source of truth. Change both together.
   technical: {
+    // The `fidant` command's page, /cli. Its title and lede are in site-en.ts.
+    cli: {
+      sections: [
+        {
+          heading: "What it does",
+          body: [
+            "fidant <file> sends a file, and fidant --secret a secret text, from your own computer. It runs the same code as the Send a file and Share a secret pages: the same links, keys and encryption, over a direct connection to each recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. When the command sends, the file's protection rests on the code in your own copy of it and its dependencies, not on the code our site serves.",
+            "In a terminal it opens a menu, where you choose whether the relay may be used or asked for per link, add recipients, copy or show each recipient's link and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again, press Esc or move on. With --print-links it opens no menu: it prints one link for a script to pass on, or, with --to, one line per name with the name, a tab and that recipient's link, only into a pipe or a file, never onto the terminal, and in CI only into a file. Each link goes to whoever opens it first. The command sends the names to no server: they go only into what it prints, never into a request or a setup message. Without a terminal, or with -y, it needs --print-links and otherwise stops. A secret comes from a pipe or from a hidden prompt, never from an argument, and a piped secret always needs --print-links.",
+            "Without the menu, its exit status says how the send ended: 0 when the recipient's checksum matched, 20 when they declined, 21 when the transfer failed, 124 when nobody took it before --wait ran out (10 minutes unless you set it), 2 for a bad or conflicting option or argument, 1 for any other error, and 128 plus the signal's number when a signal stops it, such as 130 after Ctrl-C. With several names, each recipient ends on its own, --wait counts for each of them, and the command ends when all have: 0 only when every checksum matched, otherwise 21 if any transfer failed, else 20 if anyone declined, else 124. Quitting the menu gives 0 only when every recipient's checksum matched.",
+            "A few things the send page does are still missing from the command. fidant --help lists them.",
+          ],
+        },
+        {
+          heading: "Before it starts",
+          body: [
+            "Each run first asks the origin, fidant.se or the site you name with --origin, which versions of the command its pages work with: one GET /command.json over HTTPS, with no query, body or cookies, and nothing of your file, its name, a key or a token. It follows no redirect, and gives up after 10 seconds or 64 KiB.",
+            "If your command is older than the minimum in the answer, it stops before it opens any connection or prompt, and says how to upgrade. If a newer command is out, it prints one line that says so: at the start without the menu, and after the menu closes with it. Only a request that gets no answer at all stops a send, because the links need the origin. With --browser the command goes on and leaves that to the page. Every other answer, such as a redirect, an error or text it can't read, lets the command go on as if no versions were published. So this check is no kill switch: a network that drops the answer lets an old command go on.",
+            "To send, it then asks the origin where its pages connect for setup: one GET /signals.json, with the same limits, unless you named a server with --signaling or ran fidant --browser. If the origin answers 404, it publishes no list: for fidant.se the command uses the address it was built with, and for any other origin wss://<host>/signal. Any other answer, a redirect or a list it can't read stops it, and it suggests naming the server with --signaling.",
+            "Those are the only requests it sends to the origin. It sends no HEAD / and nothing else. A secret you pipe in is read and checked before the first request. The hidden prompt opens only after it, so you never type a secret only to be told to upgrade.",
+          ],
+        },
+        {
+          heading: "Another signaling server",
+          body: [
+            "With --signaling wss://<host>/signal the command uses that signaling server instead of asking /signals.json. The address must have exactly that form. The server can be ours or anyone's. It then passes the setup messages instead of ours, and sees what ours would: your IP address and each recipient's, which recipient connects to you and when, and how many recipients you have.",
+            "A link connects only when the recipient's page uses the same server, because the page connects on its own, and a server that doesn't know the link can't pair it. The links are still built on the origin, so they open the origin's receive page. --signaling can't be used with --browser, because the send page uses its own server.",
+          ],
+        },
+        {
+          heading: "Your name",
+          body: [
+            "--from <name> gives your own name, with or without the menu. In the menu it fills in the From row, which you can change until sending starts. The name goes to every recipient inside the encrypted META, and they see it as on the page: typed by you and not verified.",
+            "The command checks the name as the page does, before any request: at most 100 characters, none of the characters the page refuses, and short enough to fit in META beside the file's name. --from can't be used with --browser: type your name on the send page instead.",
+          ],
+        },
+        {
+          heading: "The file",
+          body: [
+            "Before any request, the command checks the file's name and size as the send page checks a file you choose, and stops with the page's message when the page would refuse it: characters the page refuses in a name, a name that is too long, or a size over 4 PiB.",
+            "A browser tells the page a file's type. The command has no browser to ask, so it guesses the type from the name's last extension, from a fixed table modelled on Chromium's. An extension it doesn't know gives an empty type, as in a browser. The type travels inside the encrypted META, like the name.",
+            "It reads the file where it lies, in pieces, and writes nothing to disk. It computes the file's checksum with Node's own SHA-256 code, over the same bytes it sends.",
+          ],
+        },
+        {
+          heading: "The relay",
+          body: [
+            "By default the command sends as the page does with “Use our relay if needed” unticked: it uses our relay only to learn your public address (STUN), never to carry the transfer. --relay, or the choice in the menu, allows it.",
+            "With the relay allowed and our relay up, if the two ends still haven't connected 3 seconds after the recipient answers, the command ends that attempt, and the recipient's page joins again. If our relay isn't up, the attempt keeps trying directly, and fails if nothing has connected after 20 seconds. The page would add the relay to the stalled connection, but the command can't. So the new attempt, and every later attempt on that link until the file is delivered, reserves a relay address from its start, even where a direct route would work. Only the command reserves one; the recipient's page doesn't. So a recipient that can reach the relay only over TCP or TLS can't connect through the command, though they could from the page.",
+            "With the relay not allowed and our relay up, the menu asks you, as the page does, whether to allow our relay for a link that can't connect directly: it rings the terminal's bell once and shows a notice, and r on that recipient's row allows it for that link only. The recipient's page waits until you answer. The page also beeps again after a minute and after five and can show a notification; the menu doesn't. Without the menu nobody is asked: the attempt keeps trying directly, and fails if nothing has connected after 20 seconds. If a route drops after the transfer started, the recipient's page joins again, and the new attempt continues the file from what arrived.",
+          ],
+        },
+        {
+          heading: "Handing a file to your browser",
+          body: [
+            "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. Before it serves the file, it asks our site once which versions of the command the page works with, and stops if it is too old. That request carries nothing of the file, its name or the token. Apart from it, the command talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once and trades the token for a new one, which the command makes for this page only and which never goes in an address, so the token in the address works once. The page then fetches the file from that port with the new token, and sends it as if you had picked it. The command answers only Fidant's page, only with the new token and only once, then stops.",
+            "If you choose a file, add a recipient or start a new send before the file has arrived, the page keeps your choice and tells the command with the new token, and the command stops and says the send page moved on without the file. If the command had already sent the whole file by then, it says instead that it handed the file over, but the page keeps the file you chose. If the token in the address is used a second time, the command stops and says so, because someone else may have used it. It also stops after 5 requests with a wrong or missing token, or after 10 minutes. Other stray requests, such as ones from another website, never count toward the 5.",
+            "Safari doesn't let a page on fidant.se reach 127.0.0.1, so it can't take the file, and the page says so. The browser and the file must be on the same computer, so it doesn't work over SSH. Our tests run it against a local copy of Fidant in Chromium and Firefox, and in WebKit they check Safari's message. How Chrome and Firefox behave against fidant.se is not tested yet.",
+            "This leaves traces in your browser. The page reads the whole file into the tab's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Your browser's history probably keeps the address the command opened, with a token that stops working as soon as the page has loaded (in Safari, when the command stops). The new token stays in the tab's memory while the page fetches the file or, if you chose something else first, until the page has told the command. Chrome may also ask whether the site may reach services on this device, and remember your answer until you reset it.",
+            "While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could use it before the page loads and take the file. Your page then gets no file, and if the command still runs, it stops and says the address was used twice. In Safari the page never trades the token, so it works until the command stops, and the page can't reveal that someone else used it first. Another user of the same computer could also run a program of their own on 127.0.0.1 and get you to open a Send a file address that points at it. The page would then show their file as the one you chose, and send it if you went on. In Safari it can't reach their program either, so no file arrives. We accept that for now, so check the file's name and size before you send.",
+          ],
+        },
+        {
+          heading: "Traces on your computer",
+          body: [
+            "When you send a file: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling, in your shell's history until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits, up to a second after you quit or stop it, after it crashes, or, with --print-links, after its last recipient ends, while it closes its connection to our server. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. With --print-links, the printed links, with any names you gave with --to, in the pipe or file they went to, for as long as whatever reads or keeps them does. When the menu closes, the terminal keeps only each recipient's name and how it went, never a link; without the menu, the same goes for the lines it writes to stderr, which start with each name you gave with --to, wherever stderr goes, such as a CI job's log.",
+            "When you send with fidant --secret: the same, except that the secret isn't part of the command line, so it is in neither your shell's history nor the list of running programs, except for a late part of a paste (below). If you piped it in, such as pass show db | fidant --secret --print-links, the history keeps that command, but not the secret, and the program that wrote it, or the file you read with <, keeps its own traces. The secret stays in the command's memory until it exits. The hidden prompt shows nothing it reads. If you paste a long secret into a terminal that doesn't mark pastes, a part that arrives after the prompt has ended, such as over a slow connection or after you stopped the command, is shown on screen and can reach the shell, and with it the shell's history. So pipe in a secret of several lines.",
+            "When you run fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs. In the command's memory until it exits: the file's path, name, size and modification time, the two tokens and an open handle to the file, and while it sends the file, pieces of it, the last held back until the file proved unchanged.",
+            "The command writes nothing to disk and logs nothing but what it prints. If you installed it from its release tarball, npm's cache on your computer keeps the packages until you clear it, and npm's log keeps the install's command line and working directory until npm has written 10 newer logs and runs again. The folder you unpacked the tarball into and ran npm ci in keeps the command and the packages npm put in it until you delete it.",
+          ],
+        },
+        {
+          heading: "Traces elsewhere",
+          body: [
+            "The CDN that delivers fidant.se's pages, or the site you named with --origin, sees the request for /command.json on each run and, unless you ran fidant --browser or named a server with --signaling, the one for /signals.json, each with your computer's IP address and node as the user agent, as it sees a page load. Neither holds anything of your file, its name, a key or a token.",
+            "Our signaling server, and AWS's load balancer in front of it, see what they see of a sending page, except that the command names no browser and sends no Origin header. With --signaling, the server you named sees that instead, your IP address included. The command closes its connection to our server before it exits, also when you stop it. Then our server keeps no place for it. If the command is killed outright, crashes without its menu, is stopped or crashes just as its menu starts to send, or loses its network, our server keeps its place in a transfer under way for up to 30 seconds, as for a page.",
+            "Our relay sees your IP address when the command asks it for your public address. Once the relay is allowed and a stall has made the command reserve a relay address on that link, the relay can also learn the recipient's IP address, even when a direct route carries the file. When it carries the transfer, it also sees when the transfer happens and roughly how big the file is. Each recipient sees your IP address, and the file's name, type and size and your name, as when you send from the page.",
+            "If you installed the command from its release tarball, the npm registry, which isn't ours, saw your computer's address when you installed it.",
+          ],
+        },
+      ] satisfies Sections,
+    },
     sections: {
       parts: {
         heading: "The parts",
         body: [
-          "The web app runs in the sender's and the recipient's browsers and does all the encryption, except when the fidant command sends the file itself, which then does the sender's side on their own computer. Amazon CloudFront, the content delivery network (CDN) of Amazon Web Services (AWS), delivers the web app's files from a location near each visitor. Our server, in Stockholm, passes setup messages between sender and recipient over a WebSocket and serves no pages. It runs at AWS, behind an AWS load balancer that decrypts the connection to our server and passes it on. Our relay, on a machine of its own in Stockholm, tells both ends their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when the two ends haven't reached each other directly 3 seconds after the recipient answers.",
+          "The web app runs in the sender's and the recipient's browsers and does the encryption. Amazon CloudFront, the content delivery network (CDN) of Amazon Web Services (AWS), delivers the web app's files from a location near each visitor. Our server, in Stockholm, passes setup messages between sender and recipient over a WebSocket and serves no pages. It runs at AWS, behind an AWS load balancer that decrypts the connection to our server and passes it on. Our relay, on a machine of its own in Stockholm, tells both ends their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when the two ends haven't reached each other directly 3 seconds after the recipient answers.",
           "There are no accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se, which is kept until 30 days after it arrives, and Amazon S3 removes it after that. The web app's files are kept in storage at AWS that holds nothing else. The server holds what it knows about pages and transfers only in memory, apart from the lines it logs. The secret that the relay's secret comes from is kept in AWS's service for secrets, which hands it to the server each time it starts, and the server keeps it only in memory. We can read it in that service too, and so can the automated jobs that set up our AWS services, through what they set up. It gives access to our relay, not to any file. The relay keeps its current and previous secret in a small database file.",
           "All of it is open source, so every statement on this page can be checked against the code.",
         ],
@@ -52,7 +134,7 @@ export const en = {
       layers: {
         heading: "Two layers of encryption",
         body: [
-          "WebRTC encrypts the connection between the two ends with DTLS. Fidant doesn't rely on that alone: every frame after INIT is also encrypted with AES-256-GCM under the file key, which only the two ends have: the browsers, or the fidant command and the recipient's browser.",
+          "WebRTC encrypts the connection between the two ends with DTLS. Fidant doesn't rely on that alone: every frame after INIT is also encrypted with AES-256-GCM under the file key, which only the two ends have.",
           "Each frame starts with a 10-byte header with its version, kind and sequence number. The header is authenticated with the frame, and the nonce is built from the direction and the sequence number, so the two directions never share a nonce. A browser accepts only the next sequence number, so a dropped, reordered, repeated or altered frame stops the transfer.",
         ],
       },
@@ -145,14 +227,11 @@ export const en = {
         ],
       },
       command: {
-        heading: "Starting from the command",
+        heading: "Sending from a terminal",
         body: [
-          "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. With --signaling you can name another signaling server, ours or anyone's, which then sees that instead; a link connects only when the recipient's page uses the same server. In a terminal it opens a menu where you choose the relay, can give your name, which the recipient sees as on the page, not verified, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again, press Esc or move on. When you quit, the terminal keeps only the recipients' names and outcomes, but a recording of the terminal, such as with script or asciinema, keeps a link it showed. With --print-links it opens no menu and prints one link, or one per recipient named with --to, for a script to pass on, only into a pipe or a file, never onto the terminal, and in CI only into a file. Without a terminal, or with -y, it needs --print-links and otherwise stops.",
-          "This leaves traces on your computer: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; a link the menu showed, in any recording of the terminal; with --print-links, the printed links in the pipe or file they went to, and wherever that passes them on. A few things the page does are still missing from the command. fidant --help lists them.",
-          "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. Before it serves the file, it asks our site once which versions of the command the page works with, and stops if it is too old. That request carries nothing of the file, its name or the token. Apart from it, the command talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once and trades the token for a new one, which the command makes for this page only and which never goes in an address, so the token in the address works once. The page then fetches the file from that port with the new token, and sends it as if you had picked it. The command answers only Fidant's page, only with the new token and only once, then stops. If you choose a file, add a recipient or start a new send before the file has arrived, the page keeps your choice and tells the command with the new token, and the command stops and says the send page moved on without the file. If the command had already sent the whole file by then, it says instead that it handed the file over, but the page keeps the file you chose. If the token in the address is used a second time, the command stops and says so, because someone else may have used it. It also stops after 5 requests with a wrong or missing token, or after 10 minutes. Other stray requests, such as ones from another website, never count toward the 5. Safari doesn't let a page on fidant.se reach 127.0.0.1, so it can't take the file, and the page says so.",
-          "This leaves traces on your computer. Your shell's history keeps the command with the file's path. While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could use it before the page loads and take the file. Your page then gets no file, and if the command still runs, it stops and says the address was used twice. In Safari the page never trades the token, so it works until the command stops, and the page can't reveal that someone else used it first. Another user of the same computer could also run a program of their own on 127.0.0.1 and get you to open a Send a file address that points at it. The page would then show their file as the one you chose, and send it if you went on. In Safari it can't reach their program either, so no file arrives. We accept that for now, so check the file's name and size before you send. Your browser's history probably keeps the address too, with a token that stops working as soon as the page has loaded (in Safari, when the command stops). The page reads the whole file into the browser's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Chrome may also ask whether the site may reach services on this device, and remember your answer.",
-          "The browser and the file must be on the same computer, so it doesn't work over SSH. Our tests run it against a local copy of Fidant in Chromium and Firefox, and in WebKit they check Safari's message. How Chrome and Firefox behave against fidant.se is not tested yet.",
+          "The fidant command sends a file or a secret from a terminal with the same code. These pages describe the web app. The command has its own page, which says what it does differently and what it leaves behind.",
         ],
+        link: ["The fidant command", "/cli"],
       },
       site: {
         heading: "The site itself",
@@ -324,7 +403,7 @@ export const en = {
       rows: [
         [
           "Our server or our host reads the file",
-          "The file is encrypted in your browser, or in the fidant command when it sends the file itself, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against), or, when the fidant command sends, on the code in your own copy of it and its dependencies.",
+          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /cli).",
         ],
         [
           "Our server puts itself between the two browsers",
@@ -372,6 +451,7 @@ export const en = {
       heading: "See what your transfer leaves behind",
       body: [
         "Pick how you send to see every place that keeps a trace of it: what it keeps, and for how long. Places your path doesn't use say so.",
+        "This covers the web app. The fidant command leaves other traces, on your computer and elsewhere, which its own page lists.",
       ],
       questions: {
         what: { legend: "What do you send?", options: { file: "A file", secret: "A secret" } },
@@ -395,12 +475,13 @@ export const en = {
       never: "Never",
       notUsed: "Not part of this path.",
       link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
+      commandLink: ["The fidant command's traces", "/cli"] as readonly [string, string],
       places: {
         sender: {
           name: "Your browser",
           kept: "Mostly until you close the tab",
           never:
-            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it.",
+            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /cli).",
           lines: [
             [
               "",
@@ -425,26 +506,6 @@ export const en = {
             [
               "file",
               "A file you pick stays where it is. The page reads it to encrypt it and copies it nowhere.",
-            ],
-            [
-              "file",
-              "If the fidant command handed the file to this page: the whole file in this tab's memory, which for a large file a browser can keep on disk in its profile until the page drops it or the browser restarts. The address the command opened, with a token that stops working as soon as the page has loaded, probably in the browser's history until you clear it. The command's second token, in this tab's memory while the page fetches the file or, if you chose something else first, until the page has told the command. In Chrome, maybe your answer to whether the site may reach services on this device, until you reset it. In Safari no file arrives, and the address's token works until the command stops.",
-            ],
-            [
-              "file",
-              "If you sent with the fidant command: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits, up to a second after you quit or stop it, after it crashes, or, with --print-links, after its last recipient ends, while it closes its connection to our server. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. With --print-links, the printed links in the pipe or file they went to, for as long as whatever reads or keeps them does.",
-            ],
-            [
-              "secret",
-              "If you sent with fidant --secret: the command with the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. The secret isn't part of the command line, so it is in neither, except for a late part of a paste (below). If you piped it in, such as pass show db | fidant --secret --print-links, the history keeps that command, but not the secret, and the program that wrote it, or the file you read with <, keeps its own traces. The secret in the command's memory until it exits. The hidden prompt shows nothing it reads. If you paste a long secret into a terminal that doesn't mark pastes, a part that arrives after the prompt has ended, such as over a slow connection or after you stopped the command, is shown on screen and can reach the shell, and with it the shell's history. Every link and key in the command's memory until it exits, up to a second after you quit or stop it, after it crashes, or, with --print-links, after its last recipient ends, while it closes its connection to our server. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. With --print-links, the printed links in the pipe or file they went to, for as long as whatever reads or keeps them does.",
-            ],
-            [
-              "file",
-              "If you ran fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs, which other users of your computer can read, and use until the page has loaded (in Safari, until the command stops). In the command's memory until it exits, the file's path, name, size and modification time, the two tokens and an open handle to the file, and while it sends the file, pieces of it, the last held back until the file proved unchanged. In Safari, probably the address in the browser's history, with a token that works until the command stops.",
-            ],
-            [
-              "file",
-              "If you installed the fidant command from its release tarball: the npm registry saw your computer's address when you installed it. npm's cache on your computer keeps the packages until you clear it, and npm's log keeps the install's command line and working directory until npm has written 10 newer logs and runs again. The folder you unpacked the tarball into and ran npm ci in keeps the command and the packages npm put in it until you delete it.",
             ],
             [
               "secret",
@@ -530,14 +591,6 @@ export const en = {
             ],
             [
               "",
-              "If you sent with the fidant command: it closes its connection to our server before it exits, also when you stop it. Then our server keeps no place for it. If the command is killed outright, crashes without its menu, is stopped or crashes just as its menu starts to send, or loses its network, our server keeps its place in a transfer under way for up to 30 seconds, as for a page.",
-            ],
-            [
-              "",
-              "If you sent with the fidant command and named another signaling server with --signaling: that server, not ours, gets these traces instead, your IP address included. A link connects only when the recipient's page uses the same server.",
-            ],
-            [
-              "",
               "If you started from one of our Slack commands: Slack's whole request, whatever was typed after the command included, while it answers, at most 10 seconds. It reads only the command, the channel and workspace names and Slack's address for replying.",
             ],
             [
@@ -557,15 +610,11 @@ export const en = {
             ],
             [
               "",
-              "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page or How it works inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
+              "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works or the page about the fidant command inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
             ],
             [
               "",
               "Every page fetches the same font file, whatever it shows, so font requests say nothing about a file's name or what you type.",
-            ],
-            [
-              "",
-              "If you used the fidant command: on each run, one request for /command.json, which says which versions of the command our pages work with, and, unless you ran fidant --browser or named a server with --signaling, one for /signals.json, the address of our signaling server, each with your computer's IP address. Neither holds anything of your file, its name, a key or a token.",
             ],
             [
               "",
@@ -649,7 +698,7 @@ export const en = {
             ],
             [
               "direct",
-              "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses. When the fidant command sends with the relay allowed, the recipient joins again after such a stall, and on that attempt, and later ones on that link until the file is delivered, only the command reserves a relay address, from its start. A recipient that can reach the relay only over TCP can't connect then.",
+              "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses.",
             ],
             [
               "relay",
