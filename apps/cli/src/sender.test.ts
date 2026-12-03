@@ -31,7 +31,8 @@ import {
   silentChannel,
 } from "./sender-fakes.ts";
 
-type Harness = Fakes & { sender: Sender };
+/** `logs`: every status line the sender logged. */
+type Harness = Fakes & { sender: Sender; logs: string[] };
 
 let dir = "";
 let harness: Harness | undefined;
@@ -54,18 +55,19 @@ async function start(
   from?: string,
 ): Promise<Harness> {
   const f = fakes();
+  const logs: string[] = [];
   const sender = await createSender({
     ...f.seams,
     path: join(dir, "file.txt"),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     relay,
-    log() {},
+    log: (line) => logs.push(line),
     ...(setupTimeoutMs !== undefined && { setupTimeoutMs }),
     ...(rehostAfterMs !== undefined && { rehostAfterMs }),
     ...(from !== undefined && { from }),
   });
-  harness = { ...f, sender };
+  harness = { ...f, sender, logs };
   return harness;
 }
 
@@ -487,6 +489,62 @@ test("a new socket's host replaces a pending re-host", async () => {
   assert.equal(h.sent.length, before);
 });
 
+test("a dropped socket sends a connecting recipient back to waiting and closes its peer", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const peer = await h.join(linkId, ATTEMPT);
+  assert.equal(h.sender.state().recipients[0]?.status, "connecting");
+  const before = h.sent.length;
+  h.drop();
+  assert.equal(h.sender.state().recipients[0]?.status, "waiting");
+  assert.equal(peer.closed, true);
+  assert.equal(h.sent.length, before, "nothing reaches a closed socket");
+});
+
+test("a dropped socket leaves a recipient whose channel opened as it is", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const peer = await h.join(linkId, ATTEMPT);
+  peer.onOpen?.(silentChannel(), openInfo("direct"));
+  await statusOf(h, "offered");
+  h.drop();
+  assert.equal(h.sender.state().recipients[0]?.status, "offered");
+  assert.equal(peer.closed, false, "the data channel needs no server");
+});
+
+test("a new socket after a drop hosts the links again", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  h.drop();
+  const before = h.sent.length;
+  h.open();
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [linkId], turn: false }]);
+});
+
+test("the lost and reconnected lines are logged once per outage", async () => {
+  const h = await start(false);
+  h.open();
+  h.sender.add("Anna");
+  const lost = "Lost the server. Reconnecting…";
+  const back = "Reconnected to the server.";
+  // Each failed reconnect attempt closes again.
+  h.drop();
+  h.drop(1001);
+  h.drop();
+  assert.deepEqual(h.logs, [lost]);
+  h.open();
+  assert.deepEqual(h.logs, [lost, back]);
+  h.drop();
+  h.open();
+  assert.deepEqual(h.logs, [lost, back, lost, back]);
+});
+
 /** A sender of a secret text instead of the file. */
 async function startText(text: string, from?: string): Promise<Harness> {
   const f = fakes();
@@ -498,7 +556,7 @@ async function startText(text: string, from?: string): Promise<Harness> {
     log() {},
     ...(from !== undefined && { from }),
   });
-  harness = { ...f, sender };
+  harness = { ...f, sender, logs: [] };
   return harness;
 }
 
