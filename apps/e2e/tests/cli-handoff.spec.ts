@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  HANDOFF_DROP,
   HANDOFF_FILE,
   HANDOFF_FRAGMENT,
   HANDOFF_PAGE,
@@ -25,8 +26,9 @@ import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant --browser <file>` command (apps/cli) serves one file on 127.0.0.1 and opens the
 // send page with `#local=<port>.<token>`, and the page trades the token for a session token and
-// takes the file with that (decisions 0040 and 0042). Here the command runs with --no-open, and
-// the test opens the address it prints in a recorded sender.
+// takes the file with that (decisions 0040 and 0042). When the person picks another file first,
+// the page tells the command with GET /drop (0052). Here the command runs with --no-open, and the
+// test opens the address it prints in a recorded sender.
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 
@@ -62,13 +64,14 @@ async function startCommand(origin: string, path: string) {
 
 /**
  * Checks that the address's token went only to the command, in the one trade's Authorization
- * header, and the session token only in the request for the file, and returns the requests to the
- * command.
+ * header, and the session token only to the command, in the request for the file and, when
+ * `dropped`, in the one drop request (0052), and returns the requests to the command.
  */
 async function checkTokenScope(
   observed: (name: string) => Observed,
   port: number | undefined,
   token: string,
+  dropped: boolean,
 ) {
   const local = `http://127.0.0.1:${port}/`;
   const actors = ["sender", "recipient"];
@@ -89,6 +92,8 @@ async function checkTokenScope(
   const calls = asked.map((record) => `${record.method} ${new URL(record.url).pathname}`);
   expect(calls.filter((call) => call === `GET ${HANDOFF_SESSION}`)).toHaveLength(1);
   expect(calls).toContain(`GET ${HANDOFF_FILE}`);
+  // The page tells the command it took another file only when the person picked one first.
+  expect(calls.filter((call) => call === `GET ${HANDOFF_DROP}`)).toHaveLength(dropped ? 1 : 0);
   for (const record of asked) {
     const auth = record.headers.authorization ?? "";
     const pathname = new URL(record.url).pathname;
@@ -101,10 +106,19 @@ async function checkTokenScope(
     expect(record.headers.cookie).toBeFalsy();
   }
   // The session token, too, goes only to the command.
-  const fetched = asked.find((record) => new URL(record.url).pathname === HANDOFF_FILE);
+  const fetched = asked.find(
+    (record) => record.method === "GET" && new URL(record.url).pathname === HANDOFF_FILE,
+  );
   const session = fetched?.headers.authorization?.replace(/^Bearer /, "") ?? "";
   expect(session).toMatch(HANDOFF_TOKEN_PATTERN);
   expect(session).not.toBe(token);
+  // The drop request carries the same session token, and no body the scan could miss.
+  for (const record of asked) {
+    if (record.method === "GET" && new URL(record.url).pathname === HANDOFF_DROP) {
+      expect(record.headers.authorization).toBe(`Bearer ${session}`);
+      expect(record).not.toHaveProperty("bodyMissing");
+    }
+  }
   for (const { actor, record } of await all()) {
     if (!record.url.startsWith(local)) {
       expect(JSON.stringify(record), `${actor} ${record.type} ${record.url}`).not.toContain(
@@ -169,7 +183,7 @@ test("the fidant command hands a file to the send page, which sends it", async (
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeVisible();
 
-    await checkTokenScope(observed, port, token ?? "");
+    await checkTokenScope(observed, port, token ?? "", false);
     // The command's answers, the session token and the file's name and size, are the ones the
     // scan skips.
     const answers = await localAnswers(observed, port);
@@ -273,6 +287,11 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     const status = sender.getByRole("status").filter({ hasText: "File chosen:" });
     await expect(status).toHaveText(`File chosen: ${picked.name}, 100 KB`);
 
+    // The page told the command, which stopped while the request for the file was still held.
+    const ended = await command.exited;
+    expect(ended.code, ended.output).toBe(1);
+    expect(ended.output).toContain("fidant: the send page moved on without the file; stopped.");
+
     // The page dropped the handoff when the person picked, so the request may already be gone.
     try {
       await route.fallback();
@@ -298,12 +317,15 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     await expect(delivered(sender, name)).toBeVisible();
     await expect(sender.getByText(handed.name)).toHaveCount(0);
 
-    await checkTokenScope(observed, port, token ?? "");
-    // The command answered the trade; the page never read an answer for the file.
+    await checkTokenScope(observed, port, token ?? "", true);
+    // The command answered the trade and the drop; the page never read an answer for the file.
     const answers = await localAnswers(observed, port);
-    expect(answers.map((answer) => new URL(answer.url).pathname)).not.toContain(HANDOFF_FILE);
+    const paths = answers.map((answer) => new URL(answer.url).pathname);
+    expect(paths).not.toContain(HANDOFF_FILE);
+    expect(paths.filter((path) => path === HANDOFF_DROP)).toHaveLength(1);
     for (const answer of answers) {
-      expect(answer).toEqual(expect.objectContaining({ status: 200, local: true }));
+      const drop = new URL(answer.url).pathname === HANDOFF_DROP;
+      expect(answer).toEqual(expect.objectContaining({ status: drop ? 204 : 200, local: true }));
     }
   } finally {
     command.child.kill();

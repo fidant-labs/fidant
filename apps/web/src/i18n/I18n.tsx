@@ -1,17 +1,14 @@
 import { type ComponentChildren, createContext } from "preact";
-import { useContext, useLayoutEffect, useState } from "preact/hooks";
-import type { Messages } from "./en.ts";
-import { type Lang, localizedPath, MESSAGES, rememberLanguage } from "./language.ts";
+import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { type Lang, localizedPath, rememberLanguage } from "./language.ts";
+import type { Messages } from "./site-en.ts";
+import { loadLanguage, siteText } from "./texts.ts";
 
 type I18nValue = { lang: Lang; t: Messages; setLang: (lang: Lang) => void };
 
-const I18nContext = createContext<I18nValue>({
-  lang: "en",
-  t: MESSAGES.en,
-  setLang: () => {},
-});
+const I18nContext = createContext({} as I18nValue);
 
-/** Switching re-renders in place and changes the address without loading it, so a transfer held in page memory survives it. */
+/** Switching loads the other language, then re-renders in place and changes the address without loading it, so a transfer held in page memory survives it. */
 export function I18nProvider({
   initial,
   children,
@@ -20,19 +17,29 @@ export function I18nProvider({
   children: ComponentChildren;
 }) {
   const [lang, setLangState] = useState(initial);
+  const picks = useRef(0);
   useLayoutEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
   const setLang = (next: Lang) => {
-    rememberLanguage(next);
-    setLangState(next);
-    const path = localizedPath(location.pathname, next);
-    if (path !== location.pathname) {
-      history.replaceState(history.state, "", path + location.search + location.hash);
-    }
+    const pick = ++picks.current;
+    loadLanguage(next).then(
+      () => {
+        if (pick !== picks.current) {
+          return;
+        }
+        rememberLanguage(next);
+        setLangState(next);
+        const path = localizedPath(location.pathname, next);
+        if (path !== location.pathname) {
+          history.replaceState(history.state, "", path + location.search + location.hash);
+        }
+      },
+      () => undefined,
+    );
   };
   return (
-    <I18nContext.Provider value={{ lang, t: MESSAGES[lang], setLang }}>
+    <I18nContext.Provider value={{ lang, t: siteText(lang), setLang }}>
       {children}
     </I18nContext.Provider>
   );

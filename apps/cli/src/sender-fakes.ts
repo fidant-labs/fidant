@@ -163,12 +163,14 @@ export function silentChannel(): RTCDataChannel {
  * An open data channel whose recipient accepts the file and then grants `credit` CHUNKs, none
  * by default: the transfer reaches "receiving" and stays there once the credit is used. It never
  * sends a RECEIPT. `offset` is the ACCEPT's. `secret` is the link's, `attempt` the join's.
+ * With `answer` "decline", the recipient declines the offer instead.
  */
 export function acceptingChannel(
   secret: string,
   attempt: string,
   credit = 0,
   offset = 0,
+  answer: "accept" | "decline" = "accept",
 ): RTCDataChannel {
   const target = new EventTarget();
   let reader: FrameReader | undefined;
@@ -183,6 +185,11 @@ export function acceptingChannel(
     }
     const frame = await reader.decrypt(data);
     if (frame.kind === SenderKind.META && writer) {
+      if (answer === "decline") {
+        const decline = await writer.encrypt(RecipientKind.DECLINE, new Uint8Array(0));
+        target.dispatchEvent(new MessageEvent("message", { data: decline.buffer }));
+        return;
+      }
       const accept = await writer.encrypt(RecipientKind.ACCEPT, encodeAccept(offset));
       target.dispatchEvent(new MessageEvent("message", { data: accept.buffer }));
       if (credit > 0) {
@@ -206,8 +213,11 @@ export function acceptingChannel(
 }
 
 /** What the peer hands onOpen: the channel's limit and a path that is read later. */
-export function openInfo(path = "direct"): Parameters<NonNullable<PeerOptions["onOpen"]>>[1] {
-  return { maxMessageSize: 65536, path: Promise.resolve(path) } as unknown as Parameters<
+export function openInfo(
+  path = "direct",
+  maxMessageSize = 65536,
+): Parameters<NonNullable<PeerOptions["onOpen"]>>[1] {
+  return { maxMessageSize, path: Promise.resolve(path) } as unknown as Parameters<
     NonNullable<PeerOptions["onOpen"]>
   >[1];
 }

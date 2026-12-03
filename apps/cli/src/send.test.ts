@@ -3,7 +3,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { CHECKSUM_MISMATCH, type Recipient } from "@fidant/transfer/sender-state";
+import {
+  CHECKSUM_MISMATCH,
+  type Recipient,
+  TOO_SMALL_FOR_TEXT,
+} from "@fidant/transfer/sender-state";
 import { outcomeOf, type SendOptions, type SendOutcome, send } from "./send.ts";
 import { acceptingChannel, type Fakes, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
@@ -37,7 +41,7 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
     linked = resolve;
   });
   const outcome = send({
-    path: join(dir, "file.txt"),
+    ...(options.text === undefined && { path: join(dir, "file.txt") }),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -49,7 +53,7 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
     // Longer than any tick here, so a joined attempt stays connecting.
     sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
     ...options,
-  });
+  } as SendOptions);
   await shown;
   f.open();
   const host = f.sent.findLast((m) => m.t === "host");
@@ -70,6 +74,7 @@ test("outcomeOf maps each ending, and nothing while the transfer can change", ()
   assert.equal(outcomeOf(as("delivered")), "delivered");
   assert.equal(outcomeOf(as("declined")), "declined");
   assert.equal(outcomeOf(as("failed", CHECKSUM_MISMATCH)), "mismatch");
+  assert.equal(outcomeOf(as("failed", TOO_SMALL_FOR_TEXT)), "unsendable");
   assert.equal(outcomeOf(as("failed", "recipient-outdated")), "failed");
   for (const status of ["waiting", "connecting", "offered", "receiving"] as const) {
     assert.equal(outcomeOf(as(status)), undefined, status);
@@ -214,4 +219,28 @@ test("an abort ends the send as failed", async (t) => {
   const r = await run({ signal: abort.signal });
   abort.abort();
   assert.equal(await settledYet(r.outcome), "failed");
+});
+
+test("a secret text on a connection too small for it ends unsendable, nothing sent", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = await run({ text: "hunter2" });
+  const peer = await r.f.join(r.linkId, ATTEMPT);
+  const sent: unknown[] = [];
+  const channel = Object.assign(silentChannel(), {
+    send(data: unknown) {
+      sent.push(data);
+    },
+  });
+  peer.onOpen?.(channel, openInfo("direct", 16384));
+  assert.equal(await r.outcome, "unsendable");
+  assert.deepEqual(sent, [], "not even INIT");
+});
+
+test("a secret text the recipient declines ends declined", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = await run({ text: "hunter2" });
+  const peer = await r.f.join(r.linkId, ATTEMPT);
+  const secret = new URL(r.links[0] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 0, "decline"), openInfo());
+  assert.equal(await r.outcome, "declined");
 });

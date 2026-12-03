@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { en } from "./en.ts";
+import { en as enHow } from "./en.ts";
 import { pickLanguage } from "./language.ts";
-import { sv } from "./sv.ts";
+import { en } from "./site-en.ts";
+import { sv } from "./site-sv.ts";
+import { sv as svHow } from "./sv.ts";
 
 /** Every key path with the type of its value, like "menu.send: string". */
 function shape(value: unknown, path = ""): string[] {
@@ -16,7 +18,7 @@ function shape(value: unknown, path = ""): string[] {
 }
 
 test("Swedish and English have the same keys", () => {
-  assert.deepEqual(shape(sv).sort(), shape(en).sort());
+  assert.deepEqual(shape({ ...sv, ...svHow }).sort(), shape({ ...en, ...enHow }).sort());
 });
 
 test("every text problem overrides a file problem", () => {
@@ -52,8 +54,11 @@ test("index.html's noscript text is the English noscript message", () => {
 test("the public pages don't mention emailed links", () => {
   const banned =
     /emailed|we email|us to email|emails it|email the link|mailbox|our mail service|mejlad|mejlar|mejla länk|email or code|mejl eller en kod|emailed codes|mejlade koder|vår mejltjänst|inkorg|brevlåd/i;
-  for (const messages of [en, sv]) {
-    const { landing, how, terms, security, technical, privacy } = messages;
+  for (const [messages, { technical }] of [
+    [en, enHow],
+    [sv, svHow],
+  ] as const) {
+    const { landing, how, terms, security, privacy } = messages;
     const text = JSON.stringify({ landing, how, terms, security, technical, privacy });
     assert.doesNotMatch(text, banned);
   }

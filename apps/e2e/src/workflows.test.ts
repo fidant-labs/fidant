@@ -97,6 +97,24 @@ test("every nightly leg runs the suite with FIDANT_E2E_LEAK_FULL=1 passed throug
   );
 });
 
+test("nightly's report job needs every other nightly job and reports any that failed or was cancelled", () => {
+  const jobs = parse("nightly.yml").jobs as Record<
+    string,
+    { needs?: string | string[]; if?: string }
+  >;
+  const report = jobs.report;
+  assert.ok(report, "no report job");
+  const needs = typeof report.needs === "string" ? [report.needs] : (report.needs ?? []);
+  const others = Object.keys(jobs).filter((id) => id !== "report");
+  assert.deepEqual(
+    [...needs].sort(),
+    others.sort(),
+    "a nightly job that fails would open no issue",
+  );
+  assert.match(report.if ?? "", /contains\(needs\.\*\.result, 'failure'\)/);
+  assert.match(report.if ?? "", /contains\(needs\.\*\.result, 'cancelled'\)/);
+});
+
 test("deploy-infra.yml skips a push that changes only Markdown under apps/infra, and no infra code reads Markdown", () => {
   assert.deepEqual(parse("deploy-infra.yml").on, {
     push: {
@@ -122,6 +140,40 @@ test("deploy-infra.yml skips a push that changes only Markdown under apps/infra,
   assert.ok(files.includes("src/app.ts"), "the walk found no infra code");
   for (const path of files) {
     assert.doesNotMatch(readFileSync(new URL(path, infra), "utf8"), /\.md["'`]/i, path);
+  }
+});
+
+test("no workflow deploys FidantCi: only deploy-infra.yml runs cdk, through one deploy line over literal stack names", () => {
+  const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
+  assert.ok(names.includes("deploy-infra.yml"));
+  for (const name of names) {
+    const text = readFileSync(new URL(name, dir), "utf8");
+    assert.doesNotMatch(text, /fidantci/i, name);
+    if (name !== "deploy-infra.yml") {
+      assert.doesNotMatch(text, /\bcdk\b/, name);
+    }
+  }
+  const strings = (v: unknown): string[] =>
+    typeof v === "string"
+      ? [v]
+      : v && typeof v === "object"
+        ? Object.values(v).flatMap(strings)
+        : [];
+  const cdk = (v: unknown) => strings(v).filter((s) => /\bcdk\b/.test(s));
+  const workflow = parse("deploy-infra.yml");
+  assert.deepEqual(cdk(workflow), [
+    `pnpm --filter ./apps/infra cdk deploy \${{ matrix.stack }} --require-approval never`,
+  ]);
+  const jobs = Object.values(
+    (workflow.jobs ?? {}) as Record<string, { strategy?: { matrix?: { include?: unknown } } }>,
+  ).filter((job) => cdk(job).length > 0);
+  assert.equal(jobs.length, 1);
+  const matrix = jobs[0]?.strategy?.matrix ?? {};
+  assert.deepEqual(Object.keys(matrix), ["include"]);
+  assert.ok(Array.isArray(matrix.include) && matrix.include.length > 0, "matrix.include");
+  for (const entry of matrix.include as { stack?: unknown }[]) {
+    assert.match(String(entry.stack), /^Fidant[A-Za-z]+$/);
+    assert.notEqual(String(entry.stack).toLowerCase(), "fidantci");
   }
 });
 

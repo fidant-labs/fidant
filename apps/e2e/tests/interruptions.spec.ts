@@ -232,7 +232,7 @@ test("a waiting recipient sees when the sender goes offline", async ({ demo, lea
   await recipient.goto(link);
   await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
   await sender.close();
-  await expect(recipient.getByText("The sender's page is closed")).toBeVisible();
+  await expect(recipient.getByText("The sender is no longer connected")).toBeVisible();
   await expect(await openTraces(recipient)).toContainText(
     /Server, Memory, lasted [^:]*: This page connected\./,
   );
@@ -280,7 +280,7 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
   // at once instead of when ICE consent expires (about 15 s).
   const bo = await join("Bo", true);
   await sender.close();
-  await expect(bo.getByText("The sender's page is closed")).toBeVisible({ timeout: 3_000 });
+  await expect(bo.getByText("The sender is no longer connected")).toBeVisible({ timeout: 3_000 });
   await expect(bo.getByText("The file may not have been saved.")).toBeVisible();
 });
 

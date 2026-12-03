@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Recipient } from "@fidant/transfer/sender-state";
 import { initialMenu } from "./menu-state.ts";
-import { formatBytes, plain, render } from "./menu-view.ts";
+import { ansi, formatBytes, plain, recipientStatus, render } from "./menu-view.ts";
 
 const file = { name: "dump.sql", size: 2_000_000 };
 
@@ -171,4 +171,63 @@ test("names, notices and messages reach the terminal without control or format c
   }
   assert.ok(setup.some((line) => line.includes("a?]52;c;cHduZWQ=?b?c?d.txt")));
   assert.ok(sending.some((line) => line.includes("a?]52;c;cHduZWQ=?b?c?d")));
+});
+
+/** A secret text as menu.ts hands it to render: its META name and UTF-8 size, never shown. */
+const secret = { name: "secret.txt", size: 1234, secret: true };
+
+test("a secret's header reads Secret, with no name or size, in both phases", () => {
+  const setup = render({ menu: initialMenu(["Anna"], false), file: secret, style: plain });
+  assert.equal(setup[1], "  Secret");
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const sending = render({ menu, file: secret, sender: { recipients: [] }, style: plain });
+  assert.equal(sending[1], "  Secret");
+  for (const text of [setup.join("\n"), sending.join("\n")]) {
+    assert.doesNotMatch(text, /secret\.txt|1234|1\.2 kB/);
+  }
+});
+
+test("a secret's recipient shows no speed, and its link hint says the secret", () => {
+  const sender = {
+    recipients: [recipient("Anna", { status: "receiving", bytesSent: 617, path: "direct" })],
+  };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0, shown: "id-Anna" };
+  const speeds = new Map([["id-Anna", 617]]);
+  const text = render({ menu, file: secret, sender, speeds, style: plain }).join("\n");
+  assert.match(text, /Anna\s+█{10}░{10} 50%\s+\(direct\)/);
+  assert.doesNotMatch(text, /\/s/);
+  assert.match(text, /This link holds the key to the secret\. s hides it\./);
+  assert.match(
+    render({ menu, file, sender, speeds, style: plain }).join("\n"),
+    /This link holds the key to the file\./,
+  );
+});
+
+test("a secret the connection couldn't carry reads in red, its link still listed", async () => {
+  const sst = await import("@fidant/transfer/sender-state");
+  const failed = recipient("Anna", { status: "failed", error: sst.TOO_SMALL_FOR_TEXT });
+  const words = "the secret wasn't sent: its length would have shown on this connection";
+  assert.equal(recipientStatus(failed, 1234, undefined, plain, false, "secret"), words);
+  assert.equal(recipientStatus(failed, 1234, undefined, ansi, false, "secret"), ansi.red(words));
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const text = render({ menu, file: secret, sender: { recipients: [failed] }, style: plain });
+  assert.ok(
+    text.some((line) =>
+      /^› Anna\s+the secret wasn't sent: its length would have shown on this connection$/.test(
+        line,
+      ),
+    ),
+  );
+});
+
+test("a dropped secret says the secret was on its way", async () => {
+  const sst = await import("@fidant/transfer/sender-state");
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const sender = {
+    recipients: [recipient("Anna", { status: "waiting", error: sst.INTERRUPTED })],
+  };
+  assert.match(
+    render({ menu, file: secret, sender, style: plain }).join("\n"),
+    /the connection ended while the secret was on its way; waiting for them to try again/,
+  );
 });

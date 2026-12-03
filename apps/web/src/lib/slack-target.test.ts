@@ -174,5 +174,12 @@ test("a post Slack never answers fails once the timeout passes", { timeout: 2000
     new Promise((_resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
     });
-  assert.equal(await postToSlack(target, "x", 20), false);
+  // AbortSignal.timeout's timer doesn't hold the event loop, and nothing else here does, so the
+  // runner could cancel the test before it fires. This one holds the loop until the post ends.
+  const hold = setInterval(() => {}, 1000);
+  try {
+    assert.equal(await postToSlack(target, "x", 20), false);
+  } finally {
+    clearInterval(hold);
+  }
 });

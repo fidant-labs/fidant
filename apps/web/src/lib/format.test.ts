@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { loadLanguage } from "../i18n/texts.ts";
 import {
   displayName,
   etaTracker,
@@ -10,6 +11,8 @@ import {
   formatTimeLeft,
   toHex,
 } from "./format.ts";
+
+await Promise.all([loadLanguage("en"), loadLanguage("sv")]);
 
 test("displayName drops names with nothing visible to show", () => {
   assert.equal(displayName("  Åsa Öberg "), "Åsa Öberg");
