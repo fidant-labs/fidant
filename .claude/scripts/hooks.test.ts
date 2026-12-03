@@ -271,13 +271,15 @@ describe("review gate", () => {
 });
 
 describe("behind-main hook", () => {
-  test("warns before a pull request opens in the cd target, never on a push", () => {
+  test("blocks a pull request in the cd target while behind main, never a push", () => {
     git("checkout", "-q", "main");
     git("commit", "-q", "--allow-empty", "-m", "newer");
     git("push", "-q", "origin", "main");
     git("checkout", "-q", "fid-12-thing");
     for (const c of [`cd ${repo} && gh pr create`, `cd ${repo} && gh pr new`]) {
-      assert.match(hook("behind-main.sh", c).out, /behind origin\/main/, c);
+      const out = JSON.parse(hook("behind-main.sh", c).out).hookSpecificOutput;
+      assert.equal(out.permissionDecision, "deny", c);
+      assert.match(out.permissionDecisionReason, /behind origin\/main/, c);
     }
     for (const c of [
       `cd ${repo} && echo gh pr create`,
@@ -307,11 +309,13 @@ describe("behind-main hook", () => {
   test("does nothing without CLAUDE_PROJECT_DIR", () => {
     const e = { ...env } as Record<string, string | undefined>;
     delete e.CLAUDE_PROJECT_DIR;
-    const r = spawnSync("bash", [join(scripts, "behind-main.sh")], {
-      input: JSON.stringify({ cwd: repo, tool_input: { command: "gh pr create" } }),
-      env: e,
-    });
-    assert.equal(r.stdout.toString(), "");
+    const run = (environment: typeof e) =>
+      spawnSync("bash", [join(scripts, "behind-main.sh")], {
+        input: JSON.stringify({ cwd: repo, tool_input: { command: "gh pr create" } }),
+        env: environment,
+      }).stdout.toString();
+    assert.match(run(env), /"deny"/);
+    assert.equal(run(e), "");
   });
 });
 

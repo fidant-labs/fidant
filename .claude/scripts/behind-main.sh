@@ -19,4 +19,4 @@ git fetch -q origin "${base#origin/}" 2>/dev/null
 git rev-parse -q --verify "$base" >/dev/null || exit 0
 git merge-base --is-ancestor "$base" HEAD 2>/dev/null && exit 0
 
-jq -nc --arg b "$base" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: ("This branch is behind " + $b + ". Before opening the pull request, run git merge --no-edit " + $b + " and rerun pnpm check. Never rebase.")}}'
+jq -nc --arg b "$base" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: ("This branch is behind " + $b + ". Merge it before the pull request opens: git merge --no-edit " + $b + ", rerun pnpm check, then open the pull request. Never rebase.")}}'
