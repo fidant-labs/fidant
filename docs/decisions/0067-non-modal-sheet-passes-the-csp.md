@@ -1,4 +1,4 @@
-# 0038: A non-modal Sheet or DropdownMenu passes the CSP
+# 0067: A non-modal Sheet or DropdownMenu passes the CSP
 
 - Status: Superseded by 0059
 - Date: 2026-12-02

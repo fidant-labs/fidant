@@ -1,10 +1,11 @@
 // The terminal side of `fidant <file>` without the menu (--print-links, 0061): prints the link
 // on stdout and status and progress on stderr, and turns the outcome into an exit code. For a
 // secret text it prints no progress, since that would show the secret's length, and never the
-// secret itself.
+// secret itself. A frame version mismatch gets the menu's words (menu-view.ts), as a sentence.
 
 import { EXIT } from "./exit-codes.ts";
-import { formatBytes } from "./menu-view.ts";
+import { installKind, upgradeHow } from "./install.ts";
+import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./menu-view.ts";
 import { printable } from "./printable.ts";
 import { type SendOutcome, send } from "./send.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
@@ -34,6 +35,8 @@ export async function runSend(
     relay?: boolean;
     /** The sender's own name, checked by fromProblem. */
     from?: string;
+    /** How to upgrade this command (install.ts's upgradeHow); by default for how this copy was installed. */
+    upgrade?: string;
     /** For tests: stdout and stderr, and the sender's seams. */
     io?: SendIO;
     sender?: SenderSeams;
@@ -77,12 +80,17 @@ export async function runSend(
   if (err.isTTY && !secret) {
     err.write("\n");
   }
-  log(messageFor(outcome, what));
+  log(messageFor(outcome, what, options.upgrade ?? upgradeHow(installKind())));
   return exitCodeFor(outcome);
 }
 
-/** The stderr line for each outcome; `what` is "file" or "secret". */
-function messageFor(outcome: SendOutcome, what: string): string {
+/** The menu's words as a sentence: a capital first letter and a full stop. */
+function sentence(words: string): string {
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+}
+
+/** The stderr line for each outcome; `what` is "file" or "secret", `upgrade` from upgradeHow. */
+function messageFor(outcome: SendOutcome, what: string, upgrade: string): string {
   switch (outcome) {
     case "delivered":
       return "Delivered: the recipient's checksum matches.";
@@ -94,6 +102,10 @@ function messageFor(outcome: SendOutcome, what: string): string {
       return `Nobody took the ${what} in time.`;
     case "unsendable":
       return UNSENDABLE;
+    case "outdated":
+      return sentence(senderOutdatedWords(upgrade));
+    case "peer-outdated":
+      return sentence(RECIPIENT_OUTDATED_WORDS);
     case "failed":
       return "The transfer failed.";
   }
@@ -108,6 +120,8 @@ export function exitCodeFor(outcome: SendOutcome): number {
       return EXIT.declined;
     case "mismatch":
     case "unsendable":
+    case "outdated":
+    case "peer-outdated":
     case "failed":
       return EXIT.failed;
     case "timeout":

@@ -1,4 +1,4 @@
-# 0038: No dark home-screen icon
+# 0066: No dark home-screen icon
 
 - Status: Accepted
 - Date: 2026-11-29

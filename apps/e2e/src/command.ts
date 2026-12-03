@@ -98,6 +98,7 @@ export function startCommand(
 /** A signaling message the command sent or received, as the proxy recorded it. */
 export interface Frame {
   t: string;
+  link?: string;
   links?: string[];
   turnLinks?: string[];
   reason?: string;
