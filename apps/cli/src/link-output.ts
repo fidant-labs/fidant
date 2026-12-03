@@ -1,14 +1,16 @@
 // Where the command hands its link over (decision 0061): to the menu, which copies it after `c`
 // or shows it after `s`, or on stdout, which only --print-links allows, only into a pipe or a file, and in
 // CI only into a file. Decided before the file or a piped secret is read and before any request.
+// Several `--to` names print one `name<TAB>link` line each (0070), once namesProblem passes them.
+
+import { MAX_LINKS } from "@fidant/protocol";
+import { MAX_NAME } from "./menu-state.ts";
 
 export interface LinkOutputInput {
   printLinks: boolean;
   /** -y, --no-interactive. */
   noInteractive: boolean;
   browser: boolean;
-  /** Whether --to named a recipient. */
-  to: boolean;
   stdinTTY: boolean;
   stdoutTTY: boolean;
   /** Whether stdout is a regular file, as in `> links.tsv`. */
@@ -26,11 +28,12 @@ export const IN_CI =
   "In CI, --print-links prints only into a file (> links.tsv): the job log keeps what stdout prints.";
 export const WITH_BROWSER =
   "--print-links can't be used with --browser: the send page hands links over itself.";
-// Several named links without the menu are FID-612's.
-export const TO_WITH_PRINT =
-  "--to can't be used with --print-links yet: without the menu the command makes one link.";
-export const TO_WITHOUT_MENU =
-  "--to needs the menu, which opens in a terminal without -y or --print-links.";
+export const TOO_MANY_NAMES = `--to names at most ${MAX_LINKS} recipients.`;
+export const NAME_CONTROL =
+  "A --to name can't hold a tab, a line break or another control character.";
+export const NAME_BLANK = "A --to name can't be blank.";
+export const NAME_TOO_LONG = `A --to name can be at most ${MAX_NAME} characters.`;
+export const NAME_TWICE = "Two --to names are the same: give each recipient its own name.";
 
 /** Whether `CI` says the command runs in CI: set to anything but "", "false" or "0". */
 export function inCI(env: Record<string, string | undefined>): boolean {
@@ -46,9 +49,6 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
   if (!input.printLinks && !input.noInteractive && input.stdinTTY && input.stdoutTTY) {
     return { output: "menu" };
   }
-  if (input.to) {
-    return { problem: input.printLinks ? TO_WITH_PRINT : TO_WITHOUT_MENU };
-  }
   if (!input.printLinks) {
     return { problem: NEEDS_FLAG };
   }
@@ -59,4 +59,36 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
     return { problem: IN_CI };
   }
   return { output: "print" };
+}
+
+// The menu's own rule for a typed name (menu-state.ts).
+const CONTROL = /[\p{Cc}\p{Cf}]/u;
+
+/**
+ * Why the `--to` names, as given, can't be printed as `name<TAB>link` lines (0070), or undefined.
+ * Each name is checked for control and format characters as given, and trimmed for the rest.
+ * The message names no name: one with a control character would act on the terminal.
+ */
+export function namesProblem(names: readonly string[]): string | undefined {
+  if (names.length > MAX_LINKS) {
+    return TOO_MANY_NAMES;
+  }
+  const seen = new Set<string>();
+  for (const given of names) {
+    if (CONTROL.test(given)) {
+      return NAME_CONTROL;
+    }
+    const name = given.trim();
+    if (name === "") {
+      return NAME_BLANK;
+    }
+    if ([...name].length > MAX_NAME) {
+      return NAME_TOO_LONG;
+    }
+    if (seen.has(name)) {
+      return NAME_TWICE;
+    }
+    seen.add(name);
+  }
+  return undefined;
 }
