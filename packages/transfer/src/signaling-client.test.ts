@@ -304,3 +304,52 @@ test("Firefox's CSP block, a thrown non-Error, fails once and retries", (t) => {
   t.mock.timers.tick(2000);
   assert.equal(created, 1);
 });
+
+// Resolves once every pending promise callback has run.
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+function watch(promise: Promise<void>) {
+  const state = { done: false };
+  void promise.then(() => {
+    state.done = true;
+  });
+  return state;
+}
+
+test("close() resolves only once the open socket's close event has run", async () => {
+  const client = connectSignaling({ url: "wss://x/signal" });
+  open();
+  const closed = watch(client.close());
+  await settle();
+  assert.equal(closed.done, false);
+  drop(1000);
+  await settle();
+  assert.equal(closed.done, true);
+});
+
+test("close() during the retry wait resolves at once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const client = connectSignaling({ url: "wss://x/signal" });
+  open();
+  drop();
+  const closed = watch(client.close());
+  await settle();
+  assert.equal(closed.done, true);
+});
+
+test("close() on a connecting socket resolves on its error", async () => {
+  const client = connectSignaling({ url: "wss://x/signal" });
+  const closed = watch(client.close());
+  await settle();
+  assert.equal(closed.done, false);
+  fake.dispatchEvent(new Event("error"));
+  await settle();
+  assert.equal(closed.done, true);
+});
+
+test("a second close() returns the same promise", () => {
+  const client = connectSignaling({ url: "wss://x/signal" });
+  open();
+  const first = client.close();
+  assert.equal(client.close(), first);
+});

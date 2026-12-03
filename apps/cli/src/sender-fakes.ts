@@ -82,7 +82,7 @@ export function fakes(): Fakes {
     onClose() {
       return () => {};
     },
-    close() {},
+    async close() {},
   };
   const receive = (message: ServerMessage) => {
     for (const listener of listeners) {

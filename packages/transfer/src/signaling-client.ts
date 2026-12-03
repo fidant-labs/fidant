@@ -40,8 +40,13 @@ export type SignalingClient = {
   onOpen(listener: () => void): () => void;
   /** Calls the listener every time a socket closes, including a failed attempt. Returns an unsubscribe function. */
   onClose(listener: (info: SignalingClose) => void): () => void;
-  /** Closes the socket and stops reconnecting. Safe to call more than once. */
-  close(): void;
+  /**
+   * Closes the socket with 1000 and stops reconnecting. Resolves once the live socket's close
+   * (or error) event has run, and at once when no socket is open, as during a retry wait. Never
+   * rejects. A second call returns the same promise. Node's WebSocket (undici) fires no close
+   * while the server never answers the close frame, so a caller that must end brings its own cap.
+   */
+  close(): Promise<void>;
 };
 
 /**
@@ -80,6 +85,8 @@ export function connectSignaling({ url, onMessage }: SignalingOptions): Signalin
   let closedByClient = false;
   let failures = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let closing: Promise<void> | undefined;
+  let closed: (() => void) | undefined;
 
   const clearListeners = () => {
     messageListeners.clear();
@@ -102,6 +109,7 @@ export function connectSignaling({ url, onMessage }: SignalingOptions): Signalin
       }
       if (closedByClient) {
         clearListeners();
+        closed?.();
         return;
       }
       const restart = code === SERVICE_RESTART || code === 1012;
@@ -183,17 +191,22 @@ export function connectSignaling({ url, onMessage }: SignalingOptions): Signalin
       };
     },
     close() {
-      if (closedByClient) {
-        return;
+      if (closing) {
+        return closing;
       }
       closedByClient = true;
       clearTimeout(retry);
       if (!socket || socket.readyState === WebSocket.CLOSED) {
         // No live socket, or one that already failed: a late error or close event reports nothing.
         clearListeners();
+        closing = Promise.resolve();
       } else {
+        closing = new Promise((resolve) => {
+          closed = resolve;
+        });
         socket.close(1000);
       }
+      return closing;
     },
   };
 }
