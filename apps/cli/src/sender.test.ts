@@ -826,7 +826,7 @@ test("a new connection on the link drops the last attempt's token, and close dro
   );
 });
 
-test("close while a resume waits for its answer settles at once and a late answer hosts nothing", async () => {
+test("close while a resume waits for its answer: nothing the server sends after close is answered", async () => {
   const h = await start(false);
   h.open();
   const { linkId } = await armed(h, "Anna", ATTEMPT, TOKEN);
@@ -837,6 +837,9 @@ test("close while a resume waits for its answer settles at once and a late answe
   assert.equal(h.closes(), 1);
   const before = h.sent.length;
   h.receive({ t: "resume", link: linkId, attempt: ATTEMPT, token: TOKEN_2 });
+  // Without the guard, the sender would refuse this join as busy.
+  h.receive({ t: "joined", link: linkId, attempt: ATTEMPT_2, iceServers: [], turn: false });
+  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(h.sent.slice(before), []);
 });
 

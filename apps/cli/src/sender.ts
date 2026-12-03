@@ -490,6 +490,12 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   }
 
   const onMessage = (message: ServerMessage) => {
+    // Once close() has started, nothing from the server counts. Node's WebSocket already drops
+    // frames after close(); this doesn't rely on that, so whatever client `connect` returns, a late
+    // `resume` can't put a token back in memory, nor a late `joined` start or refuse a connection.
+    if (closing) {
+      return;
+    }
     switch (message.t) {
       case "joined":
         dispatch({
