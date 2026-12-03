@@ -187,6 +187,8 @@ test.describe("through a server restart", () => {
     // One recipient is still connecting when the server restarts.
     const waiting = await demo.open("recipient");
     await waiting.addInitScript(stallFirstOffer);
+    // The wait below is the recipients' pages' timers, so the test moves their clocks.
+    await waiting.clock.install();
     await waiting.goto(earlyLink);
     await waiting.waitForFunction(
       () => (globalThis as { offerStalled?: boolean }).offerStalled === true,
@@ -196,20 +198,25 @@ test.describe("through a server restart", () => {
       (globalThis as HostHold).holdHost = true;
     });
     await restartServer();
-    const restarted = Date.now();
     // The other opens their link after the restart, before the sender has hosted it again.
     const opener = await demo.open("late-recipient");
+    await opener.clock.install();
     await opener.goto(lateLink);
     await expect(connecting(opener)).toBeVisible();
-    await expect
-      .poll(async () =>
-        (await messages(observed, "late-recipient", "refused", "frame-received")).map(
-          (m) => m.reason,
-        ),
-      )
-      .toContain("starting");
+    const startings = async (actor: string) =>
+      (await messages(observed, actor, "refused", "frame-received")).filter(
+        (m) => m.reason === "starting",
+      ).length;
+    await expect.poll(() => startings("late-recipient")).toBeGreaterThan(0);
     // Just over the 15 s that recipients used to wait before calling the link inactive (FID-88).
-    await opener.waitForTimeout(16_000 - (Date.now() - restarted));
+    // Each join re-arms the 30 s connect timeout, so a jump of 16 s fires none armed before it;
+    // a jump past 30 s would fire one before the retried join's answer could arrive.
+    const waitingBefore = await startings("recipient");
+    const openerBefore = await startings("late-recipient");
+    await Promise.all([waiting.clock.fastForward(16_000), opener.clock.fastForward(16_000)]);
+    // Both still join again on `starting` after the jump, so neither attempt has ended.
+    await expect.poll(() => startings("recipient")).toBeGreaterThan(waitingBefore);
+    await expect.poll(() => startings("late-recipient")).toBeGreaterThan(openerBefore);
     for (const page of [waiting, opener]) {
       await expect(connecting(page)).toBeVisible();
       await expect(page.getByText("This link isn't active")).toHaveCount(0);
