@@ -224,11 +224,13 @@ end
 `;
 const blobSha = "0123456789abcdef0123456789abcdef01234567";
 
-// Stands in for gh: answers the formula's contents, and the release by STUB_RELEASE: a file with
+// Stands in for gh: answers the formula's blob and contents, a commit, and the release by STUB_RELEASE: a file with
 // the answer, 404 or 500, the way gh prints them. Any other call fails.
 const stubGh = `#!/bin/bash
 echo "$*" >>"$STUB_LOG"
 case "$*" in
+*"-X PUT"*) echo "committed stub" ;;
+*"git/blobs/"*) cat "$STUB_BLOB" ;;
 *"contents/Formula/fidant.rb"*) cat "$STUB_CONTENTS" ;;
 *"releases/tags/"*)
   case "$STUB_RELEASE" in
@@ -447,5 +449,88 @@ test("publish accepts a published release only when its one file is this build",
     ]);
     assert.equal(two.status, 1);
     assert.doesNotMatch(readFileSync(join(dir, "gh.log"), "utf8"), /release create|PATCH|DELETE/);
+  });
+});
+
+test("publish commits the tap's formula with only its url and sha256 moved, and only when it is the formula brew installed", () => {
+  withStub("0.2.0", (run, dir) => {
+    const digest = "d".repeat(64);
+    const temp = join(dir, "temp");
+    mkdirSync(join(temp, "command"));
+    const blob = (formula: string) => {
+      const path = join(dir, "blob");
+      writeFileSync(path, `${Buffer.from(formula).toString("base64").replace(/.{60}/g, "$&\n")}\n`);
+      return path;
+    };
+    const hash = (formula: string) =>
+      createHash("sha1")
+        .update(`blob ${Buffer.byteLength(formula)}\0${formula}`)
+        .digest("hex");
+    const point = (formula: string) => {
+      const env = { STUB_BLOB: blob(formula), FORMULA_SHA: hash(formula) };
+      return run("publish", "Point the formula at the release", {
+        ...env,
+        GH_TOKEN: "stub",
+        VERSION: "0.2.0",
+        DIGEST: digest,
+      });
+    };
+    const log = join(dir, "gh.log");
+    const puts = () =>
+      readFileSync(log, "utf8")
+        .split("\n")
+        .filter((l) => l.includes("-X PUT"));
+    // The build's formula, made by formula.ts point as the build job makes it.
+    const tap = join(dir, "tap.rb");
+    const artifact = join(temp, "command/fidant.rb");
+    writeFileSync(tap, tapFormula);
+    const built = spawnSync(
+      process.execPath,
+      ["apps/cli/scripts/formula.ts", "point", tap, "0.2.0", digest, artifact],
+      { cwd: join(dir, "work"), encoding: "utf8" },
+    );
+    assert.equal(built.status, 0, built.stderr);
+    const expected = tapFormula
+      .replace(
+        /^ {2}url "[^"]*"$/m,
+        `  url "${"https://github.com/fidant-labs/homebrew-tap/releases/download/v0.2.0/fidant-0.2.0.tgz"}"`,
+      )
+      .replace(/^ {2}sha256 "[^"]*"$/m, `  sha256 "${digest}"`);
+    assert.equal(readFileSync(artifact, "utf8"), expected);
+
+    const same = point(tapFormula);
+    assert.equal(same.status, 0, same.stdout + same.stderr);
+    assert.equal(puts().length, 1);
+    assert.ok(puts()[0]?.includes(`content=${Buffer.from(expected).toString("base64")} `));
+    assert.ok(puts()[0]?.includes(`sha=${hash(tapFormula)} `));
+
+    // A formula the build changed beyond url and sha256 is never committed.
+    writeFileSync(
+      artifact,
+      expected.replace("  def install\n", '  def install\n    system "curl", "x"\n'),
+    );
+    const injected = point(tapFormula);
+    assert.equal(injected.status, 1);
+    assert.match(injected.stdout, /the build's formula is not the tap's/);
+    writeFileSync(artifact, expected);
+
+    // A blob that is not the one plan read, or a formula with a second url, is refused.
+    const wrong = run("publish", "Point the formula at the release", {
+      STUB_BLOB: blob(tapFormula),
+      FORMULA_SHA: "0".repeat(40),
+      GH_TOKEN: "stub",
+      VERSION: "0.2.0",
+      DIGEST: digest,
+    });
+    assert.equal(wrong.status, 1);
+    assert.match(wrong.stdout, /does not match its sha/);
+    const nested = tapFormula.replace(
+      "  def install\n",
+      '  resource "x" do\n    url "https://example.com/x.tgz"\n  end\n\n  def install\n',
+    );
+    const two = point(nested);
+    assert.equal(two.status, 1);
+    assert.match(two.stdout, /no single top-level url line/);
+    assert.equal(puts().length, 1);
   });
 });
