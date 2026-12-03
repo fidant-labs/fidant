@@ -337,6 +337,69 @@ test("forwards a HEAD request and records it and its response", async () => {
   }
 });
 
+test("answers the paths in `answers` itself, records them and forwards the rest", async () => {
+  const log = new RecordLog("command");
+  const body = '{"minimum":"9.0.0","current":"9.0.0"}';
+  const proxy = await startRecordingProxy({
+    upstream: upstreamOrigin,
+    ca,
+    log,
+    answers: { "/command.json": body },
+  });
+  const proxyCa = await readFile(proxy.cert, "utf8");
+  const get = (path: string) =>
+    new Promise<{ status: number | undefined; type: string | undefined; text: string }>(
+      (resolve, reject) => {
+        const req = request(`${proxy.origin}${path}`, { ca: proxyCa }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () =>
+            resolve({
+              status: res.statusCode,
+              type: res.headers["content-type"],
+              text: Buffer.concat(chunks).toString(),
+            }),
+          );
+        });
+        req.on("error", reject);
+        req.end();
+      },
+    );
+  try {
+    const upstreamSeen = seen.requests.length;
+    assert.deepEqual(await get("/command.json"), {
+      status: 200,
+      type: "application/json",
+      text: body,
+    });
+    assert.equal(seen.requests.length, upstreamSeen, "the upstream never saw it");
+    // Only the exact path: with a query, the request goes on to the upstream.
+    assert.equal((await get("/command.json?x=1")).status, 204);
+    assert.deepEqual(seen.requests.slice(upstreamSeen), [
+      { method: "GET", url: "/command.json?x=1", host: new URL(upstreamOrigin).host },
+    ]);
+    const records = await log.records();
+    assert.deepEqual(
+      records.map((record) => [
+        record.type,
+        record.url,
+        record.type === "response" ? record.status : record.type === "request" && record.method,
+      ]),
+      [
+        ["request", `${proxy.origin}/command.json`, "GET"],
+        ["response", `${proxy.origin}/command.json`, 200],
+        ["request", `${proxy.origin}/command.json?x=1`, "GET"],
+        ["response", `${proxy.origin}/command.json?x=1`, 204],
+      ],
+    );
+    const answered = records[1];
+    assert.ok(answered?.type === "response");
+    assert.equal(answered.headers["content-type"], "application/json");
+  } finally {
+    await proxy.close();
+  }
+});
+
 test("close() ends open sockets and removes the certificate", async () => {
   const { proxy, log, proxyCa } = await proxied();
   const ws = await connect(proxy, proxyCa);

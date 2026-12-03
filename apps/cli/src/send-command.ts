@@ -1,10 +1,12 @@
-// The terminal side of `fidant <file>` without the menu (-y): prints the link on stdout and status and
-// progress on stderr, and turns the outcome into an exit code. For a secret text it prints no
-// progress, since that would show the secret's length, and never the secret itself.
+// The terminal side of `fidant <file>` without the menu (--print-links, 0061): prints the link
+// on stdout and status and progress on stderr, and turns the outcome into an exit code. For a
+// secret text it prints no progress, since that would show the secret's length, and never the
+// secret itself.
 
+import { EXIT } from "./exit-codes.ts";
 import { formatBytes } from "./menu-view.ts";
 import { printable } from "./printable.ts";
-import { send } from "./send.ts";
+import { type SendOutcome, send } from "./send.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
 
 /** Where the command writes: the link to `out`, everything else to `err`. */
@@ -53,7 +55,8 @@ export async function runSend(
     log,
     ...(options.sender && { sender: options.sender }),
     onLink(url) {
-      // The link carries the recipient's key (FID-516): it goes to stdout only, once.
+      // The link carries the recipient's key: it goes to stdout only, once, and only with
+      // --print-links into a pipe or a file (0061, link-output.ts).
       out(url);
       log("Send this link to the recipient. Waiting for them to open it…");
     },
@@ -74,24 +77,40 @@ export async function runSend(
   if (err.isTTY && !secret) {
     err.write("\n");
   }
+  log(messageFor(outcome, what));
+  return exitCodeFor(outcome);
+}
+
+/** The stderr line for each outcome; `what` is "file" or "secret". */
+function messageFor(outcome: SendOutcome, what: string): string {
   switch (outcome) {
     case "delivered":
-      log("Delivered: the recipient's checksum matches.");
-      return 0;
+      return "Delivered: the recipient's checksum matches.";
     case "declined":
-      log(`The recipient declined the ${what}.`);
-      return 1;
+      return `The recipient declined the ${what}.`;
     case "mismatch":
-      log("The recipient's checksum did not match.");
-      return 1;
+      return "The recipient's checksum did not match.";
     case "timeout":
-      log(`Nobody took the ${what} in time.`);
-      return 1;
+      return `Nobody took the ${what} in time.`;
     case "unsendable":
-      log(UNSENDABLE);
-      return 1;
+      return UNSENDABLE;
     case "failed":
-      log("The transfer failed.");
-      return 1;
+      return "The transfer failed.";
+  }
+}
+
+/** The exit code for each outcome without the menu (docs/decisions/0057-command-exit-codes.md). */
+export function exitCodeFor(outcome: SendOutcome): number {
+  switch (outcome) {
+    case "delivered":
+      return EXIT.delivered;
+    case "declined":
+      return EXIT.declined;
+    case "mismatch":
+    case "unsendable":
+    case "failed":
+      return EXIT.failed;
+    case "timeout":
+      return EXIT.timeout;
   }
 }

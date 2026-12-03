@@ -46,6 +46,12 @@ export interface RecordingProxyOptions {
   ca: string | Buffer;
   /** Where the proxy adds its records, with "sent" meaning from the client to the upstream. */
   log: RecordLog;
+  /**
+   * Bodies the proxy answers itself, with 200 and `application/json`, for requests whose path
+   * and query are exactly a key, such as `/command.json`. Such a request never reaches the
+   * upstream, and it and its answer are recorded like any other.
+   */
+  answers?: Readonly<Record<string, string>>;
 }
 
 export interface RecordingProxy {
@@ -65,7 +71,7 @@ export interface RecordingProxy {
  */
 export async function startRecordingProxy(options: RecordingProxyOptions): Promise<RecordingProxy> {
   const upstream = new URL(options.upstream);
-  const { ca, log } = options;
+  const { ca, log, answers = {} } = options;
   const dir = await mkdtemp(join(tmpdir(), "fidant-e2e-proxy-"));
   const certPath = join(dir, "proxy.crt");
   const keyPath = join(dir, "proxy.key");
@@ -122,6 +128,17 @@ export async function startRecordingProxy(options: RecordingProxyOptions): Promi
         req.on("close", record);
       }),
     );
+    const answer = Object.hasOwn(answers, req.url ?? "/") ? answers[req.url ?? "/"] : undefined;
+    if (answer !== undefined) {
+      const headers = {
+        "content-type": "application/json",
+        "content-length": String(Buffer.byteLength(answer)),
+      };
+      req.resume();
+      log.add({ type: "response", time: now(), url, status: 200, headers });
+      res.writeHead(200, headers).end(answer);
+      return;
+    }
     const forward = httpsRequest(
       {
         host: upstream.hostname,

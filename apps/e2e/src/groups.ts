@@ -4,6 +4,7 @@
 // file-name order, so src/spec-order.test.ts's rule holds for each group as for the whole run.
 export const groups = {
   transfer: [
+    "cli-floor.spec.ts",
     "cli-handoff.spec.ts",
     "cli-relay.spec.ts",
     "cli-send.spec.ts",
@@ -25,6 +26,7 @@ export const groups = {
   ],
   pages: [
     "how.spec.ts",
+    "loading.spec.ts",
     "menu.spec.ts",
     "pages.spec.ts",
     "sent-by-email.spec.ts",

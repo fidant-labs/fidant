@@ -1,6 +1,6 @@
-// Checks that the Fidant server answers before the command starts, so a wrong
-// origin or an untrusted certificate gets a clear message instead of a
-// signaling socket that keeps reconnecting.
+// Says why the Fidant origin can't be reached, so a wrong origin or an untrusted
+// certificate gets a clear message instead of a signaling socket that keeps
+// reconnecting. floor.ts and signaling.ts use it when their fetch fails.
 
 const CERTIFICATE = new Set([
   "DEPTH_ZERO_SELF_SIGNED_CERT",
@@ -36,20 +36,4 @@ export function errorCode(error: unknown): string | undefined {
     : (error as Error).name === "TimeoutError"
       ? "timeout"
       : undefined;
-}
-
-export async function checkReach(
-  origin: string,
-  fetcher: typeof fetch = fetch,
-): Promise<string | undefined> {
-  try {
-    await fetcher(origin, {
-      method: "HEAD",
-      redirect: "manual",
-      signal: AbortSignal.timeout(10_000),
-    });
-    return undefined;
-  } catch (error) {
-    return reachProblem(origin, errorCode(error));
-  }
 }

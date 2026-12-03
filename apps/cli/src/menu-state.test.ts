@@ -145,6 +145,43 @@ test("while sending: copy, show, remove and add act on the selected recipient", 
   ]);
 });
 
+test("+ does what a does, in setup and while sending", () => {
+  const plus: Key = { char: "+" };
+  const setupStates = [
+    initialMenu(),
+    initialMenu(["Anna"], true, { from: "Bo", file }),
+    { ...initialMenu(["Anna", "Erik"]), cursor: 2 },
+  ];
+  for (const start of setupStates) {
+    assert.deepEqual(press(start, plus), press(start, { char: "a" }));
+    const added = (key: Key) => keys(start, [key, ...type("Zed"), "enter", "down", "enter"]);
+    assert.deepEqual(added(plus), added({ char: "a" }));
+  }
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: ["l1"] };
+  for (const before of [[], [{ char: "s" }], [{ char: "q" }], [{ char: "d" }]] as Key[][]) {
+    const viaA = keys(sending, [...before, { char: "a" }, ...type("Zed"), "enter"], view);
+    const viaPlus = keys(sending, [...before, plus, ...type("Zed"), "enter"], view);
+    assert.deepEqual(viaPlus, viaA);
+  }
+  assert.deepEqual(keys(sending, [plus, ...type("Zed"), "enter"], view).commands, [
+    { type: "add", name: "Zed" },
+  ]);
+});
+
+test("+ in a name being typed is part of the name", () => {
+  const setup = keys(initialMenu(), [{ char: "+" }, ...type("C++ box"), "enter"]);
+  assert.deepEqual(setup.state.names, ["C++ box"]);
+  const from = keys(initialMenu([], false, { file }), ["down", "enter", ...type("A+B"), "enter"]);
+  assert.equal(from.state.from, "A+B");
+  assert.equal(from.state.editing, undefined);
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1"], names: ["Anna"], active: [] };
+  assert.deepEqual(keys(sending, [{ char: "a" }, ...type("+1"), "enter"], view).commands, [
+    { type: "add", name: "+1" },
+  ]);
+});
+
 test("while sending the From name can't change", () => {
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0, from: "Anna" };
   const view = { linkIds: ["l1"], names: [""], active: [] };

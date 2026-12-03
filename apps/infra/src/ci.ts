@@ -1,7 +1,8 @@
-import { Duration, Stack, type StackProps } from "aws-cdk-lib";
+import { DefaultStackSynthesizer, Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as iam from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
 import {
+  deployBoundary,
   euPagesBucket,
   imageRepository,
   releaseRoleName,
@@ -18,7 +19,10 @@ export type CiStackProps = StackProps & { release?: boolean };
 
 export class CiStack extends Stack {
   constructor(scope: Construct, id: string, props: CiStackProps) {
-    super(scope, id, props);
+    super(scope, id, {
+      ...props,
+      synthesizer: new DefaultStackSynthesizer({ qualifier: "fidantci" }),
+    });
 
     const github = new iam.OidcProviderNative(this, "GitHub", {
       url: `https://${issuer}`,
@@ -36,10 +40,15 @@ export class CiStack extends Stack {
       }),
     });
 
+    const iamArn = (path: string) => `arn:aws:iam::${this.account}:${path}`;
     role.addToPolicy(
       new iam.PolicyStatement({
         actions: ["sts:AssumeRole"],
-        resources: [`arn:aws:iam::${this.account}:role/cdk-hnb659fds-*`],
+        resources: ["deploy", "file-publishing"].flatMap((kind) =>
+          ["eu-north-1", "us-east-1"].map((region) =>
+            iamArn(`role/cdk-hnb659fds-${kind}-role-${this.account}-${region}`),
+          ),
+        ),
       }),
     );
 
@@ -103,5 +112,137 @@ export class CiStack extends Stack {
         release.addToPolicy(statement);
       }
     }
+
+    const boundary = iamArn(`policy/${deployBoundary}`);
+    const deny = (props: iam.PolicyStatementProps) =>
+      new iam.PolicyStatement({ effect: iam.Effect.DENY, resources: ["*"], ...props });
+    new iam.ManagedPolicy(this, "DeployBoundary", {
+      managedPolicyName: deployBoundary,
+      statements: [
+        new iam.PolicyStatement({ actions: ["*"], resources: ["*"] }),
+        deny({
+          // Leave out actions without iam:PermissionsBoundary, such as DeleteUser: a negated operator matches an absent key.
+          actions: [
+            "iam:CreateRole",
+            "iam:CreateUser",
+            "iam:PutRolePolicy",
+            "iam:AttachRolePolicy",
+            "iam:DetachRolePolicy",
+            "iam:DeleteRolePolicy",
+            "iam:PutUserPolicy",
+            "iam:AttachUserPolicy",
+            "iam:DetachUserPolicy",
+            "iam:DeleteUserPolicy",
+            "iam:PutRolePermissionsBoundary",
+            "iam:PutUserPermissionsBoundary",
+            "iam:UpdateAssumeRolePolicy",
+            "iam:UpdateRole",
+            "iam:UpdateRoleDescription",
+            "iam:DeleteRole",
+          ],
+          conditions: { StringNotEquals: { "iam:PermissionsBoundary": boundary } },
+        }),
+        deny({
+          actions: ["iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary"],
+        }),
+        deny({
+          actions: [
+            "iam:CreatePolicyVersion",
+            "iam:DeletePolicy",
+            "iam:DeletePolicyVersion",
+            "iam:SetDefaultPolicyVersion",
+          ],
+          resources: [boundary],
+        }),
+        deny({
+          notActions: ["iam:Get*", "iam:List*", "iam:PassRole"],
+          resources: [
+            iamArn("role/fidant-*"),
+            iamArn("role/cdk-*"),
+            iamArn("role/OrganizationAccountAccessRole"),
+            iamArn("role/aws-reserved/*"),
+          ],
+        }),
+        deny({
+          actions: ["iam:PassRole", "s3:*", "ecr:*", "ssm:*"],
+          resources: [
+            iamArn("role/cdk-fidantci-*"),
+            "arn:aws:s3:::cdk-fidantci-*",
+            `arn:aws:ecr:*:${this.account}:repository/cdk-fidantci-*`,
+            `arn:aws:ssm:*:${this.account}:parameter/cdk-bootstrap/fidantci/*`,
+          ],
+        }),
+        deny({
+          notActions: [
+            "cloudformation:Describe*",
+            "cloudformation:Get*",
+            "cloudformation:List*",
+            "cloudformation:Detect*",
+          ],
+          resources: ["FidantCi", "CDKToolkit", "CDKToolkitFidantCi"].map(
+            (stack) => `arn:aws:cloudformation:*:${this.account}:stack/${stack}/*`,
+          ),
+        }),
+        deny({
+          actions: ["cloudformation:CreateStackRefactor", "cloudformation:ExecuteStackRefactor"],
+        }),
+        deny({
+          actions: [
+            "iam:CreateAccessKey",
+            "iam:CreateLoginProfile",
+            "iam:UpdateLoginProfile",
+            "iam:CreateServiceSpecificCredential",
+            "iam:ResetServiceSpecificCredential",
+            "iam:UploadSSHPublicKey",
+            "iam:UploadSigningCertificate",
+            "iam:UpdateAccessKey",
+            "iam:UpdateServiceSpecificCredential",
+            "iam:UpdateSSHPublicKey",
+            "iam:UpdateSigningCertificate",
+          ],
+        }),
+        deny({
+          actions: [
+            "organizations:*",
+            "account:CloseAccount",
+            "account:ReopenAccount",
+            "account:PutAlternateContact",
+            "account:DeleteAlternateContact",
+            "account:PutContactInformation",
+            "account:PutAccountName",
+            "account:EnableRegion",
+            "account:DisableRegion",
+            "account:StartPrimaryEmailUpdate",
+            "account:AcceptPrimaryEmailUpdate",
+            "iam:CreateAccountAlias",
+            "iam:DeleteAccountAlias",
+            "iam:UpdateAccountPasswordPolicy",
+            "iam:DeleteAccountPasswordPolicy",
+            "iam:UpdateAccountEmailAddress",
+            "iam:UpdateAccountName",
+            "iam:PutAccountProperties",
+          ],
+        }),
+        deny({
+          actions: [
+            "iam:*OpenIDConnectProvider*",
+            "iam:*SAMLProvider*",
+            "rolesanywhere:*",
+            "cognito-identity:*",
+            "iot:CreateRoleAlias",
+            "iot:UpdateRoleAlias",
+            "transfer:*",
+          ],
+        }),
+        deny({
+          actions: ["s3:*"],
+          resources: [
+            `arn:aws:s3:*:${this.account}:accesspoint/*`,
+            `arn:aws:s3::${this.account}:accesspoint/*`,
+            `arn:aws:s3-object-lambda:*:${this.account}:accesspoint/*`,
+          ],
+        }),
+      ],
+    });
   }
 }

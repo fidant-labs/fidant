@@ -41,17 +41,17 @@ const BOUNDS = /--wait must be at least 1 second and at most 35791 minutes/;
 
 test("the command rejects a --wait the timer would overflow", async () => {
   const result = await run(["--browser", "--no-open", "--wait", "40000", main]);
-  assert.equal(result.code, 1);
+  assert.equal(result.code, 2);
   assert.match(result.stderr, BOUNDS);
 });
 
 test("the command rejects a --wait under a second, with --browser and when sending", async () => {
   for (const args of [
     ["--browser", "--no-open", "--wait", "0.001", main],
-    ["-y", "--wait", "0.016", main],
+    ["-y", "--print-links", "--wait", "0.016", main],
   ]) {
     const result = await run(args);
-    assert.equal(result.code, 1, args.join(" "));
+    assert.equal(result.code, 2, args.join(" "));
     assert.match(result.stderr, BOUNDS);
   }
 });

@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { parseRecipientLocation } from "@fidant/transfer/link";
-import { runSend, UNSENDABLE } from "./send-command.ts";
+import { EXIT } from "./exit-codes.ts";
+import type { SendOutcome } from "./send.ts";
+import { exitCodeFor, runSend, UNSENDABLE } from "./send-command.ts";
 import type { SenderInput } from "./sender.ts";
 import { acceptingChannel, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
@@ -51,7 +53,7 @@ for (const isTTY of [false, true]) {
     });
     await linked;
     t.mock.timers.tick(WAIT_MS);
-    assert.equal(await code, 1);
+    assert.equal(await code, EXIT.timeout);
 
     assert.equal(out.length, 1, "stdout is exactly one line");
     const link = out[0] as string;
@@ -119,11 +121,11 @@ function assertNoSecret(err: string) {
 }
 
 for (const isTTY of [false, true]) {
-  test(`a secret on a connection too small for it exits 1 with the unsendable message${isTTY ? " (a terminal)" : ""}`, async (t) => {
+  test(`a secret on a connection too small for it exits 21 with the unsendable message${isTTY ? " (a terminal)" : ""}`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const run = await joined({ text: SECRET }, isTTY);
     run.peer.onOpen?.(silentChannel(), openInfo("direct", 16384));
-    assert.equal(await run.code, 1);
+    assert.equal(await run.code, EXIT.failed);
     assert.equal(
       UNSENDABLE,
       "The secret wasn't sent, because its length would have shown on this connection.",
@@ -137,7 +139,7 @@ for (const isTTY of [false, true]) {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const run = await joined({ text: SECRET }, isTTY);
     run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, 0, 0, "decline"), openInfo());
-    assert.equal(await run.code, 1);
+    assert.equal(await run.code, EXIT.declined);
     assert.match(run.err.text, /The recipient declined the secret\.\n$/);
     assertNoSecret(run.err.text);
   });
@@ -147,7 +149,7 @@ test("a declined file still says the file", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const run = await joined({ path: join(dir, "file.txt") }, false);
   run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, 0, 0, "decline"), openInfo());
-  assert.equal(await run.code, 1);
+  assert.equal(await run.code, EXIT.declined);
   assert.match(run.err.text, /The recipient declined the file\.\n$/);
 });
 
@@ -156,7 +158,30 @@ test("a secret nobody takes says the secret", async (t) => {
   const run = await joined({ text: SECRET }, true);
   run.peer.onClose?.("channel-closed");
   t.mock.timers.tick(WAIT_MS);
-  assert.equal(await run.code, 1);
+  assert.equal(await run.code, EXIT.timeout);
   assert.match(run.err.text, /Nobody took the secret in time\.\n$/);
   assertNoSecret(run.err.text);
+});
+
+test("each ending without the menu has its own exit code (0057)", () => {
+  const codes: Record<SendOutcome, number> = {
+    delivered: 0,
+    declined: 20,
+    mismatch: 21,
+    unsendable: 21,
+    failed: 21,
+    timeout: 124,
+  };
+  for (const [outcome, code] of Object.entries(codes)) {
+    assert.equal(exitCodeFor(outcome as SendOutcome), code, outcome);
+  }
+});
+
+test("a recipient on another frame version exits 21", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await joined({ path: join(dir, "file.txt") }, false);
+  run.peer.onClose?.("peer-outdated", "", undefined);
+  assert.equal(await run.code, EXIT.failed);
+  assert.match(run.err.text, /The transfer failed\.\n$/);
+  assert.equal(run.out.length, 1);
 });
