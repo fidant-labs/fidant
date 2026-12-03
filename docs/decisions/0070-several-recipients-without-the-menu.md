@@ -78,7 +78,7 @@ Without the menu, with `--print-links`, `--to` names one or more recipients. The
 ### What it amends
 
 - 0057's table, rows 0, 20, 21 and 124: without the menu, 0 means every recipient's checksum matched. 20 means a recipient declined and none failed. 21 means a recipient's transfer failed. 124 means `--wait` ran out on a recipient while it was idle, and no recipient declined or failed. A run with one recipient reads as before.
-- 0057's row for code 2: "`--to` without the menu" is gone; without the menu, `--to` needs `--print-links`, like every run. The row gains the name refusals under "Names".
+- 0057's row for code 2: "`--to` without the menu, `--wait` with it" now reads "`--wait` with the menu"; without the menu, `--to` needs `--print-links`, like every run. The row gains the name refusals under "Names".
 - 0057's Consequences bullet on FID-612: this record decides it.
 - 0061's "Until FID-612 merges" sentence, its refusal of `--to` with `--print-links` and that refusal in its list for code 2: `--to` works with `--print-links`, under "Names".
 - 0061's help introduction: "With --print-links it opens no menu: it prints one link on stdout, or one name<TAB>link line per --to, and sends each link to whoever opens it first."
