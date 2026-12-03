@@ -59,7 +59,7 @@ const handoffPageHeaders = {
 
 /** Lowercase segments only, so a redirect built from it can never name another host. */
 const pagePath = /^(?:\/[a-z]+(?:-[a-z]+)*)*\/?$/;
-const moved: Record<string, string> = {
+export const moved: Readonly<Record<string, string>> = {
   "/technical": "/how",
   "/secret": "/send/secret",
   "/sv/hemlighet": "/sv/skicka/hemlighet",

@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { HANDOFF_PAGES } from "@fidant/protocol";
-// ponytail: relative import, not a workspace dependency on the server, for two functions.
-import { serveRelays, serveStatic } from "../../server/src/server.ts";
+// ponytail: relative import, not a workspace dependency on the server, for two functions and its redirects.
+import { moved, serveRelays, serveStatic } from "../../server/src/server.ts";
 import {
   type EdgeAnswer,
   edgeAnswer,
@@ -310,6 +310,7 @@ test("the function passes /relay-secret/ exactly when the server hands out a sec
 
 test("the function and the server redirect every moved path to the same page", async () => {
   assert.ok(Object.keys(edgeMoved).length > 0);
+  assert.deepEqual(moved, edgeMoved);
   for (const [path, location] of Object.entries(edgeMoved)) {
     for (const target of [path, `${path}/?a=1`]) {
       const expected = target === path ? location : `${location}?a=1`;

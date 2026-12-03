@@ -60,11 +60,21 @@ test.describe("without JavaScript", () => {
         page.locator("footer").getByRole("link", { name: h1, exact: true }),
         path,
       ).toHaveAttribute("href", path);
+      // The footer's one Apps link replaced the separate Slack and command links.
+      await expect(
+        page.locator("footer").getByRole("link", { name: /Slack|fidant command|Kommandot fidant/ }),
+        path,
+      ).toHaveCount(0);
       for (const [name, href] of links) {
         await expect(
           page.locator("main").getByRole("link", { name, exact: true }),
           path,
         ).toHaveAttribute("href", href);
+      }
+      // Each link's text is its page's heading, so the moved pages show their own content.
+      for (const [name, href] of links) {
+        await page.goto(href);
+        await expect(page.locator("main h1"), href).toHaveText(name);
       }
     }
   });

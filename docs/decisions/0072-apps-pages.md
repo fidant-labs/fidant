@@ -49,18 +49,20 @@ This record amends 0032 (`0032-slack-and-mattermost-commands.md`): read its "The
 
 ### Replacements to 0032
 
+- In "The commands", the page that lists all three is `/apps/slack`, not `/slack`.
 - In "The install", `/slack` (`/sv/slack`) reads `/apps/slack` (`/sv/appar/slack`), `/slack/installed` reads `/apps/slack/installed`, `/slack/not-installed` reads `/apps/slack/not-installed`, `/sv/slack/installerad` reads `/sv/appar/slack/installerad`, and `/sv/slack/inte-installerad` reads `/sv/appar/slack/inte-installerad`. The same holds in its Consequences.
 - In its Runbook, step 5's check must print `302 https://fidant.se/apps/slack/not-installed`, not `302 https://fidant.se/slack/not-installed`. The check that follows it reads: "Add to Slack" on `/apps/slack`, then Allow in a workspace, landing on `/apps/slack/installed`, and `/fidant` answering there prove that the client secret matches the app's.
 
 ## Consequences
 
-- The merge's infra deploy (`deploy-infra.yml`, which deploys the new edge function) and its release (`release.yml`, which uploads the new pages and, because `server.ts` changed, a new signaling image) run in no fixed order (0023). Until both have ended, an install's result page can be a 404:
-  - When the release comes first, the container sends the browser to `/apps/slack/installed`, which the old edge function doesn't know, so it gets the 404 page.
-  - When the infra deploy comes first, the new function redirects `/slack/installed` to `/apps/slack/installed`, whose file the bucket doesn't hold yet, so it gets the bucket's bare 404, which CloudFront keeps for 10 seconds.
+- The merge's infra deploy (`deploy-infra.yml`, which deploys the new edge function) and its release (`release.yml`, which uploads the new pages and, because `server.ts` changed, a new signaling image) run in no fixed order (0023). Until both have ended, the moved pages and `/apps` can be a 404, and so can an install's result page:
+  - When the release comes first, the old edge function doesn't know the new addresses, so `/apps`, `/apps/cli`, `/apps/slack` and the rest get the 404 page. That includes the container sending the browser to `/apps/slack/installed`, and the footer's "Apps" link. The old addresses still serve their old pages.
+  - When the infra deploy comes first, the new function redirects all 8 old addresses to new ones whose files the bucket doesn't hold yet, and sends the new addresses to files the bucket doesn't hold yet, so both get the bucket's bare 404, which CloudFront keeps for 10 seconds.
   - The install itself succeeds either way: the container finishes it before it sends the browser on. This was accepted for FID-655, so the change ships in one pull request.
 - CloudFront caches no answer the edge function makes itself, so the redirects take effect when the function goes live. The release invalidates `/*`, so edges then fetch the new pages.
 - The release uploads with `aws s3 cp --recursive` and no `--delete`, so the old pages' files stay in the bucket. Nothing serves them: the function redirects their addresses before it looks for a file.
-- The edge function is at 10,207 of its 10,240 bytes (`apps/infra/src/edge.test.ts`), leaving almost no room for the next page or redirect. FID-658 tracks making room.
+- Browsers keep a 301 with no `Cache-Control` for as long as they like, so this can't be undone by a revert: after one, a browser that kept `/cli` → `/apps/cli` would get a 404. Undoing it is a forward change that keeps the `/apps` addresses working, as pages or as redirects back.
+- The edge function is at 10,207 of its 10,240 bytes (`apps/infra/src/edge.test.ts`), leaving almost no room for the next page or redirect, so FID-658 comes before the next page is added.
 
 ## Runbook
 
