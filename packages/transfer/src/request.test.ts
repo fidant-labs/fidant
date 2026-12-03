@@ -100,6 +100,7 @@ test("parseRequestLocation refuses anything that is not a request link", async (
   for (const [pathname, fragment] of [
     [`/r/${linkId}`, hash],
     [`/a/${linkId}A`, hash],
+    [`/a/${"B".repeat(22)}`, hash],
     [`/a/${linkId}/x`, hash],
     [`/a/`, hash],
     [`/a/${linkId}`, ""],

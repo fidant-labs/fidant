@@ -33,7 +33,7 @@ import { createLinkId } from "./link.ts";
 
 export const REQUEST_INFO = "fidant/v1/request";
 export const PUBLIC_KEY_BYTES = 65;
-export const FINGERPRINT_BYTES = 16;
+const FINGERPRINT_BYTES = 16;
 const PUBLIC_KEY_PATTERN = /^[A-Za-z0-9_-]{87}$/;
 const SHARED_BITS = 256;
 const SECRET_BITS = 256;
@@ -72,6 +72,11 @@ function decodePublicKey(publicKey: unknown): Uint8Array<ArrayBuffer> | undefine
   return bytes?.length === PUBLIC_KEY_BYTES && bytes[0] === 0x04 ? bytes : undefined;
 }
 
+/** Decodes a link ID's 16 bytes, or undefined unless it is canonical base64url. */
+function decodeLinkId(linkId: unknown): Uint8Array<ArrayBuffer> | undefined {
+  return isLinkId(linkId) ? decodeBase64url(linkId) : undefined;
+}
+
 /**
  * Reads the link ID and public key from a request page location (`/a/<linkId>` plus
  * `#<public key>`). Returns undefined if either is malformed. Whether the key is a point on the
@@ -83,7 +88,7 @@ export function parseRequestLocation(location: {
 }): { linkId: string; publicKey: string } | undefined {
   const match = /^\/a\/([^/]+)\/?$/.exec(location.pathname);
   const linkId = match?.[1];
-  if (!isLinkId(linkId)) {
+  if (!linkId || !decodeLinkId(linkId)) {
     return undefined;
   }
   const publicKey = location.hash.startsWith("#") ? location.hash.slice(1) : "";
@@ -101,7 +106,7 @@ export async function deriveRequestSecret(
   linkId: string,
   otherPublicKey: string,
 ): Promise<string> {
-  const salt = isLinkId(linkId) ? decodeBase64url(linkId) : undefined;
+  const salt = decodeLinkId(linkId);
   if (!salt) {
     throw new Error("invalid link ID");
   }
