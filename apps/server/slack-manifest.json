@@ -35,6 +35,7 @@
     ]
   },
   "oauth_config": {
+    "redirect_urls": ["https://sto.signal.fidant.se/slack/oauth"],
     "scopes": {
       "bot": ["commands"]
     }

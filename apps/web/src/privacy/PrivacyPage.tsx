@@ -10,7 +10,7 @@ const h2 = "mb-3 text-[1.25rem] font-bold";
 // source of truth, checked against apps/server/src/signaling.ts and apps/server/src/mail.ts.
 // The text lives in i18n/site-en.ts and i18n/site-sv.ts under `privacy`.
 
-function Facts({ rows }: { rows: ReadonlyArray<readonly [string, string]> }) {
+export function Facts({ rows }: { rows: ReadonlyArray<readonly [string, string]> }) {
   return (
     <Card>
       <CardContent>

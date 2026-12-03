@@ -30,6 +30,7 @@ export const groups = {
     "menu.spec.ts",
     "pages.spec.ts",
     "sent-by-email.spec.ts",
+    "slack-install.spec.ts",
     "slack-post.spec.ts",
     "slack.spec.ts",
     "smoke.spec.ts",

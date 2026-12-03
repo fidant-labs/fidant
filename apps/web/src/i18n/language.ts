@@ -1,5 +1,7 @@
 // Which language the page shows: chosen in this browser, and named by the page's path (/sv for Swedish).
 
+import { SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE } from "@fidant/protocol";
+
 export type Lang = "sv" | "en";
 
 /** Each language's own name, so people find theirs whatever language is showing. */
@@ -57,6 +59,9 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/privacy": "/integritet",
   "/security": "/sakerhet",
   "/terms": "/villkor",
+  "/slack": "/slack",
+  [SLACK_INSTALLED_PAGE]: "/slack/installerad",
+  [SLACK_NOT_INSTALLED_PAGE]: "/slack/inte-installerad",
 };
 
 const ENGLISH_PATHS: Readonly<Record<string, string>> = Object.fromEntries(
