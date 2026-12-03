@@ -38,6 +38,13 @@ test("setup shows the relay choice, the recipients and the start button", () => 
   assert.match(text, /Start sending/);
 });
 
+test("setup with the relay unticked says the menu asks per link", () => {
+  const text = render({ menu: initialMenu(["Anna"], false), file, style: plain, upgrade }).join(
+    "\n",
+  );
+  assert.match(text, /› Relay\s+\( \) Ask when a link can't connect directly/);
+});
+
 test("the From row shows the sender's name, and its line while typing", () => {
   const menu = initialMenu([], false, { from: "Anna" });
   assert.match(render({ menu, file, style: plain, upgrade }).join("\n"), /^ {2}From\s+Anna$/m);
@@ -92,8 +99,43 @@ test("a stalled recipient with the relay off says why", () => {
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
   assert.match(
     render({ menu, file, sender, style: plain, upgrade }).join("\n"),
-    /no direct route, and the relay is off/,
+    /no direct route, and our relay isn't available/,
   );
+});
+
+test("a link that asks for our relay says so, and only its row and the footer name the key", () => {
+  const anna = recipient("Anna", { status: "waiting", ask: "attempt-1" });
+  const sender = { recipients: [anna, recipient("Erik", { status: "waiting" })] };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const lines = render({ menu, file, sender, style: plain, upgrade });
+  assert.ok(lines.some((line) => /^› Anna\s+no direct route · r allows our relay$/.test(line)));
+  assert.ok(lines.some((line) => /^ {2}Erik\s+waiting for them to open the link$/.test(line)));
+  assert.ok(
+    lines.includes(
+      "  ↑↓ move · c copy link · s show link · r allow relay · a/+ add · d remove · q quit",
+    ),
+  );
+  assert.ok(lines.includes("  Our relay: asked per link"));
+  // The status alone, as a summary would use it, names no key.
+  assert.equal(
+    recipientStatus(anna, file.size, undefined, plain, false, "file", upgrade),
+    "no direct route",
+  );
+});
+
+test("no row asks: the footer names no r", () => {
+  const sender = { recipients: [recipient("Anna", { status: "waiting" })] };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const text = render({ menu, file, sender, style: plain, upgrade }).join("\n");
+  assert.doesNotMatch(text, /\br allow/);
+});
+
+test("once allowed, the link waits for them to connect through the relay", () => {
+  const sender = { recipients: [recipient("Anna", { status: "waiting", relay: true })] };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const text = render({ menu, file, sender, style: plain, upgrade }).join("\n");
+  assert.match(text, /Anna\s+no direct route; waiting for them to connect through the relay$/m);
+  assert.doesNotMatch(text, /r allow/);
 });
 
 test("the relay fallback reads as such", () => {
