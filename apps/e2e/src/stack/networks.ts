@@ -343,7 +343,7 @@ export async function startCommand(
     [
       ...compose,
       // CI is cleared: the harness reads stdout itself through a pipe, which the command refuses
-      // to print into when CI is set (decision 0057).
+      // to print into when CI is set (decision 0061).
       ...["exec", "-T", "-e", `NODE_EXTRA_CA_CERTS=${inside}/cert.pem`, "-e", "CI=", service],
       // Writes its PID first, so stop() can kill it inside the container.
       ...["sh", "-c", 'echo $$ > "$0/pid" && exec "$@"', inside],

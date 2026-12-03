@@ -37,7 +37,7 @@
 // before anything is sent, and `minChunkBytes` so sendFile refuses one too.
 //
 // Nothing here prints the file's content, the secret text or a key. The links
-// carry their secrets; the views decide what to do with them (0057).
+// carry their secrets; the views decide what to do with them (0061).
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";

@@ -2,14 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
-import {
-  LANGUAGE_NAMES,
-  localizedPath,
-  MESSAGES,
-  pathLanguage,
-  SWEDISH_PATHS,
-} from "./src/i18n/language.ts";
-import { pageHtml } from "./src/i18n/preview.ts";
+import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./src/i18n/language.ts";
+import { MESSAGES, pageHtml } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
 import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
 import { llmsTxt, pageUrl, sitemap } from "./src/site-files.ts";
@@ -63,6 +57,29 @@ export default defineConfig({
           throw new Error("pages: expected index.html in the bundle");
         }
         const shell = index.source;
+        /** The script files of these modules and of what they import, apart from those the shell loads. */
+        const preload = (...modules: string[]): string[] => {
+          const files = new Set<string>();
+          const add = (file: string) => {
+            if (!files.has(file) && !shell.includes(`/${file}"`)) {
+              files.add(file);
+              const chunk = bundle[file];
+              for (const next of chunk?.type === "chunk" ? chunk.imports : []) {
+                add(next);
+              }
+            }
+          };
+          for (const module of modules) {
+            const chunk = Object.values(bundle).find(
+              (c) => c.type === "chunk" && c.facadeModuleId === join(root, "src", module),
+            );
+            if (!chunk) {
+              throw new Error(`pages: no chunk of its own for src/${module}`);
+            }
+            add(chunk.fileName);
+          }
+          return [...files].map((file) => `/${file}`);
+        };
         const emit = (fileName: string, source: string) =>
           this.emitFile({ type: "asset", fileName, source });
         const prepaint = this.emitFile({
@@ -97,9 +114,28 @@ export default defineConfig({
                 throw new Error(`pages: ${path} has no Swedish address in SWEDISH_PATHS`);
               }
               const sv = lang === "en" ? localizedPath(path, "sv") : undefined;
+              // The modules App's loadRoute loads for this path, and the page's language.
+              const route = path.startsWith("/send")
+                ? ["send/SendPage.tsx"]
+                : path.startsWith("/how")
+                  ? ["how/HowPage.tsx"]
+                  : [];
+              const text = [
+                `i18n/site-${lang}.ts`,
+                ...(path.startsWith("/how") ? [`i18n/${lang}.ts`] : []),
+              ];
+              const routeFiles = preload(...route);
               emit(
                 `pages${local === "/" ? "" : local}/index.html`,
-                pageHtml(shell, { lang, ...page, image: "preview.png", path, script: { src, sv } }),
+                pageHtml(shell, {
+                  lang,
+                  ...page,
+                  image: "preview.png",
+                  path,
+                  script: { src, sv },
+                  preload: routeFiles,
+                  languagePreload: preload(...text).filter((f) => !routeFiles.includes(f)),
+                }),
               );
               const url = pageUrl(path, lang);
               if (!pages.some((listed) => listed.url === url)) {
@@ -110,7 +146,13 @@ export default defineConfig({
             const missing = renderPage(NOT_FOUND, lang);
             emit(
               lang === "en" ? "pages/404.html" : "pages/sv/404.html",
-              pageHtml(shell, { lang, ...missing, image: "preview.png", script: { src } }),
+              pageHtml(shell, {
+                lang,
+                ...missing,
+                image: "preview.png",
+                script: { src },
+                preload: preload(`i18n/site-${lang}.ts`),
+              }),
             );
             const t = MESSAGES[lang];
             emit(
@@ -121,6 +163,7 @@ export default defineConfig({
                 description: t.preview.receiveDescription,
                 ogTitle: t.preview.receiveTitle,
                 image: "preview-receive.png",
+                preload: preload("receive/ReceivePage.tsx"),
               }),
             );
           }

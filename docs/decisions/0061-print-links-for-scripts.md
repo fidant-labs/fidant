@@ -1,4 +1,4 @@
-# 0057: Printing links for scripts
+# 0061: Printing links for scripts
 
 - Status: Accepted
 - Date: 2026-12-02
@@ -13,6 +13,9 @@ This record amends these passages, which let the command print a link without th
 - In 0054, under Consequences, "Open questions", the check "copy three lines of text, run `fidant -y --secret`, paste them at the prompt, press Enter, open the printed link in a browser, press Show and compare". See Consequences.
 - In 0041, under "The leak checks", the spec that "runs `fidant -y --origin <the stack's origin> <file>`". See Consequences.
 - In 0049, under "Replacements to 0041", the bullet that "runs `fidant -y --origin <the proxy's origin> <file>`". See Consequences.
+- In 0057 (`0057-command-exit-codes.md`), under Decision, the words "and stdout still carries exactly one line without the menu: the link". See "Opt in".
+
+0041's sentences quoted above are also amended by 0057, which gives a decline exit 20 and a checksum mismatch exit 21. The replacement below keeps 0057's codes.
 
 It doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`) or 0041's class K, which already count stdout as the sender's own, or the invariant in `AGENTS.md`, which already lets the command hand a link to the sender on stdout. This record narrows that path; it adds none. Nothing here changes what counts as a leak (0001 and the records that amend it): the leak checks run as before, with the command started with `--print-links`.
 
@@ -26,7 +29,7 @@ It doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`) or 0041's class K, wh
 - Terminal recordings keep what the screen shows: `script(1)`, asciinema and tmux's `pipe-pane` record every byte written to the terminal, the menu's alternate screen included, so a link the menu shows after `s` is in such a recording.
 - In CI, a job's stdout goes into its log, which every reader of the job can see, and which the CI service keeps. GitHub Actions masks a value only after a step registers it with `::add-mask::`, which is GitHub's own workflow command (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands). GitLab masks only variables defined in the project's or group's settings, not a value a job makes while it runs. No CI masks a link it has never seen, so masking is not a general answer.
 - GitHub Actions sets `CI` to `true` in every job (https://docs.github.com/en/actions/reference/workflows-and-actions/variables), as many other CI services do. Not every CI sets `CI`, so a check on it catches only some jobs.
-- `--to <name>` adds a named recipient, and today only in the menu: without the menu, the command refuses it and makes one link. FID-612 lets the command make several named links without the menu and decides when such a run ends and with which exit code. FID-523 sets the exit codes of a run with one recipient. FID-518 designs how the command runs in CI.
+- `--to <name>` adds a named recipient, and today only in the menu: without the menu, the command refuses it and makes one link. FID-612 lets the command make several named links without the menu and decides when such a run ends and with which exit code. 0057 (FID-523) sets the exit codes of a run with one recipient: 2 for a bad or conflicting flag found before anything is sent, 20 after a decline, 21 after a failure and 124 when `--wait` runs out. FID-518 designs how the command runs in CI.
 - In the menu, "+ Add recipient" is a row, chosen with `a` or with Enter on that row (`apps/cli/src/menu-state.ts`). A literal `+` does nothing yet.
 - The command is 0.x, and 0055 makes no compatibility promise while it is.
 
@@ -74,16 +77,17 @@ Opt in with `--print-links`, only into a pipe or a file, and in CI only into a f
 ### Opt in
 
 - A link reaches stdout only with `--print-links`. `--print-links` implies no menu, as `-y` does.
-- Without `--print-links`, a run that opens no menu (with `-y`, or when stdin or stdout isn't a terminal) stops with exit 1 before it reads a piped secret, reads the file or sends any request, and prints nothing on stdout. A piped secret needs the flag too: `pass show db | fidant --secret --print-links | …`.
+- Without `--print-links`, a run that opens no menu (with `-y`, or when stdin or stdout isn't a terminal) stops with exit 2, 0057's code for a bad or conflicting flag, before it reads a piped secret, reads the file or sends any request, and prints nothing on stdout. A piped secret needs the flag too: `pass show db | fidant --secret --print-links | …`.
 - Why: the flag is visible in the script, the shell's history and review, and says what happens to the key. In a terminal, the menu's `c` and `s` already hand links over without the scrollback keeping them. It costs one word.
 - Not chosen: keeping the single link by default and requiring the flag only for `--to`, which keeps two rules and leaves the default as the accidental path; and `-y` implying printing, which says nothing to whoever reads the script and doesn't cover a missing terminal.
-- This replaces 0041's two sentences under Decision: without the menu (with `-y`, or without a terminal), the command prints a link on stdout only with `--print-links`, and refuses to run otherwise. With it, it prints its status on stderr and exits with code 1 after a decline or a checksum mismatch, which ends the link, where the menu keeps it hosted.
+- This replaces 0041's two sentences under Decision: without the menu (with `-y`, or without a terminal), the command prints a link on stdout only with `--print-links`, and refuses to run otherwise. With it, it prints its status on stderr and exits with code 20 after a decline and 21 after a checksum mismatch (0057), which ends the link, where the menu keeps it hosted.
 - This replaces 0054's sentence: a piped secret opens no menu, so it gets one printed link only with `--print-links`, and is refused without it before it is read.
+- This replaces 0057's words "and stdout still carries exactly one line without the menu: the link": without the menu, stdout carries exactly one line, the link, only with `--print-links`, and nothing without it.
 - This replaces 0054's words "before the menu and with `-y` too": the secret prompt comes before the menu, and without it with `--print-links`, with or without `-y`.
 
 ### Not onto a terminal
 
-- `--print-links` is refused, with exit 1 and before any request, when stdout is a terminal. Stdout into a pipe, a socket or a file is allowed.
+- `--print-links` is refused, with exit 2 and before any request, when stdout is a terminal. Stdout into a pipe, a socket or a file is allowed.
 - This guards against mistakes; it is not a boundary. `| cat`, `| tee`, `ssh host fidant …` without `-t` and `docker run` without `-t` still put the link on a screen, and the command can't tell.
 
 ### CI
@@ -95,7 +99,7 @@ Opt in with `--print-links`, only into a pipe or a file, and in CI only into a f
 
 - Stdout holds only link lines, each ending in `\n`, each written as soon as its link exists. Status and errors go to stderr, as now.
 - Without `--to`: the bare link, as today.
-- With `--to` (FID-612): `name<TAB>link`, one line per name, in the order of `--to`. `cut -f2` gives the links in both forms. A name with a tab, a line break or another control character is refused with exit 1, as are two equal names and a name over 40 characters, the menu's limit (`MAX_NAME` in `apps/cli/src/menu-state.ts`). When a run with several links ends, and its exit code, are FID-612's; the exit codes of a run with one recipient are FID-523's.
+- With `--to` (FID-612): `name<TAB>link`, one line per name, in the order of `--to`. `cut -f2` gives the links in both forms. A name with a tab, a line break or another control character is refused with exit 2, as are two equal names and a name over 40 characters, the menu's limit (`MAX_NAME` in `apps/cli/src/menu-state.ts`). When a run with several links ends, and its exit code, are FID-612's; the exit codes of a run with one recipient are FID-523's.
 
 ### `+` to add a recipient
 
@@ -116,7 +120,7 @@ Opt in with `--print-links`, only into a pipe or a file, and in CI only into a f
 
 Its introduction says: "With --print-links it opens no menu: it prints one link on stdout and sends to whoever opens it first." The `--secret` example gains `--print-links`.
 
-The refusals, each with exit 1:
+The refusals, each with exit 2 (0057's usage code):
 
 - Without the flag and without the menu: "Without the menu, the link goes only to stdout: add --print-links. Whatever reads stdout gets the link and its key."
 - Stdout a terminal: "--print-links won't print on a terminal, where the link would stay in the scrollback. Pipe it to a program or a file, or leave out --print-links and -y for the menu."
@@ -125,7 +129,7 @@ The refusals, each with exit 1:
 
 ## Consequences
 
-- A breaking change for every script that runs `fidant -y <file>`, or the command without a terminal, without `--print-links`: it now stops with exit 1 and says to add the flag. 0055 allows this while the command is 0.x. The change is to the command's own flags, not to a form that a released command shares with the pages or the server (the signaling messages, the link format, the frames, the handoff or `/signals.json`), so the feature-parity rule in `AGENTS.md` asks for no version bump and 0055's floor doesn't move for it.
+- A breaking change for every script that runs `fidant -y <file>`, or the command without a terminal, without `--print-links`: it now stops with exit 2 and says to add the flag. 0055 allows this while the command is 0.x. The change is to the command's own flags, not to a form that a released command shares with the pages or the server (the signaling messages, the link format, the frames, the handoff or `/signals.json`), so the feature-parity rule in `AGENTS.md` asks for no version bump and 0055's floor doesn't move for it.
 - This replaces 0041's trace under Consequences: with `--print-links`, the printed link is wherever stdout goes, a pipe, a program that reads it or a file, and whatever that keeps. Not on a terminal's scrollback by the command's own choice, though a pipe that ends on a screen (`| cat`, `| tee`, `ssh` or `docker run` without `-t`) still puts it there.
 - Terminal recordings (`script(1)`, asciinema, tmux's `pipe-pane`) keep every byte the terminal shows, so they hold a link the menu shows after `s`, and the menu's own alternate screen doesn't help. "Every path and its traces" in `docs/how-fidant-works.md` lists them with the menu's traces.
 - What the server and the relay see doesn't change.
@@ -133,4 +137,4 @@ The refusals, each with exit 1:
 - This replaces 0054's runbook check: copy three lines of text, run `fidant --secret`, paste them at the prompt, press Enter, press `c` in the menu and open the copied link in a browser, press Show and compare. Or run `fidant --secret --print-links | cat`, with stdin a terminal and stdout a pipe, and open the printed link.
 - This replaces the commands in 0041's and 0049's e2e specs: `fidant -y --print-links --origin <the stack's origin> <file>` and `fidant -y --print-links --origin <the proxy's origin> <file>`, each with `CI` cleared.
 - FID-612's example (`--to Anna --to "Build box" --relay -y`) gains `--print-links`.
-- Left for others: FID-518 the command in CI, which may relax the file-only rule; FID-523 the exit codes of a run with one recipient; FID-612 several `--to` recipients without the menu, with the `name<TAB>link` lines; FID-613 `+` outside the menu.
+- Left for others: FID-518 the command in CI, which may relax the file-only rule; FID-612 several `--to` recipients without the menu, with the `name<TAB>link` lines; FID-613 `+` outside the menu.

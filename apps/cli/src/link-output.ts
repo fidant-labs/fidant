@@ -1,4 +1,4 @@
-// Where the command hands its link over (decision 0057): to the menu, which shows it only after
+// Where the command hands its link over (decision 0061): to the menu, which shows it only after
 // `c` or `s`, or on stdout, which only --print-links allows, only into a pipe or a file, and in
 // CI only into a file. Decided before the file or a piped secret is read and before any request.
 

@@ -8,7 +8,7 @@
 //          asking once while their transfer is in progress. The name is shown
 //          but fixed: one name for the run, as on the send page, which fixes it
 //          at the first recipient.
-// In both, a or + opens a new recipient's name (0057); while a name is typed, + is
+// In both, a or + opens a new recipient's name (0061); while a name is typed, + is
 // part of it. Of the keys, only q and ctrl-c quit. Esc cancels the line being typed, a shown link, an
 // ask to quit or remove, and the notice.
 
@@ -98,7 +98,7 @@ export const FROM_ROW = 1;
 
 const isChar = (key: Key, char: string) => typeof key === "object" && key.char === char;
 
-/** a, or + as the "+ Add recipient" row shows (0057). */
+/** a, or + as the "+ Add recipient" row shows (0061). */
 const isAdd = (key: Key) => isChar(key, "a") || isChar(key, "+");
 
 function clean(name: string): string {

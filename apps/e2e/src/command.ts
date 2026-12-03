@@ -5,7 +5,7 @@ import type { ObservationRecord } from "./observations.ts";
 
 // The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
 // checkout, which sends the file itself and, with --print-links, prints one link on stdout
-// (decisions 0041 and 0057). A spec runs
+// (decisions 0041 and 0061). A spec runs
 // it through the `recordingProxy` fixture, so its reach check and signaling are recorded (0049).
 
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
@@ -52,7 +52,7 @@ export function startCommand(
   const child: ChildProcess = spawn(file, fileArgs, {
     // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
     // CI is cleared: the harness reads stdout itself through a pipe, which the command refuses to
-    // print into when CI is set (decision 0057). `env` can still set it.
+    // print into when CI is set (decision 0061). `env` can still set it.
     env: { ...process.env, CI: "", ...env, NODE_EXTRA_CA_CERTS: cert },
     stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   });

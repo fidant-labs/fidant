@@ -8,7 +8,7 @@ import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command (apps/cli) is a sender itself: with -y --print-links it prints one
-// link on stdout (decision 0057) and sends the file over WebRTC to the receive page that opens it (decision 0041). The command is
+// link on stdout (decision 0061) and sends the file over WebRTC to the receive page that opens it (decision 0041). The command is
 // a Node process, not a browser, so its `--origin` is a recording proxy in front of the stack
 // (0001's "Signaling frames" point, decision 0049): its reach check and every signaling frame
 // both ways are recorded as the actor "command", scanned by the leak check and checked against
@@ -130,7 +130,8 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
     await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
 
     const ended = await command.exited;
-    expect(ended.code, ended.stderr).toBe(1);
+    // 124: --wait ran out (docs/decisions/0057-command-exit-codes.md).
+    expect(ended.code, ended.stderr).toBe(124);
     expect(ended.stderr).toContain("Nobody took the file in time.");
     expect(ended.stderr).not.toContain(secret);
     await expect(
