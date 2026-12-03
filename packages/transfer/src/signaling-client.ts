@@ -104,12 +104,18 @@ export function connectSignaling({ url, onMessage }: SignalingOptions): Signalin
       ended = true;
       socket = undefined;
       const info: SignalingClose = { code, byClient: closedByClient };
-      for (const listener of [...closeListeners]) {
-        listener(info);
+      try {
+        for (const listener of [...closeListeners]) {
+          listener(info);
+        }
+      } finally {
+        // Even when a listener throws, close()'s promise resolves: a caller awaiting it must not hang.
+        if (closedByClient) {
+          clearListeners();
+          closed?.();
+        }
       }
       if (closedByClient) {
-        clearListeners();
-        closed?.();
         return;
       }
       const restart = code === SERVICE_RESTART || code === 1012;

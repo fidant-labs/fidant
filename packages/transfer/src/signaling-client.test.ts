@@ -347,6 +347,36 @@ test("close() on a connecting socket resolves on its error", async () => {
   assert.equal(closed.done, true);
 });
 
+test("close() resolves even when an onClose listener throws", async (t) => {
+  // Calls the client's own close handler, so the listener's error lands here and not in the
+  // test runner's uncaught-exception handler, as an EventTarget dispatch would send it.
+  let onSocketClose: ((event: Event) => void) | undefined;
+  const add = FakeWebSocket.prototype.addEventListener;
+  t.mock.method(
+    FakeWebSocket.prototype,
+    "addEventListener",
+    function (this: FakeWebSocket, type: string, listener: (event: Event) => void) {
+      if (type === "close") {
+        onSocketClose = listener;
+      }
+      return add.call(this, type, listener);
+    },
+  );
+  const client = connectSignaling({ url: "wss://x/signal" });
+  client.onClose(() => {
+    throw new Error("a listener fails");
+  });
+  open();
+  const closed = watch(client.close());
+  fake.readyState = 3;
+  assert.throws(
+    () => onSocketClose?.(Object.assign(new Event("close"), { code: 1000 })),
+    /a listener fails/,
+  );
+  await settle();
+  assert.equal(closed.done, true);
+});
+
 test("a second close() returns the same promise", () => {
   const client = connectSignaling({ url: "wss://x/signal" });
   open();
