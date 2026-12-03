@@ -1,5 +1,6 @@
-// `fidant <file>` without the menu (--print-links, 0061): one plain link, sent to the first browser that
-// opens it, with the file or a secret text. A view of the sender in sender.ts.
+// `fidant <file>` without the menu (--print-links, 0061): one plain link, or one per `--to` name
+// (0070), each sent to the first browser that opens it, with the file or a secret text. A view
+// of the sender in sender.ts.
 
 import {
   CHECKSUM_MISMATCH,
@@ -29,28 +30,39 @@ export type SendOutcome =
 
 /** The file at `path`, or a secret `text` (checked by secretProblem), and how to send it. */
 export type SendOptions = SenderInput & {
-  /** Like https://fidant.se. The link is built on it. */
+  /** Like https://fidant.se. The links are built on it. */
   origin: string;
-  /** The signaling server to host the link on. */
+  /** The signaling server to host the links on. */
   signalingUrl: string;
   relay?: boolean;
   /** The sender's own name, shown to the recipient. */
   from?: string;
-  /** Called once with the recipient's link, which carries its secret. */
-  onLink(url: string): void;
+  /**
+   * One link per name, in this order. Empty: one unnamed link. The names stay in this
+   * process: they go only to `log`, `onLink` and the results, never to the network.
+   */
+  names: readonly string[];
+  /** Called once per link, in `names` order, with its name ("" when unnamed) and its URL, which carries its secret. */
+  onLink(name: string, url: string): void;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
-  /** File bytes the recipient has taken so far, out of `size`. A secret text's size is its length: never show it. */
-  onProgress?(sent: number, size: number): void;
+  /** File bytes a recipient has taken so far, out of `size`. A secret text's size is its length: never show it. */
+  onProgress?(name: string, sent: number, size: number): void;
+  /** Called once per recipient, as it ends, with the outcome the result will carry. */
+  onEnd?(name: string, outcome: SendOutcome): void;
   /**
-   * Milliseconds to wait while nobody is on the link or the recipient has yet to press
-   * Download, starting over once the file is offered; a download under way is never cut off.
+   * Milliseconds to wait, for each recipient on its own, while nobody is on its link or it has
+   * yet to press Download, starting over once the file is offered; a download under way is
+   * never cut off.
    */
   waitMs?: number;
   signal?: AbortSignal;
   /** For tests: the sender's seams (sender.ts). */
   sender?: SenderSeams;
 };
+
+/** How one recipient ended: `name` is "" for the unnamed link. */
+export type SendResult = { name: string; outcome: SendOutcome };
 
 /** How a recipient's transfer ended, or undefined while it can still change. */
 export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
@@ -77,16 +89,65 @@ export function outcomeOf(recipient: Recipient): SendOutcome | undefined {
   }
 }
 
-/** Sends the file at `path`, or the secret `text`, to the first browser that opens the link. */
-export async function send(options: SendOptions): Promise<SendOutcome> {
-  let finish: (outcome: SendOutcome) => void = () => {};
-  const finished = new Promise<SendOutcome>((resolve) => {
-    finish = resolve;
+/** One link's view of its recipient while the run goes on. */
+type Tracked = {
+  name: string;
+  linkId?: string;
+  status: string;
+  sent: number;
+  timer?: IdleTimer;
+  outcome?: SendOutcome;
+};
+
+/**
+ * Sends the file at `path`, or the secret `text`, on one link per name (or one unnamed link),
+ * each to the first browser that opens it. Each recipient ends on its own; a link that ends
+ * other than delivered is removed while the others go on (0070). Resolves once every
+ * recipient has ended, with their outcomes in `names` order.
+ */
+export async function send(options: SendOptions): Promise<SendResult[]> {
+  const tracked: Tracked[] = (options.names.length > 0 ? options.names : [""]).map((name) => ({
+    name,
+    status: "",
+    sent: -1,
+  }));
+  const byLink = new Map<string, Tracked>();
+  let done = false;
+  let resolve: () => void = () => {};
+  const finished = new Promise<void>((r) => {
+    resolve = r;
   });
-  let linkId = "";
-  let status = "";
-  let sent = -1;
-  let timer: IdleTimer | undefined;
+  // Set once the sender exists; nothing below calls it before then.
+  let removeLink: (linkId: string) => void = () => {};
+
+  const end = (t: Tracked, outcome: SendOutcome) => {
+    if (t.outcome || done) {
+      return;
+    }
+    t.outcome = outcome;
+    t.timer?.stop();
+    options.onEnd?.(t.name, outcome);
+    if (tracked.every((other) => other.outcome)) {
+      done = true;
+      resolve();
+      return;
+    }
+    const { linkId } = t;
+    if (outcome !== "delivered" && linkId) {
+      // onChange runs inside the sender's dispatch, so remove the link after it returns.
+      // A delivered link stays hosted, so a late join is told "used".
+      queueMicrotask(() => {
+        if (!done) {
+          removeLink(linkId);
+        }
+      });
+    }
+  };
+
+  // "The recipient" for the unnamed link, as before; "Anna:" for a named one.
+  const said = (t: Tracked, named: string, unnamed: string) =>
+    t.name ? `${t.name}: ${named}` : unnamed;
+
   const input: SenderInput =
     options.text !== undefined ? { text: options.text } : { path: options.path };
   const sender = await createSender({
@@ -98,51 +159,79 @@ export async function send(options: SendOptions): Promise<SendOutcome> {
     ...(options.from && { from: options.from }),
     log: options.log,
     onChange(state) {
-      const recipient = findRecipient(state, linkId);
-      if (!recipient) {
-        return;
-      }
-      if (recipient.status !== status) {
-        status = recipient.status;
-        // Idle while nobody is on the link or the recipient has yet to press Download. Every
-        // change of status stops the window first, so an idle status gets a full new one,
-        // also right after another idle status (offered back to waiting).
-        timer?.update(false);
-        timer?.update(status === "waiting" || status === "offered");
-        if (status === "connecting") {
-          options.log("The recipient opened the link. Connecting…");
-        } else if (status === "receiving") {
-          options.log(`Connected${recipient.path ? ` (${recipient.path})` : ""}. Sending…`);
+      for (const [linkId, t] of byLink) {
+        if (t.outcome) {
+          continue;
         }
-      }
-      // Only forward: a drop puts bytesSent back to 0, and the new attempt continues from the
-      // offset the recipient kept, which can be behind what this run already reported.
-      if (recipient.bytesSent > sent) {
-        sent = recipient.bytesSent;
-        options.onProgress?.(sent, sender.file.size);
-      }
-      const outcome = outcomeOf(recipient);
-      if (outcome) {
-        finish(outcome);
+        const recipient = findRecipient(state, linkId);
+        if (!recipient) {
+          continue;
+        }
+        if (recipient.status !== t.status) {
+          t.status = recipient.status;
+          // Idle while nobody is on the link or the recipient has yet to press Download. Every
+          // change of status stops the window first, so an idle status gets a full new one,
+          // also right after another idle status (offered back to waiting).
+          t.timer?.update(false);
+          t.timer?.update(t.status === "waiting" || t.status === "offered");
+          if (t.status === "connecting") {
+            options.log(
+              said(t, "opened the link. Connecting…", "The recipient opened the link. Connecting…"),
+            );
+          } else if (t.status === "receiving") {
+            const path = recipient.path ? ` (${recipient.path})` : "";
+            options.log(said(t, `connected${path}. Sending…`, `Connected${path}. Sending…`));
+          }
+        }
+        // Only forward: a drop puts bytesSent back to 0, and the new attempt continues from the
+        // offset the recipient kept, which can be behind what this run already reported.
+        if (recipient.bytesSent > t.sent) {
+          t.sent = recipient.bytesSent;
+          options.onProgress?.(t.name, t.sent, sender.file.size);
+        }
+        const outcome = outcomeOf(recipient);
+        if (outcome) {
+          end(t, outcome);
+        }
       }
     },
   });
-  linkId = sender.add("") ?? "";
-  const recipient = findRecipient(sender.state(), linkId);
-  if (options.waitMs !== undefined) {
-    timer = idleTimer(options.waitMs, () => finish("timeout"));
-  }
-  const onAbort = () => finish("failed");
+  removeLink = (linkId) => sender.remove(linkId);
+  const onAbort = () => {
+    for (const t of tracked) {
+      end(t, "failed");
+    }
+  };
   options.signal?.addEventListener("abort", onAbort, { once: true });
-  if (recipient) {
-    options.onLink(recipient.url);
-  } else {
-    finish("failed");
+  for (const t of tracked) {
+    if (done) {
+      break;
+    }
+    const linkId = sender.add(t.name);
+    const recipient = linkId ? findRecipient(sender.state(), linkId) : undefined;
+    if (!linkId || !recipient) {
+      end(t, "failed");
+      continue;
+    }
+    t.linkId = linkId;
+    // Its status now, so another link's change doesn't read as this one's and restart its window.
+    t.status = recipient.status;
+    byLink.set(linkId, t);
+    if (options.waitMs !== undefined) {
+      t.timer = idleTimer(options.waitMs, () => end(t, "timeout"));
+    }
+    options.onLink(t.name, recipient.url);
+  }
+  if (options.signal?.aborted) {
+    onAbort();
   }
   try {
-    return await finished;
+    await finished;
+    return tracked.map((t) => ({ name: t.name, outcome: t.outcome ?? "failed" }));
   } finally {
-    timer?.stop();
+    for (const t of tracked) {
+      t.timer?.stop();
+    }
     options.signal?.removeEventListener("abort", onAbort);
     sender.close();
   }
