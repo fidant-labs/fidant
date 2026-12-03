@@ -2,15 +2,10 @@ import type { ComponentChildren } from "preact";
 import { useI18n } from "../i18n/I18n.tsx";
 import { display, Link } from "../ui.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
-import { Detail, STEPS, type Step } from "./steps.tsx";
+import { howStep, STEPS, type Step } from "./step-list.ts";
+import { Detail } from "./steps.tsx";
 
 const link = "rounded-sm font-medium underline underline-offset-4";
-
-/** The step a /how/<slug> path names, or undefined for /how itself and unknown slugs. */
-export function howStep(path: string): Step | undefined {
-  const slug = /^\/how\/([a-z]+)\/?$/.exec(path)?.[1];
-  return STEPS.find((step) => step.slug === slug);
-}
 
 /** /how, or one step of it with its technical detail when the path names one. */
 export function HowPage({ path }: { path: string }) {

@@ -884,3 +884,15 @@ export async function choose(page: Page, menu: string, option: string): Promise<
   await page.getByRole("menuitemradio", { name: option }).click();
   await expect(page.getByRole("menu")).toBeHidden();
 }
+
+/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text, "en" for /how's, "SendPage", "ReceivePage", "HowPage". */
+export function ownScripts(page: Page): string[] {
+  const seen: string[] = [];
+  page.on("request", (request) => {
+    const name = /^\/assets\/(.+)-[\w-]{8}\.js$/.exec(new URL(request.url()).pathname)?.[1] ?? "";
+    if (/^(site-en|site-sv|en|sv|SendPage|ReceivePage|HowPage)$/.test(name)) {
+      seen.push(name);
+    }
+  });
+  return seen;
+}

@@ -28,6 +28,7 @@ test("the receive copy carries its link preview in its language, with no canonic
   assert.ok(receiveSv.includes(">Krypteringen sker i din webbläsare,"));
   assert.ok(!receiveSv.includes("canonical"));
   assert.ok(!receiveSv.includes("<script src"));
+  assert.ok(!receiveSv.includes("modulepreload"));
   assert.ok(receiveSv.includes(`<div id="app"></div>`));
 });
 
@@ -40,6 +41,7 @@ test("a public page gets its canonical, hreflang links, script and markup", () =
     path: "/about",
     script: { src: "/assets/prepaint-x.js" },
     markup: "<main>Om</main>",
+    preload: ["/assets/site-sv-x.js"],
   });
   assert.ok(page.includes(`<link rel="canonical" href="https://fidant.se/sv/om" />`));
   assert.ok(page.includes(`<meta property="og:url" content="https://fidant.se/sv/om" />`));
@@ -51,6 +53,7 @@ test("a public page gets its canonical, hreflang links, script and markup", () =
   assert.ok(page.includes(`content="Ett &quot;citat&quot; &amp; &lt;mer>"`));
   assert.ok(page.includes(`<script src="/assets/prepaint-x.js"></script>`));
   assert.ok(page.includes(`<div id="app"><main>Om</main></div>`));
+  assert.ok(page.includes(`<link rel="modulepreload" crossorigin href="/assets/site-sv-x.js" />`));
 
   const home = pageHtml(html, {
     lang: "en",
@@ -70,4 +73,28 @@ test("pageHtml refuses a page whose anchors moved", () => {
     () => pageHtml("<html>", { lang: "en", title: "", description: "", image: "preview.png" }),
     /expected <html lang="en"> once/,
   );
+});
+
+test("an English page names its language chunks for the pre-paint script, a Swedish page preloads them", () => {
+  const head = { title: "t", description: "d", image: "preview.png" as const };
+  const en = pageHtml(html, {
+    ...head,
+    lang: "en",
+    script: { src: "/assets/prepaint-x.js", sv: "/sv" },
+    preload: ["/assets/ui-x.js"],
+    languagePreload: ["/assets/site-en-x.js", "/assets/en-x.js"],
+  });
+  assert.ok(en.includes(`data-preload="/assets/site-en-x.js /assets/en-x.js"`));
+  assert.ok(en.includes(`href="/assets/ui-x.js"`));
+  assert.ok(!en.includes(`<link rel="modulepreload" crossorigin href="/assets/site-en-x.js"`));
+  assert.ok(!en.includes(`href="/assets/en-x.js"`));
+
+  const sv = pageHtml(html, {
+    ...head,
+    lang: "sv",
+    script: { src: "/assets/prepaint-x.js" },
+    languagePreload: ["/assets/site-sv-x.js"],
+  });
+  assert.ok(sv.includes(`<link rel="modulepreload" crossorigin href="/assets/site-sv-x.js" />`));
+  assert.ok(!sv.includes("data-preload"));
 });

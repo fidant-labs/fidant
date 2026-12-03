@@ -137,8 +137,8 @@ import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
-import type { Messages } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
+import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
 import {

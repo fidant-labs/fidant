@@ -21,6 +21,7 @@ export const imageRepository = "fidant-signal";
 export const signalCluster = "fidant";
 export const signalService = "fidant-signal";
 export const releaseRoleName = "fidant-release";
+export const deployBoundary = "fidant-deploy-boundary";
 export const releaseSessionSeconds = 7200;
 // Names, not IDs: before any rename, deploy FidantCi trusting only the new path (apps/infra/AGENTS.md).
 export const releaseWorkflow = "fidant-labs/fidant/.github/workflows/release-jobs.yml";
