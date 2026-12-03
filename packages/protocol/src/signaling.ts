@@ -121,6 +121,7 @@ export const LOG_EVENTS = [
   "host-gone",
   "refused",
   "joined",
+  "parked",
   "relay-dropped",
   "rate-limited",
   "relay",

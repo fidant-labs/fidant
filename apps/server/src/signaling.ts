@@ -72,6 +72,12 @@ export const LIMITS = {
    */
   pairingsPerLink: 10,
   /**
+   * Joins one client address may have parked at once, each waiting for a sender to host its link
+   * (decision 0073). A request page parks one; a few tabs of different requests fit. The socket
+   * caps still bound the rest, and a park lasts only while its socket is open.
+   */
+  parkedPerAddress: 8,
+  /**
    * Bytes queued to a socket beyond which relays to it are dropped, because it is not reading.
    * Past twice this, any message to it ends the socket.
    */
@@ -119,8 +125,10 @@ type Peer = {
   turnLinks: Set<string>;
   /** The link this socket is bound to as a guest. */
   joined: string | undefined;
-  /** The attempt ID the guest joined with. Never logged. */
+  /** The attempt ID the guest joined with, or parked with. Never logged. */
   attempt: string | undefined;
+  /** The link this socket's join waits on until a sender hosts it (decision 0073). */
+  waiting: string | undefined;
   alive: boolean;
   /** Messages received in the current heartbeat window. */
   messages: number;
@@ -341,6 +349,10 @@ export function attachSignaling(
   const pairings = new Map<string, number>();
   /** Open sockets per client address. */
   const perAddress = new Map<string, number>();
+  /** The one parked socket per link nobody hosts, waiting for its sender (decision 0073). */
+  const waiting = new Map<string, WebSocket>();
+  /** Parked sockets per client address, keyed as `perAddress`. */
+  const parkedPerAddress = new Map<string, number>();
   const emailed = new Map<string, Emailed>();
   /**
    * Armed attempts by link. While a side is held, `hosts` or `guests` still maps the link to its
@@ -407,6 +419,7 @@ export function attachSignaling(
       turnLinks: new Set(),
       joined: undefined,
       attempt: undefined,
+      waiting: undefined,
       alive: true,
       messages: 0,
       address,
@@ -450,7 +463,7 @@ export function attachSignaling(
         host(socket, peer, message.links, message.turn, message.turnLinks ?? []);
         return;
       case "join":
-        join(socket, peer, message.link, message.attempt, message.token);
+        join(socket, peer, message.link, message.attempt, message.token, message.wait === true);
         return;
       case "relay":
         relay(socket, peer, message.link, message.data);
@@ -529,6 +542,36 @@ export function attachSignaling(
     if (changed) {
       log("host", { links: next.size });
     }
+    // A link that has a parked socket was nobody's until now, so it pairs as a plain join
+    // would: no bound guest, no held side and no email binding can be on it yet (0073).
+    for (const link of next) {
+      const guest = waiting.get(link);
+      const guestPeer = guest && peers.get(guest);
+      const attempt = guestPeer?.attempt;
+      if (!guest || !guestPeer || attempt === undefined) {
+        continue;
+      }
+      unpark(link, guestPeer);
+      if ((pairings.get(link) ?? 0) >= limits.pairingsPerLink) {
+        guestPeer.attempt = undefined;
+        log("refused", { link: short(link), reason: "busy" });
+        send(guest, { t: "refused", reason: "busy" });
+        continue;
+      }
+      bind(guest, guestPeer, link, attempt, socket, false);
+    }
+  }
+
+  /** Ends a socket's park, which waited on `link`. */
+  function unpark(link: string, peer: Peer): void {
+    waiting.delete(link);
+    peer.waiting = undefined;
+    const count = (parkedPerAddress.get(peer.address) ?? 1) - 1;
+    if (count > 0) {
+      parkedPerAddress.set(peer.address, count);
+    } else {
+      parkedPerAddress.delete(peer.address);
+    }
   }
 
   /** Ends a link's armed attempt, if any, and stops its holds. Returns what it was. */
@@ -573,6 +616,7 @@ export function attachSignaling(
     link: string,
     attempt: string,
     token: string | undefined,
+    wait: boolean,
   ): void {
     if (peer.role === "host") {
       error(socket, "wrong-role");
@@ -580,7 +624,11 @@ export function attachSignaling(
     }
     // A bound socket may only repeat its own join, to get fresh ICE servers when its open
     // connection dropped (decision 0031). The repeat passes every check below, as a first join.
-    if (peer.joined !== undefined && (peer.joined !== link || peer.attempt !== attempt)) {
+    // A parked socket takes no join at all (0073).
+    if (
+      peer.waiting !== undefined ||
+      (peer.joined !== undefined && (peer.joined !== link || peer.attempt !== attempt))
+    ) {
       error(socket, "already-joined");
       return;
     }
@@ -593,6 +641,22 @@ export function attachSignaling(
       return;
     }
     const hostSocket = hosts.get(link);
+    // A request page's join for a link nobody hosts waits for its sender, in the warm-up window
+    // too, one per link and `parkedPerAddress` per address. It is told nothing (0073).
+    if (wait && !hostSocket) {
+      const parked = parkedPerAddress.get(peer.address) ?? 0;
+      if (waiting.has(link) || parked >= limits.parkedPerAddress) {
+        log("refused", { link: short(link), reason: "busy" });
+        send(socket, { t: "refused", reason: "busy" });
+        return;
+      }
+      waiting.set(link, socket);
+      parkedPerAddress.set(peer.address, parked + 1);
+      peer.waiting = link;
+      peer.attempt = attempt;
+      log("parked", { link: short(link) });
+      return;
+    }
     const paired = pairings.get(link) ?? 0;
     const bound = guests.get(link);
     // The bound recipient asks for a restart (0031). Its sender's side may be held, or its
@@ -705,7 +769,7 @@ export function attachSignaling(
     // a socket that is no recipient. The socket that holds the side has nothing to take.
     const allowed =
       side === "guest"
-        ? peer.role !== "host" && peer.joined === undefined
+        ? peer.role !== "host" && peer.joined === undefined && peer.waiting === undefined
         : side === "host" && peer.role !== "guest";
     if (!record || !side || !old || old === socket || !allowed) {
       log("resume-refused", { link: short(link) });
@@ -1111,6 +1175,10 @@ export function attachSignaling(
         }
       }
       peer.hosted.clear();
+    }
+    // A park ends with its socket: nothing is held or logged (0073).
+    if (peer.waiting !== undefined && waiting.get(peer.waiting) === socket) {
+      unpark(peer.waiting, peer);
     }
     const link = peer.joined;
     if (link !== undefined && guests.get(link) === socket && !(held && hold(link, "guest", peer))) {

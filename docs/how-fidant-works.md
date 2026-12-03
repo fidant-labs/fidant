@@ -722,29 +722,30 @@ There is one `joined` line for each `joined` the server sends, so a recipient's 
 
 A page, or the `fidant` command, that takes its attempt back on a new socket logs `resumed`, or `resume-refused` when the server refuses (see "Taking an attempt back on a new socket"). A takeover of the sender's side after the recipient asked again logs `joined`, or `refused` with `busy` past the link's 10 pairings. The server logs nothing when it starts to hold a side. When a hold runs out, that side's `host-gone` or `left` line comes up to 30 s after its socket closed, and when both sides were held and the sender's hold runs out first, the log shows `left` and no `host-gone`. The sender's page, and the `fidant` command, send `host` again when the link's current connection reports `disconnected`: while another socket still holds one of its links, each such `host` logs `error` with `already-hosted` again.
 
-| Event                 | Fields           | Path                           |
-| --------------------- | ---------------- | ------------------------------ |
-| `listening`           | `port`           | start                          |
-| `upgrade-rejected`    | `reason`         | failures and refusals          |
-| `bad-message`         | `bytes`          | failures and refusals          |
-| `rate-limited`        | none             | failures and refusals          |
-| `error`               | `code`           | failures and refusals          |
-| `host`                | `links`          | all                            |
-| `host-gone`           | `link`           | failures and refusals          |
-| `host-closed`         | `links`          | all                            |
-| `joined`              | `link`           | all                            |
-| `refused`             | `link`, `reason` | failures and refusals; emailed |
-| `relay`               | `link`, `bytes`  | all                            |
-| `relay-dropped`       | `link`, `bytes`  | failures and refusals          |
-| `path`                | `path`           | all                            |
-| `left`                | `link`           | all                            |
-| `email`               | `link`, `reason` | emailed                        |
-| `code`                | `link`, `reason` | emailed                        |
-| `verified`            | `link`           | emailed                        |
-| `resumed`             | `link`           | failures and refusals          |
-| `resume-refused`      | `link`           | failures and refusals          |
-| `slack-installed`     | none             | Slack install                  |
-| `slack-not-installed` | none             | Slack install                  |
+| Event                 | Fields           | Path                              |
+| --------------------- | ---------------- | --------------------------------- |
+| `listening`           | `port`           | start                             |
+| `upgrade-rejected`    | `reason`         | failures and refusals             |
+| `bad-message`         | `bytes`          | failures and refusals             |
+| `rate-limited`        | none             | failures and refusals             |
+| `error`               | `code`           | failures and refusals             |
+| `host`                | `links`          | all                               |
+| `host-gone`           | `link`           | failures and refusals             |
+| `host-closed`         | `links`          | all                               |
+| `joined`              | `link`           | all                               |
+| `parked`              | `link`           | request links (no page yet), 0073 |
+| `refused`             | `link`, `reason` | failures and refusals; emailed    |
+| `relay`               | `link`, `bytes`  | all                               |
+| `relay-dropped`       | `link`, `bytes`  | failures and refusals             |
+| `path`                | `path`           | all                               |
+| `left`                | `link`           | all                               |
+| `email`               | `link`, `reason` | emailed                           |
+| `code`                | `link`, `reason` | emailed                           |
+| `verified`            | `link`           | emailed                           |
+| `resumed`             | `link`           | failures and refusals             |
+| `resume-refused`      | `link`           | failures and refusals             |
+| `slack-installed`     | none             | Slack install                     |
+| `slack-not-installed` | none             | Slack install                     |
 
 ## What Fidant doesn't protect against
 
