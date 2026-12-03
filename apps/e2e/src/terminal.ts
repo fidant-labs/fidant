@@ -94,12 +94,13 @@ export function startTerminal(
       listener();
     }
   };
-  const onOutput = (data: Buffer) => {
-    transcript += data.toString();
+  const onOutput = (data: string) => {
+    transcript += data;
     changed();
   };
-  child.stdout?.on("data", onOutput);
-  child.stderr?.on("data", onOutput);
+  // Decoded as a stream, so a character such as ✓ that a read splits stays whole.
+  child.stdout?.setEncoding("utf8").on("data", onOutput);
+  child.stderr?.setEncoding("utf8").on("data", onOutput);
   // A write after `cat` has gone fails with EPIPE, which `press` reports through its callback.
   child.stdin?.on("error", () => {});
 
