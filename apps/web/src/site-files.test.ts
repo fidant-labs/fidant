@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { llmsTxt, pageUrl, sitemap } from "./site-files.ts";
+import { llmsTxt, pageUrl, sitemap, usesTechnicalText } from "./site-files.ts";
 
 test("sitemap lists each URL", () => {
   assert.equal(
@@ -51,4 +51,13 @@ test("pageUrl gives /send its file mode address and names the secret page in Swe
   assert.equal(pageUrl("/send", "en"), "https://fidant.se/send/file");
   assert.equal(pageUrl("/send", "sv"), "https://fidant.se/sv/skicka/fil");
   assert.equal(pageUrl("/send/secret", "sv"), "https://fidant.se/sv/skicka/hemlighet");
+});
+
+test("the /how pages and /cli preload the technical text, and no other page does", () => {
+  for (const path of ["/how", "/how/link", "/how/traces", "/cli"]) {
+    assert.equal(usesTechnicalText(path), true, path);
+  }
+  for (const path of ["/", "/send", "/about", "/security", "/howto", "/cli/x", "/clix"]) {
+    assert.equal(usesTechnicalText(path), false, path);
+  }
 });

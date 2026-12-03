@@ -10,7 +10,7 @@ import {
   SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
-import { outcomeOf, type SendOptions, type SendOutcome, send } from "./send.ts";
+import { outcomeOf, type SendOptions, type SendOutcome, type SendResult, send } from "./send.ts";
 import { acceptingChannel, type Fakes, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
 const WAIT_MS = 60_000;
@@ -28,29 +28,41 @@ afterEach(async () => {
 
 type Run = {
   f: Fakes;
+  /** The first recipient's outcome. */
   outcome: Promise<SendOutcome>;
+  results: Promise<SendResult[]>;
   links: string[];
-  /** The link's ID, once send() has printed the link. */
+  /** The name each link was handed out with, in order. */
+  named: string[];
+  /** The first link's ID, once send() has printed the links. */
   linkId: string;
+  /** Every link's ID, in the order they were added. */
+  linkIds: string[];
 };
 
-/** Starts send() on the fakes and resolves once it has handed out the link. */
+/** Starts send() on the fakes and resolves once it has handed out every link. */
 async function run(options: Partial<SendOptions> = {}): Promise<Run> {
   const f = fakes();
   const links: string[] = [];
+  const named: string[] = [];
+  const count = Math.max(options.names?.length ?? 0, 1);
   let linked: () => void = () => {};
   const shown = new Promise<void>((resolve) => {
     linked = resolve;
   });
-  const outcome = send({
+  const results = send({
     ...(options.text === undefined && { path: join(dir, "file.txt") }),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
+    names: [],
     log() {},
-    onLink(url) {
+    onLink(name, url) {
+      named.push(name);
       links.push(url);
-      linked();
+      if (links.length === count) {
+        linked();
+      }
     },
     // Longer than any tick here, so a joined attempt stays connecting.
     sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
@@ -58,16 +70,23 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
   } as SendOptions);
   await shown;
   f.open();
-  const host = f.sent.findLast((m) => m.t === "host");
-  const linkId = host?.t === "host" ? (host.links[0] ?? "") : "";
+  const linkIds = hosted(f);
+  const linkId = linkIds[0] ?? "";
   assert.ok(linkId, "the link is hosted");
-  return { f, outcome, links, linkId };
+  const outcome = results.then((r) => r[0]?.outcome ?? "failed");
+  return { f, outcome, results, links, named, linkId, linkIds };
 }
 
-/** The outcome if send() has resolved by now, or "pending": a test fails instead of hanging. */
-async function settledYet(outcome: Promise<SendOutcome>): Promise<SendOutcome | "pending"> {
+/** The link IDs of the last `host` the sender sent. */
+function hosted(f: Fakes): string[] {
+  const host = f.sent.findLast((m) => m.t === "host");
+  return host?.t === "host" ? host.links : [];
+}
+
+/** The value if `promise` has resolved by now, or "pending": a test fails instead of hanging. */
+async function settledYet<T>(promise: Promise<T>): Promise<T | "pending"> {
   const pending = new Promise<"pending">((resolve) => setImmediate(() => resolve("pending")));
-  return Promise.race([outcome, pending]);
+  return Promise.race([promise, pending]);
 }
 
 test("outcomeOf maps each ending, and nothing while the transfer can change", () => {
@@ -189,7 +208,7 @@ test("the progress handed on never goes back when a drop starts a new attempt", 
         secondSending();
       }
     },
-    onProgress(sent) {
+    onProgress(_name, sent) {
       progress.push(sent);
       if (sent === 5) {
         sentAll();
@@ -247,4 +266,96 @@ test("a secret text the recipient declines ends declined", async (t) => {
   const secret = new URL(r.links[0] as string).hash.slice(1);
   peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 0, "decline"), openInfo());
   assert.equal(await r.outcome, "declined");
+});
+
+test("one link per name, handed out in order before anyone joins, and no name sent", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = await run({ names: ["Anna", "Build box"] });
+  assert.deepEqual(r.named, ["Anna", "Build box"]);
+  assert.equal(r.links.length, 2);
+  assert.notEqual(r.links[0], r.links[1]);
+  assert.equal(r.linkIds.length, 2, "both links are hosted");
+  const wire = JSON.stringify(r.f.sent);
+  assert.ok(!wire.includes("Anna") && !wire.includes("Build box"), "no name reaches the server");
+  t.mock.timers.tick(WAIT_MS);
+  assert.deepEqual(await settledYet(r.results), [
+    { name: "Anna", outcome: "timeout" },
+    { name: "Build box", outcome: "timeout" },
+  ]);
+});
+
+/** Joins `linkId` and has its recipient start receiving: the download stays under way. */
+async function receiving(r: Run, linkId: string, index: number, attempt: string): Promise<void> {
+  const peer = await r.f.join(linkId, attempt);
+  const secret = new URL(r.links[index] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, attempt), openInfo());
+}
+
+test("a recipient who declines ends alone, and its link leaves the next host", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const abort = new AbortController();
+  let started: () => void = () => {};
+  const sending = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const lines: string[] = [];
+  const r = await run({
+    names: ["Anna", "Bo"],
+    signal: abort.signal,
+    log(line) {
+      lines.push(line);
+      if (line === "Bo: connected (direct). Sending…") {
+        started();
+      }
+    },
+  });
+  const [anna, bo] = r.linkIds as [string, string];
+  await receiving(r, bo, 1, `${"B".repeat(21)}A`);
+  await sending;
+  const peer = await r.f.join(anna, ATTEMPT);
+  const secret = new URL(r.links[0] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 0, "decline"), openInfo());
+  // The decline ends Anna; the removal runs right after the sender's dispatch.
+  while (hosted(r.f).includes(anna)) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(hosted(r.f), [bo], "only the declined link is removed");
+  t.mock.timers.tick(WAIT_MS * 3);
+  assert.equal(await settledYet(r.results), "pending", "Bo's download is not cut off");
+  assert.ok(lines.includes("Anna: opened the link. Connecting…"));
+  abort.abort();
+  assert.deepEqual(await settledYet(r.results), [
+    { name: "Anna", outcome: "declined" },
+    { name: "Bo", outcome: "failed" },
+  ]);
+});
+
+test("each recipient times out on its own, and the run ends only after the last", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = await run({ names: ["Anna", "Bo"] });
+  const [anna, bo] = r.linkIds as [string, string];
+  // Anna opens the link half way through the wait, which starts her window over.
+  t.mock.timers.tick(WAIT_MS / 2);
+  const peer = await r.f.join(anna, ATTEMPT);
+  peer.onOpen?.(silentChannel(), openInfo());
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.equal(await settledYet(r.results), "pending", "Bo timed out, Anna has not");
+  assert.deepEqual(hosted(r.f), [anna], "Bo's link is removed");
+  assert.ok(!hosted(r.f).includes(bo));
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.deepEqual(await settledYet(r.results), [
+    { name: "Anna", outcome: "timeout" },
+    { name: "Bo", outcome: "timeout" },
+  ]);
+});
+
+test("an abort fails every recipient that has not ended", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const abort = new AbortController();
+  const r = await run({ names: ["Anna", "Bo", "Cy"], signal: abort.signal });
+  abort.abort();
+  assert.deepEqual(
+    (await settledYet(r.results)) as SendResult[],
+    ["Anna", "Bo", "Cy"].map((name) => ({ name, outcome: "failed" })),
+  );
 });

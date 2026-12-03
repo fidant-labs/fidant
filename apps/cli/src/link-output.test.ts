@@ -4,10 +4,14 @@ import {
   IN_CI,
   type LinkOutputInput,
   linkOutput,
+  NAME_BLANK,
+  NAME_CONTROL,
+  NAME_TOO_LONG,
+  NAME_TWICE,
   NEEDS_FLAG,
+  namesProblem,
   ON_TERMINAL,
-  TO_WITH_PRINT,
-  TO_WITHOUT_MENU,
+  TOO_MANY_NAMES,
   WITH_BROWSER,
 } from "./link-output.ts";
 
@@ -16,7 +20,6 @@ const terminal: LinkOutputInput = {
   printLinks: false,
   noInteractive: false,
   browser: false,
-  to: false,
   stdinTTY: true,
   stdoutTTY: true,
   stdoutIsFile: false,
@@ -27,7 +30,6 @@ const piped: LinkOutputInput = { ...terminal, printLinks: true, stdoutTTY: false
 
 test("a terminal without -y or --print-links gets the menu", () => {
   assert.deepEqual(linkOutput(terminal), { output: "menu" });
-  assert.deepEqual(linkOutput({ ...terminal, to: true }), { output: "menu" });
   assert.deepEqual(linkOutput({ ...terminal, env: { CI: "true" } }), { output: "menu" });
 });
 
@@ -85,9 +87,36 @@ test("--print-links with --browser is refused; --browser alone hands over to the
   assert.deepEqual(linkOutput({ ...terminal, browser: true }), { output: "browser" });
 });
 
-test("--to is refused without the menu, with --print-links until FID-612", () => {
-  assert.deepEqual(linkOutput({ ...piped, to: true }), { problem: TO_WITH_PRINT });
-  assert.deepEqual(linkOutput({ ...terminal, to: true, noInteractive: true }), {
-    problem: TO_WITHOUT_MENU,
-  });
+test("--print-links takes the names it can print as name<TAB>link lines", () => {
+  assert.equal(namesProblem([]), undefined);
+  assert.equal(namesProblem(["Anna"]), undefined);
+  assert.equal(namesProblem([" Anna ", "Build box", "Åsa 🔑"]), undefined);
+  assert.equal(namesProblem(["x".repeat(40)]), undefined);
+  assert.equal(namesProblem(["🔑".repeat(40)]), undefined, "40 code points, 80 UTF-16 units");
+  assert.equal(
+    namesProblem(Array.from({ length: 256 }, (_, i) => `r${i}`)),
+    undefined,
+    "MAX_LINKS names",
+  );
+});
+
+test("--print-links refuses names it can't print or tell apart", () => {
+  for (const [names, problem] of [
+    [["An\tna"], NAME_CONTROL],
+    [["Anna\t"], NAME_CONTROL],
+    [["Anna\n"], NAME_CONTROL],
+    [["Anna\r"], NAME_CONTROL],
+    [["An\x1b[2Jna"], NAME_CONTROL],
+    [["An\u200bna"], NAME_CONTROL],
+    [["An\u202ena"], NAME_CONTROL],
+    [["Anna", ""], NAME_BLANK],
+    [["   "], NAME_BLANK],
+    [["x".repeat(41)], NAME_TOO_LONG],
+    [[` ${"x".repeat(41)} `], NAME_TOO_LONG],
+    [["Anna", "Anna"], NAME_TWICE],
+    [["Anna", " Anna "], NAME_TWICE],
+    [Array.from({ length: 257 }, (_, i) => `r${i}`), TOO_MANY_NAMES],
+  ] as const) {
+    assert.equal(namesProblem(names), problem, JSON.stringify(names).slice(0, 80));
+  }
 });
