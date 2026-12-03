@@ -147,3 +147,27 @@ test("a page that moved on to another file stops the command at once", async () 
     clearTimer.mock.restore();
   }
 });
+
+test("no page taking the file within --wait exits 124 and closes the handoff", async () => {
+  let closed = false;
+  const result = await run(
+    async (options) => ({
+      port: 1234,
+      token: "t".repeat(43),
+      // A handoff that never ends, so only --wait ends the command.
+      done: new Promise<HandoffEnd>(() => {}),
+      failure: undefined,
+      close: async () => {
+        closed = true;
+        await options.file.close();
+      },
+    }),
+    path,
+    10,
+  );
+  assert.equal(result.code, 124);
+  assert.equal(closed, true);
+  assert.deepEqual(result.err, [
+    "fidant: no browser took the file in time. Safari can't take it; run fidant without --browser to send it from here.",
+  ]);
+});
