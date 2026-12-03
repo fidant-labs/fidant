@@ -2,14 +2,16 @@
 // docs/how-fidant-works.md, split over the pages at /how/<slug>.
 // Keep every sentence true of what the code does today.
 
-import type { Messages, Section } from "../i18n/en.ts";
+import type { Technical } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
+import type { Section } from "../i18n/site-en.ts";
+import { technicalText } from "../i18n/texts.ts";
 import { SectionLink } from "../ui.tsx";
 import { type ArtId, Drawing, DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
 import type { Block, Step } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";
 
-type Modes = Messages["technical"]["modes"];
+type Modes = Technical["modes"];
 
 /**
  * A table that never scrolls sideways: from md up its columns share the width, below md each row
@@ -63,8 +65,7 @@ function Table({
 }
 
 function ModeCards({ group, cards }: { group: keyof Modes; cards: ReadonlyArray<ArtId> }) {
-  const { t } = useI18n();
-  const { heading, items } = t.technical.modes[group];
+  const { heading, items } = technicalText(useI18n().lang).modes[group];
   // STEPS checks that every card names an item of its group.
   const text: Partial<Record<ArtId, { heading: string; body: string }>> = items;
   return (
@@ -113,8 +114,8 @@ function Frames({ body }: { body: readonly string[] }) {
 
 /** The technical sections that explain one /how step. */
 export function Detail({ step }: { step: Step }) {
-  const { t } = useI18n();
-  const { sections } = t.technical;
+  const technical = technicalText(useI18n().lang);
+  const { sections } = technical;
   return step.detail.map((block: Block) => {
     if ("modes" in block) {
       return <ModeCards key={`modes-${block.cards[0]}`} group={block.modes} cards={block.cards} />;
@@ -123,7 +124,7 @@ export function Detail({ step }: { step: Step }) {
       return <TraceExplorer key="explorer" />;
     }
     if ("glossary" in block) {
-      return Object.entries(t.technical.glossary).map(([id, [term, body]]) => (
+      return Object.entries(technical.glossary).map(([id, [term, body]]) => (
         <section key={id} id={id} aria-labelledby={`${id}-heading`} class="mt-8 scroll-mt-20">
           <Heading id={id} class="m-0 mb-1 text-[1.15rem] font-bold">
             {term}
@@ -135,7 +136,7 @@ export function Detail({ step }: { step: Step }) {
       ));
     }
     if ("table" in block) {
-      const table = t.technical[block.table];
+      const table = technical[block.table];
       return (
         <DrawnSection key={block.table} id={block.table} heading={table.heading}>
           <Paragraphs body={table.body} />

@@ -2,14 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
-import {
-  LANGUAGE_NAMES,
-  localizedPath,
-  MESSAGES,
-  pathLanguage,
-  SWEDISH_PATHS,
-} from "./src/i18n/language.ts";
-import { pageHtml } from "./src/i18n/preview.ts";
+import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./src/i18n/language.ts";
+import { MESSAGES, pageHtml } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
 import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
 import { llmsTxt, pageUrl, sitemap } from "./src/site-files.ts";

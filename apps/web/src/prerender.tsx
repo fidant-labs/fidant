@@ -4,9 +4,13 @@ import { renderToString } from "preact-render-to-string";
 import { App, loadRoute, pageDescription, pageTitle } from "./App.tsx";
 import { STEPS } from "./how/step-list.ts";
 import { I18nProvider } from "./i18n/I18n.tsx";
-import { type Lang, MESSAGES } from "./i18n/language.ts";
+import type { Lang } from "./i18n/language.ts";
+import { loadLanguage, loadTechnical, siteText } from "./i18n/texts.ts";
 
-await Promise.all((["send", "receive", "how"] as const).map(loadRoute));
+await Promise.all(
+  (["en", "sv"] as const).flatMap((lang) => [loadLanguage(lang), loadTechnical(lang)]),
+);
+await Promise.all((["send", "receive", "how"] as const).map((route) => loadRoute(route, "en")));
 
 /** Every public page, by its English path. */
 export const PAGES: readonly string[] = [
@@ -29,7 +33,7 @@ export function renderPage(
   path: string,
   lang: Lang,
 ): { markup: string; title: string; description: string } {
-  const t = MESSAGES[lang];
+  const t = siteText(lang);
   const markup = renderToString(
     <I18nProvider initial={lang}>
       <App secure theme="system" prerender={path} />

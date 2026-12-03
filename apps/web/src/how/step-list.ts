@@ -1,10 +1,10 @@
 // The /how steps and the page each path shows, apart from their components (steps.tsx), so the
 // main script can name the /how pages without loading them.
 
-import type { Messages } from "../i18n/en.ts";
+import type { Technical } from "../i18n/en.ts";
+import type { Messages } from "../i18n/site-en.ts";
 import type { ArtId } from "./Drawing.tsx";
 
-type Technical = Messages["technical"];
 type Modes = Technical["modes"];
 
 /**

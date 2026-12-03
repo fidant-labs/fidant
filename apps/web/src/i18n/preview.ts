@@ -1,5 +1,10 @@
 import { ORIGIN, pageUrl } from "../site-files.ts";
-import { type Lang, MESSAGES } from "./language.ts";
+import type { Lang } from "./language.ts";
+import { en, type Messages } from "./site-en.ts";
+import { sv } from "./site-sv.ts";
+
+/** Both languages' text, for the build; the app loads only the one it shows (texts.ts). */
+export const MESSAGES: Record<Lang, Messages> = { sv, en };
 
 export type PageHead = {
   lang: Lang;

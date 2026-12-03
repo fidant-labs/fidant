@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
 import type { HowPage } from "./how/HowPage.tsx";
 import { howStep } from "./how/step-list.ts";
-import type { Messages } from "./i18n/en.ts";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
+import type { Messages } from "./i18n/site-en.ts";
+import { loadTechnical } from "./i18n/texts.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
 import { chatMarker } from "./lib/chat.ts";
@@ -111,14 +112,15 @@ export function pageDescription(t: Messages, path: string): string {
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
 const pages: { send?: typeof SendPage; receive?: typeof ReceivePage; how?: typeof HowPage } = {};
 
-/** Loads the code of a route's page, if the main script doesn't hold it. Both send modes share it. */
-export async function loadRoute(route: Route): Promise<void> {
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. Both send modes share it. */
+export async function loadRoute(route: Route, lang: Lang): Promise<void> {
   if (route === "send" || route === "secret") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
   } else if (route === "receive") {
     pages.receive ??= (await import("./receive/ReceivePage.tsx")).ReceivePage;
   } else if (route === "how") {
-    pages.how ??= (await import("./how/HowPage.tsx")).HowPage;
+    const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang)]);
+    pages.how ??= how.HowPage;
   }
 }
 
@@ -325,7 +327,7 @@ export function App({
       // The page shown stays until the next one's code loads, or the address loads in full; the last move wins.
       const next = where();
       const pop = ++pops.current;
-      loadRoute(routeOf(next.path)).then(
+      loadRoute(routeOf(next.path), lang).then(
         () => pop === pops.current && setPlace(next),
         () => pop === pops.current && location.reload(),
       );
