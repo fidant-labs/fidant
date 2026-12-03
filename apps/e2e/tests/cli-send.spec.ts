@@ -247,6 +247,8 @@ test("the fidant command sends to two named recipients and combines how they end
       .poll(async () => closed(await observed("command").records(), proxy.origin))
       .toBe(true);
     const records = await observed("command").records();
+    // One close frame, 1000, after the last recipient ended, though a link was removed before it.
+    expect(closeCodes(records, proxy.origin)).toEqual([1000]);
     expectRecorded(records, proxy.origin);
     expect(
       framesOf(records, proxy.origin, "frame-sent").some(
