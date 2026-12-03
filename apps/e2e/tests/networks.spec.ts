@@ -834,12 +834,13 @@ test.describe("the fidant command", () => {
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
     const origin = new URL(baseURL ?? "").origin;
     let command: Awaited<ReturnType<typeof startCommand>> | undefined;
+    let secret = "";
     // The routers are shared across the run, so router-b goes back to its compose default.
     try {
       await routerMode("router-b", "symmetric");
       command = await startCommand("a1", { origin, file, args: ["--relay"] });
       const printed = await command.link;
-      const secret = new URL(printed).hash.slice(1);
+      secret = new URL(printed).hash.slice(1);
       leaks.watchKey("link secret from the command", secret);
 
       const recipient = await actor("recipient");
@@ -857,13 +858,14 @@ test.describe("the fidant command", () => {
       );
 
       const ended = await command.exited;
+      // Compared as booleans, so a failure message never prints the key, and first, so the checks
+      // below that print stderr only run once stderr is known to hold no key.
+      expect(ended.stderr.includes(secret), "the secret on stderr").toBe(false);
+      expect(ended.stdout.trim() === printed, "stdout is the printed link alone").toBe(true);
       expect(ended.code, ended.stderr).toBe(0);
       expect(ended.stderr).toContain("Connected (relay)");
       expect(ended.stderr).not.toMatch(/Connected \((direct|stun)\)/);
       expect(ended.stderr).toContain("Delivered");
-      // Compared as booleans, so a failure message never prints the key.
-      expect(ended.stdout.trim() === printed, "stdout is the printed link alone").toBe(true);
-      expect(ended.stderr.includes(secret), "the secret on stderr").toBe(false);
 
       // The command reported the stalled attempt, then the one through its relay.
       const paths = async () =>
@@ -904,10 +906,11 @@ test.describe("the fidant command", () => {
     } catch (error) {
       const ended = await command?.stop();
       if (ended) {
-        // stdout is the link with its key: print it with the fragment masked.
-        console.error(
-          `The command's output:\n${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`,
-        );
+        // stdout is the link with its key, and stderr may hold the key too (the check above): print
+        // both with the fragment and the key masked.
+        const mask = (text: string) =>
+          (secret ? text.replaceAll(secret, "…") : text).replace(/#\S+/g, "#…");
+        console.error(`The command's output:\n${mask(ended.stdout)}${mask(ended.stderr)}`);
       }
       throw error;
     } finally {
