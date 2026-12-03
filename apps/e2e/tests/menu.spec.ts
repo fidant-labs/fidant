@@ -385,7 +385,7 @@ test("scrolling over the traces drawer leaves the page behind it where it was", 
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
-// The CSP blocks an inline <style>, so the traces sheet and the footer's menus must add none (0054).
+// The CSP blocks an inline <style>, so the traces sheet and the footer's menus must add none (0059).
 test("the traces sheet and the theme menu open without a CSP violation", async ({ page }) => {
   await page.addInitScript(() => {
     const seen: string[] = [];

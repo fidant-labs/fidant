@@ -1,6 +1,6 @@
 # 0038: A non-modal Sheet or DropdownMenu passes the CSP
 
-- Status: Superseded by 0054
+- Status: Superseded by 0059
 - Date: 2026-12-02
 - Linear: FID-420
 

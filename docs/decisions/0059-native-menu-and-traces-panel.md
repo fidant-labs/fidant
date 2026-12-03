@@ -1,4 +1,4 @@
-# 0054: A native menu and traces panel instead of Radix
+# 0059: A native menu and traces panel instead of Radix
 
 - Status: Accepted
 - Date: 2026-12-02
