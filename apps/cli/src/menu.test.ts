@@ -239,6 +239,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
         return `id-${name}`;
       },
       remove() {},
+      allow() {},
       close() {},
     };
   };
@@ -305,6 +306,7 @@ test("a secret every recipient has says the secret, never the text", {
         return `id-${name}`;
       },
       remove() {},
+      allow() {},
       close() {},
     };
   };
@@ -331,4 +333,88 @@ test("a secret every recipient has says the secret, never the text", {
   assert.match(screen, /Every recipient has the secret\. a adds another, q quits\./);
   assert.ok(screen.endsWith("Anna: delivered ✓\n"));
   assert.ok(!screen.includes("hunter2"));
+});
+
+test("a link that newly asks rings once and says so, and r allows our relay for it", {
+  timeout: 5000,
+}, async () => {
+  let recipients: Recipient[] = [];
+  const given: Parameters<MenuIo["createSender"]>[0][] = [];
+  const allowed: string[] = [];
+  const fakeSender: MenuIo["createSender"] = async (options) => {
+    given.push(options);
+    return {
+      file: { name: "file", size: 1 },
+      state: () => ({ recipients }),
+      add(name) {
+        recipients.push({
+          name,
+          linkId: `id-${name}`,
+          secret: "key",
+          url: `https://fidant.test/r/id-${name}#key`,
+          status: "waiting",
+          bytesSent: 0,
+        });
+        return `id-${name}`;
+      },
+      remove() {},
+      allow(linkId) {
+        allowed.push(linkId);
+      },
+      close() {},
+    };
+  };
+  const fake = fakeIo(fakeSender);
+  const bells = () => fake.screen.filter((text) => text === "\x07").length;
+  const ran = runMenu(
+    {
+      path: file,
+      size: 1,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[B\x1b[B\x1b[B\r"));
+  const deadline = Date.now() + 4000;
+  while (given.length === 0 || recipients.length === 0) {
+    assert.ok(Date.now() < deadline, "the menu started the sender");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  // Lets the start command finish before the sender reports.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(given[0]?.asks, true, "the menu answers the ask");
+
+  // r on a link that doesn't ask does nothing.
+  fake.stdin.emit("data", Buffer.from("r"));
+  assert.deepEqual(allowed, []);
+  assert.equal(bells(), 0);
+
+  const asking = (attempt: string): Recipient[] => recipients.map((r) => ({ ...r, ask: attempt }));
+  recipients = asking("a1");
+  given[0]?.onChange?.({ recipients });
+  given[0]?.onChange?.({ recipients });
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[A"));
+  assert.equal(bells(), 1, "one bell for one new ask, none on a redraw");
+  fake.stdin.emit("data", Buffer.from("r"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(allowed, ["id-Anna"]);
+
+  // A later ask on a new attempt rings again.
+  recipients = recipients.map(({ ask: _, ...r }) => r);
+  given[0]?.onChange?.({ recipients });
+  recipients = asking("a2");
+  given[0]?.onChange?.({ recipients });
+  assert.equal(bells(), 2);
+
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+  const screen = fake.screen.join("");
+  assert.ok(
+    screen.includes(
+      "Anna's link couldn't connect directly. Select it and press r to allow our relay.",
+    ),
+  );
 });
