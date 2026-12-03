@@ -1,6 +1,7 @@
 import { createHmac, createPrivateKey, type KeyObject, sign, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
+import { SLACK_CLIENT_ID, SLACK_REDIRECT_URI } from "@fidant/protocol";
 
 export type Slack = { signingSecret: string; targetKey: KeyObject };
 
@@ -30,6 +31,54 @@ export function loadSlack(env: Record<string, string | undefined>): Slack | unde
     return targetKey.asymmetricKeyType === "ed25519" ? { signingSecret, targetKey } : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** The app's client secret from its file, or undefined while it is missing, empty or FidantSignal's placeholder. */
+export function loadSlackClient(env: Record<string, string | undefined>): string | undefined {
+  try {
+    const secret = readFileSync(env.SLACK_CLIENT_SECRET_FILE ?? "", "utf8").trim();
+    return secret && !secret.startsWith("{") ? secret : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const installCode = /^[\w.-]{1,255}$/;
+
+/**
+ * Finishes an install: trades the code in Slack's redirect for a token with oauth.v2.access and
+ * drops the token unread. True only when Slack answers `ok`. Never throws, and keeps nothing.
+ */
+export async function finishInstall(
+  query: URLSearchParams,
+  clientSecret: string,
+  api: string,
+  timeoutMs = 5000,
+): Promise<boolean> {
+  const codes = query.getAll("code");
+  const code = codes[0] ?? "";
+  if (query.has("error") || codes.length !== 1 || !installCode.test(code)) {
+    return false;
+  }
+  try {
+    const res = await fetch(`${api}/api/oauth.v2.access`, {
+      method: "POST",
+      headers: {
+        authorization: `Basic ${Buffer.from(`${SLACK_CLIENT_ID}:${clientSecret}`).toString("base64")}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ code, redirect_uri: SLACK_REDIRECT_URI }),
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      return false;
+    }
+    return ((await res.json()) as { ok?: unknown }).ok === true;
+  } catch {
+    return false;
   }
 }
 
