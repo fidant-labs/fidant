@@ -69,6 +69,9 @@ test("the fidant menu allows the relay for a link that asks", async ({
     await menu.waitFor(/\( \) Ask when a link can't connect directly/);
     await menu.press(`${down.repeat(4)}${enter}`);
     await menu.waitFor(/Our relay: asked per link/);
+    // The header is drawn before the sender starts and adds bob, and a key typed before that has no
+    // link to act on. This notice is drawn only after both.
+    await menu.waitFor(/Select a recipient and press c to copy/);
 
     // The cursor is on bob: s shows the link, drawn whole on one line.
     await menu.press("s");

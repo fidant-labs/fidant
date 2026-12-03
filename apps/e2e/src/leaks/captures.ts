@@ -179,8 +179,9 @@ const leaveScreen = "\x1b[?1049l";
  * of the sender's browser: the link shown after `s`, redrawn every second, and the file's name. So
  * inside the alternate screen every exact copy of each of `links` becomes `linkPlaceholder` and
  * every copy of each of `names` `namePlaceholder`; a link's secret or key anywhere but in a whole
- * shown link is still found. Outside it, the scrollback the menu leaves (the summary, stderr lines
- * before or after) is masked not at all: 0041 says it holds names and outcomes, never a link.
+ * shown link is still found. Outside it, the scrollback (the summary and stderr written before or
+ * after the menu) is masked not at all: 0041 says it holds names and outcomes, never a link. The one stream also holds
+ * stderr, so a stderr line written on the alternate screen is masked with it.
  * A transcript whose last switch enters the alternate screen, as when the menu was killed, counts
  * the rest as the screen.
  *
