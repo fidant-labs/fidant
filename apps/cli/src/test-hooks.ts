@@ -1,8 +1,8 @@
-// Test-only hooks for `fidant <file>` without the menu, read from FIDANT_TEST_* variables. They exist only
-// for apps/e2e, which needs the relay route on a loopback stack where every direct route
-// works, and shorter waits to reach it quickly (as RELAY_CHECK_MS for the server). They are
-// read only without the menu, and --help leaves them out. Unset, the command behaves exactly
-// as without this file.
+// Test-only hooks for `fidant <file>`, read from FIDANT_TEST_* variables. They exist only for
+// apps/e2e, which needs the relay route on a loopback stack where every direct route works,
+// and shorter waits to reach it quickly (as RELAY_CHECK_MS for the server). They are read when
+// the command sends, with the menu or without it, and --help leaves them out. Unset, the
+// command behaves exactly as without this file.
 //
 // None of them can make a key or file content leave the machine: they bind the ICE agent to
 // a local address, ignore some of the recipient's ICE candidates, and shorten two timers.

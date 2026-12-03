@@ -14,7 +14,13 @@ import { installKind, upgradeHow } from "./install.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render, type What } from "./menu-view.ts";
 import { printable } from "./printable.ts";
-import { allDelivered, createSender, type Sender, type SenderInput } from "./sender.ts";
+import {
+  allDelivered,
+  createSender,
+  type Sender,
+  type SenderInput,
+  type SenderSeams,
+} from "./sender.ts";
 
 /**
  * The file at `path` with its size, from the stat that main.ts made, or a secret `text`
@@ -33,6 +39,8 @@ export type MenuOptions = MenuInput & {
   names?: readonly string[];
   /** The sender's own name to start with, from --from, already checked. */
   from?: string;
+  /** For apps/e2e: the seams the test hooks set (test-hooks.ts). */
+  sender?: SenderSeams;
 };
 
 /**
@@ -196,6 +204,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
 
   const startSender = (relay: boolean, from: string) =>
     makeSender({
+      ...options.sender,
       ...input,
       origin: options.origin,
       signalingUrl: options.signalingUrl,
