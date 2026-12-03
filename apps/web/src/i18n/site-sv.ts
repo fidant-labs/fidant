@@ -1,4 +1,4 @@
-// Swedish text, apart from /how's technical detail in sv.ts. Same keys as site-en.ts.
+// Swedish text, apart from the technical text of /how and /cli in sv.ts. Same keys as site-en.ts.
 
 import type { LogFields } from "@fidant/protocol";
 import type { Kind, Messages, Nouns, Sections, TraceTexts } from "./site-en.ts";
@@ -223,6 +223,7 @@ export const sv: Messages = {
     about: "Om Fidant – Fidant",
     terms: "Användarvillkor – Fidant",
     security: "Säkerhet – Fidant",
+    cli: "Kommandot fidant – Fidant",
     slack: "Slack-appen – Fidant",
     slackInstalled: "Tillagd i Slack – Fidant",
     slackNotInstalled: "Inte tillagd i Slack – Fidant",
@@ -294,7 +295,6 @@ export const sv: Messages = {
         body: [
           "Du väljer en fil i webbläsaren. Den laddas inte upp någonstans.",
           "Webbläsaren låser filen innan den lämnar din dator.",
-          "Om du arbetar i en terminal kan kommandot fidant skicka en fil direkt därifrån, eller lämna över den till webbläsaren på samma dator. Inget av dem laddar upp den.",
         ],
       },
       link: {
@@ -868,6 +868,7 @@ export const sv: Messages = {
     about: "Om Fidant",
     terms: "Villkor",
     security: "Säkerhet",
+    cli: "Kommandot fidant",
     slack: "Slack",
     source: "Källkod",
     license: "Öppen källkod, MIT-licens",
@@ -917,7 +918,7 @@ export const sv: Messages = {
       {
         heading: "Dina filer är dina",
         body: [
-          "Filerna går från avsändarens webbläsare, eller kommandot fidant, till mottagarens webbläsare, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, och vi sparar den aldrig (utom i ett sådant mejl, tills 30 dagar efter att det kommit, varefter Amazon S3 tar bort det), så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
+          "Filerna går från avsändarens dator till mottagarens webbläsare, krypterade hela vägen. Vi har aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, och vi sparar den aldrig (utom i ett sådant mejl, tills 30 dagar efter att det kommit, varefter Amazon S3 tar bort det), så vi kan inte återskapa, radera eller granska dina filer åt dig. Skicka bara filer som du har rätt att dela, och bara till dem du vill dela dem med.",
           "Använd inte Fidant till något olagligt.",
         ],
       },
@@ -934,6 +935,10 @@ export const sv: Messages = {
       },
     ] as Sections,
   },
+  cli: {
+    title: "Kommandot fidant",
+    lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
+  },
   security: {
     title: "Säkerhet",
     lede: "Hur din fil skyddas, vad Fidant inte skyddar mot och hur du berättar för oss om ett problem.",
@@ -941,8 +946,8 @@ export const sv: Messages = {
       {
         heading: "Så skyddas filen",
         body: [
-          "Din webbläsare, eller kommandot fidant när det själv skickar filen, krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server när de öppnar länken.",
-          "Filen går direkt mellan de två ändarna: de två webbläsarna, eller kommandot fidant och mottagarens webbläsare. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan de två ändarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem.",
+          "Din webbläsare krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server när de öppnar länken.",
+          "Filen går direkt mellan de två webbläsarna. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan de två webbläsarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem.",
           "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
           "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Sidan Skicka en fil får också ansluta till 127.0.0.1 på din egen dator, för en fil som kommandot fidant lämnar över och för att säga till kommandot när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta mottagarens länk, med nyckeln, i konversationen.",
         ],
@@ -963,6 +968,13 @@ export const sv: Messages = {
           "Så kontrollerar du vad fidant.se levererar",
           "https://github.com/fidant-labs/fidant/blob/main/docs/how-fidant-works.md#checking-what-fidantse-serves",
         ],
+      },
+      {
+        heading: "Kommandot fidant",
+        body: [
+          "Den här sidan gäller webbappen. Kommandot fidant skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
+        ],
+        link: ["Kommandot fidant", "/cli"],
       },
       {
         heading: "Rapportera en sårbarhet",
@@ -1039,7 +1051,7 @@ export const sv: Messages = {
     sees: [
       [
         "Din IP-adress och uppgifter om din webbläsare",
-        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en avsändar- eller mottagarsida ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
+        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, texten till Så fungerar det och till sidan om kommandot fidant, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en avsändar- eller mottagarsida ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
       ],
       [
         "Ett länk-ID",

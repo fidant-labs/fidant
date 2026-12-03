@@ -16,6 +16,8 @@ test("barePath and localizedPath map each page to its address in each language",
     ["/how/link", "/how/link", "/sv/sa-fungerar-det/lanken"],
     ["/sv/sa-fungerar-det/lanken", "/how/link", "/sv/sa-fungerar-det/lanken"],
     ["/how/traces", "/how/traces", "/sv/sa-fungerar-det/lamnas-kvar"],
+    ["/cli", "/cli", "/sv/cli"],
+    ["/sv/cli", "/cli", "/sv/cli"],
   ] as const) {
     assert.equal(barePath(path), bare, path);
     assert.equal(localizedPath(path, "en"), bare, path);
@@ -29,6 +31,8 @@ test("a path that is no page keeps its address in both languages", () => {
     "/sv/security",
     "/sv/how/link",
     "/sv/sa-fungerar-det/link",
+    "/cli/x",
+    "/sv/cli/x",
     "/sakerhet",
     "/no-such-page",
     "/svenska",
