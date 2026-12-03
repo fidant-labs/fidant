@@ -139,6 +139,7 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
+import { nextChannelCard } from "../lib/chat.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
 import {
@@ -326,6 +327,8 @@ export function SendPage({
   // Emailing a link is opt-in: until the sender ticks it, there is no email field.
   const [useEmail, setUseEmail] = useState(false);
   const startKind: LinkKind = chat ? "check" : "plain";
+  // While the chat takes posts, each link is made for its channel, so step 2 asks for no name.
+  const forChat = post?.open ? post.channel : undefined;
   const [linkKind, setLinkKind] = useState<LinkKind>(startKind);
   // Each open check's number, by link ID: on screen only, gone with its connection.
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
@@ -1044,16 +1047,21 @@ export function SendPage({
     // A click or a key press: from here on the page may beep when a link needs an answer.
     armSound();
     const form = event.currentTarget as HTMLFormElement;
-    const input = form.elements.namedItem("name") as HTMLInputElement;
-    const name = input.value.trim();
+    const input = form.elements.namedItem("name") as HTMLInputElement | null;
+    const name = input
+      ? input.value.trim()
+      : nextChannelCard(
+          forChat ?? "",
+          sender.recipients.map((r) => r.name),
+        );
     if (!name) {
       setNameError("missing");
-      input.focus();
+      input?.focus();
       return;
     }
     if (sender.recipients.some((r) => r.name === name)) {
       setNameError("taken");
-      input.focus();
+      input?.focus();
       return;
     }
     setNameError("");
@@ -1098,7 +1106,7 @@ export function SendPage({
       }
     }
     form.reset();
-    input.focus();
+    input?.focus();
     if (first) {
       // Step 3 appears below the fold; the page stays where it is and focus stays for the next name.
       setCue({ kind: "links" });
@@ -1115,7 +1123,7 @@ export function SendPage({
       const button = neighbour
         ? document.querySelector<HTMLElement>(`[data-remove="${neighbour.linkId}"]`)
         : null;
-      (button ?? document.getElementById(id("recipient-name")))?.focus();
+      (button ?? document.getElementById(id(forChat ? "add" : "recipient-name")))?.focus();
     });
   };
 
@@ -1269,9 +1277,15 @@ export function SendPage({
     ? `${sendingText}. ${t.send.keepOpen}.`
     : `${doneText}. ${t.send.closeTab}.`;
   // Before the first link the bar names the open step, as its label and heading do.
+  const title = post
+    ? t.send.chat.title(text ? "secret" : "file", post.channel)
+    : text
+      ? t.menu.secret
+      : t.send.title;
+  const peopleHeading = forChat ? t.send.chat.heading(forChat) : t.send.peopleHeading;
   const stepText = continued
-    ? `${t.send.step(2)}: ${t.send.peopleHeading}`
-    : `${t.send.step(1)}: ${text ? t.menu.secret : t.send.title}`;
+    ? `${t.send.step(2)}: ${peopleHeading}`
+    : `${t.send.step(1)}: ${title}`;
   // Step 2's explanation says what the hint would say before anything goes wrong, so the hint only reports problems.
   const recipientHint = !file
     ? text
@@ -1290,7 +1304,9 @@ export function SendPage({
       if (target) {
         glideTo(target);
       }
-      document.getElementById(id("recipient-name"))?.focus({ preventScroll: true });
+      document
+        .getElementById(id(forChat ? "add" : "recipient-name"))
+        ?.focus({ preventScroll: true });
     });
   };
 
@@ -1386,8 +1402,9 @@ export function SendPage({
           <div>
             <p class={stepLabel}>{t.send.step(1)}</p>
             <h1 id={id("send-title")} class="mt-0">
-              {text ? t.menu.secret : t.send.title}
+              {title}
             </h1>
+            {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
           </div>
           <nav
             aria-label={t.send.mode.label}
@@ -1598,9 +1615,11 @@ export function SendPage({
         >
           <p class={stepLabel}>{t.send.step(2)}</p>
           <h2 id={id("recipients-heading")} class="m-0 text-[1.75rem] font-bold">
-            {t.send.peopleHeading}
+            {peopleHeading}
           </h2>
-          <p class={lede}>{t.send.peopleLede}</p>
+          <p class={lede}>
+            {forChat ? t.send.chat.lede(text ? "secret" : "file", forChat) : t.send.peopleLede}
+          </p>
           <form
             class={formRows}
             onSubmit={onAdd}
@@ -1640,31 +1659,33 @@ export function SendPage({
                 ))}
               </div>
             </fieldset>
-            <div class={`basis-full ${field}`}>
-              <Label htmlFor={id("recipient-name")}>{t.send.recipientLabel}</Label>
-              <Input
-                id={id("recipient-name")}
-                name="name"
-                type="text"
-                placeholder={t.send.recipientPlaceholder}
-                autoComplete="off"
-                maxLength={100}
-                disabled={!file || full}
-                onInput={() => setNameError("")}
-                aria-invalid={nameError ? "true" : "false"}
-                aria-describedby={
-                  [nameError && id("name-error"), recipientHint && id("recipient-hint")]
-                    .filter(Boolean)
-                    .join(" ") || undefined
-                }
-              />
-              {nameError && (
-                <p id={id("name-error")} class={fieldError}>
-                  {t.send.nameError[nameError]}
-                </p>
-              )}
-            </div>
-            {mail && (
+            {!forChat && (
+              <div class={`basis-full ${field}`}>
+                <Label htmlFor={id("recipient-name")}>{t.send.recipientLabel}</Label>
+                <Input
+                  id={id("recipient-name")}
+                  name="name"
+                  type="text"
+                  placeholder={t.send.recipientPlaceholder}
+                  autoComplete="off"
+                  maxLength={100}
+                  disabled={!file || full}
+                  onInput={() => setNameError("")}
+                  aria-invalid={nameError ? "true" : "false"}
+                  aria-describedby={
+                    [nameError && id("name-error"), recipientHint && id("recipient-hint")]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
+                />
+                {nameError && (
+                  <p id={id("name-error")} class={fieldError}>
+                    {t.send.nameError[nameError]}
+                  </p>
+                )}
+              </div>
+            )}
+            {mail && !forChat && (
               <div class={`basis-full ${field}`}>
                 {/* Off by default: the safe way is to pass the link on yourself. */}
                 <Label className="items-start leading-snug font-normal">
@@ -1722,14 +1743,21 @@ export function SendPage({
               </div>
             )}
             <div class="flex basis-full flex-wrap gap-2">
-              <Button type="submit" disabled={!file || full}>
-                {mail && useEmail
-                  ? linkKind === "check"
-                    ? t.send.addEmailCheck
-                    : t.send.addEmail
-                  : linkKind === "check"
-                    ? t.send.addCheck
-                    : t.send.add}
+              <Button
+                type="submit"
+                id={id("add")}
+                disabled={!file || full}
+                aria-describedby={forChat && recipientHint ? id("recipient-hint") : undefined}
+              >
+                {forChat
+                  ? t.send.chat.create(forChat)
+                  : mail && useEmail
+                    ? linkKind === "check"
+                      ? t.send.addEmailCheck
+                      : t.send.addEmail
+                    : linkKind === "check"
+                      ? t.send.addCheck
+                      : t.send.add}
               </Button>
             </div>
           </form>
@@ -1798,7 +1826,7 @@ export function SendPage({
           <h2 id={id("links-heading")} class="m-0 text-[1.75rem] font-bold">
             {t.send.linksHeading}
           </h2>
-          <p class={lede}>{t.send.linksLede}</p>
+          <p class={lede}>{forChat ? t.send.chat.linksLede(forChat) : t.send.linksLede}</p>
           <RecipientList
             recipients={sender.recipients}
             fileSize={file?.size ?? 0}
@@ -1811,6 +1839,7 @@ export function SendPage({
             visible={shown}
             chat={chat !== ""}
             post={post}
+            postLead={t.send.chat.lead(text ? "secret" : "file")}
           />
         </section>
       )}

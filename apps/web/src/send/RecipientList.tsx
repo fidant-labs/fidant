@@ -34,6 +34,7 @@ import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
+import { isChannelCard } from "../lib/chat.ts";
 import { formatProgress } from "../lib/format.ts";
 import { CheckNumber, Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
 
@@ -121,12 +122,16 @@ type StatusText = Messages["send"]["status"];
 
 /** Where a card can post its link (decision 0032, "The post"), shared by every card in both modes. */
 export type ChatPost = {
-  /** The channel and workspace, as `#general (acme)`. */
+  /** The channel and workspace, as `#general (acme.slack.com)`. */
   where: string;
-  /** Slack still takes a post from this command: fewer than five so far, within 30 minutes. */
+  /** The channel alone, as `#general`: the cards made for it are named after it (lib/chat.ts). */
+  channel: string;
+  /** The workspace, as `acme.slack.com`. */
+  workspace: string;
+  /** The chat still takes a post from this command: fewer than five so far, within 30 minutes. */
   open: boolean;
-  /** Counts a post and sends it, resolving true once Slack took it; undefined when Slack takes no more. */
-  send(text: string): Promise<boolean> | undefined;
+  /** Counts a post and sends it, resolving true once the chat took it; undefined when it takes no more. `lead` follows a mention of the sender where the chat has one. */
+  send(text: string, lead: string): Promise<boolean> | undefined;
 };
 
 /** An open check: its number, the sender's own answer once given, and whether they put the dialog off with "Not now". */
@@ -150,7 +155,13 @@ type Props = {
   /** The page was opened from a chat: each link is copied and shared after a line that says it is live only. */
   chat: boolean;
   post?: ChatPost | undefined;
+  /** What the post says after its mention of the sender, as `shared a secret with Fidant:`. */
+  postLead: string;
 };
+
+/** The channel a card was made for, or undefined for a card made for a person. */
+const channelOf = (name: string, post: ChatPost | undefined) =>
+  post && isChannelCard(name, post.channel) ? post.channel : undefined;
 
 export function RecipientList({
   recipients,
@@ -164,6 +175,7 @@ export function RecipientList({
   visible,
   chat,
   post,
+  postLead,
 }: Props) {
   const { t } = useI18n();
   const titleId = useId();
@@ -251,6 +263,7 @@ export function RecipientList({
             }
             chat={chat}
             post={post}
+            postLead={postLead}
           />
         ))}
       </ul>
@@ -296,7 +309,9 @@ export function RecipientList({
             <div class="mt-4">
               <CheckNumber number={checks[asking.linkId]?.number} />
             </div>
-            <p class="mt-3 mb-0 text-[0.9rem]">{t.send.check.ask(asking.name)}</p>
+            <p class="mt-3 mb-0 text-[0.9rem]">
+              {t.send.check.ask(asking.name, channelOf(asking.name, post))}
+            </p>
             <div class="mt-6 flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2">
               <Button
                 type="button"
@@ -341,6 +356,7 @@ type RowProps = {
   onCompare: (() => void) | undefined;
   chat: boolean;
   post: ChatPost | undefined;
+  postLead: string;
 };
 
 function RecipientRow({
@@ -353,6 +369,7 @@ function RecipientRow({
   onCompare,
   chat,
   post,
+  postLead,
 }: RowProps) {
   const {
     name,
@@ -380,8 +397,13 @@ function RecipientRow({
   const blocked = asked || noRelay || noConnect;
   const lost = open && unbound;
   const passed = chat ? `${t.send.chatLine}\n${url}` : url;
+  const channel = channelOf(name, post);
   // Keyed to the link, so a link swapped in after a refused email starts unposted.
-  const [posting, setPosting] = useState<{ url: string; state: "sending" | "posted" | "failed" }>();
+  const [posting, setPosting] = useState<{
+    url: string;
+    state: "sending" | "posted" | "failed";
+    at?: number;
+  }>();
   const postState = posting?.url === url ? posting.state : undefined;
   const postable =
     post !== undefined &&
@@ -390,7 +412,14 @@ function RecipientRow({
   const postNote = !post
     ? ""
     : postState === "posted"
-      ? t.send.post.posted(post.where)
+      ? t.send.chat.posted(
+          post.channel,
+          new Intl.DateTimeFormat(lang, {
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          }).format(posting?.at),
+        )
       : !shareable
         ? ""
         : postState === "failed"
@@ -398,6 +427,17 @@ function RecipientRow({
           : postState === undefined && !post.open
             ? t.send.post.over
             : "";
+  const chatStatus = !channel
+    ? undefined
+    : status === "waiting"
+      ? postable
+        ? t.send.chat.unposted
+        : t.send.chat.waiting(channel)
+      : status === "connecting" || status === "offered"
+        ? t.send.chat.opened(channel)
+        : status === "checking"
+          ? t.send.chat.checking(channel)
+          : undefined;
   const noteRef = useRef<HTMLParagraphElement>(null);
   // The post button goes once it has answered, so the note takes its focus.
   const noteTakesFocus = useRef(false);
@@ -412,7 +452,7 @@ function RecipientRow({
     if (!post || postState !== undefined) {
       return;
     }
-    const sent = post.send(passed);
+    const sent = post.send(passed, postLead);
     if (!sent) {
       noteTakesFocus.current = document.activeElement === button;
       return;
@@ -420,13 +460,13 @@ function RecipientRow({
     setPosting({ url, state: "sending" });
     const ok = await sent;
     noteTakesFocus.current = document.activeElement === button;
-    setPosting({ url, state: ok ? "posted" : "failed" });
+    setPosting(ok ? { url, state: "posted", at: Date.now() } : { url, state: "failed" });
   };
   const removeButton = (
     <Button
       type="button"
       variant="link"
-      aria-label={t.send.removeFor(name)}
+      aria-label={t.send.removeFor(name, channel)}
       data-remove={linkId}
       // Focus moves to the next Remove button, so a held Enter would remove it too.
       onKeyDown={(event) => {
@@ -491,15 +531,15 @@ function RecipientRow({
             {status === "declined" && !blocked && <Icon name="declined" />}
             <span>
               {asked
-                ? t.send.ask(name)
+                ? t.send.ask(name, channel)
                 : noRelay
-                  ? t.send.noRelay(name)
+                  ? t.send.noRelay(name, channel)
                   : noConnect
-                    ? t.send.noConnect(name)
+                    ? t.send.noConnect(name, channel)
                     : error === INTERRUPTED
-                      ? statusText.interrupted(name)
+                      ? statusText.interrupted(name, channel)
                       : error === TOO_SMALL_FOR_TEXT
-                        ? t.secret.unsendable(name)
+                        ? t.secret.unsendable(name, channel)
                         : error === CHECK_DIFFERS
                           ? t.send.check.differed
                           : error === CHECK_EXPIRED
@@ -507,10 +547,10 @@ function RecipientRow({
                             : error === CHECK_LIMIT
                               ? t.send.check.limit(CHECK_ATTEMPTS)
                               : error === SENDER_OUTDATED
-                                ? statusText.senderOutdated(name)
+                                ? statusText.senderOutdated(name, channel)
                                 : error === RECIPIENT_OUTDATED
-                                  ? statusText.recipientOutdated(name)
-                                  : statusText[status](name)}
+                                  ? statusText.recipientOutdated(name, channel)
+                                  : (chatStatus ?? statusText[status](name, channel))}
             </span>
           </p>
           {email && mail && (
@@ -577,8 +617,8 @@ function RecipientRow({
             {shareable && (
               <Button
                 type="button"
-                // One main button per card: while the sender is asked, that is the answer, and while a post is offered, the post.
-                variant={asked || postable ? "outline" : "default"}
+                // One main button per card: while the sender is asked, that is the answer, and on a channel's card or while a post is offered, the post.
+                variant={asked || postable || channel ? "outline" : "default"}
                 aria-label={t.send.copyFor(name)}
                 onClick={() => copy(passed)}
               >

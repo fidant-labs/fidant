@@ -9,8 +9,8 @@ export const slackBodyCap = 16 * 1024;
 
 const pages = new Map([
   ["/fidant", { lead: "Share a secret with Fidant:", path: "/send/secret" }],
-  ["/send-secret", { lead: "Share a secret with Fidant:", path: "/send/secret" }],
-  ["/send-file", { lead: "Send a file with Fidant:", path: "/send/file" }],
+  ["/fidant-secret", { lead: "Share a secret with Fidant:", path: "/send/secret" }],
+  ["/fidant-file", { lead: "Send a file with Fidant:", path: "/send/file" }],
 ]);
 
 const warning =
@@ -82,10 +82,19 @@ export async function finishInstall(
   }
 }
 
-/** A lasting contract: docs/decisions/0032-slack-and-mattermost-commands.md, "The post target". */
-export function postTarget(key: KeyObject, fields: readonly string[], nowMs: number): string {
-  const payload = Buffer.from(JSON.stringify([...fields, Math.floor(nowMs / 1000)]));
-  const signed = `1.${payload.toString("base64url")}`;
+/** Slack's user IDs; a member of an Enterprise Grid org can have one starting with W. */
+const userId = /^[UW][A-Z0-9]{2,31}$/;
+
+/** A lasting contract (0032, "The post target"): version 2 appends the user the post mentions, version 1 has none. */
+export function postTarget(
+  key: KeyObject,
+  fields: readonly string[],
+  nowMs: number,
+  user?: string,
+): string {
+  const at = Math.floor(nowMs / 1000);
+  const payload = Buffer.from(JSON.stringify(user ? [...fields, at, user] : [...fields, at]));
+  const signed = `${user ? 2 : 1}.${payload.toString("base64url")}`;
   return `${signed}.${sign(null, Buffer.from(signed), key).toString("base64url")}`;
 }
 
@@ -130,8 +139,10 @@ export function slackAnswer(
   if (page === undefined || fields.some((field) => !field)) {
     return { status: 400 };
   }
+  const user = form.get("user_id") ?? "";
+  const target = postTarget(slack.targetKey, fields, nowMs, userId.test(user) ? user : undefined);
   const address = `${origin}${page.path}`;
-  const link = `<${address}#chat.${postTarget(slack.targetKey, fields, nowMs)}|${address}>`;
+  const link = `<${address}#chat.${target}|${address}>`;
   return {
     status: 200,
     json: JSON.stringify({

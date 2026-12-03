@@ -2,8 +2,14 @@
 
 import { decodeBase64url } from "@fidant/transfer/base64url";
 
-/** Where a valid target posts, and until when (ms since 1970). */
-export type SlackTarget = { responseUrl: string; channel: string; team: string; until: number };
+/** Where a valid target posts, until when (ms since 1970), and from version 2 the Slack user its post mentions. */
+export type SlackTarget = {
+  responseUrl: string;
+  channel: string;
+  team: string;
+  until: number;
+  user?: string;
+};
 
 /** Slack takes up to five messages within 30 minutes of the command on its `response_url`. */
 export const POSTS_PER_TARGET = 5;
@@ -13,6 +19,7 @@ const SKEW_MS = 5 * 60_000;
 const ORIGIN = "https://hooks.slack.com";
 // Names that tell the sender nothing: Slack's for a direct message, and one reported for some private channels.
 const NO_LABEL = new Set(["directmessage", "privategroup"]);
+const USER = /^[UW][A-Z0-9]{2,31}$/;
 
 declare const __SLACK_TARGET_KEYS__: readonly string[];
 
@@ -53,7 +60,7 @@ export async function slackTarget(
 ): Promise<SlackTarget | undefined> {
   const [chat, version, payload = "", sig = "", ...rest] = marker.split(".");
   // Every format the page has accepted stays readable; a later one gets its own version.
-  if (chat !== "#chat" || version !== "1" || rest.length > 0) {
+  if (chat !== "#chat" || (version !== "1" && version !== "2") || rest.length > 0) {
     return undefined;
   }
   const signature = decodeBase64url(sig);
@@ -61,7 +68,7 @@ export async function slackTarget(
   if (signature?.length !== 64 || !bytes) {
     return undefined;
   }
-  if (!(await signedByOneOf(keys, signature, new TextEncoder().encode(`1.${payload}`)))) {
+  if (!(await signedByOneOf(keys, signature, new TextEncoder().encode(`${version}.${payload}`)))) {
     return undefined;
   }
   let fields: unknown;
@@ -70,10 +77,13 @@ export async function slackTarget(
   } catch {
     return undefined;
   }
-  if (!Array.isArray(fields) || fields.length !== 4) {
+  if (!Array.isArray(fields) || fields.length !== (version === "1" ? 4 : 5)) {
     return undefined;
   }
-  const [responseUrl, channel, team, seconds] = fields as unknown[];
+  const [responseUrl, channel, team, seconds, user] = fields as unknown[];
+  if (version === "2" && (typeof user !== "string" || !USER.test(user))) {
+    return undefined;
+  }
   if (
     typeof responseUrl !== "string" ||
     typeof channel !== "string" ||
@@ -93,7 +103,18 @@ export async function slackTarget(
   if (made > now + SKEW_MS || now - made >= TARGET_LIFE_MS) {
     return undefined;
   }
-  return { responseUrl, channel, team, until: made + TARGET_LIFE_MS };
+  return {
+    responseUrl,
+    channel,
+    team,
+    until: made + TARGET_LIFE_MS,
+    ...(typeof user === "string" && { user }),
+  };
+}
+
+/** The post's text: with a user, a line that mentions them and `lead`, such as "shared a secret with Fidant:", comes first. */
+export function slackPostText(target: SlackTarget, lead: string, text: string): string {
+  return target.user ? `<@${target.user}> ${lead}\n${text}` : text;
 }
 
 /** Posts `text` into the target's conversation for everyone in it. True only when Slack answered 200. */
