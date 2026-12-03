@@ -7,8 +7,6 @@ import type { Messages } from "./site-en.ts";
 
 const site: Partial<Record<Lang, Messages>> = {};
 const technical: Partial<Record<Lang, Technical>> = {};
-/** The languages this page has loaded or is loading. */
-const langs = new Set<Lang>();
 let howOpened = false;
 
 async function loadSite(lang: Lang) {
@@ -21,17 +19,18 @@ async function loadTechnicalIn(lang: Lang) {
     lang === "sv" ? (await import("./sv.ts")).sv.technical : (await import("./en.ts")).en.technical;
 }
 
-/** Loads a language's text, with /how's technical text once /how has opened, so a switch never shows /how in two languages. */
+/** Loads a language's text, with /how's technical text once /how has started opening, so a switch never shows /how in two languages. */
 export async function loadLanguage(lang: Lang): Promise<void> {
-  langs.add(lang);
   await Promise.all([loadSite(lang), howOpened && loadTechnicalIn(lang)]);
+  if (howOpened) {
+    await loadTechnicalIn(lang);
+  }
 }
 
-/** Loads /how's technical text in `lang` and in every language the page has or is loading. */
+/** Loads /how's technical text in `lang`, the language the page shows. */
 export async function loadTechnical(lang: Lang): Promise<void> {
   howOpened = true;
-  langs.add(lang);
-  await Promise.all([...langs].map(loadTechnicalIn));
+  await loadTechnicalIn(lang);
 }
 
 export function siteText(lang: Lang): Messages {

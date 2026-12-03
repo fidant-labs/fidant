@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { en as enHow } from "./en.ts";
 import { en } from "./site-en.ts";
@@ -35,7 +36,80 @@ test("/how opening while another language loads loads that language's technical 
   await texts.loadLanguage("en");
   const switching = texts.loadLanguage("sv");
   await texts.loadTechnical("en");
-  assert.equal(texts.technicalText("sv"), svHow.technical);
   await switching;
+  assert.equal(texts.technicalText("sv"), svHow.technical);
   assert.equal(texts.siteText("sv"), sv);
+});
+
+test("a language whose load failed leaves nothing behind, so /how does not fetch its technical text", async () => {
+  const requested: string[] = [];
+  let failSite = true;
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      requested.push(specifier);
+      if (failSite && specifier.endsWith("site-sv.ts")) {
+        throw new Error("offline");
+      }
+      return next(specifier, context);
+    },
+  });
+  try {
+    const texts = await fresh();
+    await texts.loadLanguage("en");
+    await assert.rejects(texts.loadLanguage("sv"), /offline/);
+    await texts.loadTechnical("en");
+    assert.ok(!requested.some((specifier) => specifier.endsWith("/sv.ts")));
+    failSite = false;
+    await texts.loadLanguage("sv");
+    assert.equal(texts.technicalText("sv"), svHow.technical);
+  } finally {
+    hooks.deregister();
+  }
+});
+
+test("a switch that failed on the technical text after /how opened leaves /how openable", async () => {
+  const requested: string[] = [];
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      requested.push(specifier);
+      if (specifier.endsWith("/sv.ts")) {
+        throw new Error("offline");
+      }
+      return next(specifier, context);
+    },
+  });
+  try {
+    const texts = await fresh();
+    await texts.loadLanguage("en");
+    await texts.loadTechnical("en");
+    await assert.rejects(texts.loadLanguage("sv"), /offline/);
+    await new Promise((resolve) => setImmediate(resolve));
+    await assert.rejects(texts.loadLanguage("sv"), /offline/);
+    requested.length = 0;
+    await texts.loadTechnical("en");
+    assert.ok(!requested.some((specifier) => specifier.endsWith("/sv.ts")));
+  } finally {
+    hooks.deregister();
+  }
+});
+
+test("a language switched away from is not fetched when /how opens", async () => {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier.endsWith("/sv.ts")) {
+        throw new Error("offline");
+      }
+      return next(specifier, context);
+    },
+  });
+  try {
+    const texts = await fresh();
+    await texts.loadLanguage("en");
+    await texts.loadLanguage("sv");
+    await texts.loadLanguage("en");
+    await texts.loadTechnical("en");
+    assert.equal(texts.technicalText("en"), enHow.technical);
+  } finally {
+    hooks.deregister();
+  }
 });
