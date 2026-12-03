@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { EXIT } from "./exit-codes.ts";
+import { upgradeHow } from "./install.ts";
 import type { SendOutcome } from "./send.ts";
 import { exitCodeFor, runSend, UNSENDABLE } from "./send-command.ts";
 import type { SenderInput } from "./sender.ts";
@@ -76,7 +77,7 @@ const ATTEMPT = "A".repeat(22);
 const SECRET = "hunter2 🔑";
 
 /** Runs the command on the fakes until the link is out, then joins it once. */
-async function joined(input: SenderInput, isTTY: boolean) {
+async function joined(input: SenderInput, isTTY: boolean, upgrade?: string) {
   const f = fakes();
   const out: string[] = [];
   const err = { text: "" };
@@ -89,6 +90,7 @@ async function joined(input: SenderInput, isTTY: boolean) {
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
+    ...(upgrade !== undefined && { upgrade }),
     sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
     io: {
       out(line) {
@@ -169,6 +171,8 @@ test("each ending without the menu has its own exit code (0057)", () => {
     declined: 20,
     mismatch: 21,
     unsendable: 21,
+    outdated: 21,
+    "peer-outdated": 21,
     failed: 21,
     timeout: 124,
   };
@@ -177,11 +181,37 @@ test("each ending without the menu has its own exit code (0057)", () => {
   }
 });
 
-test("a recipient on another frame version exits 21", async (t) => {
+test("a recipient page on an older frame version exits 21 and asks them to reload", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const run = await joined({ path: join(dir, "file.txt") }, false);
   run.peer.onClose?.("peer-outdated", "", undefined);
   assert.equal(await run.code, EXIT.failed);
-  assert.match(run.err.text, /The transfer failed\.\n$/);
-  assert.equal(run.out.length, 1);
+  assert.match(run.err.text, /The recipient's page is older; they should reload it\.\n$/);
+  assert.equal(run.out.length, 1, "stdout holds only the link");
+});
+
+test("a command older than the recipient's page exits 21 and names its upgrade", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await joined({ path: join(dir, "file.txt") }, false, upgradeHow("brew"));
+  run.peer.onClose?.("outdated", "", undefined);
+  assert.equal(await run.code, EXIT.failed);
+  assert.ok(
+    run.err.text.endsWith(
+      "This command is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
+    ),
+  );
+  assert.equal(run.out.length, 1, "stdout holds only the link");
+});
+
+test("without an upgrade given, the hint is for how this copy was installed (a checkout here)", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await joined({ path: join(dir, "file.txt") }, false);
+  run.peer.onClose?.("outdated", "", undefined);
+  assert.equal(await run.code, EXIT.failed);
+  assert.ok(
+    run.err.text.endsWith(
+      "This command is older than the recipient's page; update its checkout with git pull and pnpm install.\n",
+    ),
+  );
+  assert.equal(run.out.length, 1, "stdout holds only the link");
 });

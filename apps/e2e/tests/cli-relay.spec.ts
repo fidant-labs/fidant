@@ -160,14 +160,27 @@ test("the fidant command gets the relay for a link whose direct route stalls", a
 // change that: the command still can't restart ICE and recovers a drop with a new attempt
 // (decision 0050), which joins as this one does. FID-564 (the recipient reserves its own relay
 // address on a granted join) turns this into a delivery; this test then changes with it.
+//
+// How the attempts end depends on the engine (FID-609). With no candidate at all, Chromium's and
+// WebKit's ICE agents stay `new` and wait, so the command's stall grants the relay, the page joins
+// again and the command's setup timeout refuses that attempt with "drop". Firefox's agent fails at
+// once instead, and the page gives up on each attempt before the command's waits run out: it leaves
+// before the command's timeout, and now and then before its stall too, so the command may never
+// grant the relay. That is an artifact of `relayOnly` leaving the page no TURN URL before the
+// grant (a real relay-only recipient still has host candidates, whose checks take time), so in
+// Firefox only what holds in every engine is checked. FID-564 gives the page a relay candidate of
+// its own on the granted join, which ends this difference.
 test("a recipient that can use only the relay can't reach the fidant command yet", async ({
   actor,
   leaks,
   canary,
   baseURL,
+  browserName,
   observed,
   recordingProxy,
 }) => {
+  /** Whether the page's ICE agent waits with no candidate, so the command's waits run out first. */
+  const pageWaits = browserName !== "firefox";
   const stdoutStart = await sizeOf(serverStdoutLog);
   const coturnStart = await sizeOf(coturnLog);
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
@@ -191,7 +204,8 @@ test("a recipient that can use only the relay can't reach the fidant command yet
     // The recipient opens the link at the stack itself, not through the command's proxy.
     const recipient = await relayOnly(actor, "recipient", "udp");
     await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
-    // The granted attempt times out on the command's side, which refuses it, and the page stops.
+    // The granted attempt times out on the command's side, which refuses it, and the page stops;
+    // in Firefox the page stops by itself (see above).
     await expect(
       recipient.getByRole("heading", { name: "Couldn't connect to the sender's computer" }),
     ).toBeVisible({ timeout: 15_000 });
@@ -200,30 +214,55 @@ test("a recipient that can use only the relay can't reach the fidant command yet
     ).toBeVisible();
     await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
 
-    // Every attempt the command reported failed; the first stalled and got the grant.
+    // Every attempt the command reported failed. Where the page waits, the first stalled and got
+    // the grant, and the command's granted connection allocated a relay address.
     const reported = await paths(stdoutStart);
-    expect(reported.length).toBeGreaterThan(0);
-    expect(new Set(reported)).toEqual(new Set(['{"event":"path","path":"failed"}']));
-    // The command's granted connection allocated a relay address, and nothing asked coturn to
-    // let a peer through it.
-    expect((await allocations(coturnStart)).length).toBeGreaterThan(0);
+    expect(
+      reported.every((line) => line === '{"event":"path","path":"failed"}'),
+      reported.join("\n"),
+    ).toBe(true);
+    if (pageWaits) {
+      expect(reported.length).toBeGreaterThan(0);
+      expect((await allocations(coturnStart)).length).toBeGreaterThan(0);
+    }
+    // Nothing asked coturn to let a peer through.
     const coturn = (await since(coturnLog, coturnStart)).toString();
     expect(coturn).not.toContain("CREATE_PERMISSION");
     // The command keeps the link open for another try.
     expect(command.child.exitCode).toBeNull();
 
-    // The proxy recorded the grant and the command's refusal of the attempt that timed out.
+    // In every engine the command got the page's join and answered it over signaling, and refused
+    // nothing but for the grant or a timeout. Where the page waits, the proxy recorded the grant
+    // and the command's refusal of the attempt that timed out.
     const records = await observed("command").records();
     expectRecorded(records, proxy.origin);
     const sent = framesOf(records, proxy.origin, "frame-sent");
     expect(
-      sent.some((message) => message.t === "host" && message.turnLinks?.includes(id ?? "")),
-      "a host message grants the link the relay",
+      framesOf(records, proxy.origin, "frame-received").some(
+        (message) => message.t === "joined" && message.link === id,
+      ),
+      "the command got the page's join",
     ).toBe(true);
     expect(
-      sent.filter((message) => message.t === "refuse").map((message) => message.reason),
-      "the command refused the attempt that timed out",
-    ).toContain("drop");
+      sent.some((message) => message.t === "relay" && message.link === id),
+      "the command signaled to the page",
+    ).toBe(true);
+    expect(
+      sent.every(
+        (message) => message.t !== "refuse" || ["turn", "drop"].includes(message.reason ?? ""),
+      ),
+      "the command refused only for the grant or a timeout",
+    ).toBe(true);
+    if (pageWaits) {
+      expect(
+        sent.some((message) => message.t === "host" && message.turnLinks?.includes(id ?? "")),
+        "a host message grants the link the relay",
+      ).toBe(true);
+      expect(
+        sent.filter((message) => message.t === "refuse").map((message) => message.reason),
+        "the command refused the attempt that timed out",
+      ).toContain("drop");
+    }
   } finally {
     if (command) {
       command.child.kill();
