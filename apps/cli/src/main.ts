@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // fidant <file>: sends the file itself over WebRTC, from a menu in an interactive
-//   terminal (menu.ts, FID-522) or, with --print-links, with one link printed on stdout
-//   (send.ts). Without the menu and without --print-links it prints nothing and stops (0061).
+//   terminal (menu.ts, FID-522) or, with --print-links, with one link printed on stdout, or one
+//   name<TAB>link line per --to (send.ts, 0070). Without the menu and without --print-links it
+//   prints nothing and stops (0061).
 // fidant --secret: sends a secret text the same two ways (FID-536). The secret comes from a
 //   pipe, read to its end, or from a hidden prompt on the terminal (secret-input.ts), never
 //   from an argument, which would land in the shell's history and the process list. A piped
@@ -18,7 +19,7 @@ import cli from "../package.json" with { type: "json" };
 import { EXIT } from "./exit-codes.ts";
 import { fileRefusal } from "./file-problem.ts";
 import { fileType } from "./file-type.ts";
-import { linkOutput } from "./link-output.ts";
+import { linkOutput, namesProblem } from "./link-output.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
@@ -33,10 +34,12 @@ recipient's browser.
 In a terminal it opens a menu: choose the relay, add recipients, copy each
 recipient's link and follow the transfers, and allow our relay for a link
 that can't connect directly. With --print-links it opens no menu: it prints
-one link on stdout and sends to whoever opens it first.
+one link on stdout, or one name<TAB>link line per --to, and sends each link
+to whoever opens it first.
 
 Options:
-  --to <name>          Add a recipient (repeat for more; menu only)
+  --to <name>          Add a recipient (repeat for more); without the menu,
+                       needs --print-links
   --from <name>        Your name, shown to each recipient (not verified)
   --relay              Allow our relay whenever a direct connection fails
                        (without it, the menu asks per link)
@@ -66,17 +69,20 @@ Options:
   -h, --help           Show this help
 
 Exit status:
-  ${String(EXIT.delivered).padEnd(6)}Done: the recipient's checksum matched. With --browser, the
+  ${String(EXIT.delivered).padEnd(6)}Done: each recipient's checksum matched. With --browser, the
         page took the file; in the menu, quit with every recipient's
         checksum matched
   ${String(EXIT.error).padEnd(6)}Any other error
   ${String(EXIT.usage).padEnd(6)}A bad or conflicting option or argument
-  ${String(EXIT.declined).padEnd(6)}The recipient declined (without the menu)
-  ${String(EXIT.failed).padEnd(6)}The transfer failed, as on a checksum mismatch (without
-        the menu)
+  ${String(EXIT.declined).padEnd(6)}A recipient declined (without the menu)
+  ${String(EXIT.failed).padEnd(6)}A transfer failed, as on a checksum mismatch (without the menu)
   ${String(EXIT.timeout).padEnd(6)}--wait ran out with nobody taking it (without the menu,
         or with --browser)
   128+N Ended by signal N, as 130 after Ctrl-C
+
+  Several recipients without the menu: it waits for every one, then exits
+  with ${EXIT.failed} if any transfer failed, else ${EXIT.declined} if any declined, else ${EXIT.timeout}, and
+  with ${EXIT.delivered} only when every recipient's checksum matched.
 
 Not in the command yet, but on the send page:
 ${[...new Set([...Object.values(GAPS), ...OTHER_GAPS].filter((gap) => gap.issue).map((gap) => `  - ${gap.why}`))].join("\n")}`;
@@ -213,14 +219,14 @@ function stdoutIsFile(): boolean {
 }
 
 const relay = values.relay ?? false;
-const names = (values.to ?? []).map((name) => name.trim()).filter(Boolean);
+const given = values.to ?? [];
+const names = given.map((name) => name.trim()).filter(Boolean);
 // Where the link goes (0061), decided before the file or a piped secret is read and before any
 // request, so a refused run reads and sends nothing.
 const output = linkOutput({
   printLinks: values["print-links"] ?? false,
   noInteractive: values["no-interactive"] ?? false,
   browser: values.browser ?? false,
-  to: names.length > 0,
   stdinTTY: process.stdin.isTTY === true,
   stdoutTTY: process.stdout.isTTY === true,
   stdoutIsFile: stdoutIsFile(),
@@ -228,6 +234,14 @@ const output = linkOutput({
 });
 if ("problem" in output) {
   usageError(output.problem);
+}
+// Printed names become name<TAB>link lines (0070), so they are checked as given, before the file
+// or a piped secret is read and before any request. The menu keeps its own rules.
+if (output.output === "print") {
+  const problem = namesProblem(given);
+  if (problem) {
+    usageError(problem);
+  }
 }
 const menuOpen = output.output === "menu";
 if (sending && menuOpen && values.wait !== undefined) {
@@ -392,6 +406,7 @@ if (sending) {
       waitMs,
       relay,
       from,
+      names,
       ...(sender && { sender }),
     }),
   );

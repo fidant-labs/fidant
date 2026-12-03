@@ -141,13 +141,14 @@ export const en = {
           "Our Slack app has three commands: /fidant and /send-secret open the Share a secret page, and /send-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no buttons. Its bot user, which Slack requires for commands, only gives it a name in Slack, and nobody can send it messages there. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
           "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
           "When the page opens from the reply, it checks the signature with our server's public key, that the link is less than 30 minutes old and that Slack's address is on hooks.slack.com. Each recipient's card then offers “Post in #channel”, naming the channel and the workspace, unless the channel's name is directmessage, the name Slack gives a direct message, or privategroup, the name Slack is reported to give some private channels, because those names don't tell you where the post would go. Then you copy the link instead. The button sends that recipient's link, after a line saying it works once and only while your page is open, from your browser straight to Slack, which posts it in the conversation for everyone there. The post never passes through our servers, but Slack keeps it, key included. Never the file, its name or the secret: they leave your browser only encrypted. Slack takes five posts per command within 30 minutes, so after that, or when a post fails, the card offers copying only.",
+          "Anyone can add the app to a workspace from fidant.se/slack. The app isn't listed in Slack's Marketplace, so Slack shows “App not approved by Slack”. After you allow it, Slack sends your browser to our server with a one-time code, and your browser's history can keep that address. Our server sends the code back to Slack once, with the app's own secret, to finish the install. This is the only call our servers make to Slack. Slack answers with a token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. Our server reads none of it except whether the install worked, and drops all of it without using, keeping or logging it, so we keep no Slack token. Our server logs only whether the app was added, and then sends your browser to a page that says so. Slack keeps who added the app to which workspace, and when.",
         ],
       },
       command: {
         heading: "Starting from the command",
         body: [
-          "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. With --signaling you can name another signaling server, ours or anyone's, which then sees that instead; a link connects only when the recipient's page uses the same server. In a terminal it opens a menu where you choose the relay, can give your name, which the recipient sees as on the page, not verified, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again, press Esc or move on. When you quit, the terminal keeps only the recipients' names and outcomes, but a recording of the terminal, such as with script or asciinema, keeps a link it showed. With --print-links it opens no menu and prints one link for a script to pass on, only into a pipe or a file, never onto the terminal, and in CI only into a file. Without a terminal, or with -y, it needs --print-links and otherwise stops.",
-          "This leaves traces on your computer: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; a link the menu showed, in any recording of the terminal; with --print-links, the printed link in the pipe or file it went to, and wherever that passes it on. A few things the page does are still missing from the command. fidant --help lists them.",
+          "The command fidant <file> sends a file itself, from your own computer, with the same code as the Send a file page: the same links, keys and encryption, over a direct connection to the recipient's browser, or, if you allow it and no direct route connects, through our relay. The recipient opens the link in the usual page. Our server sees what it sees of a sending page, except that the command names no browser. With --signaling you can name another signaling server, ours or anyone's, which then sees that instead; a link connects only when the recipient's page uses the same server. In a terminal it opens a menu where you choose the relay, can give your name, which the recipient sees as on the page, not verified, add recipients and follow each transfer. It copies a recipient's link to your clipboard when you press c, and shows it when you press s, until you press s again, press Esc or move on. When you quit, the terminal keeps only the recipients' names and outcomes, but a recording of the terminal, such as with script or asciinema, keeps a link it showed. With --print-links it opens no menu and prints one link, or one per recipient named with --to, for a script to pass on, only into a pipe or a file, never onto the terminal, and in CI only into a file. Without a terminal, or with -y, it needs --print-links and otherwise stops.",
+          "This leaves traces on your computer: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history and, while it runs, in the list of running programs, which other users of the same computer can read; a copied link, key included, on your clipboard until you copy something else, or longer with a clipboard manager; a link the menu showed, in any recording of the terminal; with --print-links, the printed links in the pipe or file they went to, and wherever that passes them on. A few things the page does are still missing from the command. fidant --help lists them.",
           "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. Before it serves the file, it asks our site once which versions of the command the page works with, and stops if it is too old. That request carries nothing of the file, its name or the token. Apart from it, the command talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once and trades the token for a new one, which the command makes for this page only and which never goes in an address, so the token in the address works once. The page then fetches the file from that port with the new token, and sends it as if you had picked it. The command answers only Fidant's page, only with the new token and only once, then stops. If you choose a file, add a recipient or start a new send before the file has arrived, the page keeps your choice and tells the command with the new token, and the command stops and says the send page moved on without the file. If the command had already sent the whole file by then, it says instead that it handed the file over, but the page keeps the file you chose. If the token in the address is used a second time, the command stops and says so, because someone else may have used it. It also stops after 5 requests with a wrong or missing token, or after 10 minutes. Other stray requests, such as ones from another website, never count toward the 5. Safari doesn't let a page on fidant.se reach 127.0.0.1, so it can't take the file, and the page says so.",
           "This leaves traces on your computer. Your shell's history keeps the command with the file's path. While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could use it before the page loads and take the file. Your page then gets no file, and if the command still runs, it stops and says the address was used twice. In Safari the page never trades the token, so it works until the command stops, and the page can't reveal that someone else used it first. Another user of the same computer could also run a program of their own on 127.0.0.1 and get you to open a Send a file address that points at it. The page would then show their file as the one you chose, and send it if you went on. In Safari it can't reach their program either, so no file arrives. We accept that for now, so check the file's name and size before you send. Your browser's history probably keeps the address too, with a token that stops working as soon as the page has loaded (in Safari, when the command stops). The page reads the whole file into the browser's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Chrome may also ask whether the site may reach services on this device, and remember your answer.",
           "The browser and the file must be on the same computer, so it doesn't work over SSH. Our tests run it against a local copy of Fidant in Chromium and Firefox, and in WebKit they check Safari's message. How Chrome and Firefox behave against fidant.se is not tested yet.",
@@ -376,7 +377,10 @@ export const en = {
         what: { legend: "What do you send?", options: { file: "A file", secret: "A secret" } },
         link: {
           legend: "How does the link reach the recipient?",
-          options: { self: "I pass it on myself" },
+          options: {
+            self: "I pass it on myself",
+            slack: "I post it into Slack from the page our Slack command opened",
+          },
         },
         route: {
           legend: "Which way does the encrypted traffic go?",
@@ -411,6 +415,14 @@ export const en = {
               "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key to your file or secret, in this tab's memory until you close it, and in the browser's history until you clear it.",
             ],
             [
+              "slack",
+              "Each post with “Post in #channel” sends the recipient's link, key included, from this tab straight to Slack, never to our servers, which gives Slack your IP address, browser details and the time. The tab counts the posts in its memory until you close it.",
+            ],
+            [
+              "",
+              "If you added our Slack app to a workspace from fidant.se: the address Slack sent your browser back to, with a one-time code that our server spends at once unless it is busy, possibly in the browser's history until you clear it.",
+            ],
+            [
               "file",
               "A file you pick stays where it is. The page reads it to encrypt it and copies it nowhere.",
             ],
@@ -420,11 +432,11 @@ export const en = {
             ],
             [
               "file",
-              "If you sent with the fidant command: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. With --print-links, the printed link in the pipe or file it went to, for as long as whatever reads or keeps it does.",
+              "If you sent with the fidant command: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. With --print-links, the printed links in the pipe or file they went to, for as long as whatever reads or keeps them does.",
             ],
             [
               "secret",
-              "If you sent with fidant --secret: the command with the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. The secret isn't part of the command line, so it is in neither, except for a late part of a paste (below). If you piped it in, such as pass show db | fidant --secret --print-links, the history keeps that command, but not the secret, and the program that wrote it, or the file you read with <, keeps its own traces. The secret in the command's memory until it exits. The hidden prompt shows nothing it reads. If you paste a long secret into a terminal that doesn't mark pastes, a part that arrives after the prompt has ended, such as over a slow connection or after you stopped the command, is shown on screen and can reach the shell, and with it the shell's history. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. With --print-links, the printed link in the pipe or file it went to, for as long as whatever reads or keeps it does.",
+              "If you sent with fidant --secret: the command with the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling in your shell's history, until you clear it, and in the list of running programs while it runs, which other users of your computer can read. The secret isn't part of the command line, so it is in neither, except for a late part of a paste (below). If you piped it in, such as pass show db | fidant --secret --print-links, the history keeps that command, but not the secret, and the program that wrote it, or the file you read with <, keeps its own traces. The secret in the command's memory until it exits. The hidden prompt shows nothing it reads. If you paste a long secret into a terminal that doesn't mark pastes, a part that arrives after the prompt has ended, such as over a slow connection or after you stopped the command, is shown on screen and can reach the shell, and with it the shell's history. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. With --print-links, the printed links in the pipe or file they went to, for as long as whatever reads or keeps them does.",
             ],
             [
               "file",
@@ -476,6 +488,26 @@ export const en = {
             ],
           ],
         },
+        slack: {
+          name: "Slack",
+          kept: "As long as Slack keeps it",
+          never:
+            "Your file, its name or the secret, unless someone types them after one of our Slack commands.",
+          lines: [
+            [
+              "",
+              "If you started from one of our Slack commands: who ran it, in which channel and workspace and when, whatever was typed after it, and our reply, which only you see, with the link to the send page.",
+            ],
+            [
+              "slack",
+              "The recipient's link, key included, after a line saying it works once and only while your page is open, in the conversation for everyone in it, also after delivery, when the link no longer works. The post turns link previews off.",
+            ],
+            [
+              "",
+              "If someone added our Slack app to the workspace from fidant.se: who added it, to which workspace and when, and the token Slack made for it. Slack also sees our server's address and the time when it finishes the install.",
+            ],
+          ],
+        },
         server: {
           name: "Our server, in memory",
           kept: "While the pages are open, and up to a minute after",
@@ -499,6 +531,14 @@ export const en = {
             [
               "",
               "If you sent with the fidant command and named another signaling server with --signaling: that server, not ours, gets these traces instead, your IP address included. A link connects only when the recipient's page uses the same server.",
+            ],
+            [
+              "",
+              "If you started from one of our Slack commands: Slack's whole request, whatever was typed after the command included, while it answers, at most 10 seconds. It reads only the command, the channel and workspace names and Slack's address for replying.",
+            ],
+            [
+              "",
+              "If someone added our Slack app from fidant.se: Slack's one-time code, which it sends back to Slack once with the app's own secret, and Slack's answer, which holds the token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. It reads only whether the install worked, keeps and logs none of it, and drops both once it has answered, within about 5 seconds.",
             ],
           ],
         },
@@ -555,6 +595,10 @@ export const en = {
               "",
               "Its access and connection logs are off. AWS keeps how many requests, connections and errors it has had, for up to 15 months.",
             ],
+            [
+              "",
+              "If you started from one of our Slack commands: Slack's request, with whatever was typed after the command. If someone added our Slack app from fidant.se: the address Slack sends their browser back to, with its one-time code.",
+            ],
           ],
         },
         log: {
@@ -583,6 +627,10 @@ export const en = {
             [
               "",
               "If a page's connection to our server drops during the transfer and the page connects again: a line that it took its place back, or that it was refused. It shows that a page's connection dropped, and when, not whose.",
+            ],
+            [
+              "",
+              "If someone added our Slack app from fidant.se: one line saying whether it was added, and when, with nothing else.",
             ],
           ],
         },
