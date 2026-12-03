@@ -44,6 +44,15 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
   return (
     <Page>
       <h1>{s.title}</h1>
+      <p>
+        <a
+          href={SLACK_INSTALL_URL}
+          class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}
+        >
+          {s.add}
+        </a>
+      </p>
+      <p class="mt-0 text-[0.9rem] text-muted-foreground">{s.approval}</p>
       <p class={lede}>{s.lede}</p>
       <section class={section} aria-labelledby="commands-heading">
         <h2 class={h2} id="commands-heading">
@@ -72,14 +81,6 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         </h2>
         <p>{s.unlisted}</p>
         <SectionLink link={s.privacyLink} />
-        <p class="mt-6">
-          <a
-            href={SLACK_INSTALL_URL}
-            class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}
-          >
-            {s.add}
-          </a>
-        </p>
       </section>
     </Page>
   );

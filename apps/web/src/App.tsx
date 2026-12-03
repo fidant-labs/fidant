@@ -23,6 +23,7 @@ import {
   POSTS_PER_TARGET,
   postToSlack,
   type SlackTarget,
+  slackPostText,
   slackTarget,
 } from "./lib/slack-target.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
@@ -218,9 +219,11 @@ export function App({
     }
   }, [target]);
   const post: ChatPost | undefined = target && {
-    where: `#${target.channel} (${target.team})`,
+    where: `#${target.channel} (${target.team}.slack.com)`,
+    channel: `#${target.channel}`,
+    workspace: `${target.team}.slack.com`,
     open: !expired && posts < POSTS_PER_TARGET,
-    send: (text) => {
+    send: (text, lead) => {
       if (Date.now() >= target.until) {
         setExpired(true);
         return undefined;
@@ -230,7 +233,7 @@ export function App({
       }
       postsSent.current += 1;
       setPosts(postsSent.current);
-      return postToSlack(target, text);
+      return postToSlack(target, slackPostText(target, lead, text));
     },
   };
   const [theme, setTheme] = useState(startTheme);
