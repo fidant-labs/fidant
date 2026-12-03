@@ -937,8 +937,13 @@ export const sv: Messages = {
           "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
           "De två webbläsarna ser varandras IP-adress, precis som i ett videosamtal. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop, även när filen går direkt. När filen går via reläet ser det också ungefär hur stor filen är.",
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
+          "Du kan kontrollera från din egen dator att filerna som fidant.se levererar, byte för byte, är ett bygge av den offentliga kod som webbplatsen körs från. Kontrollen ser vad din dator fick just då, inte vad andra besökare får. Den jämför filerna, inte rubrikfälten som skickas med dem, och omfattar webbappen, inte vår server. Den visar att filerna stämmer med den offentliga koden, inte att koden är säker.",
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
           "Fidant har ännu inte granskats av någon oberoende part.",
+        ],
+        link: [
+          "Så kontrollerar du vad fidant.se levererar",
+          "https://github.com/fidant-labs/fidant/blob/main/docs/how-fidant-works.md#checking-what-fidantse-serves",
         ],
       },
       {

@@ -983,8 +983,13 @@ export const en = {
           "The sender's name is typed by the sender and not verified.",
           "The two browsers see each other's IP address, the same as on a video call. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together, even when the file goes directly. When the file goes through the relay, it also sees roughly how big the file is.",
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
+          "You can check from your own computer that the files fidant.se serves are, byte for byte, a build of the public code it runs from. The check sees what your computer got at that moment, not what other visitors get. It compares the files, not the headers sent with them, and covers the web app, not our server. It shows that the files match the public code, not that the code is safe.",
           "A computer that is already compromised can read the file before it is encrypted or after it is unlocked.",
           "Fidant has not been independently audited yet.",
+        ],
+        link: [
+          "How to check what fidant.se serves",
+          "https://github.com/fidant-labs/fidant/blob/main/docs/how-fidant-works.md#checking-what-fidantse-serves",
         ],
       },
       {
