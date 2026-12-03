@@ -1,12 +1,13 @@
 // The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
 // sender's own browser (handoff.ts, decisions 0040, 0042 and 0052) and turns how the handoff
-// ended into an exit code.
+// ended into an exit code (decision 0057).
 
 import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { handoffUrl } from "@fidant/protocol";
 import { fileProblem } from "@fidant/transfer/frames";
+import { EXIT } from "./exit-codes.ts";
 import { startHandoff } from "./handoff.ts";
 import { errorReason, printable } from "./printable.ts";
 
@@ -50,9 +51,9 @@ export async function runBrowser(options: {
     err = console.error,
     openUrl = (url: string) => openBrowser(url, err),
   } = options;
-  const fail = (message: string) => {
+  const fail = (message: string, code: number = EXIT.error) => {
     err(`fidant: ${message}`);
-    return 1;
+    return code;
   };
 
   // Opened once: the handoff serves exactly what it measures now, from this open file.
@@ -119,8 +120,10 @@ export async function runBrowser(options: {
   await handoff.close();
   switch (end) {
     case "late":
+      // --wait ran out with no page taking the file: the timeout code (decision 0057).
       return fail(
         "no browser took the file in time. Safari can't take it; run fidant without --browser to send it from here.",
+        EXIT.timeout,
       );
     case "refused":
       return fail("too many wrong or missing tokens; stopped.");
@@ -145,6 +148,6 @@ export async function runBrowser(options: {
       out(
         "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.",
       );
-      return 0;
+      return EXIT.delivered;
   }
 }
