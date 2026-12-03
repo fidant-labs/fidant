@@ -317,7 +317,6 @@ export function App({
           ? "receive"
           : undefined;
   const pops = useRef(0);
-  // Before paint, so a Back right after a language switch already meets the new language.
   useLayoutEffect(() => {
     // Back or forward to an entry made before a language switch shows the page in the current language.
     const onPop = () => {
