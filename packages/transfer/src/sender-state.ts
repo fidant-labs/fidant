@@ -181,7 +181,7 @@
 //   failed check like any other end while connecting, and one that locks the
 //   link refuses and closes it with no ask. Without `turn-up` the attempt runs
 //   on and only notes `stalled`, and so does a stall with `noAsk` and the relay
-//   refused: a sender that can't answer an ask (the `fidant` command) lets the
+//   refused: a sender that can't answer an ask (the `fidant` command without its menu) lets the
 //   attempt run into its setup timeout instead.
 // - `allow` answers the ask: the recipient gets `relay`, the grant, which
 //   lasts for the link and which no reset clears (`grants-refused` and a
@@ -354,7 +354,7 @@ export type SenderAction =
   | { type: "turn-up"; linkId: string; attempt: string }
   /**
    * `allowRelay`: the sender's relay checkbox when the attempt stalled. Ticked, an ask is answered at once.
-   * `noAsk`: the sender can't answer an ask (the `fidant` command), so a refused relay only notes the stall.
+   * `noAsk`: the sender can't answer an ask (the `fidant` command without its menu), so a refused relay only notes the stall.
    */
   | { type: "stalled"; linkId: string; allowRelay?: boolean; noAsk?: boolean }
   /** The sender allows our relay for the asking link, or without `linkId` for every asking link. */

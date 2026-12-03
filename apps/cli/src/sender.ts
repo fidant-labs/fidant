@@ -13,8 +13,11 @@
 //   path `failed`. If the run allows the relay, the reducer answers the ask at
 //   once: the link gets a grant (`turnLinks`) until it is delivered, the waiting
 //   attempt is refused with "turn" and the recipient's page joins again. If not,
-//   nobody is asked (FID-535): the attempt runs into its setup timeout, which
-//   refuses it. The page adds TURN to the stalled connection and restarts ICE
+//   the menu (`asks`) is asked, as the page's sender is: the attempt ends, and
+//   the recipient waits with `ask` until the sender allows the relay for that
+//   link (`allow`), which grants it the same way, or the recipient leaves.
+//   Without the menu nobody can answer, so nobody is asked: the attempt runs
+//   into its setup timeout, which refuses it. The page adds TURN to the stalled connection and restarts ICE
 //   instead, which node-datachannel can't do, so here the new attempt's
 //   connection, and every later one on that link, has the TURN servers from the
 //   start.
@@ -78,6 +81,11 @@ export type SenderOptions = SenderInput & {
   signalingUrl: string;
   /** Whether our relay may carry a transfer that can't connect directly. */
   relay?: boolean;
+  /**
+   * Whether a person can answer the ask to allow our relay for one link (the menu). Without it a
+   * stall with the relay refused asks nobody and runs into the setup timeout.
+   */
+  asks?: boolean;
   /** The sender's own name, which META carries to every recipient; checked by fromProblem. */
   from?: string;
   /** Status lines for a person; never file content or keys. */
@@ -104,6 +112,8 @@ export type Sender = {
   add(name: string): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
+  /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
+  allow(linkId: string): void;
   close(): void;
 };
 
@@ -167,6 +177,7 @@ function secretFile(text: string): File {
 export async function createSender(options: SenderOptions): Promise<Sender> {
   const { origin, log } = options;
   const relay = options.relay ?? false;
+  const asks = options.asks ?? false;
   const text = options.text !== undefined;
   const file = text ? secretFile(options.text) : await fileAt(options.path);
   const hashing = new AbortController();
@@ -266,18 +277,29 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         if (connections.get(linkId) !== connection) {
           return;
         }
-        // With the relay allowed the stall ends this attempt, so the direct route has failed:
-        // say so now, as the page does. Refused, the attempt keeps trying until its setup
-        // timeout, which reports `failed` if nothing connects; a late direct open reports its
-        // real path instead.
+        // With the relay allowed, or the menu there to be asked, the stall ends this attempt,
+        // so the direct route has failed: say so now, as the page does. Refused without the
+        // menu, the attempt keeps trying until its setup timeout, which reports `failed` if
+        // nothing connects; a late direct open reports its real path instead.
         const latest = findRecipient(state, linkId);
-        if (relay && latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
+        if (
+          (relay || asks) &&
+          latest?.status === "connecting" &&
+          latest.turn === false &&
+          latest.turnUp
+        ) {
           sendPath(linkId, connection, "failed");
         }
         // With the relay allowed this grants it and refuses the attempt with "turn", so the
-        // recipient's page joins again. Refused, there is no ask, which this command can't
-        // answer (FID-535): the attempt runs into its setup timeout above (`noAsk`).
-        dispatch({ type: "stalled", linkId, allowRelay: relay, noAsk: true });
+        // recipient's page joins again. Refused, the menu is asked (`allow` answers it); without
+        // the menu nobody can answer, so there is no ask: the attempt runs into its setup timeout
+        // above (`noAsk`).
+        dispatch({
+          type: "stalled",
+          linkId,
+          allowRelay: relay,
+          ...(!asks && { noAsk: true }),
+        });
       },
       onOpen(channel, info) {
         clearTimeout(connection.deadline);
@@ -499,6 +521,11 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     remove(linkId) {
       // The reducer closes an active recipient's connection, and dispatch hosts the rest.
       dispatch({ type: "remove", linkId });
+    },
+    allow(linkId) {
+      // The reducer grants the asking link, hosts it with `turnLinks` and refuses the waiting
+      // attempt with "turn", so the recipient's page joins again with the relay.
+      dispatch({ type: "allow", linkId });
     },
     close() {
       clearTimeout(rehost);

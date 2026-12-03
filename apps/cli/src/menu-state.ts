@@ -5,9 +5,10 @@
 //          "+ Add recipient", "Start sending".
 // Sending: one row per recipient, then "+ Add recipient". The selected row's
 //          link can be copied (c) or shown (s); d removes the recipient, after
-//          asking once while their transfer is in progress. The name is shown
-//          but fixed: one name for the run, as on the send page, which fixes it
-//          at the first recipient.
+//          asking once while their transfer is in progress; r allows our relay
+//          for that one link while it asks, having found no direct route. The
+//          name is shown but fixed: one name for the run, as on the send page,
+//          which fixes it at the first recipient.
 // In both, a or + opens a new recipient's name (0061); while a name is typed, + is
 // part of it. Of the keys, only q and ctrl-c quit. Esc cancels the line being typed, a shown link, an
 // ask to quit or remove, and the notice.
@@ -60,6 +61,7 @@ export type MenuCommand =
   | { type: "add"; name: string }
   | { type: "remove"; linkId: string }
   | { type: "copy"; linkId: string }
+  | { type: "allow"; linkId: string }
   | { type: "quit" };
 
 /** What the menu needs to know about the sender while sending. */
@@ -69,6 +71,8 @@ export type SendingView = {
   readonly names: readonly string[];
   /** The link IDs of the recipients that are connected or being sent to. */
   readonly active: readonly string[];
+  /** The link IDs that ask to allow our relay, having found no direct route. */
+  readonly asking?: readonly string[];
 };
 
 export type MenuUpdate = { state: MenuState; commands: MenuCommand[] };
@@ -234,6 +238,11 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
   if (isChar(key, "s")) {
     const { shown, ...rest } = calm;
     return { state: shown === selected ? rest : { ...rest, shown: selected }, commands: [] };
+  }
+  // Only a row that asks takes r; elsewhere it does nothing.
+  if (isChar(key, "r")) {
+    const asks = view.asking?.includes(selected) ?? false;
+    return { state: calm, commands: asks ? [{ type: "allow", linkId: selected }] : [] };
   }
   if (isChar(key, "d") || key === "backspace") {
     if (view.active.includes(selected) && state.removing !== selected) {
