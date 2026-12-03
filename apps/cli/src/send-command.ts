@@ -45,22 +45,23 @@ export async function runSend(
   const input: SenderInput = secret ? { text: options.text } : { path: options.path };
   const log = (line: string) => err.write(`${printable(line)}\n`);
   let shown = -1;
-  const outcome = await send({
+  const [result] = await send({
     ...input,
     origin: options.origin,
     signalingUrl: options.signalingUrl,
     relay: options.relay ?? false,
     ...(options.from && { from: options.from }),
     waitMs: options.waitMs,
+    names: [],
     log,
     ...(options.sender && { sender: options.sender }),
-    onLink(url) {
+    onLink(_name, url) {
       // The link carries the recipient's key: it goes to stdout only, once, and only with
       // --print-links into a pipe or a file (0061, link-output.ts).
       out(url);
       log("Send this link to the recipient. Waiting for them to open it…");
     },
-    onProgress(sent, size) {
+    onProgress(_name, sent, size) {
       if (secret) {
         return;
       }
@@ -77,6 +78,8 @@ export async function runSend(
   if (err.isTTY && !secret) {
     err.write("\n");
   }
+  // One unnamed link gives exactly one result.
+  const outcome = result?.outcome ?? "failed";
   log(messageFor(outcome, what));
   return exitCodeFor(outcome);
 }
