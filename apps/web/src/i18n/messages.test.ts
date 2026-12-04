@@ -29,7 +29,7 @@ test("Swedish and English have the same keys", () => {
   assert.deepEqual(shape({ ...sv, ...svHow }).sort(), shape({ ...en, ...enHow }).sort());
 });
 
-test("the glossary has the same words in both languages", () => {
+test("the glossary and the protection table have the same words in both languages", () => {
   assert.deepEqual(Object.keys(svGlossary).sort(), Object.keys(enGlossary).sort());
   assert.deepEqual(shape(svProtect).sort(), shape(enProtect).sort());
 });

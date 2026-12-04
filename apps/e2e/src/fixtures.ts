@@ -898,7 +898,7 @@ export async function choose(page: Page, menu: string, option: string): Promise<
   await expect(page.getByRole("menu")).toBeHidden();
 }
 
-/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text, "en" for /how's, "traces-en", "cli-en" and "glossary-en" for the text of one /how page, "SendPage", "ReceivePage", "HowPage". */
+/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text, "en" for /how's, "traces-en", "cli-en", "glossary-en" and "protect-en" for the text of one /how page, "SendPage", "ReceivePage", "HowPage". */
 export function ownScripts(page: Page): string[] {
   const seen: string[] = [];
   page.on("request", (request) => {
