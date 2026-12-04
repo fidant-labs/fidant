@@ -53,7 +53,7 @@ import { REHOST_AFTER_MS, type SignalingClient } from "./signaling-client.ts";
 import { MAX_TEXT_BYTES, textFitsOneChunk } from "./text-secret.ts";
 
 /** What a sender can do beyond the plain transfer. The controller implements only "restarts" so far. */
-export const ALL_CAPABILITIES = ["restarts", "check", "email", "reset"] as const;
+export const ALL_CAPABILITIES = ["restarts", "check", "email", "reset", "handoff"] as const;
 export type Capability = (typeof ALL_CAPABILITIES)[number];
 
 const IMPLEMENTED: readonly Capability[] = ["restarts"];
@@ -78,6 +78,7 @@ export const ACTION_CAPABILITY = {
   timeout: null,
   left: null,
   "server-lost": null,
+  "file-lost": "handoff",
   "resume-refused": null,
   "turn-up": null,
   stalled: null,

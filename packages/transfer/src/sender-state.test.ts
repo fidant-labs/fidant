@@ -11,6 +11,7 @@ import {
   CHECK_TIMEOUT_MS,
   CHECKSUM_MISMATCH,
   emailBound,
+  FILE_LOST,
   findRecipient,
   hostedLinks,
   INTERRUPTED,
@@ -858,7 +859,7 @@ test("events that do not fit the current status are ignored", () => {
   const { state: waiting, linkId } = withRecipient();
   const outOfPlace: Exclude<
     SenderAction,
-    { type: "add" | "server-lost" | "reset" | "grants-refused" }
+    { type: "add" | "server-lost" | "reset" | "grants-refused" | "file-lost" }
   >[] = [
     { type: "channel-open", linkId },
     { type: "accepted", linkId },
@@ -2142,4 +2143,62 @@ test("an attempt that ends on another frame version doesn't count as a failed ch
   assert.equal(recipient?.checkFailures, undefined);
   assert.equal(recipient?.locked, undefined);
   assert.deepEqual(hostedLinks(state), [linkId]);
+});
+
+test("file-lost fails and locks every unsent link, closing active ones without a refusal", () => {
+  const sent = withRecipient("Anna");
+  const busy = withRecipient("Erik");
+  const idle = withRecipient("Mia");
+  const checked = withChecked("Olle");
+  const open: SenderAction = { type: "channel-open", linkId: checked.linkId };
+  let state = initialSenderState;
+  for (const [link, name] of [
+    [sent.link, "Anna"],
+    [busy.link, "Erik"],
+    [idle.link, "Mia"],
+  ] as const) {
+    state = run(state, { type: "add", link, name }).state;
+  }
+  state = run(state, { type: "add", link: checked.link, name: "Olle", check: true }).state;
+  for (let i = 0; i < CHECK_ATTEMPTS; i++) {
+    state = run(state, joined(checked.linkId, `${A}${i}`), open, {
+      type: "check-differs",
+      linkId: checked.linkId,
+    }).state;
+  }
+  state = run(
+    state,
+    joined(sent.linkId, A),
+    { type: "channel-open", linkId: sent.linkId },
+    { type: "accepted", linkId: sent.linkId },
+    { type: "receipt", linkId: sent.linkId, match: true },
+    joined(busy.linkId, B),
+  ).state;
+  const before = state;
+
+  const result = update(state, { type: "file-lost" });
+  for (const id of [busy.linkId, idle.linkId]) {
+    const lost = findRecipient(result.state, id);
+    assert.equal(lost?.status, "failed");
+    assert.equal(lost?.error, FILE_LOST);
+    assert.equal(lost?.locked, true);
+    for (const key of ["attempt", "ask", "noRelay", "noConnect"] as const) {
+      assert.equal(lost?.[key], undefined);
+    }
+  }
+  assert.equal(findRecipient(result.state, sent.linkId), findRecipient(before, sent.linkId));
+  assert.equal(findRecipient(result.state, checked.linkId)?.error, CHECK_LIMIT);
+  assert.deepEqual(result.effects, [{ type: "close", linkId: busy.linkId }]);
+  assert.deepEqual(hostedLinks(result.state), [sent.linkId]);
+  assert.deepEqual(armedLinks(result.state, new Map([[busy.linkId, { attempt: B }]])), []);
+
+  const again = update(result.state, { type: "file-lost" });
+  assert.equal(again.state, result.state);
+  assert.deepEqual(again.effects, []);
+
+  const late = update(result.state, joined(idle.linkId, A));
+  assert.equal(late.state, result.state);
+  assert.deepEqual(late.effects, [
+    { type: "refuse", linkId: idle.linkId, attempt: A, reason: "used" },
+  ]);
 });
