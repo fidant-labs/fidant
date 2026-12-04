@@ -299,7 +299,9 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       [HANDOFF_NAME_HEADER]: encodeURIComponent(options.name),
       [HANDOFF_SIZE_HEADER]: String(options.size),
     });
-    res.flushHeaders();
+    // The first byte goes with the headers: Firefox resolves the page's fetch only once a body
+    // byte has come, so headers alone would leave the page waiting until the first heartbeat.
+    res.write(" ");
     const heartbeat = setInterval(() => {
       if (!res.destroyed) {
         res.write(" ");

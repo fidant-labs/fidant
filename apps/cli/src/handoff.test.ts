@@ -701,6 +701,22 @@ test("the hold gets a heartbeat byte now and then", async () => {
   }
 });
 
+test("the hold's first byte comes with its headers, not at the first heartbeat", async () => {
+  const handoff = await startFor(path, "notes.txt");
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    const hold = await openHold(handoff.port, session);
+    for (let i = 0; i < 100 && hold.received() === ""; i++) {
+      await delay(10);
+    }
+    assert.equal(hold.received(), " ");
+    hold.letGo();
+    assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
 test("a hold outlasts the server's request, header and keep-alive timeouts", {
   timeout: 10_000,
 }, async () => {
