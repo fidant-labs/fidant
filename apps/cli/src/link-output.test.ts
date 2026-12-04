@@ -6,12 +6,17 @@ import {
   linkOutput,
   NAME_BLANK,
   NAME_CONTROL,
+  NAME_TAKEN,
   NAME_TOO_LONG,
   NAME_TWICE,
   NEEDS_FLAG,
   namesProblem,
   ON_TERMINAL,
   TOO_MANY_NAMES,
+  TYPED_BLANK,
+  TYPED_CONTROL,
+  TYPED_TOO_LONG,
+  typedNameProblem,
   WITH_BROWSER,
 } from "./link-output.ts";
 
@@ -118,5 +123,35 @@ test("--print-links refuses names it can't print or tell apart", () => {
     [Array.from({ length: 257 }, (_, i) => `r${i}`), TOO_MANY_NAMES],
   ] as const) {
     assert.equal(namesProblem(names), problem, JSON.stringify(names).slice(0, 80));
+  }
+});
+
+test("a typed name is added when no name this run has had is the same", () => {
+  assert.equal(typedNameProblem("Bo", []), undefined);
+  assert.equal(typedNameProblem("Bo", ["Anna", "Build box"]), undefined);
+  assert.equal(typedNameProblem("🔑".repeat(40), ["Anna"]), undefined);
+  assert.equal(typedNameProblem("bo", ["Bo"]), undefined, "case tells names apart, as for --to");
+});
+
+test("a typed name equal after trimming to a name this run has had is taken", () => {
+  assert.equal(typedNameProblem("Anna", ["Anna"]), NAME_TAKEN);
+  assert.equal(typedNameProblem(" Anna ", ["Anna"]), NAME_TAKEN);
+  assert.equal(typedNameProblem("Anna", [" Anna "]), NAME_TAKEN, "a --to name as given");
+  assert.equal(typedNameProblem("Bo", new Set(["Anna", "Bo"])), NAME_TAKEN);
+});
+
+test("a typed name gets the same checks as a --to name, in its own words", () => {
+  for (const [name, problem] of [
+    ["Bo\t", TYPED_CONTROL],
+    ["B\x1b[2Jo", TYPED_CONTROL],
+    ["B\u200bo", TYPED_CONTROL],
+    ["", TYPED_BLANK],
+    ["   ", TYPED_BLANK],
+    ["x".repeat(41), TYPED_TOO_LONG],
+  ] as const) {
+    assert.equal(typedNameProblem(name, []), problem, JSON.stringify(name));
+  }
+  for (const message of [NAME_TAKEN, TYPED_CONTROL, TYPED_BLANK, TYPED_TOO_LONG]) {
+    assert.doesNotMatch(message, /--to/);
   }
 });
