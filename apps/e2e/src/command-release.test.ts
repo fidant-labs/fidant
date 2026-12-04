@@ -16,8 +16,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 
-// The command release (docs/decisions/0075-release-the-command-from-ci.md): these tests fail when the
-// workflow loses a property that record gives it.
+// The command release (docs/decisions/0075-release-the-command-from-ci.md, read with
+// docs/decisions/0077-publish-makes-the-tap-formula.md): these tests fail when the workflow loses a
+// property those records give it.
 
 const text = readFileSync(
   new URL("../../../.github/workflows/command-release.yml", import.meta.url),
@@ -250,11 +251,13 @@ end
 `;
 const blobSha = "0123456789abcdef0123456789abcdef01234567";
 
-// Stands in for gh: answers the formula's contents, and the release by STUB_RELEASE: a file with
+// Stands in for gh: answers the formula's blob and contents, a commit, and the release by STUB_RELEASE: a file with
 // the answer, 404 or 500, the way gh prints them. Any other call fails.
 const stubGh = `#!/bin/bash
 echo "$*" >>"$STUB_LOG"
 case "$*" in
+*"-X PUT"*) echo "committed stub" ;;
+*"git/blobs/"*) cat "$STUB_BLOB" ;;
 *"contents/Formula/fidant.rb"*) cat "$STUB_CONTENTS" ;;
 *"releases/tags/"*)
   case "$STUB_RELEASE" in
@@ -473,5 +476,101 @@ test("publish accepts a published release only when its one file is this build",
     ]);
     assert.equal(two.status, 1);
     assert.doesNotMatch(readFileSync(join(dir, "gh.log"), "utf8"), /release create|PATCH|DELETE/);
+  });
+});
+
+test("publish makes the formula from the tap's blob before it creates the release, and commits it only when it is the formula brew installed", () => {
+  const names = (jobs.publish?.steps ?? []).map((s) => s.name);
+  const make = names.indexOf("Make the formula");
+  assert.ok(make >= 0 && make < names.indexOf("Publish the release"));
+  withStub("0.2.0", (run, dir) => {
+    const digest = "d".repeat(64);
+    const temp = join(dir, "temp");
+    mkdirSync(join(temp, "command"));
+    const hash = (formula: string) =>
+      createHash("sha1")
+        .update(`blob ${Buffer.byteLength(formula)}\0${formula}`)
+        .digest("hex");
+    // Runs publish's two formula steps in order, the second only after the first succeeds.
+    const publish = (formula: string, extra: Record<string, string> = {}) => {
+      const blob = join(dir, "blob");
+      writeFileSync(blob, `${Buffer.from(formula).toString("base64").replace(/.{60}/g, "$&\n")}\n`);
+      const env = {
+        STUB_BLOB: blob,
+        FORMULA_SHA: hash(formula),
+        GH_TOKEN: "stub",
+        VERSION: "0.2.0",
+        DIGEST: digest,
+        ...extra,
+      };
+      const made = run("publish", "Make the formula", env);
+      if (made.status !== 0) {
+        return made;
+      }
+      // Once checked, the artifact's formula plays no part: the commit is publish's own text.
+      const checked = readFileSync(artifact, "utf8");
+      writeFileSync(artifact, "class Other < Formula\nend\n");
+      const result = run("publish", "Point the formula at the release", env);
+      writeFileSync(artifact, checked);
+      return result;
+    };
+    const log = join(dir, "gh.log");
+    const calls = () => readFileSync(log, "utf8").split("\n");
+    const puts = () => calls().filter((l) => l.includes("-X PUT"));
+    // The build's formula, made by formula.ts point as the build job makes it.
+    const tap = join(dir, "tap.rb");
+    const artifact = join(temp, "command/fidant.rb");
+    writeFileSync(tap, tapFormula);
+    const built = spawnSync(
+      process.execPath,
+      ["apps/cli/scripts/formula.ts", "point", tap, "0.2.0", digest, artifact],
+      { cwd: join(dir, "work"), encoding: "utf8" },
+    );
+    assert.equal(built.status, 0, built.stderr);
+    const expected = tapFormula
+      .replace(
+        /^ {2}url "[^"]*"$/m,
+        '  url "https://github.com/fidant-labs/homebrew-tap/releases/download/v0.2.0/fidant-0.2.0.tgz"',
+      )
+      .replace(/^ {2}sha256 "[^"]*"$/m, `  sha256 "${digest}"`);
+    assert.equal(readFileSync(artifact, "utf8"), expected);
+
+    const same = publish(tapFormula);
+    assert.equal(same.status, 0, same.stdout + same.stderr);
+    assert.ok(calls().some((l) => l.includes(`git/blobs/${hash(tapFormula)} `)));
+    assert.equal(puts().length, 1);
+    assert.ok(puts()[0]?.includes(`content=${Buffer.from(expected).toString("base64")} `));
+    assert.ok(puts()[0]?.includes(`sha=${hash(tapFormula)} `));
+
+    const refused = (result: ReturnType<typeof publish>, message: RegExp) => {
+      assert.equal(result.status, 1, result.stdout);
+      assert.match(result.stdout, message);
+      assert.equal(puts().length, 1);
+    };
+    // A formula the build changed beyond url and sha256 is never committed.
+    writeFileSync(
+      artifact,
+      expected.replace("  def install\n", '  def install\n    system "curl", "x"\n'),
+    );
+    refused(publish(tapFormula), /the build's formula is not the tap's/);
+    writeFileSync(artifact, expected);
+
+    // A blob that is not the one plan read is refused, and so is a value that is not plan's or build's shape.
+    refused(publish(tapFormula, { FORMULA_SHA: "0".repeat(40) }), /does not match its sha/);
+    refused(publish(tapFormula, { DIGEST: `${"d".repeat(63)}|` }), /unexpected digest/);
+    refused(publish(tapFormula, { VERSION: "0.2.0/../x" }), /unexpected version/);
+
+    // The tap's formula must have exactly one url and one sha256, each a top-level line.
+    const nested = tapFormula.replace(
+      "  def install\n",
+      '  resource "x" do\n    url "https://example.com/x.tgz"\n  end\n\n  def install\n',
+    );
+    refused(publish(nested), /no single top-level url line/);
+    const bottle = tapFormula.replace(
+      "  def install\n",
+      `  bottle do\n    sha256 cellar: :any, arm64_tahoe: "${"e".repeat(64)}"\n  end\n\n  def install\n`,
+    );
+    refused(publish(bottle), /no single top-level sha256 line/);
+    refused(publish(tapFormula.replace(/^ {2}url "/m, '   url "')), /no single top-level url line/);
   });
 });
