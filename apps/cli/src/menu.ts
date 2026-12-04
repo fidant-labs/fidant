@@ -23,7 +23,7 @@ import {
   type SenderInput,
   type SenderSeams,
 } from "./sender.ts";
-import { openShareMenu, type ShareMenu, shareOffered } from "./share-menu.ts";
+import { openShareMenu, type ShareStart, shareOffered } from "./share-menu.ts";
 
 /**
  * The file at `path` with its size, from the stat that main.ts made, or a secret `text`
@@ -102,7 +102,7 @@ export type MenuIo = {
   /** Whether s opens the share menu; shareOffered() by default. */
   share: boolean;
   /** Opens the share menu with a link; openShareMenu by default. */
-  openShare(url: string): Promise<ShareMenu>;
+  openShare(url: string): ShareStart;
 };
 
 /** Exit codes after a signal, as a shell reports them: 128 and the signal's number. */
@@ -293,6 +293,9 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       }
       case "remove":
         sender?.remove(command.linkId);
+        if (sharing?.linkId === command.linkId) {
+          closeShare();
+        }
         senderState = sender?.state();
         redraw(true);
         break;
@@ -306,8 +309,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         redraw(true);
         break;
       case "share":
-        await openShareFor(command.linkId);
-        redraw(true);
+        // Not awaited: the helper can take seconds to start, and q or d must not wait for it.
+        openShareFor(command.linkId);
         break;
       case "quit":
         finish(senderState && allDelivered(senderState) ? 0 : 1);
@@ -329,49 +332,70 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   }
 
   const SHARE_FAILED = "Couldn't open the share menu. Press c to copy the link or v to view it.";
-  /** The share menu that is open, if any: a new one closes it, and so does the menu's end. */
-  let shareMenu: ShareMenu | undefined;
+  /**
+   * The share menu, starting or open, if any, and whose link it holds. One at a time: a new s,
+   * removing its recipient, the menu's end and restore close it, and closing kills the helper
+   * at once, even before it has said the menu is open.
+   */
+  let sharing: { linkId: string; start: ShareStart } | undefined;
   const closeShare = () => {
-    const open = shareMenu;
-    shareMenu = undefined;
-    open?.close();
+    const current = sharing;
+    sharing = undefined;
+    current?.start.close();
   };
 
   /**
-   * Opens the share menu with the recipient's link. Waits only until it shows or fails, not
-   * for the sender's pick; a service that fails later (exit 1) says so then.
+   * Starts the share menu with the recipient's link and returns at once, so the key queue never
+   * waits for the helper to start. The notice changes once it shows or fails; a service that
+   * fails later (exit 1) says so then.
    */
-  async function openShareFor(linkId: string): Promise<void> {
+  function openShareFor(linkId: string): void {
     const recipient = senderState && findRecipient(senderState, linkId);
-    if (!recipient) {
+    // A share queued behind the menu's end would start a helper nothing closes.
+    if (!recipient || restored) {
       return;
     }
     closeShare();
-    const opened = await openShare(recipient.url);
-    if (restored) {
-      // The menu ended while it opened: nothing may stay open after it.
-      opened.close();
-      return;
-    }
-    if (!opened.opened) {
-      menu = { ...menu, notice: SHARE_FAILED };
-      return;
-    }
-    shareMenu = opened;
-    menu = {
-      ...menu,
-      notice: `Pick where to send ${recipient.name}'s link. It holds the key to the ${what}: send it only to them.`,
-    };
-    void opened.done.then((code) => {
-      if (shareMenu !== opened) {
-        return;
-      }
-      shareMenu = undefined;
-      if (code === 1) {
-        menu = { ...menu, notice: SHARE_FAILED };
+    const current = { linkId, start: openShare(recipient.url) };
+    sharing = current;
+    menu = { ...menu, notice: "Opening the share menu…" };
+    redraw(true);
+    current.start.ready.then(
+      (opened) => {
+        if (sharing !== current) {
+          // Replaced, removed or closed while it started: it is already killed.
+          return;
+        }
+        if (!opened.opened) {
+          sharing = undefined;
+          menu = { ...menu, notice: SHARE_FAILED };
+          redraw(true);
+          return;
+        }
+        menu = {
+          ...menu,
+          notice: `Pick where to send ${recipient.name}'s link. It holds the key to the ${what}: send it only to them.`,
+        };
         redraw(true);
-      }
-    });
+        void opened.done.then((code) => {
+          if (sharing !== current) {
+            return;
+          }
+          sharing = undefined;
+          if (code === 1) {
+            menu = { ...menu, notice: SHARE_FAILED };
+            redraw(true);
+          }
+        });
+      },
+      () => {
+        if (sharing === current) {
+          sharing = undefined;
+          menu = { ...menu, notice: SHARE_FAILED };
+          redraw(true);
+        }
+      },
+    );
   }
 
   let queue = Promise.resolve();

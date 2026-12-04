@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
-import { openShareMenu, SHARE_SCRIPT, shareOffered } from "./share-menu.ts";
+import { promisify } from "node:util";
+import {
+  openShareMenu,
+  SHARE_ICON_PNG_BASE64,
+  SHARE_SCRIPT,
+  SHARE_TITLE,
+  shareOffered,
+} from "./share-menu.ts";
 
 const URL = "https://fidant.se/r/abc#key-part";
 
@@ -68,7 +77,8 @@ test("the share menu is offered only on macOS", () => {
 
 test("the link goes to the helper on stdin, never in its arguments", async () => {
   const fake = fakeSpawn("opens");
-  const menu = await openShareMenu(URL, fake.run);
+  const start = openShareMenu(URL, fake.run);
+  const menu = await start.ready;
   assert.equal(menu.opened, true);
   assert.equal(fake.calls.length, 1);
   const call = fake.calls[0];
@@ -80,15 +90,23 @@ test("the link goes to the helper on stdin, never in its arguments", async () =>
   }
   assert.deepEqual(call?.options, { stdio: ["pipe", "pipe", "ignore"] });
   assert.deepEqual(fake.written, [URL]);
-  menu.close();
+  start.close();
   assert.deepEqual(fake.kills, ["SIGTERM"]);
   assert.equal(await menu.done, null);
+});
+
+test("closing before the helper settles kills it at once", async () => {
+  const fake = fakeSpawn("silent");
+  const start = openShareMenu(URL, fake.run, 60_000);
+  start.close();
+  assert.deepEqual(fake.kills, ["SIGTERM"]);
+  assert.equal((await start.ready).opened, false);
 });
 
 test("a missing osascript settles once, not opened", async () => {
   const fake = fakeSpawn("missing");
   let settled = 0;
-  const menu = await openShareMenu(URL, fake.run).then((m) => {
+  const menu = await openShareMenu(URL, fake.run).ready.then((m) => {
     settled += 1;
     return m;
   });
@@ -101,14 +119,14 @@ test("a missing osascript settles once, not opened", async () => {
 
 test("a helper that ends before it opens the menu is not opened", async () => {
   const fake = fakeSpawn("exits");
-  const menu = await openShareMenu(URL, fake.run);
+  const menu = await openShareMenu(URL, fake.run).ready;
   assert.equal(menu.opened, false);
   assert.equal(await menu.done, 2);
 });
 
 test("a helper that says nothing in time is killed and not opened", async () => {
   const fake = fakeSpawn("silent");
-  const menu = await openShareMenu(URL, fake.run, 20);
+  const menu = await openShareMenu(URL, fake.run, 20).ready;
   assert.equal(menu.opened, false);
   assert.deepEqual(fake.kills, ["SIGTERM"]);
   assert.equal(await menu.done, null);
@@ -119,6 +137,42 @@ test("the script reads the link from stdin and gives the picker an NSArray", () 
   assert.match(SHARE_SCRIPT, /NSSharingServicePicker/);
   assert.match(SHARE_SCRIPT, /arrayWithObject/);
   assert.doesNotMatch(SHARE_SCRIPT, /argv|arguments|NSProcessInfo/);
+});
+
+test("the script wraps the link in a preview item, so the menu fetches nothing for its card", () => {
+  assert.match(
+    SHARE_SCRIPT,
+    /^const (\w+) = \$\.NSPreviewRepresentingActivityItem\.alloc\.initWithItemTitleImageIcon\(\s*url,[\s\S]*^const picker = \$\.NSSharingServicePicker\.alloc\.initWithItems\(\$\.NSArray\.arrayWithObject\(\1\)\);/m,
+  );
+  assert.doesNotMatch(SHARE_SCRIPT, /arrayWithObject\(url\)/);
+  assert.ok(SHARE_SCRIPT.includes(`$(${JSON.stringify(SHARE_TITLE)})`));
+  assert.ok(SHARE_SCRIPT.includes(`$(${JSON.stringify(SHARE_ICON_PNG_BASE64)})`));
+});
+
+test("the card's icon is the page's apple-touch-icon.png", async () => {
+  const png = await readFile(join(import.meta.dirname, "../../web/public/apple-touch-icon.png"));
+  assert.equal(SHARE_ICON_PNG_BASE64, png.toString("base64"));
+});
+
+test("the card's title is the receive page's link-preview title", async () => {
+  const site = await readFile(join(import.meta.dirname, "../../web/src/i18n/site-en.ts"), "utf8");
+  assert.ok(site.includes(`receiveTitle: ${JSON.stringify(SHARE_TITLE)},`));
+});
+
+test("the real script's preview item holds the whole link and the icon, with no window", {
+  skip: process.platform !== "darwin",
+}, async () => {
+  // Only the lines that build the item, run on a test link: nothing here opens a menu.
+  const start = SHARE_SCRIPT.indexOf("const icon = ");
+  const end = SHARE_SCRIPT.indexOf("const picker = ");
+  assert.ok(start > 0 && end > start);
+  const link = "https://fidant.test/r/abc#key-part";
+  const script = `ObjC.import("AppKit");
+const url = $.NSURL.URLWithString(${JSON.stringify(link)});
+${SHARE_SCRIPT.slice(start, end)}
+[item.item.absoluteString.js, item.title.js, icon.size.width > 0].join(" ");`;
+  const { stdout } = await promisify(execFile)("osascript", ["-l", "JavaScript", "-e", script]);
+  assert.equal(stdout.trim(), `${link} ${SHARE_TITLE} true`);
 });
 
 test("the real script refuses anything but an https link, before any window", {

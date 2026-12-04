@@ -107,7 +107,9 @@ function fakeIo(createSender: MenuIo["createSender"], extra: Partial<MenuIo> = {
     },
     createSender,
     share: false,
-    openShare: () => Promise.reject(new Error("no share menu in this test")),
+    openShare: () => {
+      throw new Error("no share menu in this test");
+    },
     ...extra,
   } as unknown as MenuIo;
   /** Whether the terminal is back as it was: cooked mode, cursor shown, main screen. */
@@ -771,17 +773,19 @@ test("without the test hooks the menu's sender gets no seams", { timeout: 5000 }
 function fakeShare(opens: boolean[] = []) {
   const urls: string[] = [];
   const menus: { closes: number; end(code: number | null): void }[] = [];
-  const openShare: MenuIo["openShare"] = async (url) => {
+  const openShare: MenuIo["openShare"] = (url) => {
     urls.push(url);
     let end: (code: number | null) => void = () => {};
     const done = new Promise<number | null>((resolve) => {
       end = resolve;
     });
-    const menu = { closes: 0, end };
+    const menu = {
+      closes: 0,
+      end,
+    };
     menus.push(menu);
     return {
-      opened: opens.shift() ?? true,
-      done,
+      ready: Promise.resolve({ opened: opens.shift() ?? true, done }),
       close() {
         menu.closes++;
         end(null);
@@ -802,6 +806,7 @@ async function shows(fake: ReturnType<typeof fakeIo>, text: string, from = 0) {
 
 const SHARED =
   "Pick where to send Anna's link. It holds the key to the file: send it only to them.";
+const OPENING = "Opening the share menu…";
 const SHARE_FAILED = "Couldn't open the share menu. Press c to copy the link or v to view it.";
 
 test("s opens the share menu with the selected recipient's link, one at a time", {
@@ -915,4 +920,184 @@ test("a signal closes an open share menu", { timeout: 5000 }, async () => {
     [1],
   );
   sender.release();
+});
+
+/** A share menu for runMenu whose helper starts only when the test says, as a slow osascript. */
+function slowShare() {
+  const starts: { open(opened: boolean): void; closes: number }[] = [];
+  const openShare: MenuIo["openShare"] = () => {
+    let resolve: (menu: { opened: boolean; done: Promise<number | null> }) => void = () => {};
+    const ready = new Promise<{ opened: boolean; done: Promise<number | null> }>((r) => {
+      resolve = r;
+    });
+    const start = {
+      closes: 0,
+      open(opened: boolean) {
+        resolve({ opened, done: new Promise<number | null>(() => {}) });
+      },
+    };
+    starts.push(start);
+    return {
+      ready,
+      // As the real handle: killing the helper settles it, not opened.
+      close() {
+        start.closes++;
+        resolve({ opened: false, done: Promise.resolve(null) });
+      },
+    };
+  };
+  return { openShare, starts };
+}
+
+/** Waits until `count` helpers have started. */
+async function started(share: ReturnType<typeof slowShare>, count: number) {
+  const deadline = Date.now() + 4000;
+  while (share.starts.length < count) {
+    assert.ok(Date.now() < deadline, "s started the share menu");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+}
+
+test("q while the share menu starts kills the helper before the menu is given back", {
+  timeout: 5000,
+}, async () => {
+  const sender = heldSender();
+  const share = slowShare();
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  const { ran } = await startedMenu(fake);
+  fake.stdin.emit("data", Buffer.from("s"));
+  await started(share, 1);
+  fake.stdin.emit("data", Buffer.from("q"));
+  const deadline = Date.now() + 4000;
+  while (fake.stdin.raw || !fake.screen.join("").includes("\x1b[?1049l")) {
+    assert.ok(Date.now() < deadline, "q quit while the share menu was starting");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  // Killed during restore, with nothing settled: no helper outlives the command.
+  assert.equal(share.starts[0]?.closes, 1);
+  assert.ok(!fake.screen.join("").includes("Pick where"));
+  sender.release();
+  assert.equal(await ran, 1);
+});
+
+test("an s queued behind q starts no share menu after the menu ends", {
+  timeout: 5000,
+}, async () => {
+  const sender = heldSender();
+  const share = slowShare();
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  const { ran } = await startedMenu(fake);
+  fake.stdin.emit("data", Buffer.from("qs"));
+  sender.release();
+  assert.equal(await ran, 1);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(share.starts.length, 0);
+});
+
+test("a signal while the share menu starts kills the helper at once", {
+  timeout: 5000,
+}, async () => {
+  const sender = heldSender();
+  const share = slowShare();
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  await startedMenu(fake);
+  fake.stdin.emit("data", Buffer.from("s"));
+  await started(share, 1);
+  fake.events.emit("SIGTERM", "SIGTERM");
+  assert.equal(share.starts[0]?.closes, 1);
+  sender.release();
+});
+
+test("a second s while the first share menu starts kills the first at once", {
+  timeout: 5000,
+}, async () => {
+  const sender = heldSender();
+  const share = slowShare();
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  const { ran } = await startedMenu(fake);
+  let mark = fake.screen.length;
+  fake.stdin.emit("data", Buffer.from("s"));
+  fake.stdin.emit("data", Buffer.from("s"));
+  await started(share, 2);
+  await shows(fake, OPENING, mark);
+  assert.ok(!fake.screen.slice(mark).join("").includes("Pick where"));
+  // The first is killed without settling; the second is untouched.
+  assert.deepEqual(
+    share.starts.map((start) => start.closes),
+    [1, 0],
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(!fake.screen.slice(mark).join("").includes(SHARE_FAILED));
+
+  mark = fake.screen.length;
+  share.starts[1]?.open(true);
+  await shows(fake, SHARED, mark);
+  assert.equal(share.starts[1]?.closes, 0);
+
+  sender.release();
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+  assert.deepEqual(
+    share.starts.map((start) => start.closes),
+    [1, 1],
+  );
+});
+
+test("removing the recipient whose share menu is open or starting closes it", {
+  timeout: 5000,
+}, async () => {
+  for (const settle of [false, true]) {
+    const sender = heldSender();
+    const share = slowShare();
+    const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+    const { ran } = await startedMenu(fake);
+    const mark = fake.screen.length;
+    fake.stdin.emit("data", Buffer.from("s"));
+    await started(share, 1);
+    if (settle) {
+      share.starts[0]?.open(true);
+      await shows(fake, SHARED, mark);
+    }
+    fake.stdin.emit("data", Buffer.from("d"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(share.starts[0]?.closes, 1, settle ? "open" : "starting");
+    sender.release();
+    fake.stdin.emit("data", Buffer.from("q"));
+    assert.equal(await ran, 1);
+  }
+});
+
+test("s shows that the menu is opening, in place of the last recipient's notice", {
+  timeout: 5000,
+}, async () => {
+  const sender = heldSender();
+  const share = slowShare();
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  const { ran } = await startedMenu(fake);
+  const mark = fake.screen.length;
+  fake.stdin.emit("data", Buffer.from("s"));
+  await shows(fake, OPENING, mark);
+  assert.ok(!fake.screen.slice(mark).join("").includes("Pick where"));
+  sender.release();
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+});
+
+test("a share menu that fails late says so once it settles", { timeout: 5000 }, async () => {
+  const sender = heldSender();
+  const share = slowShare();
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  const { ran } = await startedMenu(fake);
+  fake.stdin.emit("data", Buffer.from("s"));
+  const deadline = Date.now() + 4000;
+  while (share.starts.length < 1) {
+    assert.ok(Date.now() < deadline, "s started the share menu");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  const mark = fake.screen.length;
+  share.starts[0]?.open(false);
+  await shows(fake, SHARE_FAILED, mark);
+  sender.release();
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
 });
