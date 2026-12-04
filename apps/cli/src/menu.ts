@@ -16,6 +16,7 @@ import { installKind, upgradeHow } from "./install.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render, type What } from "./menu-view.ts";
 import { printable } from "./printable.ts";
+import { rawTerminal } from "./raw-terminal.ts";
 import {
   allDelivered,
   createSender,
@@ -399,8 +400,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   }
 
   let queue = Promise.resolve();
-  const onData = (data: Buffer) => {
-    for (const key of parseKeys(data.toString("utf8"))) {
+  const onText = (text: string) => {
+    for (const key of parseKeys(text)) {
       const view = senderState
         ? {
             linkIds: senderState.recipients.map((r) => r.linkId),
@@ -425,37 +426,10 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   };
 
   const onResize = () => redraw(true);
-  /** Leaves the alternate screen and gives the terminal back as it was. Runs once. */
-  const restore = () => {
-    if (restored) {
-      return;
-    }
-    restored = true;
-    closeShare();
-    clearInterval(sampler);
-    clearTimeout(pending);
-    stdin.off("data", onData);
-    stdout.off("resize", onResize);
-    try {
-      stdin.setRawMode(false);
-    } catch {
-      // The terminal may be gone (SIGHUP); still try to give the rest back.
-    }
-    try {
-      stdin.pause();
-      stdout.write("\x1b[?25h\x1b[?1049l");
-    } catch {
-      // Nothing left to write to.
-    }
-  };
   // A signal or a crash would otherwise leave the terminal in raw mode on the alternate screen.
   // In raw mode ctrl-c arrives as a key, but `kill -INT` still sends SIGINT.
   const onSignal = (signal: NodeJS.Signals) =>
     end(SIGNAL_CODES[signal as keyof typeof SIGNAL_CODES] ?? 1);
-  // Stays installed while the close is awaited, after a signal, a crash or a quit, so a late
-  // error, such as one from the peer's teardown, is ignored there instead of reaching Node's
-  // default handler, which would print it raw and exit with its own code. end() ignores it.
-  const onCrash = (error: unknown) => end(1, error);
   let ending = false;
   /**
    * Restores the terminal, then exits with `code` once the sender's socket has closed, which
@@ -475,7 +449,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     try {
       try {
         unlistenSignals();
-        restore();
+        terminal.restore();
       } finally {
         try {
           closing = sender?.close();
@@ -487,7 +461,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       }
     } finally {
       const leave = () => {
-        unlistenCrashes();
+        terminal.release();
         exit(code);
       };
       if (closing) {
@@ -502,21 +476,30 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       events.off(signal, onSignal);
     }
   };
-  const unlistenCrashes = () => {
-    events.off("uncaughtException", onCrash);
-    events.off("unhandledRejection", onCrash);
-  };
+
+  stdout.write("\x1b[?1049h\x1b[?25l");
+  const terminal = rawTerminal({
+    stdin,
+    events,
+    onText,
+    // Leaves the alternate screen and gives the terminal back as it was.
+    onRestore: () => {
+      restored = true;
+      closeShare();
+      clearInterval(sampler);
+      clearTimeout(pending);
+      stdout.off("resize", onResize);
+      stdout.write("\x1b[?25h\x1b[?1049l");
+    },
+    // The crash handlers stay installed while the close is awaited, after a signal, a crash or a
+    // quit, so a late error, such as one from the peer's teardown, is ignored there instead of
+    // reaching Node's default handler, which would print it raw and exit with its own code.
+    // end() ignores it.
+    onCrash: (error) => end(1, error),
+  });
   for (const signal of Object.keys(SIGNAL_CODES)) {
     events.once(signal, onSignal);
   }
-  // `on`, not `once`: a second error, as during the close's wait, must not reach Node's handler.
-  events.on("uncaughtException", onCrash);
-  events.on("unhandledRejection", onCrash);
-
-  stdout.write("\x1b[?1049h\x1b[?25l");
-  stdin.setRawMode(true);
-  stdin.resume();
-  stdin.on("data", onData);
   stdout.on("resize", onResize);
   redraw(true);
 
@@ -527,8 +510,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     ending = true;
     // Opened at once, so a synchronous throw below still gives the crash handlers back.
     try {
+      terminal.restore();
       unlistenSignals();
-      restore();
       if (failure) {
         stderr.write(`${printable(failure)}\n`);
       }
@@ -543,7 +526,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       }
       await closing;
     } finally {
-      unlistenCrashes();
+      terminal.release();
     }
   }
 }
