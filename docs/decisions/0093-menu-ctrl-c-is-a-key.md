@@ -1,4 +1,4 @@
-# 0092: Ctrl-C in the menu is a key, not exit 130
+# 0093: Ctrl-C in the menu is a key, not exit 130
 
 - Status: Accepted
 - Date: 2026-12-04
