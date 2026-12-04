@@ -14,7 +14,7 @@ A decision record captures one decision that shapes more than one issue: the con
 
 ## Runbooks
 
-Runbooks live in records and in the root `AGENTS.md`.
+Runbooks live in `docs/runbooks/`, one file per procedure, and in the accepted records that hold their own. A record that points at a procedure in `AGENTS.md` (Commands, a stack's bullet, or Releasing) means the file that `docs/runbooks/README.md` maps that place to. These rules apply to every runbook:
 
 - A check proves only what its output can contradict. A script that exits 0 on failure passes every check built on its exit status, so each check states the exact output that means success, the way 0007 says `stat -c '%a %U:%G' /etc/turnserver.conf` must print `640 root:turnserver`.
 - A restart or delete that a check gates comes after that check, and the command itself enforces the gate, for example `[ "$(...)" = 1 ] && systemctl restart x`. Prose after a command doesn't stop someone who pastes the block.
