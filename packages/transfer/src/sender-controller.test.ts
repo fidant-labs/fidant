@@ -1013,6 +1013,26 @@ test("a reset goes back to the relay the controller was made with", (t) => {
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
 });
 
+test("a lost handed file needs the handoff capability", (t) => {
+  const h = start(t);
+  h.open();
+  added(h);
+  assert.throws(() => h.controller.fileLost());
+  assert.equal(h.controller.state().recipients[0]?.locked, undefined);
+});
+
+test("a lost handed file closes an unsent link's connection and hosts without it", async (t) => {
+  const h = start(t, { capabilities: ["handoff"] });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  const before = h.sent.length;
+  h.controller.fileLost();
+  assert.equal(peer.closed, true);
+  assert.equal(h.controller.state().recipients[0]?.locked, true);
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [], turn: false }]);
+});
+
 test("allowing the relay hosts once with the grants and turn on, then refuses each open ask", async (t) => {
   const h = start(t, { asks: true });
   h.open();
