@@ -1,6 +1,6 @@
 // Plans ci.yml's command-compat job, which runs every published fidant release at or above the
 // version floor through the command's e2e specs against a pull request's stack
-// (docs/decisions/0074-run-released-commands-against-pull-requests.md, read with 0055 and 0068).
+// (docs/decisions/0076-run-released-commands-against-pull-requests.md, read with 0055 and 0068).
 // It reads the releases of fidant-labs/homebrew-tap and the history of its Formula/fidant.rb
 // through GitHub's REST API, the floor from MINIMUM_COMMAND through commandFile, exactly what the
 // pages publish at /command.json, and the pull request's own version from apps/cli/package.json.
@@ -14,7 +14,7 @@
 //   2. the floor is neither a published release nor the own version: an error;
 //   3. else every published release at or above the floor runs, and when none is, a notice.
 // On a run, each such release's sha256 must also be the one in the newest formula commit on the
-// tap's main whose url names its file, which is what `brew install` accepts (0074's check (b)).
+// tap's main whose url names its file, which is what `brew install` accepts (0076's check (b)).
 // The formula's history is read only then, newest first, and only until every such release is
 // found, to keep API calls low.
 //
@@ -28,7 +28,7 @@
 //
 //   node apps/cli/scripts/command-compat.ts install <dir>
 //     Reads <dir>/releases.json and, for each release in order, downloads its file without a
-//     sign-in to <dir>/<V>/fidant-<V>.tgz and runs 0074's checks: (a) and (b), its sha256 is the
+//     sign-in to <dir>/<V>/fidant-<V>.tgz and runs 0076's checks: (a) and (b), its sha256 is the
 //     one in releases.json, which the plan matched to the release's digest and the formula;
 //     (d) `gh attestation verify` from command-release.yml on main, with every result's
 //     certificate and subject checked exactly (checkAttestation); (c) `gh release verify-asset`
@@ -129,13 +129,9 @@ export function publishedReleases(json: unknown): Release[] {
   return releases.sort((a, b) => compareVersions(a.version, b.version));
 }
 
-/** The version and sha256 that one formula text offers, its url checked against the tap's URL. */
-export function formulaEntry(text: string): Release {
+/** The version and sha256 that one formula text offers. */
+function formulaEntry(text: string): Release {
   const version = formulaVersion(text);
-  const url = /^ {2}url "(.*)"$/m.exec(text)?.[1];
-  if (url !== releaseUrl(version)) {
-    throw new Error(`the formula's url ${quote(url)} is not ${releaseUrl(version)}`);
-  }
   const sha256 = formulaSha256(text);
   if (!SHA256.test(sha256)) {
     throw new Error(`the formula's sha256 for ${version} is ${quote(sha256)}, not 64 hex`);
@@ -145,7 +141,7 @@ export function formulaEntry(text: string): Release {
 
 /**
  * Each version's sha256 in the newest formula commit that names it, from the formula's texts
- * newest first. Any commit, by hand or by the release's App, counts (0074).
+ * newest first. Any commit, by hand or by the release's App, counts (0076).
  */
 export function formulaShas(history: { commit: string; text: string }[]): Map<string, string> {
   const shas = new Map<string, string>();
@@ -163,13 +159,13 @@ export function formulaShas(history: { commit: string; text: string }[]): Map<st
   return shas;
 }
 
-export type Plan =
+type Plan =
   | { kind: "none-published" }
   | { kind: "bad-floor" }
   | { kind: "none-supported" }
   | { kind: "run"; releases: Release[] };
 
-/** Which releases run, by 0074's rules, from the published releases oldest first. */
+/** Which releases run, by 0076's rules, from the published releases oldest first. */
 export function compatPlan(input: { releases: Release[]; floor: string; own: string }): Plan {
   const { releases, floor, own } = input;
   if (releases.length === 0) {
@@ -212,7 +208,7 @@ async function getOk(get: Get, url: string) {
 }
 
 /** Every page of a list endpoint, following Link: rel="next". */
-export async function* pages(get: Get, url: string): AsyncGenerator<unknown[]> {
+async function* pages(get: Get, url: string): AsyncGenerator<unknown[]> {
   let next: string | null = url;
   for (let page = 0; next !== null; page++) {
     if (page === MAX_PAGES) {
@@ -228,7 +224,7 @@ export async function* pages(get: Get, url: string): AsyncGenerator<unknown[]> {
 }
 
 /** The tap's published releases, oldest first. */
-export async function tapReleases(get: Get): Promise<Release[]> {
+async function tapReleases(get: Get): Promise<Release[]> {
   const all: unknown[] = [];
   for await (const page of pages(get, `${API}/repos/${TAP}/releases?per_page=100`)) {
     all.push(...page);
@@ -237,7 +233,7 @@ export async function tapReleases(get: Get): Promise<Release[]> {
 }
 
 /** The formula's text at one commit, through the contents API. */
-export async function formulaAt(get: Get, commit: string): Promise<string> {
+async function formulaAt(get: Get, commit: string): Promise<string> {
   if (!COMMIT.test(commit)) {
     throw new Error(`formula commit ${quote(commit)} is not 40 hex`);
   }
@@ -253,7 +249,7 @@ export async function formulaAt(get: Get, commit: string): Promise<string> {
  * Each wanted version's sha256 from the newest formula commit on the tap's main that names it.
  * Reads the history newest first and stops once every wanted version is found.
  */
-export async function formulaShasFor(get: Get, wanted: string[]): Promise<Map<string, string>> {
+async function formulaShasFor(get: Get, wanted: string[]): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   const url = `${API}/repos/${TAP}/commits?path=${FORMULA_PATH}&sha=main&per_page=100`;
   for await (const page of pages(get, url)) {
@@ -276,7 +272,7 @@ export async function formulaShasFor(get: Get, wanted: string[]): Promise<Map<st
   return found;
 }
 
-export type Outcome =
+type Outcome =
   | { kind: "none-published" | "none-supported"; floor: string }
   | { kind: "run"; floor: string; releases: Release[] };
 
@@ -318,7 +314,7 @@ export async function planCompat(input: {
 }
 
 /** A GET through fetch, with the run's token when GH_TOKEN is set. */
-export const fetchGet: Get = async (url) => {
+const fetchGet: Get = async (url) => {
   if (!url.startsWith(`${API}/`)) {
     throw new Error(`refusing to GET ${url} off ${API}/`);
   }
@@ -342,19 +338,19 @@ export const fetchGet: Get = async (url) => {
   return { status: response.status, link: response.headers.get("link"), body };
 };
 
-/** The repository, workflow and branch whose build provenance each release file must carry (0074's (d)). */
-export const SOURCE_REPO = "fidant-labs/fidant";
+/** The repository, workflow and branch whose build provenance each release file must carry (0076's (d)). */
+const SOURCE_REPO = "fidant-labs/fidant";
 export const SIGNER_WORKFLOW = `${SOURCE_REPO}/.github/workflows/command-release.yml`;
-export const SOURCE_REF = "refs/heads/main";
+const SOURCE_REF = "refs/heads/main";
 /** What the signing certificate must say, compared exactly: --signer-workflow is a regex. */
-export const EXPECTED_CERTIFICATE = {
+const EXPECTED_CERTIFICATE = {
   buildSignerURI: `https://github.com/${SIGNER_WORKFLOW}@${SOURCE_REF}`,
   sourceRepositoryURI: `https://github.com/${SOURCE_REPO}`,
   sourceRepositoryRef: SOURCE_REF,
   runnerEnvironment: "github-hosted",
 } as const;
 /** A release file bigger than this is no build of the command. */
-export const MAX_FILE = 50 * 1024 * 1024;
+const MAX_FILE = 50 * 1024 * 1024;
 
 /**
  * Checks what `gh attestation verify --format json` printed: at least one result, and every
@@ -461,7 +457,7 @@ export const verifyAssetArgs = (version: string, file: string) => [
   TAP,
 ];
 
-export type Ran = {
+type Ran = {
   status: number | null;
   stdout: string;
   stderr: string;
@@ -496,7 +492,7 @@ function failure(ran: {
 }
 
 /**
- * Downloads, checks and installs one release under dir, in 0074's order, and returns the
+ * Downloads, checks and installs one release under dir, in 0076's order, and returns the
  * absolute path of its fidant.mjs. Throws a message naming the version and the check.
  */
 export async function installRelease(
@@ -579,7 +575,7 @@ export async function installAll(dir: string, deps: InstallDeps) {
 }
 
 /** A release file through fetch: no token, GitHub's redirect followed, at most MAX_FILE bytes. */
-export async function fetchFile(url: string): Promise<Buffer> {
+async function fetchFile(url: string): Promise<Buffer> {
   const response = await fetch(url, {
     redirect: "follow",
     headers: { "User-Agent": "fidant-command-compat" },
@@ -604,7 +600,7 @@ export async function fetchFile(url: string): Promise<Buffer> {
 }
 
 /** The real dependencies: fetch, spawnSync with no shell, and install-check's unpack and npm ci. */
-export const realInstallDeps: InstallDeps = {
+const realInstallDeps: InstallDeps = {
   download: fetchFile,
   run: (command, args) => {
     const ran = spawnSync(command, args, {

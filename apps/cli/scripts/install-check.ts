@@ -162,7 +162,7 @@ export function installDifferences(shrinkwrap: Shrinkwrap, tree: LsNode, host: H
 }
 
 /** The environment npm runs in: the caller's, without settings that pnpm or a user's shell set for npm. */
-export function npmEnv() {
+function npmEnv() {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (!key.toLowerCase().startsWith("npm_config_")) {
