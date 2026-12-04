@@ -1593,6 +1593,9 @@ test.describe("the relay box", () => {
       .map((line) => line.split(/\s+ALLOW\s/)[0]);
     expect(allowed).toEqual([...rules, ...rules.map((rule) => `${rule} (v6)`)]);
     expect(await inRelay("ss", "-lnu")).toMatch(/:3478\b/);
+    expect(await inRelay("stat", "-c", "%a %U:%G", "/run/fidant-relay-conf.lock")).toBe(
+      "600 root:root\n",
+    );
     const pins = "Restart,RestartUSec,StartLimitIntervalUSec";
     // Sorted: the order of the lines is systemd's.
     expect(
@@ -1818,7 +1821,9 @@ test.describe("the relay box", () => {
       expect(await files()).toBe(before);
 
       const running = await coturnPid();
+      const listed = await inRelay("ls", tls);
       expect(await installed("/tmp/lineage")).toBe("exit 0\n");
+      expect(await inRelay("ls", tls)).toBe(listed);
       expect(await coturnPid()).toBe(running);
       await inRelay("cmp", "/tmp/lineage/fullchain.pem", `${tls}/turn.crt`);
       expect(await inRelay("stat", "-c", "%a %U:%G", `${tls}/turn.key`)).toBe(
@@ -1947,7 +1952,11 @@ test.describe("the relay box", () => {
       // Fails only the install that sets a writer's temp file's mode, right after its mktemp.
       const shim = 'case "$*" in *turnserver.conf.*) exit 1 ;; esac; exec /usr/bin/install "$@"';
       const config = () =>
-        inRelay("sh", "-c", "ls /etc/turnserver.conf*; sha256sum /etc/turnserver.conf");
+        inRelay(
+          "sh",
+          "-c",
+          "ls /etc/turnserver.conf* /etc/fidant-relay/tls; sha256sum /etc/turnserver.conf",
+        );
       const before = await config();
       const running = await coturnPid();
       await inRelay("cp", "/etc/hosts", "/tmp/hosts");
@@ -1965,6 +1974,19 @@ test.describe("the relay box", () => {
           expect(await inRelay("sh", "-c", `${run}; echo "exit $?"`), writer).toBe("exit 1\n");
           expect(await config(), writer).toBe(before);
         }
+        // A signal that stops a writer, or the deploy hook, removes its temp file too, though dash runs no EXIT trap on one by default.
+        await inRelay(
+          "sh",
+          "-c",
+          `mkdir /tmp/shim-sleep && printf '#!/bin/sh\\ncase "$*" in *turnserver.conf.*|*/new.*) sleep 60 ;; esac; exec /usr/bin/install "$@"\\n' >/tmp/shim-sleep/install \
+            && chmod +x /tmp/shim-sleep/install`,
+        );
+        const hook = "env RENEWED_LINEAGE=/nonexistent fidant-relay-cert-installed";
+        for (const writer of ["fidant-relay-address", "sh /relay/install.sh", hook]) {
+          const run = `set -a; . /relay-config/env; PATH=/tmp/shim-sleep:$PATH; timeout 10 ${writer} >/dev/null 2>&1`;
+          expect(await inRelay("sh", "-c", `${run}; echo "exit $?"`), writer).toBe("exit 124\n");
+          expect(await config(), writer).toBe(before);
+        }
         // Each writer waits while the other holds the lock. Only the install traces the wait.
         const locked = "set -a; . /relay-config/env; flock /run/fidant-relay-conf.lock timeout";
         expect(await inRelay("sh", "-c", `${locked} 1 fidant-relay-address; echo "exit $?"`)).toBe(
@@ -1974,16 +1996,50 @@ test.describe("the relay box", () => {
           await inRelay(
             "sh",
             "-c",
-            `${locked} 3 sh /relay/install.sh >/tmp/install.out 2>&1; echo "exit $?"; tail -n 1 /tmp/install.out`,
+            `${locked} 15 sh /relay/install.sh >/tmp/install.out 2>&1; echo "exit $?"; tail -n 1 /tmp/install.out`,
           ),
-        ).toBe("exit 124\n+ flock 9\n");
+        ).toBe("exit 124\n+ flock -w 60 9\n");
         expect(await config()).toBe(before);
         expect(await coturnPid()).toBe(running);
       } finally {
         await inRelay(
           "sh",
           "-c",
-          "cat /tmp/hosts >/etc/hosts; rm -rf /tmp/shim /tmp/install.out; systemctl start fidant-relay-address.timer",
+          "cat /tmp/hosts >/etc/hosts; rm -rf /tmp/hosts /tmp/shim /tmp/shim-sleep /tmp/install.out; systemctl start fidant-relay-address.timer",
+        );
+      }
+    });
+
+    test("makes the config lock 0600 whichever writer creates it", async () => {
+      const lock = "/run/fidant-relay-conf.lock";
+      const mode = () => inRelay("stat", "-c", "%a %U:%G", lock);
+      const before = await inRelay("sh", "-c", "sha256sum /etc/turnserver.conf");
+      const running = await coturnPid();
+      try {
+        await inRelay("systemctl", "stop", "fidant-relay-address.timer");
+        await inRelay("rm", "-f", lock);
+        await inRelay("fidant-relay-address");
+        expect(await mode()).toBe("600 root:root\n");
+        // The install fails at its temp file's mode, after it took the lock, so it changes nothing.
+        await inRelay(
+          "sh",
+          "-c",
+          `mkdir /tmp/shim-lock && printf '#!/bin/sh\ncase "$*" in *turnserver.conf.*) exit 1 ;; esac; exec /usr/bin/install "$@"\n' >/tmp/shim-lock/install \
+            && chmod +x /tmp/shim-lock/install && rm -f ${lock}`,
+        );
+        await inRelay(
+          "sh",
+          "-c",
+          "set -a; . /relay-config/env; PATH=/tmp/shim-lock:$PATH; sh /relay/install.sh >/dev/null 2>&1; true",
+        );
+        expect(await mode()).toBe("600 root:root\n");
+        expect(await inRelay("sh", "-c", "sha256sum /etc/turnserver.conf")).toBe(before);
+        expect(await coturnPid()).toBe(running);
+      } finally {
+        await inRelay(
+          "sh",
+          "-c",
+          "rm -rf /tmp/shim-lock; chmod 600 /run/fidant-relay-conf.lock; systemctl start fidant-relay-address.timer",
         );
       }
     });

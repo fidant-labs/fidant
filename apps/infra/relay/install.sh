@@ -37,11 +37,13 @@ printf '%s\n' "$private_ip" | grep -Eqx '([0-9]{1,3}\.){3}[0-9]{1,3}'
 
 install -d -m 755 /etc/fidant-relay
 if [ ! -e /etc/fidant-relay/relay.key ]; then
-  key=$(mktemp /etc/fidant-relay/relay.key.XXXXXX)
+  key=
   trap 'rm -f "$key"' EXIT
+  trap 'exit 1' HUP INT TERM
+  key=$(mktemp /etc/fidant-relay/relay.key.XXXXXX)
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$key"
   mv "$key" /etc/fidant-relay/relay.key
-  trap - EXIT
+  trap - EXIT HUP INT TERM
 fi
 openssl pkey -in /etc/fidant-relay/relay.key -pubout -out /etc/fidant-relay/relay.pub
 chmod 644 /etc/fidant-relay/relay.pub
@@ -57,11 +59,15 @@ if [ ! -e /var/lib/fidant-relay/turndb ]; then
 fi
 
 # Both writers of the config lock this file: the config's own inode changes with each rename.
+(umask 077 && : >>/run/fidant-relay-conf.lock)
+chmod 600 /run/fidant-relay-conf.lock
 exec 9>/run/fidant-relay-conf.lock
-flock 9
+flock -w 60 9 || { echo 'fidant-relay: the config lock is still held after 60 s' >&2; exit 1; }
 external_ip=$(grep '^external-ip=' /etc/turnserver.conf || true)
-tmp=$(mktemp /etc/turnserver.conf.XXXXXX)
+tmp=
 trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+tmp=$(mktemp /etc/turnserver.conf.XXXXXX)
 install -m 640 -g turnserver /dev/null "$tmp"
 cat >>"$tmp" <<EOF
 listening-port=3478
@@ -101,7 +107,7 @@ if [ -n "$external_ip" ]; then
   printf '%s\n' "$external_ip" >>"$tmp"
 fi
 mv "$tmp" /etc/turnserver.conf
-trap - EXIT
+trap - EXIT HUP INT TERM
 exec 9>&-
 
 install -d /etc/systemd/system/coturn.service.d
@@ -239,8 +245,10 @@ had_cert=no
 if [ -e $tls/turn.crt ]; then
   had_cert=yes
 fi
-new=$(mktemp -d $tls/new.XXXXXX)
+new=
 trap 'rm -rf "$new"' EXIT
+trap 'exit 1' HUP INT TERM
+new=$(mktemp -d $tls/new.XXXXXX)
 install -m 640 -g turnserver /dev/null "$new/turn.key"
 cat "$RENEWED_LINEAGE/privkey.pem" >"$new/turn.key"
 install -m 644 /dev/null "$new/turn.crt"
@@ -308,8 +316,10 @@ set -eu
 . /etc/fidant-relay/relay.env
 conf=/etc/turnserver.conf
 address=$(getent ahostsv4 "$RELAY_NAME" | awk '$1 !~ /^127\./ { print $1; exit }')
+(umask 077 && : >>/run/fidant-relay-conf.lock)
+chmod 600 /run/fidant-relay-conf.lock
 exec 9>/run/fidant-relay-conf.lock
-flock 9
+flock -w 60 9 || { echo 'fidant-relay: the config lock is still held after 60 s' >&2; exit 1; }
 relay_ip=$(sed -n 's/^relay-ip=//p' $conf)
 # A failed lookup changes nothing: the restart would drop every relayed transfer.
 if [ -z "$address" ] || [ -z "$relay_ip" ]; then
@@ -322,15 +332,17 @@ fi
 if [ "$wanted" = "$(grep '^external-ip=' $conf || true)" ]; then
   exit 0
 fi
-tmp=$(mktemp "$conf.XXXXXX")
+tmp=
 trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+tmp=$(mktemp "$conf.XXXXXX")
 install -m 640 -g turnserver /dev/null "$tmp"
 grep -v '^external-ip=' $conf >>"$tmp"
 if [ -n "$wanted" ]; then
   printf '%s\n' "$wanted" >>"$tmp"
 fi
 mv "$tmp" $conf
-trap - EXIT
+trap - EXIT HUP INT TERM
 exec 9>&-
 systemctl try-restart coturn
 EOF
