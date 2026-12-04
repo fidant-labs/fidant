@@ -39,8 +39,8 @@ test.describe("without JavaScript", () => {
         "Apps",
         "Apps – Fidant",
         [
-          ["Fidant in Slack", "/apps/slack"],
-          ["The fidant command", "/apps/cli"],
+          ["Fidant in Slack", "/apps/slack", "Stop leaving passwords in Slack."],
+          ["The fidant command", "/apps/cli", "The fidant command"],
         ],
       ],
       [
@@ -48,8 +48,8 @@ test.describe("without JavaScript", () => {
         "Appar",
         "Appar – Fidant",
         [
-          ["Fidant i Slack", "/sv/appar/slack"],
-          ["Kommandot fidant", "/sv/appar/cli"],
+          ["Fidant i Slack", "/sv/appar/slack", "Sluta lämna lösenord i Slack."],
+          ["Kommandot fidant", "/sv/appar/cli", "Kommandot fidant"],
         ],
       ],
     ] as const) {
@@ -71,10 +71,10 @@ test.describe("without JavaScript", () => {
           path,
         ).toHaveAttribute("href", href);
       }
-      // Each link's text is its page's heading, so the moved pages show their own content.
-      for (const [name, href] of links) {
+      // Each link opens its moved page, which shows its own heading.
+      for (const [, href, heading] of links) {
         await page.goto(href);
-        await expect(page.locator("main h1"), href).toHaveText(name);
+        await expect(page.locator("main h1"), href).toHaveText(heading);
       }
     }
   });

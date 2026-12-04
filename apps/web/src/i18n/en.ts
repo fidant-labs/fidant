@@ -3,7 +3,7 @@
 // page alone. The rest is in site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
-import type { Section, Sections } from "./site-en.ts";
+import type { Section } from "./site-en.ts";
 
 export const en = {
   // A reader's version of docs/how-fidant-works.md, the source of truth. Change both together.

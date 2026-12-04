@@ -81,7 +81,7 @@ test("the /how/cli text names the command's requests and options", () => {
 
 // The web text describes the web app and only links to the command's pages for the command
 // (AGENTS.md, Invariants), so the command's options, requests and terminal traces stay in
-// `technical.cli` (/how/cli) and `cli` (its short page, /apps/cli).
+// cli-en.ts and cli-sv.ts (/how/cli) and `cli` (its short page, /apps/cli).
 test("the web text describes the web app, not the fidant command", () => {
   const banned =
     /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/command\.json|\/signals\.json/i;

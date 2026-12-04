@@ -55,7 +55,7 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "How your file is protected, where that protection ends, and how to report a problem.",
     "/terms": "Fidant is free, comes as is, and you are responsible for what you send.",
     "/apps/slack":
-      "Share a secret or send a file from a Slack conversation, without pasting it into Slack.",
+      "A password pasted into Slack stays in its history and exports. Fidant posts a link that works once.",
   },
   sv: {
     "/": "Krypteras i din webbläsare, sparas aldrig på vägen och kan bara öppnas av den som har länken.",
@@ -109,6 +109,6 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/security": "Hur din fil skyddas, var skyddet tar slut och hur du rapporterar ett problem.",
     "/terms": "Fidant är gratis, levereras i befintligt skick och du ansvarar för det du skickar.",
     "/apps/slack":
-      "Dela en hemlighet eller skicka en fil från en Slack-konversation utan att klistra in den.",
+      "Ett inklistrat lösenord ligger kvar i Slacks historik och exporter. Fidant postar en länk som fungerar en gång.",
   },
 };

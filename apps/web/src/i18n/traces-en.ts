@@ -103,7 +103,7 @@ export const traces = {
         lines: [
           [
             "self",
-            "The full link, key included, in the chat, mail or messaging service you send it with. The service's link preview may open the address, but never gets the key, which is after the #. If you copy or share it with the card's button on a page opened from a chat command's reply, a fixed line comes before the link, saying it works once and only while your page is open.",
+            "The full link, key included, in the chat, mail or messaging service you send it with. The service's link preview may request the address, and that request never carries the key, which is after the #. A preview that opens the whole link in a web view would have it. If you copy or share it with the card's button on a page opened from a chat command's reply, a fixed line comes before the link, saying it works once and only while your page is open.",
           ],
         ],
       },
@@ -172,7 +172,7 @@ export const traces = {
           ],
           [
             "",
-            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works or the page about the fidant command inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
+            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, the page about the fidant command or the traces page inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
           ],
           [
             "",

@@ -40,9 +40,7 @@ export function SlackDocs() {
               </li>
             ))}
           </ul>
-          {s.commandsBody.map((paragraph) => (
-            <p key={paragraph}>{paragraph}</p>
-          ))}
+          <p>{s.warning}</p>
         </section>
         <section id="detail" class={section} aria-labelledby="detail-heading">
           <h2 class={h2} id="detail-heading">
@@ -60,8 +58,9 @@ export function SlackDocs() {
           <h2 class={h2} id="add-heading">
             {s.addHeading}
           </h2>
-          <p>{s.unlisted}</p>
+          <p>{s.addBody}</p>
           <AddToSlack />
+          <p class="text-[0.9rem] text-muted-foreground">{s.approval}</p>
           <SectionLink link={s.privacyLink} />
         </section>
       </div>
