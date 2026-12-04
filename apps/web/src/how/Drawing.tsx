@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../i18n/I18n.tsx";
+import { technicalText } from "../i18n/texts.ts";
 import {
   ArtAt as At,
   ArtComputer as Computer,
@@ -416,7 +417,7 @@ export function Heading({
   class: string;
   children: ComponentChildren;
 }) {
-  const { t } = useI18n();
+  const how = technicalText(useI18n().lang).how;
   const { note, copy } = useCopyNote();
   return (
     <div class={`group/heading flex items-baseline ${cls}`}>
@@ -426,7 +427,7 @@ export function Heading({
       <button
         type="button"
         onClick={() => copy(`${location.origin}${location.pathname}#${id}`)}
-        aria-label={t.how.copyLink}
+        aria-label={how.copyLink}
         class="ml-2 inline-flex size-[0.9em] translate-y-[0.1em] cursor-pointer items-center justify-center rounded-sm align-baseline text-muted-foreground opacity-0 group-hover/heading:opacity-100 hover:text-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <svg
@@ -443,7 +444,7 @@ export function Heading({
         </svg>
       </button>
       <span class="sr-only" aria-live="polite">
-        {note === "copied" ? t.how.copied : note === "failed" ? t.how.copyFailed : ""}
+        {note === "copied" ? how.copied : note === "failed" ? how.copyFailed : ""}
       </span>
     </div>
   );

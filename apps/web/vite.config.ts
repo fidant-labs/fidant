@@ -8,7 +8,14 @@ import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./sr
 import { MESSAGES, pageHeadPreview, pageHtml } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
 import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
-import { llmsTxt, pageUrl, sitemap, UNLISTED, usesTechnicalText } from "./src/site-files.ts";
+import {
+  llmsTxt,
+  pageUrl,
+  sitemap,
+  technicalParts,
+  UNLISTED,
+  usesTechnicalText,
+} from "./src/site-files.ts";
 
 const signalsFile = process.env.SIGNALS_FILE;
 
@@ -136,7 +143,12 @@ export default defineConfig({
                   : [];
               const text = [
                 `i18n/site-${lang}.ts`,
-                ...(usesTechnicalText(path) ? [`i18n/${lang}.ts`] : []),
+                ...(usesTechnicalText(path)
+                  ? [
+                      `i18n/${lang}.ts`,
+                      ...technicalParts(path).map((part) => `i18n/${part}-${lang}.ts`),
+                    ]
+                  : []),
               ];
               const routeFiles = preload(...route);
               const unlisted = UNLISTED.includes(path);

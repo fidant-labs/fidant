@@ -246,6 +246,14 @@ test("the word relay links to the relay step, except on that step and in an addr
   await expect(page.locator("main h1")).toBeVisible();
   const address = page.getByText("limit@relay.fidant.se").first();
   await expect(address).toBeVisible();
+  // The whole address is in one text node, so a reader can select and copy it.
+  expect(
+    await address.evaluate((el) =>
+      [...el.childNodes].some(
+        (node) => node.nodeType === 3 && node.textContent?.includes("limit@relay.fidant.se"),
+      ),
+    ),
+  ).toBe(true);
   expect(await address.evaluate((el) => el.closest("a") !== null)).toBe(false);
   await expect(page.locator('main a:has-text("limit@relay")')).toHaveCount(0);
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { llmsTxt, pageUrl, sitemap, usesTechnicalText } from "./site-files.ts";
+import { barePath } from "./i18n/language.ts";
+import { llmsTxt, pageUrl, sitemap, technicalParts, usesTechnicalText } from "./site-files.ts";
 
 test("sitemap lists each URL", () => {
   assert.equal(
@@ -72,4 +73,33 @@ test("the /how pages preload the technical text, and no other page does", () => 
   ]) {
     assert.equal(usesTechnicalText(path), false, path);
   }
+});
+
+test("only the pages that need a part of the technical text name it", () => {
+  assert.deepEqual(technicalParts("/how/cli"), ["cli"]);
+  assert.deepEqual(technicalParts("/how/cli/"), ["cli"]);
+  assert.deepEqual(technicalParts("/how/traces"), ["traces"]);
+  assert.deepEqual(technicalParts("/how/traces/"), ["traces"]);
+  assert.deepEqual(technicalParts("/how/tech"), ["glossary"]);
+  assert.deepEqual(technicalParts("/how/protection"), ["protect"]);
+  assert.deepEqual(technicalParts("/how/constructor"), []);
+  for (const path of [
+    "/how",
+    "/how/encryption",
+    "/how/use",
+    "/how/slack",
+    "/how/clix",
+    "/apps/cli",
+    "/",
+    "/how/cli/x",
+  ]) {
+    assert.deepEqual(technicalParts(path), [], path);
+  }
+});
+
+test("a Swedish address names the same part as its English one", () => {
+  assert.deepEqual(technicalParts(barePath("/sv/hur/ordlista")), ["glossary"]);
+  assert.deepEqual(technicalParts(barePath("/sv/hur/cli")), ["cli"]);
+  assert.deepEqual(technicalParts(barePath("/sv/hur/spar")), ["traces"]);
+  assert.deepEqual(technicalParts(barePath("/sv/hur/kryptering")), []);
 });

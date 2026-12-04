@@ -6,7 +6,7 @@ import { DETAILS, DOC_PAGE, howStep } from "./how/step-list.ts";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import type { Messages } from "./i18n/site-en.ts";
-import { loadTechnical } from "./i18n/texts.ts";
+import { loadTechnical, technicalText } from "./i18n/texts.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
 import { chatMarker } from "./lib/chat.ts";
@@ -30,7 +30,7 @@ import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import type { ReceivePage, ReceivePreview } from "./receive/ReceivePage.tsx";
 import type { ChatPost } from "./send/RecipientList.tsx";
 import type { SendPage, SendPreview } from "./send/SendPage.tsx";
-import { pageUrl } from "./site-files.ts";
+import { pageUrl, technicalParts } from "./site-files.ts";
 import { SlackPage } from "./slack/SlackPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
 import {
@@ -115,57 +115,55 @@ export function routeOf(path: string): Route {
   return path === "/" ? "landing" : "notFound";
 }
 
-/** The title and lede of a docs page under /how that is no step, or undefined. */
-function docPage(t: Messages, path: string): { title: string; lede: string } | undefined {
-  if (/^\/how\/?$/.test(path)) {
-    return t.how.intro;
+/** The title and lede of a docs page under /how that is no step, or undefined. Reads the technical text, so only for a /how path, once loadRoute has loaded it. */
+function docPage(path: string, lang: Lang): { title: string; lede: string } | undefined {
+  const page = /^\/how\/?$/.test(path) ? "intro" : DOC_PAGE.exec(path)?.[1];
+  if (!page) {
+    return undefined;
   }
-  const page = DOC_PAGE.exec(path)?.[1];
+  const how = technicalText(lang).how;
+  if (page === "intro") {
+    return how.intro;
+  }
   if (page === "overview") {
-    return t.how;
+    return how;
   }
   const detail = DETAILS.find(({ slug }) => slug === page);
   if (detail) {
-    return t.how.detailPages[detail.slug];
+    return how.detailPages[detail.slug];
   }
-  return page === "use"
-    ? t.how.use
-    : page === "slack" || page === "cli"
-      ? t.how.docs[page]
-      : undefined;
+  return page === "use" ? how.use : page === "slack" || page === "cli" ? how.docs[page] : undefined;
 }
 
-export function pageTitle(t: Messages, path: string): string {
-  const doc = docPage(t, path);
+export function pageTitle(t: Messages, path: string, lang: Lang): string {
+  const doc = docPage(path, lang);
   if (doc) {
     return `${doc.title} – Fidant`;
   }
   const step = howStep(path);
-  return step ? `${t.how.sections[step.id].heading} – Fidant` : t.tabTitles[routeOf(path)];
+  return step
+    ? `${technicalText(lang).how.sections[step.id].heading} – Fidant`
+    : t.tabTitles[routeOf(path)];
 }
 
-export function pageDescription(t: Messages, path: string): string {
-  const doc = docPage(t, path);
+export function pageDescription(t: Messages, path: string, lang: Lang): string {
+  const doc = docPage(path, lang);
   if (doc) {
     return doc.lede;
   }
   const step = howStep(path);
   if (step) {
-    return t.how.sections[step.id].body[0] ?? t.how.lede;
+    const how = technicalText(lang).how;
+    return how.sections[step.id].body[0] ?? how.lede;
   }
   const route = routeOf(path);
   if (route === "receive") {
     return t.preview.receiveDescription;
   }
-  return route === "notFound" ? t.notFound.body : t[route].lede;
-}
-
-/** The parts of the technical text that a /how page needs besides its common part. */
-function technicalParts(path: string): Array<"cli" | "traces"> {
-  if (/^\/how\/cli\/?$/.test(path)) {
-    return ["cli"];
+  if (route === "notFound") {
+    return t.notFound.body;
   }
-  return /^\/how\/traces\/?$/.test(path) ? ["traces"] : [];
+  return route === "how" ? technicalText(lang).how.lede : t[route].lede;
 }
 
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
@@ -178,7 +176,7 @@ export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<vo
   } else if (route === "receive") {
     pages.receive ??= (await import("./receive/ReceivePage.tsx")).ReceivePage;
   } else if (route === "how") {
-    // The command's and the explorer's text come only with their own page. Without a path, with all.
+    // The command's, the explorer's and the glossary's text come only with their own page. Without a path, with all.
     const parts = path === "" ? undefined : technicalParts(path);
     const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang, parts)]);
     pages.how ??= how.HowPage;
@@ -427,8 +425,8 @@ export function App({
   }, [lang, secure]);
 
   useEffect(() => {
-    document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path);
-    const description = pageDescription(t, path);
+    document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path, lang);
+    const description = pageDescription(t, path, lang);
     document.querySelector('meta[name="description"]')?.setAttribute("content", description);
     if (route !== "receive" && route !== "notFound") {
       const set = (selector: string, to: Lang) =>

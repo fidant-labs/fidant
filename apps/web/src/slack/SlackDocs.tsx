@@ -14,7 +14,7 @@ const h2 = "mb-3 text-[1.25rem] font-bold";
 
 export function SlackDocs() {
   const { t, lang } = useI18n();
-  const { title, lede: intro } = t.how.docs.slack;
+  const { title, lede: intro } = technicalText(lang).how.docs.slack;
   const s = t.slack;
   // The full account of the commands, which /how/file only sums up and links to.
   const detail = technicalText(lang).sections.slack;

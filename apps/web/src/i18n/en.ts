@@ -1,6 +1,7 @@
-// English text of /how's technical detail, which only those pages load. The fidant command's
-// /how/cli text is in cli-en.ts and the /how/traces explorer's in traces-en.ts, each loaded by its
-// page alone. The rest is in site-en.ts.
+// English text of /how's technical detail, which only those pages load, with the docs pages' own
+// text (how). The fidant command's /how/cli text is in cli-en.ts, the /how/traces explorer's in
+// traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/protection table's in
+// protect-en.ts, each loaded by its page alone. The rest is in site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
 import type { Section } from "./site-en.ts";
@@ -313,130 +314,250 @@ export const en = {
         },
       },
     },
-    glossary: {
-      webrtc: [
-        "WebRTC",
-        "The technology built into every modern browser for connecting two browsers directly, best known from video calls. Fidant uses it to carry the file between the browsers. The words below are its parts, and the ones Fidant adds.",
-      ],
-      signaling: [
-        "Signaling",
-        "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them.",
-      ],
-      websocket: [
-        "WebSocket",
-        "A lasting two-way connection between a page and a server. Fidant's pages keep one open to our server to pass the setup messages.",
-      ],
-      cdn: [
-        "CDN",
-        "A content delivery network: a service with machines around the world that delivers a site's files from one near each visitor. Fidant's pages come from Amazon CloudFront, AWS's CDN. It sees which pages each IP address loads, but never the part of a link after #.",
-      ],
-      balancer: [
-        "Load balancer",
-        "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted.",
-      ],
-      sdp: [
-        "Offer and answer",
-        "The setup messages that describe each side of a WebRTC connection, including the fingerprint of its DTLS certificate. The sender's browser makes the offer and the recipient's browser the answer.",
-      ],
-      ice: [
-        "Candidates",
-        "The addresses at which a browser might be reached: on the local network, its public address, or an address on a relay. The two browsers swap candidates and try pairs of them until one works. WebRTC calls this process ICE.",
-      ],
-      stun: [
-        "STUN",
-        "A service that tells a browser its public address: the address the internet sees when the browser is behind a router. Our STUN service runs on the same machine as our relay.",
-      ],
-      turn: [
-        "TURN",
-        "A relay that forwards the traffic between two browsers that can't reach each other directly. Our relay is a TURN server. It forwards encrypted packets that it can't read.",
-      ],
-      dtls: [
-        "DTLS",
-        "The encryption WebRTC always puts on the connection between two browsers, much like the TLS that HTTPS uses. Each browser checks the other's certificate against the fingerprint in the offer or answer.",
-      ],
-      channel: [
-        "Data channel",
-        "A WebRTC connection that carries data instead of sound and video. Fidant sends its frames over one.",
-      ],
-      aes: [
-        "AES-256-GCM",
-        "The encryption Fidant adds on top of DTLS, with a 256-bit key. It also detects any change to what it encrypted.",
-      ],
-      hkdf: [
-        "HKDF-SHA-256",
-        "A standard way to derive several keys from one secret. Fidant derives the signal key and the file key from the secret in the link.",
-      ],
-      sha: [
-        "SHA-256",
-        "A checksum: any change to a file, however small, gives a completely different value. The recipient's browser compares the file's checksum with the sender's.",
-      ],
-      nonce: [
-        "Nonce",
-        "A number that must never be used twice with the same key. Fidant builds it from the direction and the frame's sequence number.",
-      ],
-      fragment: [
-        "Fragment",
-        "The part of an address after the # sign. Browsers don't send it to servers when they open the address, so that is where the link keeps its secret.",
-      ],
-      padme: [
-        "Padmé",
-        "A way to round a size up so that it shows only roughly. It adds at most 12 %.",
-      ],
-      hmac: [
-        "HMAC",
-        "A checksum made with a key. Only someone who has the key can make or check it.",
-      ],
-    },
-    protect: {
-      heading: "How Fidant protects you",
-      body: ["The earlier steps explain each part."],
-      columns: ["The risk", "What Fidant does"],
-      rows: [
-        [
-          "Our server or our host reads the file",
-          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /how/cli).",
+    how: {
+      title: "How it works",
+      lede: "What happens to your file, step by step. In short: it is locked on your computer, and only someone with the link can unlock it.",
+      sections: {
+        stays: {
+          heading: "Your file stays on your computer",
+          body: [
+            "You choose a file in your browser. It is not uploaded anywhere.",
+            "Your browser locks it before it leaves your computer.",
+          ],
+        },
+        secret: {
+          heading: "A secret is sent like a file",
+          body: [
+            "Share a secret sends up to 10,000 characters, such as a password, locked in your browser like a file.",
+            "The recipient's page shows it as text. It never becomes a download.",
+          ],
+        },
+        link: {
+          heading: "You get a link with the key inside",
+          body: [
+            "You get one link for each person. Each link works once. You send it yourself, for example by email or chat.",
+            "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+            "Anyone with the link can open the file. Send each link only to the person it is for.",
+          ],
+        },
+        open: {
+          heading: "They open the link while your page is open",
+          body: [
+            "The file isn't stored along the way, so your page must stay open until they have it.",
+            "Our server helps the two browsers find each other, like an operator connecting a phone call. It passes on a few small messages. Those that set up the connection are locked, so it can't read them.",
+            "They see the file's name and size and choose whether to download it.",
+          ],
+        },
+        direct: {
+          heading: "The file goes straight to them, locked",
+          body: [
+            "When the networks allow it, the file goes straight from your computer to theirs. It stays locked the whole way.",
+            "Their browser unlocks it and checks that it is exactly the file you sent.",
+            "Like on a video call, each device can see the other's internet address.",
+          ],
+        },
+        relay: {
+          heading: "Sometimes it goes through our relay",
+          body: [
+            "Some networks can't connect directly to each other. This is common on mobile data and office networks.",
+            "Then the sender can allow our relay. If the relay is available, the file goes through it instead, still locked.",
+            "The relay can't open the file and doesn't keep it.",
+            "It sees the internet address of each device and roughly how big the file is.",
+          ],
+        },
+        never: {
+          heading: "What is left behind",
+          body: [
+            "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
+            "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The CDN that delivers our pages and the load balancer in front of our server have their request logs off, and the CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days. AWS keeps counts of the CDN's and the load balancer's requests. The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses. The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. The two browsers keep a few traces too, and the recipient keeps the file.",
+          ],
+        },
+        encryption: {
+          heading: "It is locked twice",
+          body: [
+            "Your browser locks the file with a key that comes from the link. Without the link, nobody can unlock it.",
+            "The connection between the two browsers is locked as well, so the file is locked twice on its way.",
+          ],
+        },
+        transfer: {
+          heading: "It goes in small numbered pieces",
+          body: [
+            "Your browser sends the file in pieces of the same size, each locked and numbered.",
+            "No piece is sent until the recipient has said yes to the file.",
+          ],
+        },
+        verification: {
+          heading: "The recipient's browser checks it",
+          body: [
+            "When the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
+            "If anything is missing or changed, the recipient's browser throws the file away. You see that it arrived only when the check has passed.",
+          ],
+        },
+        masking: {
+          heading: "Its size is blurred",
+          body: [
+            "Anyone watching the traffic can see roughly how much is sent, but not the exact size of your file.",
+            "A shared secret always looks the same size, however long it is.",
+          ],
+        },
+        protection: {
+          heading: "What protects you, and what doesn't",
+          body: [
+            "Each risk, and what in Fidant stands against it.",
+            "And the risks Fidant can't protect you from, such as someone else getting hold of the link.",
+          ],
+        },
+        tech: {
+          heading: "The words, explained",
+          body: [
+            "Fidant is built on WebRTC, the technology browsers use for video calls. This page explains it and the other technical words on these pages, such as STUN and TURN.",
+          ],
+        },
+      },
+      more: "Want the details? The privacy page says what our server and the CDN see, and what is logged and kept.",
+      moreLink: "Read the privacy page",
+      readMore: "Read more",
+      overview: "Overview",
+      next: "Next",
+      previous: "Previous",
+      /** The link at the end of a step to the Details page that goes deeper. */
+      readMoreIn: (title: string) => `Read more: ${title}`,
+      pages: "Previous and next page",
+      /** The side menu: its label, its four groups and the names of the pages in the first. */
+      menu: {
+        label: "Documentation",
+        start: "Get started",
+        apps: "Apps",
+        depth: "How it works",
+        details: "Details",
+        intro: "Introduction",
+        use: "How to use",
+        slack: "Slack",
+        cli: "CLI",
+      },
+      /** /how: what Fidant is, for someone who has just heard of it. */
+      intro: {
+        title: "What Fidant is",
+        lede: "Fidant sends a file or a secret from your browser straight to the person you choose, encrypted the whole way. No account, and nothing is uploaded.",
+        sections: [
+          {
+            id: "direct",
+            heading: "Straight from you to them",
+            body: [
+              "The file goes from your browser to the recipient's browser. It isn't stored along the way, not by us and not by anyone else.",
+            ],
+          },
+          {
+            id: "link",
+            heading: "Only the link opens it",
+            body: [
+              "Your browser encrypts the file before it leaves your computer. The key is in the link you share, after the # sign, and browsers never send that part to any server when they open the link.",
+            ],
+          },
+          {
+            id: "for",
+            heading: "For what shouldn't linger in email or chat",
+            body: [
+              "Contracts, ID documents, passwords, API keys: anything that shouldn't sit in someone's email or a chat history for years.",
+            ],
+          },
+          {
+            id: "know",
+            heading: "Good to know",
+            body: [
+              "Since nothing is stored, keep your tab open until the file has arrived. Each recipient gets their own link, which works once.",
+              "Fidant is an open-source proof of concept, with no ads, no accounts and no tracking. Anyone can read the code.",
+            ],
+          },
         ],
-        [
-          "Our server puts itself between the two browsers",
-          "The setup messages are encrypted and bound to their link, attempt and direction. They carry the fingerprints of the WebRTC encryption, which the server therefore can't swap for its own.",
+        send: "Send a file",
+        secret: "Share a secret",
+      },
+      /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
+      detailPages: {
+        recipients: {
+          title: "Links and recipients",
+          lede: "What a link is made of, what sees which part of it, and when a link can be opened again or is used up.",
+        },
+        keys: {
+          title: "Keys and encryption",
+          lede: "The two keys made from the link, what each one locks, and how every piece of the file is encrypted and checked.",
+        },
+        architecture: {
+          title: "Architecture",
+          lede: "The parts Fidant is made of, where each runs, and what each one stores.",
+        },
+        "sharing-secrets": {
+          title: "Shared secrets",
+          lede: "How Share a secret sends a password or other text, how the recipient's page shows it, and what our servers and AWS can see.",
+        },
+      },
+      /** /how/slack and /how/cli: how the apps work, with the apps' own pages at /apps. */
+      docs: {
+        slack: {
+          title: "Fidant in Slack",
+          lede: "How the Slack app's commands work, and what Slack and we see when you use them.",
+        },
+        cli: {
+          title: "The fidant command",
+          lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+        },
+      },
+      /** /how/use: the short version, for someone who just wants to send something. */
+      use: {
+        title: "How to use Fidant",
+        lede: "Send a file or a secret in three steps. No account, and nothing is uploaded.",
+        sections: [
+          {
+            id: "choose",
+            heading: "Choose a file or write a secret",
+            body: [
+              "Open Send a file and choose a file, or Share a secret and type the text. It stays on your computer and is encrypted in your browser.",
+            ],
+          },
+          {
+            id: "recipients",
+            heading: "Add who it's for",
+            body: [
+              "Add each person you are sending to. Each one gets their own link, which works once.",
+            ],
+          },
+          {
+            id: "share",
+            heading: "Share the link, and keep the tab open",
+            body: [
+              "Send each link yourself, for example by email or chat, and only to the person it is for: anyone with the link can open it.",
+              "When they open it, the file goes straight from your browser to theirs. It isn't stored along the way, so keep your tab open until it has arrived.",
+            ],
+          },
+          {
+            id: "receive",
+            heading: "Receiving",
+            body: [
+              "Open the link you were sent. The sender's tab must still be open. Your browser unlocks the file with the key in the link and checks that it arrived intact.",
+            ],
+          },
         ],
-        [
-          "The networks on the way or our relay read the traffic",
-          "Two layers of encryption: WebRTC's DTLS, and AES-256-GCM under a file key only the two ends have, new for every attempt.",
-        ],
-        [
-          "The traffic gives away the file name, the exact size or a secret's length",
-          "Name, type and size travel only encrypted, in a frame of fixed size. A file is padded so its size shows only roughly, and every shared secret is padded to the same single chunk.",
-        ],
-        [
-          "A piece of the file is changed, dropped, repeated or reordered",
-          "Every frame is authenticated and numbered, and the recipient checks the size and the SHA-256 checksum. A frame or a checksum that doesn't check out stops the transfer and throws away what was written.",
-        ],
-        [
-          "A link is opened twice, or by someone else after delivery",
-          "A link is refused once its file is delivered, and in a second tab while one is connected to it.",
-        ],
-        [
-          "A file disguised by its name, or one that runs as a page",
-          "Names that hide their real ending with text direction characters are refused, and downloads are always plain binary data.",
-        ],
-        [
-          "A shared secret lingers in the browser",
-          "On the recipient's side it is never downloaded or put in a form field, and translation is off. The sender's text box tells the browser to keep spelling, autocomplete, writing suggestions and translation off it. The shared secret can still linger in two ways: a browser can save the sender's text box with its session, and a copied secret stays on the clipboard (see What it doesn't protect against).",
-        ],
-        [
-          "Data left behind on our machines",
-          "No accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se. Amazon SES stores it raw, with your address, name, text, attachments and headers, in AWS's Stockholm region. A maintainer reads it by hand. Amazon can read it too, and so can the automated jobs that set up our AWS services, through what they set up. It is kept until 30 days after it arrives, and Amazon S3 removes it after that. Each mail also sends us an alert with its size, a checksum of it and the time it came, which we keep until we delete it. AWS keeps counts and sizes of these mails, and when they came, in its own metrics, which it keeps for up to 15 months, and in our bill. They name no one, but on a quiet day they can show roughly how big one mail was and when it came. The server holds what it knows about pages only in memory, apart from the lines it logs, and forgets a page within a minute after the page disconnects. The server's logs have fixed fields and never hold names, keys, file data or IP addresses. Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included. What AWS still keeps about them is under What is left behind. The relay keeps no log of the traffic by default. While the relay renews its certificate, it logs the addresses that reach it on port 80, never those of the browsers in a transfer, and keeps them for about five weeks.",
-        ],
-        [
-          "Tracking, or code from other sites",
-          "HTTPS only, no cookies, no third-party scripts or trackers, and a Content Security Policy that allows code only from our own site.",
-        ],
-        [
-          "You don't want your traffic through our relay",
-          "The relay is off unless the sender allows it. Until then our server gives no relay credentials, and the sender's browser ends a relayed connection it sees.",
-        ],
-      ],
+      },
+      copyLink: "Copy link to this part",
+      copied: "Link copied",
+      copyFailed: "Couldn't copy the link. Copy it from the address bar instead.",
+      /** Short names for the steps in the side menu. */
+      nav: {
+        stays: "File",
+        secret: "Secret",
+        encryption: "Encryption",
+        link: "Link",
+        open: "Connecting",
+        direct: "Direct",
+        relay: "Relay",
+        transfer: "Transfer",
+        verification: "Verification",
+        masking: "Masking",
+        never: "Traces",
+        protection: "Protection",
+        tech: "Words",
+      },
     },
   },
 };

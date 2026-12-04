@@ -40,6 +40,24 @@ test("/how loads its technical text in the page's language, and a switch loads t
   expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en", "site-sv", "sv"]);
 });
 
+test("a /how page's own text loads only on that page, in the page's language", async ({ page }) => {
+  const scripts = ownScripts(page);
+  await page.goto("/how/encryption");
+  await started(page);
+  expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en"]);
+  await page
+    .getByRole("navigation", { name: "Documentation" })
+    .getByRole("link", { name: "Traces", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/how\/traces$/);
+  await expect.poll(() => scripts.includes("traces-en")).toBe(true);
+  expect(scripts.filter((name) => /^(cli|glossary|protect)-/.test(name))).toEqual([]);
+  expect(scripts.filter((name) => name.startsWith("traces"))).toEqual(["traces-en"]);
+  await choose(page, "Language", "Svenska");
+  await expect.poll(() => scripts.includes("traces-sv")).toBe(true);
+  expect(scripts.filter((name) => /^(cli|glossary|protect)-/.test(name))).toEqual([]);
+});
+
 test("each page's script loads when the visitor first opens that page", async ({ page }) => {
   const scripts = ownScripts(page);
   await page.goto("/");

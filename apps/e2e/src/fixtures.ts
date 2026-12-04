@@ -898,12 +898,16 @@ export async function choose(page: Page, menu: string, option: string): Promise<
   await expect(page.getByRole("menu")).toBeHidden();
 }
 
-/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text, "en" for /how's, "SendPage", "ReceivePage", "HowPage". */
+/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text, "en" for /how's, "traces-en", "cli-en" and "glossary-en" for the text of one /how page, "SendPage", "ReceivePage", "HowPage". */
 export function ownScripts(page: Page): string[] {
   const seen: string[] = [];
   page.on("request", (request) => {
     const name = /^\/assets\/(.+)-[\w-]{8}\.js$/.exec(new URL(request.url()).pathname)?.[1] ?? "";
-    if (/^(site-en|site-sv|en|sv|SendPage|ReceivePage|HowPage)$/.test(name)) {
+    if (
+      /^(site-en|site-sv|en|sv|cli-en|cli-sv|traces-en|traces-sv|glossary-en|glossary-sv|protect-en|protect-sv|SendPage|ReceivePage|HowPage)$/.test(
+        name,
+      )
+    ) {
       seen.push(name);
     }
   });

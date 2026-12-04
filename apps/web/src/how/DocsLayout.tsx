@@ -7,6 +7,7 @@ import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
 import { useI18n } from "../i18n/I18n.tsx";
+import { technicalText } from "../i18n/texts.ts";
 import { Link } from "../ui.tsx";
 import { currentSection } from "./current-section.ts";
 import { HerePath } from "./here.ts";
@@ -114,8 +115,7 @@ export function DocsLayout({
   contentRef?: Ref<HTMLDivElement>;
   children: ComponentChildren;
 }) {
-  const { t } = useI18n();
-  const h = t.how;
+  const h = technicalText(useI18n().lang).how;
   const { current: here, start, end } = useCurrentSection(headings.map(({ id }) => id));
   const label = (path: string): string => {
     const step = STEPS.find((s) => `/how/${s.slug}` === path);

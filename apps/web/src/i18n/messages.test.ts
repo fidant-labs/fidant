@@ -4,7 +4,11 @@ import { test } from "node:test";
 import { cli as enCli } from "./cli-en.ts";
 import { cli as svCli } from "./cli-sv.ts";
 import { en as enHow } from "./en.ts";
+import { glossary as enGlossary } from "./glossary-en.ts";
+import { glossary as svGlossary } from "./glossary-sv.ts";
 import { pickLanguage } from "./language.ts";
+import { protect as enProtect } from "./protect-en.ts";
+import { protect as svProtect } from "./protect-sv.ts";
 import { en } from "./site-en.ts";
 import { sv } from "./site-sv.ts";
 import { sv as svHow } from "./sv.ts";
@@ -23,6 +27,11 @@ function shape(value: unknown, path = ""): string[] {
 
 test("Swedish and English have the same keys", () => {
   assert.deepEqual(shape({ ...sv, ...svHow }).sort(), shape({ ...en, ...enHow }).sort());
+});
+
+test("the glossary has the same words in both languages", () => {
+  assert.deepEqual(Object.keys(svGlossary).sort(), Object.keys(enGlossary).sort());
+  assert.deepEqual(shape(svProtect).sort(), shape(enProtect).sort());
 });
 
 test("every text problem overrides a file problem", () => {
@@ -58,12 +67,21 @@ test("index.html's noscript text is the English noscript message", () => {
 test("the public pages don't mention emailed links", () => {
   const banned =
     /emailed|we email|us to email|emails it|email the link|mailbox|our mail service|mejlad|mejlar|mejla länk|email or code|mejl eller en kod|emailed codes|mejlade koder|vår mejltjänst|inkorg|brevlåd/i;
-  for (const [messages, { technical }, cli, traces] of [
-    [en, enHow, enCli, enTraces],
-    [sv, svHow, svCli, svTraces],
+  for (const [messages, { technical }, cli, traces, glossary] of [
+    [en, enHow, enCli, enTraces, { enGlossary, enProtect }],
+    [sv, svHow, svCli, svTraces, { svGlossary, svProtect }],
   ] as const) {
-    const { landing, how, terms, security, privacy } = messages;
-    const text = JSON.stringify({ landing, how, terms, security, technical, cli, traces, privacy });
+    const { landing, terms, security, privacy } = messages;
+    const text = JSON.stringify({
+      landing,
+      terms,
+      security,
+      technical,
+      cli,
+      traces,
+      glossary,
+      privacy,
+    });
     assert.doesNotMatch(text, banned);
   }
 });
@@ -85,13 +103,13 @@ test("the /how/cli text names the command's requests and options", () => {
 test("the web text describes the web app, not the fidant command", () => {
   const banned =
     /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/command\.json|\/signals\.json/i;
-  for (const [messages, { technical }, traces] of [
-    [en, enHow, enTraces],
-    [sv, svHow, svTraces],
+  for (const [messages, { technical }, traces, glossary] of [
+    [en, enHow, enTraces, { enGlossary, enProtect }],
+    [sv, svHow, svTraces, { svGlossary, svProtect }],
   ] as const) {
     const { cli: _page, ...site } = messages;
     assert.doesNotMatch(JSON.stringify(site), banned);
-    assert.doesNotMatch(JSON.stringify({ technical, traces }), banned);
+    assert.doesNotMatch(JSON.stringify({ technical, traces, glossary }), banned);
   }
 });
 

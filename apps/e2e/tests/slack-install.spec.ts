@@ -23,7 +23,7 @@ test("/apps/slack adds the app through the server, which lands on a page that sa
     await page.goto(path);
     await expect(page.locator("main h1")).toHaveText(title);
     const links = page.getByRole("link", { name: add });
-    await expect(links).toHaveCount(1);
+    await expect(links).toHaveCount(2);
     for (const link of await links.all()) {
       await expect(link).toHaveAttribute("href", addToSlack);
     }

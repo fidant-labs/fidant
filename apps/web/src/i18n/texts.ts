@@ -1,19 +1,44 @@
 // Each language's text, loaded when the page first needs it, so a visitor downloads only the
 // language the page shows, and the technical text only with /how and the pages under it.
 
+import type { TechnicalPart } from "../site-files.ts";
 import type { CliText } from "./cli-en.ts";
 import type { Technical } from "./en.ts";
+import type { GlossaryText } from "./glossary-en.ts";
 import type { Lang } from "./language.ts";
+import type { ProtectText } from "./protect-en.ts";
 import type { Messages } from "./site-en.ts";
 import type { TracesText } from "./traces-en.ts";
 
 const site: Partial<Record<Lang, Messages>> = {};
 const technical: Partial<Record<Lang, Technical>> = {};
-/** The parts of the technical text that one page alone needs: /how/cli's and /how/traces'. */
-type Part = "cli" | "traces";
-const cliText: Partial<Record<Lang, CliText>> = {};
-const tracesTextOf: Partial<Record<Lang, TracesText>> = {};
-const partsOpened = new Set<Part>();
+
+/** The text of each part, by language. */
+type PartTexts = { cli: CliText; traces: TracesText; glossary: GlossaryText; protect: ProtectText };
+const partTexts: { [P in TechnicalPart]: Partial<Record<Lang, PartTexts[P]>> } = {
+  cli: {},
+  traces: {},
+  glossary: {},
+  protect: {},
+};
+/** Each part's loader: its text in a language, from the file only that part's page needs. */
+const partLoaders: { [P in TechnicalPart]: (lang: Lang) => Promise<PartTexts[P]> } = {
+  cli: async (lang) =>
+    lang === "sv" ? (await import("./cli-sv.ts")).cli : (await import("./cli-en.ts")).cli,
+  traces: async (lang) =>
+    lang === "sv"
+      ? (await import("./traces-sv.ts")).traces
+      : (await import("./traces-en.ts")).traces,
+  glossary: async (lang) =>
+    lang === "sv"
+      ? (await import("./glossary-sv.ts")).glossary
+      : (await import("./glossary-en.ts")).glossary,
+  protect: async (lang) =>
+    lang === "sv"
+      ? (await import("./protect-sv.ts")).protect
+      : (await import("./protect-en.ts")).protect,
+};
+const partsOpened = new Set<TechnicalPart>();
 let technicalOpened = false;
 
 async function loadSite(lang: Lang) {
@@ -21,18 +46,24 @@ async function loadSite(lang: Lang) {
     lang === "sv" ? (await import("./site-sv.ts")).sv : (await import("./site-en.ts")).en;
 }
 
-async function loadTechnicalIn(lang: Lang) {
+async function loadBase(lang: Lang) {
   technical[lang] ??=
     lang === "sv" ? (await import("./sv.ts")).sv.technical : (await import("./en.ts")).en.technical;
-  if (partsOpened.has("cli")) {
-    cliText[lang] ??=
-      lang === "sv" ? (await import("./cli-sv.ts")).cli : (await import("./cli-en.ts")).cli;
-  }
-  if (partsOpened.has("traces")) {
-    tracesTextOf[lang] ??=
-      lang === "sv"
-        ? (await import("./traces-sv.ts")).traces
-        : (await import("./traces-en.ts")).traces;
+}
+
+async function loadPart<P extends TechnicalPart>(part: P, lang: Lang) {
+  const texts: Partial<Record<Lang, PartTexts[P]>> = partTexts[part];
+  texts[lang] ??= await partLoaders[part](lang);
+}
+
+/** Loads the base technical text and every part opened so far, in parallel, again for any part that opened meanwhile. */
+async function loadTechnicalIn(lang: Lang) {
+  for (;;) {
+    const wanted = [...partsOpened];
+    await Promise.all([loadBase(lang), ...wanted.map((part) => loadPart(part, lang))]);
+    if (partsOpened.size === wanted.length) {
+      return;
+    }
   }
 }
 
@@ -46,12 +77,12 @@ export async function loadLanguage(lang: Lang): Promise<void> {
 
 /**
  * Loads the technical text of /how and the pages under it in `lang`, the language the page shows.
- * `parts` names the pages whose own text comes too (everything when it is left out), so no other
+ * `parts` names the pages whose own text comes too (every part when it is left out), so no other
  * /how page downloads them.
  */
 export async function loadTechnical(
   lang: Lang,
-  parts: readonly Part[] = ["cli", "traces"],
+  parts: readonly TechnicalPart[] = ["cli", "traces", "glossary", "protect"],
 ): Promise<void> {
   technicalOpened = true;
   for (const part of parts) {
@@ -76,20 +107,30 @@ export function technicalText(lang: Lang): Technical {
   return text;
 }
 
-/** The text of /how/cli, once loadTechnical has loaded it with the "cli" part. */
-export function cliTextOf(lang: Lang): CliText {
-  const text = cliText[lang];
+function partText<P extends TechnicalPart>(part: P, lang: Lang, name: string): PartTexts[P] {
+  const text = partTexts[part][lang];
   if (!text) {
-    throw new Error(`cliTextOf: ${lang} is not loaded`);
+    throw new Error(`${name}: ${lang} is not loaded`);
   }
   return text;
 }
 
+/** The text of /how/cli, once loadTechnical has loaded it with the "cli" part. */
+export function cliTextOf(lang: Lang): CliText {
+  return partText("cli", lang, "cliTextOf");
+}
+
 /** The text of the /how/traces explorer and its table, once loadTechnical has loaded it with the "traces" part. */
 export function tracesText(lang: Lang): TracesText {
-  const text = tracesTextOf[lang];
-  if (!text) {
-    throw new Error(`tracesText: ${lang} is not loaded`);
-  }
-  return text;
+  return partText("traces", lang, "tracesText");
+}
+
+/** The words explained on /how/tech, once loadTechnical has loaded them with the "glossary" part. */
+export function glossaryText(lang: Lang): GlossaryText {
+  return partText("glossary", lang, "glossaryText");
+}
+
+/** The table /how/protection shows, once loadTechnical has loaded it with the "protect" part. */
+export function protectText(lang: Lang): ProtectText {
+  return partText("protect", lang, "protectText");
 }

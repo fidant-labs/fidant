@@ -22,6 +22,24 @@ export function usesTechnicalText(path: string): boolean {
   return /^\/how(\/|$)/.test(path);
 }
 
+/** The parts of the technical text that only one /how page loads, each in its own file (`i18n/<part>-<lang>.ts`). */
+export type TechnicalPart = "cli" | "traces" | "glossary" | "protect";
+
+/** The /how pages that load a part of their own, by their slug. */
+const PART_OF_PAGE: Readonly<Record<string, TechnicalPart>> = {
+  cli: "cli",
+  traces: "traces",
+  tech: "glossary",
+  protection: "protect",
+};
+
+/** The parts a page's own text needs besides the technical text every /how page loads, by English path. */
+export function technicalParts(path: string): TechnicalPart[] {
+  const slug = /^\/how\/([a-z]+)\/?$/.exec(path)?.[1] ?? "";
+  const part = Object.hasOwn(PART_OF_PAGE, slug) ? PART_OF_PAGE[slug] : undefined;
+  return part ? [part] : [];
+}
+
 export function sitemap(urls: readonly string[]): string {
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,

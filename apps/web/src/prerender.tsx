@@ -53,5 +53,5 @@ export function renderPage(
   if (markup.includes(' style="')) {
     throw new Error(`renderPage: ${path} renders a style attribute, which the CSP blocks`);
   }
-  return { markup, title: pageTitle(t, path), description: pageDescription(t, path) };
+  return { markup, title: pageTitle(t, path, lang), description: pageDescription(t, path, lang) };
 }

@@ -1,17 +1,17 @@
 // /how/cli: how the `fidant` command works, one of the docs pages (DocsLayout). Its title and lede
-// are in site-en.ts and site-sv.ts (how.docs.cli), its sections in the technical text (en.ts and
-// sv.ts). /apps/cli is the command's short page.
+// are in the technical text (en.ts and sv.ts, how.docs.cli), its sections in cli-en.ts and
+// cli-sv.ts. /apps/cli is the command's short page.
 // A reader's version of the command's parts of docs/how-fidant-works.md: change both together.
 
 import { DocsLayout } from "../how/DocsLayout.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
-import { cliTextOf } from "../i18n/texts.ts";
+import { cliTextOf, technicalText } from "../i18n/texts.ts";
 import { sectionId, TextSections } from "../info/InfoPage.tsx";
 import { lede } from "../ui.tsx";
 
 export function CliDocs() {
-  const { t, lang } = useI18n();
-  const { title, lede: intro } = t.how.docs.cli;
+  const { lang } = useI18n();
+  const { title, lede: intro } = technicalText(lang).how.docs.cli;
   const { sections } = cliTextOf(lang);
   return (
     <DocsLayout

@@ -1,4 +1,4 @@
-// Swedish text of /how's technical detail, which only those pages load (cli-sv.ts and traces-sv.ts hold the parts of /how/cli and /how/traces). The rest is in
+// Swedish text of /how's technical detail, which only those pages load (cli-sv.ts, traces-sv.ts, glossary-sv.ts and protect-sv.ts hold the parts of /how/cli, /how/traces, /how/tech and /how/protection). The rest is in
 // site-sv.ts.
 // Same keys as en.ts.
 
@@ -313,130 +313,243 @@ export const sv: { technical: Technical } = {
         },
       },
     },
-    glossary: {
-      webrtc: [
-        "WebRTC",
-        "Tekniken som finns i alla moderna webbläsare för att koppla ihop två webbläsare direkt, mest känd från videosamtal. Fidant använder den för att skicka filen mellan webbläsarna. Orden nedan är dess delar, och de som Fidant lägger till.",
-      ],
-      signaling: [
-        "Signalering",
-        "Att skicka meddelandena för uppkopplingen mellan två webbläsare innan de når varandra. WebRTC lämnar det till appen. Fidant skickar dem via vår server, krypterade så att servern inte kan läsa eller ändra dem.",
-      ],
-      websocket: [
-        "WebSocket",
-        "En bestående anslutning åt båda hållen mellan en sida och en server. Fidants sidor håller en öppen mot vår server för att skicka meddelandena för uppkopplingen.",
-      ],
-      cdn: [
-        "CDN",
-        "Ett nätverk för innehållsleverans: en tjänst med datorer runt om i världen som levererar en webbplats filer från en dator nära varje besökare. Fidants sidor kommer från Amazon CloudFront, AWS:s CDN. Det ser vilka sidor varje IP-adress hämtar, men aldrig delen av en länk efter #.",
-      ],
-      balancer: [
-        "Lastbalanserare",
-        "En tjänst som tar emot anslutningarna till en server och skickar dem vidare. Vår server står bakom en från AWS. Den dekrypterar anslutningen och ser därför vad sidorna och vår server skickar till varandra. Uppkopplingsmeddelandena förblir krypterade.",
-      ],
-      sdp: [
-        "Erbjudande och svar",
-        "Meddelandena som beskriver varje sida av en WebRTC-anslutning, bland annat fingeravtrycket för dess DTLS-certifikat. Avsändarens webbläsare gör erbjudandet och mottagarens webbläsare svaret.",
-      ],
-      ice: [
-        "Kandidater",
-        "Adresserna där en webbläsare kanske kan nås: på det lokala nätverket, dess offentliga adress eller en adress på ett relä. De två webbläsarna byter kandidater och provar par av dem tills ett fungerar. WebRTC kallar den här processen ICE.",
-      ],
-      stun: [
-        "STUN",
-        "En tjänst som talar om för en webbläsare vilken offentlig adress den har: adressen som internet ser när webbläsaren sitter bakom en router. Vår STUN-tjänst körs på samma maskin som vårt relä.",
-      ],
-      turn: [
-        "TURN",
-        "Ett relä som för vidare trafiken mellan två webbläsare som inte når varandra direkt. Vårt relä är en TURN-server. Det för vidare krypterade paket som det inte kan läsa.",
-      ],
-      dtls: [
-        "DTLS",
-        "Krypteringen som WebRTC alltid lägger på anslutningen mellan två webbläsare, ungefär som TLS som HTTPS använder. Varje webbläsare kontrollerar den andras certifikat mot fingeravtrycket i erbjudandet eller svaret.",
-      ],
-      channel: [
-        "Datakanal",
-        "En WebRTC-anslutning som bär data i stället för ljud och bild. Fidant skickar sina ramar över en sådan.",
-      ],
-      aes: [
-        "AES-256-GCM",
-        "Krypteringen som Fidant lägger till ovanpå DTLS, med en nyckel på 256 bitar. Den upptäcker också varje ändring av det den krypterat.",
-      ],
-      hkdf: [
-        "HKDF-SHA-256",
-        "Ett standardsätt att ta fram flera nycklar ur en hemlighet. Fidant tar fram signalnyckeln och filnyckeln ur hemligheten i länken.",
-      ],
-      sha: [
-        "SHA-256",
-        "En kontrollsumma: varje ändring av en fil, hur liten den än är, ger ett helt annat värde. Mottagarens webbläsare jämför filens kontrollsumma med avsändarens.",
-      ],
-      nonce: [
-        "Nonce",
-        "Ett tal som aldrig får användas två gånger med samma nyckel. Fidant bygger det av riktningen och ramens löpnummer.",
-      ],
-      fragment: [
-        "Fragment",
-        "Delen av en adress efter tecknet #. Webbläsare skickar den inte till servrar när de öppnar adressen, så det är där länken har sin hemlighet.",
-      ],
-      padme: [
-        "Padmé",
-        "Ett sätt att avrunda en storlek uppåt så att den bara syns ungefär. Det lägger till högst 12 %.",
-      ],
-      hmac: [
-        "HMAC",
-        "En kontrollsumma gjord med en nyckel. Bara den som har nyckeln kan göra eller kontrollera den.",
-      ],
-    },
-    protect: {
-      heading: "Så skyddar Fidant dig",
-      body: ["De tidigare stegen förklarar varje del."],
-      columns: ["Risken", "Det här gör Fidant"],
-      rows: [
-        [
-          "Vår server eller vårt värdföretag läser filen",
-          "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för kommandot fidant, se /sv/hur/cli).",
+    how: {
+      title: "Så fungerar det",
+      lede: "Vad som händer med din fil, steg för steg. Kort sagt: den låses på din dator. Bara den som har länken kan låsa upp den.",
+      sections: {
+        stays: {
+          heading: "Din fil stannar på din dator",
+          body: [
+            "Du väljer en fil i webbläsaren. Den laddas inte upp någonstans.",
+            "Webbläsaren låser filen innan den lämnar din dator.",
+          ],
+        },
+        secret: {
+          heading: "En hemlighet skickas som en fil",
+          body: [
+            "Dela en hemlighet skickar upp till 10 000 tecken, till exempel ett lösenord, låst i din webbläsare precis som en fil.",
+            "Mottagarens sida visar den som text. Den blir aldrig en nedladdning.",
+          ],
+        },
+        link: {
+          heading: "Du får en länk med nyckeln i",
+          body: [
+            "Du får en länk per person. Varje länk fungerar en gång. Du skickar den själv, till exempel via mejl eller chatt.",
+            "Nyckeln som låser upp filen är delen efter tecknet #. Webbläsare skickar aldrig den delen till oss. Därför ser vi aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+            "Alla som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
+          ],
+        },
+        open: {
+          heading: "De öppnar länken medan din sida är öppen",
+          body: [
+            "Filen sparas inte på vägen, så din sida måste vara öppen tills de har fått den.",
+            "Vår server hjälper de två webbläsarna att hitta varandra. Den är som en telefonist som kopplar ett samtal. Den skickar vidare några små meddelanden. De som kopplar upp anslutningen är låsta, så den kan inte läsa dem.",
+            "De ser filens namn och storlek och väljer om de vill ladda ner den.",
+          ],
+        },
+        direct: {
+          heading: "Filen går direkt till dem, låst",
+          body: [
+            "När nätverken tillåter det går filen direkt från din dator till deras. Den är låst hela vägen.",
+            "Deras webbläsare låser upp den och kontrollerar att det är exakt den fil du skickade.",
+            "Precis som i ett videosamtal kan varje enhet se den andras internetadress.",
+          ],
+        },
+        relay: {
+          heading: "Ibland går den via vårt relä",
+          body: [
+            "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och på kontorsnätverk.",
+            "Då kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen via det i stället, fortfarande låst.",
+            "Reläet kan inte öppna filen och sparar den inte.",
+            "Det ser varje enhets internetadress och ungefär hur stor filen är.",
+          ],
+        },
+        never: {
+          heading: "Det här lämnas kvar",
+          body: [
+            "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. Vårt relä ser aldrig nyckeln alls.",
+            "Vår server och vårt relä har det de ser i minnet eller i korta loggar, förutom månatliga trafiksummor. CDN:et som levererar våra sidor och lastbalanseraren framför vår server har sina loggar över förfrågningar avstängda, och CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd, som AWS slår på som standard och som sparar fullständiga loggar över förfrågningar. Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i säkerhetsanalysens loggar tills AWS raderar dem efter 30 dagar. AWS sparar hur många förfrågningar CDN:et och lastbalanseraren har haft. CDN:ets egna rapporter sparar sammanfattningar av sidladdningar i 60 dagar, till exempel de mest hämtade sidadresserna, utan IP-adresser. CDN:ets abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter. Några spår finns också kvar i de två webbläsarna, och mottagaren har filen.",
+          ],
+        },
+        encryption: {
+          heading: "Den låses två gånger",
+          body: [
+            "Din webbläsare låser filen med en nyckel som kommer från länken. Utan länken kan ingen låsa upp den.",
+            "Anslutningen mellan de två webbläsarna är också låst, så filen är låst två gånger på vägen.",
+          ],
+        },
+        transfer: {
+          heading: "Den skickas i små numrerade delar",
+          body: [
+            "Din webbläsare skickar filen i lika stora delar, var och en låst och numrerad.",
+            "Ingen del skickas förrän mottagaren har tackat ja till filen.",
+          ],
+        },
+        verification: {
+          heading: "Mottagarens webbläsare kontrollerar den",
+          body: [
+            "När sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
+            "Saknas eller ändras något kastas filen. Du ser att den kommit fram först när kontrollen har gått igenom.",
+          ],
+        },
+        masking: {
+          heading: "Storleken suddas ut",
+          body: [
+            "Den som ser trafiken ser ungefär hur mycket som skickas, men inte filens exakta storlek.",
+            "En delad hemlighet ser alltid lika stor ut, hur lång den än är.",
+          ],
+        },
+        protection: {
+          heading: "Det som skyddar dig, och det som inte gör det",
+          body: [
+            "Varje risk, och vad i Fidant som står emot den.",
+            "Och riskerna Fidant inte kan skydda dig mot, till exempel att någon annan får tag på länken.",
+          ],
+        },
+        tech: {
+          heading: "Orden förklarade",
+          body: [
+            "Fidant bygger på WebRTC, tekniken webbläsare använder för videosamtal. Den här sidan förklarar den och de andra tekniska orden på de här sidorna, till exempel STUN och TURN.",
+          ],
+        },
+      },
+      more: "Vill du veta mer? På integritetssidan står vad vår server och CDN:et ser, och vad som loggas och sparas.",
+      moreLink: "Läs integritetssidan",
+      readMore: "Läs mer",
+      overview: "Översikt",
+      next: "Nästa",
+      previous: "Föregående",
+      readMoreIn: (title: string) => `Läs mer: ${title}`,
+      pages: "Föregående och nästa sida",
+      menu: {
+        label: "Dokumentation",
+        start: "Kom igång",
+        apps: "Appar",
+        depth: "Så fungerar det",
+        details: "Detaljer",
+        intro: "Introduktion",
+        use: "Så använder du det",
+        slack: "Slack",
+        cli: "CLI",
+      },
+      intro: {
+        title: "Vad Fidant är",
+        lede: "Fidant skickar en fil eller en hemlighet från din webbläsare direkt till den du väljer, krypterad hela vägen. Inget konto, och inget laddas upp.",
+        sections: [
+          {
+            id: "direct",
+            heading: "Direkt från dig till dem",
+            body: [
+              "Filen går från din webbläsare till mottagarens webbläsare. Den sparas inte på vägen, varken hos oss eller hos någon annan.",
+            ],
+          },
+          {
+            id: "link",
+            heading: "Bara länken öppnar den",
+            body: [
+              "Din webbläsare krypterar filen innan den lämnar din dator. Nyckeln finns i länken du delar, efter tecknet #, och webbläsare skickar aldrig den delen till någon server när de öppnar länken.",
+            ],
+          },
+          {
+            id: "for",
+            heading: "För det som inte ska ligga kvar i mejl eller chatt",
+            body: [
+              "Avtal, id-handlingar, lösenord, API-nycklar: allt som inte borde ligga kvar i någons mejl eller en chatthistorik i flera år.",
+            ],
+          },
+          {
+            id: "know",
+            heading: "Bra att veta",
+            body: [
+              "Eftersom inget sparas måste fliken vara öppen tills filen har kommit fram. Varje mottagare får en egen länk som fungerar en gång.",
+              "Fidant är ett konceptbevis med öppen källkod, utan annonser, konton och spårning. Vem som helst kan läsa koden.",
+            ],
+          },
         ],
-        [
-          "Vår server ställer sig mellan de två webbläsarna",
-          "Meddelandena för uppkopplingen är krypterade och knutna till sin länk, sitt försök och sin riktning. De innehåller fingeravtrycken för WebRTC-krypteringen, som servern därför inte kan byta mot sina egna.",
+        send: "Skicka en fil",
+        secret: "Dela en hemlighet",
+      },
+      detailPages: {
+        recipients: {
+          title: "Länkar och mottagare",
+          lede: "Vad en länk består av, vad som ser vilken del av den, och när en länk kan öppnas igen eller är förbrukad.",
+        },
+        keys: {
+          title: "Nycklar och kryptering",
+          lede: "De två nycklarna som görs av länken, vad var och en låser, och hur varje del av filen krypteras och kontrolleras.",
+        },
+        architecture: {
+          title: "Arkitektur",
+          lede: "Delarna Fidant består av, var var och en körs och vad var och en sparar.",
+        },
+        "sharing-secrets": {
+          title: "Delade hemligheter",
+          lede: "Hur Dela en hemlighet skickar ett lösenord eller annan text, hur mottagarens sida visar den, och vad våra servrar och AWS kan se.",
+        },
+      },
+      docs: {
+        slack: {
+          title: "Fidant i Slack",
+          lede: "Hur Slack-appens kommandon fungerar, och vad Slack och vi ser när du använder dem.",
+        },
+        cli: {
+          title: "Kommandot fidant",
+          lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
+        },
+      },
+      use: {
+        title: "Så använder du Fidant",
+        lede: "Skicka en fil eller en hemlighet i tre steg. Inget konto, och inget laddas upp.",
+        sections: [
+          {
+            id: "choose",
+            heading: "Välj en fil eller skriv en hemlighet",
+            body: [
+              "Öppna Skicka en fil och välj en fil, eller Dela en hemlighet och skriv texten. Den stannar på din dator och krypteras i din webbläsare.",
+            ],
+          },
+          {
+            id: "recipients",
+            heading: "Lägg till vem den är till",
+            body: [
+              "Lägg till varje person du skickar till. Varje person får en egen länk som fungerar en gång.",
+            ],
+          },
+          {
+            id: "share",
+            heading: "Dela länken och låt fliken vara öppen",
+            body: [
+              "Skicka varje länk själv, till exempel via mejl eller chatt, och bara till den den är till: alla som har länken kan öppna den.",
+              "När de öppnar den går filen direkt från din webbläsare till deras. Den sparas inte på vägen, så låt fliken vara öppen tills den har kommit fram.",
+            ],
+          },
+          {
+            id: "receive",
+            heading: "Att ta emot",
+            body: [
+              "Öppna länken du fick. Avsändarens flik måste fortfarande vara öppen. Din webbläsare låser upp filen med nyckeln i länken och kontrollerar att den kom fram oskadd.",
+            ],
+          },
         ],
-        [
-          "Nätverken på vägen eller vårt relä läser trafiken",
-          "Två lager kryptering: WebRTC:s DTLS, och AES-256-GCM under en filnyckel som bara de två ändarna har, ny för varje försök.",
-        ],
-        [
-          "Trafiken avslöjar filnamnet, den exakta storleken eller en hemlighets längd",
-          "Namn, typ och storlek skickas bara krypterade, i en ram med fast storlek. En fil fylls ut så att storleken bara syns ungefär, och varje delad hemlighet fylls ut till samma enda del.",
-        ],
-        [
-          "En del av filen ändras, tappas, upprepas eller kastas om",
-          "Varje ram är autentiserad och numrerad, och mottagaren kontrollerar storleken och SHA-256-kontrollsumman. En ram eller kontrollsumma som inte stämmer stoppar överföringen och kastar det som har skrivits.",
-        ],
-        [
-          "En länk öppnas två gånger, eller av någon annan efter leveransen",
-          "En länk nekas när dess fil har levererats, och i en andra flik medan en flik är ansluten till den.",
-        ],
-        [
-          "En fil som utger sig för något annat genom sitt namn, eller som körs som en sida",
-          "Namn som döljer sin verkliga ändelse med tecken för textriktning nekas, och nedladdningar är alltid rena binärdata.",
-        ],
-        [
-          "En delad hemlighet blir kvar i webbläsaren",
-          "Hos mottagaren laddas den aldrig ner och läggs aldrig i ett formulärfält, och översättning är avstängd. Avsändarens textruta säger åt webbläsaren att hålla stavningskontroll, autokomplettering, skrivförslag och översättning borta från den. Den delade hemligheten kan ändå bli kvar på två sätt: en webbläsare kan spara avsändarens textruta med sessionen, och en kopierad hemlighet ligger kvar i urklippet (se Det här skyddar den inte mot).",
-        ],
-        [
-          "Data som blir kvar på våra maskiner",
-          "Inga konton, ingen lagring av filerna som skickas och ingen databas över personer eller överföringar, förutom mejl du skickar till limit@relay.fidant.se. Amazon SES sparar det som det är, med din adress, ditt namn, din text, dina bilagor och dina rubrikfält, i AWS:s region i Stockholm. En underhållare läser det för hand. Amazon kan också läsa det, och det kan även de automatiska jobb som sätter upp våra AWS-tjänster, genom det de sätter upp. Det finns kvar tills 30 dagar efter att det kommit, och Amazon S3 tar bort det efter det. Varje mejl skickar oss också en avisering med dess storlek, en kontrollsumma av det och tiden det kom, som vi sparar tills vi raderar den. AWS sparar antal och storlekar för sådana mejl, och när de kom, i sina egna mätvärden, som finns kvar i upp till 15 månader, och på vår faktura. De pekar inte ut någon, men en lugn dag kan de visa ungefär hur stort ett mejl var och när det kom. Servern har det den vet om sidor bara i minnet, förutom raderna den loggar, och glömmer en sida inom en minut efter att sidan kopplat ner. Serverns loggar har fasta fält och innehåller aldrig namn, nycklar, filinnehåll eller IP-adresser. Loggraderna sparas i 14 dagar, och sedan raderar AWS dem, oftast inom 72 timmar. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad. Vad AWS ändå sparar om dem står under Det här lämnas kvar. Reläet för som standard ingen logg över trafiken. Medan reläet förnyar sitt certifikat loggar det adresserna som når det på port 80, aldrig webbläsarnas i en överföring, och sparar dem i ungefär fem veckor.",
-        ],
-        [
-          "Spårning, eller kod från andra webbplatser",
-          "Bara HTTPS, inga cookies, inga skript eller spårare från tredje part, och en Content Security Policy som bara tillåter kod från vår egen webbplats.",
-        ],
-        [
-          "Du vill inte att din trafik går via vårt relä",
-          "Reläet är avstängt tills avsändaren tillåter det. Fram till dess ger vår server inga inloggningsuppgifter till reläet, och avsändarens webbläsare avslutar en anslutning som den ser går via det.",
-        ],
-      ],
+      },
+      copyLink: "Kopiera länk till den här delen",
+      copied: "Länken kopierad",
+      copyFailed: "Det gick inte att kopiera länken. Kopiera den från adressfältet i stället.",
+      nav: {
+        stays: "Filen",
+        secret: "Hemligheten",
+        encryption: "Kryptering",
+        link: "Länken",
+        open: "Uppkoppling",
+        direct: "Direkt",
+        relay: "Relä",
+        transfer: "Överföring",
+        verification: "Kontroll",
+        masking: "Maskering",
+        never: "Spår",
+        protection: "Skydd",
+        tech: "Ordlista",
+      },
     },
   },
 };

@@ -2,7 +2,6 @@
 // main script can name the /how pages without loading them.
 
 import type { Technical } from "../i18n/en.ts";
-import type { Messages } from "../i18n/site-en.ts";
 import type { ArtId } from "./Drawing.tsx";
 
 type Modes = Technical["modes"];
@@ -104,7 +103,7 @@ export const STEPS = [
   },
   { id: "tech", slug: "tech", art: "parts", detail: [{ glossary: true }] },
 ] as const satisfies ReadonlyArray<{
-  id: keyof Messages["how"]["sections"];
+  id: keyof Technical["how"]["sections"];
   slug: string;
   art: ArtId;
   detail: ReadonlyArray<Block>;

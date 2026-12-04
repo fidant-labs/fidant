@@ -37,7 +37,7 @@ export function HowPage({ path }: { path: string }) {
 
 /** /how: what Fidant is, in a few plain sentences, for someone who has just heard of it. */
 function IntroPage() {
-  const { intro } = useI18n().t.how;
+  const { intro } = technicalText(useI18n().lang).how;
   return (
     <DocsLayout href="/how" headings={intro.sections}>
       <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>
@@ -66,9 +66,9 @@ function IntroPage() {
 
 /** A Details page: the full technical text of sections whose step pages give only a short answer. */
 function DetailsPage({ page }: { page: DetailPage }) {
-  const { t, lang } = useI18n();
-  const { title, lede } = t.how.detailPages[page.slug];
-  const { sections } = technicalText(lang);
+  const { lang } = useI18n();
+  const { sections, how } = technicalText(lang);
+  const { title, lede } = how.detailPages[page.slug];
   const content = useRevealDrawings();
   return (
     <DocsLayout
@@ -92,7 +92,7 @@ function DetailsPage({ page }: { page: DetailPage }) {
 
 /** /how/use: the short version, for someone who just wants to send something. */
 function UsePage() {
-  const { use } = useI18n().t.how;
+  const { use } = technicalText(useI18n().lang).how;
   return (
     <DocsLayout href="/how/use" headings={use.sections}>
       <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[3.4rem]`}>
@@ -109,8 +109,7 @@ function UsePage() {
 }
 
 function Overview() {
-  const { t } = useI18n();
-  const h = t.how;
+  const h = technicalText(useI18n().lang).how;
   const content = useRevealDrawings();
 
   return (
@@ -149,8 +148,9 @@ function Overview() {
 
 /** One step: the step from /how, then its technical detail. */
 function StepPage({ step }: { step: Step }) {
-  const { t, lang } = useI18n();
-  const { heading, body } = t.how.sections[step.id];
+  const { lang } = useI18n();
+  const how = technicalText(lang).how;
+  const { heading, body } = how.sections[step.id];
   const content = useRevealDrawings();
 
   return (
@@ -183,7 +183,7 @@ function StepPage({ step }: { step: Step }) {
         <p class="mt-12 border-t border-border pt-8 text-[1.05rem]">
           {step.more.map((slug) => (
             <Link key={slug} href={`/how/${slug}`} class={`${link} mr-6 inline-block`}>
-              {t.how.readMoreIn(t.how.detailPages[slug].title)}
+              {how.readMoreIn(how.detailPages[slug].title)}
             </Link>
           ))}
         </p>
