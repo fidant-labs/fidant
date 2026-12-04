@@ -277,7 +277,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   return {
     file: { name: file.name, size: file.size },
     state: () => controller.state(),
-    add: (name, request) => controller.add(name, request),
+    add: (name, request) => controller.add(name, request && { request }),
     remove: (linkId) => controller.remove(linkId),
     allow: (linkId) => controller.allow(linkId),
     close() {

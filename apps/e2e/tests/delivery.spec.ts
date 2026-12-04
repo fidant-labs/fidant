@@ -429,12 +429,34 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
 
 test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, baseURL }) => {
   const file = makeFile(leaks, canary, 100_001);
-  const sender = await openSender(demo, file);
+  // Records the sender's notifications, with the page out of focus so it sends them.
+  const sender = await openSender(demo, file, "", (page) =>
+    page.addInitScript(() => {
+      const titles: string[] = [];
+      Object.assign(window, {
+        titles,
+        Notification: class {
+          static permission = "granted";
+          constructor(title: string) {
+            titles.push(title);
+          }
+          close() {}
+        },
+      });
+      document.hasFocus = () => false;
+    }),
+  );
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);
 
+  // A language switch while the link is hosted reaches the delivery notification.
+  await choose(sender, "Language", "Svenska");
   const first = await receive(demo, "recipient", link, file, "100 KB");
   expect(sha256Hex(first.bytes)).toBe(sha256Hex(file.bytes));
+  await expect
+    .poll(() => sender.evaluate(() => (window as unknown as { titles: string[] }).titles))
+    .toEqual(["Allt levererat"]);
+  await choose(sender, "Språk", "English");
   await expect(delivered(sender, name)).toBeAttached();
   await first.page.context().close();
 

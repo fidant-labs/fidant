@@ -6,11 +6,11 @@
 // turns the server's messages and the socket's opening and closing into reducer actions, takes
 // a dropped socket's armed attempts back (0033), and hosts again after `already-hosted`.
 //
-// The caller owns everything else: it reads the payload (the File, its hash and the sender's
+// The caller owns everything else: it reads the payload (the file, its hash and the sender's
 // name) and hands it over through `payload()`, which is read once a channel opens; it connects
 // the signaling client and passes it in; it passes the peer connection class (`rtc`) and may
 // wrap `createPeer`; and it shows what happens, from `onChange` and `onEvent`. It owns its own
-// links' presentation and closes nothing but through `close()`.
+// links' presentation and closes nothing but through `close()` and `closeConnections()`.
 //
 // What the controller does differs only where the sender asks for it:
 // - `relay`: "refused" hosts as the page with its relay box unticked; "on-stall" also answers
@@ -22,23 +22,37 @@
 //   `restart` effect calls the peer's `rejoined`, and a drop is a plain `dropped`. Without it
 //   (the `fidant` command, whose node-datachannel can't restart ICE) every join says
 //   `restarts: false`, a drop the sender sees first asks the recipient's page to join again as
-//   a new attempt (`dropped` with `rejoin`), and `rejoined` is never called. The other
-//   capabilities name what the page does that the controller does not yet; passing one throws.
+//   a new attempt (`dropped` with `rejoin`), and `rejoined` is never called. "check" lets `add`
+//   ask for the safety number: the controller reports it (`check-number`) and the transfer
+//   waits for both people to confirm it. "email" lets `add` ask the server to email a link,
+//   and reports the server's `hello` (`hello`). "reset" lets `reset` clear the list.
+//   "outdated-refusal" refuses the joiner of an attempt that ended on another frame version
+//   with "drop" at its join deadline, while its link is still hosted. "handoff" lets `fileLost`
+//   stop every link that hasn't got a file another program handed the sender and then lost.
 //
 // Seams: `createPeer`, `rtc`, `setupTimeoutMs` and `rehostAfterMs`. Browser-neutral: no Node
 // module and no DOM-only global.
 //
 // Nothing here logs or emits the payload, a file name, the secret text or a key. Events carry
-// link IDs, paths, reasons and server error codes only; resume tokens stay in memory.
+// link IDs, paths, reasons, server error codes and a check's safety number only, which the
+// caller shows and never sends or logs; resume tokens stay in memory. An emailed link's secret
+// and address go only in its `email` message (decision 0012).
 
-import type { ClientMessage, ConnectionPath, IceServer, ServerMessage } from "@fidant/protocol";
+import type {
+  ClientMessage,
+  ConnectionPath,
+  EmailMessage,
+  IceServer,
+  ServerMessage,
+} from "@fidant/protocol";
 import { deriveSignalKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
 import { type RequestAnswer, sendJobKey } from "./request.ts";
-import { sendFile } from "./send-file.ts";
+import { type FileSource, sendFile } from "./send-file.ts";
 import {
   armedLinks,
+  CHECK_TIMEOUT_MS,
   findRecipient,
   hostedLinks,
   initialSenderState,
@@ -53,11 +67,16 @@ import {
 import { REHOST_AFTER_MS, type SignalingClient } from "./signaling-client.ts";
 import { MAX_TEXT_BYTES, textFitsOneChunk } from "./text-secret.ts";
 
-/** What a sender can do beyond the plain transfer. The controller implements only "restarts" so far. */
-export const ALL_CAPABILITIES = ["restarts", "check", "email", "reset", "handoff"] as const;
+/** What a sender can do beyond the plain transfer. */
+export const ALL_CAPABILITIES = [
+  "restarts",
+  "check",
+  "email",
+  "reset",
+  "outdated-refusal",
+  "handoff",
+] as const;
 export type Capability = (typeof ALL_CAPABILITIES)[number];
-
-const IMPLEMENTED: readonly Capability[] = ["restarts"];
 
 // What each sender action and message needs, for the parity check (apps/cli/src/parity.test.ts):
 // null for what every sender does through this controller, or the capability a sender needs
@@ -108,25 +127,39 @@ export const MESSAGE_CAPABILITY = {
 /** Whether our relay may carry a transfer: never, only once the direct route stalled, or from the start. */
 export type RelayPolicy = "refused" | "on-stall" | "allowed";
 
-/** What the recipients get: the File, a promise of its SHA-256, and the sender's own name for META. */
-export type SenderPayload = { file: File; sha256: Promise<Uint8Array>; from: string };
+/** What the recipients get: the file, a promise of its SHA-256, and the sender's own name for META. */
+export type SenderPayload = { file: FileSource; sha256: Promise<Uint8Array>; from: string };
 
-/** What happened, for a caller that shows it. Never a key, a token, a file name or content. */
+/**
+ * What happened, for a caller that shows it. Never a key, a token, a file name or content. A
+ * `check-number` is derived from both sides' certificates: show it, never send or log it.
+ */
 export type SenderEvent =
   | { type: "socket-open" }
   | { type: "socket-closed"; code: number; byClient: boolean }
   /** `name` is the error's name; the peer's detail can quote SDP and is never passed on. */
   | { type: "peer-closed"; linkId: string; reason: PeerCloseReason; name?: string }
-  | { type: "path"; linkId: string; path: ConnectionPath }
+  /** Every read of an open connection's path, also after a recovery; never a relay path the sender refused. */
+  | { type: "path"; linkId: string; path: OpenPath }
+  /** The link's connection added our relay after a stall. */
+  | { type: "relay-added"; linkId: string }
+  /** The link's signal key couldn't be derived, so its attempt ends as a drop with no peer made. */
+  | { type: "signal-key-failed"; linkId: string }
+  /** The controller closed the link's connection itself, which then reports no `peer-closed`. */
+  | { type: "connection-closed"; linkId: string }
   | { type: "timeout"; linkId: string }
-  | { type: "server-error"; code: string };
+  | { type: "server-error"; code: string }
+  /** The safety number of a check link's current connection, for both people to compare. */
+  | { type: "check-number"; linkId: string; number: string }
+  /** With "email": whether this server can email links, from its `hello`. */
+  | { type: "hello"; mail: boolean };
 
 export type SenderControllerOptions = {
   /** The connected signaling client. The controller subscribes to it at once and closes it in close(). */
   signaling: SignalingClient;
   /** Like https://fidant.se. Links are built on it. */
   origin: string;
-  /** Whether the payload is a secret text, sent as the page sends one with its check off. */
+  /** Whether the payload is a secret text, sent as the page sends one. */
   text: boolean;
   /** The payload, read when a channel opens. Without one the attempt ends as a drop. */
   payload(): SenderPayload | undefined;
@@ -148,15 +181,43 @@ export type SenderControllerOptions = {
 export type SenderController = {
   state(): SenderState;
   /**
-   * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. With
-   * `request`, the recipient answers a request link (request.ts): it hosts the request's link and
-   * sends the job's key first on each new attempt.
+   * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit.
+   * `check` asks for the safety number, and needs the "check" capability. `email` asks the
+   * server to email the link to `to`, and needs the "email" capability. With `request`, the
+   * recipient answers a request link (request.ts): it hosts the request's link and sends the
+   * job's key first on each new attempt.
    */
-  add(name: string, request?: Pick<RequestAnswer, "link" | "jobKey">): string | undefined;
+  add(
+    name: string,
+    options?: {
+      check?: boolean;
+      email?: { to: string; from: string; lang: EmailMessage["lang"] };
+      request?: Pick<RequestAnswer, "link" | "jobKey">;
+    },
+  ): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
+  /**
+   * Allows our relay for every link from now on, answering every open ask, or refuses it again,
+   * as the page's relay box. Hosts with the new setting.
+   */
+  setRelay(allowed: boolean): void;
+  /**
+   * Clears the list, closing every active connection, and goes on with `relay`, or the relay it was
+   * made with: an emptied list that was hosted is hosted empty with it. Needs "reset".
+   */
+  reset(relay?: RelayPolicy): void;
+  /**
+   * The file another program handed the sender can't be read any more: every link that hasn't got
+   * it fails and is no longer hosted. Needs "handoff".
+   */
+  fileLost(): void;
+  /** Ends every connection but keeps the signaling client open, as the page does before the back-forward cache. */
+  closeConnections(): void;
+  /** The sender's own verdict on a link's safety number; does nothing without an open check. */
+  confirm(linkId: string, matches: boolean): void;
   /**
    * Ends every connection, forgets every resume token and closes the signaling client. Resolves
    * when the client's close does, which may never happen: a caller that waits caps the wait.
@@ -174,20 +235,23 @@ type Connection = {
   relayed?: Promise<void>;
   /** A `left` waiting for `relayed`; a `joined` for the link applies it first. */
   pendingLeft?: () => void;
+  /** Fires `timeout` if the data channel has not opened in time, and later the check deadline. */
   deadline?: ReturnType<typeof setTimeout>;
+  /** With the safety number on: the sender's own verdict, from `confirm`. */
+  confirm?: (matches: boolean) => void;
+  /** What the sender said about the safety number, once they said it. */
+  said?: boolean;
   pathSent?: boolean;
   /** Resolves once the path was read and reported, so the socket can close after it. */
   pathDone?: Promise<void>;
 };
 
 export function createSenderController(options: SenderControllerOptions): SenderController {
-  for (const capability of options.capabilities) {
-    if (!IMPLEMENTED.includes(capability)) {
-      throw new Error(`the sender controller does not implement ${capability} yet`);
-    }
-  }
-  const { signaling, origin, text, relay, asks } = options;
+  const { signaling, origin, text, asks } = options;
+  let relay = options.relay;
   const restarts = options.capabilities.includes("restarts");
+  const mails = options.capabilities.includes("email");
+  const refusesOutdated = options.capabilities.includes("outdated-refusal");
   const emit = (event: SenderEvent) => options.onEvent?.(event);
 
   let state = initialSenderState;
@@ -208,6 +272,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
   // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
   // server after the `host` that carries its grant (decision 0036).
   let heldTurnRefusals: { linkId: string; attempt: string }[] = [];
+  // With "outdated-refusal": the refusals waiting for an outdated attempt's join deadline.
+  const refusals = new Set<ReturnType<typeof setTimeout>>();
 
   const host = () => {
     // The last answer to a `resume` hosts, once the server said which links it gave back.
@@ -241,7 +307,6 @@ export function createSenderController(options: SenderControllerOptions): Sender
     if (!connection.pathSent) {
       connection.pathSent = true;
       signaling.send({ t: "path", link: linkId, path });
-      emit({ type: "path", linkId, path });
     }
   };
 
@@ -253,7 +318,20 @@ export function createSenderController(options: SenderControllerOptions): Sender
     connections.delete(linkId);
     clearTimeout(connection.deadline);
     connection.abort.abort(new Error("connection closed"));
-    connection.peer?.close();
+    if (connection.peer) {
+      connection.peer.close();
+      emit({ type: "connection-closed", linkId });
+    }
+  };
+
+  const closeConnections = () => {
+    for (const refusal of refusals) {
+      clearTimeout(refusal);
+    }
+    refusals.clear();
+    for (const linkId of [...connections.keys()]) {
+      closeConnection(linkId);
+    }
   };
 
   // A drop the sender's own peer sees: without restarts it asks the recipient's page to join
@@ -269,6 +347,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
     closeConnection(linkId);
     // A new attempt: the token was for the one before.
     tokens.delete(linkId);
+    const joinedAt = performance.now();
     const connection: Connection = { abort: new AbortController(), early: [] };
     connections.set(linkId, connection);
     connection.deadline = setTimeout(() => {
@@ -287,8 +366,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
     try {
       signalKey = await deriveSignalKey(recipient.secret, linkId);
     } catch {
-      // As the page: the attempt ends as a drop instead of waiting for its setup timeout.
+      // The attempt ends as a drop instead of waiting for its setup timeout.
       if (connections.get(linkId) === connection) {
+        emit({ type: "signal-key-failed", linkId });
         dispatch({ type: "dropped", linkId });
       }
       return;
@@ -299,7 +379,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
     const onPath = (path: OpenPath) => {
       const latest = findRecipient(state, linkId);
       if (latest) {
-        sendPath(linkId, connection, refusesRelay(latest, attempt, path) ? "failed" : path);
+        const refused = refusesRelay(latest, attempt, path);
+        sendPath(linkId, connection, refused ? "failed" : path);
+        if (!refused) {
+          emit({ type: "path", linkId, path });
+        }
         dispatch({ type: "path", linkId, attempt, path });
       }
     };
@@ -309,9 +393,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
       attempt,
       signalKey,
       iceServers,
-      check: false,
+      check: recipient.check === true,
       ...(options.rtc && { rtc: options.rtc }),
       onPath,
+      onRelayAdded: () => emit({ type: "relay-added", linkId }),
       // Only for the link's current connection: a replaced one has nothing left to recover.
       onDisconnected: () => {
         if (connections.get(linkId) === connection) {
@@ -350,9 +435,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
         clearTimeout(connection.deadline);
         const pathDone = info.path.then(onPath);
         connection.pathDone = pathDone;
-        // As the page with its check off: judged by the longest text, so a refusal says
-        // nothing about this text's length, and nothing is sent, not even INIT.
-        if (text && !textFitsOneChunk(info.maxMessageSize)) {
+        // Judged by the longest text, so a refusal says nothing about this text's length, and
+        // nothing is sent, not even INIT. With the check on, sendFile refuses after both
+        // confirmed instead (`too-small`), so a link's holder can't tell a secret from a file
+        // before that.
+        if (text && !info.check && !textFitsOneChunk(info.maxMessageSize)) {
           // Report the path first, as for a receipt: without the menu the run closes the
           // signaling socket right after this refusal, which would cut the `path` message off.
           // Only while this connection is still the link's: a join again can have started a new
@@ -370,6 +457,24 @@ export function createSenderController(options: SenderControllerOptions): Sender
           dispatch({ type: "dropped", linkId });
           return;
         }
+        const confirm = info.check
+          ? new Promise<boolean>((resolve) => {
+              connection.confirm = resolve;
+            })
+          : undefined;
+        if (confirm) {
+          // Shown to the sender only: never sent or logged.
+          void info.checkNumber.then((number) => {
+            if (connections.get(linkId) === connection) {
+              emit({ type: "check-number", linkId, number });
+            }
+          });
+          connection.deadline = setTimeout(() => {
+            if (connections.get(linkId) === connection) {
+              dispatch({ type: "timeout", linkId });
+            }
+          }, CHECK_TIMEOUT_MS);
+        }
         sendFile({
           channel,
           maxMessageSize: info.maxMessageSize,
@@ -380,6 +485,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
           sha256: payload.sha256,
           signal: connection.abort.signal,
           ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+          ...(confirm && {
+            confirm,
+            onChecked: () => {
+              clearTimeout(connection.deadline);
+              dispatch({ type: "checked", linkId });
+            },
+          }),
           onAccepted: () => dispatch({ type: "accepted", linkId }),
           onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
         }).then(
@@ -388,6 +500,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
               // Report the path before the socket closes, as the page does for a short transfer.
               await connection.pathDone;
               dispatch({ type: "receipt", linkId, match: result.match });
+            } else if (result.type === "check-differs") {
+              dispatch({ type: "check-differs", linkId });
             } else if (result.type === "declined") {
               dispatch({ type: "declined", linkId });
             } else if (result.type === "too-small") {
@@ -424,6 +538,25 @@ export function createSenderController(options: SenderControllerOptions): Sender
             linkId,
             older: reason === "outdated" ? "sender" : "recipient",
           });
+          // The reducer sends no refusal (sender-state.ts). At the join deadline, a recipient page
+          // that saw the mismatch has left; any other joiner is unbound. Outlives closeConnection.
+          if (refusesOutdated) {
+            const refusal = setTimeout(
+              () => {
+                refusals.delete(refusal);
+                if (!closing && hostedLinks(state).includes(linkId)) {
+                  signaling.send({ t: "refuse", link: linkId, attempt, reason: "drop" });
+                }
+              },
+              Math.max(0, joinedAt + setupTimeoutMs - performance.now()),
+            );
+            refusals.add(refusal);
+          }
+          return;
+        }
+        // After "It differs" the recipient closes the channel as it should.
+        if (connection.said === false) {
+          dispatch({ type: "check-differs", linkId });
           return;
         }
         // Without restarts, once the channel opened, the reducer asks the recipient's page to
@@ -589,6 +722,26 @@ export function createSenderController(options: SenderControllerOptions): Sender
         }
         break;
       }
+      case "hello":
+        if (mails) {
+          emit({ type: "hello", mail: message.mail });
+        }
+        break;
+      case "email":
+        if (mails) {
+          dispatch({
+            type: "email",
+            linkId: message.link,
+            status: message.status,
+            mark: message.mark,
+            // A refusal without a mark came after the server got the secret: never share that link.
+            ...(message.mark === undefined &&
+              (message.status === "limit" || message.status === "failed") && {
+                fresh: createLink(origin),
+              }),
+          });
+        }
+        break;
       default:
         break;
     }
@@ -630,11 +783,41 @@ export function createSenderController(options: SenderControllerOptions): Sender
 
   return {
     state: () => state,
-    add(name, request) {
+    add(name, { check = false, email, request } = {}) {
+      if (check && !options.capabilities.includes("check")) {
+        throw new Error("a check link needs the check capability");
+      }
+      if (email && !mails) {
+        throw new Error("an emailed link needs the email capability");
+      }
       const link = request?.link ?? createLink(origin);
       // Hosts the new link: dispatch hosts on any change to the hosted links.
-      dispatch({ type: "add", link, name, ...(request && { jobKey: request.jobKey }) });
-      return findRecipient(state, link.linkId) ? link.linkId : undefined;
+      dispatch({
+        type: "add",
+        link,
+        name,
+        check,
+        ...(email && { email: email.to }),
+        ...(request && { jobKey: request.jobKey }),
+      });
+      if (!findRecipient(state, link.linkId)) {
+        return undefined;
+      }
+      // After `add`, so the server already hosts the link this names.
+      if (
+        email &&
+        !signaling.send({
+          t: "email",
+          link: link.linkId,
+          to: email.to,
+          secret: link.secret,
+          from: email.from,
+          lang: email.lang,
+        })
+      ) {
+        dispatch({ type: "email", linkId: link.linkId, status: "failed" });
+      }
+      return link.linkId;
     },
     remove(linkId) {
       // The reducer closes an active recipient's connection, and dispatch hosts the rest.
@@ -645,6 +828,40 @@ export function createSenderController(options: SenderControllerOptions): Sender
       // attempt with "turn", so the recipient's page joins again with the relay.
       dispatch({ type: "allow", linkId });
     },
+    setRelay(allowed) {
+      relay = allowed ? "allowed" : "refused";
+      const before = state;
+      // Answers every open ask, as the page's box does: a change hosts and refuses those attempts.
+      if (allowed) {
+        dispatch({ type: "allow" });
+      }
+      // Hosts with the new setting, unless the allow already did.
+      if (state === before) {
+        host();
+      }
+    },
+    fileLost() {
+      if (!options.capabilities.includes("handoff")) {
+        throw new Error("a lost handed file needs the handoff capability");
+      }
+      dispatch({ type: "file-lost" });
+    },
+    reset(next = options.relay) {
+      if (!options.capabilities.includes("reset")) {
+        throw new Error("a reset needs the reset capability");
+      }
+      // Before the reset, so a list that was hosted is hosted empty with the relay it goes on with.
+      relay = next;
+      dispatch({ type: "reset" });
+    },
+    closeConnections,
+    confirm(linkId, matches) {
+      const connection = connections.get(linkId);
+      if (connection) {
+        connection.said = matches;
+        connection.confirm?.(matches);
+      }
+    },
     close() {
       if (closing) {
         return closing;
@@ -654,9 +871,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       tokens.clear();
       resuming.clear();
       heldTurnRefusals = [];
-      for (const linkId of [...connections.keys()]) {
-        closeConnection(linkId);
-      }
+      closeConnections();
       closing = signaling.close();
       return closing;
     },

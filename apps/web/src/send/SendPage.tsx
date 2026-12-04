@@ -2,86 +2,13 @@
 // one), add named recipients, share each one's link, and send it to every
 // recipient who opens their link.
 //
-// Wiring (see @fidant/transfer/peer and @fidant/transfer/sender-state):
-// - On mount, connect to the signaling server and host every link ID on the
-//   list, with whether recipients may use our TURN relay and the links the
-//   sender allowed it for (`turnLinks`); re-host the full
-//   list whenever the hosted links change (an add, a remove, a new send, a link the check locked, the
-//   links a lost handed file stopped, or a link replaced after a refused email), whenever the allowed links change, every change of
-//   the relay checkbox and every reconnect, and again REHOST_AFTER_MS after `already-hosted` while
-//   the server still holds the old socket. A `bad-message` on a socket that got `turnLinks` is
-//   taken as a server from before 0036 refusing them: reducer `grants-refused` drops every
-//   grant, so the reconnect hosts the links without the field. When the socket drops, recipients
-//   still connecting go back to waiting (reducer `server-lost`, which never
-//   blames the relay); the page says the server is gone
-//   only after LOST_AFTER_MS without it.
-// - Server `joined` → reducer `joined`, whose `start` effect derives the
-//   link's signal key and creates a sender peer with the ICE servers from
-//   `joined`, without TURN entries when the relay checkbox or the server
-//   refused it. `relay` goes to that peer. A `joined` with the attempt ID of
-//   a transfer in progress is that recipient asking again after its
-//   connection dropped (decision 0031): the reducer's `restart` effect hands
-//   the new ICE servers, filtered the same way, to that peer's `rejoined`.
-//   `left` → reducer `left`, which only matters before the channel opens, once
-//   the signals relayed before it were handled.
-// - When the data channel opens, sendFile runs the transfer and reports
-//   accepted, progress, declined and receipt back to the reducer.
-// - In secret mode, a connection whose max message size can't carry every text in
-//   one chunk (textFitsOneChunk) gets no META: reducer `unsendable` fails the
-//   recipient's card and refuses the joiner. Without the check that happens as
-//   the channel opens, before INIT; with it, sendFile sends INIT and runs the
-//   check first and ends with `too-small` once both confirmed, as a file would
-//   get that far, so a link's holder can't tell a secret from a file before that.
-// - A peer that closes on another frame version → `outdated`; onClose here, not the reducer,
-//   refuses the joiner at the join deadline, so a joiner still bound then is unbound as a silent one is.
-// - A peer that closes or fails before delivery → `dropped`; a data channel
-//   that has not opened SETUP_TIMEOUT_MS after the join, or a safety number
-//   not confirmed CHECK_TIMEOUT_MS after it opened → `timeout`. Both refuse
-//   the joiner so the server unbinds it (see @fidant/transfer/sender-state).
-// - Each connection reports its path to the server once: direct, stun or
-//   relay when the channel opens, failed on an ICE failure or a timeout. A
-//   relay path on an active attempt whose relay the sender refused
-//   (refusesRelay) counts as failed too, and the reducer then ends the
-//   attempt. An open channel's path also goes to the reducer, for the
-//   recipient's card, and so does the path read again after a recovery
-//   (onPath), which is not reported to the server a second time.
-// - The relay is off unless the sender allows it (decision 0036). The server's
-//   `turn-up` → reducer `turn-up`; the peer's onSetupStalled → reducer `stalled`,
-//   which with a relay up ends the attempt and asks the sender on the card,
-//   or, with the box ticked by then, answers at once as `allow` does.
-//   The page reports that attempt's path as failed. The card's button, or
-//   ticking the checkbox, → reducer `allow`, whose `host` effect sends the
-//   grant before its `refuse` makes the recipient join again. While an ask is
-//   open the page beeps and, where notifications are on, notifies at
-//   ALERT_AFTER_MS, timed per ask from when it showed (ask-alerts.ts).
-// - Effects run outside render: `close` tears the peer down, `refuse` tells
-//   the server to refuse the joiner, `host` sends `host` again.
-// - When the server's `hello` says it can send mail, the add form offers an
-//   email address. Adding a recipient with one sends a single `email` message
-//   after the `host` that includes its link; the server's `email` replies go
-//   to the reducer. Its card offers no link until the server answers, then
-//   the marked link the server emailed. If the server refused without a mark,
-//   it still saw the secret, so the card gets a fresh plain link and the page
-//   hosts that instead (reducer `email`); only the page's own `failed`, when
-//   its socket was closed and nothing was sent, keeps the first link. A
-//   reconnect never hosts an emailed link again (reducer `server-lost`),
-//   except one whose attempt the new socket takes back (below).
-// - Once a recipient's connection opened, the server sends `resume` with a
-//   token for the sender's side of that attempt (decision 0033), kept only in
-//   memory, per link and attempt, and replaced by each new one. A dropped
-//   socket leaves a recipient whose attempt has a token as it is (reducer
-//   `server-lost` with `armed`): the server holds the attempt and its email
-//   binding. The new socket first sends `resume` for each such attempt, once
-//   per token, and sends `host` only once the server answered them all, so a
-//   link the server refused is never hosted on it. A `resume` with a token
-//   keeps the attempt; one without, or a socket that closes before the
-//   answer, makes the reducer do what `server-lost` would have done
-//   (`resume-refused`).
-// - A socket can die without closing, when the network under it changes. So
-//   when an open connection goes "disconnected", the page sends the same
-//   `host` again: on a dead socket the write draws a reset that closes it,
-//   and the new socket takes the attempts back. On a live one the server
-//   changes nothing and logs nothing.
+// The sender controller (@fidant/transfer/sender-controller, shared with the `fidant` command)
+// hosts the links, answers the server, runs each connection and sends the file or text; the page
+// makes it with every capability. The page owns what a person sees and does: the file and its
+// hash, the forms, the relay box, the cards, the safety numbers on screen, the notifications and
+// ask alerts (ask-alerts.ts), the lost-server banner (shown only after LOST_AFTER_MS without the
+// server), the trace log and the dev preview, which runs no controller. On pagehide it closes
+// every connection, and, unless the page may come back from the back-forward cache, the socket.
 //
 // Names, the file or text and link secrets stay in this tab. The server only ever
 // gets link IDs, attempt IDs, opaque sealed signals, refusal reasons,
@@ -89,50 +16,29 @@
 // `email` message carries its address, its secret and the sender's typed
 // name (decision 0012). Recipient names never leave this tab.
 
-import {
-  type ConnectionPath,
-  type IceServer,
-  isAddress,
-  MAX_ADDRESS,
-  MAX_LINKS,
-  parseHandoffFragment,
-} from "@fidant/protocol";
+import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
 import {
   fileProblem,
   hasForbiddenCharacters,
   MAX_FROM_LENGTH,
   metaFits,
 } from "@fidant/transfer/frames";
-import { deriveSignalKey } from "@fidant/transfer/keys";
-import { createLink } from "@fidant/transfer/link";
-import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
-import { answerRequest, parseRequestLink, sendJobKey } from "@fidant/transfer/request";
-import { type FileSource, hashFile, sendFile } from "@fidant/transfer/send-file";
+import { answerRequest, parseRequestLink } from "@fidant/transfer/request";
+import { type FileSource, hashFile } from "@fidant/transfer/send-file";
 import {
-  armedLinks,
-  CHECK_TIMEOUT_MS,
+  ALL_CAPABILITIES,
+  createSenderController,
+  type SenderController,
+  type SenderEvent,
+} from "@fidant/transfer/sender-controller";
+import {
   findRecipient,
-  hostedLinks,
   initialSenderState,
-  refusesRelay,
-  SETUP_TIMEOUT_MS,
   type SenderAction,
-  type SenderEffect,
   type SenderState,
-  turnLinks,
-  update,
 } from "@fidant/transfer/sender-state";
-import {
-  connectSignaling,
-  REHOST_AFTER_MS,
-  type SignalingClient,
-} from "@fidant/transfer/signaling-client";
-import {
-  MAX_TEXT_BYTES,
-  MAX_TEXT_LENGTH,
-  textFile,
-  textFitsOneChunk,
-} from "@fidant/transfer/text-secret";
+import { connectSignaling } from "@fidant/transfer/signaling-client";
+import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button, buttonVariants } from "#components/ui/button";
@@ -181,25 +87,6 @@ type LinkKind = (typeof LINK_KINDS)[number];
 
 /** What the page's status region says, kept as data so its text follows a language switch. */
 type Cue = { kind: "file"; name: string; size: number } | { kind: "links" } | null;
-
-type Connection = {
-  abort: AbortController;
-  peer?: Peer;
-  /** Relayed signals that arrived before the peer existed, such as the recipient's commit. */
-  early: string[];
-  /** The handling of the last relayed signal, which a `left` waits for. */
-  relayed?: Promise<void>;
-  /** With the safety number on: the sender's own verdict, from the card's buttons. */
-  confirm?: (matches: boolean) => void;
-  /** What the sender said about the safety number, once they said it. */
-  said?: boolean;
-  /** Fires `timeout` if the data channel has not opened in time, and later the 5-minute check deadline. */
-  deadline?: ReturnType<typeof setTimeout>;
-  /** Set once the connection's path went to the server. */
-  pathSent?: boolean;
-  /** Applies a `left` that waits for the last relayed signal to be handled. */
-  pendingLeft?: () => void;
-};
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
@@ -373,329 +260,16 @@ export function SendPage({
   const senderRef = useRef<SenderState>(initialSenderState);
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
-  const allowRelayRef = useRef(false);
   const fileRef = useRef<{ file: FileSource; sha256: Promise<Uint8Array> } | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
-  const signalingRef = useRef<SignalingClient | undefined>(undefined);
-  const connectionsRef = useRef(new Map<string, Connection>());
-  const dispatchRef = useRef<(action: SenderAction) => void>(() => {});
-  const refusalsRef = useRef(new Set<ReturnType<typeof setTimeout>>());
-  // Decision 0033: each link's unsent resume token and the attempt it is for, only in memory and
-  // never logged; and the links whose `resume` went out on this socket and wait for an answer.
-  const tokensRef = useRef(new Map<string, { attempt: string; token: string }>());
-  const resumingRef = useRef(new Set<string>());
-  // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
-  // server after the `host` that carries its grant (decision 0036).
-  const heldTurnRefusalsRef = useRef<{ linkId: string; attempt: string }[]>([]);
-  // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
-  // Once set, it stays set until the next socket opens, also when a later `host` leaves the field out.
-  const grantsSentRef = useRef(false);
-
-  const host = () => {
-    // The last answer to a `resume` hosts, once the server said which links it gave back.
-    if (resumingRef.current.size > 0) {
-      return;
-    }
-    const grants = turnLinks(senderRef.current);
-    const links = hostedLinks(senderRef.current);
-    const sent = signalingRef.current?.send({
-      t: "host",
-      links,
-      turn: allowRelayRef.current,
-      ...(grants.length > 0 && { turnLinks: grants }),
-    });
-    grantsSentRef.current ||= sent === true && grants.length > 0;
-    const held = heldTurnRefusalsRef.current;
-    heldTurnRefusalsRef.current = [];
-    // A link that stopped being hosted meanwhile has no recipient left to refuse.
-    for (const { linkId, attempt } of held.filter(({ linkId }) => links.includes(linkId))) {
-      signalingRef.current?.send({ t: "refuse", link: linkId, attempt, reason: "turn" });
-    }
-  };
-
-  const closeConnection = (linkId: string) => {
-    const connection = connectionsRef.current.get(linkId);
-    if (!connection) {
-      return;
-    }
-    connectionsRef.current.delete(linkId);
-    setChecks((all) => {
-      if (!Object.hasOwn(all, linkId)) {
-        return all;
-      }
-      const { [linkId]: _closed, ...rest } = all;
-      return rest;
-    });
-    clearTimeout(connection.deadline);
-    connection.abort.abort(new Error("connection closed"));
-    if (connection.peer) {
-      connection.peer.close();
-      trace({ t: "peer-closed", link: linkId });
-    }
-  };
-
-  const sendPath = (linkId: string, connection: Connection, path: ConnectionPath) => {
-    if (!connection.pathSent) {
-      connection.pathSent = true;
-      signalingRef.current?.send({ t: "path", link: linkId, path });
-    }
-  };
-
-  const startConnection = async (linkId: string, attempt: string, iceServers: IceServer[]) => {
-    const recipient = findRecipient(senderRef.current, linkId);
-    const signaling = signalingRef.current;
-    if (!recipient || !signaling) {
-      return;
-    }
-    closeConnection(linkId);
-    tokensRef.current.delete(linkId);
-    const joinedAt = performance.now();
-    const connection: Connection = { abort: new AbortController(), early: [] };
-    connectionsRef.current.set(linkId, connection);
-    const dispatch = (action: SenderAction) => dispatchRef.current(action);
-    // Someone who knows the link ID but not the secret can join and stay
-    // silent; the reducer then refuses them so the link is free again.
-    connection.deadline = setTimeout(() => {
-      if (connectionsRef.current.get(linkId) === connection) {
-        sendPath(linkId, connection, "failed");
-        dispatch({ type: "timeout", linkId });
-      }
-    }, SETUP_TIMEOUT_MS);
-    // A new attempt on a request link: the job's key goes first, before the peer sends anything.
-    if (recipient.jobKey !== undefined) {
-      sendJobKey(signaling, linkId, recipient.jobKey);
-    }
-
-    let signalKey: CryptoKey;
-    try {
-      signalKey = await deriveSignalKey(recipient.secret, linkId);
-    } catch {
-      console.warn("fidant: sender dropped a connection: signal-key");
-      dispatch({ type: "dropped", linkId });
-      return;
-    }
-    if (connection.abort.signal.aborted) {
-      return;
-    }
-
-    // The path may come after a short transfer already closed the
-    // connection; send it while the link is still hosted.
-    const onPath = (path: OpenPath) => {
-      const latest = findRecipient(senderRef.current, linkId);
-      if (latest) {
-        const refused = refusesRelay(latest, attempt, path);
-        sendPath(linkId, connection, refused ? "failed" : path);
-        dispatch({ type: "path", linkId, attempt, path });
-        if (!refused) {
-          trace({ t: "path", path, link: linkId });
-        }
-      }
-    };
-    connection.peer = createSenderPeer({
-      signaling,
-      linkId,
-      attempt,
-      signalKey,
-      iceServers,
-      check: recipient.check === true,
-      onPath,
-      onRelayAdded: () => trace({ t: "relay-added", link: linkId }),
-      // The same `host` again surfaces a socket that died without closing (decision 0033).
-      onDisconnected: () => {
-        if (connectionsRef.current.get(linkId) === connection) {
-          host();
-        }
-      },
-      onOpen(channel, info) {
-        clearTimeout(connection.deadline);
-        void info.path.then(onPath);
-        // Judged by the longest text, so a refusal says nothing about this text's length.
-        // With the check on, sendFile refuses after both confirmed instead, so a
-        // link's holder can't tell a secret from a file before that.
-        if (text && !info.check && !textFitsOneChunk(info.maxMessageSize)) {
-          dispatch({ type: "unsendable", linkId });
-          return;
-        }
-        dispatch({ type: "channel-open", linkId });
-        const chosen = fileRef.current;
-        if (!chosen) {
-          dispatch({ type: "dropped", linkId });
-          return;
-        }
-        const confirm = info.check
-          ? new Promise<boolean>((resolve) => {
-              connection.confirm = resolve;
-            })
-          : undefined;
-        if (confirm) {
-          void info.checkNumber.then((number) => {
-            if (connectionsRef.current.get(linkId) === connection) {
-              setChecks((all) => ({ ...all, [linkId]: { number } }));
-            }
-          });
-          connection.deadline = setTimeout(() => {
-            if (connectionsRef.current.get(linkId) === connection) {
-              dispatch({ type: "timeout", linkId });
-            }
-          }, CHECK_TIMEOUT_MS);
-        }
-        sendFile({
-          channel,
-          maxMessageSize: info.maxMessageSize,
-          file: chosen.file,
-          from: fromRef.current,
-          secret: recipient.secret,
-          attempt,
-          sha256: chosen.sha256,
-          signal: connection.abort.signal,
-          ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
-          ...(confirm && {
-            confirm,
-            onChecked: () => {
-              clearTimeout(connection.deadline);
-              dispatch({ type: "checked", linkId });
-            },
-          }),
-          onAccepted: () => dispatch({ type: "accepted", linkId }),
-          onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
-        }).then(
-          (result) => {
-            if (result.type === "check-differs") {
-              dispatch({ type: "check-differs", linkId });
-            } else if (result.type === "declined") {
-              dispatch({ type: "declined", linkId });
-            } else if (result.type === "receipt") {
-              dispatch({ type: "receipt", linkId, match: result.match });
-            } else if (result.type === "too-small") {
-              dispatch({ type: "unsendable", linkId });
-            }
-          },
-          () => {
-            if (!connection.abort.signal.aborted) {
-              dispatch({ type: "dropped", linkId });
-            }
-          },
-        );
-      },
-      onSetupStalled() {
-        if (connectionsRef.current.get(linkId) !== connection) {
-          return;
-        }
-        // With a relay up the reducer ends the attempt here and asks the sender, or with the box
-        // ticked grants the relay at once as the button would (decision 0036).
-        const latest = findRecipient(senderRef.current, linkId);
-        if (latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
-          sendPath(linkId, connection, "failed");
-        }
-        dispatch({ type: "stalled", linkId, allowRelay: allowRelayRef.current });
-      },
-      onClose(reason, _detail, name) {
-        trace({ t: "peer-closed", link: linkId });
-        console.warn(`fidant: sender dropped a connection: ${reason}${name ? ` (${name})` : ""}`);
-        if (reason === "connection-failed") {
-          sendPath(linkId, connection, "failed");
-        }
-        if (reason === "outdated" || reason === "peer-outdated") {
-          const older = reason === "outdated" ? "sender" : "recipient";
-          dispatch({ type: "outdated", linkId, older });
-          // Outlives closeConnection: a recipient page that saw the mismatch has left by then; any other joiner is unbound.
-          const refusal = setTimeout(
-            () => {
-              refusalsRef.current.delete(refusal);
-              if (hostedLinks(senderRef.current).includes(linkId)) {
-                signalingRef.current?.send({ t: "refuse", link: linkId, attempt, reason: "drop" });
-              }
-            },
-            Math.max(0, joinedAt + SETUP_TIMEOUT_MS - performance.now()),
-          );
-          refusalsRef.current.add(refusal);
-          return;
-        }
-        // After "It differs" the recipient closes the channel as it should.
-        dispatch({ type: connection.said === false ? "check-differs" : "dropped", linkId });
-      },
-    });
-    for (const data of connection.early.splice(0)) {
-      connection.relayed = connection.peer.handleRelay(data);
-    }
-  };
-
-  const runEffect = (effect: SenderEffect) => {
-    switch (effect.type) {
-      case "start":
-        void startConnection(effect.linkId, effect.attempt, effect.iceServers);
-        break;
-      case "restart":
-        connectionsRef.current.get(effect.linkId)?.peer?.rejoined(effect.iceServers);
-        break;
-      case "close":
-        closeConnection(effect.linkId);
-        break;
-      case "refuse":
-        if (effect.reason === "turn" && resumingRef.current.size > 0) {
-          heldTurnRefusalsRef.current.push({ linkId: effect.linkId, attempt: effect.attempt });
-          break;
-        }
-        signalingRef.current?.send({
-          t: "refuse",
-          link: effect.linkId,
-          attempt: effect.attempt,
-          reason: effect.reason,
-        });
-        break;
-      case "host":
-        host();
-        break;
-    }
-  };
-
-  // Applies an action, then carries out its effects. Never called during render.
-  dispatchRef.current = (action: SenderAction) => {
-    const hosting = (state: SenderState) => `${hostedLinks(state)} ${turnLinks(state)}`;
-    const hosted = hosting(senderRef.current);
-    const before = senderRef.current.recipients.map((r) => r.linkId);
-    const next = update(senderRef.current, action);
-    const changed = next.state !== senderRef.current;
-    if (changed) {
-      // Every way a link comes or goes: add, remove, a new send, an email refusal replacing it.
-      const after = next.state.recipients.map((r) => r.linkId);
-      for (const link of before.filter((id) => !after.includes(id))) {
-        trace({ t: "link-removed", link });
-      }
-      for (const link of after.filter((id) => !before.includes(id))) {
-        trace({ t: "link-added", link });
-      }
-      senderRef.current = next.state;
-      setSender(next.state);
-    }
-    // Only fixed text and counts: the system keeps a notification outside the page.
-    if (changed && action.type === "receipt" && action.match) {
-      trace({ t: "delivered", secret: text });
-      const { recipients } = next.state;
-      const done = recipients.filter((r) => r.status === "delivered").length;
-      const all = done === recipients.length;
-      const words = text ? t.secret : t.send;
-      notify(
-        all ? t.send.doneTitle : t.send.delivered,
-        all ? `${words.allDone}. ${t.send.closeTab}.` : words.summary(done, recipients.length),
-      );
-    }
-    for (const effect of next.effects) {
-      runEffect(effect);
-    }
-    // Adding, removing, a new send, a check locking a link, a lost handed file or a refused email
-    // replacing a link changes what to host, and a delivery ends a grant. A `host` effect already sent it.
-    if (hosting(next.state) !== hosted && !next.effects.some((e) => e.type === "host")) {
-      host();
-    }
-  };
+  // None while a dev preview is set: the page then connects to nothing.
+  const controllerRef = useRef<SenderController | undefined>(undefined);
+  // Read when a notification or an alert fires, so a language switch mid-transfer applies to it.
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const onCheck = (linkId: string, matches: boolean) => {
-    const connection = connectionsRef.current.get(linkId);
-    if (connection) {
-      connection.said = matches;
-      connection.confirm?.(matches);
-    }
+    controllerRef.current?.confirm(linkId, matches);
     setChecks((all) => {
       const view = all[linkId];
       return view ? { ...all, [linkId]: { ...view, said: matches } } : all;
@@ -703,7 +277,7 @@ export function SendPage({
   };
 
   const onAllow = (linkId: string) => {
-    dispatchRef.current({ type: "allow", linkId });
+    controllerRef.current?.allow(linkId);
     // The button is gone with the ask; its card's status line takes the focus it held.
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(`[data-status="${linkId}"]`)?.focus(),
@@ -723,165 +297,113 @@ export function SendPage({
     if (preview) {
       return;
     }
-    const signaling = connectSignaling({
-      url: defaultSignalingUrl(),
-      onMessage: (...args) => {
-        const event = fromMessage(...args);
-        if (event) {
-          trace(event);
-        }
-      },
-    });
-    signalingRef.current = signaling;
     let disposed = false;
-    const dispatch = (action: SenderAction) => dispatchRef.current(action);
-    const clearRefusals = () => {
-      for (const refusal of refusalsRef.current) {
-        clearTimeout(refusal);
-      }
-      refusalsRef.current.clear();
-    };
-
     let lost: ReturnType<typeof setTimeout> | undefined;
-    let rehost: ReturnType<typeof setTimeout> | undefined;
 
-    signaling.onOpen(() => {
-      // Before the `resume` and `host` below, which the log reads against this socket.
-      trace({ t: "socket-open" });
-      clearTimeout(lost);
-      lost = undefined;
-      setLostServer(false);
-      grantsSentRef.current = false;
-      // Take back each held attempt before `host`, which then names its link on this socket too.
-      const tokens = tokensRef.current;
-      const armed = armedLinks(senderRef.current, tokens);
-      for (const [linkId, { attempt, token }] of [...tokens]) {
-        tokens.delete(linkId);
-        if (
-          armed.includes(linkId) &&
-          signaling.send({ t: "resume", link: linkId, attempt, token })
-        ) {
-          resumingRef.current.add(linkId);
-        }
-      }
-      host();
-    });
-    signaling.onClose(({ code, byClient }) => {
-      trace({ t: "socket-closed", code });
-      if (byClient || disposed) {
+    const onChange = (state: SenderState, action: SenderAction, previous: SenderState) => {
+      if (state === previous) {
         return;
       }
-      // A `resume` this socket never answered may have been refused: the token is spent either way.
-      const unanswered = [...resumingRef.current];
-      resumingRef.current.clear();
-      // The server unbound those recipients with the socket, so there is nothing left to refuse.
-      heldTurnRefusalsRef.current = [];
-      for (const linkId of unanswered) {
-        dispatch({ type: "resume-refused", linkId });
+      // Every way a link comes or goes: add, remove, a new send, an email refusal replacing it.
+      const before = previous.recipients.map((r) => r.linkId);
+      const after = state.recipients.map((r) => r.linkId);
+      for (const link of before.filter((id) => !after.includes(id))) {
+        trace({ t: "link-removed", link });
       }
-      // The server forgot these joins with the socket, except the attempts it holds for a takeover;
-      // the other recipients will join again.
-      dispatch({ type: "server-lost", armed: armedLinks(senderRef.current, tokensRef.current) });
-      // Short drops (a server restart) reconnect quietly.
-      lost ??= setTimeout(() => setLostServer(true), LOST_AFTER_MS);
-    });
-    signaling.subscribe((message) => {
-      switch (message.t) {
-        case "joined":
-          // Keeps socket order: a `left` still waiting on a signal is applied before this join.
-          connectionsRef.current.get(message.link)?.pendingLeft?.();
-          dispatch({
-            type: "joined",
-            linkId: message.link,
-            attempt: message.attempt,
-            iceServers: message.iceServers,
-            turn: message.turn,
-            allowRelay: allowRelayRef.current,
+      for (const link of after.filter((id) => !before.includes(id))) {
+        trace({ t: "link-added", link });
+      }
+      senderRef.current = state;
+      setSender(state);
+      // Only fixed text and counts: the system keeps a notification outside the page.
+      if (action.type === "receipt" && action.match) {
+        trace({ t: "delivered", secret: text });
+        const { recipients } = state;
+        const done = recipients.filter((r) => r.status === "delivered").length;
+        const all = done === recipients.length;
+        const { send, secret } = tRef.current;
+        const words = text ? secret : send;
+        notify(
+          all ? send.doneTitle : send.delivered,
+          all ? `${words.allDone}. ${send.closeTab}.` : words.summary(done, recipients.length),
+        );
+      }
+    };
+
+    const onEvent = (event: SenderEvent) => {
+      switch (event.type) {
+        case "socket-open":
+          // Before the `resume` and `host` that follow, which the log reads against this socket.
+          trace({ t: "socket-open" });
+          clearTimeout(lost);
+          lost = undefined;
+          setLostServer(false);
+          break;
+        case "socket-closed":
+          trace({ t: "socket-closed", code: event.code });
+          // Short drops (a server restart) reconnect quietly.
+          if (!event.byClient && !disposed) {
+            lost ??= setTimeout(() => setLostServer(true), LOST_AFTER_MS);
+          }
+          break;
+        case "peer-closed":
+          trace({ t: "peer-closed", link: event.linkId });
+          console.warn(
+            `fidant: sender dropped a connection: ${event.reason}${event.name ? ` (${event.name})` : ""}`,
+          );
+          break;
+        case "signal-key-failed":
+          console.warn("fidant: sender dropped a connection: signal-key");
+          break;
+        case "connection-closed":
+          trace({ t: "peer-closed", link: event.linkId });
+          setChecks((all) => {
+            if (!Object.hasOwn(all, event.linkId)) {
+              return all;
+            }
+            const { [event.linkId]: _closed, ...rest } = all;
+            return rest;
           });
           break;
-        case "left": {
-          const linkId = message.link;
-          const connection = connectionsRef.current.get(linkId);
-          if (!connection?.relayed) {
-            dispatch({ type: "left", linkId });
-            break;
-          }
-          // A signal relayed before `left` may close the peer with the reason the recipient left.
-          const apply = () => {
-            delete connection.pendingLeft;
-            if (connectionsRef.current.get(linkId) === connection) {
-              dispatch({ type: "left", linkId });
-            }
-          };
-          connection.pendingLeft = apply;
-          void connection.relayed.then(() => connection.pendingLeft === apply && apply());
+        case "path":
+          trace({ t: "path", path: event.path, link: event.linkId });
           break;
-        }
-        case "turn-up":
-          dispatch({ type: "turn-up", linkId: message.link, attempt: message.attempt });
+        case "relay-added":
+          trace({ t: "relay-added", link: event.linkId });
           break;
-        case "resume": {
-          const linkId = message.link;
-          const answered = resumingRef.current.has(linkId);
-          if (message.token !== undefined) {
-            // A token for the attempt in progress: from its arming, or the answer to our `resume`.
-            if (findRecipient(senderRef.current, linkId)?.attempt === message.attempt) {
-              tokensRef.current.set(linkId, { attempt: message.attempt, token: message.token });
-            }
-          } else if (answered) {
-            // The link still counts as waiting, so the reducer's change hosts nothing yet, and
-            // the `host` below leaves out the link it unbound.
-            dispatch({ type: "resume-refused", linkId });
-          }
-          if (answered) {
-            resumingRef.current.delete(linkId);
-            if (resumingRef.current.size === 0) {
-              host();
-            }
-          }
+        case "check-number":
+          setChecks((all) => ({ ...all, [event.linkId]: { number: event.number } }));
           break;
-        }
         case "hello":
-          setMail(message.mail);
-          break;
-        case "email":
-          dispatch({
-            type: "email",
-            linkId: message.link,
-            status: message.status,
-            mark: message.mark,
-            // A refusal without a mark came after the server got the secret: never share that link.
-            ...(message.mark === undefined &&
-            (message.status === "limit" || message.status === "failed")
-              ? { fresh: createLink(location.origin) }
-              : {}),
-          });
-          break;
-        case "relay": {
-          const connection = connectionsRef.current.get(message.link);
-          if (connection?.peer) {
-            connection.relayed = connection.peer.handleRelay(message.data);
-          } else {
-            connection?.early.push(message.data);
-          }
-          break;
-        }
-        case "error":
-          // After a reconnect the server may not have noticed the old socket close yet.
-          if (message.code === "already-hosted") {
-            clearTimeout(rehost);
-            rehost = setTimeout(host, REHOST_AFTER_MS);
-          }
-          // A server from before 0036, as after a rollback, refuses `turnLinks` and closes the
-          // socket. Drop the grants, so the reconnect hosts the links without them (FID-449).
-          if (message.code === "bad-message" && grantsSentRef.current) {
-            dispatch({ type: "grants-refused" });
-          }
+          setMail(event.mail);
           break;
         default:
           break;
       }
+    };
+
+    // The controller (@fidant/transfer/sender-controller) hosts the links, answers the server and
+    // runs each connection; this socket's hook only feeds the trace log.
+    const controller = createSenderController({
+      signaling: connectSignaling({
+        url: defaultSignalingUrl(),
+        onMessage: (...args) => {
+          const event = fromMessage(...args);
+          if (event) {
+            trace(event);
+          }
+        },
+      }),
+      origin: location.origin,
+      text,
+      payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
+      relay: "refused",
+      asks: true,
+      capabilities: ALL_CAPABILITIES,
+      onChange,
+      onEvent,
     });
+    controllerRef.current = controller;
 
     // Closing the tab ends every transfer, so ask first while any is unfinished.
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -895,31 +417,22 @@ export function SendPage({
     // cache, also close signaling with 1000, so the server frees every attempt at once instead
     // of holding it for a takeover (0033).
     const onPageHide = (event: PageTransitionEvent) => {
-      clearRefusals();
-      for (const linkId of [...connectionsRef.current.keys()]) {
-        closeConnection(linkId);
-      }
-      if (!event.persisted) {
-        signaling.close();
+      if (event.persisted) {
+        controller.closeConnections();
+      } else {
+        void controller.close();
       }
     };
     window.addEventListener("pagehide", onPageHide);
 
     return () => {
       disposed = true;
-      tokensRef.current.clear();
-      resumingRef.current.clear();
-      heldTurnRefusalsRef.current = [];
       clearTimeout(lost);
-      clearTimeout(rehost);
-      clearRefusals();
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("pagehide", onPageHide);
       hashAbortRef.current?.abort();
-      for (const linkId of [...connectionsRef.current.keys()]) {
-        closeConnection(linkId);
-      }
-      signaling.close();
+      void controller.close();
+      controllerRef.current = undefined;
     };
   }, [preview === undefined]);
 
@@ -966,7 +479,8 @@ export function SendPage({
     setFile(chosen);
     if (chosen && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
-      dispatchRef.current({ type: "reset" });
+      // The relay box keeps its tick, so the relay follows it.
+      controllerRef.current?.reset(allowRelay ? "allowed" : "refused");
     }
     if (!chosen) {
       fileRef.current = undefined;
@@ -1057,14 +571,14 @@ export function SendPage({
           if (choose(taken)) {
             heldRef.current = taken;
             // The command stopped while the page held the file: reads fail from here on. The page
-            // lets go of the file, so nobody can be added, and reducer `file-lost` fails every link
+            // lets go of the file, so nobody can be added, and the controller's `fileLost` fails every link
             // that hasn't got it, so the next host leaves them out.
             taken.onLost(() => {
               if (heldRef.current === taken) {
                 const linked = senderRef.current.recipients.length > 0;
                 prepare(undefined);
                 setFileError(linked ? "localLostLinks" : "localLost");
-                dispatchRef.current({ type: "file-lost" });
+                controllerRef.current?.fileLost();
               }
             });
           } else {
@@ -1146,25 +660,12 @@ export function SendPage({
       return;
     }
     const first = listed.length === 0;
-    const link = createLink(location.origin);
-    if (forChat) {
-      setChannelLinks((s) => new Set(s).add(link.linkId));
-    }
-    const check = linkKind === "check";
-    dispatchRef.current({ type: "add", link, name, check, ...(email && { email }) });
-    // After `add`, so the server already hosts the link this names.
-    if (email && findRecipient(senderRef.current, link.linkId)) {
-      const sent = signalingRef.current?.send({
-        t: "email",
-        link: link.linkId,
-        to: email,
-        secret: link.secret,
-        from: fromRef.current,
-        lang,
-      });
-      if (!sent) {
-        dispatchRef.current({ type: "email", linkId: link.linkId, status: "failed" });
-      }
+    const linkId = controllerRef.current?.add(name, {
+      check: linkKind === "check",
+      ...(email && { email: { to: email, from: fromRef.current, lang } }),
+    });
+    if (linkId && forChat) {
+      setChannelLinks((s) => new Set(s).add(linkId));
     }
     form.reset();
     input?.focus();
@@ -1214,16 +715,11 @@ export function SendPage({
       n += 1;
     }
     const { linkId } = answer.link;
-    dispatchRef.current({
-      type: "add",
-      link: answer.link,
-      name: t.send.answer.name(n),
-      check: false,
-      jobKey: answer.jobKey,
-    });
+    const controller = controllerRef.current;
+    controller?.add(t.send.answer.name(n), { request: answer });
     // Refused if the list filled up, or took the same request, while the key pair was made. The
     // recipient that holds this answer's key is the one the page sends, so only it gets a fingerprint.
-    if (findRecipient(senderRef.current, linkId)?.jobKey !== answer.jobKey) {
+    if (!controller || findRecipient(controller.state(), linkId)?.jobKey !== answer.jobKey) {
       setAnswerError("taken");
       input?.focus();
       return;
@@ -1240,7 +736,7 @@ export function SendPage({
     const list = senderRef.current.recipients;
     const index = list.findIndex((r) => r.linkId === linkId);
     const neighbour = list[index + 1] ?? list[index - 1];
-    dispatchRef.current({ type: "remove", linkId });
+    controllerRef.current?.remove(linkId);
     // The removed card held focus; refocus after the re-render.
     requestAnimationFrame(() => {
       const button = neighbour
@@ -1256,12 +752,18 @@ export function SendPage({
   const startOver = () => {
     dropHandoff();
     const hadRecipients = senderRef.current.recipients.length > 0;
-    // Back to its default, unticked (decision 0036). Set before the reset, so a page that still
-    // hosted links re-hosts with the relay refused again. A page that hosts none sends nothing: its
-    // next link carries the setting.
-    allowRelayRef.current = false;
+    // Back to its default, unticked (decision 0036): the reset re-hosts a page that still hosted
+    // links with the relay refused again. A page that hosts none sends nothing: its next link
+    // carries the setting.
     setAllowRelay(false);
-    dispatchRef.current({ type: "reset" });
+    const controller = controllerRef.current;
+    if (controller) {
+      controller.reset();
+    } else {
+      // A dev preview has no controller, and its "New send" still clears the list.
+      senderRef.current = initialSenderState;
+      setSender(initialSenderState);
+    }
     // The other mode's page clears too, but it held no transfer, so its log gets no marker.
     if (hadRecipients) {
       trace({ t: "new-transfer" });
@@ -1370,9 +872,6 @@ export function SendPage({
     .filter((r) => r.ask !== undefined)
     .map((r) => r.linkId)
     .join();
-  // Read when each alert fires, so a language change during an ask doesn't restart its schedule.
-  const askTextRef = useRef(t.send);
-  askTextRef.current = t.send;
   const askAlertsRef = useRef<AskAlerts | undefined>(undefined);
   useEffect(() => {
     if (preview) {
@@ -1380,7 +879,8 @@ export function SendPage({
     }
     const alerts = askAlerts((nth, last) => {
       beep(nth);
-      return notify(askTextRef.current.askTitle, askTextRef.current.askBody, {
+      // Read through tRef, so a language change during an ask doesn't restart its schedule.
+      return notify(tRef.current.send.askTitle, tRef.current.send.askBody, {
         requireInteraction: last,
       });
     });
@@ -1959,13 +1459,9 @@ export function SendPage({
                 aria-describedby={`${id("allow-relay")}-description`}
                 onChange={(event) => {
                   const checked = event.currentTarget.checked;
-                  allowRelayRef.current = checked;
                   setAllowRelay(checked);
                   // Ticking it answers every open ask, so no recipient is left waiting.
-                  if (checked) {
-                    dispatchRef.current({ type: "allow" });
-                  }
-                  host();
+                  controllerRef.current?.setRelay(checked);
                 }}
               />
               <div class="flex flex-col gap-1">
