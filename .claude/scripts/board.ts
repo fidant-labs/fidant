@@ -352,7 +352,7 @@ async function body(req: IncomingMessage): Promise<unknown> {
 
 export function serve(port: number) {
   const page = readFileSync(join(import.meta.dirname, "board.html"), "utf8");
-  const server = createServer(async (req, res) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const actual = (server.address() as { port: number }).port;
     const hosts = [`127.0.0.1:${actual}`, `localhost:${actual}`];
     // A page on another site could reach this port through DNS rebinding or a plain form post,
@@ -361,7 +361,12 @@ export function serve(port: number) {
     if (!hosts.includes(req.headers.host ?? "")) {
       return send(res, 403, { error: "wrong host" });
     }
-    const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+    } catch {
+      return send(res, 400, { error: "bad request target" });
+    }
     if (req.method === "GET" && url.pathname === "/") {
       return send(res, 200, page, "text/html; charset=utf-8");
     }
@@ -392,6 +397,16 @@ export function serve(port: number) {
       }
     }
     return send(res, 404, { error: "not found" });
+  };
+  // No throw in a handler may take the server down.
+  const server = createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (!res.headersSent) {
+        send(res, 500, { error: "internal error" });
+      } else {
+        res.destroy();
+      }
+    });
   });
   server.listen(port, "127.0.0.1", () => {
     const actual = (server.address() as { port: number }).port;

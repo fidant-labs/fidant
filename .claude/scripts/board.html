@@ -232,6 +232,16 @@
       // Keep a half-typed answer through refreshes.
       const drafts = new Map();
       let busy = false;
+      // What the board shows now, so an unchanged answer rebuilds nothing.
+      let shown = null;
+      let saveError = "";
+      let saveErrorAt = 0;
+
+      // Write #error only when its text changes, so a screen reader hears an alert once.
+      function showError(text) {
+        const node = document.getElementById("error");
+        if (node.textContent !== text) { node.textContent = text; }
+      }
 
       function el(tag, props = {}, ...children) {
         const node = document.createElement(tag);
@@ -254,12 +264,16 @@
         return `${Math.round(s / 86400)} d ago`;
       }
 
-      function link(href, label) {
-        return href ? el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label) : null;
+      function link(key, href, label) {
+        return href
+          ? el("a", { href, target: "_blank", rel: "noopener noreferrer", "data-focus": `${key}:link:${label}` }, label)
+          : null;
       }
 
       async function post(key, action, payload) {
         busy = true;
+        saveError = "";
+        showError("");
         try {
           const r = await fetch(`/api/jobs/${key}/${action}`, {
             method: "POST",
@@ -269,10 +283,12 @@
           if (!r.ok) { throw new Error((await r.json()).error || r.statusText); }
           drafts.delete(key);
         } catch (e) {
-          document.getElementById("error").textContent = `Could not save: ${e.message}`;
+          saveError = `Could not save: ${e.message}`;
+          saveErrorAt = Date.now();
+          showError(saveError);
         } finally {
           busy = false;
-          refresh();
+          refresh(true);
         }
       }
 
@@ -304,13 +320,14 @@
           box.append(
             el(
               "button",
-              { type: "button", onclick: () => post(job.key, "answer", { id: q.id, answer: o.label }) },
+              { type: "button", "data-focus": `${job.key}:option:${o.label}`, onclick: () => post(job.key, "answer", { id: q.id, answer: o.label }) },
               o.label,
               o.description ? el("small", {}, o.description) : null,
             ),
           );
         }
         const input = el("input", {
+          "data-focus": `${job.key}:other`,
           "aria-label": `Other answer for ${job.key}`,
           placeholder: "Other…",
           maxlength: "2000",
@@ -327,7 +344,7 @@
               },
             },
             input,
-            el("button", { type: "submit" }, "Send"),
+            el("button", { type: "submit", "data-focus": `${job.key}:send` }, "Send"),
           ),
         );
         return box;
@@ -337,16 +354,16 @@
         const stale = job.stage !== "done" && Date.now() - Date.parse(job.updated) > STALE_MS;
         return el(
           "article",
-          { class: stale ? "stale" : "", "data-key": job.key },
+          { class: stale ? "stale" : "", "data-key": job.key, tabindex: "-1" },
           el("div", { class: "key" }, job.key),
           job.title ? el("div", { class: "title" }, job.title) : null,
           job.status ? el("div", { class: "status" }, job.status) : null,
           el(
             "div",
             { class: "links" },
-            link(job.links.linear, "Linear"),
-            link(job.links.branch, "Branch"),
-            link(job.links.pr, job.pr ? `PR #${job.pr}` : null),
+            link(job.key, job.links.linear, "Linear"),
+            link(job.key, job.links.branch, "Branch"),
+            link(job.key, job.links.pr, job.pr ? `PR #${job.pr}` : null),
           ),
           chips(job),
           question(job),
@@ -357,7 +374,7 @@
             job.stage === "done"
               ? el(
                   "button",
-                  { class: "remove", type: "button", onclick: () => post(job.key, "remove", {}) },
+                  { class: "remove", type: "button", "data-focus": `${job.key}:remove`, onclick: () => post(job.key, "remove", {}) },
                   "Remove",
                 )
               : null,
@@ -372,9 +389,12 @@
           if (job.stage === "done" && Date.now() - Date.parse(job.updated) > DONE_SHOWN_MS) { continue; }
           (job.question ? groups.needs : groups[job.stage] ?? groups.picked).push(job);
         }
-        // Don't rebuild under the cursor while someone is typing an answer.
-        const typing = document.activeElement?.tagName === "INPUT";
-        if (typing) { return; }
+        // Remember where the focus is, so the rebuild can put it back.
+        const active = document.activeElement;
+        const inBoard = active && board.contains(active);
+        const focusId = inBoard ? active.getAttribute("data-focus") : null;
+        const cardKey = inBoard ? active.closest("article")?.getAttribute("data-key") : null;
+        const caret = focusId && active.tagName === "INPUT" ? [active.selectionStart, active.selectionEnd] : null;
         board.replaceChildren(
           ...columns.map((c) =>
             el(
@@ -385,19 +405,36 @@
             ),
           ),
         );
+        if (inBoard) {
+          const same = (attr, value) => [...board.querySelectorAll(`[${attr}]`)].find((n) => n.getAttribute(attr) === value);
+          // The same control if it is still there, else its card, else nothing.
+          const target = (focusId && same("data-focus", focusId)) || (cardKey && same("data-key", cardKey));
+          if (target) {
+            target.focus({ preventScroll: true });
+            if (caret && target.tagName === "INPUT") { target.setSelectionRange(caret[0], caret[1]); }
+          }
+        }
         const n = groups.needs.length;
         document.title = n ? `(${n}) Fidant sessions` : "Fidant sessions";
       }
 
-      async function refresh() {
+      async function refresh(force = false) {
         if (busy) { return; }
         try {
           const r = await fetch("/api/jobs", { cache: "no-store" });
-          render(await r.json());
-          document.getElementById("error").textContent = "";
+          const text = await r.text();
+          if (busy) { return; } // an answer started meanwhile; this data may predate it
+          // The minute keeps "updated 3 min ago" and the stale mark current.
+          const next = `${Math.floor(Date.now() / 60000)}:${text}`;
+          if (force || next !== shown) {
+            render(JSON.parse(text));
+            shown = next;
+          }
+          if (saveError && Date.now() - saveErrorAt > 10000) { saveError = ""; }
+          showError(saveError);
           document.getElementById("updated").textContent = `Updated ${new Date().toLocaleTimeString()}`;
         } catch {
-          document.getElementById("error").textContent = "The board server is not answering.";
+          showError("The board server is not answering.");
         }
       }
 

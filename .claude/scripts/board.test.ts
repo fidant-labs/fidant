@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -113,6 +114,22 @@ describe("board server", () => {
     assert.equal(j.links.pr, "https://github.com/fidant-labs/fidant/pull/381");
     assert.equal(j.links.branch, "https://github.com/fidant-labs/fidant/tree/fid-2-x");
     assert.equal(j.links.linear, "https://linear.app/fidant/issue/FID-2");
+  });
+
+  test("survives a request target that is not a valid URL", async () => {
+    const reply = await new Promise<string>((resolve, reject) => {
+      const s = connect(port, "127.0.0.1", () => {
+        s.write(`GET // HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+      });
+      let out = "";
+      s.on("data", (d) => {
+        out += d;
+      });
+      s.on("close", () => resolve(out));
+      s.on("error", reject);
+    });
+    assert.match(reply, /^HTTP\/1\.1 (400|404) /);
+    assert.equal((await call("GET", "/api/jobs")).status, 200);
   });
 
   test("serves the page only to its own loopback host name", async () => {
