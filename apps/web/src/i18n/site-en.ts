@@ -480,6 +480,22 @@ export const en = {
       missing: "Enter a name.",
       taken: "That name is already on the list.",
     },
+    /** Answering a request link from someone's Ask for a file page (decision 0063). */
+    answer: {
+      label: "Answer a request link",
+      hint: (kind: Kind) =>
+        `Did someone ask you for a file with a request link? Paste it here, and ${items[kind].the} goes straight to their page. There is no link for you to pass on.`,
+      submit: "Answer request",
+      name: (n: number) => `Request ${n}`,
+      fingerprint: "Key fingerprint:",
+      fingerprintHint: "If they want to check that it's you, give them this.",
+      error: {
+        invalid:
+          "That isn't a request link. Copy the whole link from the Ask for a file page, including the part after #.",
+        origin: "That request link is for another Fidant site. Answer it on the site that made it.",
+        taken: "That request is already on the list.",
+      },
+    },
     emailChoice: "Email the link for me (less private)",
     emailMore: "What emailing a link means",
     emailLabel: "Their email address",

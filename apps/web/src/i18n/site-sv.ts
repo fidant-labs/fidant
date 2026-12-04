@@ -433,6 +433,23 @@ export const sv: Messages = {
       missing: "Skriv ett namn.",
       taken: "Det namnet finns redan på listan.",
     },
+    /** Svar på en förfrågningslänk från någons sida Be om en fil (beslut 0063). */
+    answer: {
+      label: "Svara på en förfrågningslänk",
+      hint: (kind: Kind) =>
+        `Har någon bett dig om en fil med en förfrågningslänk? Klistra in den här, så går ${items[kind].the} direkt till deras sida. Du får ingen länk att skicka vidare.`,
+      submit: "Svara på förfrågan",
+      name: (n: number) => `Förfrågan ${n}`,
+      fingerprint: "Nyckelns fingeravtryck:",
+      fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
+      error: {
+        invalid:
+          "Det där är ingen förfrågningslänk. Kopiera hela länken från sidan Be om en fil, även delen efter #.",
+        origin:
+          "Den förfrågningslänken hör till en annan Fidant-webbplats. Svara på den på webbplatsen som gjorde den.",
+        taken: "Den förfrågan finns redan på listan.",
+      },
+    },
     emailChoice: "Mejla länken åt mig (mindre privat)",
     emailMore: "Vad det innebär att mejla en länk",
     emailLabel: "Mottagarens mejladress",

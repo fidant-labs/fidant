@@ -145,6 +145,8 @@ type Props = {
   onAllow(linkId: string): void;
   /** Open checks by link ID. */
   checks: Readonly<Record<string, CheckView>>;
+  /** Each answered request's key fingerprint, by link ID. */
+  fingerprints: Readonly<Record<string, string>>;
   /** The sender said the numbers match, or differ. */
   onCheck(linkId: string, matches: boolean): void;
   /** The sender put the check's dialog off, or asked for it again. */
@@ -167,6 +169,7 @@ export function RecipientList({
   onRemove,
   onAllow,
   checks,
+  fingerprints,
   onCheck,
   onLater,
   visible,
@@ -254,6 +257,7 @@ export function RecipientList({
             onRemove={onRemove}
             onAllow={onAllow}
             check={checks[recipient.linkId]}
+            fingerprint={fingerprints[recipient.linkId]}
             onCompare={
               unanswered(recipient) && checks[recipient.linkId]?.later
                 ? () => onLater(recipient.linkId, false)
@@ -354,6 +358,8 @@ type RowProps = {
   onRemove(linkId: string): void;
   onAllow(linkId: string): void;
   check: CheckView | undefined;
+  /** An answered request's key fingerprint. */
+  fingerprint: string | undefined;
   /** Opens the safety number's dialog again, while the sender has put it off. */
   onCompare: (() => void) | undefined;
   chat: boolean;
@@ -370,6 +376,7 @@ function RecipientRow({
   onRemove,
   onAllow,
   check,
+  fingerprint,
   onCompare,
   chat,
   post,
@@ -395,8 +402,10 @@ function RecipientRow({
   const { note, copy } = useCopyNote();
 
   const open = status === "waiting" || status === "declined" || status === "failed";
-  // A link the server may still email, or whose email binding died, is not to be shared.
-  const shareable = open && !unmarked(recipient) && !unbound && !recipient.locked;
+  // A link the server may still email, or whose email binding died, is not to be shared, and an
+  // answered request's link is the requester's own: there is nothing to pass on.
+  const answers = recipient.jobKey !== undefined;
+  const shareable = open && !answers && !unmarked(recipient) && !unbound && !recipient.locked;
   const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
   const asked = ask !== undefined;
   const blocked = asked || noRelay || noConnect;
@@ -495,21 +504,33 @@ function RecipientRow({
         >
           <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
           {/* Always under the name, so the card keeps its shape. Not for a link that must not be
-              passed on: one the server may still email, one whose email binding died, a locked one. */}
-          {!unmarked(recipient) && !unbound && !recipient.locked && (
-            <>
-              {chat && (
-                <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
-                  {t.send.chatLine}
-                </p>
-              )}
-              <output
-                class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
-                aria-label={t.send.linkFor(name)}
-              >
-                {url}
-              </output>
-            </>
+              passed on: one the server may still email, one whose email binding died, a locked one.
+              An answered request shows its key fingerprint there instead. */}
+          {answers ? (
+            <p class="mt-1 mb-0 text-[0.85rem] text-muted-foreground">
+              {t.send.answer.fingerprint}{" "}
+              <span class="font-mono text-foreground select-all wrap-anywhere">{fingerprint}</span>
+              <br />
+              {t.send.answer.fingerprintHint}
+            </p>
+          ) : (
+            !unmarked(recipient) &&
+            !unbound &&
+            !recipient.locked && (
+              <>
+                {chat && (
+                  <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
+                    {t.send.chatLine}
+                  </p>
+                )}
+                <output
+                  class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+                  aria-label={t.send.linkFor(name)}
+                >
+                  {url}
+                </output>
+              </>
+            )
           )}
           <Steps
             status={status}
