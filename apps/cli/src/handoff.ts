@@ -53,7 +53,7 @@ import { errorReason } from "./printable.ts";
 export const MAX_REFUSALS = 5;
 
 /** How often the hold's answer gets one byte, so no browser or proxy times it out (decision 0083). */
-export const HEARTBEAT_MS = 30_000;
+const HEARTBEAT_MS = 30_000;
 
 /** How many bytes of the file the handoff reads at a time. */
 const PIECE = 64 * 1024;
