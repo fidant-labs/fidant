@@ -391,8 +391,9 @@ test("every internal link on a Swedish page leads to a Swedish page", async ({ p
     (m) => m[1] ?? "",
   );
   expect(swedish).toHaveLength(32);
-  // The menu's /sv/skicka is left out of the sitemap, which lists its canonical /sv/skicka/fil.
-  const linkable = [...swedish, "/sv/skicka"];
+  // The menu's /sv/skicka is left out of the sitemap, which lists its canonical /sv/skicka/fil, and
+  // the docs menu's request guide /sv/hur/be-om stays unlisted until a sender can answer a request.
+  const linkable = [...swedish, "/sv/skicka", "/sv/hur/be-om"];
   for (const path of swedish) {
     await page.goto(path);
     await expect(page.locator("html")).toHaveAttribute("lang", "sv");
