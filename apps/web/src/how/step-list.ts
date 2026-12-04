@@ -104,3 +104,13 @@ export function howStep(path: string): Step | undefined {
   const slug = /^\/how\/([a-z]+)\/?$/.exec(path)?.[1];
   return STEPS.find((step) => step.slug === slug);
 }
+
+/** The pages in the side menu of /how, /security and the pages under /how, by English path, in two groups. Previous and next follow this order. */
+export const DOCS = {
+  start: ["/how", "/how/use", "/security"],
+  apps: ["/how/slack", "/how/cli"],
+  depth: ["/how/overview", ...STEPS.map((step) => `/how/${step.slug}`)],
+} as const;
+
+/** The docs pages under /how that are no step: how to use Fidant, its Slack app, its command and the steps' overview. */
+export const DOC_PAGE = /^\/how\/(use|slack|cli|overview)\/?$/;

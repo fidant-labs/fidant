@@ -233,7 +233,7 @@ export const en = {
         body: [
           "The fidant command sends a file or a secret from a terminal with the same code. These pages describe the web app. The command has its own page, which says what it does differently and what it leaves behind.",
         ],
-        link: ["The fidant command", "/apps/cli"],
+        link: ["The fidant command", "/how/cli"],
       },
       site: {
         heading: "The site itself",
@@ -477,7 +477,7 @@ export const en = {
       never: "Never",
       notUsed: "Not part of this path.",
       link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-      commandLink: ["The fidant command's traces", "/apps/cli"] as readonly [string, string],
+      commandLink: ["The fidant command's traces", "/how/cli#part-8"] as readonly [string, string],
       places: {
         sender: {
           name: "Your browser",

@@ -8,7 +8,10 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/send/file": "Choose a file and who gets it. It goes to them encrypted and is never uploaded.",
     "/send/secret":
       "Send a password or an API key, encrypted, to the people you choose. Nothing is uploaded.",
-    "/how": "What happens to your file, step by step, from your browser to theirs.",
+    "/how":
+      "Send a file or a secret straight to the person you choose, encrypted the whole way. Nothing is uploaded.",
+    "/how/overview": "What happens to your file, step by step, from your browser to theirs.",
+    "/how/use": "Choose a file, add who it's for, share the link. No account, nothing uploaded.",
     "/how/file":
       "Your browser locks it before it leaves your computer. It isn't uploaded anywhere.",
     "/how/encryption":
@@ -32,6 +35,8 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/protection":
       "Each risk, what in Fidant stands against it, and the risks it can't protect you from.",
     "/how/tech": "What WebRTC, STUN, TURN and the other technical words on these pages mean.",
+    "/how/slack": "How Fidant's Slack commands work, and what Slack and we see when you use them.",
+    "/how/cli": "How the fidant command sends from your terminal, and the traces it leaves.",
     "/apps": "Start a send from Slack, or send from a terminal on your own computer.",
     "/apps/cli":
       "Send a file or a secret from a terminal on your own computer, with the same code as the send page.",
@@ -49,7 +54,11 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "Välj en fil och vem som får den. Den går krypterad till dem och laddas aldrig upp.",
     "/send/secret":
       "Skicka ett lösenord eller en API-nyckel krypterat till dem du väljer. Inget laddas upp.",
-    "/how": "Vad som händer med din fil, steg för steg, från din webbläsare till deras.",
+    "/how":
+      "Skicka en fil eller en hemlighet direkt till den du väljer, krypterad hela vägen. Inget laddas upp.",
+    "/how/overview": "Vad som händer med din fil, steg för steg, från din webbläsare till deras.",
+    "/how/use":
+      "Välj en fil, lägg till vem den är till, dela länken. Inget konto, inget laddas upp.",
     "/how/file":
       "Webbläsaren låser den innan den lämnar din dator. Den laddas inte upp någonstans.",
     "/how/encryption":
@@ -71,6 +80,9 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/protection":
       "Varje risk, vad i Fidant som står emot den, och riskerna Fidant inte kan skydda dig mot.",
     "/how/tech": "Vad WebRTC, STUN, TURN och de andra tekniska orden på de här sidorna betyder.",
+    "/how/slack":
+      "Hur Fidants Slack-kommandon fungerar, och vad Slack och vi ser när du använder dem.",
+    "/how/cli": "Hur kommandot fidant skickar från terminalen, och spåren det lämnar.",
     "/apps": "Börja skicka från Slack, eller skicka från en terminal på din egen dator.",
     "/apps/cli":
       "Skicka en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan.",

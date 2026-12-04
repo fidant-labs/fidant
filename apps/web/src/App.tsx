@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
 import { CliPage } from "./cli/CliPage.tsx";
 import type { HowPage } from "./how/HowPage.tsx";
-import { howStep } from "./how/step-list.ts";
+import { DOC_PAGE, howStep } from "./how/step-list.ts";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import type { Messages } from "./i18n/site-en.ts";
@@ -106,7 +106,7 @@ export function routeOf(path: string): Route {
   if (named) {
     return named;
   }
-  if (howStep(path)) {
+  if (howStep(path) || DOC_PAGE.test(path)) {
     return "how";
   }
   if (path.startsWith("/r/")) {
@@ -115,12 +115,30 @@ export function routeOf(path: string): Route {
   return path === "/" ? "landing" : "notFound";
 }
 
+/** The title and lede of a docs page under /how that is no step, or undefined. */
+function docPage(t: Messages, path: string): { title: string; lede: string } | undefined {
+  const page = DOC_PAGE.exec(path)?.[1];
+  return page === "use"
+    ? t.how.use
+    : page === "slack" || page === "cli"
+      ? t.how.docs[page]
+      : undefined;
+}
+
 export function pageTitle(t: Messages, path: string): string {
+  const doc = docPage(t, path);
+  if (doc) {
+    return `${doc.title} – Fidant`;
+  }
   const step = howStep(path);
   return step ? `${t.how.sections[step.id].heading} – Fidant` : t.tabTitles[routeOf(path)];
 }
 
 export function pageDescription(t: Messages, path: string): string {
+  const doc = docPage(t, path);
+  if (doc) {
+    return doc.lede;
+  }
   const step = howStep(path);
   if (step) {
     return t.how.sections[step.id].body[0] ?? t.how.lede;
@@ -135,7 +153,7 @@ export function pageDescription(t: Messages, path: string): string {
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
 const pages: { send?: typeof SendPage; receive?: typeof ReceivePage; how?: typeof HowPage } = {};
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and on /how and /apps/cli the technical text. Both send modes share it. */
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. Both send modes share it. */
 export async function loadRoute(route: Route, lang: Lang): Promise<void> {
   if (route === "send" || route === "secret") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
@@ -144,8 +162,6 @@ export async function loadRoute(route: Route, lang: Lang): Promise<void> {
   } else if (route === "how") {
     const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang)]);
     pages.how ??= how.HowPage;
-  } else if (route === "cli") {
-    await loadTechnical(lang);
   }
 }
 

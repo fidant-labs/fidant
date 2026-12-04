@@ -1,0 +1,59 @@
+// /how/slack: how the Slack app works, one of the docs pages (DocsLayout). /apps/slack is its short
+// page. The text lives in i18n/site-en.ts and i18n/site-sv.ts under slack.
+
+import { DocsLayout } from "../how/DocsLayout.tsx";
+import { useI18n } from "../i18n/I18n.tsx";
+import { Facts } from "../privacy/PrivacyPage.tsx";
+import { lede, SectionLink } from "../ui.tsx";
+import { AddToSlack } from "./SlackPage.tsx";
+
+const section = "mt-10 scroll-mt-20";
+const h2 = "mb-3 text-[1.25rem] font-bold";
+
+export function SlackDocs() {
+  const { t } = useI18n();
+  const { title, lede: intro } = t.how.docs.slack;
+  const s = t.slack;
+  const headings = [
+    { id: "commands", heading: s.commandsHeading },
+    { id: "sees", heading: s.seesHeading },
+    { id: "add", heading: s.addHeading },
+  ];
+  return (
+    <DocsLayout href="/how/slack" headings={headings}>
+      <div class="max-w-2xl">
+        <h1>{title}</h1>
+        <p class={lede}>{intro}</p>
+        <section id="commands" class={section} aria-labelledby="commands-heading">
+          <h2 class={h2} id="commands-heading">
+            {s.commandsHeading}
+          </h2>
+          <ul class="list-disc pl-6 [&>li]:my-1.5">
+            {s.commands.map(([command, what]) => (
+              <li key={command}>
+                <code class="font-mono font-semibold">{command}</code> {what}
+              </li>
+            ))}
+          </ul>
+          {s.commandsBody.map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
+        </section>
+        <section id="sees" class={section} aria-labelledby="sees-heading">
+          <h2 class={h2} id="sees-heading">
+            {s.seesHeading}
+          </h2>
+          <Facts rows={s.sees} />
+        </section>
+        <section id="add" class={section} aria-labelledby="add-heading">
+          <h2 class={h2} id="add-heading">
+            {s.addHeading}
+          </h2>
+          <p>{s.unlisted}</p>
+          <AddToSlack />
+          <SectionLink link={s.privacyLink} />
+        </section>
+      </div>
+    </DocsLayout>
+  );
+}

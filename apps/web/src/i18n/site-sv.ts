@@ -399,6 +399,100 @@ export const sv: Messages = {
     steps: "Steg",
     overview: "Översikt",
     next: "Nästa",
+    previous: "Föregående",
+    pages: "Föregående och nästa sida",
+    menu: {
+      start: "Kom igång",
+      apps: "Appar",
+      depth: "Så fungerar det",
+      intro: "Introduktion",
+      use: "Så använder du det",
+      security: "Säkerhet och integritet",
+      slack: "Slack",
+      cli: "CLI",
+    },
+    intro: {
+      title: "Vad Fidant är",
+      lede: "Fidant skickar en fil eller en hemlighet från din webbläsare direkt till den du väljer, krypterad hela vägen. Inget konto, och inget laddas upp.",
+      sections: [
+        {
+          id: "direct",
+          heading: "Direkt från dig till dem",
+          body: [
+            "Filen går från din webbläsare till mottagarens webbläsare. Den sparas inte på vägen, varken hos oss eller hos någon annan.",
+          ],
+        },
+        {
+          id: "link",
+          heading: "Bara länken öppnar den",
+          body: [
+            "Din webbläsare krypterar filen innan den lämnar din dator. Nyckeln finns i länken du delar, efter tecknet #, och webbläsare skickar aldrig den delen till någon server när de öppnar länken.",
+          ],
+        },
+        {
+          id: "for",
+          heading: "För det som inte ska ligga kvar i mejl eller chatt",
+          body: [
+            "Avtal, id-handlingar, lösenord, API-nycklar: allt som inte borde ligga kvar i någons mejl eller en chatthistorik i flera år.",
+          ],
+        },
+        {
+          id: "know",
+          heading: "Bra att veta",
+          body: [
+            "Eftersom inget sparas måste fliken vara öppen tills filen har kommit fram. Varje mottagare får en egen länk som fungerar en gång.",
+            "Fidant är ett konceptbevis med öppen källkod, utan annonser, konton och spårning. Vem som helst kan läsa koden.",
+          ],
+        },
+      ],
+      send: "Skicka en fil",
+      use: "Så använder du det",
+    },
+    docs: {
+      slack: {
+        title: "Fidant i Slack",
+        lede: "Hur Slack-appens kommandon fungerar, och vad Slack och vi ser när du använder dem.",
+      },
+      cli: {
+        title: "Kommandot fidant",
+        lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
+      },
+    },
+    use: {
+      title: "Så använder du Fidant",
+      lede: "Skicka en fil eller en hemlighet i tre steg. Inget konto, och inget laddas upp.",
+      sections: [
+        {
+          id: "choose",
+          heading: "Välj en fil eller skriv en hemlighet",
+          body: [
+            "Öppna Skicka en fil och välj en fil, eller Dela en hemlighet och skriv texten. Den stannar på din dator och krypteras i din webbläsare.",
+          ],
+        },
+        {
+          id: "recipients",
+          heading: "Lägg till vem den är till",
+          body: [
+            "Lägg till varje person du skickar till. Varje person får en egen länk som fungerar en gång.",
+          ],
+        },
+        {
+          id: "share",
+          heading: "Dela länken och låt fliken vara öppen",
+          body: [
+            "Skicka varje länk själv, till exempel via mejl eller chatt, och bara till den den är till: alla som har länken kan öppna den.",
+            "När de öppnar den går filen direkt från din webbläsare till deras. Den sparas inte på vägen, så låt fliken vara öppen tills den har kommit fram.",
+          ],
+        },
+        {
+          id: "receive",
+          heading: "Att ta emot",
+          body: [
+            "Öppna länken du fick. Avsändarens flik måste fortfarande vara öppen. Din webbläsare låser upp filen med nyckeln i länken och kontrollerar att den kom fram oskadd.",
+          ],
+        },
+      ],
+    },
     copyLink: "Kopiera länk till den här delen",
     copied: "Länken kopierad",
     copyFailed: "Det gick inte att kopiera länken. Kopiera den från adressfältet i stället.",
@@ -990,7 +1084,24 @@ export const sv: Messages = {
   },
   cli: {
     title: "Kommandot fidant",
-    lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
+    lede: "Skicka en fil eller en hemlighet direkt från terminalen, krypterad på din egen dator.",
+    points: [
+      [
+        "Skicka där du jobbar",
+        "fidant <fil> skickar en fil, och fidant --secret en hemlighet. I en meny lägger du till mottagare och kopierar var och ens länk.",
+      ],
+      [
+        "Samma länkar som webbappen",
+        "Kommandot kör samma kod som Skicka en fil, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt.",
+      ],
+      [
+        "Gjort för skript också",
+        "Med --print-links skriver det ut länkarna i stället för att öppna menyn, så att ett skript kan skicka dem vidare.",
+      ],
+    ] as ReadonlyArray<readonly [string, string]>,
+    installHeading: "Installera med Homebrew",
+    install: "brew install fidant-labs/tap/fidant",
+    docsLink: ["Läs hur kommandot fungerar", "/how/cli"] as readonly [string, string],
   },
   security: {
     title: "Säkerhet",
@@ -1027,7 +1138,7 @@ export const sv: Messages = {
         body: [
           "Den här sidan gäller webbappen. Kommandot fidant skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
-        link: ["Kommandot fidant", "/apps/cli"],
+        link: ["Kommandot fidant", "/how/cli"],
       },
       {
         heading: "Rapportera en sårbarhet",
@@ -1066,6 +1177,7 @@ export const sv: Messages = {
       "Fidant är inte listat: appen finns inte i Slack Marketplace. Den ber Slack bara om sina kommandon, så den kan inte läsa meddelanden.",
     privacyLink: ["Vad vi ser och sparar, på integritetssidan", "/privacy"],
     add: "Lägg till i Slack",
+    docsLink: ["Läs hur Fidant fungerar i Slack", "/how/slack"],
   },
   slackInstalled: {
     title: "Fidant lades till i Slack",

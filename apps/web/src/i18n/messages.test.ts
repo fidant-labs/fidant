@@ -64,9 +64,9 @@ test("the public pages don't mention emailed links", () => {
   }
 });
 
-// /apps/cli is where the command's requests and options are described (docs/how-fidant-works.md,
+// /how/cli is where the command's requests and options are described (docs/how-fidant-works.md,
 // "Sending from the command"), in both languages.
-test("the /apps/cli text names the command's requests and options", () => {
+test("the /how/cli text names the command's requests and options", () => {
   for (const { technical } of [enHow, svHow]) {
     const text = JSON.stringify(technical.cli);
     for (const needle of ["/command.json", "/signals.json", "--signaling", "--from"]) {
@@ -75,8 +75,9 @@ test("the /apps/cli text names the command's requests and options", () => {
   }
 });
 
-// The web text describes the web app and only links to /apps/cli for the command (AGENTS.md,
-// Invariants), so the command's options, requests and terminal traces stay in `technical.cli`.
+// The web text describes the web app and only links to the command's pages for the command
+// (AGENTS.md, Invariants), so the command's options, requests and terminal traces stay in
+// `technical.cli` (/how/cli) and `cli` (its short page, /apps/cli).
 test("the web text describes the web app, not the fidant command", () => {
   const banned =
     /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/command\.json|\/signals\.json/i;
@@ -85,7 +86,8 @@ test("the web text describes the web app, not the fidant command", () => {
     [sv, svHow],
   ] as const) {
     const { cli: _cli, ...rest } = technical;
-    assert.doesNotMatch(JSON.stringify(messages), banned);
+    const { cli: _page, ...site } = messages;
+    assert.doesNotMatch(JSON.stringify(site), banned);
     assert.doesNotMatch(JSON.stringify(rest), banned);
   }
 });

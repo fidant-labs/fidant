@@ -112,6 +112,31 @@ function Frames({ body }: { body: readonly string[] }) {
   );
 }
 
+/** The id and heading of each section that Detail renders for a step, in page order, for the menu. */
+export function detailHeadings(
+  step: Step,
+  technical: Technical,
+): ReadonlyArray<{ id: string; heading: string }> {
+  return step.detail.flatMap((block: Block) => {
+    if ("modes" in block) {
+      return [{ id: `modes-${block.cards[0]}`, heading: technical.modes[block.modes].heading }];
+    }
+    if ("explorer" in block) {
+      return [{ id: "explorer", heading: technical.explorer.heading }];
+    }
+    if ("glossary" in block) {
+      return Object.entries(technical.glossary).map(([id, [term]]) => ({
+        id,
+        heading: term ?? id,
+      }));
+    }
+    if ("table" in block) {
+      return [{ id: block.table, heading: technical[block.table].heading }];
+    }
+    return [{ id: block.section, heading: technical.sections[block.section].heading }];
+  });
+}
+
 /** The technical sections that explain one /how step. */
 export function Detail({ step }: { step: Step }) {
   const technical = technicalText(useI18n().lang);

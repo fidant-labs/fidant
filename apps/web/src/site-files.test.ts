@@ -53,8 +53,8 @@ test("pageUrl gives /send its file mode address and names the secret page in Swe
   assert.equal(pageUrl("/send/secret", "sv"), "https://fidant.se/sv/skicka/hemlighet");
 });
 
-test("the /how pages and /apps/cli preload the technical text, and no other page does", () => {
-  for (const path of ["/how", "/how/link", "/how/traces", "/apps/cli"]) {
+test("the /how pages preload the technical text, and no other page does", () => {
+  for (const path of ["/how", "/how/link", "/how/traces", "/how/cli", "/how/use"]) {
     assert.equal(usesTechnicalText(path), true, path);
   }
   for (const path of [
@@ -67,6 +67,7 @@ test("the /how pages and /apps/cli preload the technical text, and no other page
     "/cli/x",
     "/clix",
     "/apps",
+    "/apps/cli",
     "/apps/cli/x",
   ]) {
     assert.equal(usesTechnicalText(path), false, path);

@@ -230,7 +230,7 @@ export const sv: { technical: Technical } = {
         body: [
           "Kommandot fidant skickar en fil eller en hemlighet från en terminal med samma kod. De här sidorna beskriver webbappen. Kommandot har en egen sida, som säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
-        link: ["Kommandot fidant", "/apps/cli"],
+        link: ["Kommandot fidant", "/how/cli"],
       },
       site: {
         heading: "Själva webbplatsen",
@@ -474,7 +474,7 @@ export const sv: { technical: Technical } = {
       never: "Aldrig",
       notUsed: "Ingår inte i den här vägen.",
       link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
-      commandLink: ["Spåren från kommandot fidant", "/apps/cli"] as readonly [string, string],
+      commandLink: ["Spåren från kommandot fidant", "/how/cli#part-8"] as readonly [string, string],
       places: {
         sender: {
           name: "Din webbläsare",

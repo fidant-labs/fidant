@@ -6,11 +6,7 @@ import { cn } from "cn";
 import { SlackLogo } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
-import { Facts } from "../privacy/PrivacyPage.tsx";
 import { Link, lede, Page, SectionLink } from "../ui.tsx";
-
-const section = "mt-10";
-const h2 = "mb-3 text-[1.25rem] font-bold";
 
 export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackNotInstalled" }) {
   const { t } = useI18n();
@@ -45,42 +41,21 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
   return (
     <Page>
       <h1>{s.title}</h1>
-      <AddToSlack />
       <p class={lede}>{s.lede}</p>
-      <section class={section} aria-labelledby="commands-heading">
-        <h2 class={h2} id="commands-heading">
-          {s.commandsHeading}
-        </h2>
-        <ul class="list-disc pl-6 [&>li]:my-1.5">
-          {s.commands.map(([command, what]) => (
-            <li key={command}>
-              <code class="font-mono font-semibold">{command}</code> {what}
-            </li>
-          ))}
-        </ul>
-        {s.commandsBody.map((paragraph) => (
-          <p key={paragraph}>{paragraph}</p>
+      <ul class="list-disc pl-6 [&>li]:my-1.5">
+        {s.commands.map(([command, what]) => (
+          <li key={command}>
+            <code class="font-mono font-semibold">{command}</code> {what}
+          </li>
         ))}
-      </section>
-      <section class={section} aria-labelledby="sees-heading">
-        <h2 class={h2} id="sees-heading">
-          {s.seesHeading}
-        </h2>
-        <Facts rows={s.sees} />
-      </section>
-      <section class={section} aria-labelledby="add-heading">
-        <h2 class={h2} id="add-heading">
-          {s.addHeading}
-        </h2>
-        <p>{s.unlisted}</p>
-        <AddToSlack />
-        <SectionLink link={s.privacyLink} />
-      </section>
+      </ul>
+      <AddToSlack />
+      <SectionLink link={s.docsLink} />
     </Page>
   );
 }
 
-function AddToSlack() {
+export function AddToSlack() {
   const s = useI18n().t.slack;
   return (
     <>

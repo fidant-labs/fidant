@@ -17,9 +17,9 @@ export function pageUrl(path: string, lang: Lang): string {
   return ORIGIN + localizedPath(SAME_AS[path] ?? path, lang);
 }
 
-/** The pages that show the technical text (en.ts or sv.ts), by English path: /how, its steps and /apps/cli. */
+/** The pages that show the technical text (en.ts or sv.ts), by English path: /how and the pages under it. */
 export function usesTechnicalText(path: string): boolean {
-  return /^\/(how(\/|$)|apps\/cli$)/.test(path);
+  return /^\/how(\/|$)/.test(path);
 }
 
 export function sitemap(urls: readonly string[]): string {

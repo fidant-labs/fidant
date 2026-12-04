@@ -439,6 +439,104 @@ export const en = {
     steps: "Steps",
     overview: "Overview",
     next: "Next",
+    previous: "Previous",
+    pages: "Previous and next page",
+    /** The side menu's two groups and the names of the pages in its first. */
+    menu: {
+      start: "Get started",
+      apps: "Apps",
+      depth: "How it works",
+      intro: "Introduction",
+      use: "How to use",
+      security: "Security and privacy",
+      slack: "Slack",
+      cli: "CLI",
+    },
+    /** /how/use: the short version, for someone who just wants to send something. */
+    /** /how: what Fidant is, for someone who has just heard of it. */
+    intro: {
+      title: "What Fidant is",
+      lede: "Fidant sends a file or a secret from your browser straight to the person you choose, encrypted the whole way. No account, and nothing is uploaded.",
+      sections: [
+        {
+          id: "direct",
+          heading: "Straight from you to them",
+          body: [
+            "The file goes from your browser to the recipient's browser. It isn't stored along the way, not by us and not by anyone else.",
+          ],
+        },
+        {
+          id: "link",
+          heading: "Only the link opens it",
+          body: [
+            "Your browser encrypts the file before it leaves your computer. The key is in the link you share, after the # sign, and browsers never send that part to any server when they open the link.",
+          ],
+        },
+        {
+          id: "for",
+          heading: "For what shouldn't linger in email or chat",
+          body: [
+            "Contracts, ID documents, passwords, API keys: anything that shouldn't sit in someone's email or a chat history for years.",
+          ],
+        },
+        {
+          id: "know",
+          heading: "Good to know",
+          body: [
+            "Since nothing is stored, keep your tab open until the file has arrived. Each recipient gets their own link, which works once.",
+            "Fidant is an open-source proof of concept, with no ads, no accounts and no tracking. Anyone can read the code.",
+          ],
+        },
+      ],
+      send: "Send a file",
+      use: "How to use it",
+    },
+    /** /how/slack and /how/cli: how the apps work, with the apps' own pages at /apps. */
+    docs: {
+      slack: {
+        title: "Fidant in Slack",
+        lede: "How the Slack app's commands work, and what Slack and we see when you use them.",
+      },
+      cli: {
+        title: "The fidant command",
+        lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+      },
+    },
+    use: {
+      title: "How to use Fidant",
+      lede: "Send a file or a secret in three steps. No account, and nothing is uploaded.",
+      sections: [
+        {
+          id: "choose",
+          heading: "Choose a file or write a secret",
+          body: [
+            "Open Send a file and choose a file, or Share a secret and type the text. It stays on your computer and is encrypted in your browser.",
+          ],
+        },
+        {
+          id: "recipients",
+          heading: "Add who it's for",
+          body: [
+            "Add each person you are sending to. Each one gets their own link, which works once.",
+          ],
+        },
+        {
+          id: "share",
+          heading: "Share the link, and keep the tab open",
+          body: [
+            "Send each link yourself, for example by email or chat, and only to the person it is for: anyone with the link can open it.",
+            "When they open it, the file goes straight from your browser to theirs. It isn't stored along the way, so keep your tab open until it has arrived.",
+          ],
+        },
+        {
+          id: "receive",
+          heading: "Receiving",
+          body: [
+            "Open the link you were sent. The sender's tab must still be open. Your browser unlocks the file with the key in the link and checks that it arrived intact.",
+          ],
+        },
+      ],
+    },
     copyLink: "Copy link to this part",
     copied: "Link copied",
     copyFailed: "Couldn't copy the link. Copy it from the address bar instead.",
@@ -1040,7 +1138,24 @@ export const en = {
   },
   cli: {
     title: "The fidant command",
-    lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+    lede: "Send a file or a secret straight from your terminal, encrypted on your own computer.",
+    points: [
+      [
+        "Send from where you work",
+        "fidant <file> sends a file, and fidant --secret a secret. A menu lets you add recipients and copy each one's link.",
+      ],
+      [
+        "The same links as the web app",
+        "It runs the same code as Send a file, with the same links, keys and encryption. Recipients open their link in the browser as usual.",
+      ],
+      [
+        "Made for scripts too",
+        "With --print-links it prints the links instead of opening the menu, so a script can pass them on.",
+      ],
+    ] as ReadonlyArray<readonly [string, string]>,
+    installHeading: "Install it with Homebrew",
+    install: "brew install fidant-labs/tap/fidant",
+    docsLink: ["Read how the command works", "/how/cli"] as readonly [string, string],
   },
   security: {
     title: "Security",
@@ -1077,7 +1192,7 @@ export const en = {
         body: [
           "This page covers the web app. The fidant command sends from a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
         ],
-        link: ["The fidant command", "/apps/cli"],
+        link: ["The fidant command", "/how/cli"],
       },
       {
         heading: "Report a vulnerability",
@@ -1116,6 +1231,7 @@ export const en = {
       string,
     ],
     add: "Add to Slack",
+    docsLink: ["Read how Fidant works in Slack", "/how/slack"] as readonly [string, string],
   },
   slackInstalled: {
     title: "Fidant was added to Slack",

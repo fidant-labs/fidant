@@ -1,59 +1,94 @@
-import type { ComponentChildren } from "preact";
+import { cn } from "cn";
+import { buttonVariants } from "#components/ui/button";
+import { CliDocs } from "../cli/CliDocs.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
+import { technicalText } from "../i18n/texts.ts";
+import { SlackDocs } from "../slack/SlackDocs.tsx";
 import { display, Link } from "../ui.tsx";
+import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
-import { howStep, STEPS, type Step } from "./step-list.ts";
-import { Detail } from "./steps.tsx";
+import { DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
+import { Detail, detailHeadings } from "./steps.tsx";
 
 const link = "rounded-sm font-medium underline underline-offset-4";
 
-/** /how, or one step of it with its technical detail when the path names one. */
+/** /how, one of its docs pages, or one step of /how with its technical detail when the path names one. */
 export function HowPage({ path }: { path: string }) {
+  const page = DOC_PAGE.exec(path)?.[1];
+  if (page === "use") {
+    return <UsePage />;
+  }
+  if (page === "slack") {
+    return <SlackDocs />;
+  }
+  if (page === "cli") {
+    return <CliDocs />;
+  }
+  if (page === "overview") {
+    return <Overview />;
+  }
   const step = howStep(path);
-  return step ? <StepPage key={step.slug} step={step} /> : <Overview />;
+  return step ? <StepPage key={step.slug} step={step} /> : <IntroPage />;
 }
 
-/** The page frame for /how and its steps: the menu of steps on the left, the content on the right. */
-function HowLayout({ current, children }: { current?: Step; children: ComponentChildren }) {
-  const { t } = useI18n();
-  const h = t.how;
-  const main = useRevealDrawings();
-  const item = (href: string, label: string, here: boolean) => (
-    <li key={href}>
-      <Link
-        href={href}
-        aria-current={here ? "page" : undefined}
-        class={`-ml-px block border-l-2 py-1.5 pl-4 ${here ? "border-foreground font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-      >
-        {label}
-      </Link>
-    </li>
-  );
-
+/** /how: what Fidant is, in a few plain sentences, for someone who has just heard of it. */
+function IntroPage() {
+  const { intro } = useI18n().t.how;
   return (
-    <main
-      ref={main}
-      class="mx-auto max-w-6xl px-4 pt-28 pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:pt-36"
-    >
-      <nav aria-label={h.steps} class="mb-10 lg:mb-0">
-        <ol class="m-0 list-none border-l border-border p-0 text-[0.95rem] lg:sticky lg:top-28">
-          {item("/how", h.overview, current === undefined)}
-          {STEPS.map((step, i) =>
-            item(`/how/${step.slug}`, `${i + 1}. ${h.nav[step.id]}`, step === current),
-          )}
-        </ol>
-      </nav>
-      <div>{children}</div>
-    </main>
+    <DocsLayout href="/how" headings={intro.sections}>
+      <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>
+        {intro.title}
+      </h1>
+      <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{intro.lede}</p>
+      <p class="mt-8 flex flex-wrap gap-3">
+        <Link href="/send/file" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
+          {intro.send}
+        </Link>
+        <Link
+          href="/how/use"
+          class={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-12 px-6 text-base")}
+        >
+          {intro.use}
+        </Link>
+      </p>
+      {intro.sections.map(({ id, heading, body }) => (
+        <DrawnSection key={id} id={id} heading={heading}>
+          <Paragraphs body={body} />
+        </DrawnSection>
+      ))}
+    </DocsLayout>
+  );
+}
+
+/** /how/use: the short version, for someone who just wants to send something. */
+function UsePage() {
+  const { use } = useI18n().t.how;
+  return (
+    <DocsLayout href="/how/use" headings={use.sections}>
+      <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[3.4rem]`}>
+        {use.title}
+      </h1>
+      <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{use.lede}</p>
+      {use.sections.map(({ id, heading, body }) => (
+        <DrawnSection key={id} id={id} heading={heading}>
+          <Paragraphs body={body} />
+        </DrawnSection>
+      ))}
+    </DocsLayout>
   );
 }
 
 function Overview() {
   const { t } = useI18n();
   const h = t.how;
+  const content = useRevealDrawings();
 
   return (
-    <HowLayout>
+    <DocsLayout
+      href="/how/overview"
+      headings={STEPS.map(({ id }) => ({ id, heading: h.sections[id].heading }))}
+      contentRef={content}
+    >
       <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>{h.title}</h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{h.lede}</p>
       {STEPS.map(({ id, slug, art }) => {
@@ -78,19 +113,22 @@ function Overview() {
           </Link>
         </p>
       </div>
-    </HowLayout>
+    </DocsLayout>
   );
 }
 
 /** One step: the step from /how, then its technical detail. */
 function StepPage({ step }: { step: Step }) {
-  const { t } = useI18n();
-  const h = t.how;
-  const { heading, body } = h.sections[step.id];
-  const next = STEPS[STEPS.indexOf(step) + 1];
+  const { t, lang } = useI18n();
+  const { heading, body } = t.how.sections[step.id];
+  const content = useRevealDrawings();
 
   return (
-    <HowLayout current={step}>
+    <DocsLayout
+      href={`/how/${step.slug}`}
+      headings={detailHeadings(step, technicalText(lang))}
+      contentRef={content}
+    >
       <section
         aria-labelledby="step-heading"
         class="sm:grid sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center sm:gap-x-8 md:grid-cols-[minmax(0,1fr)_15rem] md:gap-x-12"
@@ -111,14 +149,6 @@ function StepPage({ step }: { step: Step }) {
         </div>
       </section>
       <Detail step={step} />
-      {next && (
-        <p class="mt-12 border-t border-border pt-12 text-[1.1rem]">
-          {h.next}:{" "}
-          <Link href={`/how/${next.slug}`} class={link}>
-            {h.sections[next.id].heading}
-          </Link>
-        </p>
-      )}
-    </HowLayout>
+    </DocsLayout>
   );
 }

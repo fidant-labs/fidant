@@ -351,7 +351,7 @@ export function Drawing({ id }: { id: ArtId }) {
 
 /** A ref for the page's <main>: each drawing in it starts its animation once half of it is in view. */
 export function useRevealDrawings() {
-  const main = useRef<HTMLElement>(null);
+  const main = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
