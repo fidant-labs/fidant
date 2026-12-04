@@ -139,3 +139,28 @@ test("the real script refuses anything but an https link, before any window", {
     assert.equal(said, "", input);
   }
 });
+
+test("the script holds its picker delegate in a top-level binding, since the property is weak", () => {
+  assert.match(
+    SHARE_SCRIPT,
+    /^const (\w+) = \$\.FidantShareDelegate\.alloc\.init;[\s\S]*^picker\.delegate = \1;/m,
+  );
+  assert.doesNotMatch(SHARE_SCRIPT, /picker\.delegate = \$\./);
+});
+
+test("the script's orphan and cap timers run in the common modes, so they fire while the menu is open", () => {
+  for (const selector of ["orphan:", "cap:"]) {
+    assert.match(
+      SHARE_SCRIPT,
+      new RegExp(
+        `addTimerForMode\\(\\s*\\$\\.NSTimer\\.timerWith\\w+\\([^)]*"${selector}"[^)]*\\),\\s*\\$\\.NSRunLoopCommonModes`,
+      ),
+      selector,
+    );
+    assert.doesNotMatch(
+      SHARE_SCRIPT,
+      new RegExp(`scheduledTimer\\w*\\([^)]*"${selector}"`),
+      selector,
+    );
+  }
+});

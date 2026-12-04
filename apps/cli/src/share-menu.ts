@@ -70,7 +70,10 @@ ObjC.registerSubclass({
   },
 });
 const picker = $.NSSharingServicePicker.alloc.initWithItems($.NSArray.arrayWithObject(url));
-picker.delegate = $.FidantShareDelegate.alloc.init;
+// NSSharingServicePicker.delegate is weak: hold the delegate for the script's life, or it is
+// collected and none of its exits fire, leaving only the timers below.
+const delegate = $.FidantShareDelegate.alloc.init;
+picker.delegate = delegate;
 ObjC.registerSubclass({
   name: "FidantShareTimers",
   methods: {
@@ -101,8 +104,16 @@ ObjC.registerSubclass({
 });
 const timers = $.FidantShareTimers.alloc.init;
 $.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(0.2, timers, "start:", null, false);
-$.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(1, timers, "orphan:", null, true);
-$.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(600, timers, "cap:", null, false);
+// In the common modes, so they fire while the share menu tracks events too.
+const loop = $.NSRunLoop.currentRunLoop;
+loop.addTimerForMode(
+  $.NSTimer.timerWithTimeIntervalTargetSelectorUserInfoRepeats(1, timers, "orphan:", null, true),
+  $.NSRunLoopCommonModes,
+);
+loop.addTimerForMode(
+  $.NSTimer.timerWithTimeIntervalTargetSelectorUserInfoRepeats(600, timers, "cap:", null, false),
+  $.NSRunLoopCommonModes,
+);
 app.run;
 `;
 
