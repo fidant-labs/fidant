@@ -951,6 +951,10 @@ export function SendPage({
     hashAbortRef.current?.abort(new Error("a different file was chosen"));
     hashAbortRef.current = undefined;
     setFile(chosen);
+    if (chosen && senderRef.current.fileLost) {
+      // A file after a lost one: the page showed no picker while links existed, so none are left.
+      dispatchRef.current({ type: "reset" });
+    }
     if (!chosen) {
       fileRef.current = undefined;
       setHash({ status: "none" });
@@ -1325,7 +1329,9 @@ export function SendPage({
       ? tooLong
         ? t.secret.tooLong
         : t.secret.first
-      : t.send.fileFirst
+      : hasRecipients
+        ? undefined
+        : t.send.fileFirst
     : full
       ? t.send.full(MAX_LINKS)
       : undefined;

@@ -23,7 +23,7 @@ export const GAPS: Readonly<Record<string, Gap>> = {
   },
   "capability:handoff": {
     issue: null,
-    why: "The command reads its own file; only the page sends a file another program hands it.",
+    why: "Nothing hands the command a file; only the page sends a file another program hands it.",
   },
   "capability:reset": { issue: null, why: "The command sends one file per run." },
   "capability:restarts": {

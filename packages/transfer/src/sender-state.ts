@@ -34,7 +34,8 @@
 // | connecting (7)                 | stalled        | waiting, asking, or (same) |    |
 // | waiting, asking                | allow          | waiting    | host, refuse turn  |
 // | waiting, asking                | left, server-lost | waiting |                    |
-// | not delivered, not locked      | file-lost      | failed, locked | close if active |
+// | waiting, connecting, checking, declined, failed (not locked) | file-lost | failed, locked | close if connecting or checking |
+// | offered, receiving             | file-lost      | (same)     |                    |
 // | connecting ... receiving (2)   | path relay (1) | waiting    | refuse drop, close |
 // | (its attempt matches)          | path           | (same)     |                    |
 // | (not on the list)              | joined         | -          | refuse unknown     |
@@ -243,12 +244,19 @@
 //   "failed" with CHECK_LIMIT and `locked`, its attempt refused and closed,
 //   every later join refused with "used", and `hostedLinks` leaves it out.
 // - `file-lost` (the program that handed the page its file stopped, so the
-//   file can't be read any more) makes every recipient not delivered and not
-//   already locked "failed" with FILE_LOST and `locked`: every later join is
-//   refused with "used", and `hostedLinks` leaves it out. An active attempt is
-//   only closed, not refused: the `host` that follows the change drops the
-//   link, and the server then sends its joiner "host-gone". Delivered
-//   recipients stay hosted, so a late join on them is still refused with "used".
+//   file can't be read any more) makes every recipient that is waiting,
+//   connecting, checking, declined or failed and not already locked "failed"
+//   with FILE_LOST and `locked`: every later join is refused with "used", and
+//   `hostedLinks` leaves it out. A connecting or checking attempt is only
+//   closed, not refused: the `host` that follows the change drops the link,
+//   and the server then sends its joiner "host-gone". Offered and receiving
+//   recipients are left as they are, because they may need no more reads and
+//   so can still be delivered. `file-lost` also sets `fileLost` on the state,
+//   and while it is set every later update locks a recipient that has left
+//   offered and receiving without a delivery, so one that then ends is locked
+//   too, with FILE_LOST in place of any error it ended with, since its link no
+//   longer works and its card must offer no retry. `reset` clears it. Delivered recipients
+//   stay hosted, so a late join on them is still refused with "used".
 //
 // Effects carry only link IDs, attempt IDs, refusal reasons and the ICE servers from the
 // server's `joined`, which hold TURN credentials: pass them to the peer, never log or keep them. Recipient
@@ -320,7 +328,14 @@ export type Recipient = {
 };
 
 /** Recipients in the order they were added. Link IDs are unique. */
-export type SenderState = { readonly recipients: readonly Recipient[] };
+export type SenderState = {
+  readonly recipients: readonly Recipient[];
+  /**
+   * The handed file was lost (`file-lost`). While set, every update also locks a recipient that has
+   * left offered and receiving without a delivery. `reset` clears it.
+   */
+  readonly fileLost?: true;
+};
 
 export type SenderAction =
   | { type: "add"; link: Link; name: string; email?: string; check?: boolean }
@@ -502,6 +517,43 @@ export function turnLinks(state: SenderState): string[] {
 }
 
 export function update(state: SenderState, action: SenderAction): SenderUpdate {
+  const result = step(state, action);
+  if (action.type === "reset") {
+    return state.fileLost ? { state: initialSenderState, effects: result.effects } : result;
+  }
+  if (action.type !== "file-lost" && !state.fileLost) {
+    return result;
+  }
+  // The lock pass: a recipient that is not offered, receiving or delivered can't be sent the lost
+  // file, so it fails with FILE_LOST, whatever error it had: its link no longer works, and the card
+  // must not offer a retry.
+  const effects = [...result.effects];
+  let changed = false;
+  const recipients = result.state.recipients.map((r): Recipient => {
+    if (
+      r.status === "delivered" ||
+      r.status === "offered" ||
+      r.status === "receiving" ||
+      r.locked
+    ) {
+      return r;
+    }
+    changed = true;
+    if (isActive(r)) {
+      effects.push({ type: "close", linkId: r.linkId });
+    }
+    return { ...reset(r, "failed"), error: FILE_LOST, locked: true };
+  });
+  if (!changed && result.state.fileLost) {
+    return result;
+  }
+  return {
+    state: { recipients: changed ? recipients : result.state.recipients, fileLost: true },
+    effects,
+  };
+}
+
+function step(state: SenderState, action: SenderAction): SenderUpdate {
   if (action.type === "add") {
     if (state.recipients.length >= MAX_LINKS || findRecipient(state, action.link.linkId)) {
       return { state, effects: [] };
@@ -540,19 +592,7 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
     return { state: changed ? { recipients } : state, effects };
   }
   if (action.type === "file-lost") {
-    const effects: SenderEffect[] = [];
-    let changed = false;
-    const recipients = state.recipients.map((r): Recipient => {
-      if (r.status === "delivered" || r.locked) {
-        return r;
-      }
-      changed = true;
-      if (isActive(r)) {
-        effects.push({ type: "close", linkId: r.linkId });
-      }
-      return { ...reset(r, "failed"), error: FILE_LOST, locked: true as const };
-    });
-    return { state: changed ? { recipients } : state, effects };
+    return { state, effects: [] };
   }
   if (action.type === "grants-refused") {
     if (!state.recipients.some((r) => r.relay)) {

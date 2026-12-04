@@ -2202,3 +2202,77 @@ test("file-lost fails and locks every unsent link, closing active ones without a
     { type: "refuse", linkId: idle.linkId, attempt: A, reason: "used" },
   ]);
 });
+
+function withOfferedAndReceiving() {
+  const offered = withRecipient("Anna");
+  const receiving = withRecipient("Erik");
+  let state = initialSenderState;
+  for (const [link, name] of [
+    [offered.link, "Anna"],
+    [receiving.link, "Erik"],
+  ] as const) {
+    state = run(state, { type: "add", link, name }).state;
+  }
+  state = run(
+    state,
+    joined(offered.linkId, A),
+    { type: "channel-open", linkId: offered.linkId },
+    joined(receiving.linkId, B),
+    { type: "channel-open", linkId: receiving.linkId },
+    { type: "accepted", linkId: receiving.linkId },
+  ).state;
+  assert.equal(findRecipient(state, offered.linkId)?.status, "offered");
+  assert.equal(findRecipient(state, receiving.linkId)?.status, "receiving");
+  return { state, offered, receiving };
+}
+
+test("file-lost leaves offered and receiving links alone, and locks one that later ends", () => {
+  const { state, offered, receiving } = withOfferedAndReceiving();
+
+  const result = update(state, { type: "file-lost" });
+  assert.equal(result.state.fileLost, true);
+  assert.deepEqual(result.state.recipients, state.recipients);
+  assert.deepEqual(result.effects, []);
+
+  // Another action keeps the flag and locks the one that ends, with no second file-lost.
+  const dropped = update(result.state, { type: "dropped", linkId: receiving.linkId });
+  const after = findRecipient(dropped.state, receiving.linkId);
+  assert.equal(after?.error, FILE_LOST);
+  assert.equal(after?.locked, true);
+  assert.equal(dropped.state.fileLost, true);
+  assert.equal(findRecipient(dropped.state, offered.linkId)?.status, "offered");
+  assert.equal(update(dropped.state, { type: "server-lost" }).state.fileLost, true);
+  assert.equal(
+    update(dropped.state, { type: "remove", linkId: offered.linkId }).state.fileLost,
+    true,
+  );
+  const refused = update(dropped.state, joined(receiving.linkId, A));
+  assert.equal(refused.state, dropped.state);
+});
+
+test("after file-lost a matching receipt still delivers", () => {
+  const { state, receiving } = withOfferedAndReceiving();
+  const lost = update(state, { type: "file-lost" }).state;
+  const done = update(lost, { type: "receipt", linkId: receiving.linkId, match: true });
+  assert.equal(findRecipient(done.state, receiving.linkId)?.status, "delivered");
+  assert.equal(findRecipient(done.state, receiving.linkId)?.locked, undefined);
+});
+
+test("after file-lost a failed attempt is locked with FILE_LOST, so its card offers no retry", () => {
+  const { state, receiving } = withOfferedAndReceiving();
+  const lost = update(state, { type: "file-lost" }).state;
+  const bad = update(lost, { type: "receipt", linkId: receiving.linkId, match: false });
+  const recipient = findRecipient(bad.state, receiving.linkId);
+  assert.equal(recipient?.status, "failed");
+  assert.equal(recipient?.error, FILE_LOST);
+  assert.equal(recipient?.locked, true);
+});
+
+test("reset clears the file-lost flag, also with no recipients", () => {
+  const { state } = withOfferedAndReceiving();
+  const lost = update(state, { type: "file-lost" }).state;
+  assert.equal(update(lost, { type: "reset" }).state.fileLost, undefined);
+  const empty = update(initialSenderState, { type: "file-lost" }).state;
+  assert.equal(empty.fileLost, true);
+  assert.equal(update(empty, { type: "reset" }).state.fileLost, undefined);
+});
