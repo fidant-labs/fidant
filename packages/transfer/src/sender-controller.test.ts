@@ -11,6 +11,7 @@ import {
   type SenderPayload,
 } from "./sender-controller.ts";
 import {
+  acceptingChannel,
   type FakePeer,
   type Fakes,
   fakes,
@@ -18,7 +19,14 @@ import {
   openInfo,
   silentChannel,
 } from "./sender-fakes.ts";
-import { RECIPIENT_OUTDATED, type Recipient, type SenderAction } from "./sender-state.ts";
+import {
+  CHECK_DIFFERS,
+  CHECK_EXPIRED,
+  CHECK_TIMEOUT_MS,
+  RECIPIENT_OUTDATED,
+  type Recipient,
+  type SenderAction,
+} from "./sender-state.ts";
 import type { SignalingClose } from "./signaling-client.ts";
 
 const options = (f: ReturnType<typeof fakes>) => ({
@@ -133,7 +141,7 @@ const added = (h: Harness) => {
 
 test("a capability the controller doesn't implement yet throws", () => {
   const f = fakes();
-  assert.throws(() => createSenderController({ ...options(f), capabilities: ["check"] }));
+  assert.throws(() => createSenderController({ ...options(f), capabilities: ["email"] }));
 });
 
 test("it hosts an added link once the socket opens", async () => {
@@ -652,4 +660,168 @@ test("a signal key that fails drops the attempt", async (t) => {
   assert.deepEqual(h.actions().at(-1), { type: "dropped", linkId });
   assert.deepEqual(h.sent.at(-1), { t: "refuse", link: linkId, attempt: A1, reason: "drop" });
   assert.deepEqual(rejections, []);
+});
+
+// The safety number.
+
+const checked = (h: Harness) => {
+  const linkId = h.controller.add("Ada", { check: true });
+  assert.ok(linkId);
+  return linkId;
+};
+
+const secretOf = (h: Harness) => {
+  const secret = h.recipient()?.secret;
+  assert.ok(secret);
+  return secret;
+};
+
+test("a check link's peer is made with check on, a plain link's with it off", async (t) => {
+  const h = start(t, { capabilities: ["check"] });
+  h.open();
+  const linkId = checked(h);
+  assert.equal((await h.join(linkId, A1)).check, true);
+  const plain = h.controller.add("Bo");
+  assert.ok(plain);
+  assert.equal((await h.join(plain, A1)).check, false);
+});
+
+test("a check link needs the check capability", (t) => {
+  const h = start(t);
+  assert.throws(() => h.controller.add("Ada", { check: true }));
+  assert.equal(h.controller.state().recipients.length, 0);
+});
+
+test("the safety number is reported for the link's current connection only", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo("direct", 65536, "123 456"));
+  await settle();
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "check-number"),
+    [{ type: "check-number", linkId, number: "123 456" }],
+  );
+  assert.equal(h.recipient()?.status, "checking");
+
+  const second = h.controller.add("Bo", { check: true });
+  assert.ok(second);
+  const late = await h.join(second, A1);
+  let give: (number: string) => void = () => {};
+  const number = new Promise<string>((resolve) => {
+    give = resolve;
+  });
+  late.onOpen?.(silentChannel(), { ...openInfo("direct", 65536, "x"), checkNumber: number });
+  h.controller.remove(second);
+  give("654 321");
+  await settle();
+  assert.equal(
+    h.events().some((e) => e.type === "check-number" && e.linkId === second),
+    false,
+  );
+});
+
+test("both confirming the safety number checks the link, then offers the file", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", true),
+    openInfo("direct", 65536, "1"),
+  );
+  await settle();
+  assert.equal(h.recipient()?.status, "checking", "nothing goes on before the sender confirms");
+  h.controller.confirm(linkId, true);
+  await settle(40);
+  const entry = h.log.find((e) => e.kind === "change" && e.action.type === "checked");
+  assert.ok(entry?.kind === "change");
+  assert.deepEqual(entry.action, { type: "checked", linkId });
+  assert.equal(entry.recipient?.status, "offered");
+  assert.deepEqual(
+    h
+      .actions()
+      .map((a) => a.type)
+      .filter((type) => ["channel-open", "checked", "accepted"].includes(type)),
+    ["channel-open", "checked", "accepted"],
+  );
+});
+
+test("the recipient saying the numbers differ ends the attempt as check-differs", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", false),
+    openInfo("direct", 65536, "1"),
+  );
+  await settle(40);
+  assert.deepEqual(h.actions().at(-1), { type: "check-differs", linkId });
+  assert.equal(h.recipient()?.status, "waiting");
+  assert.equal(h.recipient()?.error, CHECK_DIFFERS);
+  assert.equal(peer.closed, true);
+});
+
+test("the channel closing after the sender said the numbers differ is check-differs, not a drop", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo("direct", 65536, "1"));
+  h.controller.confirm(linkId, false);
+  await settle();
+  peer.onClose?.("channel-closed");
+  await settle();
+  const types = h.actions().map((a) => a.type);
+  assert.ok(types.includes("check-differs"));
+  assert.equal(types.includes("dropped"), false);
+  assert.equal(h.recipient()?.error, CHECK_DIFFERS);
+});
+
+test("a safety number not confirmed within CHECK_TIMEOUT_MS times out as CHECK_EXPIRED", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo("direct", 65536, "1"));
+  await settle();
+  t.mock.timers.tick(CHECK_TIMEOUT_MS - 1);
+  assert.equal(h.recipient()?.status, "checking");
+  t.mock.timers.tick(1);
+  assert.deepEqual(h.actions().at(-1), { type: "timeout", linkId });
+  assert.equal(h.recipient()?.error, CHECK_EXPIRED);
+  assert.equal(
+    h.events().some((e) => e.type === "timeout"),
+    false,
+    "the check deadline emits no timeout event",
+  );
+});
+
+test("a text with the check on is not refused at channel open, only once both confirmed", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload, text: true });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", true),
+    openInfo("direct", 16384, "1"),
+  );
+  await settle();
+  assert.equal(h.recipient()?.status, "checking");
+  assert.equal(
+    h.actions().some((a) => a.type === "unsendable"),
+    false,
+  );
+  h.controller.confirm(linkId, true);
+  await settle(40);
+  assert.deepEqual(
+    h
+      .actions()
+      .map((a) => a.type)
+      .filter((type) => ["checked", "unsendable"].includes(type)),
+    ["checked", "unsendable"],
+  );
 });

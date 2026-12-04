@@ -22,14 +22,17 @@
 //   `restart` effect calls the peer's `rejoined`, and a drop is a plain `dropped`. Without it
 //   (the `fidant` command, whose node-datachannel can't restart ICE) every join says
 //   `restarts: false`, a drop the sender sees first asks the recipient's page to join again as
-//   a new attempt (`dropped` with `rejoin`), and `rejoined` is never called. The other
-//   capabilities name what the page does that the controller does not yet; passing one throws.
+//   a new attempt (`dropped` with `rejoin`), and `rejoined` is never called. "check" lets `add`
+//   ask for the safety number: the controller reports it (`check-number`) and the transfer
+//   waits for both people to confirm it. The other capabilities name what the page does that
+//   the controller does not yet; passing one throws.
 //
 // Seams: `createPeer`, `rtc`, `setupTimeoutMs` and `rehostAfterMs`. Browser-neutral: no Node
 // module and no DOM-only global.
 //
 // Nothing here logs or emits the payload, a file name, the secret text or a key. Events carry
-// link IDs, paths, reasons and server error codes only; resume tokens stay in memory.
+// link IDs, paths, reasons, server error codes and a check's safety number only, which the
+// caller shows and never sends or logs; resume tokens stay in memory.
 
 import type { ClientMessage, ConnectionPath, IceServer, ServerMessage } from "@fidant/protocol";
 import { deriveSignalKey } from "./keys.ts";
@@ -38,6 +41,7 @@ import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from
 import { sendFile } from "./send-file.ts";
 import {
   armedLinks,
+  CHECK_TIMEOUT_MS,
   findRecipient,
   hostedLinks,
   initialSenderState,
@@ -52,11 +56,11 @@ import {
 import { REHOST_AFTER_MS, type SignalingClient } from "./signaling-client.ts";
 import { MAX_TEXT_BYTES, textFitsOneChunk } from "./text-secret.ts";
 
-/** What a sender can do beyond the plain transfer. The controller implements only "restarts" so far. */
+/** What a sender can do beyond the plain transfer. The controller implements only "restarts" and "check" so far. */
 export const ALL_CAPABILITIES = ["restarts", "check", "email", "reset"] as const;
 export type Capability = (typeof ALL_CAPABILITIES)[number];
 
-const IMPLEMENTED: readonly Capability[] = ["restarts"];
+const IMPLEMENTED: readonly Capability[] = ["restarts", "check"];
 
 // What each sender action and message needs, for the parity check (apps/cli/src/parity.test.ts):
 // null for what every sender does through this controller, or the capability a sender needs
@@ -109,7 +113,10 @@ export type RelayPolicy = "refused" | "on-stall" | "allowed";
 /** What the recipients get: the File, a promise of its SHA-256, and the sender's own name for META. */
 export type SenderPayload = { file: File; sha256: Promise<Uint8Array>; from: string };
 
-/** What happened, for a caller that shows it. Never a key, a token, a file name or content. */
+/**
+ * What happened, for a caller that shows it. Never a key, a token, a file name or content. A
+ * `check-number` is derived from both sides' certificates: show it, never send or log it.
+ */
 export type SenderEvent =
   | { type: "socket-open" }
   | { type: "socket-closed"; code: number; byClient: boolean }
@@ -117,14 +124,16 @@ export type SenderEvent =
   | { type: "peer-closed"; linkId: string; reason: PeerCloseReason; name?: string }
   | { type: "path"; linkId: string; path: ConnectionPath }
   | { type: "timeout"; linkId: string }
-  | { type: "server-error"; code: string };
+  | { type: "server-error"; code: string }
+  /** The safety number of a check link's current connection, for both people to compare. */
+  | { type: "check-number"; linkId: string; number: string };
 
 export type SenderControllerOptions = {
   /** The connected signaling client. The controller subscribes to it at once and closes it in close(). */
   signaling: SignalingClient;
   /** Like https://fidant.se. Links are built on it. */
   origin: string;
-  /** Whether the payload is a secret text, sent as the page sends one with its check off. */
+  /** Whether the payload is a secret text, sent as the page sends one. */
   text: boolean;
   /** The payload, read when a channel opens. Without one the attempt ends as a drop. */
   payload(): SenderPayload | undefined;
@@ -145,12 +154,17 @@ export type SenderControllerOptions = {
 
 export type SenderController = {
   state(): SenderState;
-  /** Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. */
-  add(name: string): string | undefined;
+  /**
+   * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit.
+   * `check` asks for the safety number, and needs the "check" capability.
+   */
+  add(name: string, options?: { check?: boolean }): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
+  /** The sender's own verdict on a link's safety number; does nothing without an open check. */
+  confirm(linkId: string, matches: boolean): void;
   /**
    * Ends every connection, forgets every resume token and closes the signaling client. Resolves
    * when the client's close does, which may never happen: a caller that waits caps the wait.
@@ -168,7 +182,12 @@ type Connection = {
   relayed?: Promise<void>;
   /** A `left` waiting for `relayed`; a `joined` for the link applies it first. */
   pendingLeft?: () => void;
+  /** Fires `timeout` if the data channel has not opened in time, and later the check deadline. */
   deadline?: ReturnType<typeof setTimeout>;
+  /** With the safety number on: the sender's own verdict, from `confirm`. */
+  confirm?: (matches: boolean) => void;
+  /** What the sender said about the safety number, once they said it. */
+  said?: boolean;
   pathSent?: boolean;
   /** Resolves once the path was read and reported, so the socket can close after it. */
   pathDone?: Promise<void>;
@@ -299,7 +318,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       attempt,
       signalKey,
       iceServers,
-      check: false,
+      check: recipient.check === true,
       ...(options.rtc && { rtc: options.rtc }),
       onPath,
       // Only for the link's current connection: a replaced one has nothing left to recover.
@@ -340,9 +359,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
         clearTimeout(connection.deadline);
         const pathDone = info.path.then(onPath);
         connection.pathDone = pathDone;
-        // As the page with its check off: judged by the longest text, so a refusal says
-        // nothing about this text's length, and nothing is sent, not even INIT.
-        if (text && !textFitsOneChunk(info.maxMessageSize)) {
+        // Judged by the longest text, so a refusal says nothing about this text's length, and
+        // nothing is sent, not even INIT. With the check on, sendFile refuses after both
+        // confirmed instead (`too-small`), so a link's holder can't tell a secret from a file
+        // before that.
+        if (text && !info.check && !textFitsOneChunk(info.maxMessageSize)) {
           // Report the path first, as for a receipt: without the menu the run closes the
           // signaling socket right after this refusal, which would cut the `path` message off.
           // Only while this connection is still the link's: a join again can have started a new
@@ -360,6 +381,24 @@ export function createSenderController(options: SenderControllerOptions): Sender
           dispatch({ type: "dropped", linkId });
           return;
         }
+        const confirm = info.check
+          ? new Promise<boolean>((resolve) => {
+              connection.confirm = resolve;
+            })
+          : undefined;
+        if (confirm) {
+          // Shown to the sender only: never sent or logged.
+          void info.checkNumber.then((number) => {
+            if (connections.get(linkId) === connection) {
+              emit({ type: "check-number", linkId, number });
+            }
+          });
+          connection.deadline = setTimeout(() => {
+            if (connections.get(linkId) === connection) {
+              dispatch({ type: "timeout", linkId });
+            }
+          }, CHECK_TIMEOUT_MS);
+        }
         sendFile({
           channel,
           maxMessageSize: info.maxMessageSize,
@@ -370,6 +409,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
           sha256: payload.sha256,
           signal: connection.abort.signal,
           ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+          ...(confirm && {
+            confirm,
+            onChecked: () => {
+              clearTimeout(connection.deadline);
+              dispatch({ type: "checked", linkId });
+            },
+          }),
           onAccepted: () => dispatch({ type: "accepted", linkId }),
           onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
         }).then(
@@ -378,6 +424,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
               // Report the path before the socket closes, as the page does for a short transfer.
               await connection.pathDone;
               dispatch({ type: "receipt", linkId, match: result.match });
+            } else if (result.type === "check-differs") {
+              dispatch({ type: "check-differs", linkId });
             } else if (result.type === "declined") {
               dispatch({ type: "declined", linkId });
             } else if (result.type === "too-small") {
@@ -414,6 +462,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
             linkId,
             older: reason === "outdated" ? "sender" : "recipient",
           });
+          return;
+        }
+        // After "It differs" the recipient closes the channel as it should.
+        if (connection.said === false) {
+          dispatch({ type: "check-differs", linkId });
           return;
         }
         // Without restarts, once the channel opened, the reducer asks the recipient's page to
@@ -620,10 +673,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
 
   return {
     state: () => state,
-    add(name) {
+    add(name, { check = false } = {}) {
+      if (check && !options.capabilities.includes("check")) {
+        throw new Error("a check link needs the check capability");
+      }
       const link = createLink(origin);
       // Hosts the new link: dispatch hosts on any change to the hosted links.
-      dispatch({ type: "add", link, name });
+      dispatch({ type: "add", link, name, check });
       return findRecipient(state, link.linkId) ? link.linkId : undefined;
     },
     remove(linkId) {
@@ -634,6 +690,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
       // The reducer grants the asking link, hosts it with `turnLinks` and refuses the waiting
       // attempt with "turn", so the recipient's page joins again with the relay.
       dispatch({ type: "allow", linkId });
+    },
+    confirm(linkId, matches) {
+      const connection = connections.get(linkId);
+      if (connection) {
+        connection.said = matches;
+        connection.confirm?.(matches);
+      }
     },
     close() {
       if (closing) {
