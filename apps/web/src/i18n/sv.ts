@@ -62,11 +62,11 @@ export const sv: { technical: Technical } = {
         {
           heading: "Att lämna över en fil till webbläsaren",
           body: [
-            "Med fidant --browser <fil> lämnar kommandot i stället över den filen till sidan Skicka en fil i din standardwebbläsare. Innan det delar ut filen frågar det vår webbplats en gång vilka versioner av kommandot sidan fungerar med, och avslutas om det är för gammalt. Den förfrågan innehåller inget av filen, dess namn eller värdet. Utöver den pratar kommandot inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen och byter värdet mot ett nytt, som kommandot gör bara för den här sidan och som aldrig hamnar i en adress, så värdet i adressen fungerar bara en gång. Sedan hämtar sidan filen från den porten med det nya värdet och skickar den som om du hade valt den själv. Kommandot svarar bara Fidants sida, bara med det nya värdet och bara en gång, och avslutas sedan.",
-            "Om du väljer en fil, lägger till en mottagare eller börjar skicka något nytt innan filen har kommit fram behåller sidan ditt val och, när den har fått det nya värdet, säger till kommandot, och kommandot avslutas och säger att skicka-sidan gick vidare utan filen. Hade filen redan börjat skickas varnar det också för att någon annan på den här datorn kan ha tagit en del av den om du inte valde något annat på sidan. Eftersom du gjorde det kan du bortse från varningen. Hade kommandot redan skickat hela filen säger det i stället att det har lämnat över filen, men sidan behåller filen du valde. Används värdet i adressen en andra gång avslutas kommandot och säger det, eftersom någon annan kan ha använt det. Det avslutas också efter 5 anrop med fel värde eller utan värde, eller efter 10 minuter. Andra anrop som inte hör dit, till exempel från en annan webbplats, räknas aldrig in bland de 5.",
+            "Med fidant --browser <fil> lämnar kommandot i stället över den filen till sidan Skicka en fil i din standardwebbläsare. Innan det delar ut filen frågar det vår webbplats en gång vilka versioner av kommandot sidan fungerar med, och avslutas om det är för gammalt. Den förfrågan innehåller inget av filen, dess namn eller värdet. Utöver den pratar kommandot inte med någon av våra servrar. Det delar ut filen på 127.0.0.1, en adress som bara din egen dator når, och öppnar sidan med ett portnummer och ett slumpmässigt värde på 32 byte efter tecknet #, som webbläsare aldrig skickar till oss. Sidan tar genast bort dem ur adressen och byter värdet mot ett nytt, som kommandot gör bara för den här sidan och som aldrig hamnar i en adress, så värdet i adressen fungerar bara en gång. Sedan läser sidan filen från den porten med det nya värdet, del för del när den behöver dem, och skickar den som om du hade valt den själv. Den läser högst 4 MiB av filen för varje läsning och sparar den aldrig i webbläsarens profil, så webbläsaren har ingen kopia av den att spara. Kommandot svarar bara Fidants sida och bara med det nya värdet. Det fortsätter att köras medan sidan håller filen, eftersom kontrollsumman och varje mottagares överföring läser filen från det, och avslutas när sidan släpper den: när du stänger fliken, laddar om den, börjar skicka något nytt eller väljer en annan fil. Låt därför kommandot köras tills du är klar med filen. Stoppar du det tidigare säger sidan att kommandot har avslutats, och en överföring som pågår misslyckas.",
+            "Om du väljer en fil, lägger till en mottagare eller börjar skicka något nytt innan sidan har tagit emot filen behåller sidan ditt val och, när den har fått det nya värdet, säger till kommandot, och kommandot avslutas och säger att skicka-sidan gick vidare utan filen. Hade sidan redan börjat ta emot filen varnar kommandot också för att någon annan på den här datorn kan ha tagit en del av den om du inte valde något annat på sidan. Eftersom du gjorde det kan du bortse från varningen. Används värdet i adressen en andra gång avslutas kommandot och säger det, eftersom någon annan kan ha använt det. Det avslutas också efter 5 anrop med fel värde eller utan värde, eller efter 10 minuter om ingen sida har tagit emot filen. Andra anrop som inte hör dit, till exempel från en annan webbplats, räknas aldrig in bland de 5.",
             "Safari låter inte en sida på fidant.se nå 127.0.0.1, så den kan inte ta emot filen, och sidan säger det. Webbläsaren och filen måste finnas på samma dator, så det fungerar inte över SSH. Våra tester kör det mot en lokal kopia av Fidant i Chromium och Firefox, och i WebKit kontrollerar de Safaris meddelande. Chrome, och Firefox i vårt test av en Firefox 159-version, frågar först om fidant.se får komma åt andra appar och tjänster på den här enheten. Välj Tillåt, annars kommer filen inte fram och kommandot väntar tills det stoppas. Att välja Blockera i Chrome, privata fönster, den vanliga versionen av Firefox, andra webbläsare och Windows är ännu inte testat.",
-            "Det lämnar spår i din webbläsare. Sidan läser in hela filen i flikens minne innan den skickar den, och en stor fil kan webbläsaren spara som kopia på disken i sin profil tills sidan släpper den eller webbläsaren startas om. Webbläsarens historik sparar troligen adressen som kommandot öppnade, med ett värde som slutar fungera när sidan har bytt ut det mot det nya, vilket i Chrome och Firefox sker när åtkomsten har tillåtits (i Safari, och om du väljer Blockera, fungerar det tills kommandot stoppas). Det nya värdet finns i flikens minne medan sidan hämtar filen eller, om du valde något annat först, tills sidan har sagt till kommandot. I vårt test frågade Chrome inte igen när åtkomsten väl hade tillåtits, och vår Firefox-version frågade varje gång om inte rutan för att komma ihåg valet för webbplatsen var ikryssad.",
-            "Medan programmet som öppnar webbläsaren körs kan andra användare på samma dator läsa adressen med värdet i listan över program som körs, och skulle kunna använda det innan sidan har bytt ut det och hämta filen. Då får din sida ingen fil, och om kommandot fortfarande körs avslutas det och säger att adressen användes två gånger. De skulle också kunna hämta bara en del av filen och sedan stoppa kommandot innan din sida har bytt ut värdet, genom att säga att sidan gick vidare eller med 5 fel värden, och då ser kommandot aldrig att adressen används två gånger. Om filen hade börjat skickas när kommandot avslutas för att sidan gick vidare, efter 5 anrop med fel värde eller utan värde eller efter 10 minuter, säger det därför också att någon annan på den här datorn kan ha tagit en del av den: när sidan gick vidare om du inte valde något annat på sidan, och efter 10 minuter om din sida inte visade filen. Det kan inte säga hur mycket de tog. I Safari, och om du väljer Blockera, byter sidan aldrig ut värdet, så det fungerar tills kommandot stoppas, och sidan kan inte avslöja att någon annan har använt det först. En annan användare på samma dator skulle också kunna köra ett eget program på 127.0.0.1 och få dig att öppna en adress till Skicka en fil som pekar på det. Sidan skulle då visa deras fil som den du valde, och skicka den om du fortsatte. I Safari når sidan inte heller deras program, så ingen fil kommer fram. Det godtar vi tills vidare, så kontrollera filens namn och storlek innan du skickar.",
+            "Det lämnar spår i din webbläsare. Sidan läser de delar av filen den behöver, högst 4 MiB åt gången för kontrollsumman och 48 KiB för varje överföring, behåller ingen referens till en del när den har använt den och håller svaren utanför webbläsarens cache, så webbläsaren sparar ingen kopia av filen i sin profil. En fil på 4 MiB eller mindre kan finnas hel i flikens minne. Webbläsarens historik sparar troligen adressen som kommandot öppnade, med ett värde som slutar fungera när sidan har bytt ut det mot det nya, vilket i Chrome och Firefox sker när åtkomsten har tillåtits (i Safari, och om du väljer Blockera, fungerar det tills kommandot stoppas). Det nya värdet finns i flikens minne medan sidan håller filen eller, om du valde något annat först, tills sidan har sagt till kommandot. I vårt test frågade Chrome inte igen när åtkomsten väl hade tillåtits, och vår Firefox-version frågade varje gång om inte rutan för att komma ihåg valet för webbplatsen var ikryssad. Det såg vi innan sidan läste filen i delar; om Firefox frågar igen under en lång överlämning, utan att rutan är ikryssad, är ännu inte testat.",
+            "Medan programmet som öppnar webbläsaren körs kan andra användare på samma dator läsa adressen med värdet i listan över program som körs, och skulle kunna använda det innan sidan har bytt ut det och hämta filen. Då får din sida ingen fil, och om kommandot fortfarande körs avslutas det och säger att adressen användes två gånger. De skulle också kunna ta emot filen, läsa en del av den och sedan stoppa kommandot innan din sida har bytt ut värdet, genom att säga att sidan gick vidare eller med 5 fel värden, och då ser kommandot aldrig att adressen används två gånger. Om filen hade börjat skickas, vilket den gör så snart en sida tar emot den, när kommandot avslutas för att sidan gick vidare eller efter 5 anrop med fel värde eller utan värde, säger det därför också att någon annan på den här datorn kan ha tagit en del av den: när sidan gick vidare om du inte valde något annat på sidan. Det kan inte säga hur mycket de tog. Så snart någon tar emot filen säger kommandot att det har lämnat över filen till sidan som bad om den, och att någon annan kan ha tagit den om din webbläsare inte visar den. I Safari, och om du väljer Blockera, byter sidan aldrig ut värdet, så det fungerar tills kommandot stoppas, och sidan kan inte avslöja att någon annan har använt det först. En annan användare på samma dator skulle också kunna köra ett eget program på 127.0.0.1 och få dig att öppna en adress till Skicka en fil som pekar på det. Sidan skulle då visa deras fil som den du valde, och skicka den om du fortsatte. I Safari når sidan inte heller deras program, så ingen fil kommer fram. Det godtar vi tills vidare, så kontrollera filens namn och storlek innan du skickar.",
           ],
         },
         {
@@ -74,7 +74,7 @@ export const sv: { technical: Technical } = {
           body: [
             "När du skickar en fil: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas, upp till en sekund efter att du avslutat eller stoppat det, efter att det har kraschat eller, med --print-links, efter att den sista mottagaren är klar, medan det stänger sin anslutning till vår server. När en mottagares anslutning öppnas: ett slumpmässigt värde från signalservern för den länken, bara i kommandots minne och aldrig utskrivet, så att kommandot kan ta tillbaka sin plats om dess anslutning till den servern bryts. Ett nytt ersätter det varje gång kommandot tar tillbaka sin plats. Det finns kvar tills kommandots nästa anslutning till servern använder det, länken ansluter igen eller kommandot avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. På en Mac: en länk du delade med s, i minnet hos programmet som öppnar delningsmenyn tills du stänger menyn utan att välja, appen du valde har skickat den eller du avbryter där, eller du avslutar kommandots meny, högst 10 minuter (om kommandot dödas innan det hinner stänga det, inom en sekund efter), och där du skickade den, så länge den appen eller enheten behåller den. Med --print-links de utskrivna länkarna, med de namn du angav med --to eller skrev efter +, i den pipe eller fil de gick till, så länge det som läser eller sparar dem behåller dem. När menyn stängs sparar terminalen bara varje mottagares namn och hur det gick, aldrig en länk; utan menyn gäller samma sak för raderna som det skriver till stderr, som börjar med varje namn du angav med --to eller skrev efter +, vart stderr än går, till exempel till loggen för ett CI-jobb. Ett namn du skriver efter + visas i terminalen, som sparar det, men det finns varken i skalets historik eller i listan över program som körs.",
             "När du skickar med fidant --secret: samma sak, förutom att hemligheten inte ingår i kommandoraden, så den finns varken i skalets historik eller i listan över program som körs, utom en sen del av en inklistrad text (se nedan). Om du skickade den via en pipe, till exempel pass show db | fidant --secret --print-links, sparar historiken det kommandot, men inte hemligheten, och programmet som skrev den, eller filen du läste med <, behåller sina egna spår. Hemligheten finns i kommandots minne tills det avslutas. Den dolda inmatningen visar inget den läser. Om du klistrar in en lång hemlighet i en terminal som inte markerar inklistringar, visas en del som kommer efter att inmatningen har avslutats, till exempel över en långsam anslutning eller efter att du stoppat kommandot, på skärmen och kan nå skalet, och med det skalets historik. Skicka därför en hemlighet på flera rader via en pipe.",
-            "När du kör fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs. I kommandots minne tills det avslutas: filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan det skickar filen bitar av den, där den sista hålls kvar tills filen visat sig oförändrad.",
+            "När du kör fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs. I kommandots minne tills det avslutas: filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan sidan håller filen bitar av de delar den läser, där varje dels sista bit hålls kvar tills filen visat sig oförändrad. Det avslutas när sidan släpper filen.",
             "Kommandot skriver inget till disk och loggar inget utöver det det skriver ut. Om du installerade det från dess release-paket behåller npm:s cache på din dator paketen tills du rensar den, och npm:s logg behåller installationens kommandorad och arbetskatalog tills npm har skrivit 10 nyare loggar och körs igen. Mappen där du packade upp paketet och körde npm ci behåller kommandot och paketen som npm lade där tills du raderar den.",
             "Om du installerade det med Homebrew behåller Homebrews nedladdningscache kommandots paket och paketen som npm hämtade, och dess loggar behåller installationens utdata, båda tills brew cleanup körs, vilket brew install och brew upgrade också gör då och då. Homebrew behåller sin kopia av vår tap, med formelns historik, tills du tar bort den med brew untap, och dess förtroendelista behåller kommandots namn tills du avinstallerar det eller kör brew untrust. Kommandot och dess paket ligger kvar tills du avinstallerar det, och en äldre version tills brew cleanup körs.",
           ],
@@ -205,6 +205,18 @@ export const sv: { technical: Technical } = {
           "Filen eller den delade hemligheten sparas inte på vägen, så en länk fungerar bara medan avsändarens sida är öppen. När den stängs glömmer vår server dess länkar inom en minut.",
         ],
       },
+      request: {
+        heading: "Att be om en fil",
+        body: [
+          "Sidan Be om en fil vänder på länken. Mottagarens sida gör en förfrågningslänk av formen https://fidant.se/a/<länk-ID>#<publik nyckel> och väntar på den, och den som har länken, till exempel ett CI-jobb, skickar en fil eller en hemlighet till den. Inget vi har släppt svarar på en förfrågan ännu: kommandot fidant kommer att göra det.",
+          "Sidan gör ett eget nyckelpar, vars privata nyckel webbläsaren inte låter den läsa ut. Delen efter # är bara den publika nyckeln, så förfrågningslänken innehåller ingen hemlighet. Avsändaren gör ett eget nyckelpar och skickar sin publika nyckel till sidan via vår server, okrypterad, före alla andra uppkopplingsmeddelanden. Sedan räknar båda sidor fram samma hemlighet ur sin egen privata nyckel och den andras publika, med ECDH och HKDF-SHA-256, och därifrån går överföringen som med vilken länk som helst. Vår server skickar vidare avsändarens publika nyckel, men kan inte räkna fram hemligheten ur de två publika nycklarna.",
+          "Vår server håller kvar sidans förfrågan tills en avsändare ansluter till länken, utan tidsgräns, så länge sidans anslutning är öppen. Under tiden sparar den länk-ID:t, ett slumpat försöks-ID och hur många sidor som väntar från den IP-adressen, och den loggar en rad om att en sida väntar, med de 6 första tecknen i länk-ID:t. Förfrågan finns bara i fliken: stänger eller laddar du om den tar förfrågan slut, och likaså om webbläsaren söver fliken i bakgrunden.",
+          "Sidan svarar den första avsändare som ansluter utan att fråga dig, så den avsändaren får veta dina IP-adresser från uppkopplingen, och att sidan är öppen, vem den än är. Den som kan läsa förfrågningslänken kan ansluta först och skicka en egen fil till dig. Ladda ner och Visa kräver fortfarande ditt klick.",
+          "Därefter kopplar sidan bara ihop sig med den avsändarens nyckel. En annan nyckel får inget svar, och sidan säger att en annan avsändare svarade. Om jobbet som skickar filen till dig kördes igen, med en ny nyckel, släpper Vänta på en ny avsändare in det.",
+          "Ett jobb som skickar kan skriva ut ett fingeravtryck av sin nyckel, 22 tecken långt. Klistra in det på sidan, så säger sidan om avsändaren den är ansluten till är just det jobbet. Så länge det inte stämmer, eller bara en del av det finns där, är Ladda ner och Visa avstängda. Utan fingeravtrycket skulle en fientlig server, eller någon som läst förfrågningslänken, kunna ta jobbets plats utan att det syns. Inte ens då skulle de kunna läsa jobbets fil, eftersom jobbets hemlighet beror på båda publika nycklarna.",
+          "Namnet som avsändaren ger sig själv kontrolleras inte. När filen eller hemligheten har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
+        ],
+      },
       secret: {
         heading: "Att dela en hemlighet",
         body: [
@@ -236,7 +248,7 @@ export const sv: { technical: Technical } = {
         heading: "Själva webbplatsen",
         body: [
           "Webbplatsen levereras bara över HTTPS, och webbläsare får besked om att aldrig använda vanlig HTTP för den. Att skicka och ta emot går inte utan en säker anslutning.",
-          "En Content Security Policy låter sidorna hämta kod, stilar och typsnitt bara från vår egen webbplats och ansluta bara till vår egen webbplats och vår servers egen adress, och hindrar andra webbplatser från att visa dem i en ram. Skicka-sidan, på svenska eller engelska, får också ansluta till hooks.slack.com, för ”Posta i #kanal”. Sidan Skicka en fil, på svenska eller engelska, när den öppnas genom att sidan läses in (adressen som kommandot fidant öppnar, eller den svenska adress som en svensk webbläsare skickas vidare till), får också ansluta till 127.0.0.1 på din egen dator, och en sida du går vidare till därifrån utan att läsa in om behåller det. Den använder 127.0.0.1 bara för att hämta en fil som kommandot lämnar över och för att säga till kommandot när du har valt något annat, men regeln skulle låta vår kod på den sidan nå vilken tjänst som helst på din egen dator som svarar på sådana anrop. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
+          "En Content Security Policy låter sidorna hämta kod, stilar och typsnitt bara från vår egen webbplats och ansluta bara till vår egen webbplats och vår servers egen adress, och hindrar andra webbplatser från att visa dem i en ram. Skicka-sidan, på svenska eller engelska, får också ansluta till hooks.slack.com, för ”Posta i #kanal”. Sidan Skicka en fil, på svenska eller engelska, när den öppnas genom att sidan läses in (adressen som kommandot fidant öppnar, eller den svenska adress som en svensk webbläsare skickas vidare till), får också ansluta till 127.0.0.1 på din egen dator, och en sida du går vidare till därifrån utan att läsa in om behåller det. Den använder 127.0.0.1 bara för att läsa en fil som kommandot lämnar över och för att säga till kommandot när du har valt något annat, men regeln skulle låta vår kod på den sidan nå vilken tjänst som helst på din egen dator som svarar på sådana anrop. Det finns inga cookies, inga skript från tredje part och ingen spårning.",
           "WebSocketen för uppkopplingen nekar anslutningar som öppnas från andra webbplatser. Gränser skyddar servern mot överbelastning: antal anslutningar totalt och per adress, meddelanden per anslutning, kopplingar per länk, länkar per avsändare och storleken på varje meddelande.",
         ],
       },
@@ -246,6 +258,7 @@ export const sv: { technical: Technical } = {
           "Länken är nyckeln. Den som får tag på en länk kan öppna filen eller den delade hemligheten bakom den tills länken har använts. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
+          "En förfrågningslänk från sidan Be om en fil innehåller ingen nyckel, men den som läser den kan skicka en egen fil till dig, och den första avsändare som ansluter får veta dina IP-adresser och att sidan är öppen. En fientlig server kan göra detsamma genom att byta ut avsändarens nyckel. Bara det valfria fingeravtrycket för nyckeln visar om avsändaren är den du väntar dig.",
           "Den andra webbläsaren ser din IP-adress. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser också när överföringen sker och ungefär hur stor filen är. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. Om en överförings anslutning bryts och mottagarens sida frågar vår server igen ser servern det också, och när. Om en sidas anslutning till vår server bryts och sidan tar tillbaka sin plats ser servern att den nya IP-adressen hör till samma överföring. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida. Så vår server får veta vem som skickar till vem, men inte vad.",
           "Skadlig kod på någon av datorerna kan läsa filen innan den krypteras eller efter att den dekrypterats.",
           "När mottagaren kopierar en delad hemlighet hamnar den i enhetens urklipp, där urklippshistorik, synkning av urklippet till andra enheter och andra appar kan läsa den. När en delad hemlighet väl har visats kan Fidant inte nå den: den går varken att ta tillbaka eller radera.",
@@ -316,7 +329,7 @@ export const sv: { technical: Technical } = {
       ],
       signaling: [
         "Signalering",
-        "Att skicka meddelandena för uppkopplingen mellan två webbläsare innan de når varandra. WebRTC lämnar det till appen. Fidant skickar dem via vår server, krypterade så att servern inte kan läsa eller ändra dem.",
+        "Att skicka meddelandena för uppkopplingen mellan två webbläsare innan de når varandra. WebRTC lämnar det till appen. Fidant skickar dem via vår server, krypterade så att servern inte kan läsa eller ändra dem, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
       ],
       websocket: [
         "WebSocket",
@@ -328,7 +341,7 @@ export const sv: { technical: Technical } = {
       ],
       balancer: [
         "Lastbalanserare",
-        "En tjänst som tar emot anslutningarna till en server och skickar dem vidare. Vår server står bakom en från AWS. Den dekrypterar anslutningen och ser därför vad sidorna och vår server skickar till varandra. Uppkopplingsmeddelandena förblir krypterade.",
+        "En tjänst som tar emot anslutningarna till en server och skickar dem vidare. Vår server står bakom en från AWS. Den dekrypterar anslutningen och ser därför vad sidorna och vår server skickar till varandra. Uppkopplingsmeddelandena förblir krypterade, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
       ],
       sdp: [
         "Erbjudande och svar",
@@ -372,7 +385,7 @@ export const sv: { technical: Technical } = {
       ],
       fragment: [
         "Fragment",
-        "Delen av en adress efter tecknet #. Webbläsare skickar den inte till servrar när de öppnar adressen, så det är där länken har sin hemlighet.",
+        "Delen av en adress efter tecknet #. Webbläsare skickar den inte till servrar när de öppnar adressen, så det är där länken har sin hemlighet. En förfrågningslänk har bara en publik nyckel där, och den är ingen hemlighet.",
       ],
       padme: [
         "Padmé",
@@ -402,7 +415,7 @@ export const sv: { technical: Technical } = {
       rows: [
         [
           "Vår server eller vårt värdföretag läser filen",
-          "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för kommandot fidant, se /sv/appar/cli).",
+          "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. På sidan Be om en fil kommer nyckeln i stället från ett nyckelutbyte mellan sidan och dess avsändare, och förfrågningslänken innehåller bara en publik nyckel. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för kommandot fidant, se /sv/appar/cli).",
         ],
         [
           "Vår server ställer sig mellan de två webbläsarna",
@@ -453,7 +466,10 @@ export const sv: { technical: Technical } = {
         "Det här gäller webbappen. Kommandot fidant lämnar andra spår, på din dator och på andra ställen, som dess egen sida räknar upp.",
       ],
       questions: {
-        what: { legend: "Vad skickar du?", options: { file: "En fil", secret: "En hemlighet" } },
+        what: {
+          legend: "Vad skickar du?",
+          options: { file: "En fil", secret: "En hemlighet" },
+        },
         link: {
           legend: "Hur når länken mottagaren?",
           options: {
@@ -480,7 +496,7 @@ export const sv: { technical: Technical } = {
           name: "Din webbläsare",
           kept: "Mest tills du stänger fliken",
           never:
-            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över (se /sv/appar/cli).",
+            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil.",
           lines: [
             [
               "",
@@ -581,7 +597,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem.",
+              "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig.",
             ],
             [
               "direct,relay",
@@ -601,7 +617,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: länkens ID och sidans försöks-ID medan dess anslutning är öppen, och hur många sidor som väntar från dess adress.",
+              "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många sidor som väntar från dess adress. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
             ],
           ],
         },
@@ -612,7 +628,7 @@ export const sv: { technical: Technical } = {
           lines: [
             [
               "",
-              "Den dekrypterar HTTPS och ser därför varje sida som någon av webbläsarna hämtar, med den webbläsarens IP-adress och webbläsaruppgifter, på en av AWS:s platser nära den. Adressen till mottagarens sida innehåller länk-ID:t.",
+              "Den dekrypterar HTTPS och ser därför varje sida som någon av webbläsarna hämtar, med den webbläsarens IP-adress och webbläsaruppgifter, på en av AWS:s platser nära den. Adressen till mottagarens sida innehåller länk-ID:t. Adressen till sidan Be om en fil, /sv/a, gör det inte.",
             ],
             [
               "",
@@ -648,7 +664,7 @@ export const sv: { technical: Technical } = {
           lines: [
             [
               "",
-              "Den dekrypterar anslutningen till vår server och ser därför, bara i minnet, varje webbläsares IP-adress och webbläsaruppgifter och alla meddelanden som sidorna utbyter med vår server. Uppkopplingsmeddelandena förblir krypterade.",
+              "Den dekrypterar anslutningen till vår server och ser därför, bara i minnet, varje webbläsares IP-adress och webbläsaruppgifter och alla meddelanden som sidorna utbyter med vår server. Uppkopplingsmeddelandena förblir krypterade, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig.",
             ],
             [
               "",
@@ -696,7 +712,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: en rad om att den väntar, med länkens 6 första tecken. Stängs sidan innan avsändaren ansluter säger ingen rad det.",
+              "Om mottagaren bad om filen på sidan Be om en fil: en rad varje gång sidan börjar vänta på en avsändare, med länkens 6 första tecken. Stängs sidan innan en avsändare ansluter säger ingen rad det.",
             ],
           ],
         },
@@ -812,6 +828,14 @@ export const sv: { technical: Technical } = {
               "",
               "Om de tillåter notiser: en notis när filen eller hemligheten är redo, när kontrollnumret är klart, när den har kommit fram och när den inte togs emot, som deras enhets notislista visar och sparar. Den säger bara vilket av dessa tillfällen det är och om det är en fil eller en hemlighet, aldrig ett filnamn, en persons namn, en länk eller en nyckel.",
             ],
+            [
+              "",
+              "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, avsändarens publika nyckel och dess fingeravtryck, bara i flikens minne, tills fliken stängs eller laddas om eller de gör en ny förfrågan. En förfrågningslänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/a, innehåller inget länk-ID och ingen nyckel.",
+            ],
+            [
+              "",
+              "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser och att sidan är öppen, vem den än är.",
+            ],
             ["", "Deras val av tema och språk, i webbläsarens lokala lagring, tills de rensas."],
           ],
         },
@@ -881,6 +905,13 @@ export const sv: { technical: Technical } = {
           "Ingenting från kvittot, som går mellan webbläsarna. Om länken öppnas igen nekar din sida den som använd. När du väljer Skicka ny fil eller hemlighet, som tömmer både fil- och hemlighetssidan och öppnar filsidan, skickar din sida sin lista med länkar igen, nu tom, så vår server nekar länken som okänd.",
           "Ingenting.",
           'Ett senare nekande, med orsaken "used", eller "unknown" efter att du valt Skicka ny fil eller hemlighet. Själva valet: att din sida nu inte erbjuder några länkar.',
+          "Ingenting.",
+        ],
+        [
+          "Någon väntar på sidan Be om en fil",
+          "Länk-ID:t, ett slumpat försöks-ID och den sidans IP-adress och webbläsaruppgifter. När en avsändare ansluter till länken, avsändarens publika nyckel, okrypterad.",
+          "Den väntande sidans länk-ID, försöks-ID och anslutning, och hur många sidor som väntar från dess adress, i minnet, medan dess anslutning är öppen.",
+          "Att en sida väntar, med de 6 första tecknen i länk-ID:t.",
           "Ingenting.",
         ],
         [

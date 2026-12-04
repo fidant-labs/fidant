@@ -4,7 +4,7 @@
  * a form a released command uses bumps `version` in apps/cli/package.json and raises
  * this to it.
  */
-export const MINIMUM_COMMAND = "0.1.0";
+export const MINIMUM_COMMAND = "0.2.0";
 
 /** What `/command.json` holds: the lowest command the pages support, and the newest. */
 export interface CommandFile {

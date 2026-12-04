@@ -58,23 +58,26 @@ Options:
                        terminal; in CI (CI set), only into a file
   -y, --no-interactive Don't open the menu (needs --print-links)
   --browser            Open Fidant's send page with the file chosen instead
-                       (not in Safari, which can't take it)
+                       (not in Safari, which can't take it). The page reads
+                       the file from the command: keep the command running
+                       until the send page is done with the file
   --origin <url>       Fidant to use (default https://fidant.se)
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal
                        (default: the one the origin's pages name). Links
                        connect only if the recipients' pages use it too
   --wait <min>         Minutes to wait for a recipient to start the download
                        without the menu, or for the page to take the file with
-                       --browser (default 10; at least 1 second, at most 35791
-                       minutes)
+                       --browser, after which the command keeps running until
+                       the send page is done with the file (default 10; at
+                       least 1 second, at most 35791 minutes)
   --no-open            With --browser: print the address instead of opening it
   -V, --version        Show the version
   -h, --help           Show this help
 
 Exit status:
   ${String(EXIT.delivered).padEnd(6)}Done: each recipient's checksum matched. With --browser, the
-        page took the file; in the menu, quit with every recipient's
-        checksum matched
+        page took the file and then let go of it; in the menu, quit with
+        every recipient's checksum matched
   ${String(EXIT.error).padEnd(6)}Any other error
   ${String(EXIT.usage).padEnd(6)}A bad or conflicting option or argument
   ${String(EXIT.declined).padEnd(6)}A recipient declined (without the menu)

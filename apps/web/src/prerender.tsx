@@ -11,7 +11,9 @@ import { loadLanguage, loadTechnical, siteText } from "./i18n/texts.ts";
 await Promise.all(
   (["en", "sv"] as const).flatMap((lang) => [loadLanguage(lang), loadTechnical(lang)]),
 );
-await Promise.all((["send", "receive", "how"] as const).map((route) => loadRoute(route, "en")));
+await Promise.all(
+  (["send", "receive", "how", "ask"] as const).map((route) => loadRoute(route, "en")),
+);
 
 /** Every public page, by its English path. */
 export const PAGES: readonly string[] = [
@@ -30,6 +32,7 @@ export const PAGES: readonly string[] = [
   "/apps/slack",
   SLACK_INSTALLED_PAGE,
   SLACK_NOT_INSTALLED_PAGE,
+  "/a",
 ];
 
 /** Any path no page has: it renders the not-found page. */

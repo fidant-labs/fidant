@@ -6,7 +6,12 @@ import type { Line } from "../how/traces.ts";
 import type { Section, Sections } from "./site-en.ts";
 
 /** A place on the /how/traces explorer and the traces it keeps. */
-export type Place = { name: string; kept: string; never: string; lines: readonly Line[] };
+export type Place = {
+  name: string;
+  kept: string;
+  never: string;
+  lines: readonly Line[];
+};
 
 export const en = {
   // A reader's version of docs/how-fidant-works.md, the source of truth. Change both together.
@@ -65,11 +70,11 @@ export const en = {
         {
           heading: "Handing a file to your browser",
           body: [
-            "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. Before it serves the file, it asks our site once which versions of the command the page works with, and stops if it is too old. That request carries nothing of the file, its name or the token. Apart from it, the command talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once and trades the token for a new one, which the command makes for this page only and which never goes in an address, so the token in the address works once. The page then fetches the file from that port with the new token, and sends it as if you had picked it. The command answers only Fidant's page, only with the new token and only once, then stops.",
-            "If you choose a file, add a recipient or start a new send before the file has arrived, the page keeps your choice and, once it has the new token, tells the command, and the command stops and says the send page moved on without the file. If the file had already started to go out, it also warns that someone else on this computer may have taken part of it if you didn't choose something else on the page; since you did, you can ignore that. If the command had already sent the whole file by then, it says instead that it handed the file over, but the page keeps the file you chose. If the token in the address is used a second time, the command stops and says so, because someone else may have used it. It also stops after 5 requests with a wrong or missing token, or after 10 minutes. Other stray requests, such as ones from another website, never count toward the 5.",
+            "With fidant --browser <file>, the command instead hands that file to the Send a file page in your default browser. Before it serves the file, it asks our site once which versions of the command the page works with, and stops if it is too old. That request carries nothing of the file, its name or the token. Apart from it, the command talks to no server of ours. It serves the file on 127.0.0.1, an address only your own computer can reach, and opens the page with a port number and a random token of 32 bytes after the # sign, which browsers never send to us. The page takes them out of the address at once and trades the token for a new one, which the command makes for this page only and which never goes in an address, so the token in the address works once. The page then reads the file from that port with the new token, part by part as it needs them, and sends it as if you had picked it. It reads at most 4 MiB of the file for each read and never stores it in your browser's profile, so your browser has no copy of it to keep. The command answers only Fidant's page and only with the new token. It keeps running while the page holds the file, because the checksum and each recipient's transfer read the file from it, and stops once the page lets go of it: when you close the tab, reload it, start a new send or choose another file. So keep the command running until you are done with the file. If you stop it earlier, the page says the command stopped, and a transfer under way fails.",
+            "If you choose a file, add a recipient or start a new send before the page has taken the file, the page keeps your choice and, once it has the new token, tells the command, and the command stops and says the send page moved on without the file. If the page had already started to take the file, the command also warns that someone else on this computer may have taken part of it if you didn't choose something else on the page; since you did, you can ignore that. If the token in the address is used a second time, the command stops and says so, because someone else may have used it. It also stops after 5 requests with a wrong or missing token, or after 10 minutes if no page has taken the file. Other stray requests, such as ones from another website, never count toward the 5.",
             "Safari doesn't let a page on fidant.se reach 127.0.0.1, so it can't take the file, and the page says so. The browser and the file must be on the same computer, so it doesn't work over SSH. Our tests run it against a local copy of Fidant in Chromium and Firefox, and in WebKit they check Safari's message. Chrome, and Firefox in our test of a Firefox 159 build, first ask whether fidant.se may access other apps and services on this device. Choose Allow, or the file doesn't arrive and the command waits until it stops. Choosing Block in Chrome, private windows, Firefox's release build, other browsers and Windows are not tested yet.",
-            "This leaves traces in your browser. The page reads the whole file into the tab's memory before it sends it, and for a large file a browser can keep that copy on disk in its profile until the page drops it or the browser restarts. Your browser's history probably keeps the address the command opened, with a token that stops working once the page has traded it for the new one, which in Chrome and Firefox is once access is allowed (in Safari, and if you choose Block, it works until the command stops). The new token stays in the tab's memory while the page fetches the file or, if you chose something else first, until the page has told the command. In our test, Chrome didn't ask again once access had been allowed, and our Firefox build asked each time unless “Remember my choice for this site” was ticked.",
-            "While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could use it before the page has traded it and take the file. Your page then gets no file, and if the command still runs, it stops and says the address was used twice. They could also take only part of the file and then stop the command before your page trades the token, by telling it the page moved on or with 5 wrong tokens, and the command then never sees the address used twice. So if the file had started to go out when the command stops because the page moved on, after 5 requests with a wrong or missing token or after 10 minutes, it also says that someone else on this computer may have taken part of it: after the page moved on, if you didn't choose something else on the page, and after 10 minutes, if your page didn't show the file. It can't say how much they took. In Safari, and if you choose Block, the page never trades the token, so it works until the command stops, and the page can't reveal that someone else used it first. Another user of the same computer could also run a program of their own on 127.0.0.1 and get you to open a Send a file address that points at it. The page would then show their file as the one you chose, and send it if you went on. In Safari it can't reach their program either, so no file arrives. We accept that for now, so check the file's name and size before you send.",
+            "This leaves traces in your browser. The page reads the parts of the file it needs, at most 4 MiB at a time for the checksum and 48 KiB for each transfer, keeps no reference to a part once it has used it and keeps the answers out of the browser's cache, so the browser stores no copy of the file in its profile. A file of 4 MiB or less can be in the tab's memory whole. Your browser's history probably keeps the address the command opened, with a token that stops working once the page has traded it for the new one, which in Chrome and Firefox is once access is allowed (in Safari, and if you choose Block, it works until the command stops). The new token stays in the tab's memory while the page holds the file or, if you chose something else first, until the page has told the command. In our test, Chrome didn't ask again once access had been allowed, and our Firefox build asked each time unless “Remember my choice for this site” was ticked. We saw that before the page read the file in parts; whether Firefox asks again during one long handoff, without that box ticked, is not tested yet.",
+            "While the program that opens the browser runs, other users of the same computer can read the address with the token in the list of running programs, and could use it before the page has traded it and take the file. Your page then gets no file, and if the command still runs, it stops and says the address was used twice. They could also take the file, read part of it and then stop the command before your page trades the token, by telling it the page moved on or with 5 wrong tokens, and the command then never sees the address used twice. So if the file had started to go out, which it does as soon as a page takes it, when the command stops because the page moved on or after 5 requests with a wrong or missing token, it also says that someone else on this computer may have taken part of it: after the page moved on, if you didn't choose something else on the page. It can't say how much they took. As soon as anyone takes the file, the command says that it handed the file to the page that asked for it, and that someone else may have taken it if your browser doesn't show it. In Safari, and if you choose Block, the page never trades the token, so it works until the command stops, and the page can't reveal that someone else used it first. Another user of the same computer could also run a program of their own on 127.0.0.1 and get you to open a Send a file address that points at it. The page would then show their file as the one you chose, and send it if you went on. In Safari it can't reach their program either, so no file arrives. We accept that for now, so check the file's name and size before you send.",
           ],
         },
         {
@@ -77,7 +82,7 @@ export const en = {
           body: [
             "When you send a file: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling, in your shell's history until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits, up to a second after you quit or stop it, after it crashes, or, with --print-links, after its last recipient ends, while it closes its connection to our server. Once a recipient's connection opens, a random token from the signaling server for that link, in the command's memory only and never printed, so the command can take its place back if its connection to that server drops; a new one replaces it each time the command takes its place back, and it stays until the command's next connection to the server uses it, the link connects again or the command exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. On a Mac, a link you shared with s, in the memory of the program that opens the share menu until you close the menu without picking, the app you picked has sent it or you cancel there, or you quit the command's menu, at most 10 minutes (if the command is killed before it can close it, within a second after), and wherever you sent it, for as long as that app or device keeps it. With --print-links, the printed links, with any names you gave with --to or typed after +, in the pipe or file they went to, for as long as whatever reads or keeps them does. When the menu closes, the terminal keeps only each recipient's name and how it went, never a link; without the menu, the same goes for the lines it writes to stderr, which start with each name you gave with --to or typed after +, wherever stderr goes, such as a CI job's log. A name you type after + is shown on the terminal, which keeps it, but it isn't in your shell's history or the list of running programs.",
             "When you send with fidant --secret: the same, except that the secret isn't part of the command line, so it is in neither your shell's history nor the list of running programs, except for a late part of a paste (below). If you piped it in, such as pass show db | fidant --secret --print-links, the history keeps that command, but not the secret, and the program that wrote it, or the file you read with <, keeps its own traces. The secret stays in the command's memory until it exits. The hidden prompt shows nothing it reads. If you paste a long secret into a terminal that doesn't mark pastes, a part that arrives after the prompt has ended, such as over a slow connection or after you stopped the command, is shown on screen and can reach the shell, and with it the shell's history. So pipe in a secret of several lines.",
-            "When you run fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs. In the command's memory until it exits: the file's path, name, size and modification time, the two tokens and an open handle to the file, and while it sends the file, pieces of it, the last held back until the file proved unchanged.",
+            "When you run fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs. In the command's memory until it exits: the file's path, name, size and modification time, the two tokens and an open handle to the file, and while the page holds the file, pieces of the parts it reads, each part's last piece held back until the file proved unchanged. It exits once the page lets go of the file.",
             "The command writes nothing to disk and logs nothing but what it prints. If you installed it from its release tarball, npm's cache on your computer keeps the packages until you clear it, and npm's log keeps the install's command line and working directory until npm has written 10 newer logs and runs again. The folder you unpacked the tarball into and ran npm ci in keeps the command and the packages npm put in it until you delete it.",
             "If you installed it with Homebrew, Homebrew's download cache keeps the command's tarball and the packages npm fetched, and its logs keep the install's output, both until brew cleanup, which brew install and brew upgrade also run now and then. Homebrew keeps its copy of our tap, with the formula's history, until you untap it, and its trust list keeps the command's name until you uninstall it or run brew untrust. The command and its packages stay installed until you uninstall it, and an older version until brew cleanup.",
           ],
@@ -208,6 +213,18 @@ export const en = {
           "The file or shared secret isn't stored along the way, so a link works only while the sender's page is open. When it closes, our server forgets its links within a minute.",
         ],
       },
+      request: {
+        heading: "Asking for a file",
+        body: [
+          "The Ask for a file page turns the link around. The recipient's page makes a request link of the form https://fidant.se/a/<link ID>#<public key> and waits on it, and whoever has the link, such as a CI job, sends a file or a secret to it. Nothing we have released answers a request yet: the fidant command will.",
+          "The page makes a key pair of its own, whose private key the browser won't let it read out. The part after # is only the public key, so the request link holds no secret. The sender makes its own key pair and sends its public key to the page through our server, unencrypted, before any other setup message. Each side then works out the same secret from its own private key and the other's public key, with ECDH and HKDF-SHA-256, and from there the transfer runs as with any link. Our server passes the sender's public key on, but can't work out the secret from the two public keys.",
+          "Our server holds the page's request until a sender connects to the link, with no time limit, while the page's connection is open. Meanwhile it keeps the link ID, a random attempt ID and how many pages wait from that IP address, and it logs one line that a page waits, with the first 6 characters of the link ID. The request lives only in the tab: closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
+          "The page answers the first sender that connects without asking you, so that sender learns your IP addresses from the connection setup, and that the page is open, whoever it is. Anyone who can read the request link can connect first and send you a file of their own. Download and Show still need your click.",
+          "From then on the page pairs only with that sender's key. Another key gets no answer, and the page says another sender answered. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in.",
+          "A sending job can print a fingerprint of its key, 22 characters long. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download and Show stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
+          "The name the sender gives itself isn't verified. Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
+        ],
+      },
       secret: {
         heading: "Sharing a secret",
         body: [
@@ -239,7 +256,7 @@ export const en = {
         heading: "The site itself",
         body: [
           "The site is served only over HTTPS, and browsers are told never to use plain HTTP for it. Sending and receiving refuse to run without a secure connection.",
-          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The Send a file page, in English or Swedish, when it is opened by loading the page (the address the fidant command opens, or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to fetch a file the command hands it and to tell the command when you chose something else instead, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
+          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The Send a file page, in English or Swedish, when it is opened by loading the page (the address the fidant command opens, or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to read a file the command hands it and to tell the command when you chose something else instead, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
           "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender and the size of each setup message.",
         ],
       },
@@ -249,6 +266,7 @@ export const en = {
           "The link is the key. Anyone who gets a link can open the file or shared secret behind it until the link has been used. Send each link only to the person it is for, over a channel you trust.",
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "The sender's name is typed by the sender and not verified.",
+          "A request link from the Ask for a file page holds no key, but anyone who reads it can send you a file of their own, and the first sender to connect learns your IP addresses and that the page is open. A hostile server can do the same by swapping the sender's key. Only the optional key fingerprint shows whether the sender is the one you expect.",
           "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page. So our server learns who sends to whom, though not what.",
           "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
           "When the recipient copies a shared secret, it goes to the device's clipboard, where clipboard history, clipboard sync to other devices and other apps can read it. Once a shared secret has been shown, Fidant can't reach it: it can't take it back or delete it.",
@@ -319,7 +337,7 @@ export const en = {
       ],
       signaling: [
         "Signaling",
-        "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them.",
+        "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them, except the sender's public key on the Ask for a file page, which isn't secret.",
       ],
       websocket: [
         "WebSocket",
@@ -331,7 +349,7 @@ export const en = {
       ],
       balancer: [
         "Load balancer",
-        "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted.",
+        "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted, except the sender's public key on the Ask for a file page, which is not secret.",
       ],
       sdp: [
         "Offer and answer",
@@ -375,7 +393,7 @@ export const en = {
       ],
       fragment: [
         "Fragment",
-        "The part of an address after the # sign. Browsers don't send it to servers when they open the address, so that is where the link keeps its secret.",
+        "The part of an address after the # sign. Browsers don't send it to servers when they open the address, so that is where the link keeps its secret. A request link keeps only a public key there, which is no secret.",
       ],
       padme: [
         "Padmé",
@@ -405,7 +423,7 @@ export const en = {
       rows: [
         [
           "Our server or our host reads the file",
-          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /apps/cli).",
+          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. On the Ask for a file page, the key comes instead from a key exchange between the page and its sender, and the request link holds only a public key. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /apps/cli).",
         ],
         [
           "Our server puts itself between the two browsers",
@@ -456,7 +474,10 @@ export const en = {
         "This covers the web app. The fidant command leaves other traces, on your computer and elsewhere, which its own page lists.",
       ],
       questions: {
-        what: { legend: "What do you send?", options: { file: "A file", secret: "A secret" } },
+        what: {
+          legend: "What do you send?",
+          options: { file: "A file", secret: "A secret" },
+        },
         link: {
           legend: "How does the link reach the recipient?",
           options: {
@@ -482,8 +503,7 @@ export const en = {
         sender: {
           name: "Your browser",
           kept: "Mostly until you close the tab",
-          never:
-            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /apps/cli).",
+          never: "Fidant itself saves no secret, link or key on your device, and no file.",
           lines: [
             [
               "",
@@ -582,7 +602,10 @@ export const en = {
               "",
               "Whether the sender allows our relay, and the links the sender allowed it for one at a time. It never writes them to its log.",
             ],
-            ["", "Encrypted setup messages pass through it and aren't kept. It can't read them."],
+            [
+              "",
+              "Encrypted setup messages pass through it and aren't kept. It can't read them, except, on the Ask for a file page, the sender's public key, which passes through unencrypted and isn't secret.",
+            ],
             [
               "direct,relay",
               "While the sender allows our relay and it is available, it makes relay credentials for this pair of browsers, with which a relay connection can start for 5 minutes, and sends them to both pages without keeping them. It makes new ones each time the recipient's page asks again after a dropped route.",
@@ -601,7 +624,7 @@ export const en = {
             ],
             [
               "",
-              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: the link ID and the page's attempt ID while its connection is open, and how many pages wait from its address.",
+              "If the recipient asked for the file on the Ask for a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many pages wait from its address. The sender's public key, which passes through unencrypted before the setup messages.",
             ],
           ],
         },
@@ -612,7 +635,7 @@ export const en = {
           lines: [
             [
               "",
-              "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID.",
+              "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID. The Ask for a file page's address, /a, doesn't.",
             ],
             [
               "",
@@ -648,7 +671,7 @@ export const en = {
           lines: [
             [
               "",
-              "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted.",
+              "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted, except, on the Ask for a file page, the sender's public key, which passes through unencrypted and is not secret.",
             ],
             [
               "",
@@ -693,7 +716,7 @@ export const en = {
             ],
             [
               "",
-              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: a line that it is waiting, with the link's first 6 characters. If the page closes before the sender connects, no line says so.",
+              "If the recipient asked for the file on the Ask for a file page: a line each time the page starts to wait for a sender, with the link's first 6 characters. If the page closes before a sender connects, no line says so.",
             ],
           ],
         },
@@ -805,6 +828,14 @@ export const en = {
               "",
               "If they allow notifications: a notification when the file or secret is ready, when the safety number is ready, when it arrived and when it wasn't received, shown and kept by their device's notification list. It says only which of these moments it is and whether it is a file or a secret, never a file name, a person's name, a link or a key.",
             ],
+            [
+              "",
+              "If they asked for the file on the Ask for a file page: the request's keys, the request link, the sender's public key and its fingerprint, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /a, holds no link ID or key.",
+            ],
+            [
+              "",
+              "If they asked for the file on the Ask for a file page: the first sender to connect to the request link learns their IP addresses and that the page is open, whoever it is.",
+            ],
             ["", "Their theme and language choice, in the browser's local storage, until cleared."],
           ],
         },
@@ -874,6 +905,13 @@ export const en = {
           "Nothing from the receipt, which goes between the browsers. If the link is opened again, your page refuses it as used. After you choose Send a new file or secret, which clears both the file page and the secret page and opens the file page, your page sends its list of links again, now empty, so our server refuses the link as unknown.",
           "Nothing.",
           'A later refusal, with the reason "used", or "unknown" after you choose Send a new file or secret. That choice itself: that your page now offers no links.',
+          "Nothing.",
+        ],
+        [
+          "Someone waits on the Ask for a file page",
+          "The link ID, a random attempt ID, and that page's IP address and browser details. When a sender connects to the link, the sender's public key, unencrypted.",
+          "The waiting page's link ID, attempt ID and connection, and how many pages wait from its address, in memory, while its connection is open.",
+          "That a page waits, with the first 6 characters of the link ID.",
           "Nothing.",
         ],
         [

@@ -104,6 +104,8 @@ test("a page's path gets its file under pages/, and the Swedish ones are under p
     ["/sv", "/pages/sv/index.html"],
     ["/sv/sa-fungerar-det/lamnas-kvar", "/pages/sv/sa-fungerar-det/lamnas-kvar/index.html"],
     ["/se%6Ed", "/pages/send/index.html"],
+    ["/a", "/pages/a/index.html"],
+    ["/sv/a", "/pages/sv/a/index.html"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.uri, uri, target);
@@ -136,6 +138,8 @@ test("a moved path or a page's path with a slash is redirected, with its query",
     ["/sv/slack/installerad", "/sv/appar/slack/installerad"],
     ["/sv/slack/inte-installerad?a=1", "/sv/appar/slack/inte-installerad?a=1"],
     ["/apps/slack/", "/apps/slack"],
+    ["/a/", "/a"],
+    ["/sv/a/?a=1", "/sv/a?a=1"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.statusCode, 301, target);
@@ -193,6 +197,9 @@ test("every other path gets the 404 page, the Swedish one under /sv", () => {
     ["/sv/nope", "/pages/sv/404.html"],
     ["/sv//om/", "/pages/sv/404.html"],
     ["/svx", "/pages/404.html"],
+    ["/A", "/pages/404.html"],
+    ["/a/abc", "/pages/404.html"],
+    ["/sv/a/abc", "/pages/sv/404.html"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.uri, uri, target);

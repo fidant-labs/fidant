@@ -96,8 +96,12 @@ const traces: TraceTexts = {
       "Skapade inloggningsuppgifter till reläet för det här paret och skickade dem till båda sidorna.",
     relayed: ({ link, count, bytes }, { size }) =>
       `Skickade vidare ${plural(count, "krypterat uppkopplingsmeddelande", "krypterade uppkopplingsmeddelanden")} (${size(bytes)}) för länk-ID ${id(link)}, som servern inte kan läsa.`,
+    requestKey: ({ link }) =>
+      `Skickade vidare avsändarens publika nyckel för länk-ID ${id(link)}, okrypterad, så servern och lastbalanseraren framför den kan läsa den. Nyckeln är ingen hemlighet och låser inte upp något på egen hand.`,
     serverToken: ({ link }) =>
       `Ett slumpmässigt värde för den här sidans plats i överföringen på länk-ID ${id(link)}, som servern inte loggar.`,
+    parked: ({ link }) =>
+      `Den här sidans begäran att ansluta till länk-ID ${id(link)}, som servern håller kvar tills en avsändare ansluter till länken eller sidans anslutning stängs. Servern säger inget till sidan medan den väntar.`,
     logHost: ({ links }) =>
       links === undefined
         ? "En rad, om länkarna som den här sidan har ändrades, med hur många den har, utan de som en annan anslutning har och utan deras ID."
@@ -108,6 +112,10 @@ const traces: TraceTexts = {
       role === "sender"
         ? `En rad om att en mottagares sida anslöt till länk-ID ${id(link)}.`
         : `En rad om att den här sidan anslöt till länk-ID ${id(link)}.`,
+    logParked: ({ link, maybe }) =>
+      maybe
+        ? `En rad om att den här sidan väntade på en avsändare på länk-ID ${id(link)}, om servern höll kvar sidans begäran innan den svarade. Svaret säger inte vilket.`
+        : `En rad om att den här sidan väntade på en avsändare på länk-ID ${id(link)}.`,
     logRelay: ({ link, count, bytes }, { size }) =>
       `${plural(count, "rad", "rader")} om uppkopplingsmeddelanden för länk-ID ${id(link)}, med deras storlek (${size(bytes)} totalt).`,
     logRefused: ({ link, reason }, { role }) =>
@@ -218,6 +226,7 @@ export const sv: Messages = {
     send: "Skicka en fil – Fidant",
     secret: "Dela en hemlighet – Fidant",
     receive: "Ta emot – Fidant",
+    ask: "Be om en fil – Fidant",
     privacy: "Integritet – Fidant",
     how: "Så fungerar det – Fidant",
     about: "Om Fidant – Fidant",
@@ -242,6 +251,7 @@ export const sv: Messages = {
     send: "En filöverföring är fortfarande öppen i den här fliken.",
     secret: "En hemlighet delas fortfarande från den här fliken.",
     receive: "En överföring till dig är fortfarande öppen i den här fliken.",
+    ask: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
     back: "Gå tillbaka",
   },
   menu: {
@@ -521,6 +531,8 @@ export const sv: Messages = {
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
       tooBig: "Filen är för stor för att kunna skickas. Fidant skickar filer upp till 4 PiB.",
       local: "Filen från kommandot fidant kom inte fram. Kör kommandot igen, eller välj filen här.",
+      localLost:
+        "Kommandot fidant avslutades, så filen det lämnade över kan inte skickas längre. Kör kommandot igen, eller välj filen här.",
       localSafari:
         "Safari kan inte ta emot en fil från kommandot fidant. Stoppa kommandot och välj sedan filen här, eller kör det igen utan --browser för att skicka filen från terminalen.",
     },
@@ -651,6 +663,11 @@ export const sv: Messages = {
   receive: {
     connecting: "Ansluter till avsändaren…",
     askingRelay: "Det gick inte att ansluta direkt. Väntar på att avsändaren tillåter vårt relä.",
+    waiting: {
+      title: "Väntar på avsändaren",
+      body: "Det finns ingen tidsgräns. Håll fliken öppen: om du stänger eller laddar om den slutar förfrågningslänken att fungera.",
+    },
+    waitAgain: "Vänta på en ny avsändare",
     verify: {
       title: "Bekräfta din mejladress för att öppna länken",
       body: (to: string) => `Vi mejlar en kod till ${to}.`,
@@ -703,6 +720,7 @@ export const sv: Messages = {
     },
     bar: {
       connecting: "Ansluter till avsändaren",
+      waiting: "Väntar på avsändaren",
       verify: "Bekräfta din e-post",
       check: "Jämför kontrollnumret",
       checkWaiting: "Väntar på avsändaren",
@@ -818,7 +836,48 @@ export const sv: Messages = {
         title: "Avsändarens Fidant är inaktuell",
         body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera kommandot fidant (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
+      taken: {
+        title: "En annan avsändare svarade på förfrågan",
+        body: "Det var inte avsändaren som sidan först anslöt till, så den fick inget svar. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
+      },
+      oldServer: {
+        title: "Servern kan inte hålla förfrågningar än",
+        body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Ladda om sidan senare för att försöka igen. Då görs en ny förfrågningslänk och den här slutar att fungera.",
+      },
+      badSender: {
+        title: "Avsändarens svar fungerade inte",
+        body: "Avsändaren skickade ingen nyckel som sidan kunde använda, så den fick inget svar och inget togs emot. Försök igen för att vänta på avsändaren, och säg till om det fortsätter att hända.",
+      },
     },
+  },
+  /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
+  ask: {
+    title: "Be om en fil",
+    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Inget vi har släppt svarar på den ännu: kommandot fidant kommer att göra det. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
+    linkLabel: "Din förfrågningslänk",
+    copy: "Kopiera länk",
+    copyNote: {
+      copied: "Kopierad",
+      failed: "Det gick inte att kopiera. Markera länken ovanför och kopiera den själv.",
+    },
+    making: "Gör länken…",
+    keepOpen:
+      "Håll fliken öppen tills filen har kommit fram. Länken fungerar bara så länge fliken är öppen: om du stänger eller laddar om den slutar länken att fungera, och likaså om webbläsaren söver fliken för att spara minne medan den ligger i bakgrunden.",
+    fingerprint: {
+      label: "Nyckelns fingeravtryck (valfritt)",
+      help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den.",
+      results: {
+        "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare svarar.",
+        incomplete:
+          "Det är bara en del av fingeravtrycket. Ladda ner och Visa är avstängda tills hela finns här.",
+        match:
+          "Det stämmer: sidan är ansluten till avsändaren som det här fingeravtrycket hör till.",
+        "no-match":
+          "Det stämmer inte med avsändaren som sidan är ansluten till. Ladda ner och Visa är avstängda tills du rättar eller tömmer fältet.",
+      },
+    },
+    used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
+    askAgain: "Be om en fil till",
   },
   secret: {
     lede: "Klistra in ett lösenord, en API-nyckel eller en annan kort hemlighet. Den går från den här webbläsaren till dem du väljer, krypterad, och laddas aldrig upp eller sparas på vägen.",
@@ -999,8 +1058,8 @@ export const sv: Messages = {
       {
         heading: "Så skyddas filen",
         body: [
-          "Din webbläsare krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server när de öppnar länken.",
-          "Filen går direkt mellan de två webbläsarna. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan de två webbläsarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem.",
+          "Din webbläsare krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server när de öppnar länken. En förfrågningslänk från sidan Be om en fil innehåller ingen nyckel: sidan och dess avsändare gör var sitt nyckelpar och räknar fram nyckeln ur dem, och bara de publika nycklarna passerar vår server.",
+          "Filen går direkt mellan de två webbläsarna. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan de två webbläsarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
           "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
           "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Sidan Skicka en fil får också ansluta till 127.0.0.1 på din egen dator, för en fil som kommandot fidant lämnar över och för att säga till kommandot när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta länken, med nyckeln, i konversationen efter en rad som nämner dig.",
         ],
@@ -1011,6 +1070,7 @@ export const sv: Messages = {
         body: [
           "Den som får tag på en länk kan öppna filen. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
           "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
+          "På sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig. Sidan svarar den första avsändare som ansluter utan att fråga dig, så den avsändaren får veta din IP-adress och att sidan är öppen, vem den än är. En fientlig server kan ta den väntade avsändarens plats på samma sätt. Det valfria fingeravtrycket för nyckeln är det enda sättet att se om avsändaren är den du väntar dig. Ingen av dem kan läsa filen som den väntade avsändaren skickar.",
           "De två webbläsarna ser varandras IP-adress, precis som i ett videosamtal. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop, även när filen går direkt. När filen går via reläet ser det också ungefär hur stor filen är.",
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
@@ -1171,15 +1231,15 @@ export const sv: Messages = {
     sees: [
       [
         "Din IP-adress och uppgifter om din webbläsare",
-        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, texten till Så fungerar det och till sidan om kommandot fidant, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en avsändar- eller mottagarsida ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
+        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, texten till Så fungerar det och till sidan om kommandot fidant, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en sida som skickar, tar emot eller ber om en fil ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
       ],
       [
         "Ett länk-ID",
-        "Varje länk har ett slumpmässigt ID, som ett nummer på en kölapp, så att rätt två webbläsare kan hitta varandra. Det kan inte låsa upp något. Adressen till mottagarens sida innehåller det, så CDN:et ser det också. Vår server glömmer det inom en minut efter att avsändarens sida har stängts, förutom de första tecknen i våra loggrader. CloudFronts rapporter över varje dags mest hämtade sidadresser kan ta med det i 60 dagar.",
+        "Varje länk har ett slumpmässigt ID, som ett nummer på en kölapp, så att rätt två webbläsare kan hitta varandra. Det kan inte låsa upp något. Adressen till mottagarens sida innehåller det, så CDN:et ser det också. Vår server glömmer det inom en minut efter att avsändarens sida har stängts, eller, för en förfrågningslänk från sidan Be om en fil, när sidan som väntar på den stängs, förutom de första tecknen i våra loggrader. CloudFronts rapporter över varje dags mest hämtade sidadresser kan ta med det i 60 dagar.",
       ],
       [
         "Uppkopplingsmeddelanden",
-        "Några små, låsta meddelanden som hjälper de två webbläsarna att ansluta. Vi skickar dem vidare och sparar dem inte. Vi kan inte läsa dem.",
+        "Några små, låsta meddelanden som hjälper de två webbläsarna att ansluta. Vi skickar dem vidare och sparar dem inte. Vi kan inte läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som inte är låst och inte är hemlig.",
       ],
       [
         "Avsändarens val om reläet",
@@ -1201,11 +1261,15 @@ export const sv: Messages = {
         "När en överförings anslutning bryts",
         "Om anslutningen mellan de två webbläsarna bryts under en överföring ber mottagarens sida vår server att hjälpa dem hitta en väg igen. Då ser vi att den här överföringens anslutning bröts, och när. Vår logg noterar det som ytterligare en rad om att en mottagare anslöt eller nekades, och storleken på de nya uppkopplingsmeddelandena. Vi ser inte varför den bröts eller hur långt överföringen hade kommit. Om också en sidas anslutning till vår server bryts, som när en dator byter nätverk, ansluter sidan igen och tar tillbaka sin plats i överföringen. Då ser vi också att sidans nya IP-adress hör till samma överföring. Vår logg noterar att en sida tog tillbaka sin plats, eller nekades.",
       ],
+      [
+        "En förfrågan om en fil",
+        "Om du ber om en fil på sidan Be om en fil håller vår server kvar din sidas förfrågan tills en avsändare ansluter till dess länk, så länge sidan är öppen: länk-ID:t, ett slumpat försöks-ID och hur många sidor som väntar från din IP-adress. Vår logg noterar varje gång sidan börjar vänta, med de första tecknen i länk-ID:t. Avsändarens publika nyckel passerar vår server okrypterad. Den är ingen hemlighet och kan inte låsa upp något.",
+      ],
       slackFacts.command,
       slackFacts.install,
     ],
     keepHeading: "Vad vi sparar",
-    keep: "Vi har inga konton, ingen databas över personer eller överföringar, inga cookies och ingen spårning. När avsändarens sida har stängts sparas ingenting om dig, inom högst två minuter, förutom loggraderna nedan, en relälogg medan vi åtgärdar ett fel eller stoppar missbruk, våra månatliga trafiksummor, det som AWS själv räknar och rapporterar, eventuella loggar från säkerhetsanalysen under vår flytt och mejl du skickar till limit@relay.fidant.se, som beskrivs nedan. Summorna räknar ihop all trafik in och ut genom vårt relä och, tills vi tog bort den, vår gamla appmaskin, och vi sparar dem i upp till 15 månader. De pekar inte ut någon överföring. Men vi sparar en ny summa var 5:e minut, så på ett lugnt relä kan skillnaden mellan två summor visa ungefär hur stor en överföring var och när den skedde. AWS räknar CDN:ets och lastbalanserarens trafik, till exempel förfrågningar och fel, och sparar antalen i upp till 15 månader. CloudFronts egna rapporter, som ingen inställning stänger av, sparar i 60 dagar de 150 mest hämtade sidadresserna för varje dag, besökarnas länder, webbläsare, operativsystem och enheter, och de webbplatser som skickar flest besökare. Ingen av dem innehåller en IP-adress. CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd, som AWS slår på som standard och som sparar fullständiga loggar över förfrågningar, med besökarens IP-adress och sidans adress. Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i de loggarna tills AWS raderar dem efter 30 dagar. CloudFronts abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
+    keep: "Vi har inga konton, ingen databas över personer eller överföringar, inga cookies och ingen spårning. När avsändarens sida har stängts, och varje sida Be om en fil som fortfarande väntar på en avsändare, sparas ingenting om dig, inom högst två minuter, förutom loggraderna nedan, en relälogg medan vi åtgärdar ett fel eller stoppar missbruk, våra månatliga trafiksummor, det som AWS själv räknar och rapporterar, eventuella loggar från säkerhetsanalysen under vår flytt och mejl du skickar till limit@relay.fidant.se, som beskrivs nedan. Summorna räknar ihop all trafik in och ut genom vårt relä och, tills vi tog bort den, vår gamla appmaskin, och vi sparar dem i upp till 15 månader. De pekar inte ut någon överföring. Men vi sparar en ny summa var 5:e minut, så på ett lugnt relä kan skillnaden mellan två summor visa ungefär hur stor en överföring var och när den skedde. AWS räknar CDN:ets och lastbalanserarens trafik, till exempel förfrågningar och fel, och sparar antalen i upp till 15 månader. CloudFronts egna rapporter, som ingen inställning stänger av, sparar i 60 dagar de 150 mest hämtade sidadresserna för varje dag, besökarnas länder, webbläsare, operativsystem och enheter, och de webbplatser som skickar flest besökare. Ingen av dem innehåller en IP-adress. CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd, som AWS slår på som standard och som sparar fullständiga loggar över förfrågningar, med besökarens IP-adress och sidans adress. Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i de loggarna tills AWS raderar dem efter 30 dagar. CloudFronts abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
     logFields,
     logRetention:
       "Loggraderna sparas i 14 dagar, och sedan raderar AWS dem, oftast inom 72 timmar.",
@@ -1216,6 +1280,7 @@ export const sv: Messages = {
     limitsHeading: "Det här kan vi inte skydda dig mot",
     limits: [
       "Den som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
+      "Om du ber om en fil på sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig, och den första avsändare som ansluter får veta din IP-adress och att din sida är öppen, vem den än är.",
       "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
       "Den andra webbläsaren ser din IP-adress, precis som i ett videosamtal. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida. Så vår server får veta vem som skickar till vem, men inte vad.",
       "Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser varje IP-adress och kan oftast se vilka två som hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser båda IP-adresserna, när överföringen sker och ungefär hur stor filen är.",

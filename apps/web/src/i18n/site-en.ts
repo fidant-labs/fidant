@@ -140,8 +140,12 @@ const traces: TraceTexts = {
     credentials: () => "Made relay credentials for this pair and sent them to both pages.",
     relayed: ({ link, count, bytes }, { size }) =>
       `Passed on ${plural(count, "encrypted setup message", "encrypted setup messages")} (${size(bytes)}) for link ID ${id(link)}, which it can't read.`,
+    requestKey: ({ link }) =>
+      `Passed on the sender's public key for link ID ${id(link)}, unencrypted, so our server and the load balancer in front of it can read it. The key is not secret and unlocks nothing on its own.`,
     serverToken: ({ link }) =>
       `A random token for this page's place in the transfer on link ID ${id(link)}, which it doesn't log.`,
+    parked: ({ link }) =>
+      `This page's request to join link ID ${id(link)}, which it holds until a sender connects to that link or this page's connection closes. It tells this page nothing while it waits.`,
     logHost: ({ links }) =>
       links === undefined
         ? "A line, if the links this page holds changed, with how many it holds, not counting any another connection holds, and without their IDs."
@@ -152,6 +156,10 @@ const traces: TraceTexts = {
       role === "sender"
         ? `A line that a recipient's page joined link ID ${id(link)}.`
         : `A line that this page joined link ID ${id(link)}.`,
+    logParked: ({ link, maybe }) =>
+      maybe
+        ? `A line that this page waited for a sender on link ID ${id(link)}, if our server held its request before answering. The answer doesn't say.`
+        : `A line that this page waited for a sender on link ID ${id(link)}.`,
     logRelay: ({ link, count, bytes }, { size }) =>
       `${plural(count, "line", "lines")} for setup messages on link ID ${id(link)}, with their sizes (${size(bytes)} in all).`,
     logRefused: ({ link, reason }, { role }) =>
@@ -263,6 +271,7 @@ export const en = {
     send: "Send a file – Fidant",
     secret: "Share a secret – Fidant",
     receive: "Receive – Fidant",
+    ask: "Ask for a file – Fidant",
     privacy: "Privacy – Fidant",
     how: "How it works – Fidant",
     about: "About – Fidant",
@@ -287,6 +296,7 @@ export const en = {
     send: "A file transfer is still open in this tab.",
     secret: "A secret is still being shared from this tab.",
     receive: "A transfer to you is still open in this tab.",
+    ask: "A request for a file is still open in this tab.",
     back: "Go back to it",
   },
   menu: {
@@ -569,6 +579,8 @@ export const en = {
       tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
       local:
         "The file from the fidant command didn't arrive. Run the command again, or choose the file here.",
+      localLost:
+        "The fidant command stopped, so the file it handed over can't be sent any more. Run the command again, or choose the file here.",
       localSafari:
         "Safari can't take a file from the fidant command. Stop the command, then choose the file here, or run it again without --browser to send it from the terminal.",
     },
@@ -703,6 +715,13 @@ export const en = {
   receive: {
     connecting: "Connecting to the sender…",
     askingRelay: "Couldn't connect directly. Waiting for the sender to allow our relay.",
+    /** A request page's join, which waits for its sender. */
+    waiting: {
+      title: "Waiting for the sender",
+      body: "There's no time limit. Keep this tab open: closing or reloading it makes the request link stop working.",
+    },
+    /** After another sender answered a request, waits for a new one. */
+    waitAgain: "Wait for a new sender",
     /** The code step of a link that was emailed. `to` is the masked address, like a***@example.se. */
     verify: {
       title: "Confirm your email to open this link",
@@ -759,6 +778,7 @@ export const en = {
     // The bottom bar: short, at most two rows beside the bell and the Traces button.
     bar: {
       connecting: "Connecting to the sender",
+      waiting: "Waiting for the sender",
       verify: "Confirm your email",
       check: "Compare the safety number",
       checkWaiting: "Waiting for the sender",
@@ -873,7 +893,47 @@ export const en = {
         title: "The sender's Fidant is out of date",
         body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the fidant command (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
       },
+      taken: {
+        title: "Another sender answered this request",
+        body: "It wasn't the sender this page first connected to, so it got no answer. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
+      },
+      oldServer: {
+        title: "The server can't hold requests yet",
+        body: "The server that connects you to the sender can't wait for one yet. Reload this page later to try again; that makes a new request link, and this one stops working.",
+      },
+      badSender: {
+        title: "The sender's answer didn't work",
+        body: "The sender didn't send a key this page could use, so it got no answer and nothing was received. Try again to wait for the sender, and tell them if it keeps happening.",
+      },
     },
+  },
+  /** The Ask for a file page, which makes a request link and waits on it for a sender (decision 0063). */
+  ask: {
+    title: "Ask for a file",
+    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Nothing we have released answers it yet: the fidant command will. When a sender answers the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
+    linkLabel: "Your request link",
+    copy: "Copy link",
+    copyNote: {
+      copied: "Copied",
+      failed: "Couldn't copy. Select the link above and copy it yourself.",
+    },
+    making: "Making the link…",
+    keepOpen:
+      "Keep this tab open until the file has arrived. The link works only while it is: closing or reloading the tab makes it stop working, and so does the browser putting the tab to sleep to save memory while it's in the background.",
+    fingerprint: {
+      label: "Key fingerprint (optional)",
+      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one.",
+      results: {
+        "no-sender": "No sender yet. The fingerprint is checked once a sender answers.",
+        incomplete:
+          "That's only part of the fingerprint. Download and Show stay off until all of it is here.",
+        match: "It matches: this page is connected to the sender this fingerprint belongs to.",
+        "no-match":
+          "It doesn't match the sender this page is connected to. Download and Show stay off until you correct or clear it.",
+      },
+    },
+    used: "This request link has been used. To get another file, make a new link.",
+    askAgain: "Ask for another file",
   },
   secret: {
     lede: "Paste a password, an API key or another short secret. It goes from this browser to the people you choose, encrypted, and is never uploaded or stored along the way.",
@@ -1053,8 +1113,8 @@ export const en = {
       {
         heading: "How the file is protected",
         body: [
-          "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link.",
-          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them.",
+          "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link. A request link from the Ask for a file page holds no key: the page and its sender each make a key pair and work out the key from them, and only the public keys pass through our server.",
+          "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them, except the sender's public key on the Ask for a file page, which isn't secret.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
           "The pages may connect only to our own site and our server's own address. The Send a file page may also connect to 127.0.0.1 on your own computer, for a file the fidant command hands it and to tell the command when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post the link, key included, into the conversation after a line that mentions you.",
         ],
@@ -1065,6 +1125,7 @@ export const en = {
         body: [
           "Anyone who gets hold of a link can open the file. Send each link only to the person it is for, over a channel you trust.",
           "The sender's name is typed by the sender and not verified.",
+          "On the Ask for a file page, anyone who has your request link can send you a file of their own. The page answers the first sender that connects without asking you, so that sender learns your IP address and that the page is open, whoever it is. A hostile server can take the expected sender's place the same way. The optional key fingerprint is the only way to tell whether the sender is the one you expect. Neither can read the file the expected sender sends.",
           "The two browsers see each other's IP address, the same as on a video call. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together, even when the file goes directly. When the file goes through the relay, it also sees roughly how big the file is.",
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "A computer that is already compromised can read the file before it is encrypted or after it is unlocked.",
@@ -1227,15 +1288,15 @@ export const en = {
     sees: [
       [
         "Your IP address and browser details",
-        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, the text of How it works and of the page about the fidant command, and the text of the language you use, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. Its script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a send or receive page connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
+        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, the text of How it works and of the page about the fidant command, and the text of the language you use, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. Its script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a page that sends, receives or asks for a file connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
       ],
       [
         "A link ID",
-        "Each link has a random ID, like a ticket number, so the right two browsers can find each other. It can't unlock anything. The address of the recipient's page holds it, so the CDN sees it too. Our server forgets it within a minute after the sender's page closes, apart from its first few characters in our log lines. CloudFront's reports of each day's most requested page addresses can list it for 60 days.",
+        "Each link has a random ID, like a ticket number, so the right two browsers can find each other. It can't unlock anything. The address of the recipient's page holds it, so the CDN sees it too. Our server forgets it within a minute after the sender's page closes, or, for a request link from the Ask for a file page, when the page waiting on it closes, apart from its first few characters in our log lines. CloudFront's reports of each day's most requested page addresses can list it for 60 days.",
       ],
       [
         "Setup messages",
-        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them.",
+        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them, except the sender's public key on the Ask for a file page, which isn't locked and isn't secret.",
       ],
       [
         "The sender's relay choice",
@@ -1257,11 +1318,15 @@ export const en = {
         "When a transfer's connection drops",
         "If the connection between the two browsers drops during a transfer, the recipient's page asks our server to help them find a route again. So we see that this transfer's connection dropped, and when. Our log notes it as one more line that a recipient joined or was refused, and the sizes of the new setup messages. We don't see why it dropped or how far the transfer had got. If a page's connection to our server drops too, as when a laptop changes network, the page connects again and takes its place in the transfer back. Then we also see that its new IP address belongs to the same transfer. Our log notes that a page took its place back, or was refused.",
       ],
+      [
+        "A request for a file",
+        "If you ask for a file on the Ask for a file page, our server holds your page's request until a sender connects to its link, for as long as the page is open: the link ID, a random attempt ID and how many pages wait from your IP address. Our log notes each time the page starts to wait, with the first few characters of the link ID. The sender's public key passes through our server unencrypted. It is no secret and can't unlock anything.",
+      ],
       slackFacts.command,
       slackFacts.install,
     ] as ReadonlyArray<readonly [string, string]>,
     keepHeading: "What we keep",
-    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals, what AWS itself counts and reports, any security analytics logs from our move, and any mail you send to limit@relay.fidant.se, described below. The totals count all traffic in and out of our relay and, until we deleted the box, our old app box, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened. AWS counts the CDN's and the load balancer's traffic, such as requests and errors, and keeps the counts for up to 15 months. CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested page addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address. The CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs, with each visitor's IP address and the page's address. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in those logs until AWS deletes them after 30 days. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
+    keep: "We have no accounts, no database of people or transfers, no cookies and no tracking. Once the sender's page is closed, and any Ask for a file page still waiting for a sender, nothing about you is kept, within 2 minutes at most, apart from the log lines below, a relay log while we fix a fault or stop abuse, our monthly traffic totals, what AWS itself counts and reports, any security analytics logs from our move, and any mail you send to limit@relay.fidant.se, described below. The totals count all traffic in and out of our relay and, until we deleted the box, our old app box, and we keep them for up to 15 months. They name no transfer. But we save a new total every 5 minutes, so on a quiet relay the difference between two totals can show roughly how big one transfer was and when it happened. AWS counts the CDN's and the load balancer's traffic, such as requests and errors, and keeps the counts for up to 15 months. CloudFront's own reports, which no setting turns off, keep for 60 days the 150 most requested page addresses of each day, visitors' countries, browsers, operating systems and devices, and the sites that send the most visitors. None of them holds an IP address. The CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs, with each visitor's IP address and the page's address. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in those logs until AWS deletes them after 30 days. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
     logFields,
     logRetention:
       "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours.",
@@ -1272,6 +1337,7 @@ export const en = {
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",
+      "If you ask for a file on the Ask for a file page, anyone who has your request link can send you a file of their own, and the first sender to connect learns your IP address and that your page is open, whoever it is.",
       "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
       "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page. So our server learns who sends to whom, though not what.",
       "Each browser asks our relay for its public address, so the relay sees each IP address and can usually tell which two belong together. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",

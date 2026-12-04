@@ -1,8 +1,10 @@
 // The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
-// sender's own browser (handoff.ts, decisions 0040, 0042 and 0052) and turns how the handoff
-// ended into an exit code (decision 0057). When the file had started to go out and the handoff
-// then ended as dropped, refused or late, the line also warns that someone else on this computer
-// may have taken part of it (decision 0078).
+// sender's own browser (handoff.ts, decisions 0040, 0042, 0052 and 0085), runs while the page
+// holds it and turns how the handoff ended into an exit code (decision 0057). Ctrl-C ends the
+// process, and with it the server and the page's hold, with 130. When the file had started to go
+// out, which is when the hold opened, and the handoff then ended as dropped or refused, the line
+// also warns that someone else on this computer may have taken part of it (decisions 0078 and
+// 0085).
 
 import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
@@ -33,7 +35,7 @@ export async function runBrowser(options: {
   path: string;
   /** The Fidant origin whose send page takes the file, like https://fidant.se. */
   origin: string;
-  /** How long to wait for a page to take the file, validated by waitMilliseconds. */
+  /** How long to wait for a page to take the file (open the hold), validated by waitMilliseconds. */
   waitMs: number;
   /** Open the address in the browser; false prints it instead (--no-open). */
   open: boolean;
@@ -106,6 +108,22 @@ export async function runBrowser(options: {
   const late = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), waitMs);
   });
+  // The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
+  const handedLine =
+    "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.";
+  let saidHanded = false;
+  const sayHanded = () => {
+    if (!saidHanded) {
+      saidHanded = true;
+      out(handedLine);
+    }
+  };
+  // The page opening the hold is when it took the file: --wait stops counting and the command says
+  // so at once, then runs until the page lets go of the file or another end (decision 0085).
+  void handoff.taken.then(() => {
+    clearTimeout(timer);
+    sayHanded();
+  });
 
   if (options.open) {
     out(`Opening ${origin} in your browser with ${printable(basename(path))}…`);
@@ -117,17 +135,16 @@ export async function runBrowser(options: {
   const end = await Promise.race([handoff.done, late]);
   clearTimeout(timer);
   await handoff.close();
-  // Whoever holds the session token got the file's name and size, and perhaps some of its bytes,
-  // so the dropped, refused and late lines say so (decision 0078). The first sentence of each
-  // stays as it was without it.
+  // Whoever opened the hold got the file's name and size, and perhaps some of its ranges, so the
+  // dropped and refused lines say so (decisions 0078 and 0085). The first sentence of each stays as
+  // it was without it. --wait stops counting when the hold opens, so the late line never follows
+  // a started file: whoever opened the hold gets the handed line, which warns already.
   const started = handoff.fileStarted;
   switch (end) {
     case "late":
       // --wait ran out with no page taking the file: the timeout code (decision 0057).
       return fail(
-        started
-          ? "no browser took the file in time; stopped. The file had started to go out, so if your page didn't show it, someone else on this computer may have taken part of it. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here."
-          : "no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
+        "no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
         EXIT.timeout,
       );
     case "refused":
@@ -160,10 +177,10 @@ export async function runBrowser(options: {
         "the address was used twice, so someone else may have read it and taken the file; stopped.",
       );
     case "handed":
-      // The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
-      out(
-        "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.",
-      );
+      // The hold closed: the page that took the file let go of it (decision 0085). The handed line
+      // came when the hold opened; said here only should that not have been seen yet.
+      sayHanded();
+      out("The send page let go of the file; stopped.");
       return EXIT.delivered;
   }
 }

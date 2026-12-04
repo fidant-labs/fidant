@@ -6,10 +6,14 @@ import {
   HANDOFF_DROP,
   HANDOFF_FILE,
   HANDOFF_FRAGMENT,
+  HANDOFF_HOLD,
+  HANDOFF_MAX_RANGE,
   HANDOFF_PAGE,
   HANDOFF_PAGE_SV,
   HANDOFF_SESSION,
+  HANDOFF_SIZE_HEADER,
   HANDOFF_TOKEN_PATTERN,
+  parseHandoffContentRange,
   parseHandoffFragment,
 } from "@fidant/protocol";
 import type { Route } from "@playwright/test";
@@ -25,12 +29,16 @@ import {
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant --browser <file>` command (apps/cli) serves one file on 127.0.0.1 and opens the
-// send page with `#local=<port>.<token>`, and the page trades the token for a session token and
-// takes the file with that (decisions 0040 and 0042). When the person picks another file first,
-// the page tells the command with GET /drop (0052). Here the command runs with --no-open, and the
-// test opens the address it prints in a recorded sender.
+// send page with `#local=<port>.<token>`, and the page trades the token for a session token, opens
+// GET /hold with that and reads the file range by range while it holds it (decisions 0040, 0042
+// and 0085). When the person picks another file first, the page tells the command with GET /drop
+// (0052). Here the command runs with --no-open, and the test opens the address it prints in a
+// recorded sender.
 
-/** Starts the command and resolves with the address it prints and a promise of its exit and output. */
+/**
+ * Starts the command and resolves with the address it prints, a promise of its exit and output,
+ * and its output so far.
+ */
 async function startCommand(origin: string, path: string) {
   const child: ChildProcess = spawn(
     ...commandLaunch(["--browser", "--no-open", "--origin", origin, path]),
@@ -54,13 +62,30 @@ async function startCommand(origin: string, path: string) {
     child.stderr?.on("data", onData);
     child.on("exit", (code) => reject(new Error(`the command exited with ${code}: ${output}`)));
   });
-  return { child, address, exited };
+  return { child, address, exited, output: () => output };
 }
+
+/** The command's exit, or a failure when it hasn't exited within `ms` (0085: within 5 s). */
+async function exitWithin(exited: Promise<{ code: number | null; output: string }>, ms: number) {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`the command did not exit within ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([exited, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const handedLine = "Handed the file to the page that asked for it.";
+const letGoLine = "The send page let go of the file; stopped.";
 
 /**
  * Checks that the address's token went only to the command, in the one trade's Authorization
- * header, and the session token only to the command, in the request for the file and, when
- * `dropped`, in the one drop request (0052), and returns the requests to the command.
+ * header, and the session token only to the command, in the one hold, every range request and,
+ * when `dropped`, in the one drop request instead of any range (0052, 0085), and returns the
+ * requests to the command.
  */
 async function checkTokenScope(
   observed: (name: string) => Observed,
@@ -80,13 +105,19 @@ async function checkTokenScope(
       expect(JSON.stringify(record), `${actor} ${record.type} ${record.url}`).not.toContain(token);
     }
   }
-  // The page trades the address's token once, then fetches the file with the session token.
+  // The page trades the address's token once, opens one hold with the session token and reads
+  // the file with it, unless the person picked another file first.
   const asked = (await observed("sender").records()).flatMap((record) =>
     record.type === "request" && record.url.startsWith(local) ? [record] : [],
   );
   const calls = asked.map((record) => `${record.method} ${new URL(record.url).pathname}`);
   expect(calls.filter((call) => call === `GET ${HANDOFF_SESSION}`)).toHaveLength(1);
-  expect(calls).toContain(`GET ${HANDOFF_FILE}`);
+  expect(calls.filter((call) => call === `GET ${HANDOFF_HOLD}`)).toHaveLength(1);
+  if (dropped) {
+    expect(calls).not.toContain(`GET ${HANDOFF_FILE}`);
+  } else {
+    expect(calls).toContain(`GET ${HANDOFF_FILE}`);
+  }
   // The page tells the command it took another file only when the person picked one first.
   expect(calls.filter((call) => call === `GET ${HANDOFF_DROP}`)).toHaveLength(dropped ? 1 : 0);
   for (const record of asked) {
@@ -101,16 +132,20 @@ async function checkTokenScope(
     expect(record.headers.cookie).toBeFalsy();
   }
   // The session token, too, goes only to the command.
-  const fetched = asked.find(
-    (record) => record.method === "GET" && new URL(record.url).pathname === HANDOFF_FILE,
+  const hold = asked.find(
+    (record) => record.method === "GET" && new URL(record.url).pathname === HANDOFF_HOLD,
   );
-  const session = fetched?.headers.authorization?.replace(/^Bearer /, "") ?? "";
+  const session = hold?.headers.authorization?.replace(/^Bearer /, "") ?? "";
   expect(session).toMatch(HANDOFF_TOKEN_PATTERN);
   expect(session).not.toBe(token);
-  // The drop request carries the same session token, and no body the scan could miss.
+  // Every other request to the command, each range and the drop, carries that same session
+  // token, and none has a body the scan could miss.
   for (const record of asked) {
-    if (record.method === "GET" && new URL(record.url).pathname === HANDOFF_DROP) {
-      expect(record.headers.authorization).toBe(`Bearer ${session}`);
+    const pathname = new URL(record.url).pathname;
+    if (record.method !== "OPTIONS" && pathname !== HANDOFF_SESSION) {
+      expect(record.headers.authorization, `${record.method} ${pathname}`).toBe(
+        `Bearer ${session}`,
+      );
       expect(record).not.toHaveProperty("bodyMissing");
     }
   }
@@ -124,10 +159,35 @@ async function checkTokenScope(
   return { asked };
 }
 
+/**
+ * Checks that every range request to the command asks for exactly one range of at most
+ * `HANDOFF_MAX_RANGE` bytes inside a file of `size` bytes, and returns the ranges asked for.
+ */
+function checkRanges(asked: Awaited<ReturnType<typeof checkTokenScope>>["asked"], size: number) {
+  const ranges: string[] = [];
+  for (const record of asked) {
+    if (record.method !== "GET" || new URL(record.url).pathname !== HANDOFF_FILE) {
+      continue;
+    }
+    const header = record.headers.range ?? "";
+    const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(header) ?? [];
+    expect(a, `the range ${header}`).toBeDefined();
+    const start = Number(a);
+    const end = Number(b);
+    expect(start).toBeLessThanOrEqual(end);
+    expect(end).toBeLessThan(size);
+    expect(end - start + 1).toBeLessThanOrEqual(HANDOFF_MAX_RANGE);
+    ranges.push(`${start}-${end}`);
+  }
+  return ranges;
+}
+
 /** The sender's recorded responses from the command. */
 async function localAnswers(observed: (name: string) => Observed, port: number | undefined) {
-  return (await observed("sender").records()).filter(
-    (record) => record.type === "response" && record.url.startsWith(`http://127.0.0.1:${port}/`),
+  return (await observed("sender").records()).flatMap((record) =>
+    record.type === "response" && record.url.startsWith(`http://127.0.0.1:${port}/`)
+      ? [record]
+      : [],
   );
 }
 
@@ -164,10 +224,9 @@ test("the fidant command hands a file to the send page, which sends it", async (
       `File chosen: ${file.name}, 300 KB`,
     );
     await expect(sender.getByLabel("Your name").filter({ visible: true })).toBeFocused();
+    // The page holds the file: the command says so at once and keeps serving it.
+    await expect.poll(command.output).toContain(handedLine);
     await continueToLinks(sender);
-    const ended = await command.exited;
-    expect(ended.code, ended.output).toBe(0);
-    expect(ended.output).toContain("Handed the file to the page that asked for it.");
 
     const name = makeName(leaks, canary, "Anna");
     const link = await addRecipient(leaks, sender, name);
@@ -178,14 +237,40 @@ test("the fidant command hands a file to the send page, which sends it", async (
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeVisible();
 
-    await checkTokenScope(observed, port, token ?? "", false);
-    // The command's answers, the session token and the file's name and size, are the ones the
-    // scan skips.
+    // The command runs as long as the page holds the file, and stops once the page lets go.
+    expect(command.child.exitCode, command.output()).toBeNull();
+    expect(command.output()).not.toContain(letGoLine);
+    const closing = sender.close();
+    const ended = await exitWithin(command.exited, 5_000);
+    await closing;
+    expect(ended.code, ended.output).toBe(0);
+    expect(ended.output.indexOf(handedLine), ended.output).toBeGreaterThanOrEqual(0);
+    expect(ended.output.indexOf(letGoLine), ended.output).toBeGreaterThan(
+      ended.output.indexOf(handedLine),
+    );
+
+    const { asked } = await checkTokenScope(observed, port, token ?? "", false);
+    const ranges = checkRanges(asked, file.size);
+    // The command's answers, the session token, the hold with the file's name and size, and a
+    // 206 for each range, are the ones the scan skips.
     const answers = await localAnswers(observed, port);
-    expect(answers).toHaveLength(2);
-    for (const answer of answers) {
-      expect(answer).toEqual(expect.objectContaining({ status: 200, local: true }));
+    const answered = (path: string) =>
+      answers.filter((answer) => new URL(answer.url).pathname === path);
+    expect(answers).toHaveLength(2 + ranges.length);
+    expect(answered(HANDOFF_SESSION)).toEqual([
+      expect.objectContaining({ status: 200, local: true }),
+    ]);
+    expect(answered(HANDOFF_HOLD)).toEqual([expect.objectContaining({ status: 200, local: true })]);
+    expect(answered(HANDOFF_HOLD)[0]?.headers[HANDOFF_SIZE_HEADER]).toBe(String(file.size));
+    const served: string[] = [];
+    for (const answer of answered(HANDOFF_FILE)) {
+      expect(answer).toEqual(expect.objectContaining({ status: 206, local: true }));
+      const range = parseHandoffContentRange(answer.headers["content-range"] ?? "");
+      expect(range?.size).toBe(file.size);
+      served.push(`${range?.start}-${range?.end}`);
     }
+    // Each range asked for is the one answered.
+    expect(served.toSorted()).toEqual(ranges.toSorted());
   } finally {
     command.child.kill();
     await rm(dir, { recursive: true, force: true });
@@ -262,13 +347,13 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     loopback(`http://127.0.0.1:${port}`);
 
     const sender = await demo.open("sender");
-    // Holds the page's request for the file until the person has picked one of their own. The
-    // trade and any preflight go on to the recorder's route.
+    // Holds the page's hold request back until the person has picked a file of their own, so the
+    // page never takes the handed file. The trade and any preflight go on to the recorder's route.
     let held: (route: Route) => void = () => {};
     const holding = new Promise<Route>((resolve) => {
       held = resolve;
     });
-    await sender.route(`http://127.0.0.1:${port}${HANDOFF_FILE}`, (route) =>
+    await sender.route(`http://127.0.0.1:${port}${HANDOFF_HOLD}`, (route) =>
       route.request().method() === "GET" ? held(route) : route.fallback(),
     );
     await sender.goto(command.address);
@@ -282,7 +367,7 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     const status = sender.getByRole("status").filter({ hasText: "File chosen:" });
     await expect(status).toHaveText(`File chosen: ${picked.name}, 100 KB`);
 
-    // The page told the command, which stopped while the request for the file was still held.
+    // The page told the command, which stopped while the hold was still held back.
     const ended = await command.exited;
     expect(ended.code, ended.output).toBe(1);
     expect(ended.output).toContain("fidant: the send page moved on without the file; stopped.");
@@ -315,9 +400,10 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     await expect(sender.getByText(handed.name)).toHaveCount(0);
 
     await checkTokenScope(observed, port, token ?? "", true);
-    // The command answered the trade and the drop; the page never read an answer for the file.
+    // The command answered the trade and the drop; the page never opened a hold or read a range.
     const answers = await localAnswers(observed, port);
     const paths = answers.map((answer) => new URL(answer.url).pathname);
+    expect(paths).not.toContain(HANDOFF_HOLD);
     expect(paths).not.toContain(HANDOFF_FILE);
     expect(paths.filter((path) => path === HANDOFF_DROP)).toHaveLength(1);
     for (const answer of answers) {
@@ -339,6 +425,7 @@ test.describe("in a Swedish browser", () => {
     canary,
     baseURL,
     loopback,
+    observed,
     browserName,
   }) => {
     test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
@@ -361,8 +448,19 @@ test.describe("in a Swedish browser", () => {
       await expect(sender.getByRole("status").filter({ hasText: "Vald fil:" })).toHaveText(
         `Vald fil: ${file.name}, 100 KB`,
       );
-      const ended = await command.exited;
+      // The page holds the file until it closes.
+      await expect.poll(command.output).toContain(handedLine);
+      // The demo's checks need a signaling frame each way, which a page closed too soon never sends.
+      const framed = async () => {
+        const types = new Set((await observed("sender").records()).map((record) => record.type));
+        return types.has("frame-sent") && types.has("frame-received");
+      };
+      await expect.poll(framed, "the page's signaling frames").toBe(true);
+      const closing = sender.close();
+      const ended = await exitWithin(command.exited, 5_000);
+      await closing;
       expect(ended.code, ended.output).toBe(0);
+      expect(ended.output).toContain(letGoLine);
     } finally {
       command.child.kill();
       await rm(dir, { recursive: true, force: true });

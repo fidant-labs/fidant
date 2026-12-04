@@ -28,6 +28,8 @@ const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {
     { kind: "relayed", link: "abc123", count: 12, bytes: 9200 },
   ],
   serverToken: [{ kind: "serverToken", link: "abc123" }],
+  parked: [{ kind: "parked", link: "abc123" }],
+  requestKey: [{ kind: "requestKey", link: "abc123" }],
   logHost: [
     { kind: "logHost", links: undefined },
     { kind: "logHost", links: 0 },
@@ -35,6 +37,10 @@ const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {
     { kind: "logHost", links: 3 },
   ],
   logJoined: [{ kind: "logJoined", link: "abc123" }],
+  logParked: [
+    { kind: "logParked", link: "abc123", maybe: false },
+    { kind: "logParked", link: "abc123", maybe: true },
+  ],
   logRelay: [
     { kind: "logRelay", link: "abc123", count: 1, bytes: 1 },
     { kind: "logRelay", link: "abc123", count: 12, bytes: 9200 },

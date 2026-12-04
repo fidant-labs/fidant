@@ -20,7 +20,7 @@ import type { SendPreview } from "../send/SendPage.tsx";
 
 export type DevState = { group: string; name: string } & (
   | { page: "send" | "secret"; preview(): SendPreview }
-  | { page: "receive"; preview(): ReceivePreview }
+  | { page: "receive" | "ask"; preview(): ReceivePreview }
 );
 
 const MB = 1_000_000;
@@ -156,6 +156,13 @@ const receive = (group: string, name: string, preview: ReceivePreview): DevState
   preview: () => preview,
 });
 
+const ask = (name: string, preview: ReceivePreview): DevState => ({
+  group: "Ask for a file",
+  name,
+  page: "ask",
+  preview: () => preview,
+});
+
 const FILE_OFFER = {
   name: "Annual report 2026.pdf",
   size: SIZE,
@@ -204,6 +211,11 @@ export const STATES: readonly DevState[] = [
   send("File name not allowed", () => ({ fileError: "unsafe" })),
   send("File name too long", () => ({ fileError: "tooLong" })),
   send("File too big", () => ({ fileError: "tooBig" })),
+  send("File from the fidant command lost", () => ({
+    file: FILE,
+    hash: { status: "failed" },
+    fileError: "localLost",
+  })),
   send("Form errors", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
@@ -430,6 +442,14 @@ export const STATES: readonly DevState[] = [
     path: "direct",
   }),
   receive("Receive", "Secret declined", { view: { s: "declined", text: true } }),
+
+  ask("Waiting for a sender", { view: { s: "connecting", waiting: true } }),
+  ask("File offered", { view: { s: "offer", offer: FILE_OFFER }, path: "direct" }),
+  ask("File received", {
+    view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
+    path: "direct",
+  }),
+  ask("Another sender answered", problem("taken", false)),
 
   ...PROBLEMS.map((key) => receive("Receive problems", key, problem(key, false))),
   ...PROBLEMS.filter((key) => key in en.secret.problems).map((key) =>
