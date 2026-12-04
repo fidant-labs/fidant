@@ -1,7 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { compareVersions, isVersion } from "../../../packages/transfer/src/command-floor.ts";
 import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
 import type { ObservationRecord } from "./observations.ts";
 
@@ -13,6 +14,56 @@ import type { ObservationRecord } from "./observations.ts";
 const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 // FIDANT_E2E_CLI names an installed `fidant` instead, such as one from the release tarball (FID-527).
 const installed = process.env.FIDANT_E2E_CLI;
+
+/**
+ * The release that FIDANT_E2E_CLI_RELEASE names, X.Y.Z, or undefined when it is unset or empty.
+ * It names which published release the command that FIDANT_E2E_CLI names is, as ci.yml's
+ * command-compat job sets the two (decision 0074), so it means nothing without FIDANT_E2E_CLI:
+ * throws then, and on a value that isn't X.Y.Z.
+ */
+export function commandRelease(
+  release: string | undefined,
+  cli: string | undefined,
+): string | undefined {
+  if (!release) {
+    return undefined;
+  }
+  if (!cli) {
+    throw new Error(
+      "FIDANT_E2E_CLI_RELEASE names the release of the command that FIDANT_E2E_CLI names; set both or neither",
+    );
+  }
+  if (!isVersion(release)) {
+    throw new Error(`FIDANT_E2E_CLI_RELEASE takes a version X.Y.Z, not ${JSON.stringify(release)}`);
+  }
+  return release;
+}
+
+const release = commandRelease(process.env.FIDANT_E2E_CLI_RELEASE, installed);
+
+/**
+ * Whether a spec marked `needsCommandAfter(version)` skips for the released command `release`:
+ * only when one is set and it is `version` or older. Throws when `version` isn't X.Y.Z.
+ */
+export function lacksCommandAfter(release: string | undefined, version: string): boolean {
+  if (!isVersion(version)) {
+    throw new Error(`needsCommandAfter takes a version X.Y.Z, not ${JSON.stringify(version)}`);
+  }
+  return release !== undefined && compareVersions(release, version) <= 0;
+}
+
+/**
+ * Marks a test, or every test of a describe, as needing a command newer than `version`, the
+ * newest release that lacks what it checks. It skips when FIDANT_E2E_CLI_RELEASE names that
+ * release or an older one, and runs against the checkout's command and every newer release
+ * (decision 0074).
+ */
+export function needsCommandAfter(version: string): void {
+  test.skip(
+    lacksCommandAfter(release, version),
+    `fidant ${release} lacks what this checks, which came after ${version}`,
+  );
+}
 
 /**
  * The upgrade the command names for how the copy a spec runs was installed: the checkout's, or
