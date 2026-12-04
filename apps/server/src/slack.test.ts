@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { SLACK_REDIRECT_URI } from "@fidant/protocol";
 import { ensureCert, serveSlack, startServer } from "./server.ts";
-import { loadSlack, postTarget, type Slack, slackBodyCap } from "./slack.ts";
+import { loadSlack, postTarget, type Slack, slackAnswer, slackBodyCap } from "./slack.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "fidant-slack-"));
 const signingSecret = randomBytes(16).toString("hex");
@@ -136,8 +136,8 @@ test("a post target verifies with WebCrypto's Ed25519 against the public key, an
 test("a signed command gets an ephemeral, unpreviewed reply with the page and its signed target", async () => {
   for (const [name, lead, path] of [
     ["/fidant", "Share a secret with Fidant:", "/send/secret"],
-    ["/send-secret", "Share a secret with Fidant:", "/send/secret"],
-    ["/send-file", "Send a file with Fidant:", "/send/file"],
+    ["/fidant-secret", "Share a secret with Fidant:", "/send/secret"],
+    ["/fidant-file", "Send a file with Fidant:", "/send/file"],
   ] as const) {
     const res = await post(command(name, "hunter2 report.pdf https://fidant.se/r/abc#key"));
     assert.equal(res.status, 200, name);
@@ -158,6 +158,7 @@ test("a signed command gets an ephemeral, unpreviewed reply with the page and it
     assert.equal(match?.[2], address, name);
     const [link = "", target = ""] = (match?.[1] ?? "").split("#chat.");
     assert.equal(link, address, name);
+    assert.ok(target.startsWith("2."), name);
     assert.ok(await verifies(target, publicKey), name);
     const decoded = JSON.parse(Buffer.from(target.split(".")[1] ?? "", "base64url").toString());
     assert.deepEqual(decoded, [
@@ -165,6 +166,7 @@ test("a signed command gets an ephemeral, unpreviewed reply with the page and it
       "general",
       "example",
       decoded[3],
+      "U0001",
     ]);
     assert.ok(Math.abs(decoded[3] - now()) <= 5, name);
     assert.equal(
@@ -172,6 +174,83 @@ test("a signed command gets an ephemeral, unpreviewed reply with the page and it
       `${lead}\n<${address}#chat.${target}|${address}>\n\nNever type a secret, a file name or a link after the command: Slack sends it to us.`,
     );
   }
+});
+
+test("a post target with a user is version 2, verifies like version 1, and appends the user after the time", async () => {
+  const at = Date.UTC(2026, 11, 1, 12);
+  const fields = ["https://hooks.slack.com/commands/T0001/1/abc", "general", "example"];
+  for (const [user, version, tail] of [
+    [undefined, "1", []],
+    ["U0001", "2", ["U0001"]],
+  ] as const) {
+    const target = postTarget(targetKey, fields, at, user);
+    assert.equal(target.split(".")[0], version);
+    assert.ok(await verifies(target, publicKey), version);
+    const [, payload = ""] = target.split(".");
+    assert.deepEqual(JSON.parse(Buffer.from(payload, "base64url").toString()), [
+      ...fields,
+      at / 1000,
+      ...tail,
+    ]);
+  }
+});
+
+test("a command's user_id goes into a version 2 target only when it looks like Slack's, and else the reply is version 1", async () => {
+  for (const [user, kept] of [
+    ["U0001", true],
+    ["W0ABCDEF12", true],
+    ["U12", true],
+    [`U${"A".repeat(31)}`, true],
+    [`U${"A".repeat(32)}`, false],
+    ["U1", false],
+    ["u0001", false],
+    ["B0001", false],
+    ["U00-1", false],
+    ["U0001 ", false],
+    ["<@U0001>", false],
+    ["", false],
+  ] as const) {
+    const form = new URLSearchParams(command("/fidant"));
+    form.set("user_id", user);
+    const res = await post(form.toString());
+    assert.equal(res.status, 200, user);
+    const target = /#chat\.([\w.-]+)\|/.exec(JSON.parse(await res.text()).text)?.[1] ?? "";
+    assert.ok(await verifies(target, publicKey), user);
+    const decoded = JSON.parse(Buffer.from(target.split(".")[1] ?? "", "base64url").toString());
+    assert.equal(target.split(".")[0], kept ? "2" : "1", user);
+    assert.equal(decoded.length, kept ? 5 : 4, user);
+    assert.equal(decoded[4], kept ? user : undefined, user);
+  }
+  const form = new URLSearchParams(command("/fidant"));
+  form.delete("user_id");
+  const res = await post(form.toString());
+  assert.match(JSON.parse(await res.text()).text, /#chat\.1\./);
+});
+
+test("a command's answer reads only command, response_url, channel_name, team_domain and user_id, after ssl_check", (t) => {
+  const read: string[] = [];
+  const get = URLSearchParams.prototype.get;
+  t.mock.method(URLSearchParams.prototype, "get", function (this: URLSearchParams, name: string) {
+    read.push(name);
+    return get.call(this, name);
+  });
+  const body = command("/fidant", "hunter2");
+  const answer = slackAnswer(
+    slack,
+    signed(body),
+    Buffer.from(body),
+    "https://fidant.example",
+    Date.now(),
+  );
+  assert.equal(answer.status, 200);
+  assert.deepEqual(read.sort(), [
+    "channel_name",
+    "command",
+    "response_url",
+    "ssl_check",
+    "team_domain",
+    "user_id",
+  ]);
 });
 
 test("an unsigned, wrongly signed or stale request gets 401 and nothing else", async () => {
@@ -225,7 +304,13 @@ test("a body that stalls is cut off at the read deadline", async (t) => {
 });
 
 test("a signed request with another command gets 400, and a signed ssl_check an empty 200", async () => {
-  for (const body of [command("/secret"), command(""), "text=hello"]) {
+  for (const body of [
+    command("/secret"),
+    command("/send-secret"),
+    command("/send-file"),
+    command(""),
+    "text=hello",
+  ]) {
     const res = await post(body);
     assert.equal(res.status, 400, body);
     assert.equal(await res.text(), "", body);
@@ -279,7 +364,7 @@ test("without both secrets and PUBLIC_ORIGIN, /slack/command is a path like any 
     });
     t.after(() => bare.close());
     const { port } = bare.address() as AddressInfo;
-    const body = command("/send-file");
+    const body = command("/fidant-file");
     const res = await new Promise<{ status: number; body: string }>((done, fail) => {
       const req = httpsRequest(
         {
@@ -302,7 +387,7 @@ test("without both secrets and PUBLIC_ORIGIN, /slack/command is a path like any 
     });
     if ("siteOrigin" in options) {
       assert.equal(res.status, 200);
-      assert.ok(res.body.includes("<https://fidant.example/send/file#chat.1."));
+      assert.ok(res.body.includes("<https://fidant.example/send/file#chat.2."));
     } else {
       assert.equal(res.status, 404);
       assert.equal(res.body, "");
@@ -345,8 +430,8 @@ test("the Slack app asks for the commands scope only, sends installs back to the
       bot_user: { display_name: "Fidant", always_online: false },
       slash_commands: [
         slash("/fidant", "Share a secret through Fidant"),
-        slash("/send-secret", "Share a secret through Fidant"),
-        slash("/send-file", "Send a file through Fidant"),
+        slash("/fidant-secret", "Share a secret through Fidant"),
+        slash("/fidant-file", "Send a file through Fidant"),
       ],
     },
     oauth_config: { redirect_urls: [SLACK_REDIRECT_URI], scopes: { bot: ["commands"] } },

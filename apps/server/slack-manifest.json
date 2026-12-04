@@ -21,13 +21,13 @@
         "should_escape": false
       },
       {
-        "command": "/send-secret",
+        "command": "/fidant-secret",
         "url": "https://sto.signal.fidant.se/slack/command",
         "description": "Share a secret through Fidant",
         "should_escape": false
       },
       {
-        "command": "/send-file",
+        "command": "/fidant-file",
         "url": "https://sto.signal.fidant.se/slack/command",
         "description": "Send a file through Fidant",
         "should_escape": false

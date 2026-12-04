@@ -1,4 +1,4 @@
-// Swedish text of /how's technical detail and of /cli, which only those pages load. The rest is in
+// Swedish text of /how's technical detail and of /apps/cli, which only those pages load. The rest is in
 // site-sv.ts.
 // Same keys as en.ts.
 
@@ -8,7 +8,7 @@ import type { Section, Sections } from "./site-en.ts";
 export const sv: { technical: Technical } = {
   // En läsarversion av docs/how-fidant-works.md, som är källan. Ändra båda tillsammans.
   technical: {
-    // Kommandot fidants sida, /cli. Rubriken och ingressen finns i site-sv.ts.
+    // Kommandot fidants sida, /apps/cli. Rubriken och ingressen finns i site-sv.ts.
     cli: {
       sections: [
         {
@@ -72,7 +72,7 @@ export const sv: { technical: Technical } = {
         {
           heading: "Spår på din dator",
           body: [
-            "När du skickar en fil: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links de utskrivna länkarna, med de namn du angav med --to, i den pipe eller fil de gick till, så länge det som läser eller sparar dem behåller dem. När menyn stängs sparar terminalen bara varje mottagares namn och hur det gick, aldrig en länk; utan menyn gäller samma sak för raderna som det skriver till stderr, som börjar med varje namn du angav med --to, vart stderr än går, till exempel till loggen för ett CI-jobb.",
+            "När du skickar en fil: kommandot med filens sökväg, mottagarnas namn, ditt eget namn om du angav det med --from och den signalserver du angav med --signaling, om du angav någon, i skalets historik, tills du rensar den, och i listan över program som körs medan det körs, som andra användare på din dator kan läsa. Varje länk och nyckel i kommandots minne tills det avslutas, upp till en sekund efter att du avslutat eller stoppat det, efter att det har kraschat eller, med --print-links, efter att den sista mottagaren är klar, medan det stänger sin anslutning till vår server. När en mottagares anslutning öppnas: ett slumpmässigt värde från signalservern för den länken, bara i kommandots minne och aldrig utskrivet, så att kommandot kan ta tillbaka sin plats om dess anslutning till den servern bryts. Ett nytt ersätter det varje gång kommandot tar tillbaka sin plats. Det finns kvar tills kommandots nästa anslutning till servern använder det, länken ansluter igen eller kommandot avslutas. En länk du kopierade, med nyckeln, i urklipp tills du kopierar något annat, eller längre med en urklippshanterare. En länk som menyn visade, i en inspelning av terminalen, till exempel med script eller asciinema, tills du raderar den. Med --print-links de utskrivna länkarna, med de namn du angav med --to, i den pipe eller fil de gick till, så länge det som läser eller sparar dem behåller dem. När menyn stängs sparar terminalen bara varje mottagares namn och hur det gick, aldrig en länk; utan menyn gäller samma sak för raderna som det skriver till stderr, som börjar med varje namn du angav med --to, vart stderr än går, till exempel till loggen för ett CI-jobb.",
             "När du skickar med fidant --secret: samma sak, förutom att hemligheten inte ingår i kommandoraden, så den finns varken i skalets historik eller i listan över program som körs, utom en sen del av en inklistrad text (se nedan). Om du skickade den via en pipe, till exempel pass show db | fidant --secret --print-links, sparar historiken det kommandot, men inte hemligheten, och programmet som skrev den, eller filen du läste med <, behåller sina egna spår. Hemligheten finns i kommandots minne tills det avslutas. Den dolda inmatningen visar inget den läser. Om du klistrar in en lång hemlighet i en terminal som inte markerar inklistringar, visas en del som kommer efter att inmatningen har avslutats, till exempel över en långsam anslutning eller efter att du stoppat kommandot, på skärmen och kan nå skalet, och med det skalets historik. Skicka därför en hemlighet på flera rader via en pipe.",
             "När du kör fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs. I kommandots minne tills det avslutas: filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan det skickar filen bitar av den, där den sista hålls kvar tills filen visat sig oförändrad.",
             "Kommandot skriver inget till disk och loggar inget utöver det det skriver ut. Om du installerade det från dess release-paket behåller npm:s cache på din dator paketen tills du rensar den, och npm:s logg behåller installationens kommandorad och arbetskatalog tills npm har skrivit 10 nyare loggar och körs igen. Mappen där du packade upp paketet och körde npm ci behåller kommandot och paketen som npm lade där tills du raderar den.",
@@ -83,7 +83,7 @@ export const sv: { technical: Technical } = {
           heading: "Spår på andra ställen",
           body: [
             "CDN:et som levererar fidant.se:s sidor, eller den webbplats du angav med --origin, ser förfrågan efter /command.json vid varje körning och, om du inte körde fidant --browser eller angav en server med --signaling, den efter /signals.json, var och en med din dators IP-adress och node som user agent, som det ser när en sida laddas. Ingen av dem innehåller något av din fil, dess namn, en nyckel eller ett värde.",
-            "Vår signalserver, och AWS:s lastbalanserare framför den, ser det de ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare och inte skickar någon Origin-header. Med --signaling ser den server du angav det i stället, din IP-adress medräknad.",
+            "Vår signalserver, och AWS:s lastbalanserare framför den, ser det de ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare och inte skickar någon Origin-header. Med --signaling ser den server du angav det i stället, din IP-adress medräknad. Kommandot stänger sin anslutning till vår server innan det avslutas, även när du stoppar det. Då håller vår server ingen plats åt det. Om kommandot dödas direkt, kraschar utan menyn, stoppas eller kraschar precis när menyn börjar skicka, eller tappar nätverket, håller vår server dess plats i en pågående överföring i upp till 30 sekunder, som för en sida, och om kommandot ansluter igen inom den tiden tar det tillbaka sin plats.",
             "Vårt relä ser din IP-adress när kommandot frågar det efter din offentliga adress. När reläet är tillåtet och ett stopp har fått kommandot att reservera en reläadress på den länken kan reläet också få veta mottagarens IP-adress, även när en direkt väg bär filen. När det skickar vidare överföringen ser det också när överföringen sker och ungefär hur stor filen är. Varje mottagare ser din IP-adress, och filens namn, typ och storlek och ditt namn, som när du skickar från sidan.",
             "Om du installerade kommandot från dess release-paket såg npm-registret, som inte är vårt, din dators adress när du installerade det.",
             "Om du installerade kommandot med Homebrew såg GitHub din dators adress när Homebrew hämtade vår tap och kommandots paket, och räknar varje hämtning av paketet, och antalet kan vem som helst läsa. GitHubs paketregister såg den också när Homebrew hämtade färdigbyggda paket: på en Mac med Apple-chip för Node och alla dess beroenden, på en Mac med Intel bara för de få som är byggda för alla Mac-datorer. På en Mac med Intel hämtar Homebrew källkoden för resten, och för det som behövs för att bygga dem, från varje projekts egen webbplats, som nodejs.org, och de webbplatserna såg den. Även npm-registret, som inte är vårt, såg den när npm hämtade kommandots paket. Om du inte har stängt av Homebrews statistik räknar Homebrew installationen under vår taps namn, med din Macs processor och huvudversion av macOS, behåller uppgiften i ett år, och den kan ingå i Homebrews offentliga summor. Det signerade intyget om att vårt arbetsflöde byggde kommandots paket är offentligt och namnger ingen som installerar det.",
@@ -219,10 +219,10 @@ export const sv: { technical: Technical } = {
       slack: {
         heading: "Att börja i Slack",
         body: [
-          "Vår Slack-app har tre kommandon: /fidant och /send-secret öppnar sidan Dela en hemlighet, och /send-file sidan Skicka en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har inga knappar. Dess botanvändare, som Slack kräver för kommandon, ger den bara ett namn i Slack, och ingen kan skicka meddelanden till den. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen, den adressen och tiden efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
+          "Vår Slack-app har tre kommandon: /fidant och /fidant-secret öppnar sidan Dela en hemlighet, och /fidant-file sidan Skicka en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har inga knappar. Dess botanvändare, som Slack kräver för kommandon, ger den bara ett namn i Slack, och ingen kan skicka meddelanden till den. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen, ditt användar-id, den adressen och tiden efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
           "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår lastbalanserare och server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",
-          "När sidan öppnas från svaret kontrollerar den signaturen med vår servers publika nyckel, att länken är yngre än 30 minuter och att Slacks adress ligger på hooks.slack.com. Sedan erbjuder varje mottagares kort ”Posta i #kanal”, med kanalens och arbetsytans namn, om inte kanalen heter directmessage, namnet som Slack ger ett direktmeddelande, eller privategroup, namnet som Slack enligt uppgift ger vissa privata kanaler, eftersom de namnen inte säger vart inlägget skulle gå. Då kopierar du länken i stället. Knappen skickar mottagarens länk, efter en rad om att den fungerar en gång och bara medan din sida är öppen, från din webbläsare direkt till Slack, som postar den i konversationen för alla där. Inlägget går aldrig via våra servrar, men Slack sparar det, med nyckeln. Aldrig filen, dess namn eller hemligheten: de lämnar din webbläsare bara krypterade. Slack tar emot fem inlägg per kommando inom 30 minuter, så efter det, eller när ett inlägg misslyckas, erbjuder kortet bara kopiering.",
-          "Vem som helst kan lägga till appen i en arbetsyta från fidant.se/sv/slack. Appen finns inte i Slacks Marketplace, så Slack visar ”App not approved by Slack”. När du har tillåtit den skickar Slack din webbläsare till vår server med en engångskod, och webbläsarens historik kan spara den adressen. Vår server skickar tillbaka koden till Slack en gång, med appens egen hemlighet, för att göra klart installationen. Det är det enda anrop våra servrar gör till Slack. Slack svarar med en token för arbetsytan, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Vår server läser inget av det utom om installationen lyckades, och kastar allt utan att använda, spara eller logga det, så vi sparar ingen Slack-token. Vår server loggar bara om appen lades till, och skickar sedan din webbläsare till en sida som säger det. Slack sparar vem som lade till appen i vilken arbetsyta, och när.",
+          "När sidan öppnas från svaret kontrollerar den signaturen med vår servers publika nyckel, att länken är yngre än 30 minuter och att Slacks adress ligger på hooks.slack.com. Sedan skapar du en länk till kanalen för varje person som ska få den, och varje länks kort erbjuder ”Posta i #kanal”, med kanalens och arbetsytans namn, om inte kanalen heter directmessage, namnet som Slack ger ett direktmeddelande, eller privategroup, namnet som Slack enligt uppgift ger vissa privata kanaler, eftersom de namnen inte säger vart inlägget skulle gå. Då kopierar du länken i stället. Knappen skickar länken, efter en rad som nämner dig och en rad om att den fungerar en gång och bara medan din sida är öppen, från din webbläsare direkt till Slack, som postar den i konversationen för alla där. Inlägget går aldrig via våra servrar, men Slack sparar det, med nyckeln. Aldrig filen, dess namn eller hemligheten: de lämnar din webbläsare bara krypterade. Slack tar emot fem inlägg per kommando inom 30 minuter, så efter det, eller när ett inlägg misslyckas, erbjuder kortet bara kopiering.",
+          "Vem som helst kan lägga till appen i en arbetsyta från fidant.se/sv/appar/slack. Appen finns inte i Slacks Marketplace, så Slack visar ”App not approved by Slack”. När du har tillåtit den skickar Slack din webbläsare till vår server med en engångskod, och webbläsarens historik kan spara den adressen. Vår server skickar tillbaka koden till Slack en gång, med appens egen hemlighet, för att göra klart installationen. Det är det enda anrop våra servrar gör till Slack. Slack svarar med en token för arbetsytan, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Vår server läser inget av det utom om installationen lyckades, och kastar allt utan att använda, spara eller logga det, så vi sparar ingen Slack-token. Vår server loggar bara om appen lades till, och skickar sedan din webbläsare till en sida som säger det. Slack sparar vem som lade till appen i vilken arbetsyta, och när.",
         ],
       },
       command: {
@@ -230,7 +230,7 @@ export const sv: { technical: Technical } = {
         body: [
           "Kommandot fidant skickar en fil eller en hemlighet från en terminal med samma kod. De här sidorna beskriver webbappen. Kommandot har en egen sida, som säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
-        link: ["Kommandot fidant", "/cli"],
+        link: ["Kommandot fidant", "/apps/cli"],
       },
       site: {
         heading: "Själva webbplatsen",
@@ -402,7 +402,7 @@ export const sv: { technical: Technical } = {
       rows: [
         [
           "Vår server eller vårt värdföretag läser filen",
-          "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för kommandot fidant, se /sv/cli).",
+          "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för kommandot fidant, se /sv/appar/cli).",
         ],
         [
           "Vår server ställer sig mellan de två webbläsarna",
@@ -474,13 +474,13 @@ export const sv: { technical: Technical } = {
       never: "Aldrig",
       notUsed: "Ingår inte i den här vägen.",
       link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
-      commandLink: ["Spåren från kommandot fidant", "/cli"] as readonly [string, string],
+      commandLink: ["Spåren från kommandot fidant", "/apps/cli"] as readonly [string, string],
       places: {
         sender: {
           name: "Din webbläsare",
           kept: "Mest tills du stänger fliken",
           never:
-            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över (se /sv/cli).",
+            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över (se /sv/appar/cli).",
           lines: [
             [
               "",
@@ -492,11 +492,11 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
+              "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet men kan innehålla kanalen, arbetsytan och ditt användar-id i Slack, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
             ],
             [
               "slack",
-              "Varje inlägg med ”Posta i #kanal” skickar mottagarens länk, nyckeln också, från den här fliken direkt till Slack, aldrig till våra servrar, vilket ger Slack din IP-adress, dina webbläsaruppgifter och tiden. Fliken räknar inläggen i sitt minne tills du stänger den.",
+              "Varje inlägg med ”Posta i #kanal” skickar länken, nyckeln också, med en rad som nämner dig, från den här fliken direkt till Slack, aldrig till våra servrar, vilket ger Slack din IP-adress, dina webbläsaruppgifter och tiden. Fliken räknar inläggen i sitt minne tills du stänger den.",
             ],
             [
               "",
@@ -557,7 +557,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "slack",
-              "Mottagarens länk, nyckeln också, efter en rad om att den fungerar en gång och bara medan din sida är öppen, i konversationen för alla där, även efter leveransen, när länken inte längre fungerar. Inlägget stänger av förhandsvisning av länken.",
+              "Länken, nyckeln också, efter en rad som nämner dig och en rad om att den fungerar en gång och bara medan din sida är öppen, i konversationen för alla där, även efter leveransen, när länken inte längre fungerar. Inlägget stänger av förhandsvisning av länken.",
             ],
             [
               "",
@@ -593,11 +593,15 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn och Slacks adress för att svara.",
+              "Om du började med ett av våra Slack-kommandon: hela Slacks anrop, med det som skrevs efter kommandot, medan den svarar, högst 10 sekunder. Den läser bara kommandot, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara.",
             ],
             [
               "",
               "Om någon lade till vår Slack-app från fidant.se: Slacks engångskod, som den skickar tillbaka till Slack en gång med appens egen hemlighet, och Slacks svar, som innehåller arbetsytans token, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Den läser bara om installationen lyckades, sparar och loggar inget av det och kastar båda när den har svarat, inom ungefär 5 sekunder.",
+            ],
+            [
+              "",
+              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: länkens ID och sidans försöks-ID medan dess anslutning är öppen, och hur många sidor som väntar från dess adress.",
             ],
           ],
         },
@@ -689,6 +693,10 @@ export const sv: { technical: Technical } = {
             [
               "",
               "Om någon lade till vår Slack-app från fidant.se: en rad om att den lades till eller inte, och när, utan något annat.",
+            ],
+            [
+              "",
+              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: en rad om att den väntar, med länkens 6 första tecken. Stängs sidan innan avsändaren ansluter säger ingen rad det.",
             ],
           ],
         },

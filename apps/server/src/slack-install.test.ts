@@ -117,8 +117,8 @@ test("without the client secret or PUBLIC_ORIGIN, /slack/oauth is a path like an
   );
 });
 
-test("a code Slack takes lands on /slack/installed, after one call with Basic auth, the code and the redirect", async () => {
-  await landsOn(`?code=${code}&state=anything`, "/slack/installed");
+test("a code Slack takes lands on /apps/slack/installed, after one call with Basic auth, the code and the redirect", async () => {
+  await landsOn(`?code=${code}&state=anything`, "/apps/slack/installed");
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.path, "/api/oauth.v2.access");
   assert.equal(
@@ -132,7 +132,7 @@ test("a code Slack takes lands on /slack/installed, after one call with Basic au
   assert.deepEqual(logged, [["slack-installed"]]);
 });
 
-test("an error, or a code that is missing, doubled or not a short token, lands on /slack/not-installed without calling Slack", async () => {
+test("an error, or a code that is missing, doubled or not a short token, lands on /apps/slack/not-installed without calling Slack", async () => {
   for (const query of [
     "",
     "?state=x",
@@ -145,13 +145,13 @@ test("an error, or a code that is missing, doubled or not a short token, lands o
     "?code=a%2Fb",
     "?code=%3Cscript%3E",
   ]) {
-    await landsOn(query, "/slack/not-installed");
+    await landsOn(query, "/apps/slack/not-installed");
   }
   assert.equal(calls.length, 0);
   assert.ok(logged.every((line) => line.length === 1 && line[0] === "slack-not-installed"));
 });
 
-test("every way the exchange can fail lands on /slack/not-installed", async () => {
+test("every way the exchange can fail lands on /apps/slack/not-installed", async () => {
   const failures: [string, Answer][] = [
     ["ok false", (_b, res) => res.writeHead(200).end('{"ok":false,"error":"invalid_code"}')],
     ["ok not true", (_b, res) => res.writeHead(200).end('{"ok":"true"}')],
@@ -163,7 +163,7 @@ test("every way the exchange can fail lands on /slack/not-installed", async () =
   ];
   for (const [label, failing] of failures) {
     answer = failing;
-    await landsOn(`?code=${code}`, "/slack/not-installed");
+    await landsOn(`?code=${code}`, "/apps/slack/not-installed");
     assert.ok(calls.length > 0, label);
   }
   const closed = createServer();
@@ -174,7 +174,7 @@ test("every way the exchange can fail lands on /slack/not-installed", async () =
   assert.equal(await finishInstall(new URLSearchParams({ code }), clientSecret, api, 100), false);
 });
 
-test("at most 4 exchanges run at once; the rest land on /slack/not-installed without calling Slack", async () => {
+test("at most 4 exchanges run at once; the rest land on /apps/slack/not-installed without calling Slack", async () => {
   const held: Parameters<RequestListener>[1][] = [];
   answer = (_b, res) => {
     held.push(res);
@@ -183,17 +183,17 @@ test("at most 4 exchanges run at once; the rest land on /slack/not-installed wit
   while (held.length < 4) {
     await new Promise((done) => setTimeout(done, 5));
   }
-  await landsOn(`?code=${code}`, "/slack/not-installed");
+  await landsOn(`?code=${code}`, "/apps/slack/not-installed");
   assert.equal(calls.length, 4);
   assert.deepEqual(logged, [["slack-not-installed"]]);
   for (const res of held) {
     okAnswer(new URLSearchParams(), res);
   }
   for (const res of await Promise.all(pending)) {
-    assert.equal(res.headers.get("location"), `${origin}/slack/installed`);
+    assert.equal(res.headers.get("location"), `${origin}/apps/slack/installed`);
   }
   answer = okAnswer;
-  await landsOn(`?code=${code}`, "/slack/installed");
+  await landsOn(`?code=${code}`, "/apps/slack/installed");
   assert.equal(calls.length, 5);
 });
 
@@ -210,9 +210,9 @@ test("only GET on the exact path, and every other path is passed on", async () =
 });
 
 test("the code, the token and the client secret never reach a log line or the answer", async () => {
-  await landsOn(`?code=${code}`, "/slack/installed");
+  await landsOn(`?code=${code}`, "/apps/slack/installed");
   answer = (_b, res) => res.writeHead(200).end(`{"ok":false,"error":"${token}"}`);
-  await landsOn(`?code=${code}`, "/slack/not-installed");
+  await landsOn(`?code=${code}`, "/apps/slack/not-installed");
   const lines = JSON.stringify(logged);
   for (const secret of [code, token, clientSecret]) {
     assert.ok(!lines.includes(secret));
@@ -250,7 +250,7 @@ test("SIGNALING_ONLY's server answers /slack/oauth only with the client secret a
       },
     );
     if ("siteOrigin" in options) {
-      assert.deepEqual(res, { status: 302, location: `${origin}/slack/installed` });
+      assert.deepEqual(res, { status: 302, location: `${origin}/apps/slack/installed` });
     } else {
       assert.deepEqual(res, { status: 404, location: undefined });
     }

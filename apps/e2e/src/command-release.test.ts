@@ -16,7 +16,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 
-// The command release (docs/decisions/0072-release-the-command-from-ci.md): these tests fail when the
+// The command release (docs/decisions/0075-release-the-command-from-ci.md): these tests fail when the
 // workflow loses a property that record gives it.
 
 const text = readFileSync(
@@ -37,7 +37,6 @@ type Job = {
   if?: string;
   environment?: unknown;
   permissions?: Record<string, string>;
-  strategy?: { "fail-fast"?: boolean; matrix?: { include?: Record<string, unknown>[] } };
   "timeout-minutes"?: unknown;
   "runs-on"?: string;
   env?: Record<string, string>;
@@ -73,16 +72,25 @@ test("push runs on main wait for each other, and a pull request's runs never sha
   });
 });
 
-test("the command release has the jobs, order and permissions of 0072", () => {
+test("the command release has the jobs, order and permissions of 0075", () => {
   assert.deepEqual(workflow.permissions, {});
-  assert.deepEqual(Object.keys(jobs), ["plan", "build", "brew", "attest", "publish", "verify"]);
+  assert.deepEqual(Object.keys(jobs), [
+    "plan",
+    "build",
+    "brew",
+    "x64",
+    "attest",
+    "publish",
+    "verify",
+  ]);
   const needs = Object.fromEntries(Object.entries(jobs).map(([id, job]) => [id, job.needs ?? []]));
   assert.deepEqual(needs, {
     plan: [],
     build: "plan",
     brew: ["plan", "build"],
-    attest: ["plan", "build", "brew"],
-    publish: ["plan", "build", "brew", "attest"],
+    x64: ["plan", "build"],
+    attest: ["plan", "build", "brew", "x64"],
+    publish: ["plan", "build", "brew", "x64", "attest"],
     verify: ["plan", "publish"],
   });
   const permissions = Object.fromEntries(
@@ -92,6 +100,7 @@ test("the command release has the jobs, order and permissions of 0072", () => {
     plan: { contents: "read" },
     build: { contents: "read" },
     brew: {},
+    x64: { contents: "read" },
     attest: { "id-token": "write", attestations: "write", "artifact-metadata": "write" },
     publish: {},
     verify: { attestations: "read" },
@@ -102,20 +111,16 @@ test("a pull request builds and installs, and only a push to main attests, publi
   assert.equal(jobs.plan?.if, undefined);
   assert.equal(jobs.build?.if, released);
   assert.equal(jobs.brew?.if, released);
+  assert.equal(jobs.x64?.if, released);
   for (const id of ["attest", "publish", "verify"]) {
     assert.equal(jobs[id]?.if, `${pushOnly}${released}`, id);
   }
 });
 
-test("both architectures must install, test and audit before anything is published, Intel with 120 minutes", () => {
+test("Apple silicon installs, tests and audits, and Intel installs with npm and audits, before anything is published", () => {
   const brew = jobs.brew;
-  assert.equal(brew?.strategy?.["fail-fast"], false);
-  assert.deepEqual(brew?.strategy?.matrix?.include, [
-    { runner: "macos-26", platform: "darwin-arm64", timeout: 45 },
-    { runner: "macos-26-intel", platform: "darwin-x64", timeout: 120 },
-  ]);
-  assert.equal(brew?.["runs-on"], `\${{ matrix.runner }}`);
-  assert.equal(brew?.["timeout-minutes"], `\${{ matrix.timeout }}`);
+  assert.equal(brew?.["runs-on"], "macos-26");
+  assert.equal(brew?.["timeout-minutes"], 45);
   const install = step("brew", "Install, test and audit");
   for (const command of [
     "brew install --build-from-source fidant-labs/tap/fidant",
@@ -124,6 +129,27 @@ test("both architectures must install, test and audit before anything is publish
   ]) {
     assert.ok(install.includes(`\n${command}\n`), command);
   }
+  assert.match(step("brew", "Check the installed command"), /\[ "\$found" = darwin-arm64 \]/);
+  // Intel gets no bottle of Node or much of its toolchain, so brew install there compiles for hours (0075).
+  const x64 = jobs.x64;
+  assert.equal(x64?.["runs-on"], "macos-26-intel");
+  assert.equal(x64?.["timeout-minutes"], 30);
+  assert.equal(x64?.env?.HOMEBREW_NO_ANALYTICS, "1");
+  const intel = step("x64", "Install with npm and audit the formula");
+  assert.ok(!intel.includes("brew install"));
+  const order = [
+    '\n[ "$(shasum -a 256 "$file" | cut -c1-64)" = "$DIGEST" ]',
+    '\n[ "$(node -p process.arch)" = x64 ]',
+    '\nnode apps/cli/scripts/install-check.ts "$file"\n',
+    "\nbrew tap fidant-labs/tap\n",
+    "\nbrew trust --formula fidant-labs/tap/fidant\n",
+    '\ncp "$RUNNER_TEMP/command/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"\n',
+    "\nbrew audit --strict fidant-labs/tap/fidant\n",
+  ].map((line) => intel.indexOf(line));
+  assert.ok(
+    order.every((at, i) => at >= 0 && at > (order[i - 1] ?? -1)),
+    String(order),
+  );
   assert.match(
     step("brew", "Put the formula and the tarball in place"),
     /brew --cache --build-from-source fidant-labs\/tap\/fidant/,

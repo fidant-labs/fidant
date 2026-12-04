@@ -1,4 +1,4 @@
-// English text of /how's technical detail and of /cli, which only those pages load. The rest is in
+// English text of /how's technical detail and of /apps/cli, which only those pages load. The rest is in
 // site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
@@ -11,7 +11,7 @@ export type Place = { name: string; kept: string; never: string; lines: readonly
 export const en = {
   // A reader's version of docs/how-fidant-works.md, the source of truth. Change both together.
   technical: {
-    // The `fidant` command's page, /cli. Its title and lede are in site-en.ts.
+    // The `fidant` command's page, /apps/cli. Its title and lede are in site-en.ts.
     cli: {
       sections: [
         {
@@ -75,7 +75,7 @@ export const en = {
         {
           heading: "Traces on your computer",
           body: [
-            "When you send a file: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling, in your shell's history until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. With --print-links, the printed links, with any names you gave with --to, in the pipe or file they went to, for as long as whatever reads or keeps them does. When the menu closes, the terminal keeps only each recipient's name and how it went, never a link; without the menu, the same goes for the lines it writes to stderr, which start with each name you gave with --to, wherever stderr goes, such as a CI job's log.",
+            "When you send a file: the command with the file's path, the recipients' names, your own name if you gave it with --from and any signaling server you named with --signaling, in your shell's history until you clear it, and in the list of running programs while it runs, which other users of your computer can read. Every link and key in the command's memory until it exits, up to a second after you quit or stop it, after it crashes, or, with --print-links, after its last recipient ends, while it closes its connection to our server. Once a recipient's connection opens, a random token from the signaling server for that link, in the command's memory only and never printed, so the command can take its place back if its connection to that server drops; a new one replaces it each time the command takes its place back, and it stays until the command's next connection to the server uses it, the link connects again or the command exits. A link you copied, key included, on your clipboard until you copy something else, or longer with a clipboard manager. A link the menu showed, in any recording of the terminal, such as with script or asciinema, until you delete it. With --print-links, the printed links, with any names you gave with --to, in the pipe or file they went to, for as long as whatever reads or keeps them does. When the menu closes, the terminal keeps only each recipient's name and how it went, never a link; without the menu, the same goes for the lines it writes to stderr, which start with each name you gave with --to, wherever stderr goes, such as a CI job's log.",
             "When you send with fidant --secret: the same, except that the secret isn't part of the command line, so it is in neither your shell's history nor the list of running programs, except for a late part of a paste (below). If you piped it in, such as pass show db | fidant --secret --print-links, the history keeps that command, but not the secret, and the program that wrote it, or the file you read with <, keeps its own traces. The secret stays in the command's memory until it exits. The hidden prompt shows nothing it reads. If you paste a long secret into a terminal that doesn't mark pastes, a part that arrives after the prompt has ended, such as over a slow connection or after you stopped the command, is shown on screen and can reach the shell, and with it the shell's history. So pipe in a secret of several lines.",
             "When you run fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs. In the command's memory until it exits: the file's path, name, size and modification time, the two tokens and an open handle to the file, and while it sends the file, pieces of it, the last held back until the file proved unchanged.",
             "The command writes nothing to disk and logs nothing but what it prints. If you installed it from its release tarball, npm's cache on your computer keeps the packages until you clear it, and npm's log keeps the install's command line and working directory until npm has written 10 newer logs and runs again. The folder you unpacked the tarball into and ran npm ci in keeps the command and the packages npm put in it until you delete it.",
@@ -86,7 +86,7 @@ export const en = {
           heading: "Traces elsewhere",
           body: [
             "The CDN that delivers fidant.se's pages, or the site you named with --origin, sees the request for /command.json on each run and, unless you ran fidant --browser or named a server with --signaling, the one for /signals.json, each with your computer's IP address and node as the user agent, as it sees a page load. Neither holds anything of your file, its name, a key or a token.",
-            "Our signaling server, and AWS's load balancer in front of it, see what they see of a sending page, except that the command names no browser and sends no Origin header. With --signaling, the server you named sees that instead, your IP address included.",
+            "Our signaling server, and AWS's load balancer in front of it, see what they see of a sending page, except that the command names no browser and sends no Origin header. With --signaling, the server you named sees that instead, your IP address included. The command closes its connection to our server before it exits, also when you stop it. Then our server keeps no place for it. If the command is killed outright, crashes without its menu, is stopped or crashes just as its menu starts to send, or loses its network, our server keeps its place in a transfer under way for up to 30 seconds, as for a page, and if the command connects again within that time, it takes its place back.",
             "Our relay sees your IP address when the command asks it for your public address. Once the relay is allowed and a stall has made the command reserve a relay address on that link, the relay can also learn the recipient's IP address, even when a direct route carries the file. When it carries the transfer, it also sees when the transfer happens and roughly how big the file is. Each recipient sees your IP address, and the file's name, type and size and your name, as when you send from the page.",
             "If you installed the command from its release tarball, the npm registry, which isn't ours, saw your computer's address when you installed it.",
             "If you installed the command with Homebrew, GitHub saw your computer's address when Homebrew fetched our tap and the command's tarball, and counts each download of that tarball, which anyone can read. GitHub's package registry also saw it when Homebrew fetched ready-built packages: on an Apple silicon Mac for Node and all its dependencies, on an Intel Mac only for the few built for every Mac. On an Intel Mac, Homebrew fetches the source of the rest, and of what it needs to build them, from each one's own site, such as nodejs.org, and those sites saw it. The npm registry, which isn't ours, also saw it when npm fetched the command's packages. Unless you turned Homebrew's analytics off, Homebrew counts the install under our tap's name, with your Mac's processor and major macOS version, keeps that for a year, and its public totals may include it. The signed record that our workflow built the command's tarball is public and names no one who installs it.",
@@ -222,10 +222,10 @@ export const en = {
       slack: {
         heading: "Starting from Slack",
         body: [
-          "Our Slack app has three commands: /fidant and /send-secret open the Share a secret page, and /send-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no buttons. Its bot user, which Slack requires for commands, only gives it a name in Slack, and nobody can send it messages there. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
+          "Our Slack app has three commands: /fidant and /fidant-secret open the Share a secret page, and /fidant-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no buttons. Its bot user, which Slack requires for commands, only gives it a name in Slack, and nobody can send it messages there. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, your Slack user ID, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, your user ID, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
           "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
-          "When the page opens from the reply, it checks the signature with our server's public key, that the link is less than 30 minutes old and that Slack's address is on hooks.slack.com. Each recipient's card then offers “Post in #channel”, naming the channel and the workspace, unless the channel's name is directmessage, the name Slack gives a direct message, or privategroup, the name Slack is reported to give some private channels, because those names don't tell you where the post would go. Then you copy the link instead. The button sends that recipient's link, after a line saying it works once and only while your page is open, from your browser straight to Slack, which posts it in the conversation for everyone there. The post never passes through our servers, but Slack keeps it, key included. Never the file, its name or the secret: they leave your browser only encrypted. Slack takes five posts per command within 30 minutes, so after that, or when a post fails, the card offers copying only.",
-          "Anyone can add the app to a workspace from fidant.se/slack. The app isn't listed in Slack's Marketplace, so Slack shows “App not approved by Slack”. After you allow it, Slack sends your browser to our server with a one-time code, and your browser's history can keep that address. Our server sends the code back to Slack once, with the app's own secret, to finish the install. This is the only call our servers make to Slack. Slack answers with a token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. Our server reads none of it except whether the install worked, and drops all of it without using, keeping or logging it, so we keep no Slack token. Our server logs only whether the app was added, and then sends your browser to a page that says so. Slack keeps who added the app to which workspace, and when.",
+          "When the page opens from the reply, it checks the signature with our server's public key, that the link is less than 30 minutes old and that Slack's address is on hooks.slack.com. You then create a link for the channel for each person who should get it, and each link's card offers “Post in #channel”, naming the channel and the workspace, unless the channel's name is directmessage, the name Slack gives a direct message, or privategroup, the name Slack is reported to give some private channels, because those names don't tell you where the post would go. Then you copy the link instead. The button sends that link, after a line that mentions you and a line saying it works once and only while your page is open, from your browser straight to Slack, which posts it in the conversation for everyone there. The post never passes through our servers, but Slack keeps it, key included. Never the file, its name or the secret: they leave your browser only encrypted. Slack takes five posts per command within 30 minutes, so after that, or when a post fails, the card offers copying only.",
+          "Anyone can add the app to a workspace from fidant.se/apps/slack. The app isn't listed in Slack's Marketplace, so Slack shows “App not approved by Slack”. After you allow it, Slack sends your browser to our server with a one-time code, and your browser's history can keep that address. Our server sends the code back to Slack once, with the app's own secret, to finish the install. This is the only call our servers make to Slack. Slack answers with a token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. Our server reads none of it except whether the install worked, and drops all of it without using, keeping or logging it, so we keep no Slack token. Our server logs only whether the app was added, and then sends your browser to a page that says so. Slack keeps who added the app to which workspace, and when.",
         ],
       },
       command: {
@@ -233,7 +233,7 @@ export const en = {
         body: [
           "The fidant command sends a file or a secret from a terminal with the same code. These pages describe the web app. The command has its own page, which says what it does differently and what it leaves behind.",
         ],
-        link: ["The fidant command", "/cli"],
+        link: ["The fidant command", "/apps/cli"],
       },
       site: {
         heading: "The site itself",
@@ -405,7 +405,7 @@ export const en = {
       rows: [
         [
           "Our server or our host reads the file",
-          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /cli).",
+          "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /apps/cli).",
         ],
         [
           "Our server puts itself between the two browsers",
@@ -477,13 +477,13 @@ export const en = {
       never: "Never",
       notUsed: "Not part of this path.",
       link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-      commandLink: ["The fidant command's traces", "/cli"] as readonly [string, string],
+      commandLink: ["The fidant command's traces", "/apps/cli"] as readonly [string, string],
       places: {
         sender: {
           name: "Your browser",
           kept: "Mostly until you close the tab",
           never:
-            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /cli).",
+            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /apps/cli).",
           lines: [
             [
               "",
@@ -495,11 +495,11 @@ export const en = {
             ],
             [
               "",
-              "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key to your file or secret, in this tab's memory until you close it, and in the browser's history until you clear it.",
+              "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key to your file or secret but can hold the channel, the workspace and your Slack user ID, in this tab's memory until you close it, and in the browser's history until you clear it.",
             ],
             [
               "slack",
-              "Each post with “Post in #channel” sends the recipient's link, key included, from this tab straight to Slack, never to our servers, which gives Slack your IP address, browser details and the time. The tab counts the posts in its memory until you close it.",
+              "Each post with “Post in #channel” sends the link, key included, with a line that mentions you, from this tab straight to Slack, never to our servers, which gives Slack your IP address, browser details and the time. The tab counts the posts in its memory until you close it.",
             ],
             [
               "",
@@ -563,7 +563,7 @@ export const en = {
             ],
             [
               "slack",
-              "The recipient's link, key included, after a line saying it works once and only while your page is open, in the conversation for everyone in it, also after delivery, when the link no longer works. The post turns link previews off.",
+              "The link, key included, after a line that mentions you and a line saying it works once and only while your page is open, in the conversation for everyone in it, also after delivery, when the link no longer works. The post turns link previews off.",
             ],
             [
               "",
@@ -593,11 +593,15 @@ export const en = {
             ],
             [
               "",
-              "If you started from one of our Slack commands: Slack's whole request, whatever was typed after the command included, while it answers, at most 10 seconds. It reads only the command, the channel and workspace names and Slack's address for replying.",
+              "If you started from one of our Slack commands: Slack's whole request, whatever was typed after the command included, while it answers, at most 10 seconds. It reads only the command, the channel and workspace names, your Slack user ID and Slack's address for replying.",
             ],
             [
               "",
               "If someone added our Slack app from fidant.se: Slack's one-time code, which it sends back to Slack once with the app's own secret, and Slack's answer, which holds the token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. It reads only whether the install worked, keeps and logs none of it, and drops both once it has answered, within about 5 seconds.",
+            ],
+            [
+              "",
+              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: the link ID and the page's attempt ID while its connection is open, and how many pages wait from its address.",
             ],
           ],
         },
@@ -686,6 +690,10 @@ export const en = {
             [
               "",
               "If someone added our Slack app from fidant.se: one line saying whether it was added, and when, with nothing else.",
+            ],
+            [
+              "",
+              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: a line that it is waiting, with the link's first 6 characters. If the page closes before the sender connects, no line says so.",
             ],
           ],
         },

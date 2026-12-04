@@ -3,7 +3,7 @@ import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { afterEach, test } from "node:test";
 // ponytail: relative import of the server's signer, so the page checks exactly what the server makes.
 import { postTarget } from "../../../server/src/slack.ts";
-import { postToSlack, slackTarget, TARGET_LIFE_MS } from "./slack-target.ts";
+import { postToSlack, slackPostText, slackTarget, TARGET_LIFE_MS } from "./slack-target.ts";
 
 const pair = () => {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
@@ -15,8 +15,8 @@ const url = "https://hooks.slack.com/commands/T0001/1/x";
 const now = Date.UTC(2026, 11, 1, 12);
 const fields = [url, "general", "acme"];
 
-const marker = (at = now, key: KeyObject = signer.privateKey, values = fields) =>
-  `#chat.${postTarget(key, values, at)}`;
+const marker = (at = now, key: KeyObject = signer.privateKey, values = fields, user?: string) =>
+  `#chat.${postTarget(key, values, at, user)}`;
 
 /** A marker whose payload is `json`, signed over `<version>.<payload>`. */
 const crafted = (json: string | Buffer, version = "1", key: KeyObject = signer.privateKey) => {
@@ -35,6 +35,27 @@ test("a target the server signed names where it posts, until 30 minutes after it
     until: now + TARGET_LIFE_MS,
   });
   assert.ok(await check(marker(), [signer.publicKey], now + TARGET_LIFE_MS - 1000));
+});
+
+test("a version 2 target carries the user its post mentions, and a version 1 target none", async () => {
+  assert.deepEqual(await check(marker(now, signer.privateKey, fields, "U0001")), {
+    responseUrl: url,
+    channel: "general",
+    team: "acme",
+    until: now + TARGET_LIFE_MS,
+    user: "U0001",
+  });
+  assert.equal((await check(marker()))?.user, undefined);
+});
+
+test("only a version 2 target's post mentions its user, before the lead, on a line of its own", () => {
+  const target = { responseUrl: url, channel: "general", team: "acme", until: now };
+  const lead = "shared a secret with Fidant:";
+  assert.equal(slackPostText(target, lead, "line\nlink"), "line\nlink");
+  assert.equal(
+    slackPostText({ ...target, user: "U0001" }, lead, "line\nlink"),
+    "<@U0001> shared a secret with Fidant:\nline\nlink",
+  );
 });
 
 test("a second key in the list verifies too, so a new key can join before the old one goes", async () => {
@@ -101,7 +122,22 @@ test("a malformed or unknown target is refused, even when signed", async () => {
   const good = marker();
   for (const [what, hash] of [
     ["no target", "#chat"],
-    ["another version", crafted(JSON.stringify([url, "general", "acme", seconds]), "2")],
+    ["another version", crafted(JSON.stringify([url, "general", "acme", seconds]), "3")],
+    ["version 2 without a user", crafted(JSON.stringify([url, "general", "acme", seconds]), "2")],
+    ["version 1 with a user", crafted(JSON.stringify([url, "general", "acme", seconds, "U0001"]))],
+    [
+      "version 2 with a user unlike Slack's",
+      crafted(JSON.stringify([url, "general", "acme", seconds, "<!channel>"]), "2"),
+    ],
+    [
+      "version 2 with a number for the user",
+      crafted(JSON.stringify([url, "general", "acme", seconds, 1]), "2"),
+    ],
+    [
+      "version 2 with six fields",
+      crafted(JSON.stringify([url, "general", "acme", seconds, "U0001", 1]), "2"),
+    ],
+    ["version 1 signed as 2", good.replace("#chat.1.", "#chat.2.")],
     ["an extra part", `${good}.x`],
     ["a missing signature", good.split(".").slice(0, 3).join(".")],
     ["not base64url", good.replace("#chat.1.", "#chat.1.*")],

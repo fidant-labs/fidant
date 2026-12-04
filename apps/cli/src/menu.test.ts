@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { type Recipient, TOO_SMALL_FOR_TEXT } from "@fidant/transfer/sender-state";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
 import { copyToClipboard, type MenuIo, runMenu } from "./menu.ts";
+import { createSender } from "./sender.ts";
+import { fakes } from "./sender-fakes.ts";
 
 type Outcome = "missing" | "fails" | "copies";
 
@@ -240,7 +242,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
       },
       remove() {},
       allow() {},
-      close() {},
+      async close() {},
     };
   };
   const fake = fakeIo(fakeSender);
@@ -307,7 +309,7 @@ test("a secret every recipient has says the secret, never the text", {
       },
       remove() {},
       allow() {},
-      close() {},
+      async close() {},
     };
   };
   const fake = fakeIo(fakeSender);
@@ -361,7 +363,7 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
       allow(linkId) {
         allowed.push(linkId);
       },
-      close() {},
+      async close() {},
     };
   };
   const fake = fakeIo(fakeSender);
@@ -417,4 +419,262 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
       "Anna's link couldn't connect directly. Select it and press r to allow our relay.",
     ),
   );
+});
+
+/**
+ * A sender with Anna waiting, whose close resolves only once `release` runs, as a socket whose
+ * close frame isn't out yet. `closes` counts the calls.
+ */
+function heldSender() {
+  const recipients: Recipient[] = [];
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let closes = 0;
+  const createSender: MenuIo["createSender"] = async () => ({
+    file: { name: "file", size: 1 },
+    state: () => ({ recipients }),
+    add(name) {
+      recipients.push({
+        name,
+        linkId: `id-${name}`,
+        secret: "key",
+        url: `https://fidant.test/r/id-${name}#key`,
+        status: "waiting",
+        bytesSent: 0,
+      });
+      return `id-${name}`;
+    },
+    remove() {},
+    allow() {},
+    close() {
+      closes++;
+      return held;
+    },
+  });
+  return { createSender, release: () => release(), closes: () => closes, recipients };
+}
+
+/** Starts the menu with Anna and waits until its sender has started. */
+async function startedMenu(fake: ReturnType<typeof fakeIo>) {
+  const ran = runMenu(
+    {
+      path: file,
+      size: 1,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[B\x1b[B\x1b[B\r"));
+  const deadline = Date.now() + 4000;
+  while (!fake.screen.join("").includes("Select a recipient and press c")) {
+    assert.ok(Date.now() < deadline, "the menu started the sender");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  // Wrapped, so awaiting this doesn't await the menu's end.
+  return { ran };
+}
+
+test("SIGINT restores the terminal at once and exits only after the socket closed", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  const fake = fakeIo(held.createSender);
+  await startedMenu(fake);
+  fake.events.emit("SIGINT", "SIGINT");
+  assert.ok(fake.restored());
+  assert.equal(held.closes(), 1);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(fake.exits, [], "no exit while the close frame may not be out");
+  held.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fake.exits, [130]);
+});
+
+test("a crash exits within the close cap when the socket never closes", {
+  timeout: 5000,
+}, async () => {
+  const f = fakes();
+  // A server that never answers the close frame.
+  f.holdClose();
+  const fake = fakeIo((options) => createSender({ ...options, ...f.seams, closeWaitMs: 50 }));
+  await startedMenu(fake);
+  const at = Date.now();
+  fake.events.emit("uncaughtException", new Error("boom"));
+  assert.ok(fake.restored());
+  assert.deepEqual(fake.errors, ["boom\n"]);
+  assert.equal(f.closes(), 1);
+  assert.deepEqual(fake.exits, []);
+  const deadline = Date.now() + 4000;
+  while (fake.exits.length === 0) {
+    assert.ok(Date.now() < deadline, "the menu exited");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.deepEqual(fake.exits, [1]);
+  assert.ok(Date.now() - at >= 40, "it waited for the cap");
+});
+
+test("quitting prints the summary, then returns only after the socket closed", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  const fake = fakeIo(held.createSender);
+  const { ran } = await startedMenu(fake);
+  let returned = false;
+  void ran.then(() => {
+    returned = true;
+  });
+  fake.stdin.emit("data", Buffer.from("q"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(held.closes(), 1);
+  assert.equal(
+    fake.screen.at(-1),
+    "Anna: waiting for them to open the link\n",
+    "the summary is out",
+  );
+  assert.equal(returned, false, "runMenu waits for the close");
+  held.release();
+  assert.equal(await ran, 1);
+  assert.deepEqual(fake.exits, []);
+});
+
+test("a change or a log while the close is held paints nothing on the main screen", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  let given: Parameters<MenuIo["createSender"]>[0] | undefined;
+  const fake = fakeIo(async (options) => {
+    given = options;
+    return held.createSender(options);
+  });
+  await startedMenu(fake);
+  fake.stdin.emit("data", Buffer.from("s"));
+  fake.events.emit("SIGTERM", "SIGTERM");
+  assert.ok(fake.restored());
+  const at = fake.screen.length;
+  // A late change and a log line, as a sender or the queue would send. Each schedules a draw
+  // 100 ms later, which the wait below lets run.
+  given?.onChange?.({ recipients: held.recipients });
+  given?.log?.("late line");
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.deepEqual(fake.screen.slice(at), [], "nothing is written after the terminal is restored");
+  assert.deepEqual(fake.exits, []);
+  held.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fake.exits, [143]);
+});
+
+test("a crash while a signal's close is held is caught, not left to Node's handler", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  const fake = fakeIo(held.createSender);
+  await startedMenu(fake);
+  fake.events.emit("SIGTERM", "SIGTERM");
+  // Without a listener, Node's default handler would print the error raw and exit with its code.
+  for (const event of ["uncaughtException", "unhandledRejection"]) {
+    assert.equal(fake.events.listenerCount(event), 1, event);
+    fake.events.emit(event, new Error("late \x07"));
+  }
+  assert.deepEqual(fake.errors, [], "a late error is ignored");
+  assert.deepEqual(fake.exits, []);
+  held.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fake.exits, [143], "the signal's code stands");
+  assert.equal(held.closes(), 1);
+  for (const event of ["uncaughtException", "unhandledRejection"]) {
+    assert.equal(fake.events.listenerCount(event), 0, event);
+  }
+});
+
+test("a crash while a quit's close is held is caught and keeps the quit's code", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  const fake = fakeIo(held.createSender);
+  const { ran } = await startedMenu(fake);
+  fake.stdin.emit("data", Buffer.from("q"));
+  await new Promise((resolve) => setImmediate(resolve));
+  const errors = fake.errors.length;
+  for (const event of ["uncaughtException", "unhandledRejection"]) {
+    assert.equal(fake.events.listenerCount(event), 1, event);
+    fake.events.emit(event, new Error("late"));
+  }
+  assert.equal(fake.errors.length, errors, "a late error is ignored");
+  held.release();
+  assert.equal(await ran, 1);
+  assert.deepEqual(fake.exits, []);
+  assert.equal(held.closes(), 1);
+  for (const event of ["uncaughtException", "unhandledRejection"]) {
+    assert.equal(fake.events.listenerCount(event), 0, event);
+  }
+});
+
+/** A sender with Anna waiting whose close throws at once, as a peer.close() that fails. */
+function throwingSender(): MenuIo["createSender"] {
+  return async () => ({
+    file: { name: "file", size: 1 },
+    state: () => ({ recipients: [] }),
+    add: (name) => `id-${name}`,
+    remove() {},
+    allow() {},
+    close() {
+      throw new Error("close failed");
+    },
+  });
+}
+
+test("a close that throws on quit rejects and leaves no crash handlers behind", {
+  timeout: 5000,
+}, async () => {
+  const fake = fakeIo(throwingSender());
+  const { ran } = await startedMenu(fake);
+  const outcome = ran.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.match(String(await outcome), /close failed/);
+  for (const event of ["uncaughtException", "unhandledRejection", "SIGINT", "SIGTERM", "SIGHUP"]) {
+    assert.equal(fake.events.listenerCount(event), 0, event);
+  }
+  assert.ok(fake.restored());
+});
+
+test("a crash whose close throws still exits and gives the crash handlers back", {
+  timeout: 5000,
+}, async () => {
+  const fake = fakeIo(throwingSender());
+  await startedMenu(fake);
+  assert.throws(() => fake.events.emit("uncaughtException", new Error("boom")), /close failed/);
+  assert.deepEqual(fake.exits, [1]);
+  assert.match(fake.errors.join(""), /boom/);
+  assert.equal(fake.events.listenerCount("uncaughtException"), 0);
+  assert.equal(fake.events.listenerCount("unhandledRejection"), 0);
+});
+
+test("a crash whose error cannot be written still exits", { timeout: 5000 }, async () => {
+  const fake = fakeIo(failing);
+  const ran = runMenu(
+    {
+      path: file,
+      size: 1,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.io.stderr.write = () => {
+    throw new Error("stderr gone");
+  };
+  assert.throws(() => fake.events.emit("uncaughtException", new Error("boom")), /stderr gone/);
+  assert.deepEqual(fake.exits, [1]);
+  assert.equal(fake.events.listenerCount("uncaughtException"), 0);
+  void ran.catch(() => {});
 });

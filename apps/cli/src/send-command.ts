@@ -4,7 +4,7 @@
 // would show the secret's length, and never the secret itself. A frame version mismatch gets the
 // menu's words (menu-view.ts), as a sentence.
 
-import { EXIT, SEVERITY } from "./exit-codes.ts";
+import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./menu-view.ts";
 import { printable } from "./printable.ts";
@@ -46,6 +46,8 @@ export async function runSend(
     /** For tests: stdout and stderr, and the sender's seams. */
     io?: SendIO;
     sender?: SenderSeams;
+    /** For tests: where SIGHUP, SIGINT and SIGTERM arrive; `process` by default. */
+    events?: Pick<NodeJS.Process, "once" | "off">;
   },
 ): Promise<number> {
   const { out, err } = options.io ?? processIO;
@@ -59,55 +61,83 @@ export async function runSend(
   // The last 10 % step each link's progress line showed.
   const shown = new Map<string, number>();
   let linked = 0;
-  const results = await send({
-    ...input,
-    origin: options.origin,
-    signalingUrl: options.signalingUrl,
-    relay: options.relay ?? false,
-    ...(options.from && { from: options.from }),
-    waitMs: options.waitMs,
-    names,
-    log,
-    ...(options.sender && { sender: options.sender }),
-    onLink(name, url) {
-      // The link carries the recipient's key: it goes to stdout only, once, and only with
-      // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
-      // break (namesProblem), so each line splits at its one tab.
-      out(named ? `${name}\t${url}` : url);
-      linked += 1;
-      if (names.length > 1) {
-        if (linked === names.length) {
-          log("Send each link to its recipient. Waiting for them to open it…");
+  // A signal ends the run through send()'s abort, so the sender closes its socket with 1000
+  // (capped at CLOSE_WAIT_MS) rather than leaving the server a 1006 (0033), and the command
+  // exits 128 plus the signal's number, as the menu does, with no end line.
+  const events = options.events ?? process;
+  const abort = new AbortController();
+  let signalled: keyof typeof SIGNAL_EXIT | undefined;
+  const onSignal = (signal: NodeJS.Signals) => {
+    signalled ??= signal as keyof typeof SIGNAL_EXIT;
+    abort.abort();
+  };
+  for (const signal of Object.keys(SIGNAL_EXIT)) {
+    events.once(signal, onSignal);
+  }
+  let results: Awaited<ReturnType<typeof send>>;
+  try {
+    results = await send({
+      ...input,
+      origin: options.origin,
+      signalingUrl: options.signalingUrl,
+      relay: options.relay ?? false,
+      ...(options.from && { from: options.from }),
+      waitMs: options.waitMs,
+      names,
+      log,
+      ...(options.sender && { sender: options.sender }),
+      onLink(name, url) {
+        // The link carries the recipient's key: it goes to stdout only, once, and only with
+        // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
+        // break (namesProblem), so each line splits at its one tab.
+        out(named ? `${name}\t${url}` : url);
+        linked += 1;
+        if (names.length > 1) {
+          if (linked === names.length) {
+            log("Send each link to its recipient. Waiting for them to open it…");
+          }
+        } else {
+          log("Send this link to the recipient. Waiting for them to open it…");
         }
-      } else {
-        log("Send this link to the recipient. Waiting for them to open it…");
-      }
-    },
-    onProgress(name, sent, size) {
-      if (secret) {
-        return;
-      }
-      const percent = size === 0 ? 100 : Math.floor((sent / size) * 100);
-      const line = `Sent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)`;
-      if (err.isTTY && !named) {
-        // \x1b[K clears what a longer line before it left at the end.
-        err.write(`\r${line}\x1b[K`);
-        return;
-      }
-      // Several links' progress can't share one rewritten line, so named links always get
-      // a line per 10 % step.
-      const last = shown.get(name) ?? -1;
-      if (percent >= last + 10 || (percent === 100 && last !== 100)) {
-        shown.set(name, percent);
-        log(named ? `${name}: ${line}` : line);
-      }
-    },
-    onEnd(name, outcome) {
-      if (named) {
-        log(`${name}: ${namedMessageFor(outcome, what, upgrade())}`);
-      }
-    },
-  });
+      },
+      onProgress(name, sent, size) {
+        if (secret) {
+          return;
+        }
+        const percent = size === 0 ? 100 : Math.floor((sent / size) * 100);
+        const line = `Sent ${formatBytes(sent)} of ${formatBytes(size)} (${percent}%)`;
+        if (err.isTTY && !named) {
+          // \x1b[K clears what a longer line before it left at the end.
+          err.write(`\r${line}\x1b[K`);
+          return;
+        }
+        // Several links' progress can't share one rewritten line, so named links always get
+        // a line per 10 % step.
+        const last = shown.get(name) ?? -1;
+        if (percent >= last + 10 || (percent === 100 && last !== 100)) {
+          shown.set(name, percent);
+          log(named ? `${name}: ${line}` : line);
+        }
+      },
+      onEnd(name, outcome) {
+        // A signal's abort ends every recipient as failed; that is no recipient's end to report.
+        if (named && !signalled) {
+          log(`${name}: ${namedMessageFor(outcome, what, upgrade())}`);
+        }
+      },
+      signal: abort.signal,
+    });
+  } finally {
+    for (const signal of Object.keys(SIGNAL_EXIT)) {
+      events.off(signal, onSignal);
+    }
+  }
+  if (signalled) {
+    if (err.isTTY && !secret && !named) {
+      err.write("\n");
+    }
+    return SIGNAL_EXIT[signalled];
+  }
   if (named) {
     return combinedExitCode(results.map((result) => result.outcome));
   }
