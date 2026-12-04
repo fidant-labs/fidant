@@ -290,7 +290,7 @@ export const sv: Messages = {
     apps: [
       [
         "Slack",
-        "Börja skicka eller dela en hemlighet från en konversation i Slack.",
+        "Sluta lämna lösenord i Slack: dela dem från valfri konversation med en länk som fungerar en gång.",
         "/apps/slack",
       ],
       [

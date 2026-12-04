@@ -332,7 +332,11 @@ export const en = {
     trySecret: "Or share a secret",
     appsHeading: "Also from Slack and your terminal",
     apps: [
-      ["Slack", "Start a send or share a secret from a Slack conversation.", "/apps/slack"],
+      [
+        "Slack",
+        "Stop leaving passwords in Slack: share them from any conversation with a link that works once.",
+        "/apps/slack",
+      ],
       [
         "The fidant command",
         "Send a file or a secret from a terminal on your own computer.",
