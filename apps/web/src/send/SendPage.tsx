@@ -941,7 +941,7 @@ export function SendPage({
 
   // The file the `fidant` command handed over, while it is the page's file. Let go of, so the
   // command stops, as soon as it no longer is: another file, a cleared file or a new send
-  // (decision 0083). The page closing lets go of it through the handoff's own close.
+  // (decision 0085). The page closing lets go of it through the handoff's own close.
   const heldRef = useRef<HandedFile | undefined>(undefined);
   const prepare = (chosen: FileSource | undefined) => {
     if (heldRef.current && heldRef.current !== chosen) {
@@ -1045,11 +1045,11 @@ export function SendPage({
             });
           } else {
             // The page's file check refused it, so it never became the page's file: tell the
-            // command, which then stops (decision 0083's point 9).
+            // command, which then stops (decision 0085's point 9).
             handed.drop();
           }
         } else {
-          // Not taken: tell the command, which then stops (decision 0083's point 9).
+          // Not taken: tell the command, which then stops (decision 0085's point 9).
           handed.drop();
         }
       },

@@ -1155,7 +1155,7 @@ test("a drop with the session token ends the handoff as dropped", async () => {
     assert.equal(reply.headers.vary, "origin");
     assert.equal(reply.headers["cache-control"], "no-store");
     assert.equal(await handoff.done, "dropped");
-    // No hold opened, so the command has nothing to warn of (decisions 0078 and 0083).
+    // No hold opened, so the command has nothing to warn of (decisions 0078 and 0085).
     assert.equal(handoff.fileStarted, false);
     // Ended: neither the hold, the file nor a second drop gets anything now.
     for (const path of [HANDOFF_HOLD, HANDOFF_FILE, HANDOFF_DROP]) {
@@ -1200,7 +1200,7 @@ test("a drop after the hold opened cuts it and a range on its way, and ends as d
     assert.equal(reply.body, "");
     // The hold closing on the drop doesn't make it "handed".
     assert.equal(await handoff.done, "dropped");
-    // The hold had opened, so the command warns of a theft (decisions 0078 and 0083).
+    // The hold had opened, so the command warns of a theft (decisions 0078 and 0085).
     assert.equal(handoff.fileStarted, true);
     await hold.closed;
     assert.equal(hold.res.complete, false);

@@ -8,7 +8,7 @@
 // file. While the hold is open, the page reads the file from that port range by range, as the
 // hash and each transfer ask for it, at most 4 MiB in memory for each read (so a file that small
 // can be in memory whole for a moment), and never builds a Blob from it or stores it in the browser's profile
-// (decision 0083). The token in the address works once (decision 0042).
+// (decision 0085). The token in the address works once (decision 0042).
 // When the person picks another file, adds a link or starts a new send before the page took the
 // file, the page tells the command with the session token, so it stops at once instead of
 // waiting (decision 0052). Once the page took the file it lets go by aborting the hold.
@@ -115,7 +115,7 @@ export function startLocalHandoff(
   const closing = new AbortController();
   const holding = new AbortController();
   // The session token, kept while the page opens the hold and holds the file, or until the drop
-  // request is sent (decisions 0052, 0083). The handle outlives the handoff, so every end clears it.
+  // request is sent (decisions 0052, 0085). The handle outlives the handoff, so every end clears it.
   let session: string | undefined;
   let dropped = false;
   let closed = false;
@@ -267,7 +267,7 @@ export function startLocalHandoff(
     if (dropped) {
       // The hold opened while the drop is on its way. Its answer is cancelled only once drop()
       // aborts the hold, after the drop settled: closing it sooner would make the command end
-      // "handed" and refuse the drop (decision 0083).
+      // "handed" and refuse the drop (decision 0085).
       const cancel = () => void res.body?.cancel().catch(() => {});
       holding.signal.addEventListener("abort", cancel, { once: true });
       throw new Error("the person acted first");
@@ -302,7 +302,7 @@ export function startLocalHandoff(
       dropped = true;
       // The drop goes first and the hold is aborted once it settles: the command takes the hold's
       // close for "the page let go" and would end "handed", and refuse the drop that follows
-      // (decision 0083). Still trading: run() tells the command once the trade answers. Aborted
+      // (decision 0085). Still trading: run() tells the command once the trade answers. Aborted
       // either way, whether the drop was answered, refused or failed.
       const abort = () => holding.abort(new Error("the person acted first"));
       if (session) {
