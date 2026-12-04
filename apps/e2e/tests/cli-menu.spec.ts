@@ -5,33 +5,21 @@ import { stripVTControlCharacters } from "node:util";
 import { closeCodes, closed, expectRecorded, framesOf, startMenu } from "../src/command.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
 import { menuScreenCaptures } from "../src/leaks/captures.ts";
-import { coturnLog, serverStdoutLog } from "../src/paths.ts";
-import {
-  allocations,
-  relayCandidatesOnly,
-  relayUp,
-  reportedPaths,
-  sizeOf,
-  stalling,
-} from "../src/relay.ts";
+import { serverStdoutLog } from "../src/paths.ts";
+import { reportedPaths, sizeOf } from "../src/relay.ts";
 import type { Terminal } from "../src/terminal.ts";
 import { download, sha256Hex, test } from "../src/transfer.ts";
 
-// The `fidant <file>` command's menu, run in a pseudo-terminal (src/terminal.ts), with the relay
-// refused: a link whose direct route stalls asks the sender to allow our relay, the menu rings
-// once and says so, and `r` allows it for that link, so the recipient's page joins again and gets
-// the file (decisions 0036 and 0041). As in cli-relay.spec.ts, the command's test hooks and the
-// page's `relayCandidatesOnly` make the direct route stall on this loopback stack, and what the
-// attempt after the grant connects over isn't pinned (FID-591).
+// The `fidant <file>` command's menu, run in a pseudo-terminal (src/terminal.ts), over the direct
+// route on this loopback stack, with no test hooks (decision 0041). The spec starts sending from
+// the setup screen, shows bob's link with `s`, and the recipient's page gets the file. The relay
+// is left at "ask per link", but the direct route connects, so the menu never asks: no bell, no
+// grant and no refusal.
 //
 // The command's `--origin` is a recording proxy in front of the stack (decision 0049), so its
-// signaling is recorded and checked as in cli-relay.spec.ts. Its terminal output is scanned in
+// signaling is recorded and checked as in cli-send.spec.ts. Its terminal output is scanned in
 // memory with `menuScreenCaptures`: on the menu's screen the link it showed and the file's name
 // are the sender's own and masked, and the summary it leaves in the scrollback is scanned as is.
-
-test.skip(!process.env.FIDANT_E2E_RELAYS_FILE, "coturn not found; brew install coturn");
-
-test.beforeAll(({ playwright }) => relayUp(playwright));
 
 /** The types the command may send, for the shape check of the recording proxy. */
 const sends = ["host", "relay", "refuse", "path"] as const;
@@ -39,21 +27,15 @@ const sends = ["host", "relay", "refuse", "path"] as const;
 const down = "\x1b[B";
 const enter = "\r";
 
-test("the fidant menu allows the relay for a link that asks", async ({
+test("the fidant menu sends a file over the direct route", async ({
   demo,
   leaks,
   canary,
   baseURL,
-  browserName,
   observed,
   recordingProxy,
 }) => {
-  test.skip(
-    browserName !== "chromium",
-    "on loopback, a Firefox or WebKit page pairs directly with the command after the grant (see cli-relay.spec.ts)",
-  );
   const stdoutStart = await sizeOf(serverStdoutLog);
-  const coturnStart = await sizeOf(coturnLog);
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   let menu: Terminal | undefined;
@@ -62,7 +44,7 @@ test("the fidant menu allows the relay for a link that asks", async ({
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
     const proxy = await recordingProxy("command", { sends });
-    menu = startMenu(proxy.origin, proxy.cert, path, { to: ["bob"], env: stalling });
+    menu = startMenu(proxy.origin, proxy.cert, path, { to: ["bob"] });
 
     // Setup, drawn after raw mode, so keys typed now arrive as keys. The relay row is first, then
     // From, bob, Add recipient and Start sending.
@@ -85,31 +67,7 @@ test("the fidant menu allows the relay for a link that asks", async ({
 
     // The recipient opens the link at the stack itself, not through the command's proxy.
     const recipient = await demo.open("recipient");
-    await recipient.context().addInitScript(relayCandidatesOnly);
     await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
-
-    // The direct route stalls, and the link asks instead of getting the relay.
-    await menu.waitFor(/no direct route · r allows our relay/);
-    await menu.waitFor(
-      /bob's link couldn't connect directly\. Select it and press r to allow our relay\./,
-    );
-    await expect
-      .poll(async () => reportedPaths(stdoutStart))
-      .toEqual(['{"event":"path","path":"failed"}']);
-    const asked = framesOf(await observed("command").records(), proxy.origin, "frame-sent");
-    expect(
-      asked.filter((message) => message.t === "host" && (message.turnLinks ?? []).length > 0),
-      "no link has the relay before r",
-    ).toEqual([]);
-    expect(
-      asked.filter((message) => message.t === "refuse"),
-      "nothing refused before r",
-    ).toEqual([]);
-
-    await menu.press("r");
-    await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
-      timeout: 15_000,
-    });
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await menu.waitFor(/delivered ✓/);
@@ -124,37 +82,37 @@ test("the fidant menu allows the relay for a link that asks", async ({
     );
     expect(scrollback).toMatch(/^bob: delivered ✓/m);
     expect(scrollback, "the summary holds no link").not.toContain(secret);
-    expect(ended.transcript.split("\x07").length - 1, "the menu rang once").toBe(1);
+    expect(ended.transcript.split("\x07").length - 1, "the menu never rang").toBe(0);
 
-    // The first attempt stalled and the attempt after r connected, with a relay address on coturn
-    // (see cli-relay.spec.ts for why its path isn't pinned to `relay`).
-    await expect.poll(async () => (await reportedPaths(stdoutStart)).length).toBe(2);
-    expect((await reportedPaths(stdoutStart))[1]).toMatch(
-      /^\{"event":"path","path":"(relay|stun)"\}$/,
+    // One attempt, which connected without the relay. On loopback the command often learns the
+    // page's address from the page's checks (peer-reflexive) rather than from a candidate, and then
+    // reports `stun`; which of the two it reports varies from run to run.
+    await expect.poll(async () => (await reportedPaths(stdoutStart)).length).toBe(1);
+    expect((await reportedPaths(stdoutStart))[0]).toMatch(
+      /^\{"event":"path","path":"(direct|stun)"\}$/,
     );
-    expect((await allocations(coturnStart)).length).toBeGreaterThan(0);
 
-    // r granted the link the relay with a `host` that lists it in `turnLinks`, then refused the
-    // stalled attempt with `turn`, so the page joined again.
     await expect
       .poll(async () => closed(await observed("command").records(), proxy.origin))
       .toBe(true);
     const records = await observed("command").records();
+    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
     expect(closeCodes(records, proxy.origin)).toEqual([1000]);
     expectRecorded(records, proxy.origin);
     const sent = framesOf(records, proxy.origin, "frame-sent");
-    const grant = sent.findIndex(
-      (message) => message.t === "host" && message.turnLinks?.includes(id ?? ""),
-    );
-    expect(grant, "a host message grants the link the relay").toBeGreaterThan(-1);
     expect(
-      sent.filter((message) => message.t === "refuse").map((message) => message.reason),
-      "one refusal, for the grant",
-    ).toEqual(["turn"]);
+      sent.some((message) => message.t === "host" && message.links?.includes(id ?? "")),
+      "a host message names the link",
+    ).toBe(true);
+    // The direct route connected, so the menu asked for nothing: no grant and no refusal.
     expect(
-      sent.findIndex((message) => message.t === "refuse"),
-      "the refusal follows the grant",
-    ).toBeGreaterThan(grant);
+      sent.filter((message) => message.t === "host" && (message.turnLinks ?? []).length > 0),
+      "no link has the relay",
+    ).toEqual([]);
+    expect(
+      sent.filter((message) => message.t === "refuse"),
+      "nothing refused",
+    ).toEqual([]);
   } finally {
     if (menu) {
       // Ends the menu if a step failed; after q it resolves with how the menu ended.

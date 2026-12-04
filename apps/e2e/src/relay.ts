@@ -4,9 +4,7 @@ import { type Actor, expect } from "./fixtures.ts";
 import { coturnLog, serverStdoutLog } from "./paths.ts";
 
 // What the relay specs share: the run logs they read since a test started, the wait for the
-// local relay `loc`, an actor whose peer connections may use only the relay, and what makes the
-// `fidant` command's direct route stall on this loopback stack (tests/cli-relay.spec.ts and
-// tests/cli-menu.spec.ts).
+// local relay `loc` and an actor whose peer connections may use only the relay.
 
 /** What a run log has written since `start` bytes. */
 export const since = async (file: string, start: number) => (await readFile(file)).subarray(start);
@@ -29,43 +27,6 @@ export const reportedPaths = async (start: number) =>
     .toString()
     .split("\n")
     .filter((line) => line.startsWith('{"event":"path"'));
-
-/**
- * The `fidant` command's test hooks (apps/cli/src/test-hooks.ts) that make its direct route stall
- * on loopback, then let the relay through: its ICE agent binds to 127.0.0.1, ignores the
- * recipient's direct candidates and stalls after 200 ms.
- */
-export const stalling = {
-  FIDANT_TEST_BIND_ADDRESS: "127.0.0.1",
-  FIDANT_TEST_DROP_REMOTE: "direct",
-  FIDANT_TEST_STALL_MS: "200",
-};
-
-/**
- * Init script: the page's peer connections ignore every candidate of the command but its relay
- * one, in the offer's SDP and trickled. The command ignores the page's candidates on an attempt
- * without the relay, but its ICE agent still answers the page's checks to its own 127.0.0.1
- * candidates (as peer-reflexive), so without this the first attempt connects before it stalls.
- */
-export function relayCandidatesOnly() {
-  const relayed = (candidate: string | undefined) =>
-    !candidate || / typ relay( |$)/.test(candidate);
-  const Native = globalThis.RTCPeerConnection;
-  globalThis.RTCPeerConnection = class extends Native {
-    override setRemoteDescription(description: RTCSessionDescriptionInit) {
-      const sdp = description.sdp
-        ?.split("\r\n")
-        .filter((line) => !line.startsWith("a=candidate:") || relayed(line))
-        .join("\r\n");
-      return super.setRemoteDescription(sdp === undefined ? description : { ...description, sdp });
-    }
-    override addIceCandidate(candidate?: RTCIceCandidateInit | null) {
-      return relayed(candidate?.candidate)
-        ? super.addIceCandidate(candidate ?? undefined)
-        : Promise.resolve();
-    }
-  };
-}
 
 /** Waits until the server reports the local relay `loc` up; it checks it at startup and after every restart. */
 export async function relayUp(playwright: PlaywrightWorkerArgs["playwright"]): Promise<void> {
