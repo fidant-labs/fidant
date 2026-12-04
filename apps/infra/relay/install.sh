@@ -37,8 +37,11 @@ printf '%s\n' "$private_ip" | grep -Eqx '([0-9]{1,3}\.){3}[0-9]{1,3}'
 
 install -d -m 755 /etc/fidant-relay
 if [ ! -e /etc/fidant-relay/relay.key ]; then
-  (umask 077 && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out /etc/fidant-relay/relay.key.new)
-  mv /etc/fidant-relay/relay.key.new /etc/fidant-relay/relay.key
+  key=$(mktemp /etc/fidant-relay/relay.key.XXXXXX)
+  trap 'rm -f "$key"' EXIT
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$key"
+  mv "$key" /etc/fidant-relay/relay.key
+  trap - EXIT
 fi
 openssl pkey -in /etc/fidant-relay/relay.key -pubout -out /etc/fidant-relay/relay.pub
 chmod 644 /etc/fidant-relay/relay.pub
@@ -236,19 +239,19 @@ had_cert=no
 if [ -e $tls/turn.crt ]; then
   had_cert=yes
 fi
-install -m 640 -g turnserver /dev/null $tls/turn.key.new
-cat "$RENEWED_LINEAGE/privkey.pem" >$tls/turn.key.new
-install -m 644 /dev/null $tls/turn.crt.new
-cat "$RENEWED_LINEAGE/fullchain.pem" >$tls/turn.crt.new
-openssl pkey -pubout -in $tls/turn.key.new >$tls/turn.pub.new
-if ! openssl x509 -pubkey -noout -in $tls/turn.crt.new | cmp -s - $tls/turn.pub.new; then
-  rm -f $tls/turn.key.new $tls/turn.crt.new $tls/turn.pub.new
+new=$(mktemp -d $tls/new.XXXXXX)
+trap 'rm -rf "$new"' EXIT
+install -m 640 -g turnserver /dev/null "$new/turn.key"
+cat "$RENEWED_LINEAGE/privkey.pem" >"$new/turn.key"
+install -m 644 /dev/null "$new/turn.crt"
+cat "$RENEWED_LINEAGE/fullchain.pem" >"$new/turn.crt"
+openssl pkey -pubout -in "$new/turn.key" >"$new/turn.pub"
+if ! openssl x509 -pubkey -noout -in "$new/turn.crt" | cmp -s - "$new/turn.pub"; then
   echo "fidant-relay: the certificate and key in $RENEWED_LINEAGE don't match" >&2
   exit 1
 fi
-rm -f $tls/turn.pub.new
-mv $tls/turn.key.new $tls/turn.key
-mv $tls/turn.crt.new $tls/turn.crt
+mv "$new/turn.key" $tls/turn.key
+mv "$new/turn.crt" $tls/turn.crt
 # USR2 keeps relayed transfers, but a coturn that started without a certificate opens TLS only on restart.
 if [ "$had_cert" = yes ] && systemctl is-active --quiet coturn; then
   systemctl kill -s USR2 coturn
