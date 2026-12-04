@@ -85,7 +85,7 @@
               "source": "git-subdir",
               "url": "fidant-labs/claude-plugins",
               "path": "plugins/fidant-workflow",
-              "sha": "b6c750c68fec9a61b613455e4bf9b81edc3908d3"
+              "sha": "e18311c16c35901513e5e5407dac38a0b4322307"
             }
           }
         ]
