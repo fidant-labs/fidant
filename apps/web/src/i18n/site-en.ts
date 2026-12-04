@@ -579,6 +579,8 @@ export const en = {
       tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
       local:
         "The file from the fidant command didn't arrive. Run the command again, or choose the file here.",
+      localLost:
+        "The fidant command stopped, so the file it handed over can't be sent any more. Run the command again, or choose the file here.",
       localSafari:
         "Safari can't take a file from the fidant command. Stop the command, then choose the file here, or run it again without --browser to send it from the terminal.",
     },
