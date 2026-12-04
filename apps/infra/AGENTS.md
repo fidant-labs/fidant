@@ -1,6 +1,6 @@
 # Infra
 
-Facts for the scripts that run on a box and for what CDK deploys. The deploy steps and the box test conventions are in the root `AGENTS.md`, runbooks are there and in the decision records, and what a runbook check or command must do is in `docs/decisions/README.md`.
+Facts for the scripts that run on a box and for what CDK deploys. The box test conventions are in the root `AGENTS.md`, the deploy steps and other runbooks are in `docs/runbooks/` and the decision records, and what a runbook check or command must do is in `docs/decisions/README.md`.
 
 ## Box scripts
 

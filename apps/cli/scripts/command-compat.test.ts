@@ -522,6 +522,8 @@ function fakeDeps(
   } = {},
 ) {
   const calls: string[] = [];
+  /** The environment each command was given, by its first word; undefined means inherited. */
+  const envs: Record<string, NodeJS.ProcessEnv | undefined> = {};
   const passed = { status: 0, stdout: "", stderr: "" };
   const deps: InstallDeps = {
     download:
@@ -530,8 +532,9 @@ function fakeDeps(
         calls.push(`GET ${url}`);
         return bytes;
       }),
-    run: (command, args) => {
+    run: (command, args, env) => {
       calls.push([command === process.execPath ? "node" : command, ...args.slice(0, 2)].join(" "));
+      envs[`${command === process.execPath ? "node" : command} ${args[0]}`] = env;
       if (args[0] === "attestation") {
         return {
           ...passed,
@@ -551,12 +554,13 @@ function fakeDeps(
     unpack: (file, dir) => {
       calls.push(`unpack ${file.endsWith(".tgz")} ${dir.endsWith("/install")}`);
     },
-    npmCi: (dir, cache) => {
+    npmCi: (dir, cache, env) => {
       calls.push(`npm ci ${dir.endsWith("/install")} ${cache.endsWith("/npm-cache")}`);
+      envs["npm ci"] = env;
       return { status: over.npmStatus ?? 0, stderr: "npm ERR! nope\n" };
     },
   };
-  return { deps, calls };
+  return { deps, calls, envs };
 }
 
 function withDir(run: (dir: string) => Promise<void>) {
@@ -569,6 +573,36 @@ function withDir(run: (dir: string) => Promise<void>) {
     }
   };
 }
+
+test(
+  "installRelease runs npm ci and the release's --version without the job's tokens, and gh with them",
+  withDir(async (dir) => {
+    const saved = { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN };
+    process.env.GH_TOKEN = "gh-token";
+    process.env.GITHUB_TOKEN = "github-token";
+    try {
+      const { deps, envs } = fakeDeps();
+      const binary = await installRelease(dir, { version: "0.1.0", sha256: bytesSha }, deps);
+      const tokenFree = [envs["npm ci"], envs[`node ${binary}`]];
+      for (const env of tokenFree) {
+        assert.ok(env, "an explicit environment, not the inherited one");
+        assert.equal(env.GH_TOKEN, undefined);
+        assert.equal(env.GITHUB_TOKEN, undefined);
+        assert.equal(env.PATH, process.env.PATH);
+      }
+      assert.equal(envs["gh attestation"], undefined, "gh inherits GH_TOKEN");
+      assert.equal(envs["gh release"], undefined, "gh inherits GH_TOKEN");
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  }),
+);
 
 test(
   "installAll checks and installs each release in order and lists it in installed.tsv",

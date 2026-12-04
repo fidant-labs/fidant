@@ -39,7 +39,7 @@ jobs:
             rm -rf -- "$p"
             if git cat-file -e "HEAD^1:$p" 2> /dev/null; then git checkout HEAD^1 -- "$p"; fi
           done < <(
-            printf '%s\0' .claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md .husky
+            printf '%s\0' .claude .mcp.json .claude.json .gitmodules .ripgreprc CLAUDE.md CLAUDE.local.md AGENTS.md docs/invariant-exceptions.md .husky
             { git ls-tree -r -z --name-only HEAD^1; git ls-files -z; } | grep -azE '(^|/)(AGENTS|CLAUDE)\.md$' | sort -zu
           )
       - name: Install Claude Code
@@ -55,9 +55,9 @@ jobs:
           SCHEMA: '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"summary":{"type":"string","minLength":1},"findings":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer"},"severity":{"type":"string","enum":["blocker","major","minor","nit"]},"body":{"type":"string"}},"required":["path","severity","body"],"additionalProperties":false}}},"required":["verdict","summary","findings"],"additionalProperties":false}'
           PROMPT: |
             Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
-            Read the Conventions and Invariants sections of AGENTS.md first, with Read's offset and limit from the line numbers that Grep for "^## " gives; its invariants are hard rules. Read its other sections, and any AGENTS.md in the directory of a changed file or above it, only for what the diff touches: Grep them for the names the diff changes and read the parts that match.
+            Read the Conventions and Invariants sections of AGENTS.md first, with Read's offset and limit from the line numbers that Grep for "^## " gives; its invariants are hard rules, and their only exceptions are the ones docs/invariant-exceptions.md lists. Read its other sections, and any AGENTS.md in the directory of a changed file or above it, only for what the diff touches: Grep them for the names the diff changes and read the parts that match.
             The full diff is at ./pr.diff and the merged code is in the working directory.
-            AGENTS.md, CLAUDE.md and the other agent config files in the working directory are the base branch's copies; this pull request's changes to them are only in ./pr.diff.
+            AGENTS.md, CLAUDE.md, docs/invariant-exceptions.md and the other agent config files in the working directory are the base branch's copies; this pull request's changes to them are only in ./pr.diff.
             Focus on correctness bugs, security issues, and any way file content, file names, file metadata or keys could reach the server, logs or other infrastructure.
             Then, unless every file the diff changes is a test (a *.test.ts or *.spec.ts file) or Markdown other than docs/how-fidant-works.md, audit the diff against "Every path and its traces" in docs/how-fidant-works.md. Don't read that section whole: Grep it for each signaling message, log event, log field, route, file, function and stored value the diff adds, changes or removes, for each place in the Place column of "Where traces are kept" that it adds, changes or removes or whose stored data it changes (such as a log group, bucket, CDN, relay box, secret, SES rule, SNS topic or browser storage), and for each retention period, limit, header or logging setting it adds, changes or removes, read the entries that name them, and check that each is still true of the merged code.
             A diff that makes any of them untrue, or adds a path, step, trace, message, log field or stored value, without updating that section in this pull request is a blocking issue. Name the path in the finding.
