@@ -1,0 +1,141 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
+import { closeCodes, closed, expectRecorded, framesOf, startMenu } from "../src/command.ts";
+import { canaryFile, expect } from "../src/fixtures.ts";
+import { commandOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
+import { serverStdoutLog } from "../src/paths.ts";
+import { reportedPaths, sizeOf } from "../src/relay.ts";
+import { maskError, type Terminal, withoutKey } from "../src/terminal.ts";
+import { download, sha256Hex, test } from "../src/transfer.ts";
+
+// The `fidant <file>` command's menu, run in a pseudo-terminal (src/terminal.ts), over the direct
+// route on this loopback stack, with no test hooks (decision 0041). The spec starts sending from
+// the setup screen, shows bob's link with `s`, and the recipient's page gets the file. The relay
+// is left at "ask per link", but the direct route connects, so the menu never asks: no bell, no
+// grant and no refusal.
+//
+// The command's `--origin` is a recording proxy in front of the stack (decision 0049), so its
+// signaling is recorded and checked as in cli-send.spec.ts. Its terminal output is scanned in
+// memory with `menuScreenCaptures`: on the menu's screen the link it showed and the file's name
+// are the sender's own and masked, and the summary it leaves in the scrollback is scanned as is.
+// Its stderr, kept out of the terminal (src/terminal.ts), is scanned with nothing masked. The
+// screen holds the link with its key, so no check prints the screen or the transcript, and a
+// failure's message is printed with the key masked.
+
+/** The types the command may send, for the shape check of the recording proxy. */
+const sends = ["host", "relay", "refuse", "path"] as const;
+
+const down = "\x1b[B";
+const enter = "\r";
+
+test("the fidant menu sends a file over the direct route", async ({
+  demo,
+  leaks,
+  canary,
+  baseURL,
+  observed,
+  recordingProxy,
+}) => {
+  const stdoutStart = await sizeOf(serverStdoutLog);
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  let menu: Terminal | undefined;
+  let shown: string | undefined;
+  let secret = "";
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("command", { sends });
+    menu = startMenu(proxy.origin, proxy.cert, path, { to: ["bob"] });
+
+    // Setup, drawn after raw mode, so keys typed now arrive as keys. The relay row is first, then
+    // From, bob, Add recipient and Start sending.
+    await menu.waitFor(/\( \) Ask when a link can't connect directly/);
+    await menu.press(`${down.repeat(4)}${enter}`);
+    await menu.waitFor(/Our relay: asked per link/);
+    // The header is drawn before the sender starts and adds bob, and a key typed before that has no
+    // link to act on. This notice is drawn only after both.
+    await menu.waitFor(/Select a recipient and press c to copy/);
+
+    // The cursor is on bob: s shows the link, drawn whole on one line.
+    await menu.press("s");
+    const [, printed = ""] = await menu.waitFor(/(https:\/\/\S+\/r\/\S+#\S+)\s/);
+    shown = printed;
+    const link = new URL(printed);
+    secret = link.hash.slice(1);
+    leaks.watchKey("link secret from the command", secret);
+    const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1];
+    expect(id, "the link's ID").toBeTruthy();
+
+    // The recipient opens the link at the stack itself, not through the command's proxy.
+    const recipient = await demo.open("recipient");
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
+    const bytes = await download(recipient, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+    await menu.waitFor(/delivered ✓/);
+
+    // Every recipient has the file, so q quits at once.
+    await menu.press("q");
+    const ended = await menu.exited;
+    // What the menu leaves in the scrollback, after it leaves the alternate screen. Compared as
+    // a boolean first, so a failure message never prints the key.
+    const scrollback = stripVTControlCharacters(
+      ended.transcript.slice(ended.transcript.lastIndexOf("\x1b[?1049l")),
+    );
+    expect(scrollback.includes(secret), "the summary holds the link's secret").toBe(false);
+    expect(ended.code, `${scrollback}\n${withoutKey(ended.stderr, secret, [file.name])}`).toBe(0);
+    expect(scrollback).toMatch(/^bob: delivered ✓/m);
+    expect(ended.transcript.split("\x07").length - 1, "the menu never rang").toBe(0);
+
+    // One attempt, which connected without the relay. On loopback the command often learns the
+    // page's address from the page's checks (peer-reflexive) rather than from a candidate, and then
+    // reports `stun`; which of the two it reports varies from run to run.
+    await expect.poll(async () => (await reportedPaths(stdoutStart)).length).toBe(1);
+    expect((await reportedPaths(stdoutStart))[0]).toMatch(
+      /^\{"event":"path","path":"(direct|stun)"\}$/,
+    );
+
+    await expect
+      .poll(async () => closed(await observed("command").records(), proxy.origin))
+      .toBe(true);
+    const records = await observed("command").records();
+    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
+    expect(closeCodes(records, proxy.origin)).toEqual([1000]);
+    expectRecorded(records, proxy.origin);
+    const sent = framesOf(records, proxy.origin, "frame-sent");
+    expect(
+      sent.some((message) => message.t === "host" && message.links?.includes(id ?? "")),
+      "a host message names the link",
+    ).toBe(true);
+    // The direct route connected, so the menu asked for nothing: no grant and no refusal.
+    expect(
+      sent.filter((message) => message.t === "host" && (message.turnLinks ?? []).length > 0),
+      "no link has the relay",
+    ).toEqual([]);
+    expect(
+      sent.filter((message) => message.t === "refuse"),
+      "nothing refused",
+    ).toEqual([]);
+  } catch (error) {
+    // A failed waitFor, expect or goto may quote the screen or the link: its message is printed with the key, every fragment and the file's name masked.
+    maskError(error, secret, [file.name]);
+    throw error;
+  } finally {
+    if (menu) {
+      // Ends the menu if a step failed; after q it resolves with how the menu ended.
+      const ended = await menu.kill();
+      // In memory only, never written to observations/.
+      leaks.capture(
+        menuScreenCaptures("menu", ended.transcript, {
+          links: shown ? [shown] : [],
+          names: [file.name],
+        }),
+      );
+      // The command's stderr, never masked (decision 0049).
+      leaks.capture(commandOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});

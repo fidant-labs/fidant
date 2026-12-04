@@ -5,6 +5,7 @@ import { compareVersions, isVersion } from "@fidant/transfer/command-floor";
 import { expect, test } from "@playwright/test";
 import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
 import type { ObservationRecord } from "./observations.ts";
+import { startTerminal, type Terminal } from "./terminal.ts";
 
 // The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
 // checkout, which sends the file itself and, with --print-links, prints one link on stdout, or one
@@ -113,6 +114,33 @@ export interface Command {
 }
 
 /**
+ * The file to run and its arguments for
+ * `fidant <args> [--to <name>]… <flags> --origin <origin> <path>`: the checkout's main.ts under
+ * this Node, or the command FIDANT_E2E_CLI names.
+ */
+function commandArgv(
+  origin: string,
+  path: string,
+  { args, to, flags = [] }: { args: readonly string[]; to: readonly string[]; flags?: string[] },
+): [string, string[]] {
+  const named = to.flatMap((name) => ["--to", name]);
+  const argv = [...args, ...named, ...flags, "--origin", origin, path];
+  return commandLaunch(argv);
+}
+
+/**
+ * The command's environment. `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the
+ * harness's own environment. CI is cleared: the harness reads stdout itself through a pipe, which
+ * the command refuses to print into when CI is set (decision 0061). `env` can still set it.
+ */
+const commandEnv = (cert: string, env: Record<string, string>): NodeJS.ProcessEnv => ({
+  ...process.env,
+  CI: "",
+  ...env,
+  NODE_EXTRA_CA_CERTS: cert,
+});
+
+/**
  * Starts `fidant -y --print-links --origin <origin> <path>`, or with `--secret` as `path` the secret command
  * that reads `stdin`, adding the PEM certificate `cert` to the roots it
  * trusts: the recording proxy's throwaway certificate, not the stack's, so the command reaches the
@@ -124,20 +152,13 @@ export function startCommand(
   path: string,
   { args = [], yes = true, env = {}, stdin, to = [] }: CommandOptions = {},
 ): Command {
-  const named = to.flatMap((name) => ["--to", name]);
-  const argv = [
-    ...args,
-    ...named,
-    ...(yes ? ["-y", "--print-links"] : []),
-    "--origin",
-    origin,
-    path,
-  ];
-  const child: ChildProcess = spawn(...commandLaunch(argv), {
-    // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
-    // CI is cleared: the harness reads stdout itself through a pipe, which the command refuses to
-    // print into when CI is set (decision 0061). `env` can still set it.
-    env: { ...process.env, CI: "", ...env, NODE_EXTRA_CA_CERTS: cert },
+  const [file, fileArgs] = commandArgv(origin, path, {
+    args,
+    to,
+    flags: yes ? ["-y", "--print-links"] : [],
+  });
+  const child: ChildProcess = spawn(file, fileArgs, {
+    env: commandEnv(cert, env),
     stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   });
   child.stdin?.end(stdin);
@@ -183,6 +204,33 @@ export function startCommand(
   link.catch(() => {});
   links.catch(() => {});
   return { child, link, links, exited };
+}
+
+export interface MenuOptions {
+  /** Flags placed before the `--to` names, such as `--wait`. */
+  args?: string[];
+  /** Variables added to the command's environment, over the harness's own. */
+  env?: Record<string, string>;
+  /** Names given as `--to`, in order, after `args`. */
+  to?: readonly string[];
+}
+
+/**
+ * Starts `fidant --origin <origin> <path>` in a pseudo-terminal, with no `-y` and no
+ * `--print-links`, so it opens its menu (decision 0041), in the environment `startCommand` gives
+ * it and with TERM=xterm-256color. A spec waits for the menu's first draw, which comes after raw
+ * mode, before it presses a key (see terminal.ts).
+ */
+export function startMenu(
+  origin: string,
+  cert: string,
+  path: string,
+  { args = [], env = {}, to = [] }: MenuOptions = {},
+): Terminal {
+  const [file, fileArgs] = commandArgv(origin, path, { args, to });
+  return startTerminal(file, fileArgs, {
+    env: commandEnv(cert, { TERM: "xterm-256color", ...env }),
+  });
 }
 
 /** A signaling message the command sent or received, as the proxy recorded it. */

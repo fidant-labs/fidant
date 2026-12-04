@@ -6,6 +6,7 @@ export const groups = {
   transfer: [
     "cli-floor.spec.ts",
     "cli-handoff.spec.ts",
+    "cli-menu.spec.ts",
     "cli-relay.spec.ts",
     "cli-send.spec.ts",
     "delivery.spec.ts",
