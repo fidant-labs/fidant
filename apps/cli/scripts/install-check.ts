@@ -162,7 +162,7 @@ export function installDifferences(shrinkwrap: Shrinkwrap, tree: LsNode, host: H
 }
 
 /** The environment npm runs in: the caller's, without settings that pnpm or a user's shell set for npm. */
-function npmEnv() {
+export function npmEnv() {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (!key.toLowerCase().startsWith("npm_config_")) {
@@ -173,11 +173,13 @@ function npmEnv() {
   return env;
 }
 
-function unpack(tarball: string, dir: string) {
+/** Unpacks a release tarball into dir, without its top `package/` directory. */
+export function unpack(tarball: string, dir: string) {
   execFileSync("tar", ["-xzf", tarball, "-C", dir, "--strip-components=1"], { stdio: "inherit" });
 }
 
-function npmCi(dir: string, cache: string) {
+/** The documented install, run in an unpacked tarball with its own npm cache; never throws. */
+export function npmCi(dir: string, cache: string) {
   return spawnSync(
     "npm",
     ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache],
