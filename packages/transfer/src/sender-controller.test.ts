@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ServerMessage } from "@fidant/protocol";
+import { emailedFragment, type ServerMessage } from "@fidant/protocol";
 import {
   type Capability,
   createSenderController,
@@ -141,7 +141,7 @@ const added = (h: Harness) => {
 
 test("a capability the controller doesn't implement yet throws", () => {
   const f = fakes();
-  assert.throws(() => createSenderController({ ...options(f), capabilities: ["email"] }));
+  assert.throws(() => createSenderController({ ...options(f), capabilities: ["reset"] }));
 });
 
 test("it hosts an added link once the socket opens", async () => {
@@ -824,4 +824,108 @@ test("a text with the check on is not refused at channel open, only once both co
       .filter((type) => ["checked", "unsendable"].includes(type)),
     ["checked", "unsendable"],
   );
+});
+
+// Emailed links.
+
+const EMAIL = { to: "ada@example.test", from: "Bo", lang: "en" as const };
+
+const emailed = (h: Harness) => {
+  const linkId = h.controller.add("Ada", { email: EMAIL });
+  assert.ok(linkId);
+  return linkId;
+};
+
+test("the server's hello is reported with the email capability, and ignored without it", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.receive({ t: "hello", mail: true });
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "hello"),
+    [{ type: "hello", mail: true }],
+  );
+  const plain = start(t);
+  plain.receive({ t: "hello", mail: true });
+  assert.equal(
+    plain.events().some((e) => e.type === "hello"),
+    false,
+  );
+});
+
+test("an emailed link needs the email capability", (t) => {
+  const h = start(t);
+  assert.throws(() => h.controller.add("Ada", { email: EMAIL }));
+  assert.equal(h.controller.state().recipients.length, 0);
+  assert.equal(
+    h.sent.some((m) => m.t === "email"),
+    false,
+  );
+});
+
+test("an emailed link's email goes out after the host that names its link", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.open();
+  const linkId = emailed(h);
+  const secret = secretOf(h);
+  assert.deepEqual(
+    h.sent.map((m) => m.t),
+    ["host", "host", "email"],
+  );
+  const hosted = h.sent[1];
+  assert.ok(hosted?.t === "host" && hosted.links.includes(linkId));
+  assert.deepEqual(h.sent[2], {
+    t: "email",
+    link: linkId,
+    to: EMAIL.to,
+    secret,
+    from: EMAIL.from,
+    lang: "en",
+  });
+  assert.equal(h.recipient()?.email, EMAIL.to);
+  assert.equal(h.recipient()?.mail, "sending");
+  assert.equal(
+    h
+      .events()
+      .some((e) => JSON.stringify(e).includes(secret) || JSON.stringify(e).includes(EMAIL.to)),
+    false,
+    "no event carries the secret or the address",
+  );
+});
+
+test("an email that can't be sent marks the mail failed and keeps the plain link", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.open();
+  h.drop();
+  const linkId = emailed(h);
+  assert.deepEqual(h.actions().at(-1), { type: "email", linkId, status: "failed" });
+  assert.equal(h.recipient()?.linkId, linkId);
+  assert.equal(h.recipient()?.mail, "failed");
+  assert.equal(h.recipient()?.mark, undefined);
+});
+
+test("the server's reply with a mark gives the recipient the emailed link", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.open();
+  const linkId = emailed(h);
+  const secret = secretOf(h);
+  h.receive({ t: "email", link: linkId, status: "sent", mark: "MARK" });
+  assert.equal(h.recipient()?.mail, "sent");
+  assert.equal(h.recipient()?.mark, "MARK");
+  assert.equal(
+    h.recipient()?.url,
+    `https://fidant.test/r/${linkId}#${emailedFragment("MARK", secret)}`,
+  );
+});
+
+test("a refusal without a mark swaps in a fresh link and hosts its ID", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.open();
+  const linkId = emailed(h);
+  h.receive({ t: "email", link: linkId, status: "limit" });
+  const fresh = h.recipient();
+  assert.ok(fresh);
+  assert.notEqual(fresh.linkId, linkId);
+  assert.equal(fresh.mail, "limit");
+  const last = h.sent.at(-1);
+  assert.ok(last?.t === "host");
+  assert.deepEqual(last.links, [fresh.linkId]);
 });

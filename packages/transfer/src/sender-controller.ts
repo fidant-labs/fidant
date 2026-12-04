@@ -24,17 +24,25 @@
 //   `restarts: false`, a drop the sender sees first asks the recipient's page to join again as
 //   a new attempt (`dropped` with `rejoin`), and `rejoined` is never called. "check" lets `add`
 //   ask for the safety number: the controller reports it (`check-number`) and the transfer
-//   waits for both people to confirm it. The other capabilities name what the page does that
-//   the controller does not yet; passing one throws.
+//   waits for both people to confirm it. "email" lets `add` ask the server to email a link,
+//   and reports the server's `hello` (`hello`). The other capabilities name what the page does
+//   that the controller does not yet; passing one throws.
 //
 // Seams: `createPeer`, `rtc`, `setupTimeoutMs` and `rehostAfterMs`. Browser-neutral: no Node
 // module and no DOM-only global.
 //
 // Nothing here logs or emits the payload, a file name, the secret text or a key. Events carry
 // link IDs, paths, reasons, server error codes and a check's safety number only, which the
-// caller shows and never sends or logs; resume tokens stay in memory.
+// caller shows and never sends or logs; resume tokens stay in memory. An emailed link's secret
+// and address go only in its `email` message (decision 0012).
 
-import type { ClientMessage, ConnectionPath, IceServer, ServerMessage } from "@fidant/protocol";
+import type {
+  ClientMessage,
+  ConnectionPath,
+  EmailMessage,
+  IceServer,
+  ServerMessage,
+} from "@fidant/protocol";
 import { deriveSignalKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
@@ -56,11 +64,11 @@ import {
 import { REHOST_AFTER_MS, type SignalingClient } from "./signaling-client.ts";
 import { MAX_TEXT_BYTES, textFitsOneChunk } from "./text-secret.ts";
 
-/** What a sender can do beyond the plain transfer. The controller implements only "restarts" and "check" so far. */
+/** What a sender can do beyond the plain transfer. The controller implements only "restarts", "check" and "email" so far. */
 export const ALL_CAPABILITIES = ["restarts", "check", "email", "reset"] as const;
 export type Capability = (typeof ALL_CAPABILITIES)[number];
 
-const IMPLEMENTED: readonly Capability[] = ["restarts", "check"];
+const IMPLEMENTED: readonly Capability[] = ["restarts", "check", "email"];
 
 // What each sender action and message needs, for the parity check (apps/cli/src/parity.test.ts):
 // null for what every sender does through this controller, or the capability a sender needs
@@ -126,7 +134,9 @@ export type SenderEvent =
   | { type: "timeout"; linkId: string }
   | { type: "server-error"; code: string }
   /** The safety number of a check link's current connection, for both people to compare. */
-  | { type: "check-number"; linkId: string; number: string };
+  | { type: "check-number"; linkId: string; number: string }
+  /** With "email": whether this server can email links, from its `hello`. */
+  | { type: "hello"; mail: boolean };
 
 export type SenderControllerOptions = {
   /** The connected signaling client. The controller subscribes to it at once and closes it in close(). */
@@ -156,9 +166,16 @@ export type SenderController = {
   state(): SenderState;
   /**
    * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit.
-   * `check` asks for the safety number, and needs the "check" capability.
+   * `check` asks for the safety number, and needs the "check" capability. `email` asks the
+   * server to email the link to `to`, and needs the "email" capability.
    */
-  add(name: string, options?: { check?: boolean }): string | undefined;
+  add(
+    name: string,
+    options?: {
+      check?: boolean;
+      email?: { to: string; from: string; lang: EmailMessage["lang"] };
+    },
+  ): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
@@ -201,6 +218,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
   }
   const { signaling, origin, text, relay, asks } = options;
   const restarts = options.capabilities.includes("restarts");
+  const mails = options.capabilities.includes("email");
   const emit = (event: SenderEvent) => options.onEvent?.(event);
 
   let state = initialSenderState;
@@ -632,6 +650,26 @@ export function createSenderController(options: SenderControllerOptions): Sender
         }
         break;
       }
+      case "hello":
+        if (mails) {
+          emit({ type: "hello", mail: message.mail });
+        }
+        break;
+      case "email":
+        if (mails) {
+          dispatch({
+            type: "email",
+            linkId: message.link,
+            status: message.status,
+            mark: message.mark,
+            // A refusal without a mark came after the server got the secret: never share that link.
+            ...(message.mark === undefined &&
+              (message.status === "limit" || message.status === "failed") && {
+                fresh: createLink(origin),
+              }),
+          });
+        }
+        break;
       default:
         break;
     }
@@ -673,14 +711,34 @@ export function createSenderController(options: SenderControllerOptions): Sender
 
   return {
     state: () => state,
-    add(name, { check = false } = {}) {
+    add(name, { check = false, email } = {}) {
       if (check && !options.capabilities.includes("check")) {
         throw new Error("a check link needs the check capability");
       }
+      if (email && !mails) {
+        throw new Error("an emailed link needs the email capability");
+      }
       const link = createLink(origin);
       // Hosts the new link: dispatch hosts on any change to the hosted links.
-      dispatch({ type: "add", link, name, check });
-      return findRecipient(state, link.linkId) ? link.linkId : undefined;
+      dispatch({ type: "add", link, name, check, ...(email && { email: email.to }) });
+      if (!findRecipient(state, link.linkId)) {
+        return undefined;
+      }
+      // After `add`, so the server already hosts the link this names.
+      if (
+        email &&
+        !signaling.send({
+          t: "email",
+          link: link.linkId,
+          to: email.to,
+          secret: link.secret,
+          from: email.from,
+          lang: email.lang,
+        })
+      ) {
+        dispatch({ type: "email", linkId: link.linkId, status: "failed" });
+      }
+      return link.linkId;
     },
     remove(linkId) {
       // The reducer closes an active recipient's connection, and dispatch hosts the rest.
