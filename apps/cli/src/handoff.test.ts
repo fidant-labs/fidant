@@ -853,7 +853,7 @@ test("a drop with the session token ends the handoff as dropped", async () => {
     assert.equal(reply.headers.vary, "origin");
     assert.equal(reply.headers["cache-control"], "no-store");
     assert.equal(await handoff.done, "dropped");
-    // No GET /file came, so the command has nothing to warn of (decision 0073).
+    // No GET /file came, so the command has nothing to warn of (decision 0077).
     assert.equal(handoff.fileStarted, false);
     // Ended: neither the file nor a second drop gets anything now.
     for (const path of [HANDOFF_FILE, HANDOFF_DROP]) {
@@ -914,7 +914,7 @@ test("a drop while the file is on its way cuts it and never ends as handed", {
     assert.equal(reply.body, "");
     markDropped();
     assert.equal(await handoff.done, "dropped");
-    // The answer had begun, so the command warns of a theft (decision 0073).
+    // The answer had begun, so the command warns of a theft (decision 0077).
     assert.equal(handoff.fileStarted, true);
     const download = await cut;
     assert.equal(download.complete, false);

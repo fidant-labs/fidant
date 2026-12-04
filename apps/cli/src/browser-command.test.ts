@@ -201,7 +201,7 @@ test("no page taking the file within --wait exits 124 and closes the handoff", a
 
 test("a handoff that ends after the file started to go out warns of a theft", async () => {
   // Someone else on this computer may have traded the token, read part of the file and then
-  // ended the handoff (decision 0073).
+  // ended the handoff (decision 0077).
   const lines: [HandoffEnd, string][] = [
     [
       "dropped",

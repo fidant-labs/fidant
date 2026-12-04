@@ -19,7 +19,7 @@
 //
 // Once a GET /file answer with the session token has begun, `Handoff.fileStarted` stays true, so
 // the command can warn that whoever holds the session token may have part of the file when the
-// handoff then ends some other way than handed (decision 0073).
+// handoff then ends some other way than handed (decision 0077).
 //
 // The command opens the file once and measures it then. The page gets exactly that many bytes,
 // read from that open file, or a cut answer when the file changed in between.
@@ -106,7 +106,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   // The GET /file answer on its way, which a drop cuts.
   let fileAnswer: ServerResponse | undefined;
   let failure: HandoffFailure | undefined;
-  // Set once the first GET /file answer begins, never reset (decision 0073).
+  // Set once the first GET /file answer begins, never reset (decision 0077).
   let fileStarted = false;
   let settle: (end: HandoffEnd) => void = () => {};
   const done = new Promise<HandoffEnd>((resolve) => {

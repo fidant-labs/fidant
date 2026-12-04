@@ -291,7 +291,7 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     const ended = await command.exited;
     expect(ended.code, ended.output).toBe(1);
     expect(ended.output).toContain("fidant: the send page moved on without the file; stopped.");
-    // The held request never reached the command, so it warns of no theft (decision 0073).
+    // The held request never reached the command, so it warns of no theft (decision 0077).
     expect(ended.output).not.toContain("may have taken part");
 
     // The page dropped the handoff when the person picked, so the request may already be gone.

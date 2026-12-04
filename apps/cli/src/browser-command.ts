@@ -2,7 +2,7 @@
 // sender's own browser (handoff.ts, decisions 0040, 0042 and 0052) and turns how the handoff
 // ended into an exit code (decision 0057). When the file had started to go out and the handoff
 // then ended as dropped, refused or late, the line also warns that someone else on this computer
-// may have taken part of it (decision 0073).
+// may have taken part of it (decision 0077).
 
 import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
@@ -118,7 +118,7 @@ export async function runBrowser(options: {
   clearTimeout(timer);
   await handoff.close();
   // Whoever holds the session token got the file's name and size, and perhaps some of its bytes,
-  // so the dropped, refused and late lines say so (decision 0073). The first sentence of each
+  // so the dropped, refused and late lines say so (decision 0077). The first sentence of each
   // stays as it was without it.
   const started = handoff.fileStarted;
   switch (end) {
@@ -149,7 +149,7 @@ export async function runBrowser(options: {
     case "dropped":
       // The page drops the handoff when the person picks a file, adds a link or starts a new send,
       // so the line names none of them (decision 0052). The person may have picked another file
-      // while it was on its way, so the warning allows for that (decision 0073).
+      // while it was on its way, so the warning allows for that (decision 0077).
       return fail(
         started
           ? "the send page moved on without the file; stopped. The file had started to go out, so if you didn't choose something else on the page, someone else on this computer may have taken part of it."

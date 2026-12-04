@@ -1,4 +1,4 @@
-# 0073: The command warns of a theft when a started handoff ends
+# 0077: The command warns of a theft when a started handoff ends
 
 - Status: Accepted
 - Date: 2026-12-04
