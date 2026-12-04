@@ -28,6 +28,7 @@ export const groups = {
   pages: [
     "how.spec.ts",
     "loading.spec.ts",
+    "mattermost-post.spec.ts",
     "menu.spec.ts",
     "pages.spec.ts",
     "sent-by-email.spec.ts",
