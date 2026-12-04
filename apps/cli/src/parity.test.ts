@@ -87,6 +87,35 @@ test("the reading finds what both senders do", () => {
   assert.ok(pageNeeds.size >= 3, "the page needs capabilities the command lists as gaps");
 });
 
+test("the command sends through the controller with COMMAND_CAPABILITIES", () => {
+  // The checks below take the command's behaviour from the controller and COMMAND_CAPABILITIES,
+  // which holds only while sender.ts makes the controller with them and does nothing beside it.
+  const commandSource = read("apps/cli/src/sender.ts");
+  assert.ok(
+    between(commandSource, "createSenderController({", "});").includes(
+      "capabilities: COMMAND_CAPABILITIES,",
+    ),
+    "apps/cli/src/sender.ts makes its controller with capabilities: COMMAND_CAPABILITIES.",
+  );
+  assert.doesNotMatch(
+    commandSource,
+    /\.send\(|\.subscribe\(/,
+    "apps/cli/src/sender.ts sends no message and reads no server message itself.",
+  );
+  for (const [sign, capability] of PAGE_SIGNS) {
+    assert.doesNotMatch(
+      commandSource,
+      sign,
+      `apps/cli/src/sender.ts does itself what the capability "${capability}" stands for.`,
+    );
+  }
+  assert.doesNotMatch(
+    commandSource,
+    /\bupdate\(|dispatch\(/,
+    "apps/cli/src/sender.ts runs no reducer action itself.",
+  );
+});
+
 test("every action and message the send page uses has its capability", () => {
   const unmapped = [
     ...pageActions.filter((a) => !(a in actionCapability)).map((a) => `action:${a}`),
