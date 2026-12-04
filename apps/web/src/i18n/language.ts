@@ -47,6 +47,7 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/how/overview": "/sa-fungerar-det/oversikt",
   "/how/architecture": "/sa-fungerar-det/arkitektur",
   "/how/sharing-secrets": "/sa-fungerar-det/dela-hemligheter",
+  "/how/keys": "/sa-fungerar-det/nycklar",
   "/how/slack": "/sa-fungerar-det/slack",
   "/how/cli": "/sa-fungerar-det/cli",
   "/how/file": "/sa-fungerar-det/filen",

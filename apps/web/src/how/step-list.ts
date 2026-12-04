@@ -49,7 +49,12 @@ export const STEPS = [
     id: "encryption",
     slug: "encryption",
     art: "layers",
-    detail: [{ section: "keys", art: "keys" }, { section: "layers" }],
+    detail: [
+      { section: "encLocks" },
+      { section: "encKey", art: "keys" },
+      { section: "encChanged", art: "frames" },
+    ],
+    more: ["keys"],
   },
   {
     id: "link",
@@ -125,6 +130,13 @@ export function howStep(path: string): Step | undefined {
 export const DETAILS = [
   { slug: "architecture", sections: [{ section: "parts", art: "parts" }] },
   { slug: "sharing-secrets", sections: [{ section: "secret", art: "secret" }] },
+  {
+    slug: "keys",
+    sections: [
+      { section: "keys", art: "keys" },
+      { section: "layers", art: "layers" },
+    ],
+  },
 ] as const satisfies ReadonlyArray<{
   slug: string;
   sections: ReadonlyArray<{ section: keyof Technical["sections"]; art?: ArtId }>;

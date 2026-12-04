@@ -459,6 +459,10 @@ export const sv: Messages = {
       use: "Så använder du det",
     },
     detailPages: {
+      keys: {
+        title: "Nycklar och kryptering",
+        lede: "De två nycklarna som görs av länken, vad var och en låser, och hur varje del av filen krypteras och kontrolleras.",
+      },
       architecture: {
         title: "Arkitektur",
         lede: "Delarna Fidant består av, var var och en körs och vad var och en sparar.",

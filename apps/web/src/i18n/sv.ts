@@ -92,6 +92,33 @@ export const sv: { technical: Technical } = {
       ] satisfies Sections,
     },
     sections: {
+      encLocks: {
+        heading: "De två låsen",
+        items: [
+          "Fidants eget lås: din webbläsare krypterar filen med en nyckel från länken, och bara en webbläsare med länken kan dekryptera den.",
+          "Anslutningens lås: WebRTC, tekniken webbläsare använder för videosamtal, krypterar också anslutningen mellan de två webbläsarna.",
+          "Fidant litar inte bara på anslutningens lås, så filen är låst även genom vårt relä.",
+        ],
+        body: [],
+      },
+      encKey: {
+        heading: "Var nyckeln kommer ifrån",
+        items: [
+          "Länken bär en hemlighet efter tecknet #. Webbläsare skickar inte den delen till någon server när de öppnar länken.",
+          "Varje webbläsare gör två nycklar av den: en låser meddelandena för uppkopplingen, den andra låser filen.",
+          "Sidan kan använda nycklarna men inte läsa ut dem.",
+          "Varje nytt försök använder en ny filnyckel.",
+        ],
+        body: [],
+      },
+      encChanged: {
+        heading: "Om något ändras på vägen",
+        items: [
+          "Filen skickas i numrerade delar, och varje del kontrolleras när den kommer fram.",
+          "En del som saknas, kastas om, upprepas eller ändras stoppar överföringen.",
+        ],
+        body: [],
+      },
       onComputerSecret: {
         heading: "I din webbläsare",
         items: [
@@ -164,6 +191,7 @@ export const sv: { technical: Technical } = {
           "Signalnyckeln krypterar meddelandena för uppkopplingen. Dess salt är länk-ID:t.",
           "Filnyckeln krypterar varje ram mellan de två ändarna utom den första, INIT, som bara innehåller det slumpmässiga överförings-ID:t. Filnyckelns salt består av två slumpmässiga värden: det överförings-ID:t, som avsändaren väljer för varje försök, och ett försöks-ID som mottagarens sida väljer för varje ny anslutning. Därför använder varken en omstartad överföring eller en återuppspelad första ram samma nyckel och nonce två gånger.",
         ],
+        subheads: ["Två nycklar", "Signalnyckeln", "Filnyckeln"],
       },
       signal: {
         heading: "Så kopplas webbläsarna ihop",
@@ -184,6 +212,7 @@ export const sv: { technical: Technical } = {
           "WebRTC krypterar anslutningen mellan de två ändarna med DTLS. Fidant litar inte bara på det: varje ram efter INIT krypteras också med AES-256-GCM under filnyckeln, som bara de två ändarna har.",
           "Varje ram börjar med ett huvud på 10 byte med version, typ och löpnummer. Huvudet autentiseras tillsammans med ramen, och nonce byggs av riktningen och löpnumret, så de två riktningarna delar aldrig nonce. En webbläsare tar bara emot nästa löpnummer, så en ram som tappas, kastas om, upprepas eller ändras stoppar överföringen.",
         ],
+        subheads: ["Två lager", "Ramar och nonce"],
       },
       frames: {
         heading: "Överföringen, ram för ram",

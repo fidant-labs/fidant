@@ -505,6 +505,10 @@ export const en = {
     },
     /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
     detailPages: {
+      keys: {
+        title: "Keys and encryption",
+        lede: "The two keys made from the link, what each one locks, and how every piece of the file is encrypted and checked.",
+      },
       architecture: {
         title: "Architecture",
         lede: "The parts Fidant is made of, where each runs, and what each one stores.",

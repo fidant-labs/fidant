@@ -95,6 +95,33 @@ export const en = {
       ] satisfies Sections,
     },
     sections: {
+      encLocks: {
+        heading: "The two locks",
+        items: [
+          "Fidant's own lock: your browser encrypts the file with a key from the link, and only a browser with the link can decrypt it.",
+          "The connection's lock: WebRTC, the technology browsers use for video calls, encrypts the connection between the two browsers too.",
+          "Fidant doesn't rely on the connection's lock alone, so the file stays locked even through our relay.",
+        ],
+        body: [],
+      },
+      encKey: {
+        heading: "Where the key comes from",
+        items: [
+          "The link carries a secret after the # sign. Browsers don't send that part to any server when they open the link.",
+          "Each browser makes two keys from it: one locks the setup messages, the other locks the file.",
+          "The page can use the keys but can't read them out.",
+          "Every new attempt uses a new file key.",
+        ],
+        body: [],
+      },
+      encChanged: {
+        heading: "If something changes on the way",
+        items: [
+          "The file travels in numbered pieces, and each one is checked when it arrives.",
+          "A missing, reordered, repeated or changed piece stops the transfer.",
+        ],
+        body: [],
+      },
       onComputerSecret: {
         heading: "In your browser",
         items: [
@@ -167,6 +194,7 @@ export const en = {
           "The signal key encrypts the setup messages. Its salt is the link ID.",
           "The file key encrypts every frame between the two ends except the first, INIT, which carries only the random transfer ID. The file key's salt is made of two random values: that transfer ID, which the sender picks for every attempt, and an attempt ID that the recipient's page picks for every new connection. So neither a retried transfer nor a replayed first frame ever reuses a key and nonce pair.",
         ],
+        subheads: ["Two keys", "The signal key", "The file key"],
       },
       signal: {
         heading: "Connecting the two browsers",
@@ -187,6 +215,7 @@ export const en = {
           "WebRTC encrypts the connection between the two ends with DTLS. Fidant doesn't rely on that alone: every frame after INIT is also encrypted with AES-256-GCM under the file key, which only the two ends have.",
           "Each frame starts with a 10-byte header with its version, kind and sequence number. The header is authenticated with the frame, and the nonce is built from the direction and the sequence number, so the two directions never share a nonce. A browser accepts only the next sequence number, so a dropped, reordered, repeated or altered frame stops the transfer.",
         ],
+        subheads: ["Two layers", "Frames and nonces"],
       },
       frames: {
         heading: "The transfer, frame by frame",
