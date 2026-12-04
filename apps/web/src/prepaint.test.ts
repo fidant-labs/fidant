@@ -76,11 +76,11 @@ test("follows pickLanguage for every stored and browser language", () => {
 test("keeps query and fragment and hides the page first", () => {
   const { replaced } = run({
     browser: "sv-SE",
-    sv: "/sv/sa-fungerar-det",
+    sv: "/sv/hur",
     search: "?a=1",
     hash: "#relay",
   });
-  assert.deepEqual(replaced, [{ url: "/sv/sa-fungerar-det?a=1#relay", hidden: true }]);
+  assert.deepEqual(replaced, [{ url: "/sv/hur?a=1#relay", hidden: true }]);
 });
 
 test("never redirects without data-sv", () => {

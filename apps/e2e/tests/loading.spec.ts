@@ -36,7 +36,7 @@ test("/how loads its technical text in the page's language, and a switch loads t
   await started(page);
   expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en"]);
   await choose(page, "Language", "Svenska");
-  await expect(page.locator("#keys-heading")).toHaveText("Nycklar");
+  await expect(page.locator("#encKey-heading")).toHaveText("Var nyckeln kommer ifrån");
   expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en", "site-sv", "sv"]);
 });
 
@@ -100,7 +100,7 @@ for (const path of [
   "/how/encryption",
   "/how/traces",
   "/send/file",
-  "/sv/sa-fungerar-det/kryptering",
+  "/sv/hur/kryptering",
   "/sv/skicka/hemlighet",
 ]) {
   test(`the app takes over ${path} as it was sent, without changing what it shows`, async ({

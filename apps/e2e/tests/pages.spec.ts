@@ -295,7 +295,7 @@ test.describe("in a Swedish browser", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/sv$/);
     await page.goto("/how/encryption");
-    await expect(page).toHaveURL(/\/sv\/sa-fungerar-det\/kryptering$/);
+    await expect(page).toHaveURL(/\/sv\/hur\/kryptering$/);
     await expect(page.locator("main h1")).toBeVisible();
     expect(scripts).toContain("site-sv");
     expect(scripts).toContain("sv");
@@ -362,7 +362,7 @@ test("back after a language switch shows the earlier page in the new language", 
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
   await expect(page).toHaveURL(/\/how$/);
   await choose(page, "Language", "Svenska");
-  await expect(page).toHaveURL(/\/sv\/sa-fungerar-det$/);
+  await expect(page).toHaveURL(/\/sv\/hur$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/sv\/integritet$/);
   await expect(page.locator("main h1")).toHaveText("Integritet");
@@ -408,11 +408,11 @@ test("every internal link on a Swedish page leads to a Swedish page", async ({ p
 });
 
 test("switching language on a step page opens its twin and keeps the anchor", async ({ page }) => {
-  await page.goto("/sv/sa-fungerar-det/kryptering#keys");
+  await page.goto("/sv/hur/kryptering#keys");
   await expect(page.locator("main h1")).not.toBeEmpty();
   await choose(page, "Språk", "English");
   await expect(page).toHaveURL(/\/how\/encryption#keys$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await choose(page, "Language", "Svenska");
-  await expect(page).toHaveURL(/\/sv\/sa-fungerar-det\/kryptering#keys$/);
+  await expect(page).toHaveURL(/\/sv\/hur\/kryptering#keys$/);
 });
