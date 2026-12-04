@@ -298,7 +298,7 @@ async function readSecret(): Promise<string> {
   }
   const result = await promptSecret();
   if ("cancelled" in result) {
-    // As the menu ends on Ctrl-C; Ctrl-D on an empty prompt sends nothing either.
+    // Ctrl-C exits 130, as SIGINT does; Ctrl-D on an empty prompt sends nothing either.
     process.exit(result.cancelled === "ctrl-c" ? 130 : 1);
   }
   return result.text;

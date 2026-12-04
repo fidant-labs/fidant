@@ -161,10 +161,10 @@ export function installDifferences(shrinkwrap: Shrinkwrap, tree: LsNode, host: H
   return differences;
 }
 
-/** The environment npm runs in: the caller's, without settings that pnpm or a user's shell set for npm. */
-function npmEnv() {
+/** The environment npm runs in: base, without settings that pnpm or a user's shell set for npm. */
+function npmEnv(base: NodeJS.ProcessEnv = process.env) {
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
+  for (const [key, value] of Object.entries(base)) {
     if (!key.toLowerCase().startsWith("npm_config_")) {
       env[key] = value;
     }
@@ -178,12 +178,12 @@ export function unpack(tarball: string, dir: string) {
   execFileSync("tar", ["-xzf", tarball, "-C", dir, "--strip-components=1"], { stdio: "inherit" });
 }
 
-/** The documented install, run in an unpacked tarball with its own npm cache; never throws. */
-export function npmCi(dir: string, cache: string) {
+/** The documented install, run in an unpacked tarball with its own npm cache, in base's environment; never throws. */
+export function npmCi(dir: string, cache: string, base: NodeJS.ProcessEnv = process.env) {
   return spawnSync(
     "npm",
     ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", cache],
-    { cwd: dir, env: npmEnv(), encoding: "utf8" },
+    { cwd: dir, env: npmEnv(base), encoding: "utf8" },
   );
 }
 
