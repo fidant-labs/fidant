@@ -4,7 +4,7 @@
 - Date: 2026-12-04
 - Linear: FID-686
 
-This record amends 0057 (`0057-command-exit-codes.md`) in one place, its table's row for 128+N, which says the command exits 130 "after Ctrl-C, in the menu and at the secret prompt too". The menu never exits 130 on Ctrl-C. Read that row with the replacement under "What it amends" below. It doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`) or the invariants in `AGENTS.md`, and no code changes.
+This record amends two records where they say the menu exits 130 on Ctrl-C, which it never does: 0054 (`0054-send-a-secret-from-the-command.md`), whose secret prompt "ends the command with exit 130, as in the menu", and 0057 (`0057-command-exit-codes.md`), whose table's row for 128+N says 130 "after Ctrl-C, in the menu and at the secret prompt too". Read them with the replacements under "What it amends" below. It doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`) or the invariants in `AGENTS.md`, and no code changes.
 
 ## Context
 
@@ -25,6 +25,7 @@ The menu keeps its Ctrl-C: it closes a line being typed, and otherwise quits as 
 
 ### What it amends
 
+- 0054, under Decision, the bullet on a terminal on stdin, the sentence "Ctrl-C ends the command with exit 130, as in the menu, and Ctrl-D on an empty prompt ends it with exit 1.": "Ctrl-C ends the command with exit 130, as SIGINT does, and Ctrl-D on an empty prompt ends it with exit 1."
 - 0057, under Decision, the table's row for 128+N: "Signal N ended the command, as a shell reports it: 130 after SIGINT, and after Ctrl-C at the secret prompt and without the menu. In the menu, Ctrl-C is a key: it closes a line being typed and otherwise quits as `q` does, with 0 or 1."
 
 ## Consequences
