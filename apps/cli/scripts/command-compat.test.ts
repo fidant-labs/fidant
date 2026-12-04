@@ -1,19 +1,33 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   type Answer,
   API,
+  attestationArgs,
+  checkAttestation,
   compatPlan,
   escapeData,
   formulaShas,
   type Get,
+  type InstallDeps,
+  installAll,
+  installedLine,
+  installRelease,
   nextPage,
+  parseReleases,
   planCompat,
   publishedReleases,
   type Release,
+  releasePaths,
+  SIGNER_WORKFLOW,
   TAP,
+  verifyAssetArgs,
 } from "./command-compat.ts";
 
 const sha = (digit: string) => digit.repeat(64);
@@ -307,7 +321,10 @@ test("the command refuses wrong usage without reading the tap", () => {
   const script = fileURLToPath(new URL("./command-compat.ts", import.meta.url));
   for (const args of [
     [],
-    ["install", "x"],
+    ["verify", "x"],
+    ["install"],
+    ["install", "d", "extra"],
+    ["install", "d", "--output", "f"],
     ["plan"],
     ["plan", "d", "--output"],
     ["plan", "d", "-o", "f"],
@@ -317,3 +334,344 @@ test("the command refuses wrong usage without reading the tap", () => {
     assert.match(run.stderr, /usage:/);
   }
 });
+
+// The shape of `gh attestation verify --format json`: on 2026-12-04, gh 2.105.0 verified cli/cli's
+// gh_2.106.1_linux_amd64.tar.gz (`--repo cli/cli`) and printed a list of one result, with the keys
+// `attestation` and `verificationResult`. Its verificationResult.signature.certificate held
+// buildSignerURI `https://github.com/cli/cli/.github/workflows/deployment.yml@refs/heads/trunk`,
+// sourceRepositoryURI `https://github.com/cli/cli`, sourceRepositoryRef `refs/heads/trunk` and
+// runnerEnvironment `github-hosted`, and verificationResult.statement.subject listed every file
+// of that release as {name, digest: {sha256}}, the tarball's among them. Its _checksums.txt had no
+// attestation: gh printed "no attestations found" and exited 1.
+const fileSha = sha("e");
+const signer = `https://github.com/${SIGNER_WORKFLOW}@refs/heads/main`;
+
+function attestation(certificate: Record<string, unknown> = {}, subject?: unknown) {
+  return {
+    attestation: {},
+    verificationResult: {
+      mediaType: "application/vnd.dev.sigstore.verificationresult+json;version=0.1",
+      signature: {
+        certificate: {
+          buildSignerURI: signer,
+          sourceRepositoryURI: "https://github.com/fidant-labs/fidant",
+          sourceRepositoryRef: "refs/heads/main",
+          runnerEnvironment: "github-hosted",
+          ...certificate,
+        },
+      },
+      statement: {
+        subject: subject ?? [
+          { name: "other.tgz", digest: { sha256: sha("1") } },
+          { name: "fidant-0.1.0.tgz", digest: { sha256: fileSha } },
+        ],
+      },
+    },
+  };
+}
+
+test("checkAttestation accepts results that name command-release.yml on main and the file", () => {
+  checkAttestation([attestation()], fileSha);
+  checkAttestation([attestation(), attestation()], fileSha);
+});
+
+test("checkAttestation refuses any result that isn't exactly the expected identity, naming the field", () => {
+  const base = "https://github.com/fidant-labs/fidant/.github/workflows";
+  const cases: [string, unknown, RegExp][] = [
+    ["empty", [], /no verified attestation/],
+    ["not a list", { verificationResult: {} }, /no verified attestation/],
+    [
+      "wrong workflow",
+      [attestation({ buildSignerURI: `${base}/ci.yml@refs/heads/main` })],
+      /attestation 1 of 1's buildSignerURI is ".*ci\.yml@refs\/heads\/main", not/,
+    ],
+    [
+      "workflow name extended",
+      [attestation({ buildSignerURI: `${base}/command-release.yml-evil@refs/heads/main` })],
+      /buildSignerURI/,
+    ],
+    [
+      "workflow prefix",
+      [attestation({ buildSignerURI: `${base}/command-releases.yml@refs/heads/main` })],
+      /buildSignerURI/,
+    ],
+    [
+      "signer on another ref",
+      [attestation({ buildSignerURI: `${base}/command-release.yml@refs/heads/dev` })],
+      /buildSignerURI/,
+    ],
+    [
+      "other repository",
+      [attestation({ sourceRepositoryURI: "https://github.com/fidant-labs/fidant-evil" })],
+      /sourceRepositoryURI/,
+    ],
+    ["wrong ref", [attestation({ sourceRepositoryRef: "refs/heads/dev" })], /sourceRepositoryRef/],
+    ["tag ref", [attestation({ sourceRepositoryRef: "refs/tags/main" })], /sourceRepositoryRef/],
+    [
+      "self-hosted",
+      [attestation({ runnerEnvironment: "self-hosted" })],
+      /runnerEnvironment is "self-hosted", not github-hosted/,
+    ],
+    [
+      "wrong digest",
+      [attestation({}, [{ name: "fidant-0.1.0.tgz", digest: { sha256: sha("f") } }])],
+      /attestation 1 of 1's subject names no sha256 e+/,
+    ],
+    ["no subject", [attestation({}, "none")], /subject names no sha256/],
+    [
+      "missing certificate field",
+      [attestation({ runnerEnvironment: undefined })],
+      /runnerEnvironment is undefined, not github-hosted/,
+    ],
+    ["missing signature", [{ verificationResult: { statement: {} } }], /buildSignerURI is/],
+    // Every result must hold, not just one.
+    [
+      "one bad result of two",
+      [attestation(), attestation({ runnerEnvironment: "self-hosted" })],
+      /attestation 2 of 2's runnerEnvironment/,
+    ],
+  ];
+  for (const [label, json, error] of cases) {
+    assert.throws(() => checkAttestation(json, fileSha), error, label);
+  }
+});
+
+test("the gh calls use command-release.yml's verify identity, as an args array", () => {
+  assert.deepEqual(attestationArgs("/d/f.tgz"), [
+    "attestation",
+    "verify",
+    "/d/f.tgz",
+    "--repo",
+    "fidant-labs/fidant",
+    "--signer-workflow",
+    "fidant-labs/fidant/.github/workflows/command-release.yml",
+    "--source-ref",
+    "refs/heads/main",
+    "--deny-self-hosted-runners",
+    "--format",
+    "json",
+  ]);
+  assert.deepEqual(verifyAssetArgs("0.1.0", "/d/f.tgz"), [
+    "release",
+    "verify-asset",
+    "v0.1.0",
+    "/d/f.tgz",
+    "--repo",
+    "fidant-labs/homebrew-tap",
+  ]);
+});
+
+test("parseReleases takes only what the plan writes", () => {
+  assert.deepEqual(
+    parseReleases([
+      { version: "0.1.0", sha256: sha("a") },
+      { version: "0.10.0", sha256: sha("b") },
+    ]),
+    [
+      { version: "0.1.0", sha256: sha("a") },
+      { version: "0.10.0", sha256: sha("b") },
+    ],
+  );
+  const cases: [unknown, RegExp][] = [
+    [[], /not a non-empty list/],
+    [{}, /not a non-empty list/],
+    [[{ version: "0.1.0", sha256: sha("a"), path: "/x" }], /not exactly \{version, sha256\}/],
+    [[{ version: "../0.1.0", sha256: sha("a") }], /version "\.\.\/0\.1\.0" is not X\.Y\.Z/],
+    [[{ version: "0.1.0", sha256: sha("A") }], /sha256 "A+" is not 64 hex/],
+    [
+      [
+        { version: "0.2.0", sha256: sha("a") },
+        { version: "0.1.0", sha256: sha("a") },
+      ],
+      /entry 2, 0\.1\.0, is not newer than 0\.2\.0/,
+    ],
+    [
+      [
+        { version: "0.1.0", sha256: sha("a") },
+        { version: "0.1.0", sha256: sha("a") },
+      ],
+      /not newer/,
+    ],
+  ];
+  for (const [json, error] of cases) {
+    assert.throws(() => parseReleases(json), error);
+  }
+});
+
+test("releasePaths puts each release under its version and the command at dist/fidant.mjs", () => {
+  assert.deepEqual(releasePaths("/c", "0.1.0"), {
+    root: "/c/0.1.0",
+    file: "/c/0.1.0/fidant-0.1.0.tgz",
+    install: "/c/0.1.0/install",
+    binary: "/c/0.1.0/install/dist/fidant.mjs",
+  });
+  assert.throws(() => releasePaths("/c", ".."), /not X\.Y\.Z/);
+  assert.equal(installedLine("0.1.0", "/c/x.mjs"), "0.1.0\t/c/x.mjs\n");
+  assert.throws(() => installedLine("0.1.0", "/c/a\tb"), /one line/);
+  assert.throws(() => installedLine("v0.1.0", "/c/x"), /one line/);
+});
+
+const bytes = Buffer.from("a release file");
+const bytesSha = createHash("sha256").update(bytes).digest("hex");
+
+/** Fake download, gh, unpack, npm and node that pass, with overrides, recording what ran. */
+function fakeDeps(
+  over: Partial<Record<"attest" | "asset" | "version", Partial<ReturnType<InstallDeps["run"]>>>> & {
+    download?: InstallDeps["download"];
+    npmStatus?: number;
+  } = {},
+) {
+  const calls: string[] = [];
+  const passed = { status: 0, stdout: "", stderr: "" };
+  const deps: InstallDeps = {
+    download:
+      over.download ??
+      (async (url) => {
+        calls.push(`GET ${url}`);
+        return bytes;
+      }),
+    run: (command, args) => {
+      calls.push([command === process.execPath ? "node" : command, ...args.slice(0, 2)].join(" "));
+      if (args[0] === "attestation") {
+        return {
+          ...passed,
+          stdout: JSON.stringify([attestation({}, [{ digest: { sha256: bytesSha } }])]),
+          ...over.attest,
+        };
+      }
+      if (args[0] === "release") {
+        return { ...passed, ...over.asset };
+      }
+      return {
+        ...passed,
+        stdout: `${/\/([^/]+)\/install\//.exec(args[0] ?? "")?.[1]}\n`,
+        ...over.version,
+      };
+    },
+    unpack: (file, dir) => {
+      calls.push(`unpack ${file.endsWith(".tgz")} ${dir.endsWith("/install")}`);
+    },
+    npmCi: (dir, cache) => {
+      calls.push(`npm ci ${dir.endsWith("/install")} ${cache.endsWith("/npm-cache")}`);
+      return { status: over.npmStatus ?? 0, stderr: "npm ERR! nope\n" };
+    },
+  };
+  return { deps, calls };
+}
+
+function withDir(run: (dir: string) => Promise<void>) {
+  return async () => {
+    const dir = mkdtempSync(join(tmpdir(), "command-compat-"));
+    try {
+      await run(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+}
+
+test(
+  "installAll checks and installs each release in order and lists it in installed.tsv",
+  withDir(async (dir) => {
+    writeFileSync(
+      join(dir, "releases.json"),
+      JSON.stringify([
+        { version: "0.1.0", sha256: bytesSha },
+        { version: "0.2.0", sha256: bytesSha },
+      ]),
+    );
+    const { deps, calls } = fakeDeps();
+    await installAll(dir, deps);
+    assert.equal(
+      readFileSync(join(dir, "installed.tsv"), "utf8"),
+      `0.1.0\t${dir}/0.1.0/install/dist/fidant.mjs\n0.2.0\t${dir}/0.2.0/install/dist/fidant.mjs\n`,
+    );
+    assert.deepEqual(readFileSync(join(dir, "0.1.0", "fidant-0.1.0.tgz")), bytes);
+    assert.deepEqual(calls.slice(0, 6), [
+      "GET https://github.com/fidant-labs/homebrew-tap/releases/download/v0.1.0/fidant-0.1.0.tgz",
+      "gh attestation verify",
+      "gh release verify-asset",
+      "unpack true true",
+      "npm ci true true",
+      `node ${dir}/0.1.0/install/dist/fidant.mjs --version`,
+    ]);
+    assert.equal(calls.length, 12);
+  }),
+);
+
+test(
+  "installRelease fails at the first check that fails, naming the version and the check",
+  withDir(async (dir) => {
+    const release: Release = { version: "0.1.0", sha256: bytesSha };
+    const cases: [string, Parameters<typeof fakeDeps>[0], RegExp, number][] = [
+      [
+        "download",
+        {
+          download: async () => {
+            throw new Error("GET x answered 404");
+          },
+        },
+        /Error: fidant 0\.1\.0: download: GET x answered 404$/,
+        0,
+      ],
+      [
+        "bytes",
+        { download: async () => Buffer.from("tampered") },
+        /Error: fidant 0\.1\.0: sha256 \(a, b\): the file has [0-9a-f]{64}, the release's digest and the formula [0-9a-f]{64}$/,
+        0,
+      ],
+      [
+        "unattested",
+        { attest: { status: 1, stdout: "", stderr: "Error: no attestations found\n" } },
+        /Error: fidant 0\.1\.0: build provenance \(d\): no build provenance from command-release\.yml on main \(exited 1: Error: no attestations found\)$/,
+        1,
+      ],
+      [
+        "gh missing",
+        { attest: { status: null, error: new Error("spawnSync gh ENOENT") } },
+        /build provenance \(d\): .*spawnSync gh ENOENT/,
+        1,
+      ],
+      [
+        "attested by a self-hosted runner",
+        {
+          attest: {
+            stdout: JSON.stringify([
+              attestation({ runnerEnvironment: "self-hosted" }, [{ digest: { sha256: bytesSha } }]),
+            ]),
+          },
+        },
+        /build provenance \(d\): attestation 1 of 1's runnerEnvironment/,
+        1,
+      ],
+      ["not JSON", { attest: { stdout: "oops" } }, /build provenance \(d\): .*JSON/, 1],
+      [
+        "release asset",
+        { asset: { status: 1, stderr: "no matching attestation\n" } },
+        /Error: fidant 0\.1\.0: release attestation \(c\): exited 1: no matching attestation$/,
+        2,
+      ],
+      ["npm", { npmStatus: 1 }, /Error: fidant 0\.1\.0: npm ci: exited 1: npm ERR! nope$/, 4],
+      [
+        "wrong version",
+        { version: { stdout: "0.1.1\n" } },
+        /Error: fidant 0\.1\.0: --version: printed "0\.1\.1"$/,
+        5,
+      ],
+    ];
+    for (const [label, over, error, ran] of cases) {
+      const { deps, calls } = fakeDeps(over);
+      await assert.rejects(installRelease(dir, release, deps), error, label);
+      // Nothing after the failed check runs: only the GET (when made) and earlier steps.
+      assert.equal(calls.filter((call) => !call.startsWith("GET ")).length, ran, label);
+    }
+  }),
+);
+
+test(
+  "installAll refuses a releases.json the plan didn't write",
+  withDir(async (dir) => {
+    writeFileSync(join(dir, "releases.json"), JSON.stringify([{ version: "x", sha256: bytesSha }]));
+    await assert.rejects(installAll(dir, fakeDeps().deps), /^Error: releases\.json: .*not X\.Y\.Z/);
+  }),
+);

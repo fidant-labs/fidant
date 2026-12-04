@@ -50,14 +50,14 @@ The pull request's checkout is its merge with the base branch, so the floor and 
 
 ### What each release must pass before it runs
 
-For each version `V`, the file is downloaded without a sign-in from the URL 0068 sets, and:
+For each version `V`, oldest first, the install step of `apps/cli/scripts/command-compat.ts` downloads the file without a sign-in from the URL 0068 sets and checks it in this order, (a) and (b) in one comparison, then (d), then (c):
 
-- (a) Its sha256 equals the release's `digest`. This proves the URL serves the file the tap's release holds.
-- (b) Its sha256 equals the one in the newest formula commit on the tap's `main` whose `url` names `vV/fidant-V.tgz`, whoever made it. This proves it is the file `brew install` accepts. It doesn't require the App as the author, because 0.1.0's formula commits are by hand.
+- (a) Its sha256 equals the release's `digest`, which the plan wrote to `releases.json`. This proves the URL serves the file the tap's release holds.
+- (b) Its sha256 equals the one in the newest formula commit on the tap's `main` whose `url` names `vV/fidant-V.tgz`, whoever made it. This proves it is the file `brew install` accepts. It doesn't require the App as the author, because 0.1.0's formula commits are by hand. The plan already matched the digest to that commit's sha256, so the one comparison of the file with `releases.json` covers (a) and (b).
 - (c) `gh release verify-asset vV <file> --repo fidant-labs/homebrew-tap` passes. This proves it is the file GitHub attested when the immutable release was published.
-- (d) `gh attestation verify <file> --repo fidant-labs/fidant --signer-workflow fidant-labs/fidant/.github/workflows/command-release.yml --source-ref refs/heads/main --deny-self-hosted-runners --format json` passes, and its JSON shows exactly: `buildSignerURI` `https://github.com/fidant-labs/fidant/.github/workflows/command-release.yml@refs/heads/main`, `sourceRepositoryURI` `https://github.com/fidant-labs/fidant`, `sourceRepositoryRef` `refs/heads/main`, `runnerEnvironment` `github-hosted`, and a subject whose sha256 is the file's. This proves the file was built by FID-530's workflow on `main` of this repo, on a GitHub-hosted runner. It is the only check that rests on nothing the tap holds; (a) to (c) catch a tap that disagrees with itself, not one changed with care.
+- (d) `gh attestation verify <file> --repo fidant-labs/fidant --signer-workflow fidant-labs/fidant/.github/workflows/command-release.yml --source-ref refs/heads/main --deny-self-hosted-runners --format json` passes, and its JSON holds at least one result and every result shows exactly: `buildSignerURI` `https://github.com/fidant-labs/fidant/.github/workflows/command-release.yml@refs/heads/main`, `sourceRepositoryURI` `https://github.com/fidant-labs/fidant`, `sourceRepositoryRef` `refs/heads/main`, `runnerEnvironment` `github-hosted`, and a subject whose sha256 is the file's. This proves the file was built by FID-530's workflow on `main` of this repo, on a GitHub-hosted runner. It is the only check that rests on nothing the tap holds; (a) to (c) catch a tap that disagrees with itself, not one changed with care.
 
-Then the file is unpacked and installed with `npm ci --omit=dev --ignore-scripts` (0056), and `node <dir>/package/dist/fidant.mjs --version` must print exactly `V`. A failure names `V` and the check.
+Then the file is unpacked into `<dir>/V/install` and installed there with `npm ci --omit=dev --ignore-scripts` (0056), and `node <dir>/V/install/dist/fidant.mjs --version` must print exactly `V`. The step lists each installed release in `<dir>/installed.tsv` as `V`, a tab and the path of its `fidant.mjs`. The first failure names `V` and the check and ends the job.
 
 ### Running the specs
 
@@ -81,5 +81,5 @@ These rest on documentation, not on a run:
 
 - The release API gives each asset a `digest` `sha256:<hex>` (https://docs.github.com/en/rest/releases/assets), and pages through `Link` headers (https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api).
 - `attestations: read` lets the run's token read this repo's attestations (https://docs.github.com/en/actions/security-for-github-actions/security-guides/automatic-token-authentication#permissions-for-the-github_token).
-- `gh attestation verify --format json` prints the verified certificate's fields named above (https://cli.github.com/manual/gh_attestation_verify). The job doesn't rely on `--signer-workflow` matching exactly, so the JSON check compares the full signer URI.
+- `gh attestation verify --format json` prints the verified certificate's fields named above (https://cli.github.com/manual/gh_attestation_verify). The job doesn't rely on `--signer-workflow` matching exactly, so the JSON check compares the full signer URI. On 2026-12-04, gh 2.105.0 printed them under `verificationResult.signature.certificate`, and the subjects under `verificationResult.statement.subject`, for a release file of `cli/cli`; no fidant release has been checked yet.
 - `gh release verify-asset` checks a file against an immutable release's attestation (https://cli.github.com/manual/gh_release_verify-asset).

@@ -26,10 +26,26 @@
 //     escaped. Exits 0 with a notice when nothing runs, 1 with an error on a bad floor or any other
 //     failure, 2 on wrong usage.
 //
-// GH_TOKEN, when set, is sent as a bearer token to https://api.github.com only; it is never printed.
+//   node apps/cli/scripts/command-compat.ts install <dir>
+//     Reads <dir>/releases.json and, for each release in order, downloads its file without a
+//     sign-in to <dir>/<V>/fidant-<V>.tgz and runs 0074's checks: (a) and (b), its sha256 is the
+//     one in releases.json, which the plan matched to the release's digest and the formula;
+//     (d) `gh attestation verify` from command-release.yml on main, with every result's
+//     certificate and subject checked exactly (checkAttestation); (c) `gh release verify-asset`
+//     on the tap. Then it unpacks the file into <dir>/<V>/install, runs `npm ci --omit=dev
+//     --ignore-scripts` there (0056) and checks that `node <dir>/<V>/install/dist/fidant.mjs
+//     --version` prints exactly V. It rewrites <dir>/installed.tsv with one line per installed
+//     release, `V<TAB><absolute path to fidant.mjs>`, oldest first. The first failure prints
+//     `::error::command-compat: fidant <V>: <check>: <detail>` on stdout and exits 1; wrong usage
+//     exits 2. gh reads GH_TOKEN from the environment, which needs `attestations: read`.
+//
+// GH_TOKEN, when set, is sent as a bearer token to https://api.github.com only, and handed to gh
+// through its environment; it is never printed. The release file's download sends no token.
 
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   commandFile,
   compareVersions,
@@ -38,6 +54,7 @@ import {
   parseCommandFile,
 } from "@fidant/transfer/command-floor";
 import { formulaSha256, formulaVersion, releaseUrl } from "./formula.ts";
+import { npmCi, unpack } from "./install-check.ts";
 
 export const TAP = "fidant-labs/homebrew-tap";
 export const API = "https://api.github.com";
@@ -325,6 +342,287 @@ export const fetchGet: Get = async (url) => {
   return { status: response.status, link: response.headers.get("link"), body };
 };
 
+/** The repository, workflow and branch whose build provenance each release file must carry (0074's (d)). */
+export const SOURCE_REPO = "fidant-labs/fidant";
+export const SIGNER_WORKFLOW = `${SOURCE_REPO}/.github/workflows/command-release.yml`;
+export const SOURCE_REF = "refs/heads/main";
+/** What the signing certificate must say, compared exactly: --signer-workflow is a regex. */
+export const EXPECTED_CERTIFICATE = {
+  buildSignerURI: `https://github.com/${SIGNER_WORKFLOW}@${SOURCE_REF}`,
+  sourceRepositoryURI: `https://github.com/${SOURCE_REPO}`,
+  sourceRepositoryRef: SOURCE_REF,
+  runnerEnvironment: "github-hosted",
+} as const;
+/** A release file bigger than this is no build of the command. */
+export const MAX_FILE = 50 * 1024 * 1024;
+
+/**
+ * Checks what `gh attestation verify --format json` printed: at least one result, and every
+ * result's certificate exactly EXPECTED_CERTIFICATE and its statement a subject with this sha256.
+ * Throws naming the result and the field that failed.
+ */
+export function checkAttestation(json: unknown, sha256: string): void {
+  if (!Array.isArray(json) || json.length === 0) {
+    throw new Error("gh printed no verified attestation");
+  }
+  (json as unknown[]).forEach((result, index) => {
+    const name = `attestation ${index + 1} of ${json.length}`;
+    const verified = field(result, "verificationResult");
+    const certificate = field(field(verified, "signature"), "certificate");
+    for (const [key, want] of Object.entries(EXPECTED_CERTIFICATE)) {
+      const have = field(certificate, key);
+      if (have !== want) {
+        throw new Error(`${name}'s ${key} is ${quote(have)}, not ${want}`);
+      }
+    }
+    const subject = field(field(verified, "statement"), "subject");
+    const names =
+      Array.isArray(subject) &&
+      (subject as unknown[]).some((item) => field(field(item, "digest"), "sha256") === sha256);
+    if (!names) {
+      throw new Error(`${name}'s subject names no sha256 ${sha256}`);
+    }
+  });
+}
+
+/** The releases the plan wrote to releases.json: a non-empty list, oldest first, nothing else. */
+export function parseReleases(json: unknown): Release[] {
+  if (!Array.isArray(json) || json.length === 0) {
+    throw new Error("releases.json is not a non-empty list");
+  }
+  const releases: Release[] = [];
+  for (const [index, item] of (json as unknown[]).entries()) {
+    const name = `releases.json entry ${index + 1}`;
+    const version = field(item, "version");
+    const sha256 = field(item, "sha256");
+    if (typeof item !== "object" || item === null || Object.keys(item).length !== 2) {
+      throw new Error(`${name} is not exactly {version, sha256}`);
+    }
+    if (!isVersion(version)) {
+      throw new Error(`${name}'s version ${quote(version)} is not X.Y.Z`);
+    }
+    if (typeof sha256 !== "string" || !SHA256.test(sha256)) {
+      throw new Error(`${name}'s sha256 ${quote(sha256)} is not 64 hex`);
+    }
+    const previous = releases.at(-1);
+    if (previous && compareVersions(previous.version, version) >= 0) {
+      throw new Error(`${name}, ${version}, is not newer than ${previous.version}`);
+    }
+    releases.push({ version, sha256 });
+  }
+  return releases;
+}
+
+/** Where one release's file, install and command go under the compat directory. */
+export function releasePaths(dir: string, version: string) {
+  if (!isVersion(version)) {
+    throw new Error(`version ${quote(version)} is not X.Y.Z`);
+  }
+  const root = resolve(dir, version);
+  const install = join(root, "install");
+  return {
+    root,
+    file: join(root, `fidant-${version}.tgz`),
+    install,
+    binary: join(install, "dist", "fidant.mjs"),
+  };
+}
+
+/** One line of installed.tsv, which the workflow's loop reads. */
+export function installedLine(version: string, binary: string) {
+  if (!isVersion(version) || /[\t\r\n]/.test(binary)) {
+    throw new Error(`can't write ${quote(version)} and ${quote(binary)} as one line`);
+  }
+  return `${version}\t${binary}\n`;
+}
+
+/** `gh attestation verify`'s arguments, with the identity command-release.yml's verify job uses. */
+export const attestationArgs = (file: string) => [
+  "attestation",
+  "verify",
+  file,
+  "--repo",
+  SOURCE_REPO,
+  "--signer-workflow",
+  SIGNER_WORKFLOW,
+  "--source-ref",
+  SOURCE_REF,
+  "--deny-self-hosted-runners",
+  "--format",
+  "json",
+];
+
+export const verifyAssetArgs = (version: string, file: string) => [
+  "release",
+  "verify-asset",
+  `v${version}`,
+  file,
+  "--repo",
+  TAP,
+];
+
+export type Ran = {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+  error?: Error | undefined;
+};
+export type InstallDeps = {
+  /** The bytes at a release file's URL, fetched without a sign-in. */
+  download: (url: string) => Promise<Buffer>;
+  /** A command run with an args array and no shell, in this process's environment. */
+  run: (command: string, args: string[]) => Ran;
+  unpack: (file: string, dir: string) => void;
+  npmCi: (dir: string, cache: string) => { status: number | null; stderr?: string | null };
+};
+
+class CheckFailed extends Error {
+  constructor(version: string, check: string, detail: string) {
+    super(`fidant ${version}: ${check}: ${detail}`);
+  }
+}
+
+/** Why a command failed, in one line: its spawn error, or its exit and last line on stderr. */
+function failure(ran: {
+  status: number | null;
+  stderr?: string | null;
+  error?: Error | undefined;
+}) {
+  if (ran.error) {
+    return ran.error.message;
+  }
+  const last = (ran.stderr ?? "").trim().split("\n").at(-1)?.trim();
+  return `exited ${ran.status ?? "on a signal"}${last ? `: ${last}` : ""}`;
+}
+
+/**
+ * Downloads, checks and installs one release under dir, in 0074's order, and returns the
+ * absolute path of its fidant.mjs. Throws a message naming the version and the check.
+ */
+export async function installRelease(
+  dir: string,
+  release: Release,
+  deps: InstallDeps,
+): Promise<string> {
+  const { version, sha256 } = release;
+  const paths = releasePaths(dir, version);
+  const fail = (check: string, detail: string) => new CheckFailed(version, check, detail);
+  rmSync(paths.root, { recursive: true, force: true });
+  mkdirSync(paths.install, { recursive: true });
+
+  let bytes: Buffer;
+  try {
+    bytes = await deps.download(releaseUrl(version));
+  } catch (error) {
+    throw fail("download", message(error));
+  }
+  const have = createHash("sha256").update(bytes).digest("hex");
+  if (have !== sha256) {
+    throw fail(
+      "sha256 (a, b)",
+      `the file has ${have}, the release's digest and the formula ${sha256}`,
+    );
+  }
+  writeFileSync(paths.file, bytes);
+
+  const attested = deps.run("gh", attestationArgs(paths.file));
+  if (attested.status !== 0 || attested.error) {
+    throw fail(
+      "build provenance (d)",
+      `no build provenance from command-release.yml on main (${failure(attested)})`,
+    );
+  }
+  try {
+    checkAttestation(JSON.parse(attested.stdout) as unknown, sha256);
+  } catch (error) {
+    throw fail("build provenance (d)", message(error));
+  }
+
+  const asset = deps.run("gh", verifyAssetArgs(version, paths.file));
+  if (asset.status !== 0 || asset.error) {
+    throw fail("release attestation (c)", failure(asset));
+  }
+
+  try {
+    deps.unpack(paths.file, paths.install);
+  } catch (error) {
+    throw fail("unpack", message(error));
+  }
+  const installed = deps.npmCi(paths.install, resolve(dir, "npm-cache"));
+  if (installed.status !== 0) {
+    throw fail("npm ci", failure(installed));
+  }
+  const printed = deps.run(process.execPath, [paths.binary, "--version"]);
+  if (printed.status !== 0 || printed.error) {
+    throw fail("--version", failure(printed));
+  }
+  if (printed.stdout.trim() !== version) {
+    throw fail("--version", `printed ${quote(printed.stdout.trim())}`);
+  }
+  return paths.binary;
+}
+
+/** Installs every release in <dir>/releases.json, oldest first, and lists them in installed.tsv. */
+export async function installAll(dir: string, deps: InstallDeps) {
+  let releases: Release[];
+  try {
+    releases = parseReleases(JSON.parse(readFileSync(join(dir, "releases.json"), "utf8")));
+  } catch (error) {
+    throw new Error(`releases.json: ${message(error)}`, { cause: error });
+  }
+  const list = join(dir, "installed.tsv");
+  writeFileSync(list, "");
+  for (const release of releases) {
+    appendFileSync(list, installedLine(release.version, await installRelease(dir, release, deps)));
+  }
+  return releases;
+}
+
+/** A release file through fetch: no token, GitHub's redirect followed, at most MAX_FILE bytes. */
+export async function fetchFile(url: string): Promise<Buffer> {
+  const response = await fetch(url, {
+    redirect: "follow",
+    headers: { "User-Agent": "fidant-command-compat" },
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!response.ok || !response.body) {
+    throw new Error(`GET ${url} answered ${response.status}`);
+  }
+  if (!response.url.startsWith("https://")) {
+    throw new Error(`GET ${url} was sent off https`);
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > MAX_FILE) {
+      throw new Error(`GET ${url} is bigger than ${MAX_FILE} bytes`);
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** The real dependencies: fetch, spawnSync with no shell, and install-check's unpack and npm ci. */
+export const realInstallDeps: InstallDeps = {
+  download: fetchFile,
+  run: (command, args) => {
+    const ran = spawnSync(command, args, {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 300_000,
+    });
+    return {
+      status: ran.status,
+      stdout: ran.stdout ?? "",
+      stderr: ran.stderr ?? "",
+      error: ran.error,
+    };
+  },
+  unpack,
+  npmCi,
+};
+
 /** A value made safe for a workflow command's message (GitHub escapes %, CR and LF). */
 export const escapeData = (text: string) =>
   text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
@@ -357,20 +655,14 @@ function floorAndOwn() {
 }
 
 function usage(): never {
-  console.error("usage: node apps/cli/scripts/command-compat.ts plan <dir> [--output <file>]");
+  console.error(
+    "usage: node apps/cli/scripts/command-compat.ts plan <dir> [--output <file>]\n" +
+      "       node apps/cli/scripts/command-compat.ts install <dir>",
+  );
   process.exit(2);
 }
 
-if (import.meta.main) {
-  const [command, dir, flag, output, ...rest] = process.argv.slice(2);
-  if (
-    command !== "plan" ||
-    !dir ||
-    rest.length > 0 ||
-    (flag !== undefined && (flag !== "--output" || !output))
-  ) {
-    usage();
-  }
+async function plan(dir: string, output: string | undefined) {
   const emit = (lines: string[]) => {
     const text = lines.map((line) => `${line}\n`).join("");
     if (output) {
@@ -379,22 +671,41 @@ if (import.meta.main) {
       process.stdout.write(text);
     }
   };
+  const { floor, own } = floorAndOwn();
+  const outcome = await planCompat({ get: fetchGet, floor, own });
+  if (outcome.kind === "run") {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "releases.json"), `${JSON.stringify(outcome.releases)}\n`);
+    const versions = outcome.releases.map((release) => release.version).join(", ");
+    console.log(`::notice::command-compat runs fidant ${versions} (floor ${floor})`);
+  } else if (outcome.kind === "none-published") {
+    console.log(`::notice::${escapeData(`${TAP} has no published release yet; nothing to run`)}`);
+  } else {
+    console.log(
+      `::notice::${escapeData(`no published release of ${TAP} is at or above the floor ${floor}; nothing to run`)}`,
+    );
+  }
+  emit([`run=${outcome.kind === "run"}`, `floor=${floor}`]);
+}
+
+if (import.meta.main) {
+  const [command, dir, flag, output, ...rest] = process.argv.slice(2);
+  const planUsage =
+    command === "plan" &&
+    rest.length === 0 &&
+    (flag === undefined || (flag === "--output" && Boolean(output)));
+  const installUsage = command === "install" && flag === undefined;
+  if (!dir || !(planUsage || installUsage)) {
+    usage();
+  }
   try {
-    const { floor, own } = floorAndOwn();
-    const outcome = await planCompat({ get: fetchGet, floor, own });
-    if (outcome.kind === "run") {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "releases.json"), `${JSON.stringify(outcome.releases)}\n`);
-      const versions = outcome.releases.map((release) => release.version).join(", ");
-      console.log(`::notice::command-compat runs fidant ${versions} (floor ${floor})`);
-    } else if (outcome.kind === "none-published") {
-      console.log(`::notice::${escapeData(`${TAP} has no published release yet; nothing to run`)}`);
+    if (command === "plan") {
+      await plan(dir, output);
     } else {
-      console.log(
-        `::notice::${escapeData(`no published release of ${TAP} is at or above the floor ${floor}; nothing to run`)}`,
-      );
+      const releases = await installAll(dir, realInstallDeps);
+      const versions = releases.map((release) => release.version).join(", ");
+      console.log(`::notice::command-compat installed fidant ${versions}`);
     }
-    emit([`run=${outcome.kind === "run"}`, `floor=${floor}`]);
   } catch (error) {
     console.log(`::error::${escapeData(`command-compat: ${message(error)}`)}`);
     process.exit(1);
