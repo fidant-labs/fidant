@@ -1,0 +1,14 @@
+{
+  "en": {
+    "line": "Open this link now. It works once, and only while the sender's Fidant page is open.",
+    "secret": "Share a secret with Fidant:",
+    "file": "Send a file with Fidant:",
+    "warning": "Never type a secret, a file name or a link after the command."
+  },
+  "sv": {
+    "line": "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.",
+    "secret": "Dela en hemlighet med Fidant:",
+    "file": "Skicka en fil med Fidant:",
+    "warning": "Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot."
+  }
+}
