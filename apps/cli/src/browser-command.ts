@@ -1,10 +1,10 @@
 // The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
-// sender's own browser (handoff.ts, decisions 0040, 0042, 0052 and 0083), runs while the page
+// sender's own browser (handoff.ts, decisions 0040, 0042, 0052 and 0085), runs while the page
 // holds it and turns how the handoff ended into an exit code (decision 0057). Ctrl-C ends the
 // process, and with it the server and the page's hold, with 130. When the file had started to go
 // out, which is when the hold opened, and the handoff then ended as dropped or refused, the line
 // also warns that someone else on this computer may have taken part of it (decisions 0078 and
-// 0083).
+// 0085).
 
 import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
@@ -119,7 +119,7 @@ export async function runBrowser(options: {
     }
   };
   // The page opening the hold is when it took the file: --wait stops counting and the command says
-  // so at once, then runs until the page lets go of the file or another end (decision 0083).
+  // so at once, then runs until the page lets go of the file or another end (decision 0085).
   void handoff.taken.then(() => {
     clearTimeout(timer);
     sayHanded();
@@ -136,7 +136,7 @@ export async function runBrowser(options: {
   clearTimeout(timer);
   await handoff.close();
   // Whoever opened the hold got the file's name and size, and perhaps some of its ranges, so the
-  // dropped and refused lines say so (decisions 0078 and 0083). The first sentence of each stays as
+  // dropped and refused lines say so (decisions 0078 and 0085). The first sentence of each stays as
   // it was without it. --wait stops counting when the hold opens, so the late line never follows
   // a started file: whoever opened the hold gets the handed line, which warns already.
   const started = handoff.fileStarted;
@@ -177,7 +177,7 @@ export async function runBrowser(options: {
         "the address was used twice, so someone else may have read it and taken the file; stopped.",
       );
     case "handed":
-      // The hold closed: the page that took the file let go of it (decision 0083). The handed line
+      // The hold closed: the page that took the file let go of it (decision 0085). The handed line
       // came when the hold opened; said here only should that not have been seen yet.
       sayHanded();
       out("The send page let go of the file; stopped.");
