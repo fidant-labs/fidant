@@ -10,7 +10,6 @@ export const ports: lightsail.CfnInstance.PortProperty[] = [
   { protocol: "tcp", fromPort: 22, toPort: 22, cidrListAliases: ["lightsail-connect"] },
   { protocol: "tcp", fromPort: 80, toPort: 80, ...anywhere },
   { protocol: "tcp", fromPort: 443, toPort: 443, ...anywhere },
-  { protocol: "tcp", fromPort: 3478, toPort: 3478, ...anywhere },
   { protocol: "udp", fromPort: 3478, toPort: 3478, ...anywhere },
   { protocol: "udp", fromPort: 49152, toPort: 65535, ...anywhere },
 ];
