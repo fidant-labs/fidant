@@ -64,6 +64,38 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
 // The menu's own rule for a typed name (menu-state.ts).
 const CONTROL = /[\p{Cc}\p{Cf}]/u;
 
+/** What is wrong with one name, checked the same way for `--to` and for the Name: line. */
+type NameFault = "control" | "blank" | "long" | "taken";
+
+/**
+ * Checks one name for control and format characters as given, and trimmed for the rest:
+ * blank, longer than MAX_NAME code points, or equal to a name in `taken`, which holds
+ * trimmed names. Returns the trimmed name, or what is wrong with it.
+ */
+function checkName(given: string, taken: ReadonlySet<string>): { name: string } | NameFault {
+  if (CONTROL.test(given)) {
+    return "control";
+  }
+  const name = given.trim();
+  if (name === "") {
+    return "blank";
+  }
+  if ([...name].length > MAX_NAME) {
+    return "long";
+  }
+  if (taken.has(name)) {
+    return "taken";
+  }
+  return { name };
+}
+
+const TO_PROBLEMS: Record<NameFault, string> = {
+  control: NAME_CONTROL,
+  blank: NAME_BLANK,
+  long: NAME_TOO_LONG,
+  taken: NAME_TWICE,
+};
+
 /**
  * Why the `--to` names, as given, can't be printed as `name<TAB>link` lines (0070), or undefined.
  * Each name is checked for control and format characters as given, and trimmed for the rest.
@@ -75,20 +107,42 @@ export function namesProblem(names: readonly string[]): string | undefined {
   }
   const seen = new Set<string>();
   for (const given of names) {
-    if (CONTROL.test(given)) {
-      return NAME_CONTROL;
+    const checked = checkName(given, seen);
+    if (typeof checked === "string") {
+      return TO_PROBLEMS[checked];
     }
-    const name = given.trim();
-    if (name === "") {
-      return NAME_BLANK;
-    }
-    if ([...name].length > MAX_NAME) {
-      return NAME_TOO_LONG;
-    }
-    if (seen.has(name)) {
-      return NAME_TWICE;
-    }
-    seen.add(name);
+    seen.add(checked.name);
   }
   return undefined;
+}
+
+// The Name: line that + opens while --print-links runs (name-line.ts, 0080).
+export const NAME_TAKEN = "That name already has a link: give each recipient its own name.";
+export const NO_MORE_LINKS = "No more links can be added.";
+export const RUN_ENDED = "Every recipient has ended; nobody was added.";
+export const TYPED_CONTROL = "A name can't hold a tab, a line break or another control character.";
+export const TYPED_BLANK = "A name can't be blank.";
+export const TYPED_TOO_LONG = `A name can be at most ${MAX_NAME} characters.`;
+
+const TYPED_PROBLEMS: Record<NameFault, string> = {
+  control: TYPED_CONTROL,
+  blank: TYPED_BLANK,
+  long: TYPED_TOO_LONG,
+  taken: NAME_TAKEN,
+};
+
+/**
+ * Why a name typed on the Name: line can't be added, or undefined. `taken` holds every name
+ * this run has had, ended recipients' included, and is compared after trimming both. The
+ * line itself drops control characters, stops at MAX_NAME and closes on a blank name
+ * without asking, so in practice only NAME_TAKEN comes back; the other checks are the
+ * same as for `--to`, so no way of typing gets past them.
+ */
+export function typedNameProblem(name: string, taken: Iterable<string>): string | undefined {
+  const trimmed = new Set<string>();
+  for (const given of taken) {
+    trimmed.add(given.trim());
+  }
+  const checked = checkName(name, trimmed);
+  return typeof checked === "string" ? TYPED_PROBLEMS[checked] : undefined;
 }
