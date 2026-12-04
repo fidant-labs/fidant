@@ -217,6 +217,7 @@ import {
   PathLine,
   Problem,
   SwapLabel,
+  subHeading,
   TraceDrawer,
   useCopyNote,
 } from "../ui.tsx";
@@ -426,6 +427,9 @@ export function ReceivePage({
   holdFile?: boolean;
 }) {
   const { t, lang } = useI18n();
+  // On a request, the Ask for a file page's title is the page's h1, so each step's heading is an h2 under it.
+  const Heading = request ? "h2" : "h1";
+  const headingClass = request ? subHeading : "";
   const problemFor = (view: { problem: ProblemKey; text?: boolean }): ProblemText => {
     const problems: Record<ProblemKey, ProblemText> = view.text
       ? { ...t.receive.problems, ...t.secret.problems }
@@ -1282,7 +1286,7 @@ export function ReceivePage({
       firstView.current = false;
       return;
     }
-    focusHeading(root.current);
+    focusHeading(root.current, Heading);
   }, [view.s]);
   // Only fixed text: the system keeps a notification outside the page. notify() shows nothing
   // while the page has focus or without the recipient's permission.
@@ -1366,7 +1370,7 @@ export function ReceivePage({
     attempt.confirm(matches);
     attempt.confirm = undefined;
     setView({ ...view, said: matches });
-    focusHeading(root.current);
+    focusHeading(root.current, Heading);
   };
 
   const onShow = () => {
@@ -1434,7 +1438,9 @@ export function ReceivePage({
             {t.receive.from(t.common.sender)} · {t.receive.notVerified}
           </p>
           <div class="mb-2">
-            <h1 class="m-0">{view.waiting ? t.receive.waiting.title : t.receive.connecting}</h1>
+            <Heading class={`${headingClass} m-0`}>
+              {view.waiting ? t.receive.waiting.title : t.receive.connecting}
+            </Heading>
             {/* Always there, so a screen reader announces the text when it appears. Focus stays put. */}
             <p class="mt-1 mb-0 text-muted-foreground empty:sr-only" role="status">
               {view.asking ? t.receive.askingRelay : view.waiting && t.receive.waiting.body}
@@ -1466,7 +1472,7 @@ export function ReceivePage({
       const isError = !view.sending && view.result !== undefined && view.result !== "sent";
       body = (
         <>
-          <h1>{verify.title}</h1>
+          <Heading class={headingClass}>{verify.title}</Heading>
           <p class={lede}>{verify.body(view.to)}</p>
           <Button
             type="button"
@@ -1513,7 +1519,7 @@ export function ReceivePage({
       const { check } = t.receive;
       body = (
         <>
-          <h1>{check.heading}</h1>
+          <Heading class={headingClass}>{check.heading}</Heading>
           <div class={`${fileBox} flex min-h-24 flex-col justify-center gap-4`}>
             <CheckNumber number={view.number} />
             {view.number && view.said === undefined && (
@@ -1540,7 +1546,7 @@ export function ReceivePage({
       break;
     }
     case "refused":
-      body = <Problem {...problemFor(view)} />;
+      body = <Problem {...problemFor(view)} heading={Heading} />;
       break;
     case "offer":
     case "receiving":
@@ -1567,10 +1573,10 @@ export function ReceivePage({
             <span aria-hidden="true"> · </span>
             <span>{t.receive.notVerified}</span>
           </p>
-          <h1>
+          <Heading class={headingClass}>
             {words.offerTitle}
             {status && <span class="sr-only">: {status}</span>}
-          </h1>
+          </Heading>
           {textBlob ? (
             <>
               <ShownText
@@ -1687,7 +1693,9 @@ export function ReceivePage({
     case "declined":
       body = (
         <>
-          <h1>{view.text ? t.secret.declinedTitle : t.receive.declinedTitle}</h1>
+          <Heading class={headingClass}>
+            {view.text ? t.secret.declinedTitle : t.receive.declinedTitle}
+          </Heading>
           <p class={lede}>{t.receive.declinedBody}</p>
           <Button type="button" size="lg" variant="outline" onClick={startAgain}>
             {view.text ? t.secret.showAgain : t.receive.showAgain}
@@ -1699,7 +1707,7 @@ export function ReceivePage({
       const problem = problemFor(view);
       body = (
         <>
-          <Problem {...problem} />
+          <Problem {...problem} heading={Heading} />
           {/* A retry in the same browser fails the same way: the page finds the browser can't connect before it joins, every time. */}
           {view.problem === "taken" ? (
             <Button
@@ -1909,9 +1917,9 @@ function ReceiveBar({
   );
 }
 
-/** Moves focus to the step's heading under `root` so a screen reader announces it. */
-function focusHeading(root: HTMLElement | null): void {
-  const heading = root?.querySelector<HTMLElement>("h1");
+/** Moves focus to the step's heading, an h1 or on a request an h2, under `root` so a screen reader announces it. */
+function focusHeading(root: HTMLElement | null, level: "h1" | "h2"): void {
+  const heading = root?.querySelector<HTMLElement>(level);
   if (!heading) {
     return;
   }

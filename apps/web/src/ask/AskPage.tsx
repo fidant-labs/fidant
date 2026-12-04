@@ -21,19 +21,27 @@
 
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { fingerprintResult, holdsFile, pinDecision } from "../lib/request-pin.ts";
-import { ReceivePage, type ReceiveRequest } from "../receive/ReceivePage.tsx";
+import { ReceivePage, type ReceivePreview, type ReceiveRequest } from "../receive/ReceivePage.tsx";
 import { field, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
 /** The emerald of a match, at 4.5:1 or more on the page in both themes, as the receive page's done line. */
 const matchColor = "text-emerald-700 dark:text-emerald-400";
+
+/** The dev panel's request: a fixed example link, with no keys, that never joins. */
+const PREVIEW_REQUEST: Request = {
+  linkId: "preview",
+  keys: {} as CryptoKeyPair,
+  publicKey: "",
+  url: `https://fidant.se/a/preview#${"B".repeat(87)}`,
+};
 
 /** Why the page can't make a request: no Web Crypto (no secure connection), or no WebRTC. */
 type Blocked = "insecure" | "browser";
@@ -41,11 +49,17 @@ type Blocked = "insecure" | "browser";
 export function AskPage({
   onStatus,
   shown,
+  preview,
 }: {
-  /** The receive page's status: "active" while a file is offered or arriving, "done" once it has arrived. */
+  /**
+   * "active" from the moment the page holds a request until its file or text has arrived, waiting
+   * included, since closing the tab loses the request; "done" once it has arrived.
+   */
   onStatus(status: TransferStatus): void;
   /** False while another page is showing and this one is kept hidden. */
   shown: boolean;
+  /** The receive page's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
+  preview?: ReceivePreview | undefined;
 }) {
   const { t } = useI18n();
   const a = t.ask;
@@ -65,6 +79,10 @@ export function AskPage({
 
   // Never during prerender, where effects don't run.
   useEffect(() => {
+    if (preview) {
+      setMade(PREVIEW_REQUEST);
+      return;
+    }
     if (!window.isSecureContext || typeof crypto === "undefined" || !crypto.subtle) {
       setBlocked("insecure");
       return;
@@ -126,19 +144,13 @@ export function AskPage({
   const checking = senderKey !== undefined && actual === undefined && result !== "empty";
   const holdFile = holdsFile(result) || checking;
 
-  const onReceiveStatus = useCallback(
-    (next: TransferStatus) => {
-      setStatus(next);
-      onStatus(next);
-    },
-    [onStatus],
-  );
   const done = status === "done";
 
   // Closing or reloading the tab ends the request, so ask first until the file has arrived. The
   // receive page asks too while it waits or receives; this also covers its problem views, from
   // which the same request can still wait again.
-  const holds = made !== undefined && !done;
+  const holds = made !== undefined && !done && !preview;
+  useEffect(() => onStatus(done ? "done" : holds ? "active" : "idle"), [onStatus, done, holds]);
   useEffect(() => {
     if (!holds) {
       return;
@@ -154,7 +166,7 @@ export function AskPage({
     setComputed(undefined);
     setTyped("");
     setMade(undefined);
-    onReceiveStatus("idle");
+    setStatus("idle");
     setCount((n) => n + 1);
   };
   // The button that asked again is gone, so focus moves to the new link's heading.
@@ -254,7 +266,8 @@ export function AskPage({
             key={count}
             request={request}
             holdFile={holdFile}
-            onStatus={onReceiveStatus}
+            preview={preview}
+            onStatus={setStatus}
             shown={shown}
           />
         )}
