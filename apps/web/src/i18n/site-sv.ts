@@ -418,6 +418,8 @@ export const sv: Messages = {
         "Sidan kunde inte nå kommandot fidant på den här datorn. Din webbläsare kan ha blockerat den: om den frågade om webbplatsen får komma åt andra appar och tjänster på den här enheten och du valde Blockera, hjälper det inte att köra kommandot igen förrän du tillåter det. I Chrome klickar du på ikonen till vänster om adressen och ställer in Åtkomst till lokalt nätverk på Tillåt. Firefox frågar igen nästa gång, om du inte bad den komma ihåg ditt val; ta då bort det valet från ikonen till vänster om adressen. Stoppa kommandot och kör det sedan igen, eller välj filen här.",
       localLost:
         "Kommandot fidant avslutades, så filen det lämnade över kan inte skickas längre. Kör kommandot igen, eller välj filen här.",
+      localLostLinks:
+        "Kommandot fidant avslutades, så filen det lämnade över kan inte skickas längre, och länkar som inte har fått den fungerar inte längre. Kör kommandot igen, eller ta bort alla mottagare och välj filen här.",
       localSafari:
         "Safari kan inte ta emot en fil från kommandot fidant. Stoppa kommandot och välj sedan filen här, eller kör det igen utan --browser för att skicka filen från terminalen.",
     },
@@ -426,6 +428,7 @@ export const sv: Messages = {
       "Hämtar filen från kommandot fidant… Din webbläsare kan först fråga om webbplatsen får komma åt andra appar och tjänster på den här enheten. Välj Tillåt, annars kan filen inte komma fram.",
     preparing: "Gör i ordning filen…",
     readFailed: "Det gick inte att läsa filen. Välj den igen.",
+    lostLink: "Filen kan inte skickas längre, så den här länken fungerar inte längre.",
     hashPending: "Inte klar än",
     locked: "Ta bort alla mottagare för att ändra ditt namn eller din fil.",
     newSend: "Skicka ny fil eller hemlighet",

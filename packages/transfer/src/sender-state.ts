@@ -34,6 +34,8 @@
 // | connecting (7)                 | stalled        | waiting, asking, or (same) |    |
 // | waiting, asking                | allow          | waiting    | host, refuse turn  |
 // | waiting, asking                | left, server-lost | waiting |                    |
+// | waiting, connecting, checking, declined, failed (not locked) | file-lost | failed, locked | close if connecting or checking |
+// | offered, receiving             | file-lost      | (same)     |                    |
 // | connecting ... receiving (2)   | path relay (1) | waiting    | refuse drop, close |
 // | (its attempt matches)          | path           | (same)     |                    |
 // | (not on the list)              | joined         | -          | refuse unknown     |
@@ -241,6 +243,20 @@
 //   ends with `unsendable`, which comes only after both confirmed. At CHECK_ATTEMPTS the recipient is
 //   "failed" with CHECK_LIMIT and `locked`, its attempt refused and closed,
 //   every later join refused with "used", and `hostedLinks` leaves it out.
+// - `file-lost` (the program that handed the page its file stopped, so the
+//   file can't be read any more) makes every recipient that is waiting,
+//   connecting, checking, declined or failed and not already locked "failed"
+//   with FILE_LOST and `locked`: every later join is refused with "used", and
+//   `hostedLinks` leaves it out. A connecting or checking attempt is only
+//   closed, not refused: the `host` that follows the change drops the link,
+//   and the server then sends its joiner "host-gone". Offered and receiving
+//   recipients are left as they are, because they may need no more reads and
+//   so can still be delivered. `file-lost` also sets `fileLost` on the state,
+//   and while it is set every later update locks a recipient that has left
+//   offered and receiving without a delivery, so one that then ends is locked
+//   too, with FILE_LOST in place of any error it ended with, since its link no
+//   longer works and its card must offer no retry. `reset` clears it. Delivered recipients
+//   stay hosted, so a late join on them is still refused with "used".
 //
 // Effects carry only link IDs, attempt IDs, refusal reasons and the ICE servers from the
 // server's `joined`, which hold TURN credentials: pass them to the peer, never log or keep them. Recipient
@@ -307,12 +323,19 @@ export type Recipient = {
   readonly check?: true;
   /** Checked attempts that ended before both sides confirmed. Never lowered. */
   readonly checkFailures?: number;
-  /** The check failed CHECK_ATTEMPTS times: the link no longer works and is no longer hosted. */
+  /** The check failed CHECK_ATTEMPTS times, or a handed file was lost: the link no longer works and is no longer hosted. */
   readonly locked?: true;
 };
 
 /** Recipients in the order they were added. Link IDs are unique. */
-export type SenderState = { readonly recipients: readonly Recipient[] };
+export type SenderState = {
+  readonly recipients: readonly Recipient[];
+  /**
+   * The handed file was lost (`file-lost`). While set, every update also locks a recipient that has
+   * left offered and receiving without a delivery. `reset` clears it.
+   */
+  readonly fileLost?: true;
+};
 
 export type SenderAction =
   | { type: "add"; link: Link; name: string; email?: string; check?: boolean }
@@ -347,6 +370,8 @@ export type SenderAction =
   | { type: "dropped"; linkId: string; rejoin?: true }
   | { type: "timeout"; linkId: string }
   | { type: "left"; linkId: string }
+  /** The file another program handed the page can't be read any more: every unsent link stops working. */
+  | { type: "file-lost" }
   /** Our signaling socket closed. `armed` names the links whose attempt the next socket may take back. */
   | { type: "server-lost"; armed?: readonly string[] }
   /** The server refused to give a link's attempt back to our new socket, or never answered. */
@@ -401,6 +426,7 @@ export const CHECK_EXPIRED = "The safety number wasn't confirmed in time, so not
 export const SENDER_OUTDATED = "This page runs an older version than the recipient's.";
 export const RECIPIENT_OUTDATED = "The recipient's page runs an older version than this one.";
 export const INTERRUPTED = "The connection ended while the file was on its way.";
+export const FILE_LOST = "The file can't be sent any more, so this link no longer works.";
 export type RecipientError =
   | typeof INTERRUPTED
   | typeof CHECKSUM_MISMATCH
@@ -409,7 +435,8 @@ export type RecipientError =
   | typeof CHECK_LIMIT
   | typeof CHECK_EXPIRED
   | typeof SENDER_OUTDATED
-  | typeof RECIPIENT_OUTDATED;
+  | typeof RECIPIENT_OUTDATED
+  | typeof FILE_LOST;
 
 export const initialSenderState: SenderState = { recipients: [] };
 
@@ -475,7 +502,7 @@ export function armedLinks(
 /**
  * Every link ID the sender should host: all recipients, including delivered
  * ones, so that the sender can answer a late join on them with "used", except
- * those whose email binding the server dropped or whose check locked them.
+ * those whose email binding the server dropped or that are locked (the check, or a lost handed file).
  */
 export function hostedLinks(state: SenderState): string[] {
   return state.recipients.filter((r) => !r.unbound && !r.locked).map((r) => r.linkId);
@@ -490,6 +517,43 @@ export function turnLinks(state: SenderState): string[] {
 }
 
 export function update(state: SenderState, action: SenderAction): SenderUpdate {
+  const result = step(state, action);
+  if (action.type === "reset") {
+    return state.fileLost ? { state: initialSenderState, effects: result.effects } : result;
+  }
+  if (action.type !== "file-lost" && !state.fileLost) {
+    return result;
+  }
+  // The lock pass: a recipient that is not offered, receiving or delivered can't be sent the lost
+  // file, so it fails with FILE_LOST, whatever error it had: its link no longer works, and the card
+  // must not offer a retry.
+  const effects = [...result.effects];
+  let changed = false;
+  const recipients = result.state.recipients.map((r): Recipient => {
+    if (
+      r.status === "delivered" ||
+      r.status === "offered" ||
+      r.status === "receiving" ||
+      r.locked
+    ) {
+      return r;
+    }
+    changed = true;
+    if (isActive(r)) {
+      effects.push({ type: "close", linkId: r.linkId });
+    }
+    return { ...reset(r, "failed"), error: FILE_LOST, locked: true };
+  });
+  if (!changed && result.state.fileLost) {
+    return result;
+  }
+  return {
+    state: { recipients: changed ? recipients : result.state.recipients, fileLost: true },
+    effects,
+  };
+}
+
+function step(state: SenderState, action: SenderAction): SenderUpdate {
   if (action.type === "add") {
     if (state.recipients.length >= MAX_LINKS || findRecipient(state, action.link.linkId)) {
       return { state, effects: [] };
@@ -526,6 +590,9 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       return next;
     });
     return { state: changed ? { recipients } : state, effects };
+  }
+  if (action.type === "file-lost") {
+    return { state, effects: [] };
   }
   if (action.type === "grants-refused") {
     if (!state.recipients.some((r) => r.relay)) {
