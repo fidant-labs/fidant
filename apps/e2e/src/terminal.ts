@@ -24,7 +24,10 @@ export interface TerminalEnded {
 }
 
 export interface Terminal {
-  /** The `sh` that runs script, which leads the process group of it and its `cat`. */
+  /**
+   * The process whose stdio is script's: from `startTerminal`, the `sh` that runs script, which
+   * leads the process group of it and its `cat`.
+   */
   child: ChildProcess;
   /** Everything the program has written so far, as sent. */
   output(): string;
@@ -40,8 +43,8 @@ export interface Terminal {
   /** Resolves once script has exited and its output is complete. */
   exited: Promise<TerminalEnded>;
   /**
-   * Kills script and its `cat`, which hangs up the program's terminal, and resolves once `exited`
-   * has. The program can outlive that briefly while it handles SIGHUP.
+   * Kills script (from `startTerminal`, and its `cat`), which hangs up the program's terminal, and
+   * resolves once `exited` has. The program can outlive that briefly while it handles SIGHUP.
    */
   kill(): Promise<TerminalEnded>;
 }
@@ -49,6 +52,12 @@ export interface Terminal {
 export interface TerminalOptions {
   env?: NodeJS.ProcessEnv;
 }
+
+/**
+ * `text` with every URL fragment masked, as a `waitFor` error shows the screen: a link the program
+ * shows carries its key in the fragment, and a test's error output is no place for a key.
+ */
+export const unkeyed = (text: string) => text.replace(/#\S+/g, "#…");
 
 /** Quotes `word` for a POSIX shell. */
 export const shellQuote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
@@ -86,6 +95,23 @@ export function startTerminal(
     stdio: ["pipe", "pipe", "pipe"],
     detached: true,
   });
+  return driveTerminal(child, () => {
+    if (child.pid) {
+      // SIGKILL, not SIGTERM: util-linux script answers SIGTERM by waiting 2 s before it kills
+      // the program. Once script is gone, its side of the terminal closes, and the kernel sends
+      // the program SIGHUP.
+      process.kill(-child.pid, "SIGKILL");
+    }
+  });
+}
+
+/**
+ * Drives a script(1) that `child` runs, wherever it runs, with its stdin, stdout and stderr piped
+ * to this process, such as one that `docker compose exec -T` starts in a container. `killScript`
+ * kills script; `kill` calls it only while `child` is running, and ignores what it throws, since
+ * script may have just exited.
+ */
+export function driveTerminal(child: ChildProcess, killScript: () => unknown): Terminal {
   let transcript = "";
   let stopped = false;
   const listeners = new Set<() => void>();
@@ -131,12 +157,12 @@ export function startTerminal(
           resolve(found);
         } else if (stopped) {
           done();
-          reject(new Error(`the program exited before ${pattern}: ${screen()}`));
+          reject(new Error(`the program exited before ${pattern}: ${unkeyed(screen())}`));
         }
       };
       const timer = setTimeout(() => {
         done();
-        reject(new Error(`no ${pattern} within ${timeoutMs} ms: ${screen()}`));
+        reject(new Error(`no ${pattern} within ${timeoutMs} ms: ${unkeyed(screen())}`));
       }, timeoutMs);
       const done = () => {
         clearTimeout(timer);
@@ -154,14 +180,11 @@ export function startTerminal(
       child.stdin.write(keys, (error) => (error ? reject(error) : resolve()));
     });
   const kill = async () => {
-    if (!stopped && child.pid) {
-      // SIGKILL, not SIGTERM: util-linux script answers SIGTERM by waiting 2 s before it kills
-      // the program. Once script is gone, its side of the terminal closes, and the kernel sends
-      // the program SIGHUP.
+    if (!stopped) {
       try {
-        process.kill(-child.pid, "SIGKILL");
+        await killScript();
       } catch {
-        // The group has already gone.
+        // Script has already gone.
       }
     }
     return exited;

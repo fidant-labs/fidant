@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { test } from "node:test";
-import { scriptArgv, shellQuote, startTerminal } from "./terminal.ts";
+import { driveTerminal, scriptArgv, shellQuote, startTerminal, unkeyed } from "./terminal.ts";
 
 // A program that reports whether it has a terminal, puts it in raw mode and echoes each key it
 // reads as JSON, exiting with 5 on `x`.
@@ -62,10 +63,25 @@ test("kill ends script, its cat and the program", async () => {
   await assert.rejects(terminal.press("x"));
 });
 
-test("a waitFor rejects once the program exits without a match", async () => {
-  const terminal = startTerminal(process.execPath, ["-e", "process.exit(3)"]);
-  await assert.rejects(terminal.waitFor(/never/, guard), /exited before/);
+test("a waitFor rejects once the program exits without a match, with fragments masked", async () => {
+  const terminal = startTerminal(process.execPath, [
+    "-e",
+    'console.log("https://x.test/r/id#secretkey"); process.exit(3)',
+  ]);
+  await assert.rejects(terminal.waitFor(/never/, guard), (error: Error) => {
+    assert.match(error.message, /exited before/);
+    assert.match(error.message, /https:\/\/x\.test\/r\/id#…/);
+    assert.doesNotMatch(error.message, /secretkey/);
+    return true;
+  });
   assert.equal((await terminal.exited).code, 3);
+});
+
+test("unkeyed masks every URL fragment", () => {
+  assert.equal(
+    unkeyed("a https://x/r/1#k1 b\nhttps://x/r/2#k2\t"),
+    "a https://x/r/1#… b\nhttps://x/r/2#…\t",
+  );
 });
 
 test("builds script's argv for macOS and for util-linux", () => {
@@ -84,4 +100,20 @@ test("builds script's argv for macOS and for util-linux", () => {
     "/dev/null",
   ]);
   assert.equal(shellQuote(""), "''");
+});
+
+test("driveTerminal kills through its function only while the child runs", async () => {
+  const child = spawn("sh", ["-c", "cat >/dev/null"], { stdio: ["pipe", "pipe", "pipe"] });
+  let kills = 0;
+  const terminal = driveTerminal(child, () => {
+    kills += 1;
+    child.kill("SIGKILL");
+    // A kill that fails, as one does when script has just exited, still ends in `exited`.
+    throw new Error("already gone");
+  });
+  const ended = await terminal.kill();
+  assert.equal(ended.signal, "SIGKILL");
+  await terminal.kill();
+  assert.equal(kills, 1);
+  await assert.rejects(terminal.press("x"), /has exited/);
 });

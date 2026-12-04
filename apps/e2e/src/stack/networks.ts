@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 // ponytail: relative import, not a workspace dependency on the server, for two small functions.
 import { relaySecret, sealRelaySecret } from "../../../server/src/relay-secret.ts";
 import { e2eDir, repoRoot, runDir } from "../paths.ts";
+import { driveTerminal, scriptArgv, type Terminal } from "../terminal.ts";
 import { coturnConfig } from "./coturn.ts";
 import { startServer } from "./server.ts";
 import type { RunningService, Service } from "./service.ts";
@@ -305,9 +306,31 @@ export async function signalClients(
   return { codes: JSON.parse(first) as number[], release };
 }
 
-/** Kills the command whose PID is in "$0/pid", waiting up to 5 s for the PID to be written. */
+/**
+ * Kills the command whose PID is in "$0/pid" with the signal "$1", such as TERM, waiting up to 5 s
+ * for the PID to be written.
+ */
 const killScript =
-  'for i in $(seq 50); do if [ -s "$0/pid" ]; then kill "$(cat "$0/pid")" 2>/dev/null; exit 0; fi; sleep 0.1; done';
+  'for i in $(seq 50); do if [ -s "$0/pid" ]; then kill -"$1" "$(cat "$0/pid")" 2>/dev/null; exit 0; fi; sleep 0.1; done';
+
+/**
+ * Makes the test's own directory, mounted at /cli/<dir> in the command's container, with the file
+ * under its own name and the server's certificate as cert.pem.
+ */
+async function commandDir(file: {
+  name: string;
+  bytes: Uint8Array;
+}): Promise<{ dir: string; inside: string }> {
+  const cert = process.env.FIDANT_E2E_SERVER_CERT;
+  const shared = process.env.FIDANT_E2E_CLI_DIR;
+  if (!cert || !shared) {
+    throw new Error("The stack names no server certificate or command directory.");
+  }
+  const dir = await mkdtemp(join(shared, "run-"));
+  await writeFile(join(dir, file.name), file.bytes);
+  await copyFile(cert, join(dir, "cert.pem"));
+  return { dir, inside: `/cli/${basename(dir)}` };
+}
 
 /** What a run of the `fidant` command printed, once it has ended. */
 export type CommandEnd = { code: number | null; stdout: string; stderr: string };
@@ -332,17 +355,8 @@ export async function startCommand(
   exited: Promise<CommandEnd>;
   stop: () => Promise<CommandEnd>;
 }> {
-  const cert = process.env.FIDANT_E2E_SERVER_CERT;
-  const shared = process.env.FIDANT_E2E_CLI_DIR;
-  if (!cert || !shared) {
-    throw new Error("The stack names no server certificate or command directory.");
-  }
   const service = `cli-${site}`;
-  // The test's own directory, mounted at /cli/<dir> in the container.
-  const dir = await mkdtemp(join(shared, "run-"));
-  const inside = `/cli/${basename(dir)}`;
-  await writeFile(join(dir, options.file.name), options.file.bytes);
-  await copyFile(cert, join(dir, "cert.pem"));
+  const { dir, inside } = await commandDir(options.file);
   const child = spawn(
     "docker",
     [
@@ -394,7 +408,7 @@ export async function startCommand(
         if (child.exitCode === null && child.signalCode === null) {
           await run("docker", [
             ...compose,
-            ...["exec", "-T", service, "sh", "-c", killScript, inside],
+            ...["exec", "-T", service, "sh", "-c", killScript, inside, "TERM"],
           ]);
         }
         return await exited;
@@ -405,6 +419,51 @@ export async function startCommand(
     return stopping;
   };
   return { link, exited, stop };
+}
+
+/**
+ * Runs `fidant --origin <origin> [--to <name>…] <file>` (apps/cli) in cli-a1 in a pseudo-terminal,
+ * with no `-y` and no `--print-links`, so it opens its menu (decision 0041), set up as
+ * `startCommand` sets up its run, with TERM=xterm-256color. util-linux script(1) runs inside the
+ * container, because where the command runs decides its routes; its stdin is the pipe of
+ * `docker compose exec -T`, which it accepts. `kill` kills script inside the container, since the
+ * command outlives a killed `docker compose exec`, and the container is shared across the run:
+ * call it from a `finally`. The test's directory goes once the menu has ended.
+ */
+export async function startMenu(
+  site: "a1",
+  options: {
+    origin: string;
+    file: { name: string; bytes: Uint8Array };
+    to?: readonly string[];
+  },
+): Promise<Terminal> {
+  const service = `cli-${site}`;
+  const { dir, inside } = await commandDir(options.file);
+  const command = [
+    ...["node", "apps/cli/src/main.ts", "--origin", options.origin],
+    ...(options.to ?? []).flatMap((name) => ["--to", name]),
+    `${inside}/${options.file.name}`,
+  ];
+  const child = spawn(
+    "docker",
+    [
+      ...compose,
+      // CI is cleared, as for startCommand. util-linux script runs its `-c` line with $SHELL.
+      ...["exec", "-T", "-e", `NODE_EXTRA_CA_CERTS=${inside}/cert.pem`, "-e", "CI="],
+      ...["-e", "TERM=xterm-256color", "-e", "SHELL=/bin/sh", service],
+      // Writes script's PID first, so kill() can kill it inside the container.
+      ...["sh", "-c", 'echo $$ > "$0/pid" && exec script "$@"', inside],
+      ...scriptArgv(command[0] ?? "node", command.slice(1), "linux"),
+    ],
+    { stdio: ["pipe", "pipe", "pipe"] },
+  );
+  // SIGKILL, not SIGTERM, as in startTerminal: script then hangs up the command's terminal.
+  const terminal = driveTerminal(child, () =>
+    run("docker", [...compose, "exec", "-T", service, "sh", "-c", killScript, inside, "KILL"]),
+  );
+  void terminal.exited.then(() => rm(dir, { recursive: true, force: true }));
+  return terminal;
 }
 
 /** Seals `secretHex` to the relay box's key and applies it there, as the app's hand-out will. */
