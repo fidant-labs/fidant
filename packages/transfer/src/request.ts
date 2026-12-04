@@ -35,7 +35,8 @@
 
 import { isLinkId } from "@fidant/protocol";
 import { decodeBase64url, encodeBase64url } from "./base64url.ts";
-import { createLinkId } from "./link.ts";
+import { createLinkId, type Link } from "./link.ts";
+import type { SignalingClient } from "./signaling-client.ts";
 
 export const REQUEST_INFO = "fidant/v1/request";
 export const PUBLIC_KEY_BYTES = 65;
@@ -69,6 +70,62 @@ export async function createRequest(origin: string): Promise<Request> {
   const keys = await createRequestKeyPair();
   const publicKey = await encodePublicKey(keys);
   return { linkId, keys, publicKey, url: `${origin}/a/${linkId}#${publicKey}` };
+}
+
+/** A request link as the job reads it: its origin, the request's link ID and the page's public key. */
+export type RequestLink = { origin: string; linkId: string; publicKey: string; url: string };
+
+/**
+ * Reads a pasted or typed request link (`<origin>/a/<linkId>#<public key>`), trimmed. Returns
+ * undefined unless it is exactly that, with no user, password or query. The caller compares
+ * `origin` with its own, so a link for another origin can get its own message.
+ */
+export function parseRequestLink(text: string): RequestLink | undefined {
+  let url: URL;
+  try {
+    url = new URL(text.trim());
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return undefined;
+  }
+  if (url.username || url.password || url.search) {
+    return undefined;
+  }
+  const request = parseRequestLocation(url);
+  return request && { origin: url.origin, ...request, url: url.href };
+}
+
+/** The job's side of one request: the link it sends on, its public key and that key's fingerprint. */
+export type RequestAnswer = { link: Link; jobKey: string; fingerprint: string };
+
+/**
+ * Makes the job's key pair for one request and derives the link secret from it. Call it once per
+ * job: the page pins the first key it gets, so every attempt sends this same `jobKey`. The private
+ * key is dropped here; nothing needs it after the secret is derived.
+ */
+export async function answerRequest(request: RequestLink): Promise<RequestAnswer> {
+  const keys = await createRequestKeyPair();
+  const jobKey = await encodePublicKey(keys);
+  const secret = await deriveRequestSecret(keys, "job", request.linkId, request.publicKey);
+  return {
+    link: { linkId: request.linkId, secret, url: request.url },
+    jobKey,
+    fingerprint: await keyFingerprint(jobKey),
+  };
+}
+
+/**
+ * Sends the job's public key as the wire rule above says: call it on each new attempt, before any
+ * sealed signal for that attempt, and never on a repeated `joined` for an attempt already seen.
+ */
+export function sendJobKey(
+  signaling: Pick<SignalingClient, "send">,
+  linkId: string,
+  jobKey: string,
+): boolean {
+  return signaling.send({ t: "relay", link: linkId, data: jobKey });
 }
 
 /** Decodes a public key's 65 raw bytes, or undefined unless it is 87 characters of an uncompressed point. */
