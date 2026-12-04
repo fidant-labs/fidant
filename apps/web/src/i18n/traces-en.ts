@@ -33,7 +33,7 @@ export const traces = {
     never: "Never",
     notUsed: "Not part of this path.",
     link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-    commandLink: ["The fidant command's traces", "/how/cli#part-8"] as readonly [string, string],
+    commandLink: ["The fidant command's traces", "/how/cli#part-9"] as readonly [string, string],
     places: {
       sender: {
         name: "Your browser",
@@ -47,6 +47,10 @@ export const traces = {
           [
             "",
             "A link you copy, on your clipboard until you copy something else. Clipboard history, clipboard sync and other apps can keep it longer.",
+          ],
+          [
+            "",
+            "If you answered a request link in the Answer a request link field: the request link, the key pair the page made for it, the secret worked out from them and the key fingerprint on its card, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
           ],
           [
             "",

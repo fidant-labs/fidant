@@ -29,7 +29,7 @@ export const traces: TracesText = {
     never: "Aldrig",
     notUsed: "Ingår inte i den här vägen.",
     link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
-    commandLink: ["Spåren från kommandot fidant", "/how/cli#part-8"] as readonly [string, string],
+    commandLink: ["Spåren från kommandot fidant", "/how/cli#part-9"] as readonly [string, string],
     places: {
       sender: {
         name: "Din webbläsare",
@@ -44,6 +44,10 @@ export const traces: TracesText = {
           [
             "",
             "En länk du kopierar, i ditt urklipp tills du kopierar något annat. Urklippshistorik, synkade urklipp och andra appar kan spara den längre.",
+          ],
+          [
+            "",
+            "Om du svarade på en förfrågningslänk i fältet Svara på en förfrågningslänk: förfrågningslänken, nyckelparet som sidan gjorde för den, hemligheten som räknats fram ur dem och nyckelns fingeravtryck på kortet, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
           ],
           [
             "",
