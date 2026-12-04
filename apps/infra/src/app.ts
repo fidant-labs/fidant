@@ -91,6 +91,7 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
       env: { account, region: "eu-north-1" },
       orgId: env.FIDANT_ORG_ID,
       alertEmail,
+      members: [dnsAccount, pocAccount],
     });
   } else {
     throw new Error(

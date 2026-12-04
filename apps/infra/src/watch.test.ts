@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { App } from "aws-cdk-lib";
 import { addStacks } from "./app.ts";
-import { watches } from "./watch.ts";
-import { samples } from "./watch-samples.ts";
+import { usedServices, watches as watchesFor } from "./watch.ts";
+import { samples as samplesFor } from "./watch-samples.ts";
 
 const mgmtAccount = "444444444444";
 const orgId = "o-abcdefghij";
+const members = ["222222222222", "333333333333"];
+const watches = watchesFor(members);
+const samples = samplesFor(members);
 
 type Resource = { Type: string; Properties: Record<string, unknown> };
 
@@ -14,8 +17,8 @@ function watchStack() {
   const app = new App();
   addStacks(app, {
     CDK_DEFAULT_ACCOUNT: mgmtAccount,
-    FIDANT_DNS_ACCOUNT: "222222222222",
-    FIDANT_POC_ACCOUNT: "333333333333",
+    FIDANT_DNS_ACCOUNT: members[0],
+    FIDANT_POC_ACCOUNT: members[1],
     FIDANT_MGMT_ACCOUNT: mgmtAccount,
     FIDANT_ORG_ID: orgId,
   });
@@ -75,6 +78,61 @@ test("the trail's bucket is private and deletes each object after 90 days, and i
   );
 });
 
+type Statement = {
+  Effect: string;
+  Principal?: { Service?: string };
+  Action: string | string[];
+  Resource: unknown;
+  Condition?: Record<string, Record<string, unknown>>;
+};
+
+const trailArn = {
+  "Fn::Join": [
+    "",
+    ["arn:", { Ref: "AWS::Partition" }, `:cloudtrail:eu-north-1:${mgmtAccount}:trail/fidant-watch`],
+  ],
+};
+
+test("only fidant-watch may write into the trail's bucket: CloudTrail is refused for any other trail, and writes the organization's logs only under its prefix", () => {
+  const [policy] = resources("AWS::S3::BucketPolicy");
+  assert.ok(policy);
+  const statements = (
+    policy.Properties.PolicyDocument as { Statement: Statement[] }
+  ).Statement.filter((statement) => statement.Principal?.Service === "cloudtrail.amazonaws.com");
+  const [deny, ...denies] = statements.filter((statement) => statement.Effect === "Deny");
+  assert.equal(denies.length, 0);
+  assert.deepEqual(
+    [deny?.Action, deny?.Condition],
+    [["s3:GetBucketAcl", "s3:PutObject"], { StringNotEquals: { "aws:SourceArn": trailArn } }],
+  );
+  const [bucket] = Object.entries(watchStack().template.Resources as Record<string, Resource>)
+    .filter(([, resource]) => resource.Type === "AWS::S3::Bucket")
+    .map(([id]) => ({ "Fn::GetAtt": [id, "Arn"] }));
+  assert.deepEqual(deny?.Resource, [bucket, { "Fn::Join": ["", [bucket, "/*"]] }]);
+  const organization = statements.filter((statement) =>
+    JSON.stringify(statement.Resource).includes(`/AWSLogs/${orgId}/*`),
+  );
+  assert.deepEqual(
+    organization.map(({ Effect, Action, Condition }) => [Effect, Action, Condition]),
+    [
+      [
+        "Allow",
+        "s3:PutObject",
+        {
+          StringEquals: { "s3:x-amz-acl": "bucket-owner-full-control", "aws:SourceArn": trailArn },
+        },
+      ],
+    ],
+  );
+  assert.deepEqual(
+    statements
+      .filter((statement) => statement.Effect === "Allow")
+      .map(({ Action }) => Action)
+      .sort(),
+    ["s3:GetBucketAcl", "s3:PutObject", "s3:PutObject"],
+  );
+});
+
 test("FidantWatch's one role carries no permissions boundary, which the management account doesn't have", () => {
   const roles = resources("AWS::IAM::Role");
   assert.equal(roles.length, 1);
@@ -92,7 +150,7 @@ type Node =
   | { op: "&&"; left: Node; right: Node }
   | { op: "||"; left: Node; right: Node }
   | { op: "=" | "!="; path: string[]; value: string }
-  | { op: "IS"; path: string[]; value: boolean | null }
+  | { op: "IS"; path: string[]; value: boolean }
   | { op: "NOT EXISTS"; path: string[] };
 
 const glob = (value: string) =>
@@ -115,19 +173,25 @@ function parse(pattern: string): Node {
       take(")");
       return node;
     }
-    const path = take().slice(2).split(".");
-    const op = take();
-    if (op === "IS") {
-      return { op, path, value: { TRUE: true, FALSE: false, NULL: null }[take()] ?? assert.fail() };
-    }
-    if (op === "NOT") {
-      take("EXISTS");
-      return { op: "NOT EXISTS", path };
-    }
-    assert.ok(op === "=" || op === "!=", pattern);
-    const value = take();
-    assert.match(value, /^"[^"]*"$/);
-    return { op, path, value: value.slice(1, -1) };
+    assert.equal(tokens[at - 1], "(", `a condition outside parentheses in ${pattern}`);
+    const leaf = (): Node => {
+      const path = take().slice(2).split(".");
+      const op = take();
+      if (op === "IS") {
+        return { op, path, value: { TRUE: true, FALSE: false }[take()] ?? assert.fail(pattern) };
+      }
+      if (op === "NOT") {
+        take("EXISTS");
+        return { op: "NOT EXISTS", path };
+      }
+      assert.ok(op === "=" || op === "!=", pattern);
+      const value = take();
+      assert.match(value, /^"[^"]*"$/);
+      return { op, path, value: value.slice(1, -1) };
+    };
+    const node = leaf();
+    assert.equal(tokens[at], ")", `a condition outside parentheses in ${pattern}`);
+    return node;
   };
   const and = (): Node => {
     let node = condition();
@@ -263,5 +327,99 @@ test("FidantWatch has a metric filter and an alarm named Fidant AWS for each wat
   }
   for (const { name } of watches) {
     assert.match(name, /^[^:*]{1,512}$/);
+  }
+});
+
+const eventSources: Record<string, string> = {
+  "AWS::CertificateManager": "acm",
+  "AWS::CloudFront": "cloudfront",
+  "AWS::CloudWatch": "monitoring",
+  "AWS::EC2": "ec2",
+  "AWS::ECR": "ecr",
+  "AWS::ECS": "ecs",
+  "AWS::ElasticLoadBalancingV2": "elasticloadbalancing",
+  "AWS::Events": "events",
+  "AWS::IAM": "iam",
+  "AWS::KMS": "kms",
+  "AWS::Lambda": "lambda",
+  "AWS::Lightsail": "lightsail",
+  "AWS::Logs": "logs",
+  "AWS::PricingPlanManager": "pricingplanmanager",
+  "AWS::Route53": "route53",
+  "AWS::S3": "s3",
+  "AWS::SES": "ses",
+  "AWS::SNS": "sns",
+  "AWS::SecretsManager": "secretsmanager",
+  "AWS::WAFv2": "wafv2",
+};
+
+const readOnlyActions = [
+  "sts:AssumeRole",
+  "sts:AssumeRoleWithWebIdentity",
+  "sts:AssumeRoleWithSAML",
+];
+
+function memberServices() {
+  const found = new Set(["cloudformation"]);
+  for (const account of members) {
+    const app = new App();
+    addStacks(app, {
+      CDK_DEFAULT_ACCOUNT: account,
+      FIDANT_DNS_ACCOUNT: members[0],
+      FIDANT_POC_ACCOUNT: members[1],
+    });
+    for (const stack of app.synth().stacks) {
+      for (const resource of Object.values(stack.template.Resources) as Resource[]) {
+        const properties = resource.Properties ?? {};
+        const text = JSON.stringify(properties);
+        if (resource.Type === "Custom::AWS") {
+          for (const [, service] of text.matchAll(/\\"service\\":\\"([A-Za-z0-9-]+)\\"/g)) {
+            found.add(String(service).toLowerCase());
+          }
+          continue;
+        }
+        const namespace = resource.Type.split("::").slice(0, 2).join("::");
+        found.add(eventSources[namespace] ?? assert.fail(`${stack.stackName}: ${resource.Type}`));
+        if (text.includes(":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole")) {
+          found.add("logs");
+        }
+        const documents = [
+          properties.PolicyDocument,
+          ...((properties.Policies as { PolicyDocument: unknown }[] | undefined) ?? []).map(
+            (policy) => policy.PolicyDocument,
+          ),
+        ] as ({ Statement: Statement[] } | undefined)[];
+        for (const statement of documents.flatMap((document) => document?.Statement ?? [])) {
+          for (const action of statement.Effect === "Allow" ? [statement.Action].flat() : []) {
+            if (action !== "*" && !readOnlyActions.includes(action)) {
+              found.add(action.split(":")[0] ?? "");
+            }
+          }
+        }
+      }
+    }
+  }
+  return [...found].sort();
+}
+
+test("the unused service watch's allow-list is exactly the services the member accounts' templates make, call through a custom resource or let a role write, and CloudFormation", () => {
+  assert.deepEqual(memberServices(), [...usedServices].sort());
+});
+
+test("the unused service watch counts only writes in the member accounts, which it names from props, and no account ID is committed in a pattern", () => {
+  const pattern = watches.find(
+    ({ name }) => name === "Fidant AWS write to an unused service",
+  )?.pattern;
+  for (const account of members) {
+    assert.ok(pattern?.includes(`($.recipientAccountId = "${account}")`));
+  }
+  assert.notEqual(
+    watchesFor(["111111111111", "999999999999"]).find(
+      ({ metric }) => metric === "WriteToUnusedService",
+    )?.pattern,
+    pattern,
+  );
+  for (const { pattern: other, metric } of watchesFor([])) {
+    assert.doesNotMatch(other, /\d{12}/, metric);
   }
 });
