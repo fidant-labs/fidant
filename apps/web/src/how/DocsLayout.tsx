@@ -4,7 +4,7 @@
 // don't need the drawings.
 
 import type { ComponentChildren, Ref } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
 import { useI18n } from "../i18n/I18n.tsx";
 import { Link } from "../ui.tsx";
@@ -69,6 +69,32 @@ function useCurrentSection(ids: readonly string[]) {
   return { current, end };
 }
 
+/**
+ * The menu scrolls with the page until the open page's entry reaches the top, then stops there:
+ * it sticks at minus that entry's distance from the menu's top, which CSS can't know, so this
+ * measures it into --open-top when the page opens and whenever the menu changes size, never on
+ * scroll.
+ */
+function useOpenEntryOffset(href: string) {
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const menu = nav.current;
+    if (!menu) {
+      return;
+    }
+    const measure = () => {
+      const entry = menu.querySelector("[data-open]");
+      const top = entry ? entry.getBoundingClientRect().top - menu.getBoundingClientRect().top : 0;
+      menu.style.setProperty("--open-top", `${Math.round(top)}px`);
+    };
+    measure();
+    const resized = new ResizeObserver(measure);
+    resized.observe(menu);
+    return () => resized.disconnect();
+  }, [href]);
+  return nav;
+}
+
 export function DocsLayout({
   href,
   headings,
@@ -113,13 +139,8 @@ export function DocsLayout({
     const marked = overview
       ? path === (hereStep ? `/how/${hereStep.slug}` : "/how/overview")
       : page && here === undefined;
-    // The open page's entry, with its headings, sticks below the header while the page scrolls.
-    // The lists around it are `contents` from lg, so the whole menu is the box it sticks in.
     return (
-      <li
-        key={path}
-        class={`border-l border-border ${page ? "lg:sticky lg:top-28 lg:z-10 lg:bg-background" : ""}`}
-      >
+      <li key={path} data-open={page ? "" : undefined}>
         <Link
           href={path}
           aria-current={page ? "page" : undefined}
@@ -147,17 +168,15 @@ export function DocsLayout({
     );
   };
   const group = (title: string, paths: readonly string[]) => (
-    <div class="mb-6 last:mb-0 lg:contents">
-      <p class="m-0 mb-2 text-[0.8rem] font-semibold tracking-wide text-muted-foreground uppercase lg:mt-6 lg:first:mt-0">
+    <div class="mb-6 last:mb-0">
+      <p class="m-0 mb-2 text-[0.8rem] font-semibold tracking-wide text-muted-foreground uppercase">
         {title}
       </p>
-      {/* role="list" keeps it a list for screen readers while `contents` drops its box. */}
-      {/* biome-ignore lint/a11y/noRedundantRoles: some browsers drop the list role of a `contents` list */}
-      <ol role="list" class="m-0 list-none p-0 lg:contents">
-        {paths.map(item)}
-      </ol>
+      <ol class="m-0 list-none border-l border-border p-0">{paths.map(item)}</ol>
     </div>
   );
+
+  const nav = useOpenEntryOffset(href);
 
   const order = [...DOCS.start, ...DOCS.apps, ...DOCS.depth];
   const at = order.indexOf(href as (typeof order)[number]);
@@ -166,7 +185,11 @@ export function DocsLayout({
 
   return (
     <main class="mx-auto max-w-6xl px-4 pt-28 pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:pt-36">
-      <nav aria-label={h.steps} class="mb-10 text-[0.95rem] lg:mb-0">
+      <nav
+        ref={nav}
+        aria-label={h.steps}
+        class="mb-10 text-[0.95rem] lg:sticky lg:top-[calc(4.5rem-var(--open-top,0px))] lg:mb-0 lg:self-start"
+      >
         {group(h.menu.start, DOCS.start)}
         {group(h.menu.apps, DOCS.apps)}
         {group(h.menu.depth, DOCS.depth)}
