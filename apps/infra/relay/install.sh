@@ -55,6 +55,7 @@ fi
 
 external_ip=$(grep '^external-ip=' /etc/turnserver.conf || true)
 tmp=$(mktemp /etc/turnserver.conf.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
 install -m 640 -g turnserver /dev/null "$tmp"
 cat >>"$tmp" <<EOF
 listening-port=3478
@@ -94,6 +95,7 @@ if [ -n "$external_ip" ]; then
   printf '%s\n' "$external_ip" >>"$tmp"
 fi
 mv "$tmp" /etc/turnserver.conf
+trap - EXIT
 
 install -d /etc/systemd/system/coturn.service.d
 cat >/etc/systemd/system/coturn.service.d/online.conf <<'EOF'
@@ -317,12 +319,14 @@ if [ "$wanted" = "$(grep '^external-ip=' $conf || true)" ]; then
   exit 0
 fi
 tmp=$(mktemp "$conf.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
 install -m 640 -g turnserver /dev/null "$tmp"
 grep -v '^external-ip=' $conf >>"$tmp"
 if [ -n "$wanted" ]; then
   printf '%s\n' "$wanted" >>"$tmp"
 fi
 mv "$tmp" $conf
+trap - EXIT
 systemctl try-restart coturn
 EOF
 chmod 700 /usr/local/bin/fidant-relay-address

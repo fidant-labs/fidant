@@ -1945,6 +1945,38 @@ test.describe("the relay box", () => {
       expect(echoed).toBe(true);
     });
 
+    test("leaves no temp file of its config behind when a writer stops early", async () => {
+      // Fails only the install that sets a writer's temp file's mode, right after its mktemp.
+      const shim = 'case "$*" in *turnserver.conf.*) exit 1 ;; esac; exec /usr/bin/install "$@"';
+      const config = () =>
+        inRelay("sh", "-c", "ls /etc/turnserver.conf*; sha256sum /etc/turnserver.conf");
+      const before = await config();
+      const running = await coturnPid();
+      await inRelay("cp", "/etc/hosts", "/tmp/hosts");
+      try {
+        // Its timer would write the config without the shim.
+        await inRelay("systemctl", "stop", "fidant-relay-address.timer");
+        await inRelay(
+          "sh",
+          "-c",
+          `mkdir /tmp/shim && printf '#!/bin/sh\\n%s\\n' '${shim}' >/tmp/shim/install \
+            && chmod +x /tmp/shim/install && echo '198.51.100.99 ${relayHost}' >>/etc/hosts`,
+        );
+        for (const writer of ["fidant-relay-address", "sh /relay/install.sh"]) {
+          const run = `set -a; . /relay-config/env; PATH=/tmp/shim:$PATH; ${writer} >/dev/null 2>&1`;
+          expect(await inRelay("sh", "-c", `${run}; echo "exit $?"`), writer).toBe("exit 1\n");
+          expect(await config(), writer).toBe(before);
+        }
+        expect(await coturnPid()).toBe(running);
+      } finally {
+        await inRelay(
+          "sh",
+          "-c",
+          "cat /tmp/hosts >/etc/hosts; rm -rf /tmp/shim; systemctl start fidant-relay-address.timer",
+        );
+      }
+    });
+
     test("asks Let's Encrypt for a certificate only once its name resolves", async () => {
       const marker = "/tmp/certbot-ran";
       await inRelay(
