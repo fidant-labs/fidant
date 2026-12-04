@@ -13,6 +13,14 @@ Read `AGENTS.md` first. Its conventions and invariants apply to every step and e
 
 If an argument like `FID-21` was given, skip step 1 and use that issue.
 
+## The board
+
+The user follows every session on a local board (`pnpm board`, FID-679). From step 2 on, report to it with `node .claude/scripts/board.ts`, run from the main checkout or the worktree. Its state is in `~/.claude/fidant-board/`, so it works whether or not the board's server runs, and nothing goes online. A failed board command never stops the issue: say so once and carry on.
+
+- **Stage**, at the start of each step: `update <key> --stage <stage> --status "<one line>"`, with the stage for the step: 2 and 3 `picked`, 4 `planning`, 5 `implementing`, 6 `reviewing`, 7 to 9 `pr`, 10 `pr` while it waits and `merging` once it merges, 11 `done`. Also update the status line when something the user would want to know happens, such as a commit landing, a red check or a bot finding. Write the status in your own words; never put the issue's title or other text from Linear or GitHub on a command line.
+- **Links**: in step 2, write the issue's title to `<scratchpad>/board-title.txt` with the Write tool, then run `update <key> --branch <branch> --title-file <scratchpad>/board-title.txt`. In step 7, run `update <key> --pr <number>` once the PR exists.
+- **Decisions**: from step 2 on, ask through the board instead of `AskUserQuestion`, which would hold the session so it couldn't read the board. Write `{"question": "...", "options": [{"label": "...", "description": "..."}]}` (1 to 6 options) to `<scratchpad>/board-question.json` with the Write tool, run `ask <key> <scratchpad>/board-question.json`, print the same question and options in the terminal, and start `wait <key>` with Bash `run_in_background`. It prints the answer and exits 0 when the user answers on the board, and exits 3 after 9 minutes without one; start it again then. If the user answers in the terminal instead, run `clear <key>` and stop the waiting command. Treat an answer from the board exactly as one typed in the terminal.
+
 ## 1. Pick the issue
 
 1. List milestones of the project `Free version` (`P-FID-1`) with `mcp__linear__list_milestones`. Order them by `sortOrder`. The current milestone is the first one with open issues.
