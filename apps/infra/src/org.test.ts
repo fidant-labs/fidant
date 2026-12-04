@@ -85,7 +85,8 @@ test("a role added to FidantOrg or FidantWatch gets no permissions boundary, whi
         { Properties: { PermissionsBoundary?: unknown } }
       >;
       const [probe] = Object.entries(resources).filter(([id]) => id.startsWith("Probe"));
-      return [stack.stackName, probe?.[1].Properties.PermissionsBoundary];
+      assert.ok(probe, stack.stackName);
+      return [stack.stackName, probe[1].Properties.PermissionsBoundary];
     }),
     [
       ["FidantOrg", undefined],
