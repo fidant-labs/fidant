@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createECDH, createHash, hkdfSync } from "node:crypto";
 import { test } from "node:test";
-import { isLinkId } from "@fidant/protocol";
+import { isLinkId, parseClientMessage, parseServerMessage } from "@fidant/protocol";
 import { decodeBase64url, encodeBase64url } from "./base64url.ts";
 import { deriveSignalKey, openSignal, sealSignal } from "./keys.ts";
 import { createLinkId, isSecret } from "./link.ts";
@@ -10,8 +10,11 @@ import {
   createRequestKeyPair,
   deriveRequestSecret,
   encodePublicKey,
+  FINGERPRINT_LENGTH,
   keyFingerprint,
+  normalizeFingerprint,
   PUBLIC_KEY_BYTES,
+  parseJobKey,
   parseRequestLocation,
   REQUEST_INFO,
 } from "./request.ts";
@@ -230,7 +233,7 @@ test("keyFingerprint is the first 16 bytes of SHA-256 over the raw key", async (
   const a = await encodePublicKey(await createRequestKeyPair());
   const b = await encodePublicKey(await createRequestKeyPair());
   const fingerprint = await keyFingerprint(a);
-  assert.equal(fingerprint.length, 22);
+  assert.equal(fingerprint.length, FINGERPRINT_LENGTH);
   assert.equal(
     fingerprint,
     createHash("sha256")
@@ -242,4 +245,60 @@ test("keyFingerprint is the first 16 bytes of SHA-256 over the raw key", async (
   assert.notEqual(await keyFingerprint(b), fingerprint);
   await assert.rejects(keyFingerprint(a.slice(1)), /public key/);
   await assert.rejects(keyFingerprint(`${a}=`), /public key/);
+});
+
+test("parseJobKey reads a job's public key from a relay's data and refuses anything else", async () => {
+  const job = await createRequestKeyPair();
+  const jobKey = await encodePublicKey(job);
+  assert.equal(parseJobKey(jobKey), jobKey);
+  const relay = { t: "relay", link: createLinkId(), data: jobKey };
+  assert.deepEqual(parseClientMessage(JSON.stringify(relay)), relay);
+  assert.deepEqual(parseServerMessage(JSON.stringify(relay)), relay);
+
+  const raw = decodeBase64url(jobKey) as Uint8Array;
+  const notUncompressed = Uint8Array.from(raw);
+  notUncompressed[0] = 0x05;
+  const compressed = Uint8Array.from([0x02 | ((raw[64] as number) & 1), ...raw.subarray(1, 33)]);
+  for (const data of [
+    undefined,
+    null,
+    42,
+    "",
+    jobKey.slice(1),
+    `${jobKey}A`,
+    `${jobKey}=`,
+    ` ${jobKey}`,
+    encodeBase64url(compressed),
+    encodeBase64url(notUncompressed),
+    `${jobKey.slice(0, 40)}+${jobKey.slice(41)}`,
+    "A".repeat(200),
+  ]) {
+    assert.equal(parseJobKey(data), undefined, String(data));
+  }
+
+  // A key that parses but isn't on the curve is refused when the page derives from it.
+  const offCurve = Uint8Array.from(raw);
+  offCurve[64] = (offCurve[64] as number) ^ 1;
+  const request = await createRequest(ORIGIN);
+  const parsed = parseJobKey(encodeBase64url(offCurve));
+  assert.ok(parsed);
+  await assert.rejects(
+    deriveRequestSecret(request.keys, "recipient", request.linkId, parsed),
+    /public key/,
+  );
+});
+
+test("normalizeFingerprint removes whitespace and nothing else", async () => {
+  const fingerprint = await keyFingerprint(await encodePublicKey(await createRequestKeyPair()));
+  assert.equal(normalizeFingerprint(fingerprint), fingerprint);
+  assert.equal(normalizeFingerprint(`  ${fingerprint}\n`), fingerprint);
+  assert.equal(normalizeFingerprint(`\t${fingerprint}\r\n`), fingerprint);
+  const wrapped = `${fingerprint.slice(0, 10)}\n  ${fingerprint.slice(10)}`;
+  assert.equal(normalizeFingerprint(wrapped), fingerprint);
+  assert.equal(normalizeFingerprint(""), "");
+  assert.equal(normalizeFingerprint(" \n "), "");
+  // Case and other characters stay, so they make the comparison fail.
+  assert.equal(normalizeFingerprint(fingerprint.toLowerCase()), fingerprint.toLowerCase());
+  assert.equal(normalizeFingerprint(`${fingerprint}.`), `${fingerprint}.`);
+  assert.equal(normalizeFingerprint(`"${fingerprint}"`), `"${fingerprint}"`);
 });

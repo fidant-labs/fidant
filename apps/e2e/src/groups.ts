@@ -13,6 +13,7 @@ export const groups = {
     "interruptions.spec.ts",
     "large-files.spec.ts",
     "relay.spec.ts",
+    "request.spec.ts",
     "server-restart.spec.ts",
     "takeover.spec.ts",
   ],

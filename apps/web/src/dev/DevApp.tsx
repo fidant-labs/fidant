@@ -37,6 +37,7 @@ const HREF: Record<DevState["page"], string> = {
   send: "/send",
   secret: SECRET_HREF,
   receive: "/r/dev",
+  ask: "/a",
 };
 
 /** Session storage keeps the pick over a reload, which is how the dev server applies an edit. */
@@ -66,6 +67,9 @@ function shownPage(): DevState["page"] | undefined {
   if (path.startsWith("/r/")) {
     return "receive";
   }
+  if (path === "/a") {
+    return "ask";
+  }
   if (path === "/send/secret") {
     return "secret";
   }
@@ -91,7 +95,7 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
       previews.current = {
         ...previews.current,
         [state.page]: state.preview(),
-        pinned: state.page === "receive" ? undefined : state.page,
+        pinned: state.page === "send" || state.page === "secret" ? state.page : undefined,
       };
     }
     return previews.current;
