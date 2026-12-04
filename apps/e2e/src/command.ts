@@ -213,23 +213,30 @@ export interface MenuOptions {
   env?: Record<string, string>;
   /** Names given as `--to`, in order, after `args`. */
   to?: readonly string[];
+  /**
+   * The `sh -c` line that runs the command in the terminal (`startTerminal`), such as
+   * `exec "$@" >out` to keep stderr on the terminal and write stdout to `out`.
+   */
+  wrap?: string;
 }
 
 /**
  * Starts `fidant --origin <origin> <path>` in a pseudo-terminal, with no `-y` and no
  * `--print-links`, so it opens its menu (decision 0041), in the environment `startCommand` gives
- * it and with TERM=xterm-256color. A spec waits for the menu's first draw, which comes after raw
- * mode, before it presses a key (see terminal.ts).
+ * it and with TERM=xterm-256color. With `--print-links` in `args` it runs the command without the
+ * menu. A spec waits for the menu's first draw, which comes after raw mode, before it presses a
+ * key (see terminal.ts).
  */
 export function startMenu(
   origin: string,
   cert: string,
   path: string,
-  { args = [], env = {}, to = [] }: MenuOptions = {},
+  { args = [], env = {}, to = [], wrap }: MenuOptions = {},
 ): Terminal {
   const [file, fileArgs] = commandArgv(origin, path, { args, to });
   return startTerminal(file, fileArgs, {
     env: commandEnv(cert, { TERM: "xterm-256color", ...env }),
+    ...(wrap && { wrap }),
   });
 }
 
