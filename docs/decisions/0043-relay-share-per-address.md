@@ -63,7 +63,7 @@ Only receiving request mail is built, from FID-401's merge. Everything else here
 ### What counts
 
 - An address is an IPv4 address. If the relay gets IPv6 (FID-94), an IPv6 address counts by its /64, as the server's limits do.
-- The relay box counts the bytes it exchanges with a client address on its TURN listeners (3478 over UDP and TCP, 443 over TLS), in both directions. That charges the address whose browser holds the relay allocation, sender or recipient, for what passed through its allocation. When both sides of a transfer use their own allocation, each is charged.
+- The relay box counts the bytes it exchanges with a client address on its TURN listeners (3478 over UDP, 443 over TLS), in both directions. That charges the address whose browser holds the relay allocation, sender or recipient, for what passed through its allocation. When both sides of a transfer use their own allocation, each is charged.
 - The counts don't include the box's own addresses, so relay-to-relay traffic through `relay-ip` isn't charged twice.
 - The window is the last 30 days, as 30 daily counts. A day is a UTC day.
 
