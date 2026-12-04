@@ -31,7 +31,7 @@ import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 // The `fidant --browser <file>` command (apps/cli) serves one file on 127.0.0.1 and opens the
 // send page with `#local=<port>.<token>`, and the page trades the token for a session token, opens
 // GET /hold with that and reads the file range by range while it holds it (decisions 0040, 0042
-// and 0083). When the person picks another file first, the page tells the command with GET /drop
+// and 0085). When the person picks another file first, the page tells the command with GET /drop
 // (0052). Here the command runs with --no-open, and the test opens the address it prints in a
 // recorded sender.
 
@@ -65,7 +65,7 @@ async function startCommand(origin: string, path: string) {
   return { child, address, exited, output: () => output };
 }
 
-/** The command's exit, or a failure when it hasn't exited within `ms` (0083: within 5 s). */
+/** The command's exit, or a failure when it hasn't exited within `ms` (0085: within 5 s). */
 async function exitWithin(exited: Promise<{ code: number | null; output: string }>, ms: number) {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
@@ -84,7 +84,7 @@ const letGoLine = "The send page let go of the file; stopped.";
 /**
  * Checks that the address's token went only to the command, in the one trade's Authorization
  * header, and the session token only to the command, in the one hold, every range request and,
- * when `dropped`, in the one drop request instead of any range (0052, 0083), and returns the
+ * when `dropped`, in the one drop request instead of any range (0052, 0085), and returns the
  * requests to the command.
  */
 async function checkTokenScope(

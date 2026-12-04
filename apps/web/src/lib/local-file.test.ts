@@ -28,7 +28,7 @@ interface Asked {
   init: RequestInit | undefined;
 }
 
-/** No handoff answer may be read as a Blob (decision 0083). */
+/** No handoff answer may be read as a Blob (decision 0085). */
 function noBlob(res: Response): Response {
   Object.defineProperty(res, "blob", {
     value: () => {
@@ -217,7 +217,7 @@ test("rejects a refused trade, a bad session token or a hold that can't be opene
   const badSession = (async () => new Response("not a token")) as typeof fetch;
   await assert.rejects(startLocalHandoff(HANDOFF, badSession).file);
   const answers: (() => Response | Promise<Response>)[] = [
-    // A command from before decision 0083 has no hold.
+    // A command from before decision 0085 has no hold.
     () => new Response(null, { status: 404 }),
     () => Promise.reject(new TypeError("Failed to fetch")),
     () => holdAnswer(4, { [HANDOFF_NAME_HEADER]: "" }).response,

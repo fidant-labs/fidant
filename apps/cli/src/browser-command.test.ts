@@ -41,7 +41,7 @@ async function run(
 
 /**
  * A handoff that ends at once as given, after the page took the file unless `taken` is false. The
- * file started to go out exactly when the page took it: both are the hold opening (decision 0083).
+ * file started to go out exactly when the page took it: both are the hold opening (decision 0085).
  */
 function endingWith(end: HandoffEnd, failure?: HandoffFailure, taken = true) {
   return async (options: HandoffOptions): Promise<Handoff> => ({
@@ -290,7 +290,7 @@ test("--wait stops counting once the page took the file", async () => {
 
 test("a handoff that ends after the file started to go out warns of a theft", async () => {
   // Someone else on this computer may have traded the token, opened the hold, read some ranges
-  // and then ended the handoff (decisions 0078 and 0083).
+  // and then ended the handoff (decisions 0078 and 0085).
   const lines: [HandoffEnd, string][] = [
     [
       "dropped",

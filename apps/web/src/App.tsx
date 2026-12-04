@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
+import type { AskPage } from "./ask/AskPage.tsx";
 import { CliPage } from "./cli/CliPage.tsx";
 import type { HowPage } from "./how/HowPage.tsx";
 import { howStep } from "./how/step-list.ts";
@@ -90,6 +91,9 @@ export function routeOf(path: string): Route {
   if (/^\/send\/file\/?$/.test(path)) {
     return "send";
   }
+  if (/^\/a\/?$/.test(path)) {
+    return "ask";
+  }
   if (/^\/apps\/cli\/?$/.test(path)) {
     return "cli";
   }
@@ -133,7 +137,12 @@ export function pageDescription(t: Messages, path: string): string {
 }
 
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
-const pages: { send?: typeof SendPage; receive?: typeof ReceivePage; how?: typeof HowPage } = {};
+const pages: {
+  send?: typeof SendPage;
+  receive?: typeof ReceivePage;
+  ask?: typeof AskPage;
+  how?: typeof HowPage;
+} = {};
 
 /** Loads the code of a route's page, if the main script doesn't hold it, and on /how and /apps/cli the technical text. Both send modes share it. */
 export async function loadRoute(route: Route, lang: Lang): Promise<void> {
@@ -141,6 +150,8 @@ export async function loadRoute(route: Route, lang: Lang): Promise<void> {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
   } else if (route === "receive") {
     pages.receive ??= (await import("./receive/ReceivePage.tsx")).ReceivePage;
+  } else if (route === "ask") {
+    pages.ask ??= (await import("./ask/AskPage.tsx")).AskPage;
   } else if (route === "how") {
     const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang)]);
     pages.how ??= how.HowPage;
@@ -152,9 +163,9 @@ export async function loadRoute(route: Route, lang: Lang): Promise<void> {
 type Place = { path: string; hash: string };
 
 /**
- * Navigation never reloads a page that holds a transfer (see `navigate`). The send, secret and
- * receive pages hold a transfer only in memory, so once opened they stay mounted, hidden while
- * another page shows.
+ * Navigation never reloads a page that holds a transfer (see `navigate`). The send, secret,
+ * receive and ask pages hold a transfer only in memory, so once opened they stay mounted, hidden
+ * while another page shows.
  */
 export function App({
   secure,
@@ -172,6 +183,7 @@ export function App({
     send?: SendPreview;
     secret?: SendPreview;
     receive?: ReceivePreview;
+    ask?: ReceivePreview;
     /** The send mode whose state was picked last: it shows even while the other mode holds a send. */
     pinned?: SendMode | undefined;
   };
@@ -249,6 +261,8 @@ export function App({
   const [sendReport, setSendReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [secretReport, setSecretReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
+  // "active" from the moment the ask page holds a request until its file has arrived: closing the tab loses the request.
+  const [askStatus, setAskStatus] = useState<TransferStatus>("idle");
   // "Send a new file or secret": `count` is bumped each time, so each send page clears itself and a
   // report from before it reads as idle. `opens` is the mode it opens and `at` the place it opens
   // it on; any later navigation makes a new place, so that page no longer counts as opened by it.
@@ -262,6 +276,7 @@ export function App({
   const sendOpen = sendStatus === "active";
   const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
+  const askOpen = askStatus === "active";
   // One send at a time (lib/send-lock.ts): computed here once, for the address, the header and both
   // pages. It holds until a finished send is cleared; the header's live dot shows only while one is on
   // its way.
@@ -327,12 +342,13 @@ export function App({
     }
     setNewSend((last) => ({ count: last.count + 1, opens: "send", at }));
   };
-  // Without Web Crypto the send, secret and receive pages show only the secure-connection screen.
-  const holdsTransfer = route === "send" || route === "secret" || route === "receive";
+  // Without Web Crypto the send, secret, receive and ask pages show only the secure-connection screen.
+  const holdsTransfer =
+    route === "send" || route === "secret" || route === "receive" || route === "ask";
   const insecureShown = !secure && holdsTransfer;
   const icon = insecureShown
     ? "insecure"
-    : overallStatus([sendStatus, secretStatus, receiveStatus]);
+    : overallStatus([sendStatus, secretStatus, receiveStatus, askStatus]);
   useEffect(() => {
     document
       .querySelector('link[rel="icon"][type="image/svg+xml"]')
@@ -347,7 +363,9 @@ export function App({
         ? "secret"
         : receiveOpen && route !== "receive"
           ? "receive"
-          : undefined;
+          : askOpen && route !== "ask"
+            ? "ask"
+            : undefined;
   // Passive, so it runs after SendPage strips the handoff token from the address.
   useEffect(() => {
     shown.current = location.href;
@@ -434,7 +452,7 @@ export function App({
   if (route === "receive" && !receiveUrl.current) {
     receiveUrl.current = location.pathname + location.hash;
   }
-  const { send: Send, receive: Receive, how: How } = pages;
+  const { send: Send, receive: Receive, ask: Ask, how: How } = pages;
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
@@ -464,6 +482,11 @@ export function App({
                 preview={preview?.receive}
                 shown={route === "receive"}
               />
+            </div>
+          )}
+          {secure && kept.current.has("ask") && Ask && (
+            <div hidden={route !== "ask"} inert={prerender !== undefined}>
+              <Ask onStatus={setAskStatus} preview={preview?.ask} shown={route === "ask"} />
             </div>
           )}
           {secure && kept.current.has("send") && Send && (
@@ -533,7 +556,9 @@ export function App({
                   ? (receiveUrl.current.split("#")[0] ?? "")
                   : away === "secret"
                     ? SECRET_HREF
-                    : "/send"
+                    : away === "ask"
+                      ? "/a"
+                      : "/send"
               }
               to={away === "receive" ? receiveUrl.current : undefined}
               class={`${buttonVariants({ size: "sm" })} rounded-full`}

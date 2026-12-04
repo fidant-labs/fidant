@@ -133,7 +133,9 @@ export default defineConfig({
                 ? ["send/SendPage.tsx"]
                 : path.startsWith("/how")
                   ? ["how/HowPage.tsx"]
-                  : [];
+                  : path === "/a"
+                    ? ["ask/AskPage.tsx"]
+                    : [];
               const text = [
                 `i18n/site-${lang}.ts`,
                 ...(usesTechnicalText(path) ? [`i18n/${lang}.ts`] : []),
