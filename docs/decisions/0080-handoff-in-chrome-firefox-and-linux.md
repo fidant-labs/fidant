@@ -1,4 +1,4 @@
-# 0079: How the handoff behaves in Chrome and Firefox against fidant.se, and with xdg-open
+# 0080: How the handoff behaves in Chrome and Firefox against fidant.se, and with xdg-open
 
 - Status: Accepted
 - Date: 2026-12-04
