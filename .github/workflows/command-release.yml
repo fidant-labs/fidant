@@ -322,7 +322,7 @@ jobs:
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unexpected version"; exit 1; }
           # The formula comes from the tap, not from build, which installed dependencies and ran repository
           # code: only its url and sha256 change, to this release's file and the build's digest, which the tarball
-          # must match before anything is published (0072).
+          # must match before anything is published (0075).
           gh api "repos/$repo/git/blobs/$FORMULA_SHA" --jq .content | tr -d '\n' | base64 -d >"$RUNNER_TEMP/tap.rb"
           [ "$(git hash-object "$RUNNER_TEMP/tap.rb")" = "$FORMULA_SHA" ] ||
             { echo "::error::the tap's formula blob does not match its sha"; exit 1; }
