@@ -33,7 +33,8 @@ import {
   zoneNames,
 } from "./config.ts";
 import { DnsStack } from "./dns.ts";
-import { edgeFunctionFile, PagesStack } from "./pages.ts";
+import { edgeFunctionCode } from "./edge-code.ts";
+import { PagesStack } from "./pages.ts";
 import { metricLine, overageLine, statusLines } from "./relay-cap/cap.mts";
 import { SignalStack } from "./signal.ts";
 import { renderRelayUserData } from "./user-data.ts";
@@ -902,12 +903,12 @@ test("fidant.se passes /relay-secret/* uncached to the signaling name over HTTPS
   assert.equal(config.Origins.length, 2);
 });
 
-test("every distribution's function runs the edge file on cloudfront-js-2.0 and goes live at once", () => {
+test("every distribution's function runs the compacted edge file on cloudfront-js-2.0 and goes live at once", () => {
   const { pages } = pagesApp();
   const functions = Object.values(pages.findResources("AWS::CloudFront::Function"));
   assert.equal(functions.length, 3);
   for (const edge of functions) {
-    assert.equal(edge.Properties.FunctionCode, readFileSync(edgeFunctionFile, "utf8"));
+    assert.equal(edge.Properties.FunctionCode, edgeFunctionCode);
     assert.equal(edge.Properties.FunctionConfig.Runtime, "cloudfront-js-2.0");
     assert.equal(edge.Properties.AutoPublish, true);
     assert.equal(edge.Properties.FunctionConfig.KeyValueStoreAssociations, undefined);
