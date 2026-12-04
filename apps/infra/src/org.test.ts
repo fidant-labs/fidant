@@ -207,7 +207,10 @@ test("R5 lets CloudFront read a bucket for every distribution that a member stac
       if (value && typeof value === "object") {
         const node = value as Record<string, unknown>;
         const service = (node.Principal as { Service?: unknown } | undefined)?.Service;
-        if (node.Effect === "Allow" && [service].flat().includes("cloudfront.amazonaws.com")) {
+        if (
+          node.Effect === "Allow" &&
+          [service].flat().some((s) => s === "cloudfront.amazonaws.com")
+        ) {
           for (const keys of Object.values((node.Condition ?? {}) as Record<string, object>)) {
             for (const [key, arn] of Object.entries(keys)) {
               if (key.toLowerCase() === "aws:sourcearn") {
