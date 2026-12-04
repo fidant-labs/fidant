@@ -85,7 +85,7 @@ export type FrameChannel = Pick<
 /**
  * What sendFile and hashFile read a file through: a File or Blob fits, and so
  * does anything else that hands out byte ranges the same way, such as the send
- * page's reader for a file the `fidant` command hands over (0083). The core
+ * page's reader for a file the `fidant` command hands over (0085). The core
  * reads the file only through `slice(start, end).arrayBuffer()`, and every call
  * it makes has 0 <= start < end <= size; the source may rely on that. It never
  * asks for an empty range: an empty file is never sliced.

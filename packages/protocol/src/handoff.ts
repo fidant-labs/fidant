@@ -5,7 +5,7 @@
 // `#local=<port>.<token>`. The page trades that token for a session token at GET /session, then
 // opens GET /hold with it, whose answer names the file and its size in headers and lasts as long
 // as the page holds the file. While it is open, the page reads the file range by range with
-// GET /file and one `Range: bytes=a-b` of at most HANDOFF_MAX_RANGE bytes (decision 0083). When
+// GET /file and one `Range: bytes=a-b` of at most HANDOFF_MAX_RANGE bytes (decision 0085). When
 // the person picks another file first, the page tells the command with GET /drop and the session
 // token (decision 0052). Both tokens are HANDOFF_TOKEN_BYTES random bytes as unpadded base64url.
 // Browser-neutral: no Node imports.
