@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 // ponytail: relative import, not a workspace dependency on the server, for two small functions.
 import { relaySecret, sealRelaySecret } from "../../../server/src/relay-secret.ts";
 import { e2eDir, repoRoot, runDir } from "../paths.ts";
-import { driveTerminal, scriptArgv, type Terminal } from "../terminal.ts";
+import { driveTerminal, readStderr, scriptArgv, type Terminal, withStderr } from "../terminal.ts";
 import { coturnConfig } from "./coturn.ts";
 import { startServer } from "./server.ts";
 import type { RunningService, Service } from "./service.ts";
@@ -428,7 +428,8 @@ export async function startCommand(
  * container, because where the command runs decides its routes; its stdin is the pipe of
  * `docker compose exec -T`, which it accepts. `kill` kills script inside the container, since the
  * command outlives a killed `docker compose exec`, and the container is shared across the run:
- * call it from a `finally`. The test's directory goes once the menu has ended.
+ * call it from a `finally`. The command's stderr goes to a file in the test's directory, outside
+ * the terminal (`withStderr`), and `exited` gives it; the directory goes once it has been read.
  */
 export async function startMenu(
   site: "a1",
@@ -440,11 +441,11 @@ export async function startMenu(
 ): Promise<Terminal> {
   const service = `cli-${site}`;
   const { dir, inside } = await commandDir(options.file);
-  const command = [
-    ...["node", "apps/cli/src/main.ts", "--origin", options.origin],
+  const [program, programArgs] = withStderr(`${inside}/stderr`, "node", [
+    ...["apps/cli/src/main.ts", "--origin", options.origin],
     ...(options.to ?? []).flatMap((name) => ["--to", name]),
     `${inside}/${options.file.name}`,
-  ];
+  ]);
   const child = spawn(
     "docker",
     [
@@ -454,16 +455,18 @@ export async function startMenu(
       ...["-e", "TERM=xterm-256color", "-e", "SHELL=/bin/sh", service],
       // Writes script's PID first, so kill() can kill it inside the container.
       ...["sh", "-c", 'echo $$ > "$0/pid" && exec script "$@"', inside],
-      ...scriptArgv(command[0] ?? "node", command.slice(1), "linux"),
+      ...scriptArgv(program, programArgs, "linux"),
     ],
     { stdio: ["pipe", "pipe", "pipe"] },
   );
   // SIGKILL, not SIGTERM, as in startTerminal: script then hangs up the command's terminal.
-  const terminal = driveTerminal(child, () =>
-    run("docker", [...compose, "exec", "-T", service, "sh", "-c", killScript, inside, "KILL"]),
+  // The directory is mounted, so the stderr file the container wrote is read here.
+  return driveTerminal(
+    child,
+    () =>
+      run("docker", [...compose, "exec", "-T", service, "sh", "-c", killScript, inside, "KILL"]),
+    readStderr(join(dir, "stderr"), dir),
   );
-  void terminal.exited.then(() => rm(dir, { recursive: true, force: true }));
-  return terminal;
 }
 
 /** Seals `secretHex` to the relay box's key and applies it there, as the app's hand-out will. */

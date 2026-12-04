@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { closeCodes, closed, expectRecorded, framesOf, startMenu } from "../src/command.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
-import { menuScreenCaptures } from "../src/leaks/captures.ts";
+import { commandOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
 import { serverStdoutLog } from "../src/paths.ts";
 import { reportedPaths, sizeOf } from "../src/relay.ts";
-import type { Terminal } from "../src/terminal.ts";
+import { maskError, type Terminal, withoutKey } from "../src/terminal.ts";
 import { download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command's menu, run in a pseudo-terminal (src/terminal.ts), over the direct
@@ -20,6 +20,9 @@ import { download, sha256Hex, test } from "../src/transfer.ts";
 // signaling is recorded and checked as in cli-send.spec.ts. Its terminal output is scanned in
 // memory with `menuScreenCaptures`: on the menu's screen the link it showed and the file's name
 // are the sender's own and masked, and the summary it leaves in the scrollback is scanned as is.
+// Its stderr, kept out of the terminal (src/terminal.ts), is scanned with nothing masked. The
+// screen holds the link with its key, so no check prints the screen or the transcript, and a
+// failure's message is printed with the key masked.
 
 /** The types the command may send, for the shape check of the recording proxy. */
 const sends = ["host", "relay", "refuse", "path"] as const;
@@ -40,6 +43,7 @@ test("the fidant menu sends a file over the direct route", async ({
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   let menu: Terminal | undefined;
   let shown: string | undefined;
+  let secret = "";
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
@@ -60,7 +64,7 @@ test("the fidant menu sends a file over the direct route", async ({
     const [, printed = ""] = await menu.waitFor(/(https:\/\/\S+\/r\/\S+#\S+)\s/);
     shown = printed;
     const link = new URL(printed);
-    const secret = link.hash.slice(1);
+    secret = link.hash.slice(1);
     leaks.watchKey("link secret from the command", secret);
     const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1];
     expect(id, "the link's ID").toBeTruthy();
@@ -75,13 +79,14 @@ test("the fidant menu sends a file over the direct route", async ({
     // Every recipient has the file, so q quits at once.
     await menu.press("q");
     const ended = await menu.exited;
-    expect(ended.code, ended.transcript).toBe(0);
-    // What the menu leaves in the scrollback, after it leaves the alternate screen.
+    // What the menu leaves in the scrollback, after it leaves the alternate screen. Compared as
+    // a boolean first, so a failure message never prints the key.
     const scrollback = stripVTControlCharacters(
       ended.transcript.slice(ended.transcript.lastIndexOf("\x1b[?1049l")),
     );
+    expect(scrollback.includes(secret), "the summary holds the link's secret").toBe(false);
+    expect(ended.code, `${scrollback}\n${withoutKey(ended.stderr, secret)}`).toBe(0);
     expect(scrollback).toMatch(/^bob: delivered ✓/m);
-    expect(scrollback, "the summary holds no link").not.toContain(secret);
     expect(ended.transcript.split("\x07").length - 1, "the menu never rang").toBe(0);
 
     // One attempt, which connected without the relay. On loopback the command often learns the
@@ -113,6 +118,10 @@ test("the fidant menu sends a file over the direct route", async ({
       sent.filter((message) => message.t === "refuse"),
       "nothing refused",
     ).toEqual([]);
+  } catch (error) {
+    // A failed expect or goto may quote the link: its message is printed with the key masked.
+    maskError(error, secret);
+    throw error;
   } finally {
     if (menu) {
       // Ends the menu if a step failed; after q it resolves with how the menu ended.
@@ -124,6 +133,8 @@ test("the fidant menu sends a file over the direct route", async ({
           names: [file.name],
         }),
       );
+      // The command's stderr, never masked (decision 0049).
+      leaks.capture(commandOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
     }
     await rm(dir, { recursive: true, force: true });
   }

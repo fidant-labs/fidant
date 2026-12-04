@@ -31,10 +31,10 @@ import {
 } from "../src/fixtures.ts";
 import { readPeerConnections, recordPeerConnections, selectedPair } from "../src/ice.ts";
 import { base32Token } from "../src/leaks/canary.ts";
-import { menuScreenCaptures } from "../src/leaks/captures.ts";
+import { commandOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
 import { checkServerLog, serverLogAllowlist } from "../src/leaks/server-log.ts";
 import { coturnLog, serverStdoutLog, signalLog } from "../src/paths.ts";
-import { allocations } from "../src/relay.ts";
+import { allocations, reportedPaths } from "../src/relay.ts";
 import {
   albIp,
   applyRelaySecret,
@@ -67,7 +67,7 @@ import {
   turnIp,
   winningJournald,
 } from "../src/stack/networks.ts";
-import { type Terminal, unkeyed } from "../src/terminal.ts";
+import { maskError, type Terminal, withoutKey } from "../src/terminal.ts";
 
 // Transfers between browsers in Docker networks behind NAT routers (networks/compose.yaml).
 // Run with `pnpm e2e:networks`. Sites: a1 and a2 share site A, b1 is alone in site B.
@@ -942,12 +942,7 @@ test.describe("the fidant command", () => {
     const coturnStart = await sizeOf(coturnLog);
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
     const origin = new URL(baseURL ?? "").origin;
-    const paths = async () =>
-      (await readFile(serverStdoutLog))
-        .subarray(stdoutStart)
-        .toString()
-        .split("\n")
-        .filter((line) => line.startsWith('{"event":"path"'));
+    const paths = () => reportedPaths(stdoutStart);
     let menu: Terminal | undefined;
     let shown = "";
     let secret = "";
@@ -1004,7 +999,7 @@ test.describe("the fidant command", () => {
         ended.transcript.slice(ended.transcript.lastIndexOf("\x1b[?1049l")),
       );
       expect(scrollback.includes(secret), "the summary holds the link's secret").toBe(false);
-      expect(ended.code, scrollback).toBe(0);
+      expect(ended.code, `${scrollback}\n${withoutKey(ended.stderr, secret)}`).toBe(0);
       expect(scrollback).toMatch(/^bob: delivered ✓ \(relayed\)/m);
       expect(ended.transcript.split("\x07").length - 1, "bells").toBe(1);
 
@@ -1037,18 +1032,15 @@ test.describe("the fidant command", () => {
       expect(records.some((r) => r.type === "frame-sent")).toBe(true);
       expect(records.some((r) => r.type === "frame-received")).toBe(true);
     } catch (error) {
-      // The screen shows the link with its key: print it, and any error that quotes it (a failed
-      // expect may), with the key and every fragment masked.
-      const mask = (text: string) => unkeyed(secret ? text.replaceAll(secret, "…") : text);
-      if (error instanceof Error) {
-        error.message = mask(error.message);
-        if (error.stack) {
-          error.stack = mask(error.stack);
-        }
-      }
+      // The screen shows the link with its key: print it, its stderr and any error that quotes it
+      // (a failed expect may), with the key and every fragment masked.
+      maskError(error, secret);
       const ended = await menu?.kill();
       if (ended) {
-        console.error(`The menu's screen:\n${mask(stripVTControlCharacters(ended.transcript))}`);
+        console.error(
+          `The menu's screen:\n${withoutKey(stripVTControlCharacters(ended.transcript), secret)}`,
+        );
+        console.error(`The command's stderr:\n${withoutKey(ended.stderr, secret)}`);
       }
       throw error;
     } finally {
@@ -1062,6 +1054,8 @@ test.describe("the fidant command", () => {
               names: [file.name],
             }),
           );
+          // The command's stderr, never masked (decision 0049).
+          leaks.capture(commandOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
         }
       } finally {
         await routerMode("router-b", "cone");

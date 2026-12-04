@@ -173,15 +173,16 @@ const enterScreen = "\x1b[?1049h";
 const leaveScreen = "\x1b[?1049l";
 
 /**
- * The captures of the `fidant` menu's output, as a pseudo-terminal recorded it (`transcript`, one
- * stream for stdout and stderr), split at the switches to and from the terminal's alternate
+ * The captures of the `fidant` menu's output, as a pseudo-terminal recorded it (`transcript`, what
+ * the command wrote to its terminal), split at the switches to and from the terminal's alternate
  * screen. Decision 0041 counts what the menu draws there as the sender's own, like the address bar
  * of the sender's browser: the link shown after `s`, redrawn every second, and the file's name. So
  * inside the alternate screen every exact copy of each of `links` becomes `linkPlaceholder` and
  * every copy of each of `names` `namePlaceholder`; a link's secret or key anywhere but in a whole
- * shown link is still found. Outside it, the scrollback (the summary and stderr written before or
- * after the menu) is masked not at all: 0041 says it holds names and outcomes, never a link. The one stream also holds
- * stderr, so a stderr line written on the alternate screen is masked with it.
+ * shown link is still found. Outside it, the scrollback (the summary written after the menu) is
+ * masked not at all: 0041 says it holds names and outcomes, never a link. The command's stderr is
+ * not in `transcript`: the harness keeps it out of the terminal (src/terminal.ts), and a spec scans
+ * it with nothing masked, as `commandOutputCaptures` scans it (decision 0049).
  * A transcript whose last switch enters the alternate screen, as when the menu was killed, counts
  * the rest as the screen.
  *

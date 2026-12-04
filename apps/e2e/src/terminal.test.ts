@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { test } from "node:test";
-import { driveTerminal, scriptArgv, shellQuote, startTerminal, unkeyed } from "./terminal.ts";
+import {
+  driveTerminal,
+  maskError,
+  scriptArgv,
+  shellQuote,
+  startTerminal,
+  unkeyed,
+  withoutKey,
+} from "./terminal.ts";
 
 // A program that reports whether it has a terminal, puts it in raw mode and echoes each key it
 // reads as JSON, exiting with 5 on `x`.
@@ -52,6 +60,18 @@ test("gives the program a terminal, passes raw keys and its exit code", async ()
   }
 });
 
+test("keeps the program's stderr out of the terminal and gives it apart", async () => {
+  const terminal = startTerminal(process.execPath, [
+    "-e",
+    'process.stderr.write("to stderr\\n"); process.stdout.write("tty " + process.stdout.isTTY + "\\n"); process.exit(4)',
+  ]);
+  const ended = await terminal.exited;
+  assert.equal(ended.code, 4);
+  assert.match(ended.transcript, /tty true/);
+  assert.doesNotMatch(ended.transcript, /to stderr/);
+  assert.equal(ended.stderr, "to stderr\n");
+});
+
 test("kill ends script, its cat and the program", async () => {
   const terminal = startTerminal(process.execPath, ["-e", program]);
   const pid = Number((await terminal.waitFor(/pid (\d+)/, guard))[1]);
@@ -75,6 +95,15 @@ test("a waitFor rejects once the program exits without a match, with fragments m
     return true;
   });
   assert.equal((await terminal.exited).code, 3);
+});
+
+test("withoutKey masks the secret and every URL fragment, and maskError an error", () => {
+  assert.equal(withoutKey("k1 and https://x/r/1#k1", "k1"), "… and https://x/r/1#…");
+  assert.equal(withoutKey("no secret yet", ""), "no secret yet");
+  const error = new Error("got k1");
+  maskError(error, "k1");
+  assert.equal(error.message, "got …");
+  assert.doesNotMatch(error.stack ?? "", /k1/);
 });
 
 test("unkeyed masks every URL fragment", () => {
