@@ -1,0 +1,70 @@
+# 0090: The relay box's own SSH key pair
+
+- Status: Accepted
+- Date: 2026-12-04
+- Linear: FID-707
+
+This record amends 0013 (`0013-relay-service.md`). Read it with the replacements under Decision.
+
+## Context
+
+- 0013's relay box names no SSH key pair, and "If no key pair name is specified, the Regional Lightsail default key pair is used" (`KeyPairName` in https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lightsail-instance.html, read 2026-12-04). Lightsail stores the key pair's public key on the box (https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-ssh-in-amazon-lightsail.html, read 2026-12-04).
+- `DownloadDefaultKeyPair` returns the default key pair's private key, and creates a default key pair in a Region that has none (https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_DownloadDefaultKeyPair.html, read 2026-12-04). `fidant-deploy-boundary` doesn't deny it, so a maintainer and any deploy job in `fidant-poc` can get a key that the relay box accepts (0060).
+- That key alone opens nothing from outside, because the box allows port 22 only from `lightsail-connect` (0013). Whoever holds it would also have to open port 22, a Lightsail call that FID-579 means to alarm on. So this is a second layer.
+- Browser SSH doesn't use the box's key pair: "The browser-based clients use a different key pair than the one you configure when you create your instances, such as the default key, or a key you create or upload" (the Lightsail page above). `GetInstanceAccessDetails` "Returns temporary SSH keys you can use to connect" to an instance (https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_GetInstanceAccessDetails.html, read 2026-12-04).
+- Lightsail doesn't store a custom key pair's private key (https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-managing-ssh-keys.html, read 2026-12-04). `ImportKeyPair` takes only a public key of the `ssh-rsa` type (https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_ImportKeyPair.html). `CreateKeyPair` makes the pair and returns its private key to the caller (https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_CreateKeyPair.html), and CloudFormation's `AWS::Lightsail::KeyPair` takes only a name and tags (https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lightsail-keypair.html), so it can't import a public key. All read 2026-12-04.
+- The CloudFormation page lists `KeyPairName` and `UserData` as updated with no interruption, `InstanceName` as a replacement, and `AvailabilityZone`, `BlueprintId` and `BundleId` as "Updates are not supported". The resource's published schema makes `InstanceName`, `BlueprintId`, `BundleId` and `AvailabilityZone` create-only, its create handler passes the key pair's name and the user data to `CreateInstances`, and its update handler changes only add-ons, ports, disks and tags (`aws-lightsail-instance` in https://github.com/aws-cloudformation/aws-cloudformation-resource-providers-lightsail, an archived repository, read 2026-12-04). So a change to `KeyPairName` alone would leave the running box on its old key, as a change to the user data alone would leave it with its old scripts. For a replacement, CloudFormation "usually creates the replacement resource first" (https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-cfn-updating-stacks-update-behaviors.html, read 2026-12-04), and Lightsail resource names "Must be unique within each AWS Region" (https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-ssh.html, read 2026-12-04), so a replacement under the old box's name can't be created.
+
+## Options considered
+
+| Option                                                                                      | For                                                | Against                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keep the default key pair                                                                   | Nothing to do.                                     | Its private key is one `DownloadDefaultKeyPair` call away for anyone in the account allowed to make it.                                                                                                                                                                                               |
+| Delete the default key pair                                                                 | No new key pair.                                   | Lightsail doesn't take a deleted key pair's public key off a running box (the managing page above). The next `DownloadDefaultKeyPair` makes a new default key pair, which a box made without a key pair gets (https://docs.aws.amazon.com/lightsail/2016-11-28/api-reference/API_DeleteKeyPair.html). |
+| `AWS::Lightsail::KeyPair` in `FidantApp`                                                    | No hand step.                                      | Lightsail makes the pair and returns its private key to CloudFormation's handler. No page read says what the handler does with it.                                                                                                                                                                    |
+| A key pair imported by hand, from a key made and deleted on a maintainer's machine (chosen) | No private half reaches AWS, and nobody keeps one. | A hand step before the merge that first names it, once per relay.                                                                                                                                                                                                                                     |
+
+## Decision
+
+- `RelayBox` in `apps/infra/src/relay.ts` names the SSH key pair `fidant-relay-<relay id>`, `fidant-relay-sto` for the Stockholm relay box.
+- Before the pull request that first names a key pair merges, a maintainer makes an RSA key with `ssh-keygen` in a fresh temp directory on their own machine, imports its public half into Lightsail in eu-north-1 under that name, and deletes the directory, private half included, at once (Runbook). Nobody keeps the private half. The box still accepts Lightsail's temporary keys, which browser SSH uses and `GetInstanceAccessDetails` hands out.
+- The box's name is `fidant-relay-<relay id>-<the first 8 hex characters of the SHA-256 of the JSON of its zone, blueprint, bundle, key pair name and user data>` (`atCreate` in `relay.ts`). A running box keeps all five, so a change to any of them replaces the box under a new name. `apps/infra/src/stacks.test.ts` pins the key pair's name and the box's name.
+- The default key pair stays. Once the merge's deploy has replaced the relay box, no box uses it.
+
+### Replacements to 0013
+
+| Where it says                                                                                                                                                                     | Read                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0013, Context: "The instance name carries a hash of the user data, so any change to it replaces the box (0007)."                                                                  | The instance name carries a hash of the user data and of the box's zone, blueprint, bundle and SSH key pair's name, which a running box also keeps, so any change to them replaces the box (0090).                                                       |
+| 0013, The Stockholm relay box: "A Lightsail `micro_3_0` on `ubuntu_24_04` in eu-north-1a, named `fidant-relay-sto-<the first 8 hex characters of the SHA-256 of its user data>`." | A Lightsail `micro_3_0` on `ubuntu_24_04` in eu-north-1a, with the SSH key pair `fidant-relay-sto`, named `fidant-relay-sto-<the first 8 hex characters of the SHA-256 of the JSON of its zone, blueprint, bundle, key pair name and user data>` (0090). |
+| 0013, Consequences: "Any change to `apps/infra/relay/install.sh` replaces every Lightsail relay built from it, and so does a change to its inputs."                               | Any change to `apps/infra/relay/install.sh` replaces every Lightsail relay built from it, and so does a change to its inputs or to a box's zone, blueprint, bundle or SSH key pair's name.                                                               |
+
+## Consequences
+
+- The merge's deploy replaces the relay box, because its name changes, and the server offers no relay until a pull request commits the new box's relay public key to `apps/server/relays.json` and the release of its merge replaces the signaling task (0013, 0015). Each merge that changes the box's name costs one such replacement, so a maintainer times the merge, and lands it in one deploy with another change that replaces the box, such as FID-348's, where they can.
+- No page read says what `CreateInstances` answers for a key pair name that Lightsail doesn't hold. A merge before the import is taken to fail its deploy at the new box, with the stack rolled back to the old one; that is not observed.
+- Key pairs are per Region ("Custom and default keys are Regional", the managing page above), so a new relay, or a relay in another Region, needs its own import before the pull request that adds it merges.
+- `DownloadDefaultKeyPair` still returns a private key, now one that no running box in eu-north-1 accepts. The runbook never runs it, since it would print that key.
+- This closes only the default key. Lightsail's temporary keys still open the box from `lightsail-connect`, and nothing here sees a key added from inside the box (FID-579).
+- `rm` unlinks the private key's file without overwriting it. The file exists only between `ssh-keygen` and `rm`, mode 0600 in a 0700 directory from `mktemp -d` on the maintainer's machine.
+- The key's comment is `fidant-relay-sto` instead of `ssh-keygen`'s default `user@host`, so the maintainer's user and host names reach neither Lightsail nor the box.
+- `AGENTS.md`'s `systemd-analyze cat-config` check after a relay box replacement runs through browser SSH, so its first run on the new box also shows that browser SSH works with the box's own key pair.
+
+## Runbook
+
+Every command runs in a maintainer's terminal, after `aws sso login --sso-session fidant`. None prints an account ID. Never run `aws lightsail download-default-key-pair`: it prints a private key.
+
+### Before the merge
+
+1. The name is free: `aws lightsail get-key-pairs --query "length(keyPairs[?name=='fidant-relay-sto'])" --output text --profile fidant-poc --region eu-north-1 | awk '{ n += $1 } END { print n }'` must print `0`. The AWS CLI can print one count per page, so `awk` adds them up.
+2. Make the key in a fresh temp directory, in the shell that runs steps 3 and 4: `d=$(mktemp -d) && ssh-keygen -q -t rsa -N '' -C fidant-relay-sto -f "$d/key" && echo made` must print `made`.
+3. Import its public half: `aws lightsail import-key-pair --key-pair-name fidant-relay-sto --public-key-base64 "file://$d/key.pub" --profile fidant-poc --region eu-north-1 > /dev/null && echo imported` must print `imported`.
+4. Delete the directory, whatever step 3 printed: `rm -rf "$d" && [ ! -e "$d" ] && echo deleted` must print `deleted`.
+5. Check the import: `aws lightsail get-key-pair --key-pair-name fidant-relay-sto --query '[keyPair.name, keyPair.fingerprint]' --output text --profile fidant-poc --region eu-north-1` must print `fidant-relay-sto`, a tab and the key pair's fingerprint. Note the fingerprint for step 7. If it prints an error instead, start again at step 1.
+
+If step 1 prints `1`, the name is taken, for example by an import that went through without printing `imported`, and nobody can tell from it whose private half it was made from. Remove it, which the command allows only while no box names it, and start again at step 1: `[ "$(aws lightsail get-instances --query "length(instances[?sshKeyName=='fidant-relay-sto'])" --output text --profile fidant-poc --region eu-north-1 | awk '{ n += $1 } END { print n }')" = 0 ] && aws lightsail delete-key-pair --key-pair-name fidant-relay-sto --profile fidant-poc --region eu-north-1 > /dev/null && echo removed` must print `removed`.
+
+### After the merge's deploy
+
+6. The box uses the key pair: `aws lightsail get-instances --query 'instances[].[name, sshKeyName]' --output text --profile fidant-poc --region eu-north-1` must print one line: the name that "the relay box keeps its name" in `apps/infra/src/stacks.test.ts` pins on `main`, a tab and `fidant-relay-sto`. That also shows that no box in eu-north-1 uses the default key pair.
+7. The key pair is the one imported: `aws lightsail get-key-pair --key-pair-name fidant-relay-sto --query keyPair.fingerprint --output text --profile fidant-poc --region eu-north-1` must print the fingerprint noted in step 5.
