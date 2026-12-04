@@ -44,7 +44,7 @@ for (const page of [
   "sv/skicka/index",
   "sv/skicka/fil/index",
   "sv/skicka/hemlighet/index",
-  "sv/sa-fungerar-det/lamnas-kvar/index",
+  "sv/hur/spar/index",
   "apps/cli/index",
   "sv/appar/cli/index",
   "apps/slack/index",
@@ -210,7 +210,7 @@ test("public pages get their own file, whatever the browser's language, with no 
     ["/how", "how/index"],
     ["/sv", "sv/index"],
     ["/sv/om", "sv/om/index"],
-    ["/sv/sa-fungerar-det/lamnas-kvar", "sv/sa-fungerar-det/lamnas-kvar/index"],
+    ["/sv/hur/spar", "sv/hur/spar/index"],
   ] as const) {
     const res = await page(path, { headers: { "accept-language": "sv-SE,sv;q=0.9" } });
     assert.equal(res.status, 200, path);
@@ -266,7 +266,7 @@ test("a trailing slash and the old addresses redirect to the page", async () => 
     ["/about/", "/about"],
     ["/sv/", "/sv"],
     ["/sv/om/?q=1", "/sv/om?q=1"],
-    ["/sv/sa-fungerar-det/lamnas-kvar/", "/sv/sa-fungerar-det/lamnas-kvar"],
+    ["/sv/hur/spar/", "/sv/hur/spar"],
     ["/technical", "/how"],
     ["/technical/", "/how"],
     ["/secret", "/send/secret"],

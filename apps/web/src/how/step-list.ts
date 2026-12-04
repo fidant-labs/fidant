@@ -2,7 +2,6 @@
 // main script can name the /how pages without loading them.
 
 import type { Technical } from "../i18n/en.ts";
-import type { Messages } from "../i18n/site-en.ts";
 import type { ArtId } from "./Drawing.tsx";
 
 type Modes = Technical["modes"];
@@ -13,11 +12,14 @@ type Modes = Technical["modes"];
  * word list.
  */
 export type Block =
-  | { section: keyof Technical["sections"]; art?: ArtId }
+  | {
+      section: keyof Technical["sections"];
+      art?: ArtId;
+    }
   | {
       [G in keyof Modes]: { modes: G; cards: ReadonlyArray<keyof Modes[G]["items"] & ArtId> };
     }[keyof Modes]
-  | { table: "protect" | "data" | "linkRisks" }
+  | { table: "protect" | "data" }
   | { glossary: true }
   | { explorer: true };
 
@@ -28,30 +30,39 @@ export const STEPS = [
     slug: "file",
     art: "stays",
     detail: [
-      { section: "parts", art: "parts" },
-      { modes: "send", cards: ["file", "secret"] },
-      { section: "secret" },
-      { section: "slack" },
-      { section: "command" },
+      { section: "onComputer", art: "keys" },
+      { section: "sentFile", art: "file" },
     ],
+    more: ["architecture"],
+  },
+  {
+    id: "secret",
+    slug: "secret",
+    art: "secret",
+    detail: [{ section: "onComputerSecret", art: "keys" }, { section: "sentSecret" }],
+    more: ["sharing-secrets"],
   },
   {
     id: "encryption",
     slug: "encryption",
     art: "layers",
-    detail: [{ section: "keys", art: "keys" }, { section: "layers" }],
+    detail: [
+      { section: "encLocks" },
+      { section: "encKey", art: "keys" },
+      { section: "encChanged", art: "frames" },
+    ],
+    more: ["keys"],
   },
   {
     id: "link",
     slug: "link",
     art: "link",
     detail: [
-      { modes: "link", cards: ["link"] },
-      { section: "link" },
-      { table: "linkRisks" },
-      { section: "recipients", art: "recipients" },
-      { section: "request" },
+      { section: "linkParts" },
+      { section: "linkPerPerson", art: "recipients" },
+      { section: "linkWho", art: "keys" },
     ],
+    more: ["recipients"],
   },
   { id: "open", slug: "connect", art: "open", detail: [{ section: "signal", art: "signal" }] },
   {
@@ -92,10 +103,12 @@ export const STEPS = [
   },
   { id: "tech", slug: "tech", art: "parts", detail: [{ glossary: true }] },
 ] as const satisfies ReadonlyArray<{
-  id: keyof Messages["how"]["sections"];
+  id: keyof Technical["how"]["sections"];
   slug: string;
   art: ArtId;
   detail: ReadonlyArray<Block>;
+  /** The Details pages to read more on, linked at the end of the step's page. */
+  more?: ReadonlyArray<DetailPage["slug"]>;
 }>;
 
 export type Step = (typeof STEPS)[number];
@@ -105,3 +118,45 @@ export function howStep(path: string): Step | undefined {
   const slug = /^\/how\/([a-z]+)\/?$/.exec(path)?.[1];
   return STEPS.find((step) => step.slug === slug);
 }
+
+/**
+ * The Details pages: the full technical text of the sections that the step pages only summarise
+ * as lists. English URL slug (the Swedish one is in SWEDISH_PATHS), the sections in order, and a drawing for each.
+ */
+export const DETAILS = [
+  { slug: "architecture", sections: [{ section: "parts", art: "parts" }] },
+  { slug: "sharing-secrets", sections: [{ section: "secret", art: "secret" }] },
+  {
+    slug: "recipients",
+    sections: [
+      { section: "link", art: "link" },
+      { section: "recipients", art: "recipients" },
+      { section: "request" },
+    ],
+  },
+  {
+    slug: "keys",
+    sections: [
+      { section: "keys", art: "keys" },
+      { section: "layers", art: "layers" },
+    ],
+  },
+] as const satisfies ReadonlyArray<{
+  slug: string;
+  sections: ReadonlyArray<{ section: keyof Technical["sections"]; art?: ArtId }>;
+}>;
+
+export type DetailPage = (typeof DETAILS)[number];
+
+/** The pages in the side menu of /how and the pages under it, by English path, in groups. Previous and next follow this order. */
+export const DOCS = {
+  start: ["/how", "/how/send", "/how/request"],
+  apps: ["/how/slack", "/how/cli"],
+  depth: ["/how/overview", ...STEPS.map((step) => `/how/${step.slug}`)],
+  details: DETAILS.map((page) => `/how/${page.slug}`),
+} as const;
+
+/** The docs pages under /how that are no step: the Send and Request guides, the Slack app's and the command's pages, the steps' overview and the Details pages. */
+export const DOC_PAGE = new RegExp(
+  `^/how/(send|request|slack|cli|overview|${DETAILS.map((page) => page.slug).join("|")})/?$`,
+);
