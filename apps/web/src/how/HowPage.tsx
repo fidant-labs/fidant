@@ -1,59 +1,140 @@
-import type { ComponentChildren } from "preact";
+import { cn } from "cn";
+import { buttonVariants } from "#components/ui/button";
+import { CliDocs } from "../cli/CliDocs.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
-import { display, Link } from "../ui.tsx";
+import { technicalText } from "../i18n/texts.ts";
+import { SlackDocs } from "../slack/SlackDocs.tsx";
+import { display, Link, SECRET_HREF } from "../ui.tsx";
+import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
-import { howStep, STEPS, type Step } from "./step-list.ts";
-import { Detail } from "./steps.tsx";
+import { DETAILS, type DetailPage, DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
+import { Detail, detailHeadings, FullText } from "./steps.tsx";
 
 const link = "rounded-sm font-medium underline underline-offset-4";
 
-/** /how, or one step of it with its technical detail when the path names one. */
+/** /how, one of its docs pages, or one step of /how with its technical detail when the path names one. */
 export function HowPage({ path }: { path: string }) {
+  const page = DOC_PAGE.exec(path)?.[1];
+  if (page === "send" || page === "request") {
+    return <GuidePage key={page} page={page} />;
+  }
+  if (page === "slack") {
+    return <SlackDocs />;
+  }
+  if (page === "cli") {
+    return <CliDocs />;
+  }
+  if (page === "overview") {
+    return <Overview />;
+  }
+  const detail = DETAILS.find(({ slug }) => slug === page);
+  if (detail) {
+    return <DetailsPage key={detail.slug} page={detail} />;
+  }
   const step = howStep(path);
-  return step ? <StepPage key={step.slug} step={step} /> : <Overview />;
+  return step ? <StepPage key={step.slug} step={step} /> : <IntroPage />;
 }
 
-/** The page frame for /how and its steps: the menu of steps on the left, the content on the right. */
-function HowLayout({ current, children }: { current?: Step; children: ComponentChildren }) {
-  const { t } = useI18n();
-  const h = t.how;
-  const main = useRevealDrawings();
-  const item = (href: string, label: string, here: boolean) => (
-    <li key={href}>
-      <Link
-        href={href}
-        aria-current={here ? "page" : undefined}
-        class={`-ml-px block border-l-2 py-1.5 pl-4 ${here ? "border-foreground font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-      >
-        {label}
-      </Link>
-    </li>
-  );
-
+/** /how: what Fidant is, in a few plain sentences, for someone who has just heard of it. */
+function IntroPage() {
+  const { intro } = technicalText(useI18n().lang).how;
   return (
-    <main
-      ref={main}
-      class="mx-auto max-w-6xl px-4 pt-28 pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:pt-36"
+    <DocsLayout href="/how" headings={intro.sections}>
+      <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>
+        {intro.title}
+      </h1>
+      <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{intro.lede}</p>
+      <p class="mt-8 flex flex-wrap gap-3">
+        <Link href="/send/file" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
+          {intro.send}
+        </Link>
+        <Link
+          href={SECRET_HREF}
+          class={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-12 px-6 text-base")}
+        >
+          {intro.secret}
+        </Link>
+      </p>
+      {intro.sections.map(({ id, heading, body }) => (
+        <DrawnSection key={id} id={id} heading={heading}>
+          <Paragraphs body={body} />
+        </DrawnSection>
+      ))}
+    </DocsLayout>
+  );
+}
+
+/** A Details page: the full technical text of sections whose step pages give only a short answer. */
+function DetailsPage({ page }: { page: DetailPage }) {
+  const { lang } = useI18n();
+  const { sections, how } = technicalText(lang);
+  const { title, lede } = how.detailPages[page.slug];
+  const content = useRevealDrawings();
+  return (
+    <DocsLayout
+      href={`/how/${page.slug}`}
+      headings={page.sections.map(({ section }) => ({
+        id: section,
+        heading: sections[section].heading,
+      }))}
+      contentRef={content}
     >
-      <nav aria-label={h.steps} class="mb-10 lg:mb-0">
-        <ol class="m-0 list-none border-l border-border p-0 text-[0.95rem] lg:sticky lg:top-28">
-          {item("/how", h.overview, current === undefined)}
-          {STEPS.map((step, i) =>
-            item(`/how/${step.slug}`, `${i + 1}. ${h.nav[step.id]}`, step === current),
-          )}
-        </ol>
-      </nav>
-      <div>{children}</div>
-    </main>
+      <h1 class={`${display} max-w-3xl text-[2.4rem] leading-[1.05] sm:text-[3.2rem]`}>{title}</h1>
+      <p class="mt-6 max-w-2xl text-[1.1rem] text-muted-foreground">{lede}</p>
+      {page.sections.map((part) => (
+        <DrawnSection
+          key={part.section}
+          id={part.section}
+          art={"art" in part ? part.art : undefined}
+          heading={sections[part.section].heading}
+        >
+          <FullText section={sections[part.section]} />
+        </DrawnSection>
+      ))}
+    </DocsLayout>
+  );
+}
+
+/**
+ * /how/send and /how/request: the short versions, for someone who just wants to send something
+ * or ask someone for a file. The request guide links the Details page with the rest, but not the
+ * Ask for a file page, which no page links to until a sender can answer it (decision 0084).
+ */
+function GuidePage({ page }: { page: "send" | "request" }) {
+  const how = technicalText(useI18n().lang).how;
+  const guide = how[page];
+  return (
+    <DocsLayout href={`/how/${page}`} headings={guide.sections}>
+      <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[3.4rem]`}>
+        {guide.title}
+      </h1>
+      <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{guide.lede}</p>
+      {guide.sections.map(({ id, heading, body }) => (
+        <DrawnSection key={id} id={id} heading={heading}>
+          <Paragraphs body={body} />
+        </DrawnSection>
+      ))}
+      {page === "request" && (
+        <p class="mt-12 border-t border-border pt-8 text-[1.05rem]">
+          <Link href="/how/recipients#request" class={link}>
+            {how.readMoreIn(how.detailPages.recipients.title)}
+          </Link>
+        </p>
+      )}
+    </DocsLayout>
   );
 }
 
 function Overview() {
-  const { t } = useI18n();
-  const h = t.how;
+  const h = technicalText(useI18n().lang).how;
+  const content = useRevealDrawings();
 
   return (
-    <HowLayout>
+    <DocsLayout
+      href="/how/overview"
+      headings={STEPS.map(({ id }) => ({ id, heading: h.sections[id].heading }))}
+      contentRef={content}
+    >
       <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>{h.title}</h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{h.lede}</p>
       {STEPS.map(({ id, slug, art }) => {
@@ -78,19 +159,23 @@ function Overview() {
           </Link>
         </p>
       </div>
-    </HowLayout>
+    </DocsLayout>
   );
 }
 
 /** One step: the step from /how, then its technical detail. */
 function StepPage({ step }: { step: Step }) {
-  const { t } = useI18n();
-  const h = t.how;
-  const { heading, body } = h.sections[step.id];
-  const next = STEPS[STEPS.indexOf(step) + 1];
+  const { lang } = useI18n();
+  const how = technicalText(lang).how;
+  const { heading, body } = how.sections[step.id];
+  const content = useRevealDrawings();
 
   return (
-    <HowLayout current={step}>
+    <DocsLayout
+      href={`/how/${step.slug}`}
+      headings={detailHeadings(step, technicalText(lang), lang)}
+      contentRef={content}
+    >
       <section
         aria-labelledby="step-heading"
         class="sm:grid sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center sm:gap-x-8 md:grid-cols-[minmax(0,1fr)_15rem] md:gap-x-12"
@@ -111,14 +196,15 @@ function StepPage({ step }: { step: Step }) {
         </div>
       </section>
       <Detail step={step} />
-      {next && (
-        <p class="mt-12 border-t border-border pt-12 text-[1.1rem]">
-          {h.next}:{" "}
-          <Link href={`/how/${next.slug}`} class={link}>
-            {h.sections[next.id].heading}
-          </Link>
+      {"more" in step && (
+        <p class="mt-12 border-t border-border pt-8 text-[1.05rem]">
+          {step.more.map((slug) => (
+            <Link key={slug} href={`/how/${slug}`} class={`${link} mr-6 inline-block`}>
+              {how.readMoreIn(how.detailPages[slug].title)}
+            </Link>
+          ))}
         </p>
       )}
-    </HowLayout>
+    </DocsLayout>
   );
 }

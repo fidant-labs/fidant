@@ -102,7 +102,7 @@ test("a page's path gets its file under pages/, and the Swedish ones are under p
     ["/send", "/pages/send/index.html"],
     ["/how/traces?x=1", "/pages/how/traces/index.html"],
     ["/sv", "/pages/sv/index.html"],
-    ["/sv/sa-fungerar-det/lamnas-kvar", "/pages/sv/sa-fungerar-det/lamnas-kvar/index.html"],
+    ["/sv/hur/spar", "/pages/sv/hur/spar/index.html"],
     ["/se%6Ed", "/pages/send/index.html"],
     ["/a", "/pages/a/index.html"],
     ["/sv/a", "/pages/sv/a/index.html"],

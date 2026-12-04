@@ -36,8 +36,26 @@ test("/how loads its technical text in the page's language, and a switch loads t
   await started(page);
   expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en"]);
   await choose(page, "Language", "Svenska");
-  await expect(page.locator("#keys-heading")).toHaveText("Nycklar");
+  await expect(page.locator("#encKey-heading")).toHaveText("Var nyckeln kommer ifrån");
   expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en", "site-sv", "sv"]);
+});
+
+test("a /how page's own text loads only on that page, in the page's language", async ({ page }) => {
+  const scripts = ownScripts(page);
+  await page.goto("/how/encryption");
+  await started(page);
+  expect([...scripts].sort()).toEqual(["HowPage", "en", "site-en"]);
+  await page
+    .getByRole("navigation", { name: "Documentation" })
+    .getByRole("link", { name: "Traces", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/how\/traces$/);
+  await expect.poll(() => scripts.includes("traces-en")).toBe(true);
+  expect(scripts.filter((name) => /^(cli|glossary|protect)-/.test(name))).toEqual([]);
+  expect(scripts.filter((name) => name.startsWith("traces"))).toEqual(["traces-en"]);
+  await choose(page, "Language", "Svenska");
+  await expect.poll(() => scripts.includes("traces-sv")).toBe(true);
+  expect(scripts.filter((name) => /^(cli|glossary|protect)-/.test(name))).toEqual([]);
 });
 
 test("each page's script loads when the visitor first opens that page", async ({ page }) => {
@@ -48,7 +66,7 @@ test("each page's script loads when the visitor first opens that page", async ({
   await expect(shown(page)).toHaveText("Send a file");
   expect(scripts).toEqual(["site-en", "SendPage"]);
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
-  await expect(shown(page)).toHaveText("How it works");
+  await expect(shown(page)).toHaveText("What Fidant is");
   expect([...scripts].sort()).toEqual(["HowPage", "SendPage", "en", "site-en"]);
   await page.goBack();
   await expect(shown(page)).toHaveText("Send a file");
@@ -84,11 +102,11 @@ test("moving between pages keeps the last page on screen until the next one's sc
   await page.goBack();
   await expect(shown(page)).toHaveText("Send a file only the recipient can open.");
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
-  await expect(shown(page)).toHaveText("How it works");
+  await expect(shown(page)).toHaveText("What Fidant is");
   await page.goBack();
   await expect(shown(page)).toHaveText("Send a file only the recipient can open.");
   await page.goForward();
-  await expect(shown(page)).toHaveText("How it works");
+  await expect(shown(page)).toHaveText("What Fidant is");
   expect(
     await page.evaluate(() => (window as unknown as { emptyFrames: string[] }).emptyFrames),
   ).toEqual([]);
@@ -100,7 +118,7 @@ for (const path of [
   "/how/encryption",
   "/how/traces",
   "/send/file",
-  "/sv/sa-fungerar-det/kryptering",
+  "/sv/hur/kryptering",
   "/sv/skicka/hemlighet",
 ]) {
   test(`the app takes over ${path} as it was sent, without changing what it shows`, async ({
@@ -167,7 +185,7 @@ test("a page whose script fails to load opens as a full page load instead", asyn
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
   await expect(page).toHaveURL(/\/how$/);
   // The page the server sent, which shows even though its script still can't load.
-  await expect(page.locator("main h1")).toHaveText("How it works");
+  await expect(page.locator("main h1")).toHaveText("What Fidant is");
   expect(await page.evaluate(() => "notReloaded" in window)).toBe(false);
 });
 
