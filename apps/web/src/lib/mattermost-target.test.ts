@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { en } from "../i18n/site-en.ts";
+import { sv } from "../i18n/site-sv.ts";
 import { mattermostPostUrl, mattermostTarget } from "./mattermost-target.ts";
 import { slackTarget, TARGET_LIFE_MS } from "./slack-target.ts";
 
@@ -120,5 +123,45 @@ test("an emailed or malformed link opens no plugin page", () => {
     "not a link",
   ]) {
     assert.equal(mattermostPostUrl(target, "en", link), undefined, link);
+  }
+});
+
+type Vector = {
+  site: string;
+  token: string;
+  seconds: number;
+  channel: string;
+  target: string;
+  lang: "en" | "sv";
+  link: string;
+  fragment: string;
+  message: string;
+};
+const vectors: Record<string, Vector> = JSON.parse(
+  readFileSync(new URL("../../../mattermost/testdata/m1.json", import.meta.url), "utf8"),
+);
+
+test("the plugin's m1 vector parses, and its fragment and line are what the page sends and copies", () => {
+  for (const [name, v] of Object.entries(vectors)) {
+    const at = v.seconds * 1000;
+    const expected = {
+      service: "mattermost" as const,
+      site: v.site,
+      host: new URL(v.site).host,
+      token: v.token,
+      channel: v.channel,
+      until: at + TARGET_LIFE_MS,
+    };
+    assert.deepEqual(
+      mattermostTarget(`#chat.${v.target}`, at),
+      v.channel === "" ? undefined : expected,
+      name,
+    );
+    assert.equal(
+      mattermostPostUrl(expected, v.lang, v.link),
+      `${v.site}/plugins/se.fidant/post#${v.fragment}`,
+      name,
+    );
+    assert.equal(`${{ en, sv }[v.lang].send.chatLine}\n${v.link}`, v.message, name);
   }
 });
