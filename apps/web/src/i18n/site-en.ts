@@ -461,12 +461,16 @@ export const en = {
       tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
       local:
         "The file from the fidant command didn't arrive. Run the command again, or choose the file here.",
+      localBlocked:
+        "This page couldn't reach the fidant command on this computer. Your browser may have blocked it: if it asked whether this site may access other apps and services on this device and you chose Block, running the command again doesn't help until you allow it. In Chrome, click the icon to the left of the address and set Local network access to Allow. Firefox asks again on the next try, unless you told it to remember your choice; then remove that choice from the icon to the left of the address. Stop the command, then run it again, or choose the file here.",
       localLost:
         "The fidant command stopped, so the file it handed over can't be sent any more. Run the command again, or choose the file here.",
       localSafari:
         "Safari can't take a file from the fidant command. Stop the command, then choose the file here, or run it again without --browser to send it from the terminal.",
     },
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
+    fromCommand:
+      "Getting the file from the fidant command… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
     preparing: "Getting the file ready…",
     readFailed: "Couldn't read the file. Choose it again.",
     hashPending: "Not ready yet",
