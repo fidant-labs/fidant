@@ -341,7 +341,7 @@ test("--help lists every exit code", async () => {
 test("a bad FIDANT_TEST_* setting is refused before the server is checked", async () => {
   for (const env of [
     { FIDANT_TEST_STALL_MS: "0" },
-    { FIDANT_TEST_BIND_ADDRESS: "0.0.0.0" },
+    { FIDANT_TEST_SETUP_TIMEOUT_MS: "60001" },
     { FIDANT_TEST_STALL_MS: "100", FIDANT_TEST_TYPO: "1" },
   ]) {
     const result = await run(["-y", "--print-links", ...UNREACHABLE, main], undefined, env);
@@ -361,8 +361,6 @@ test("an unknown FIDANT_TEST_* name alone is ignored", async () => {
 
 test("good FIDANT_TEST_* settings let the command go on to the server check", async () => {
   const result = await run(["-y", "--print-links", ...UNREACHABLE, main], undefined, {
-    FIDANT_TEST_BIND_ADDRESS: "127.0.0.1",
-    FIDANT_TEST_DROP_REMOTE: "direct",
     FIDANT_TEST_STALL_MS: "100",
     FIDANT_TEST_SETUP_TIMEOUT_MS: "5000",
   });
@@ -390,7 +388,7 @@ test("--help names no test setting", async () => {
       resolve(stdout),
     );
   });
-  assert.doesNotMatch(result, /FIDANT_TEST|bind address|STALL_MS|SETUP_TIMEOUT/i);
+  assert.doesNotMatch(result, /FIDANT_TEST|STALL_MS|SETUP_TIMEOUT/i);
 });
 
 const NEEDS_FLAG =

@@ -597,6 +597,10 @@ export const sv: { technical: Technical } = {
               "",
               "Om någon lade till vår Slack-app från fidant.se: Slacks engångskod, som den skickar tillbaka till Slack en gång med appens egen hemlighet, och Slacks svar, som innehåller arbetsytans token, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Den läser bara om installationen lyckades, sparar och loggar inget av det och kastar båda när den har svarat, inom ungefär 5 sekunder.",
             ],
+            [
+              "",
+              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: länkens ID och sidans försöks-ID medan dess anslutning är öppen, och hur många sidor som väntar från dess adress.",
+            ],
           ],
         },
         cdn: {
@@ -687,6 +691,10 @@ export const sv: { technical: Technical } = {
             [
               "",
               "Om någon lade till vår Slack-app från fidant.se: en rad om att den lades till eller inte, och när, utan något annat.",
+            ],
+            [
+              "",
+              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: en rad om att den väntar, med länkens 6 första tecken. Stängs sidan innan avsändaren ansluter säger ingen rad det.",
             ],
           ],
         },
