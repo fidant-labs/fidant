@@ -463,12 +463,15 @@ export const en = {
         "The file from the fidant command didn't arrive. Run the command again, or choose the file here.",
       localLost:
         "The fidant command stopped, so the file it handed over can't be sent any more. Run the command again, or choose the file here.",
+      localLostLinks:
+        "The fidant command stopped, so the file it handed over can't be sent any more, and links that haven't got it no longer work. Run the command again, or remove everyone and choose the file here.",
       localSafari:
         "Safari can't take a file from the fidant command. Stop the command, then choose the file here, or run it again without --browser to send it from the terminal.",
     },
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
     preparing: "Getting the file ready…",
     readFailed: "Couldn't read the file. Choose it again.",
+    lostLink: "The file can't be sent any more, so this link no longer works.",
     hashPending: "Not ready yet",
     locked: "Remove everyone to change your name or file.",
     newSend: "Send a new file or secret",

@@ -81,6 +81,7 @@ const mail =
     ...(marked ? { mark: "preview" } : { fresh: createLink(location.origin) }),
   });
 const serverLost: Step = () => ({ type: "server-lost" });
+const fileLost: Step = () => ({ type: "file-lost" });
 const turnUp: Step = (linkId) => ({ type: "turn-up", linkId, attempt: ATTEMPT });
 
 const OPEN = [joined(), on("channel-open"), path("direct")];
@@ -211,10 +212,13 @@ export const STATES: readonly DevState[] = [
   send("File name not allowed", () => ({ fileError: "unsafe" })),
   send("File name too long", () => ({ fileError: "tooLong" })),
   send("File too big", () => ({ fileError: "tooBig" })),
-  send("File from the fidant command lost", () => ({
-    file: FILE,
-    hash: { status: "failed" },
-    fileError: "localLost",
+  send("File from the fidant command lost", () => ({ fileError: "localLost" })),
+  send("File from the fidant command lost after links", () => ({
+    sender: build([
+      { name: "Anna", steps: DELIVERED },
+      { name: "Erik", steps: [fileLost] },
+    ]),
+    fileError: "localLostLinks",
   })),
   send("Form errors", () => ({
     file: FILE,

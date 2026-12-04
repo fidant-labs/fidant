@@ -6,8 +6,8 @@
 // - On mount, connect to the signaling server and host every link ID on the
 //   list, with whether recipients may use our TURN relay and the links the
 //   sender allowed it for (`turnLinks`); re-host the full
-//   list whenever the hosted links change (an add, a remove, a new send, a link the check locked, or a
-//   link replaced after a refused email), whenever the allowed links change, every change of
+//   list whenever the hosted links change (an add, a remove, a new send, a link the check locked, the
+//   links a lost handed file stopped, or a link replaced after a refused email), whenever the allowed links change, every change of
 //   the relay checkbox and every reconnect, and again REHOST_AFTER_MS after `already-hosted` while
 //   the server still holds the old socket. A `bad-message` on a socket that got `turnLinks` is
 //   taken as a server from before 0036 refusing them: reducer `grants-refused` drops every
@@ -670,8 +670,8 @@ export function SendPage({
     for (const effect of next.effects) {
       runEffect(effect);
     }
-    // Adding, removing, a new send, a check locking a link or a refused email replacing a link
-    // changes what to host, and a delivery ends a grant. A `host` effect already sent it.
+    // Adding, removing, a new send, a check locking a link, a lost handed file or a refused email
+    // replacing a link changes what to host, and a delivery ends a grant. A `host` effect already sent it.
     if (hosting(next.state) !== hosted && !next.effects.some((e) => e.type === "host")) {
       host();
     }
@@ -1036,11 +1036,15 @@ export function SendPage({
         ) {
           if (choose(taken)) {
             heldRef.current = taken;
-            // The command stopped while the page held the file: reads fail from here on, so the
-            // hash shows as failed and each transfer under way fails as on any unreadable file.
+            // The command stopped while the page held the file: reads fail from here on. The page
+            // lets go of the file, so nobody can be added, and reducer `file-lost` fails every link
+            // that hasn't got it, so the next host leaves them out.
             taken.onLost(() => {
               if (heldRef.current === taken) {
-                setFileError("localLost");
+                const linked = senderRef.current.recipients.length > 0;
+                prepare(undefined);
+                setFileError(linked ? "localLostLinks" : "localLost");
+                dispatchRef.current({ type: "file-lost" });
               }
             });
           } else {

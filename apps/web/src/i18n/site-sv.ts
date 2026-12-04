@@ -416,12 +416,15 @@ export const sv: Messages = {
       local: "Filen från kommandot fidant kom inte fram. Kör kommandot igen, eller välj filen här.",
       localLost:
         "Kommandot fidant avslutades, så filen det lämnade över kan inte skickas längre. Kör kommandot igen, eller välj filen här.",
+      localLostLinks:
+        "Kommandot fidant avslutades, så filen det lämnade över kan inte skickas längre, och länkar som inte har fått den fungerar inte längre. Kör kommandot igen, eller ta bort alla mottagare och välj filen här.",
       localSafari:
         "Safari kan inte ta emot en fil från kommandot fidant. Stoppa kommandot och välj sedan filen här, eller kör det igen utan --browser för att skicka filen från terminalen.",
     },
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
     preparing: "Gör i ordning filen…",
     readFailed: "Det gick inte att läsa filen. Välj den igen.",
+    lostLink: "Filen kan inte skickas längre, så den här länken fungerar inte längre.",
     hashPending: "Inte klar än",
     locked: "Ta bort alla mottagare för att ändra ditt namn eller din fil.",
     newSend: "Skicka ny fil eller hemlighet",
