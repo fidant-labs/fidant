@@ -22,7 +22,7 @@ export const SHARE_ICON_PNG_BASE64 =
  * as its parent is gone. The picker needs an NSArray: a JS array gives it an empty menu. The link
  * goes in an NSPreviewRepresentingActivityItem with SHARE_TITLE and SHARE_ICON_PNG_BASE64, so
  * the menu draws its card from them and fetches nothing: given the bare NSURL, macOS fetched the
- * link's page (without its fragment) to draw the card as soon as the menu opened (0080). The two
+ * link's page (without its fragment) to draw the card as soon as the menu opened (0081). The two
  * constants go in as JSON string literals; neither holds a backslash or a backtick.
  */
 export const SHARE_SCRIPT = String.raw`ObjC.import("AppKit");

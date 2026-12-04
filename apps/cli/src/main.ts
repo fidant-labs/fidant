@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // fidant <file>: sends the file itself over WebRTC, from a menu in an interactive
 //   terminal (menu.ts, FID-522) or, with --print-links, with one link printed on stdout, or one
-//   name<TAB>link line per --to (send.ts, 0070). Without the menu and without --print-links it
-//   prints nothing and stops (0061).
+//   name<TAB>link line per --to (send.ts, 0070), and with --to on a terminal + adds one while it
+//   runs (add-keys.ts, 0080). Without the menu and without --print-links it prints nothing and
+//   stops (0061).
 // fidant --secret: sends a secret text the same two ways (FID-536). The secret comes from a
 //   pipe, read to its end, or from a hidden prompt on the terminal (secret-input.ts), never
 //   from an argument, which would land in the shell's history and the process list. A piped
@@ -40,7 +41,8 @@ to whoever opens it first.
 
 Options:
   --to <name>          Add a recipient (repeat for more); without the menu,
-                       needs --print-links
+                       needs --print-links. With --print-links and a
+                       terminal, + adds one while it runs
   --from <name>        Your name, shown to each recipient (not verified)
   --relay              Allow our relay whenever a direct connection fails
                        (without it, the menu asks per link)
@@ -402,6 +404,18 @@ if (sending) {
   }
   const { runSend } = await import("./send-command.ts");
   const what = "text" in input ? { text: input.text } : { path: input.path };
+  // + adds a recipient while the run goes on (0080), read only from a terminal on stdin with
+  // the Name: line on a terminal on stderr, with --to names, and only in the terminal's
+  // foreground, where raw mode can't stop the job. Otherwise stdin is never touched. A typed
+  // secret's prompt has given the terminal back by now.
+  const { isForeground } = await import("./foreground.ts");
+  const keys =
+    names.length > 0 &&
+    process.stdin.isTTY === true &&
+    process.stderr.isTTY === true &&
+    isForeground(process.pid)
+      ? process.stdin
+      : undefined;
   process.exit(
     await runSend({
       ...what,
@@ -411,6 +425,7 @@ if (sending) {
       relay,
       from,
       names,
+      ...(keys && { keys }),
       ...(sender && { sender }),
     }),
   );

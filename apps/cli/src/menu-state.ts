@@ -109,6 +109,16 @@ const isChar = (key: Key, char: string) => typeof key === "object" && key.char =
 /** a, or + as the "+ Add recipient" row shows (0061). */
 const isAdd = (key: Key) => isChar(key, "a") || isChar(key, "+");
 
+/**
+ * The character a key types into a name, or "" for none: printable characters only, so
+ * control and format characters (Cc, Cf: Tab, a line break, an escape, a bidi override)
+ * never reach a name. Shared with the Name: line (name-line.ts).
+ */
+export function typedChar(key: Key): string {
+  const char = key === "space" ? " " : typeof key === "object" ? key.char : "";
+  return /^[^\p{Cc}\p{Cf}]$/u.test(char) ? char : "";
+}
+
 function clean(name: string): string {
   return name.replace(/\s+/g, " ").trim();
 }
@@ -146,14 +156,13 @@ function typing(state: MenuState, key: Key): MenuUpdate {
       commands: [],
     };
   }
-  const char = key === "space" ? " " : typeof key === "object" ? key.char : "";
-  // Printable characters only; control characters never reach a name. The
-  // sender's name stops where the page's field does, in UTF-16 units.
+  const char = typedChar(key);
+  // The sender's name stops where the page's field does, in UTF-16 units.
   const full =
     state.field === "from"
       ? editing.length + char.length > MAX_FROM_LENGTH
       : [...editing].length >= MAX_NAME;
-  if (!/^[^\p{Cc}\p{Cf}]$/u.test(char) || full) {
+  if (!char || full) {
     return { state, commands: [] };
   }
   return { state: { ...state, editing: editing + char }, commands: [] };
