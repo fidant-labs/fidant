@@ -9,6 +9,8 @@
 //   from an argument, which would land in the shell's history and the process list. A piped
 //   secret holds stdin, so it never gets the menu, and needs --print-links.
 // fidant --browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
+// fidant --answer <request link> <file> (or --secret): sends to the page that made the request
+//   link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to stderr.
 
 import { fstatSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
@@ -27,8 +29,14 @@ import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./sec
 import { fromProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
+/** --wait's default in minutes; answering a request waits less, since its page is already open. */
+const WAIT_MINUTES = "10";
+const ANSWER_WAIT_MINUTES = "2";
+
 const usage = `Usage: fidant [options] <file>
        fidant [options] --secret
+       fidant [options] --answer <request link> <file>
+       fidant [options] --answer <request link> --secret
 
 Sends the file, or a secret text, straight from this machine to each
 recipient's browser.
@@ -57,6 +65,11 @@ Options:
                        open it. Only into a pipe or a file, never onto a
                        terminal; in CI (CI set), only into a file
   -y, --no-interactive Don't open the menu (needs --print-links)
+  --answer <link>      Send to the page that made this request link
+                       (https://fidant.se/a/...), with no menu and no link
+                       printed. Prints the key fingerprint on stderr: it
+                       must match the one the request page shows. Not with
+                       --to, --print-links or --browser
   --browser            Open Fidant's send page with the file chosen instead
                        (not in Safari, which can't take it). The page reads
                        the file from the command: keep the command running
@@ -68,8 +81,9 @@ Options:
   --wait <min>         Minutes to wait for a recipient to start the download
                        without the menu, or for the page to take the file with
                        --browser, after which the command keeps running until
-                       the send page is done with the file (default 10; at
-                       least 1 second, at most 35791 minutes)
+                       the send page is done with the file (default ${WAIT_MINUTES},
+                       with --answer ${ANSWER_WAIT_MINUTES}; at least 1 second, at most
+                       35791 minutes)
   --no-open            With --browser: print the address instead of opening it
   -V, --version        Show the version
   -h, --help           Show this help
@@ -78,7 +92,8 @@ Exit status:
   ${String(EXIT.delivered).padEnd(6)}Done: each recipient's checksum matched. With --browser, the
         page took the file and then let go of it; in the menu, quit with
         every recipient's checksum matched
-  ${String(EXIT.error).padEnd(6)}Any other error
+  ${String(EXIT.error).padEnd(6)}Any other error, as with --answer when --wait ran out while
+        another sender had the request
   ${String(EXIT.usage).padEnd(6)}A bad or conflicting option or argument
   ${String(EXIT.declined).padEnd(6)}A recipient declined (without the menu)
   ${String(EXIT.failed).padEnd(6)}A transfer failed, as on a checksum mismatch (without the menu)
@@ -136,6 +151,7 @@ function parse() {
         secret: { type: "boolean" },
         "no-interactive": { type: "boolean", short: "y" },
         "print-links": { type: "boolean" },
+        answer: { type: "string" },
         browser: { type: "boolean" },
         "no-open": { type: "boolean" },
         help: { type: "boolean", short: "h" },
@@ -175,6 +191,17 @@ if (!secret && positionals.length !== 1) {
 if (!values.browser && values["no-open"]) {
   usageError("--no-open only applies with --browser.");
 }
+if (values.answer !== undefined) {
+  // The request page made the link and opens no other: these would have nothing to act on.
+  // linkOutput refuses --print-links.
+  const conflicts = [values.to && "--to", values.browser && "--browser"].filter(Boolean);
+  if (conflicts.length > 0) {
+    usageError(
+      `${conflicts.join(", ")} can't be used with --answer: it sends only to the page that made the request.`,
+    );
+  }
+}
+
 if (values.browser) {
   // The send page chooses these itself; taking them here would silently drop them.
   const ignored = [
@@ -210,7 +237,25 @@ if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
   usageError("--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal");
 }
 
-const waitMs = waitMilliseconds(values.wait ?? "10");
+// The request link, checked before anything is read or sent. It holds only the page's public
+// key, no secret, but is still never printed.
+let request: import("@fidant/transfer/request").RequestLink | undefined;
+if (values.answer !== undefined) {
+  const { parseRequestLink } = await import("@fidant/transfer/request");
+  request = parseRequestLink(values.answer);
+  if (!request) {
+    usageError(
+      "--answer takes a request link as the request page shows it, like https://fidant.se/a/<id>#<key>.",
+    );
+  }
+  if (request.origin !== origin) {
+    usageError(
+      `The request link is for ${request.origin}, not ${origin}: pass --origin ${request.origin} to answer it.`,
+    );
+  }
+}
+
+const waitMs = waitMilliseconds(values.wait ?? (request ? ANSWER_WAIT_MINUTES : WAIT_MINUTES));
 if (waitMs === undefined) {
   usageError("--wait must be at least 1 second and at most 35791 minutes");
 }
@@ -233,6 +278,7 @@ const output = linkOutput({
   printLinks: values["print-links"] ?? false,
   noInteractive: values["no-interactive"] ?? false,
   browser: values.browser ?? false,
+  answer: request !== undefined,
   stdinTTY: process.stdin.isTTY === true,
   stdoutTTY: process.stdout.isTTY === true,
   stdoutIsFile: stdoutIsFile(),
@@ -407,6 +453,12 @@ if (sending) {
   }
   const { runSend } = await import("./send-command.ts");
   const what = "text" in input ? { text: input.text } : { path: input.path };
+  // The job's key pair for this request, made once, after the floor check and before any host.
+  let answer: import("@fidant/transfer/request").RequestAnswer | undefined;
+  if (request) {
+    const { answerRequest } = await import("@fidant/transfer/request");
+    answer = await answerRequest(request);
+  }
   // + adds a recipient while the run goes on (0080), read only from a terminal on stdin with
   // the Name: line on a terminal on stderr, with --to names, and only in the terminal's
   // foreground, where raw mode can't stop the job. Otherwise stdin is never touched. A typed
@@ -428,6 +480,7 @@ if (sending) {
       relay,
       from,
       names,
+      ...(answer && { answer }),
       ...(keys && { keys }),
       ...(sender && { sender }),
     }),

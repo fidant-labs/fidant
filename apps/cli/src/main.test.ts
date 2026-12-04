@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { createRequest } from "@fidant/transfer/request";
 import { EXIT } from "./exit-codes.ts";
 import { REFUSALS } from "./file-problem.ts";
 
@@ -539,4 +540,65 @@ test("--browser goes on when the floor check can't reach the origin", async () =
   const result = await run(["--browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main]);
   assert.match(result.stdout, /^Open this address in your browser:\n/);
   assert.doesNotMatch(result.stderr, /Can't reach|Nothing answers/);
+});
+
+test("--answer refuses --to, --print-links and --browser before anything is read or sent", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  for (const [flag, name] of [
+    ["--to=Anna", "--to"],
+    ["--print-links", "--print-links"],
+    ["--browser", "--browser"],
+  ] as const) {
+    const result = await run(["--answer", url, flag, ...UNREACHABLE, main]);
+    assert.equal(result.code, EXIT.usage, flag);
+    assert.match(result.stderr, new RegExp(`${name} can't be used with --answer`), flag);
+    assert.doesNotMatch(result.stderr, /Can't reach/, flag);
+    assert.equal(result.stdout, "", flag);
+  }
+});
+
+test("--answer refuses a link that isn't a request link for --origin, before the server is checked", async () => {
+  const { url, linkId, publicKey } = await createRequest("https://127.0.0.1:9");
+  for (const [link, problem] of [
+    ["", /--answer takes a request link/],
+    [`https://127.0.0.1:9/r/${linkId}#${publicKey}`, /--answer takes a request link/],
+    [`https://127.0.0.1:9/a/${linkId}#${publicKey.slice(1)}`, /--answer takes a request link/],
+    // Not an uncompressed point: its first byte isn't 0x04.
+    [`https://127.0.0.1:9/a/${linkId}#A${publicKey.slice(1)}`, /--answer takes a request link/],
+    [
+      url.replace("127.0.0.1:9", "fidant.se"),
+      /for https:\/\/fidant\.se, not https:\/\/127\.0\.0\.1:9: pass --origin https:\/\/fidant\.se/,
+    ],
+  ] as const) {
+    const result = await run(["--answer", link, ...UNREACHABLE, main]);
+    assert.equal(result.code, EXIT.usage, link);
+    assert.match(result.stderr, problem, link);
+    assert.doesNotMatch(result.stderr, /Can't reach/, link);
+    assert.equal(result.stdout, "", link);
+  }
+});
+
+test("--answer takes a file or a piped secret, opens no menu, and goes on to the floor check", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  for (const [args, stdin] of [
+    [["--answer", url, "-y", ...UNREACHABLE, main], undefined],
+    [["--answer", url, "--secret", ...UNREACHABLE], "hunter2\n"],
+  ] as const) {
+    const result = await run([...args], stdin);
+    assert.equal(result.code, 1, args.join(" "));
+    assert.match(result.stderr, /Can't reach/, args.join(" "));
+    // The fingerprint comes only after the floor check.
+    assert.doesNotMatch(result.stderr, /Key fingerprint|hunter2/, args.join(" "));
+    assert.equal(result.stdout, "", args.join(" "));
+  }
+});
+
+test("--help documents --answer, its 2-minute wait and the exit for a taken request", async () => {
+  const result = await run(["--help"]);
+  assert.match(result.stdout, /--answer <link>/);
+  assert.match(result.stdout, /with --answer 2;/);
+  assert.match(
+    result.stdout,
+    /\n {2}1 {5}Any other error, as with --answer when --wait ran out while\n {8}another sender had the request/,
+  );
 });

@@ -56,6 +56,7 @@
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
 import { createSenderPeer } from "@fidant/transfer/peer";
+import type { RequestAnswer } from "@fidant/transfer/request";
 import {
   type Capability,
   createSenderController,
@@ -89,6 +90,11 @@ export type SenderOptions = SenderInput & {
   log(line: string): void;
   /** Called after every change to the recipients. */
   onChange?(state: SenderState): void;
+  /**
+   * Called on each `already-hosted`, the server's refusal to host a link another socket holds,
+   * which the sender then logs no line for. Without it, each refusal is logged.
+   */
+  onRefused?(): void;
   /** For tests: the signaling client, the peer and the peer connection class. */
   connect?: (options: { url: string }) => SignalingClient;
   createPeer?: typeof createSenderPeer;
@@ -125,8 +131,11 @@ export const COMMAND_CAPABILITIES: readonly Capability[] = [];
 export type Sender = {
   readonly file: { name: string; size: number };
   state(): SenderState;
-  /** Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. */
-  add(name: string): string | undefined;
+  /**
+   * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. With
+   * `request`, it answers a request link (--answer, 0063) and hosts the request's own link.
+   */
+  add(name: string, request?: Pick<RequestAnswer, "link" | "jobKey">): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
@@ -224,6 +233,10 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         );
         break;
       case "server-error":
+        if (event.code === "already-hosted" && options.onRefused) {
+          options.onRefused();
+          break;
+        }
         log(`The server reported an error: ${event.code}.`);
         break;
       case "socket-open":
@@ -264,7 +277,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   return {
     file: { name: file.name, size: file.size },
     state: () => controller.state(),
-    add: (name) => controller.add(name),
+    add: (name, request) => controller.add(name, request),
     remove: (linkId) => controller.remove(linkId),
     allow: (linkId) => controller.allow(linkId),
     close() {

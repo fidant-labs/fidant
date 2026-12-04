@@ -6,13 +6,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { MAX_LINKS } from "@fidant/protocol";
 import { parseRecipientLocation } from "@fidant/transfer/link";
+import { answerRequest, createRequest, parseRequestLink } from "@fidant/transfer/request";
 import { acceptingChannel, fakes, openInfo, silentChannel } from "@fidant/transfer/sender-fakes";
 import { EXIT } from "./exit-codes.ts";
 import { upgradeHow } from "./install.ts";
 import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
 import { drawLine, ERASE_LINE } from "./name-line.ts";
 import type { SendOutcome } from "./send.ts";
-import { combinedExitCode, exitCodeFor, runSend, UNSENDABLE } from "./send-command.ts";
+import { combinedExitCode, exitCodeFor, runSend, TAKEN, UNSENDABLE } from "./send-command.ts";
 import type { SenderInput } from "./sender.ts";
 
 const WAIT_MS = 60_000;
@@ -179,6 +180,7 @@ test("each ending without the menu has its own exit code (0057)", () => {
     "peer-outdated": 21,
     failed: 21,
     timeout: 124,
+    taken: 1,
   };
   for (const [outcome, code] of Object.entries(codes)) {
     assert.equal(exitCodeFor(outcome as SendOutcome), code, outcome);
@@ -815,4 +817,84 @@ test("keys without --to names leave stdin untouched, and so does a run without k
   assert.equal(run.err.text, "Send this link to the recipient. Waiting for them to open it…\n");
   t.mock.timers.tick(WAIT_MS);
   assert.equal(await run.code, EXIT.timeout);
+});
+
+/** Runs --answer on the fakes until the request's link is hosted. */
+async function answering(t: import("node:test").TestContext) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const f = fakes();
+  const request = parseRequestLink((await createRequest("https://fidant.test")).url);
+  assert.ok(request);
+  const answer = await answerRequest(request);
+  const out: string[] = [];
+  const err = { text: "" };
+  let connected: () => void = () => {};
+  const connecting = new Promise<void>((resolve) => {
+    connected = resolve;
+  });
+  const code = runSend({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    waitMs: WAIT_MS,
+    answer,
+    sender: {
+      ...f.seams,
+      connect(options) {
+        connected();
+        return f.seams.connect(options);
+      },
+      setupTimeoutMs: WAIT_MS * 10,
+    },
+    io: {
+      out: (line) => out.push(line),
+      err: {
+        write(text) {
+          err.text += text;
+        },
+      },
+    },
+  });
+  await connecting;
+  f.open();
+  const linkId = answer.link.linkId;
+  while (!f.sent.some((m) => m.t === "host" && m.links.includes(linkId))) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return { f, code, out, err, answer, linkId };
+}
+
+test("--answer prints the key fingerprint once and no link, and sends the key first on each new attempt", async (t) => {
+  const run = await answering(t);
+  assert.equal(run.err.text.split("\n")[0], `Key fingerprint: ${run.answer.fingerprint}`);
+  const relays = () => run.f.sent.filter((m) => m.t === "relay" && m.link === run.linkId);
+  const peer = await run.f.join(run.linkId, ATTEMPT);
+  assert.deepEqual(relays(), [{ t: "relay", link: run.linkId, data: run.answer.jobKey }]);
+  // The derived secret is the request's: the page's decline reaches the command.
+  peer.onOpen?.(acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "decline"), openInfo());
+  assert.equal(await run.code, EXIT.declined);
+  assert.deepEqual(run.out, [], "nothing on stdout");
+  assert.equal(run.err.text.match(/Key fingerprint/g)?.length, 1);
+  assert.ok(!run.err.text.includes(run.answer.link.secret), "no key on stderr");
+  assert.ok(!run.err.text.includes(run.answer.link.url), "no request link on stderr");
+});
+
+test("--answer ends as taken, exit 1, when the wait runs out while the server still refuses the link", async (t) => {
+  const run = await answering(t);
+  run.f.receive({ t: "error", code: "already-hosted" });
+  t.mock.timers.tick(WAIT_MS - 1000);
+  run.f.receive({ t: "error", code: "already-hosted" });
+  t.mock.timers.tick(1000);
+  assert.equal(await run.code, EXIT.error);
+  assert.ok(run.err.text.endsWith(`${TAKEN}\n`));
+  assert.equal(run.err.text.match(/Another sender is answering/g)?.length, 1, "said once");
+  assert.doesNotMatch(run.err.text, /reported an error/);
+});
+
+test("--answer times out with 124 when the last refusal is long past", async (t) => {
+  const run = await answering(t);
+  run.f.receive({ t: "error", code: "already-hosted" });
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.match(run.err.text, /Nobody took the file in time\.\n$/);
 });
