@@ -3,6 +3,7 @@
 
 import { cn } from "cn";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { SlackLogo, TerminalIcon } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import { display, Icon, Link, SECRET_HREF } from "../ui.tsx";
@@ -99,6 +100,38 @@ export function LandingPage() {
           {l.linkHeading}
         </h2>
         <LinkAnatomy />
+      </section>
+
+      <section class="mt-24" aria-labelledby="apps-heading">
+        <h2 id="apps-heading" class={`${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`}>
+          {l.appsHeading}
+        </h2>
+        <ul class="m-0 grid list-none gap-4 p-0 sm:grid-cols-2">
+          {l.apps.map(([title, body, href]) => (
+            <li key={href}>
+              <Link
+                href={href}
+                class="group flex h-full items-start gap-4 rounded-xl border border-border p-5 no-underline transition-colors hover:bg-muted/50"
+              >
+                {href === "/apps/slack" ? (
+                  <SlackLogo class="size-8 shrink-0" />
+                ) : (
+                  <TerminalIcon class="size-8 shrink-0" />
+                )}
+                <span>
+                  <span class="flex items-center gap-2 text-[1.1rem] font-semibold">
+                    {title}
+                    <Icon
+                      name="arrow"
+                      class="size-4 transition-transform group-hover:translate-x-0.5"
+                    />
+                  </span>
+                  <span class="mt-1 block text-muted-foreground">{body}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section class="mt-24" aria-labelledby="steps-heading">
