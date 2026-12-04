@@ -7,6 +7,7 @@ import {
   linkPlaceholder,
   logCaptures,
   logSlice,
+  namePlaceholder,
   recordCaptures,
 } from "./captures.ts";
 
@@ -229,6 +230,24 @@ test("masks the first copy of each of several links on stdout", () => {
     `c stdout:2 = Build box\t${linkPlaceholder}`,
     `c stdout:3 = ${other}`,
     `c stderr:1 = ${other}`,
+  ]);
+});
+
+test("masks every copy of each --to name on stdout and stderr, after the links", () => {
+  const captures = commandOutputCaptures(
+    "c",
+    {
+      stdout: `Anna-Lindqvist\t${outputLink}\n`,
+      stderr: "Anna-Lindqvist: delivered\nAnna-Lindqvist again\nBuild box: declined the file.\n",
+    },
+    [outputLink],
+    ["Anna-Lindqvist", "Build box"],
+  );
+  assert.deepEqual(shown(captures), [
+    `c stdout:1 = ${namePlaceholder}\t${linkPlaceholder}`,
+    `c stderr:1 = ${namePlaceholder}: delivered`,
+    `c stderr:2 = ${namePlaceholder} again`,
+    `c stderr:3 = ${namePlaceholder}: declined the file.`,
   ]);
 });
 

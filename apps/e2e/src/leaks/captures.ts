@@ -131,27 +131,35 @@ export function logCaptures(file: string, slice: LogSlice): Capture[] {
 /** What replaces the one copy of each link that a command may print on stdout. */
 export const linkPlaceholder = "<link>";
 
+/** What replaces every copy of a `--to` name in a command's output. */
+export const namePlaceholder = "<name>";
+
 /**
  * One capture per line of a command's output, at points such as `command stdout:1` and
  * `command stderr:3`, after `prefix`. The command prints each link on stdout once (decisions 0041
  * and 0070), so the first exact copy of each of `links` there is replaced with `linkPlaceholder`
  * before the scan. A second copy, or a link's secret on its own anywhere, is still found. stderr
- * is never masked.
+ * is never masked for links. The command writes its `--to` names to stdout and stderr, and only
+ * there (decision 0070), so every copy of each of `names` is replaced with `namePlaceholder` in
+ * both, after the links. A watched name then fails the check anywhere else it appears.
  * A final newline ends the last line rather than starting an empty one.
  */
 export function commandOutputCaptures(
   prefix: string,
   output: { stdout: string; stderr: string },
   links?: string | readonly string[],
+  names: readonly string[] = [],
 ): Capture[] {
   const masked = typeof links === "string" ? [links] : (links ?? []);
-  const stdout = masked.reduce(
+  const linked = masked.reduce(
     (text, link) => (link ? text.replace(link, () => linkPlaceholder) : text),
     output.stdout,
   );
+  const unnamed = (text: string) =>
+    names.reduce((out, name) => (name ? out.replaceAll(name, () => namePlaceholder) : out), text);
   return [
-    ...outputLines(`${prefix} stdout`, stdout),
-    ...outputLines(`${prefix} stderr`, output.stderr),
+    ...outputLines(`${prefix} stdout`, unnamed(linked)),
+    ...outputLines(`${prefix} stderr`, unnamed(output.stderr)),
   ];
 }
 
