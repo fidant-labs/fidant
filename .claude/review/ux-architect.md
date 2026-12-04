@@ -2,7 +2,7 @@ Read by the `fidant-workflow:ux-architect` agent as its repo notes, as this file
 
 ## Fidant specifics
 
-- Scope: the send and receive flows in `apps/web/src`. The `fidant` command has its own page, `/apps/cli`.
+- Scope: the send and receive flows in `apps/web/src`. The `fidant` command has its own pages, `/how/cli` (how it works) and `/apps/cli` (a short pitch).
 - **Flow states.** Each step has one clear primary action. Every reachable state (waiting, connecting, transferring, done, failed) has a designed screen with a way to retry or start over.
 - **Honest trust signals.** No "verified" before BankID completes, no "end-to-end encrypted" on a path that is not, no "delivered" before the recipient has the whole file. Verified and unverified transfers look clearly different.
 - **The link is the secret.** The UI is accurate about what the link grants and who can use it, and the copy action copies the full link, fragment included.

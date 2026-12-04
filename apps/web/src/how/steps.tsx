@@ -2,10 +2,12 @@
 // docs/how-fidant-works.md, split over the pages at /how/<slug>.
 // Keep every sentence true of what the code does today.
 
+import { Fragment } from "preact";
 import type { Technical } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
+import type { Lang } from "../i18n/language.ts";
 import type { Section } from "../i18n/site-en.ts";
-import { technicalText } from "../i18n/texts.ts";
+import { glossaryText, protectText, technicalText, tracesText } from "../i18n/texts.ts";
 import { SectionLink } from "../ui.tsx";
 import { type ArtId, Drawing, DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
 import type { Block, Step } from "./step-list.ts";
@@ -112,9 +114,79 @@ function Frames({ body }: { body: readonly string[] }) {
   );
 }
 
+/** The id and heading of each section that Detail renders for a step, in page order, for the menu. */
+export function detailHeadings(
+  step: Step,
+  technical: Technical,
+  lang: Lang,
+): ReadonlyArray<{ id: string; heading: string }> {
+  return step.detail.flatMap((block: Block) => {
+    if ("modes" in block) {
+      return [{ id: `modes-${block.cards[0]}`, heading: technical.modes[block.modes].heading }];
+    }
+    if ("explorer" in block) {
+      return [{ id: "explorer", heading: tracesText(lang).explorer.heading }];
+    }
+    if ("glossary" in block) {
+      return Object.entries(glossaryText(lang)).map(([id, [term]]) => ({
+        id,
+        heading: term ?? id,
+      }));
+    }
+    if ("table" in block) {
+      return [
+        {
+          id: block.table,
+          heading: (block.table === "data" ? tracesText(lang).data : protectText(lang)).heading,
+        },
+      ];
+    }
+    return [{ id: block.section, heading: technical.sections[block.section].heading }];
+  });
+}
+
+/** A section's full text, with its sub-headings where it has them. */
+export function FullText({
+  section: { body, link, subheads, items },
+  frames = false,
+}: {
+  section: Section;
+  frames?: boolean;
+}) {
+  return (
+    <>
+      {items && (
+        <ul class="max-w-2xl list-disc pl-6 [&>li]:my-1.5">
+          {items.map((item) => (
+            <li key={item}>
+              <Terms text={item} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {frames ? (
+        <Frames body={body} />
+      ) : subheads ? (
+        body.map((paragraph, i) => (
+          <Fragment key={paragraph}>
+            {subheads[i] && <h3 class="mt-6 mb-0 text-[1.05rem] font-bold">{subheads[i]}</h3>}
+            <p class="max-w-2xl">
+              <Terms text={paragraph} />
+            </p>
+          </Fragment>
+        ))
+      ) : (
+        <Paragraphs body={body} />
+      )}
+      {link && <SectionLink link={link} />}
+    </>
+  );
+}
+
 /** The technical sections that explain one /how step. */
 export function Detail({ step }: { step: Step }) {
-  const technical = technicalText(useI18n().lang);
+  const { lang } = useI18n();
+  const technical = technicalText(lang);
   const { sections } = technical;
   return step.detail.map((block: Block) => {
     if ("modes" in block) {
@@ -124,7 +196,7 @@ export function Detail({ step }: { step: Step }) {
       return <TraceExplorer key="explorer" />;
     }
     if ("glossary" in block) {
-      return Object.entries(technical.glossary).map(([id, [term, body]]) => (
+      return Object.entries(glossaryText(lang)).map(([id, [term, body]]) => (
         <section key={id} id={id} aria-labelledby={`${id}-heading`} class="mt-8 scroll-mt-20">
           <Heading id={id} class="m-0 mb-1 text-[1.15rem] font-bold">
             {term}
@@ -136,7 +208,7 @@ export function Detail({ step }: { step: Step }) {
       ));
     }
     if ("table" in block) {
-      const table = technical[block.table];
+      const table = block.table === "data" ? tracesText(lang).data : protectText(lang);
       return (
         <DrawnSection key={block.table} id={block.table} heading={table.heading}>
           <Paragraphs body={table.body} />
@@ -144,11 +216,15 @@ export function Detail({ step }: { step: Step }) {
         </DrawnSection>
       );
     }
-    const { heading, body, link }: Section = sections[block.section];
+    const section: Section = sections[block.section];
     return (
-      <DrawnSection key={block.section} id={block.section} art={block.art} heading={heading}>
-        {block.section === "frames" ? <Frames body={body} /> : <Paragraphs body={body} />}
-        {link && <SectionLink link={link} />}
+      <DrawnSection
+        key={block.section}
+        id={block.section}
+        art={block.art}
+        heading={section.heading}
+      >
+        <FullText section={section} frames={block.section === "frames"} />
       </DrawnSection>
     );
   });

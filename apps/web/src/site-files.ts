@@ -8,9 +8,15 @@ export const ORIGIN = "https://fidant.se";
 
 /**
  * Pages kept out of search, the sitemap and llms.txt: the two only Slack's install sends a browser
- * to, and the Ask for a file page, until a sender can answer its requests (FID-645).
+ * to, and the Ask for a file page and its guide, until a sender can answer its requests (FID-645,
+ * decision 0084).
  */
-export const UNLISTED: readonly string[] = [SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE, "/a"];
+export const UNLISTED: readonly string[] = [
+  SLACK_INSTALLED_PAGE,
+  SLACK_NOT_INSTALLED_PAGE,
+  "/a",
+  "/how/request",
+];
 
 /** Pages that show another page, by its path: their canonical address is that page's. */
 export const SAME_AS: Readonly<Record<string, string>> = { "/send": "/send/file" };
@@ -20,9 +26,27 @@ export function pageUrl(path: string, lang: Lang): string {
   return ORIGIN + localizedPath(SAME_AS[path] ?? path, lang);
 }
 
-/** The pages that show the technical text (en.ts or sv.ts), by English path: /how, its steps and /apps/cli. */
+/** The pages that show the technical text (en.ts or sv.ts), by English path: /how and the pages under it. */
 export function usesTechnicalText(path: string): boolean {
-  return /^\/(how(\/|$)|apps\/cli$)/.test(path);
+  return /^\/how(\/|$)/.test(path);
+}
+
+/** The parts of the technical text that only one /how page loads, each in its own file (`i18n/<part>-<lang>.ts`). */
+export type TechnicalPart = "cli" | "traces" | "glossary" | "protect";
+
+/** The /how pages that load a part of their own, by their slug. */
+const PART_OF_PAGE: Readonly<Record<string, TechnicalPart>> = {
+  cli: "cli",
+  traces: "traces",
+  tech: "glossary",
+  protection: "protect",
+};
+
+/** The parts a page's own text needs besides the technical text every /how page loads, by English path. */
+export function technicalParts(path: string): TechnicalPart[] {
+  const slug = /^\/how\/([a-z]+)\/?$/.exec(path)?.[1] ?? "";
+  const part = Object.hasOwn(PART_OF_PAGE, slug) ? PART_OF_PAGE[slug] : undefined;
+  return part ? [part] : [];
 }
 
 export function sitemap(urls: readonly string[]): string {

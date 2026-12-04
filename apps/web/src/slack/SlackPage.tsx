@@ -1,13 +1,11 @@
 // /apps/slack and the two pages the server sends a browser to after Slack's install (decision 0032).
 // The text lives in i18n/site-en.ts and i18n/site-sv.ts under the route's name.
 
-import { SLACK_INSTALL_URL } from "@fidant/protocol";
 import { cn } from "cn";
-import { SlackLogo } from "#components/icons";
-import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import { Facts } from "../privacy/PrivacyPage.tsx";
 import { display, Icon, Link, lede, Page, SectionLink } from "../ui.tsx";
+import { AddToSlack } from "./AddToSlack.tsx";
 
 const h2 = `${display} m-0 mb-6 text-[1.75rem] sm:text-[2.1rem]`;
 
@@ -119,6 +117,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
           ))}
         </ul>
         <p class="mt-8 max-w-2xl border-l-2 border-foreground pl-4">{s.warning}</p>
+        <SectionLink link={s.docsLink} />
       </section>
 
       <section class="mt-24" aria-labelledby="admin-heading">
@@ -187,22 +186,5 @@ function Side({
         ))}
       </ul>
     </div>
-  );
-}
-
-function AddToSlack({ inverted }: { inverted?: boolean }) {
-  const s = useI18n().t.slack;
-  return (
-    <a
-      href={SLACK_INSTALL_URL}
-      class={cn(
-        buttonVariants({ size: "lg" }),
-        "h-12 gap-3 px-6 text-base",
-        inverted && "bg-background text-foreground hover:bg-background/90",
-      )}
-    >
-      <SlackLogo />
-      {s.add}
-    </a>
   );
 }

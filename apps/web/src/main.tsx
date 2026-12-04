@@ -40,7 +40,8 @@ if (root && !document.documentElement.hidden) {
   const Root = import.meta.env.DEV ? (await import("./dev/DevApp.tsx")).DevApp : App;
   const lang = startLanguage(location.pathname);
   // Loaded first, so render reuses the elements of the page the server sent, correcting any that differ.
-  await Promise.all([loadLanguage(lang), loadRoute(routeOf(barePath(location.pathname)), lang)]);
+  const path = barePath(location.pathname);
+  await Promise.all([loadLanguage(lang), loadRoute(routeOf(path), lang, path)]);
   render(
     <I18nProvider initial={lang}>
       <Root secure={hasSecureCrypto()} theme={initialTheme()} />

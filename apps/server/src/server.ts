@@ -71,6 +71,19 @@ export const moved: Readonly<Record<string, string>> = {
   "/sv/slack": "/sv/appar/slack",
   "/sv/slack/installerad": "/sv/appar/slack/installerad",
   "/sv/slack/inte-installerad": "/sv/appar/slack/inte-installerad",
+  "/sv/sa-fungerar-det": "/sv/hur",
+  "/sv/sa-fungerar-det/filen": "/sv/hur/filen",
+  "/sv/sa-fungerar-det/kryptering": "/sv/hur/kryptering",
+  "/sv/sa-fungerar-det/lanken": "/sv/hur/lanken",
+  "/sv/sa-fungerar-det/anslutning": "/sv/hur/anslutning",
+  "/sv/sa-fungerar-det/direkt": "/sv/hur/direkt",
+  "/sv/sa-fungerar-det/relaet": "/sv/hur/relaet",
+  "/sv/sa-fungerar-det/overforing": "/sv/hur/overforing",
+  "/sv/sa-fungerar-det/kontroll": "/sv/hur/kontroll",
+  "/sv/sa-fungerar-det/maskering": "/sv/hur/maskering",
+  "/sv/sa-fungerar-det/lamnas-kvar": "/sv/hur/spar",
+  "/sv/sa-fungerar-det/skydd": "/sv/hur/skydd",
+  "/sv/sa-fungerar-det/ordlista": "/sv/hur/ordlista",
 };
 
 /** Where the build puts a page: pages/index.html for /, pages/<path>/index.html for the rest. */

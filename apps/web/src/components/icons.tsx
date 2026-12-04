@@ -45,9 +45,14 @@ export function TerminalIcon({ class: className = "size-5" }: { class?: string }
   );
 }
 
-const APP_ICONS = { "/apps/slack": SlackLogo, "/apps/cli": TerminalIcon } as const;
+const APP_ICONS = {
+  "/apps/slack": SlackLogo,
+  "/apps/cli": TerminalIcon,
+  "/how/slack": SlackLogo,
+  "/how/cli": TerminalIcon,
+} as const;
 
-/** The icon of the app whose page `href` opens, or nothing for a link to anything else. */
+/** The icon of the app whose page or docs page `href` opens, or nothing for a link to anything else. */
 export function appIcon(href: string, className: string) {
   const AppIcon = Object.hasOwn(APP_ICONS, href)
     ? APP_ICONS[href as keyof typeof APP_ICONS]

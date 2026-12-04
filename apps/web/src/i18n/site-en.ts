@@ -1,4 +1,4 @@
-// English text, apart from the technical text of /how and /apps/cli in en.ts. site-sv.ts must have the same keys;
+// English text, apart from the technical text of /how in en.ts. site-sv.ts must have the same keys;
 // messages.test.ts checks it.
 // Plain strings, or functions for text with numbers or names in it.
 
@@ -353,124 +353,6 @@ export const en = {
         "/apps/cli",
       ],
     ] as ReadonlyArray<readonly [string, string, string]>,
-  },
-  how: {
-    title: "How it works",
-    lede: "What happens to your file, step by step. In short: it is locked on your computer, and only someone with the link can unlock it.",
-    sections: {
-      stays: {
-        heading: "Your file stays on your computer",
-        body: [
-          "You choose a file in your browser. It is not uploaded anywhere.",
-          "Your browser locks it before it leaves your computer.",
-        ],
-      },
-      link: {
-        heading: "You get a link with the key inside",
-        body: [
-          "You get one link for each person. Each link works once. You send it yourself, for example by email or chat.",
-          "The key that unlocks the file is the part after the # sign. Browsers never send that part to us, so we never see the key, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
-          "Anyone with the link can open the file. Send each link only to the person it is for.",
-        ],
-      },
-      open: {
-        heading: "They open the link while your page is open",
-        body: [
-          "The file isn't stored along the way, so your page must stay open until they have it.",
-          "Our server helps the two browsers find each other, like an operator connecting a phone call. It passes on a few small messages. Those that set up the connection are locked, so it can't read them.",
-          "They see the file's name and size and choose whether to download it.",
-        ],
-      },
-      direct: {
-        heading: "The file goes straight to them, locked",
-        body: [
-          "When the networks allow it, the file goes straight from your computer to theirs. It stays locked the whole way.",
-          "Their browser unlocks it and checks that it is exactly the file you sent.",
-          "Like on a video call, each device can see the other's internet address.",
-        ],
-      },
-      relay: {
-        heading: "Sometimes it goes through our relay",
-        body: [
-          "Some networks can't connect directly to each other. This is common on mobile data and office networks.",
-          "Then the sender can allow our relay in Stockholm. If the relay is available, the file goes through it instead, still locked.",
-          "The relay can't open the file and doesn't keep it.",
-          "It sees the internet address of each device and roughly how big the file is.",
-        ],
-      },
-      never: {
-        heading: "What is left behind",
-        body: [
-          "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
-          "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The CDN that delivers our pages and the load balancer in front of our server have their request logs off, and the CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days. AWS keeps counts of the CDN's and the load balancer's requests. The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses. The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. The two browsers keep a few traces too, and the recipient keeps the file.",
-        ],
-      },
-      encryption: {
-        heading: "It is locked twice",
-        body: [
-          "Your browser locks the file with a key that comes from the link. Without the link, nobody can unlock it.",
-          "The connection between the two browsers is locked as well, so the file is locked twice on its way.",
-        ],
-      },
-      transfer: {
-        heading: "It goes in small numbered pieces",
-        body: [
-          "Your browser sends the file in pieces of the same size, each locked and numbered.",
-          "No piece is sent until the recipient has said yes to the file.",
-        ],
-      },
-      verification: {
-        heading: "The recipient's browser checks it",
-        body: [
-          "When the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
-          "If anything is missing or changed, the recipient's browser throws the file away. You see that it arrived only when the check has passed.",
-        ],
-      },
-      masking: {
-        heading: "Its size is blurred",
-        body: [
-          "Anyone watching the traffic can see roughly how much is sent, but not the exact size of your file.",
-          "A shared secret always looks the same size, however long it is.",
-        ],
-      },
-      protection: {
-        heading: "What protects you, and what doesn't",
-        body: [
-          "Each risk, and what in Fidant stands against it.",
-          "And the risks Fidant can't protect you from, such as someone else getting hold of the link.",
-        ],
-      },
-      tech: {
-        heading: "The words, explained",
-        body: [
-          "Fidant is built on WebRTC, the technology browsers use for video calls. This page explains it and the other technical words on these pages, such as STUN and TURN.",
-        ],
-      },
-    },
-    more: "Want the details? The privacy page says what our server and the CDN see, and what is logged and kept.",
-    moreLink: "Read the privacy page",
-    readMore: "Read more",
-    steps: "Steps",
-    overview: "Overview",
-    next: "Next",
-    copyLink: "Copy link to this part",
-    copied: "Link copied",
-    copyFailed: "Couldn't copy the link. Copy it from the address bar instead.",
-    /** Short names for the steps in the side menu. */
-    nav: {
-      stays: "File",
-      encryption: "Encryption",
-      link: "Link",
-      open: "Connecting",
-      direct: "Direct",
-      relay: "Relay",
-      transfer: "Transfer",
-      verification: "Verification",
-      masking: "Masking",
-      never: "Traces",
-      protection: "Protection",
-      tech: "Words",
-    },
   },
   insecure: {
     title: "This page needs a secure connection",
@@ -1104,7 +986,24 @@ export const en = {
   },
   cli: {
     title: "The fidant command",
-    lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+    lede: "Send a file or a secret straight from your terminal, encrypted on your own computer.",
+    points: [
+      [
+        "Send from where you work",
+        "fidant <file> sends a file, and fidant --secret a secret. A menu lets you add recipients and copy each one's link.",
+      ],
+      [
+        "The same links as the web app",
+        "It runs the same code as Send a file, with the same links, keys and encryption. Recipients open their link in the browser as usual.",
+      ],
+      [
+        "Made for scripts too",
+        "With --print-links it prints the links instead of opening the menu, so a script can pass them on.",
+      ],
+    ] as ReadonlyArray<readonly [string, string]>,
+    installHeading: "Install it with Homebrew",
+    install: "brew install fidant-labs/tap/fidant",
+    docsLink: ["Read how the command works", "/how/cli"] as readonly [string, string],
   },
   security: {
     title: "Security",
@@ -1118,7 +1017,7 @@ export const en = {
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
           "The pages may connect only to our own site and our server's own address. The Send a file page may also connect to 127.0.0.1 on your own computer, for a file the fidant command hands it and to tell the command when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post the link, key included, into the conversation after a line that mentions you.",
         ],
-        link: ["How it works, step by step", "/how"],
+        link: ["How it works, step by step", "/how/overview"],
       },
       {
         heading: "What it doesn't protect against",
@@ -1142,7 +1041,7 @@ export const en = {
         body: [
           "This page covers the web app. The fidant command sends from a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
         ],
-        link: ["The fidant command", "/apps/cli"],
+        link: ["The fidant command", "/how/cli"],
       },
       {
         heading: "Report a vulnerability",
@@ -1248,6 +1147,7 @@ export const en = {
       string,
     ],
     add: "Add to Slack",
+    docsLink: ["Read how Fidant works in Slack", "/how/slack"] as readonly [string, string],
   },
   slackInstalled: {
     title: "Fidant was added to Slack",
@@ -1288,7 +1188,7 @@ export const en = {
     sees: [
       [
         "Your IP address and browser details",
-        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, the text of How it works and of the page about the fidant command, and the text of the language you use, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. Its script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a page that sends, receives or asks for a file connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
+        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, the text of How it works, which its pages about the fidant command, the traces, the word list and what protects you add to, and the text of the language you use, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. Its script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a page that sends, receives or asks for a file connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
       ],
       [
         "A link ID",
@@ -1350,7 +1250,7 @@ export const en = {
     check:
       "This page is the short version. How it works explains every step, and every claim here can be checked against the public code.",
     checkLinks: [
-      ["How it works, step by step", "/how"],
+      ["How it works, step by step", "/how/overview"],
       ["What is seen and kept at each step", "/how/traces"],
       ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
     ] as ReadonlyArray<readonly [string, string]>,
@@ -1365,6 +1265,10 @@ export type Messages = typeof en;
 export type Section = {
   heading: string;
   body: readonly string[];
+  /** A plain list, shown before `body`. */
+  items?: readonly string[];
+  /** A sub-heading for each paragraph of `body` that starts a new part, "" for one that goes on. Not in the menu. */
+  subheads?: readonly string[];
   link?: readonly [string, string];
 };
 export type Sections = ReadonlyArray<Section>;
