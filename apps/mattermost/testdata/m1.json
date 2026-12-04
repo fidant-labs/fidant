@@ -1,0 +1,24 @@
+{
+  "open channel": {
+    "site": "https://chat.example.com",
+    "token": "AAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "seconds": 1796342400,
+    "channel": "town-square",
+    "target": "m1.WyJodHRwczovL2NoYXQuZXhhbXBsZS5jb20iLCJBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQSIsMTc5NjM0MjQwMCwidG93bi1zcXVhcmUiXQ",
+    "lang": "en",
+    "link": "https://fidant.se/r/AAAAAAAAAAAAAAAAAAAAAA#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "fragment": "AAAAAAAAAAAAAAAAAAAAAAAAAA.en.AAAAAAAAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "message": "Open this link now. It works once, and only while the sender's Fidant page is open.\nhttps://fidant.se/r/AAAAAAAAAAAAAAAAAAAAAA#AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "direct message": {
+    "site": "https://mm.example.org:8443/chat",
+    "token": "QQQQQQQQQQQQQQQQQQQQQQQQQQ",
+    "seconds": 1796342460,
+    "channel": "",
+    "target": "m1.WyJodHRwczovL21tLmV4YW1wbGUub3JnOjg0NDMvY2hhdCIsIlFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRIiwxNzk2MzQyNDYwLCIiXQ",
+    "lang": "sv",
+    "link": "https://fidant.se/r/QQQQQQQQQQQQQQQQQQQQQQ#QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+    "fragment": "QQQQQQQQQQQQQQQQQQQQQQQQQQ.sv.QQQQQQQQQQQQQQQQQQQQQQ.QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+    "message": "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.\nhttps://fidant.se/r/QQQQQQQQQQQQQQQQQQQQQQ#QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
+  }
+}
