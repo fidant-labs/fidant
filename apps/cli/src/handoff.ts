@@ -19,7 +19,7 @@
 //
 // Once a GET /file answer with the session token has begun, `Handoff.fileStarted` stays true, so
 // the command can warn that whoever holds the session token may have part of the file when the
-// handoff then ends some other way than handed (decision 0077).
+// handoff then ends as dropped or refused, or no page takes it within --wait (decision 0077).
 //
 // The command opens the file once and measures it then. The page gets exactly that many bytes,
 // read from that open file, or a cut answer when the file changed in between.
