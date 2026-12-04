@@ -13,7 +13,12 @@ type Modes = Technical["modes"];
  * word list.
  */
 export type Block =
-  | { section: keyof Technical["sections"]; art?: ArtId }
+  | {
+      section: keyof Technical["sections"];
+      art?: ArtId;
+      /** Only the short answer and a link to the page that has the rest, named by its text's key. */
+      brief?: "slack";
+    }
   | {
       [G in keyof Modes]: { modes: G; cards: ReadonlyArray<keyof Modes[G]["items"] & ArtId> };
     }[keyof Modes]
@@ -28,11 +33,18 @@ export const STEPS = [
     slug: "file",
     art: "stays",
     detail: [
-      { section: "parts", art: "parts" },
-      { modes: "send", cards: ["file", "secret"] },
+      { section: "onComputer", art: "keys" },
+      { section: "sentFile", art: "file" },
+    ],
+  },
+  {
+    id: "secret",
+    slug: "secret",
+    art: "secret",
+    detail: [
+      { section: "onComputerSecret", art: "keys" },
+      { section: "sentSecret" },
       { section: "secret" },
-      { section: "slack" },
-      { section: "command" },
     ],
   },
   {
@@ -105,12 +117,35 @@ export function howStep(path: string): Step | undefined {
   return STEPS.find((step) => step.slug === slug);
 }
 
-/** The pages in the side menu of /how, /security and the pages under /how, by English path, in two groups. Previous and next follow this order. */
+/**
+ * The Details pages: the full technical text of the sections whose step pages show only a short
+ * answer. A step's section with a short answer links to the page here that holds it. English URL
+ * slug (the Swedish one is in SWEDISH_PATHS), the sections in order, and a drawing for each.
+ */
+export const DETAILS = [
+  { slug: "architecture", sections: [{ section: "parts", art: "parts" }] },
+  { slug: "sharing-secrets", sections: [{ section: "secret", art: "secret" }] },
+] as const satisfies ReadonlyArray<{
+  slug: string;
+  sections: ReadonlyArray<{ section: keyof Technical["sections"]; art?: ArtId }>;
+}>;
+
+export type DetailPage = (typeof DETAILS)[number];
+
+/** The Details page that holds a section's full text, if it has one. */
+export function detailOf(section: keyof Technical["sections"]): DetailPage | undefined {
+  return DETAILS.find((page) => page.sections.some((s) => s.section === section));
+}
+
+/** The pages in the side menu of /how, /security and the pages under /how, by English path, in groups. Previous and next follow this order. */
 export const DOCS = {
   start: ["/how", "/how/use", "/security"],
   apps: ["/how/slack", "/how/cli"],
   depth: ["/how/overview", ...STEPS.map((step) => `/how/${step.slug}`)],
+  details: DETAILS.map((page) => `/how/${page.slug}`),
 } as const;
 
-/** The docs pages under /how that are no step: how to use Fidant, its Slack app, its command and the steps' overview. */
-export const DOC_PAGE = /^\/how\/(use|slack|cli|overview)\/?$/;
+/** The docs pages under /how that are no step: how to use Fidant, its Slack app, its command, the steps' overview and the Details pages. */
+export const DOC_PAGE = new RegExp(
+  `^/how/(use|slack|cli|overview|${DETAILS.map((page) => page.slug).join("|")})/?$`,
+);

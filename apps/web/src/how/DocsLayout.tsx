@@ -8,7 +8,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
 import { useI18n } from "../i18n/I18n.tsx";
 import { Link } from "../ui.tsx";
-import { DOCS, STEPS } from "./step-list.ts";
+import { HerePath } from "./here.ts";
+import { DETAILS, DOCS, STEPS } from "./step-list.ts";
 
 export type Heading = { id: string; heading: string };
 
@@ -124,7 +125,8 @@ export function DocsLayout({
       "/how/cli": h.menu.cli,
       "/how/overview": h.overview,
     };
-    return names[path] ?? path;
+    const detail = DETAILS.find(({ slug }) => `/how/${slug}` === path);
+    return detail ? h.detailPages[detail.slug].title : (names[path] ?? path);
   };
   const marker = (on: boolean) =>
     on
@@ -178,7 +180,7 @@ export function DocsLayout({
 
   const nav = useOpenEntryOffset(href);
 
-  const order = [...DOCS.start, ...DOCS.apps, ...DOCS.depth];
+  const order = [...DOCS.start, ...DOCS.apps, ...DOCS.depth, ...DOCS.details];
   const at = order.indexOf(href as (typeof order)[number]);
   const previous = at > 0 ? order[at - 1] : undefined;
   const next = at >= 0 ? order[at + 1] : undefined;
@@ -193,9 +195,10 @@ export function DocsLayout({
         {group(h.menu.start, DOCS.start)}
         {group(h.menu.apps, DOCS.apps)}
         {group(h.menu.depth, DOCS.depth)}
+        {group(h.menu.details, DOCS.details)}
       </nav>
       <div ref={contentRef ?? null} class="min-w-0">
-        {children}
+        <HerePath.Provider value={href}>{children}</HerePath.Provider>
         {(previous || next) && (
           <nav
             aria-label={h.pages}

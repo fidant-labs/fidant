@@ -2,7 +2,9 @@
 // page. The text lives in i18n/site-en.ts and i18n/site-sv.ts under slack.
 
 import { DocsLayout } from "../how/DocsLayout.tsx";
+import { FullText } from "../how/steps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
+import { technicalText } from "../i18n/texts.ts";
 import { Facts } from "../privacy/PrivacyPage.tsx";
 import { lede, SectionLink } from "../ui.tsx";
 import { AddToSlack } from "./SlackPage.tsx";
@@ -11,11 +13,14 @@ const section = "mt-10 scroll-mt-20";
 const h2 = "mb-3 text-[1.25rem] font-bold";
 
 export function SlackDocs() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { title, lede: intro } = t.how.docs.slack;
   const s = t.slack;
+  // The full account of the commands, which /how/file only sums up and links to.
+  const detail = technicalText(lang).sections.slack;
   const headings = [
     { id: "commands", heading: s.commandsHeading },
+    { id: "detail", heading: detail.heading },
     { id: "sees", heading: s.seesHeading },
     { id: "add", heading: s.addHeading },
   ];
@@ -38,6 +43,12 @@ export function SlackDocs() {
           {s.commandsBody.map((paragraph) => (
             <p key={paragraph}>{paragraph}</p>
           ))}
+        </section>
+        <section id="detail" class={section} aria-labelledby="detail-heading">
+          <h2 class={h2} id="detail-heading">
+            {detail.heading}
+          </h2>
+          <FullText section={detail} />
         </section>
         <section id="sees" class={section} aria-labelledby="sees-heading">
           <h2 class={h2} id="sees-heading">

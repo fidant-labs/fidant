@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
 import { CliPage } from "./cli/CliPage.tsx";
 import type { HowPage } from "./how/HowPage.tsx";
-import { DOC_PAGE, howStep } from "./how/step-list.ts";
+import { DETAILS, DOC_PAGE, howStep } from "./how/step-list.ts";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import type { Messages } from "./i18n/site-en.ts";
@@ -123,6 +123,10 @@ function docPage(t: Messages, path: string): { title: string; lede: string } | u
   const page = DOC_PAGE.exec(path)?.[1];
   if (page === "overview") {
     return t.how;
+  }
+  const detail = DETAILS.find(({ slug }) => slug === page);
+  if (detail) {
+    return t.how.detailPages[detail.slug];
   }
   return page === "use"
     ? t.how.use

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useContext, useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../i18n/I18n.tsx";
 import {
   ArtAt as At,
@@ -11,6 +11,7 @@ import {
   ArtServer as Server,
   useCopyNote,
 } from "../ui.tsx";
+import { HerePath } from "./here.ts";
 
 const run = "group-data-seen/art:[animation-play-state:running] print:animate-none";
 const animate = {
@@ -288,6 +289,26 @@ const ART = {
       </g>
     </Art>
   ),
+  // A Slack command typed in a chat, opening the page on the sender's computer.
+  chat: (
+    <Art view="0 16 240 112">
+      <rect x="20" y="36" width="104" height="56" rx="12" />
+      <path d="M40 92 32 108l22-16" />
+      <Drawn d="M52 78 64 50" />
+      <Drawn d="M74 64h32" class="text-muted-foreground" />
+      <Drawn d="M134 64h24m-6-6 6 6-6 6" />
+      <Computer x={196} y={64} />
+    </Art>
+  ),
+  // The fidant command: a terminal on the sender's own computer.
+  terminal: (
+    <Art view="0 16 240 112">
+      <rect x="40" y="28" width="160" height="88" rx="10" />
+      <path d="M40 46h160" class="text-muted-foreground" />
+      <Drawn d="m58 66 12 10-12 10" />
+      <Drawn d="M80 94h24" />
+    </Art>
+  ),
   secret: (
     <Art view="0 20 240 104">
       <rect x="30" y="40" width="180" height="64" rx="12" />
@@ -457,40 +478,51 @@ export function Paragraphs({ body }: { body: readonly string[] }) {
 
 /** Technical words, longest first, and their entry on /how/tech. The same in every language. */
 const TERMS: ReadonlyArray<readonly [string, string]> = [
-  ["HKDF-SHA-256", "hkdf"],
-  ["AES-256-GCM", "aes"],
-  ["SHA-256", "sha"],
-  ["WebRTC", "webrtc"],
-  ["WebSocket", "websocket"],
-  ["STUN", "stun"],
-  ["TURN", "turn"],
-  ["DTLS", "dtls"],
-  ["Padmé", "padme"],
-  ["HMAC", "hmac"],
-  ["nonce", "nonce"],
+  ["HKDF-SHA-256", "/how/tech#hkdf"],
+  ["AES-256-GCM", "/how/tech#aes"],
+  ["SHA-256", "/how/tech#sha"],
+  ["WebRTC", "/how/tech#webrtc"],
+  ["WebSocket", "/how/tech#websocket"],
+  ["STUN", "/how/tech#stun"],
+  ["TURN", "/how/tech#turn"],
+  ["DTLS", "/how/tech#dtls"],
+  ["Padmé", "/how/tech#padme"],
+  ["HMAC", "/how/tech#hmac"],
+  ["nonce", "/how/tech#nonce"],
+  // Words for the relay link to its step; the lookahead below keeps "relä" out of "reläet".
+  ["relay", "/how/relay"],
+  ["Relay", "/how/relay"],
+  ["reläet", "/how/relay"],
+  ["Reläet", "/how/relay"],
+  ["relä", "/how/relay"],
+  ["Relä", "/how/relay"],
 ];
-// The words hold no regex characters. A word on its own or starting a compound ("STUN-tjänst").
-const TERM = new RegExp(`(?<![\\w-])(${TERMS.map(([word]) => word).join("|")})(?!\\w)`, "g");
+// The words hold no regex characters. A word on its own or starting a compound ("STUN-tjänst"),
+// never part of an address such as limit@relay.fidant.se.
+const TERM = new RegExp(
+  `(?<![\\w@.-])(${TERMS.map(([word]) => word).join("|")})(?![\\wåäö]|\\.\\w)`,
+  "g",
+);
 
-/** Text with the first mention of each technical word linked to its entry on /how/tech, except `skip`. */
+/**
+ * Text with the first mention of each technical word linked to its entry on /how/tech, and each
+ * word for the relay to /how/relay, except `skip` (an id on /how/tech) and links to the page shown.
+ */
 export function Terms({ text, skip }: { text: string; skip?: string }) {
+  const here = useContext(HerePath);
   const seen = new Set<string>();
   const parts: ComponentChildren[] = [];
   let last = 0;
   for (const match of text.matchAll(TERM)) {
     const [word = ""] = match.slice(1);
-    const id = TERMS.find(([term]) => term === word)?.[1];
-    if (!id || id === skip || seen.has(id)) {
+    const href = TERMS.find(([term]) => term === word)?.[1];
+    if (!href || href === `/how/tech#${skip}` || href === here || seen.has(href)) {
       continue;
     }
-    seen.add(id);
+    seen.add(href);
     parts.push(
       text.slice(last, match.index),
-      <Link
-        key={match.index}
-        href={`/how/tech#${id}`}
-        class="underline decoration-dotted underline-offset-4"
-      >
+      <Link key={match.index} href={href} class="underline decoration-dotted underline-offset-4">
         {word}
       </Link>,
     );

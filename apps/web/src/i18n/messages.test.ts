@@ -91,3 +91,19 @@ test("the web text describes the web app, not the fidant command", () => {
     assert.doesNotMatch(JSON.stringify(rest), banned);
   }
 });
+
+// A section's sub-headings line up with its paragraphs, in both languages.
+test("every section's subheads has one entry per paragraph", () => {
+  for (const { technical } of [enHow, svHow]) {
+    for (const [key, section] of Object.entries(technical.sections)) {
+      const { body, subheads } = section as {
+        body: readonly string[];
+        subheads?: readonly string[];
+      };
+      if (subheads) {
+        assert.equal(subheads.length, body.length, key);
+        assert.ok(subheads[0], `${key} starts with a sub-heading`);
+      }
+    }
+  }
+});

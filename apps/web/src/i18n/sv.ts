@@ -92,13 +92,61 @@ export const sv: { technical: Technical } = {
       ] satisfies Sections,
     },
     sections: {
+      onComputerSecret: {
+        heading: "I din webbläsare",
+        items: [
+          "Du skriver eller klistrar in hemligheten. Den stannar på din dator och laddas inte upp någonstans.",
+          "Textrutan ber din webbläsare att stänga av stavningskontroll, autokorrigering och förslag för den.",
+          "Din webbläsare gör en länk till varje mottagare, med en slumpmässig nyckel i.",
+          "När mottagaren väljer Visa krypterar din webbläsare hemligheten och skickar den.",
+          "Nycklarna finns i din webbläsares minne och i länkarna du delar.",
+        ],
+        body: [],
+      },
+      onComputer: {
+        heading: "I din webbläsare",
+        items: [
+          "Du väljer en fil. Den stannar på din dator och laddas inte upp någonstans.",
+          "Din webbläsare gör en länk till varje mottagare, med en slumpmässig nyckel i.",
+          "När mottagaren tackar ja läser din webbläsare filen i små delar, krypterar varje del och skickar den.",
+          "Nycklarna finns i din webbläsares minne och i länkarna du delar.",
+        ],
+        body: [],
+      },
+      sentFile: {
+        heading: "Det här skickas",
+        items: [
+          "Själva filen, i små krypterade delar.",
+          "Dess namn, storlek och typ, krypterade.",
+          "Namnet du angav som avsändare, krypterat.",
+        ],
+        body: [
+          "Mottagaren ser namn, storlek och typ och väljer att ladda ner filen eller tacka nej.",
+        ],
+      },
+      sentSecret: {
+        heading: "Det här skickas",
+        items: [
+          "Hemligheten, utfylld till en fast storlek och krypterad, så att dess längd inte syns.",
+          "Ett fast namn och en typ som visar att det är en hemlighet, krypterade.",
+          "Namnet du angav som avsändare, krypterat.",
+        ],
+        body: [
+          "Mottagaren ser ditt namn och väljer Visa eller Tacka nej. Visa visar hemligheten som text.",
+        ],
+      },
       parts: {
         heading: "Delarna",
+        short: [
+          "Din webbläsare gör jobbet: den krypterar filen och skickar den. Vår server skickar vidare några små meddelanden så att de två webbläsarna hittar varandra, och levererar inga sidor.",
+          "Om webbläsarna inte kan ansluta direkt och du tillåter det, kan trafiken gå via vårt relä, fortfarande krypterad. Det finns inga konton, och filerna du skickar med Fidant sparas inte någonstans. Allt är öppen källkod.",
+        ],
         body: [
           "Webbappen körs i avsändarens och mottagarens webbläsare och sköter krypteringen. Amazon CloudFront, nätverket för innehållsleverans (CDN) hos Amazon Web Services (AWS), levererar webbappens filer från en plats nära varje besökare. Vår server i Stockholm skickar vidare meddelanden för att koppla upp avsändare och mottagare, över en WebSocket, och levererar inga sidor. Den körs hos AWS, bakom en lastbalanserare från AWS som dekrypterar anslutningen till vår server och skickar den vidare. Vårt relä, på en egen maskin i Stockholm, talar om för båda sidor vilken offentlig adress de har (STUN). Om avsändaren tillåter det och reläet är tillgängligt skickar reläet också vidare krypterad trafik (TURN). Det sker när de två sidorna inte har nått varandra direkt 3 sekunder efter att mottagaren har svarat.",
           "Det finns inga konton, ingen lagring av filerna som skickas och ingen databas över personer eller överföringar, förutom mejl du skickar till limit@relay.fidant.se, som finns kvar tills 30 dagar efter att det kommit, och Amazon S3 tar bort det efter det. Webbappens filer ligger i en lagringsplats hos AWS som inte innehåller något annat. Servern har det den vet om sidor och överföringar bara i minnet, förutom raderna den loggar. Hemligheten som reläets hemlighet kommer från förvaras i AWS:s tjänst för hemligheter, som lämnar den till servern varje gång den startar, och servern har den bara i minnet. Vi kan också läsa den i den tjänsten, och det kan även de automatiska jobb som sätter upp våra AWS-tjänster, genom det de sätter upp. Den ger tillgång till vårt relä, inte till någon fil. Reläet har sin nuvarande och sin förra hemlighet i en liten databasfil.",
           "Allt är öppen källkod, så varje påstående på den här sidan går att kontrollera mot koden.",
         ],
+        subheads: ["Vad som körs var", "Vad som sparas", "Öppen källkod"],
         link: ["Koden på GitHub", "https://github.com/fidant-labs/fidant"],
       },
       link: {
@@ -207,6 +255,9 @@ export const sv: { technical: Technical } = {
       },
       secret: {
         heading: "Att dela en hemlighet",
+        short: [
+          "Dela en hemlighet skickar upp till 10 000 tecken, till exempel ett lösenord, på samma sätt som en fil. Mottagarens sida visar den som text i stället för att ladda ner den.",
+        ],
         body: [
           "Sidan Dela en hemlighet skickar en hemlighet som avsändaren skriver eller klistrar in. Den delade hemligheten skickas på samma sätt som en fil: samma nycklar, ramar, kontroller och engångslänkar. Den delade hemligheten sparas inte på vägen, så avsändarens sida måste vara öppen tills varje mottagare har fått den.",
           "Avsändarens webbläsare gör om den delade hemligheten till en fil som bara finns i minnet, med ett fast namn och en typ som visar att det är en delad hemlighet. Precis som för en fil finns namnet och typen bara i den krypterade META. En delad hemlighet kan ha upp till 10 000 tecken, vilket är högst 30 000 byte.",
@@ -215,9 +266,20 @@ export const sv: { technical: Technical } = {
           "Visa håller den delade hemligheten i webbläsarens minne, aldrig i en sparadialog eller en nedladdning. Först när kontrollerna mot END stämmer avkodas den och visas, som ren text med översättning avstängd. Sidan lägger in den som text och tolkar den aldrig som HTML. Den ligger inte i ett formulärfält, vars innehåll en webbläsare kan spara med sessionen. Knappen Kopiera hemligheten lägger den i urklippet.",
           "Vår server och vårt relä hanterar en delad hemlighet som vilken fil som helst. När sidan Dela en hemlighet laddas, genom att någon skriver adressen, laddar om sidan eller följer en länk, ser CDN:et som levererar den att någon har öppnat den, och från vilken IP-adress. Vår server ser inga sidladdningar. Sidan öppnar sedan en signaleringsanslutning till vår server som varje avsändarsida gör, och när man går till den inne i appen öppnas också en. Servern får aldrig den delade hemligheten eller dess längd, om inte någon skriver den efter ett av våra Slack-kommandon, som Slack skickar till oss. En anslutning säger inte vilken sida som öppnade den. Men AWS driver både CDN:et och vår lastbalanserare och ser båda. Efter en full laddning skulle AWS kunna koppla anslutningen som följer från samma adress till besöket, och dra slutsatsen att den som besöker sidan delar en hemlighet, och med hur många länkar. Varje avsändarsida ansluter när den visas första gången och förblir ansluten medan fliken är öppen. Om två avsändaranslutningar är öppna samtidigt från samma adress har besökaren alltså troligen öppnat både sidan Skicka en fil och sidan Dela en hemlighet i samma flik. CDN:et, dess brandvägg och vår lastbalanserare har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, men CloudFronts egna rapporter sparar varje dags mest hämtade sidadresser, där den här sidans adress kan finnas med, utan IP-adresser. CloudFronts abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
         ],
+        subheads: [
+          "Hur den skickas",
+          "Storlek och typ",
+          "Textrutan",
+          "Vad mottagaren ser",
+          "När den visas",
+          "Vad våra servrar och AWS ser",
+        ],
       },
       slack: {
         heading: "Att börja i Slack",
+        short: [
+          "Vår Slack-app öppnar Dela en hemlighet eller Skicka en fil från en konversation i Slack, och från den sidan kan du lägga upp en mottagares länk där. Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot: Slack skickar den texten till oss.",
+        ],
         body: [
           "Vår Slack-app har tre kommandon: /fidant och /fidant-secret öppnar sidan Dela en hemlighet, och /fidant-file sidan Skicka en fil. Appen ber Slack bara om sina kommandon: den kan inte läsa meddelanden och har inga knappar. Dess botanvändare, som Slack kräver för kommandon, ger den bara ett namn i Slack, och ingen kan skicka meddelanden till den. Slack skickar varje kommando till vår server på sto.signal.fidant.se i Stockholm, som först kontrollerar Slacks signatur och inte loggar något om anropet. Den läser bara vilket kommando det var, kanalens och arbetsytans namn, ditt användar-id i Slack och Slacks adress för att svara där. Svaret, som bara du ser, länkar till sidan med de namnen, ditt användar-id, den adressen och tiden efter tecknet #, signerade av vår server. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
           "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår lastbalanserare och server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",

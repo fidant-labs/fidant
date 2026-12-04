@@ -95,13 +95,61 @@ export const en = {
       ] satisfies Sections,
     },
     sections: {
+      onComputerSecret: {
+        heading: "In your browser",
+        items: [
+          "You type or paste the secret. It stays on your computer and isn't uploaded anywhere.",
+          "The text box asks your browser to turn off spell checking, autocorrect and suggestions for it.",
+          "Your browser makes a link for each recipient, with a random key in it.",
+          "When the recipient chooses Show, your browser encrypts the secret and sends it.",
+          "The keys stay in your browser's memory and in the links you share.",
+        ],
+        body: [],
+      },
+      onComputer: {
+        heading: "In your browser",
+        items: [
+          "You choose a file. It stays on your computer and isn't uploaded anywhere.",
+          "Your browser makes a link for each recipient, with a random key in it.",
+          "When the recipient accepts, your browser reads the file in small pieces, encrypts each piece and sends it.",
+          "The keys stay in your browser's memory and in the links you share.",
+        ],
+        body: [],
+      },
+      sentFile: {
+        heading: "What is sent",
+        items: [
+          "The file itself, in small encrypted pieces.",
+          "Its name, size and type, encrypted.",
+          "The name you gave as the sender, encrypted.",
+        ],
+        body: [
+          "The recipient sees the name, size and type, and chooses to download the file or decline.",
+        ],
+      },
+      sentSecret: {
+        heading: "What is sent",
+        items: [
+          "The secret, padded to a fixed size and encrypted, so its length doesn't show.",
+          "A fixed name and a type that mark it as a secret, encrypted.",
+          "The name you gave as the sender, encrypted.",
+        ],
+        body: [
+          "The recipient sees your name, and chooses Show or Decline. Show displays the secret as text.",
+        ],
+      },
       parts: {
         heading: "The parts",
+        short: [
+          "Your browser does the work: it encrypts the file and sends it. Our server passes a few small setup messages so the two browsers can find each other, and serves no pages.",
+          "If the browsers can't connect directly and you allow it, our relay can carry the traffic, still encrypted. There are no accounts, and the files you send through Fidant aren't stored anywhere. All of it is open source.",
+        ],
         body: [
           "The web app runs in the sender's and the recipient's browsers and does the encryption. Amazon CloudFront, the content delivery network (CDN) of Amazon Web Services (AWS), delivers the web app's files from a location near each visitor. Our server, in Stockholm, passes setup messages between sender and recipient over a WebSocket and serves no pages. It runs at AWS, behind an AWS load balancer that decrypts the connection to our server and passes it on. Our relay, on a machine of its own in Stockholm, tells both ends their public address (STUN). If the sender allows it and the relay is available, the relay also carries encrypted traffic (TURN). It does this when the two ends haven't reached each other directly 3 seconds after the recipient answers.",
           "There are no accounts, no storage of the files people send and no database of people or transfers, apart from mail you send to limit@relay.fidant.se, which is kept until 30 days after it arrives, and Amazon S3 removes it after that. The web app's files are kept in storage at AWS that holds nothing else. The server holds what it knows about pages and transfers only in memory, apart from the lines it logs. The secret that the relay's secret comes from is kept in AWS's service for secrets, which hands it to the server each time it starts, and the server keeps it only in memory. We can read it in that service too, and so can the automated jobs that set up our AWS services, through what they set up. It gives access to our relay, not to any file. The relay keeps its current and previous secret in a small database file.",
           "All of it is open source, so every statement on this page can be checked against the code.",
         ],
+        subheads: ["What runs where", "What is stored", "Open source"],
         link: ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
       },
       link: {
@@ -210,6 +258,9 @@ export const en = {
       },
       secret: {
         heading: "Sharing a secret",
+        short: [
+          "Share a secret sends up to 10,000 characters, such as a password, the same way as a file. The recipient's page shows it as text instead of downloading it.",
+        ],
         body: [
           "The Share a secret page sends a secret that the sender types or pastes. The shared secret is sent the same way as a file: the same keys, frames, checks and one-time links. The shared secret isn't stored along the way, so the sender's page must stay open until each recipient has it.",
           "The sender's browser turns the shared secret into a file that exists only in memory, with a fixed name and a type that marks it as a shared secret. Like any file's, the name and type travel only inside the encrypted META. A shared secret can have up to 10,000 characters, which is at most 30,000 bytes.",
@@ -218,9 +269,20 @@ export const en = {
           "Show keeps the shared secret in the browser's memory, never in a save dialog or a download. Only once the checks against END pass is it decoded and shown, as plain text with translation off. The page inserts it as text and never reads it as HTML. It isn't in a form field, whose contents a browser can save with the session. The Copy secret button puts it on the clipboard.",
           "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded, by typing its address, reloading or following a link, the CDN that delivers it sees that someone opened it, and from which IP address. Our server sees no page loads. The page then opens a signaling connection to our server like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. But AWS runs both the CDN and our load balancer, and sees both. After a full load, it could tie the connection that follows from the same address to the visit, and infer that this visitor shares a secret, and with how many links. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. The CDN, its firewall and our load balancer have their request logs off, AWS's security analytics included, but CloudFront's own reports keep each day's most requested page addresses, which can include this page's, with no IP addresses. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
         ],
+        subheads: [
+          "How it is sent",
+          "Size and type",
+          "The text box",
+          "What the recipient sees",
+          "Showing it",
+          "What our servers and AWS see",
+        ],
       },
       slack: {
         heading: "Starting from Slack",
+        short: [
+          "Our Slack app opens Share a secret or Send a file from a Slack conversation, and from that page you can post a recipient's link back into it. Never type a secret, a file name or a link after the command: Slack sends that text to us.",
+        ],
         body: [
           "Our Slack app has three commands: /fidant and /fidant-secret open the Share a secret page, and /fidant-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no buttons. Its bot user, which Slack requires for commands, only gives it a name in Slack, and nobody can send it messages there. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, your Slack user ID, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, your user ID, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
           "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",

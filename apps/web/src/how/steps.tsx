@@ -2,13 +2,14 @@
 // docs/how-fidant-works.md, split over the pages at /how/<slug>.
 // Keep every sentence true of what the code does today.
 
+import { Fragment } from "preact";
 import type { Technical } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Section } from "../i18n/site-en.ts";
 import { technicalText } from "../i18n/texts.ts";
 import { SectionLink } from "../ui.tsx";
 import { type ArtId, Drawing, DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
-import type { Block, Step } from "./step-list.ts";
+import { type Block, detailOf, type Step } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";
 
 type Modes = Technical["modes"];
@@ -137,9 +138,79 @@ export function detailHeadings(
   });
 }
 
+/** A section's full text, with its sub-headings where it has them. */
+export function FullText({
+  section: { body, link, subheads, items },
+  frames = false,
+}: {
+  section: Section;
+  frames?: boolean;
+}) {
+  return (
+    <>
+      {items && (
+        <ul class="max-w-2xl list-disc pl-6 [&>li]:my-1.5">
+          {items.map((item) => (
+            <li key={item}>
+              <Terms text={item} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {frames ? (
+        <Frames body={body} />
+      ) : subheads ? (
+        body.map((paragraph, i) => (
+          <Fragment key={paragraph}>
+            {subheads[i] && <h3 class="mt-6 mb-0 text-[1.05rem] font-bold">{subheads[i]}</h3>}
+            <p class="max-w-2xl">
+              <Terms text={paragraph} />
+            </p>
+          </Fragment>
+        ))
+      ) : (
+        <Paragraphs body={body} />
+      )}
+      {link && <SectionLink link={link} />}
+    </>
+  );
+}
+
+/**
+ * A section on a step page: its short answer and a link to where the rest is (its Details page,
+ * or `brief`), or, for a section with no short answer yet, all of it.
+ */
+function StepSection({
+  id,
+  section,
+  frames,
+  brief,
+}: {
+  id: keyof Technical["sections"];
+  section: Section;
+  frames: boolean;
+  brief: readonly [string, string] | undefined;
+}) {
+  const { t } = useI18n();
+  const detail = detailOf(id);
+  if (!section.short) {
+    return <FullText section={section} frames={frames} />;
+  }
+  const more: readonly [string, string] | undefined =
+    brief ??
+    (detail && [t.how.moreIn(t.how.detailPages[detail.slug].title), `/how/${detail.slug}#${id}`]);
+  return (
+    <>
+      <Paragraphs body={section.short} />
+      {more && <SectionLink link={more} />}
+    </>
+  );
+}
+
 /** The technical sections that explain one /how step. */
 export function Detail({ step }: { step: Step }) {
-  const technical = technicalText(useI18n().lang);
+  const { t, lang } = useI18n();
+  const technical = technicalText(lang);
   const { sections } = technical;
   return step.detail.map((block: Block) => {
     if ("modes" in block) {
@@ -169,11 +240,20 @@ export function Detail({ step }: { step: Step }) {
         </DrawnSection>
       );
     }
-    const { heading, body, link }: Section = sections[block.section];
+    const section: Section = sections[block.section];
     return (
-      <DrawnSection key={block.section} id={block.section} art={block.art} heading={heading}>
-        {block.section === "frames" ? <Frames body={body} /> : <Paragraphs body={body} />}
-        {link && <SectionLink link={link} />}
+      <DrawnSection
+        key={block.section}
+        id={block.section}
+        art={block.art}
+        heading={section.heading}
+      >
+        <StepSection
+          id={block.section}
+          section={section}
+          frames={block.section === "frames"}
+          brief={"brief" in block && block.brief ? t[block.brief].docsLink : undefined}
+        />
       </DrawnSection>
     );
   });

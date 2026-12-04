@@ -351,6 +351,13 @@ export const en = {
           "Your browser locks it before it leaves your computer.",
         ],
       },
+      secret: {
+        heading: "A secret is sent like a file",
+        body: [
+          "Share a secret sends up to 10,000 characters, such as a password, locked in your browser like a file.",
+          "The recipient's page shows it as text. It never becomes a download.",
+        ],
+      },
       link: {
         heading: "You get a link with the key inside",
         body: [
@@ -379,7 +386,7 @@ export const en = {
         heading: "Sometimes it goes through our relay",
         body: [
           "Some networks can't connect directly to each other. This is common on mobile data and office networks.",
-          "Then the sender can allow our relay in Stockholm. If the relay is available, the file goes through it instead, still locked.",
+          "Then the sender can allow our relay. If the relay is available, the file goes through it instead, still locked.",
           "The relay can't open the file and doesn't keep it.",
           "It sees the internet address of each device and roughly how big the file is.",
         ],
@@ -440,12 +447,15 @@ export const en = {
     overview: "Overview",
     next: "Next",
     previous: "Previous",
+    /** The link from a short answer to the Details page that has the rest. */
+    moreIn: (title: string) => `More: ${title}`,
     pages: "Previous and next page",
     /** The side menu's two groups and the names of the pages in its first. */
     menu: {
       start: "Get started",
       apps: "Apps",
       depth: "How it works",
+      details: "Details",
       intro: "Introduction",
       use: "How to use",
       security: "Security and privacy",
@@ -490,6 +500,17 @@ export const en = {
       ],
       send: "Send a file",
       use: "How to use it",
+    },
+    /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
+    detailPages: {
+      architecture: {
+        title: "Architecture",
+        lede: "The parts Fidant is made of, where each runs, and what each one stores.",
+      },
+      "sharing-secrets": {
+        title: "Shared secrets",
+        lede: "How Share a secret sends a password or other text, how the recipient's page shows it, and what our servers and AWS can see.",
+      },
     },
     /** /how/slack and /how/cli: how the apps work, with the apps' own pages at /apps. */
     docs: {
@@ -543,6 +564,7 @@ export const en = {
     /** Short names for the steps in the side menu. */
     nav: {
       stays: "File",
+      secret: "Secret",
       encryption: "Encryption",
       link: "Link",
       open: "Connecting",
@@ -1343,7 +1365,13 @@ export type Messages = typeof en;
 /** A text page: each section a heading, paragraphs and an optional [text, href] link. */
 export type Section = {
   heading: string;
+  /** The short answer, shown first; `body` then sits in a details fold below it. */
+  short?: readonly string[];
   body: readonly string[];
+  /** A plain list, shown before `body`. */
+  items?: readonly string[];
+  /** A sub-heading for each paragraph of `body` that starts a new part, "" for one that goes on. Not in the menu. */
+  subheads?: readonly string[];
   link?: readonly [string, string];
 };
 export type Sections = ReadonlyArray<Section>;

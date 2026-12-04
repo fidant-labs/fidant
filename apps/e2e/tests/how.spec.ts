@@ -6,6 +6,7 @@ test.use({ reducedMotion: "no-preference" });
 
 const SECTIONS = [
   "stays",
+  "secret",
   "encryption",
   "link",
   "open",
@@ -152,6 +153,7 @@ test("each step has a Read more page with the docs menu and the previous and nex
 }) => {
   const slugs = [
     "file",
+    "secret",
     "encryption",
     "link",
     "connect",
@@ -180,14 +182,22 @@ test("each step has a Read more page with the docs menu and the previous and nex
   await expect(page.locator("main h1")).toBeFocused();
   await expect(page).toHaveTitle("Your file stays on your computer – Fidant");
   await expect(item("File")).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("#parts")).toBeVisible();
+  await expect(page.locator("#onComputer")).toBeVisible();
 
   const pages = page.getByRole("navigation", { name: "Previous and next page" });
   await expect(pages.getByRole("link", { name: "Overview" })).toHaveAttribute(
     "href",
     "/how/overview",
   );
-  await pages.getByRole("link", { name: "Encryption" }).click();
+  await pages.getByRole("link", { name: "Secret" }).click();
+  await expect(page).toHaveURL(/\/how\/secret$/);
+  await expect(item("Secret")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "More: Shared secrets" })).toHaveAttribute(
+    "href",
+    "/how/sharing-secrets#secret",
+  );
+
+  await item("Encryption").click();
   await expect(page).toHaveURL(/\/how\/encryption$/);
   await expect(item("Encryption")).toHaveAttribute("aria-current", "page");
 
@@ -222,6 +232,21 @@ test("each step has a Read more page with the docs menu and the previous and nex
         width,
       );
     }
+  }
+});
+
+test("the word relay links to the relay step, except on that step and in an address", async ({
+  page,
+}) => {
+  await page.goto("/how/direct");
+  await expect(page.locator('main > div a[href="/how/relay"]').first()).toBeVisible();
+  await page.goto("/how/relay");
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page.locator('main > div a[href="/how/relay"]')).toHaveCount(0);
+  await page.goto("/how/link");
+  await expect(page.locator("main h1")).toBeVisible();
+  for (const link of await page.locator('main > div a[href="/how/relay"]').all()) {
+    await expect(link).toHaveText(/^[Rr]elay$/);
   }
 });
 

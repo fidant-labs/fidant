@@ -311,6 +311,13 @@ export const sv: Messages = {
           "Webbläsaren låser filen innan den lämnar din dator.",
         ],
       },
+      secret: {
+        heading: "En hemlighet skickas som en fil",
+        body: [
+          "Dela en hemlighet skickar upp till 10 000 tecken, till exempel ett lösenord, låst i din webbläsare precis som en fil.",
+          "Mottagarens sida visar den som text. Den blir aldrig en nedladdning.",
+        ],
+      },
       link: {
         heading: "Du får en länk med nyckeln i",
         body: [
@@ -339,7 +346,7 @@ export const sv: Messages = {
         heading: "Ibland går den via vårt relä",
         body: [
           "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och på kontorsnätverk.",
-          "Då kan avsändaren tillåta vårt relä i Stockholm. Om reläet är tillgängligt går filen via det i stället, fortfarande låst.",
+          "Då kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen via det i stället, fortfarande låst.",
           "Reläet kan inte öppna filen och sparar den inte.",
           "Det ser varje enhets internetadress och ungefär hur stor filen är.",
         ],
@@ -400,11 +407,13 @@ export const sv: Messages = {
     overview: "Översikt",
     next: "Nästa",
     previous: "Föregående",
+    moreIn: (title: string) => `Mer: ${title}`,
     pages: "Föregående och nästa sida",
     menu: {
       start: "Kom igång",
       apps: "Appar",
       depth: "Så fungerar det",
+      details: "Detaljer",
       intro: "Introduktion",
       use: "Så använder du det",
       security: "Säkerhet och integritet",
@@ -447,6 +456,16 @@ export const sv: Messages = {
       ],
       send: "Skicka en fil",
       use: "Så använder du det",
+    },
+    detailPages: {
+      architecture: {
+        title: "Arkitektur",
+        lede: "Delarna Fidant består av, var var och en körs och vad var och en sparar.",
+      },
+      "sharing-secrets": {
+        title: "Delade hemligheter",
+        lede: "Hur Dela en hemlighet skickar ett lösenord eller annan text, hur mottagarens sida visar den, och vad våra servrar och AWS kan se.",
+      },
     },
     docs: {
       slack: {
@@ -498,6 +517,7 @@ export const sv: Messages = {
     copyFailed: "Det gick inte att kopiera länken. Kopiera den från adressfältet i stället.",
     nav: {
       stays: "Filen",
+      secret: "Hemligheten",
       encryption: "Kryptering",
       link: "Länken",
       open: "Uppkoppling",

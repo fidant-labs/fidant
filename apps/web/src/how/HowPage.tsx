@@ -7,8 +7,8 @@ import { SlackDocs } from "../slack/SlackDocs.tsx";
 import { display, Link } from "../ui.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
-import { DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
-import { Detail, detailHeadings } from "./steps.tsx";
+import { DETAILS, type DetailPage, DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
+import { Detail, detailHeadings, FullText } from "./steps.tsx";
 
 const link = "rounded-sm font-medium underline underline-offset-4";
 
@@ -26,6 +26,10 @@ export function HowPage({ path }: { path: string }) {
   }
   if (page === "overview") {
     return <Overview />;
+  }
+  const detail = DETAILS.find(({ slug }) => slug === page);
+  if (detail) {
+    return <DetailsPage key={detail.slug} page={detail} />;
   }
   const step = howStep(path);
   return step ? <StepPage key={step.slug} step={step} /> : <IntroPage />;
@@ -54,6 +58,32 @@ function IntroPage() {
       {intro.sections.map(({ id, heading, body }) => (
         <DrawnSection key={id} id={id} heading={heading}>
           <Paragraphs body={body} />
+        </DrawnSection>
+      ))}
+    </DocsLayout>
+  );
+}
+
+/** A Details page: the full technical text of sections whose step pages give only a short answer. */
+function DetailsPage({ page }: { page: DetailPage }) {
+  const { t, lang } = useI18n();
+  const { title, lede } = t.how.detailPages[page.slug];
+  const { sections } = technicalText(lang);
+  const content = useRevealDrawings();
+  return (
+    <DocsLayout
+      href={`/how/${page.slug}`}
+      headings={page.sections.map(({ section }) => ({
+        id: section,
+        heading: sections[section].heading,
+      }))}
+      contentRef={content}
+    >
+      <h1 class={`${display} max-w-3xl text-[2.4rem] leading-[1.05] sm:text-[3.2rem]`}>{title}</h1>
+      <p class="mt-6 max-w-2xl text-[1.1rem] text-muted-foreground">{lede}</p>
+      {page.sections.map(({ section, art }) => (
+        <DrawnSection key={section} id={section} art={art} heading={sections[section].heading}>
+          <FullText section={sections[section]} />
         </DrawnSection>
       ))}
     </DocsLayout>
