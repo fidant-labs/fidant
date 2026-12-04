@@ -31,7 +31,7 @@
 // Nothing here logs or emits the payload, a file name, the secret text or a key. Events carry
 // link IDs, paths, reasons and server error codes only; resume tokens stay in memory.
 
-import type { ConnectionPath, IceServer, ServerMessage } from "@fidant/protocol";
+import type { ClientMessage, ConnectionPath, IceServer, ServerMessage } from "@fidant/protocol";
 import { deriveSignalKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
@@ -53,9 +53,61 @@ import { REHOST_AFTER_MS, type SignalingClient } from "./signaling-client.ts";
 import { MAX_TEXT_BYTES, textFitsOneChunk } from "./text-secret.ts";
 
 /** What a sender can do beyond the plain transfer. The controller implements only "restarts" so far. */
-export type Capability = "restarts" | "check" | "email" | "reset" | "outdated-refusal";
+export const ALL_CAPABILITIES = [
+  "restarts",
+  "check",
+  "email",
+  "reset",
+  "outdated-refusal",
+] as const;
+export type Capability = (typeof ALL_CAPABILITIES)[number];
 
 const IMPLEMENTED: readonly Capability[] = ["restarts"];
+
+// What each sender action and message needs, for the parity check (apps/cli/src/parity.test.ts):
+// null for what every sender does through this controller, or the capability a sender needs
+// before it dispatches or sends it. The `satisfies` makes a new action or client message pick one.
+
+/** The capability each sender action needs, or null when the controller dispatches it for every sender. */
+export const ACTION_CAPABILITY = {
+  add: null,
+  remove: null,
+  reset: "reset",
+  joined: null,
+  "channel-open": null,
+  checked: "check",
+  "check-differs": "check",
+  accepted: null,
+  progress: null,
+  receipt: null,
+  dropped: null,
+  timeout: null,
+  left: null,
+  "server-lost": null,
+  "resume-refused": null,
+  "turn-up": null,
+  stalled: null,
+  allow: null,
+  "grants-refused": null,
+  declined: null,
+  unsendable: null,
+  outdated: null,
+  path: null,
+  email: "email",
+} as const satisfies Record<SenderAction["type"], Capability | null>;
+
+/** The messages only a recipient sends. */
+type RecipientMessage = "join" | "gate" | "send-code" | "code";
+
+/** The capability each message a sender sends needs, or null when the controller sends it for every sender. */
+export const MESSAGE_CAPABILITY = {
+  host: null,
+  relay: null,
+  refuse: null,
+  path: null,
+  resume: null,
+  email: "email",
+} as const satisfies Record<Exclude<ClientMessage["t"], RecipientMessage>, Capability | null>;
 
 /** Whether our relay may carry a transfer: never, only once the direct route stalled, or from the start. */
 export type RelayPolicy = "refused" | "on-stall" | "allowed";

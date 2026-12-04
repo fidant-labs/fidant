@@ -54,7 +54,11 @@
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
 import { createSenderPeer } from "@fidant/transfer/peer";
-import { createSenderController, type SenderEvent } from "@fidant/transfer/sender-controller";
+import {
+  type Capability,
+  createSenderController,
+  type SenderEvent,
+} from "@fidant/transfer/sender-controller";
 import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
 import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
 import { textFile } from "@fidant/transfer/text-secret";
@@ -108,6 +112,13 @@ export type SenderSeams = Pick<
  * close frame, so the wait has this cap.
  */
 export const CLOSE_WAIT_MS = 1000;
+
+/**
+ * What the command asks the shared controller for beyond the plain transfer. None:
+ * node-datachannel can't restart ICE (rtc.ts), so a drop is a new attempt (0050).
+ * parity.test.ts checks the send page against it and the gaps in parity.ts.
+ */
+export const COMMAND_CAPABILITIES: readonly Capability[] = [];
 
 export type Sender = {
   readonly file: { name: string; size: number };
@@ -238,8 +249,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     // As the page with its relay box unticked; the run's choice answers the ask at a stall.
     relay: relay ? "on-stall" : "refused",
     asks,
-    // node-datachannel can't restart ICE (rtc.ts): a drop is a new attempt (0050).
-    capabilities: [],
+    capabilities: COMMAND_CAPABILITIES,
     rtc: baseRtc,
     // A granted link's connection gets the TURN servers from the start.
     createPeer: (peerOptions) =>
