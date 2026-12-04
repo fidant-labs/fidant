@@ -1,6 +1,8 @@
 // The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
 // sender's own browser (handoff.ts, decisions 0040, 0042 and 0052) and turns how the handoff
-// ended into an exit code (decision 0057).
+// ended into an exit code (decision 0057). When the file had started to go out and the handoff
+// then ended as dropped, refused or late, the line also warns that someone else on this computer
+// may have taken part of it (decision 0073).
 
 import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
@@ -115,16 +117,24 @@ export async function runBrowser(options: {
   const end = await Promise.race([handoff.done, late]);
   clearTimeout(timer);
   await handoff.close();
+  // Whoever holds the session token got the file's name and size, and perhaps some of its bytes,
+  // so the dropped, refused and late lines say so (decision 0073). The first sentence of each
+  // stays as it was without it.
+  const started = handoff.fileStarted;
   switch (end) {
     case "late":
       // --wait ran out with no page taking the file: the timeout code (decision 0057).
       return fail(
-        "no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
+        started
+          ? "no browser took the file in time; stopped. The file had started to go out, so if your page didn't show it, someone else on this computer may have taken part of it. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here."
+          : "no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
         EXIT.timeout,
       );
     case "refused":
       return fail(
-        "too many wrong or missing tokens; stopped. Run the command again for a new address.",
+        started
+          ? "too many wrong or missing tokens; stopped. The file had started to go out, so someone else on this computer may have taken part of it. Run the command again for a new address."
+          : "too many wrong or missing tokens; stopped. Run the command again for a new address.",
       );
     case "changed":
       return fail(
@@ -138,8 +148,13 @@ export async function runBrowser(options: {
       );
     case "dropped":
       // The page drops the handoff when the person picks a file, adds a link or starts a new send,
-      // so the line names none of them (decision 0052).
-      return fail("the send page moved on without the file; stopped.");
+      // so the line names none of them (decision 0052). The person may have picked another file
+      // while it was on its way, so the warning allows for that (decision 0073).
+      return fail(
+        started
+          ? "the send page moved on without the file; stopped. The file had started to go out, so if you didn't choose something else on the page, someone else on this computer may have taken part of it."
+          : "the send page moved on without the file; stopped.",
+      );
     case "reused":
       return fail(
         "the address was used twice, so someone else may have read it and taken the file; stopped.",

@@ -17,6 +17,10 @@
 // token. The server hands the file over once and stops after a few wrong or
 // missing tokens.
 //
+// Once a GET /file answer with the session token has begun, `Handoff.fileStarted` stays true, so
+// the command can warn that whoever holds the session token may have part of the file when the
+// handoff then ends some other way than handed (decision 0073).
+//
 // The command opens the file once and measures it then. The page gets exactly that many bytes,
 // read from that open file, or a cut answer when the file changed in between.
 
@@ -73,6 +77,11 @@ export interface Handoff {
   done: Promise<HandoffEnd>;
   /** Set when the handoff ended "failed". */
   readonly failure: HandoffFailure | undefined;
+  /**
+   * True once a GET /file with the session token got its 200, and never false again. Its headers
+   * carry the file's name and size, and bytes may have followed.
+   */
+  readonly fileStarted: boolean;
   close(): Promise<void>;
 }
 
@@ -97,6 +106,8 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   // The GET /file answer on its way, which a drop cuts.
   let fileAnswer: ServerResponse | undefined;
   let failure: HandoffFailure | undefined;
+  // Set once the first GET /file answer begins, never reset (decision 0073).
+  let fileStarted = false;
   let settle: (end: HandoffEnd) => void = () => {};
   const done = new Promise<HandoffEnd>((resolve) => {
     settle = resolve;
@@ -207,6 +218,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       return answer(res, 403);
     }
     handed = true;
+    fileStarted = true;
     res.writeHead(200, {
       ...cors,
       "access-control-expose-headers": HANDOFF_NAME_HEADER,
@@ -336,6 +348,9 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
         done,
         get failure() {
           return failure;
+        },
+        get fileStarted() {
+          return fileStarted;
         },
         close: async () => {
           await new Promise<void>((closed) => {

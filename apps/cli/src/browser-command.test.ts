@@ -39,16 +39,36 @@ async function run(
   return { code, out, err };
 }
 
-/** A handoff that ends at once as given. */
-function endingWith(end: HandoffEnd, failure?: HandoffFailure) {
+/** A handoff that ends at once as given, after the file started to go out or before. */
+function endingWith(end: HandoffEnd, failure?: HandoffFailure, fileStarted = false) {
   return async (options: HandoffOptions): Promise<Handoff> => ({
     port: 1234,
     token: "t".repeat(43),
     done: Promise.resolve(end),
     failure,
+    fileStarted,
     close: () => options.file.close(),
   });
 }
+
+/** A handoff that no page ever takes within --wait, after the file started to go out or before. */
+function neverEnding(fileStarted: boolean, onClose = () => {}) {
+  return async (options: HandoffOptions): Promise<Handoff> => ({
+    port: 1234,
+    token: "t".repeat(43),
+    // No page ever takes the file.
+    done: new Promise<HandoffEnd>(() => {}),
+    failure: undefined,
+    fileStarted,
+    close: async () => {
+      onClose();
+      await options.file.close();
+    },
+  });
+}
+
+const LATE =
+  "fidant: no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.";
 
 test("a port it can't listen on is said in one line and closes the file", async () => {
   let file: HandoffOptions["file"] | undefined;
@@ -170,23 +190,70 @@ test("each way a handoff stops says its own line and exits 1", async () => {
 test("no page taking the file within --wait exits 124 and closes the handoff", async () => {
   let closed = 0;
   const result = await run(
-    async (options) => ({
-      port: 1234,
-      token: "t".repeat(43),
-      // No page ever takes the file.
-      done: new Promise<HandoffEnd>(() => {}),
-      failure: undefined,
-      close: async () => {
-        closed++;
-        await options.file.close();
-      },
-    }),
+    neverEnding(false, () => closed++),
     path,
     20,
   );
   assert.equal(result.code, 124);
-  assert.deepEqual(result.err, [
-    "fidant: no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
-  ]);
+  assert.deepEqual(result.err, [LATE]);
   assert.equal(closed, 1);
+});
+
+test("a handoff that ends after the file started to go out warns of a theft", async () => {
+  // Someone else on this computer may have traded the token, read part of the file and then
+  // ended the handoff (decision 0073).
+  const lines: [HandoffEnd, string][] = [
+    [
+      "dropped",
+      "fidant: the send page moved on without the file; stopped. The file had started to go out, so if you didn't choose something else on the page, someone else on this computer may have taken part of it.",
+    ],
+    [
+      "refused",
+      "fidant: too many wrong or missing tokens; stopped. The file had started to go out, so someone else on this computer may have taken part of it. Run the command again for a new address.",
+    ],
+  ];
+  for (const [end, line] of lines) {
+    const result = await run(endingWith(end, undefined, true));
+    assert.equal(result.code, 1, end);
+    assert.deepEqual(result.err, [line], end);
+  }
+});
+
+test("no page taking the file within --wait after it started to go out warns of a theft", async () => {
+  const result = await run(neverEnding(true), path, 20);
+  assert.equal(result.code, 124);
+  assert.deepEqual(result.err, [
+    "fidant: no browser took the file in time; stopped. The file had started to go out, so if your page didn't show it, someone else on this computer may have taken part of it. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
+  ]);
+});
+
+test("the other ends say the same after the file started to go out", async () => {
+  const lines: [HandoffEnd, HandoffFailure | undefined, string][] = [
+    [
+      "changed",
+      undefined,
+      "fidant: the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
+    ],
+    [
+      "reused",
+      undefined,
+      "fidant: the address was used twice, so someone else may have read it and taken the file; stopped.",
+    ],
+    [
+      "failed",
+      { during: "read", reason: "EIO" },
+      `fidant: could not read ${path} while handing it over: EIO; stopped. Run the command again.`,
+    ],
+  ];
+  for (const [end, failure, line] of lines) {
+    const result = await run(endingWith(end, failure, true));
+    assert.equal(result.code, 1, end);
+    assert.deepEqual(result.err, [line], end);
+  }
+  const handed = await run(endingWith("handed", undefined, true));
+  assert.equal(handed.code, 0);
+  assert.deepEqual(handed.err, []);
+  assert.deepEqual(handed.out.slice(1), [
+    "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.",
+  ]);
 });

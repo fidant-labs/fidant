@@ -853,6 +853,8 @@ test("a drop with the session token ends the handoff as dropped", async () => {
     assert.equal(reply.headers.vary, "origin");
     assert.equal(reply.headers["cache-control"], "no-store");
     assert.equal(await handoff.done, "dropped");
+    // No GET /file came, so the command has nothing to warn of (decision 0073).
+    assert.equal(handoff.fileStarted, false);
     // Ended: neither the file nor a second drop gets anything now.
     for (const path of [HANDOFF_FILE, HANDOFF_DROP]) {
       const late = await send(handoff.port, { path, headers: auth });
@@ -906,11 +908,14 @@ test("a drop while the file is on its way cuts it and never ends as handed", {
     // Let the answer's headers arrive and the command fill the socket.
     await delay(100);
     assert.equal(await state(handoff.done), "pending");
+    assert.equal(handoff.fileStarted, true);
     const reply = await send(handoff.port, { path: HANDOFF_DROP, headers: auth });
     assert.equal(reply.status, 204);
     assert.equal(reply.body, "");
     markDropped();
     assert.equal(await handoff.done, "dropped");
+    // The answer had begun, so the command warns of a theft (decision 0073).
+    assert.equal(handoff.fileStarted, true);
     const download = await cut;
     assert.equal(download.complete, false);
     assert.ok(received < big.length, `${received} of ${big.length}`);
@@ -969,6 +974,68 @@ test("a drop after the file was handed changes nothing and doesn't count", async
       assert.equal(late.body, "");
     }
     assert.equal(await handoff.done, "handed");
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("refused after the file started to go out still says it started", {
+  timeout: 10_000,
+}, async () => {
+  // Larger than the loopback socket buffers, so the download stays under way while unread.
+  const big = Buffer.alloc(32 * 1024 * 1024, 9);
+  const bigPath = join(dir, "refused.bin");
+  await writeFile(bigPath, big);
+  const handoff = await startFor(bigPath, "refused.bin");
+  try {
+    assert.equal(handoff.fileStarted, false);
+    const session = await trade(handoff.port, handoff.token);
+    const download = await new Promise<IncomingMessage>((resolve, reject) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port: handoff.port,
+          path: HANDOFF_FILE,
+          headers: {
+            host: `127.0.0.1:${handoff.port}`,
+            origin: ORIGIN,
+            authorization: `Bearer ${session}`,
+          },
+        },
+        resolve,
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(download.statusCode, 200);
+    download.pause();
+    download.on("error", () => {});
+    assert.equal(handoff.fileStarted, true);
+    // Someone else, or the same holder, then sends wrong tokens until the handoff gives up.
+    for (let i = 0; i < MAX_REFUSALS; i++) {
+      const reply = await send(handoff.port, {
+        headers: { authorization: `Bearer ${newToken()}` },
+      });
+      assert.equal(reply.status, 403);
+    }
+    assert.equal(await handoff.done, "refused");
+    assert.equal(handoff.fileStarted, true);
+    download.destroy();
+  } finally {
+    await handoff.close();
+    await rm(bigPath, { force: true });
+  }
+});
+
+test("a handoff refused before any GET /file says the file never started", async () => {
+  const handoff = await start();
+  try {
+    await trade(handoff.port, handoff.token);
+    for (let i = 0; i < MAX_REFUSALS; i++) {
+      await send(handoff.port, { headers: {} });
+    }
+    assert.equal(await handoff.done, "refused");
+    assert.equal(handoff.fileStarted, false);
   } finally {
     await handoff.close();
   }
