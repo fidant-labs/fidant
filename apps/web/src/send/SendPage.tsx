@@ -148,6 +148,7 @@ import {
   type LocalHandoffHandle,
   startLocalHandoff,
   takesHandoff,
+  unreachable,
 } from "../lib/local-file.ts";
 import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
@@ -335,6 +336,9 @@ export function SendPage({
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
   const [emailError, setEmailError] = useState(false);
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
+  // The page waits for the file from the fidant command, which may wait for the browser's
+  // question about reaching this device (FID-671).
+  const [fromCommand, setFromCommand] = useState(false);
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(false);
@@ -994,6 +998,7 @@ export function SendPage({
   // command is told so it stops (decision 0052). Cleared once the handoff ends either way.
   const handoffRef = useRef<LocalHandoffHandle | undefined>(undefined);
   const dropHandoff = () => {
+    setFromCommand(false);
     handoffRef.current?.drop();
     handoffRef.current = undefined;
   };
@@ -1019,11 +1024,13 @@ export function SendPage({
     handoffRef.current = handed;
     let closed = false;
     const settled = () => {
+      setFromCommand(false);
       if (handoffRef.current === handed) {
         handoffRef.current = undefined;
       }
     };
     setFileError("");
+    setFromCommand(true);
     handed.file.then(
       (taken) => {
         settled();
@@ -1053,10 +1060,12 @@ export function SendPage({
           handed.drop();
         }
       },
-      () => {
+      (error: unknown) => {
         settled();
         if (!handed.dropped && !closed) {
-          setFileError(blocksLoopback() ? "localSafari" : "local");
+          setFileError(
+            blocksLoopback() ? "localSafari" : unreachable(error) ? "localBlocked" : "local",
+          );
         }
       },
     );
@@ -1572,6 +1581,11 @@ export function SendPage({
               </label>
             )}
           </div>
+        )}
+        {fromCommand && !file && !fileError && (
+          <p class={`m-0 ${hint}`} role="status">
+            {t.send.fromCommand}
+          </p>
         )}
         {fileError && (
           <p id="file-error" class={fieldError}>
