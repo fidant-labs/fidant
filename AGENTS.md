@@ -80,7 +80,7 @@ Planning lives in Linear: workspace `fidant`, team `FID`, issue keys like `FID-2
 
 ## Agent workflow
 
-The `next-issue` and `review-changes` skills of the `fidant-workflow` plugin read this section as it stands at the merge base.
+The `next-issue` and `review-changes` skills of the `fidant-workflow` plugin read this section from `origin/main` when they pick an issue, and as it stands at the merge base during a review.
 
 - Tracker: Linear workspace `fidant`, team `FID`. `next-issue` picks from the project `Free version` (`P-FID-1`). Order its milestones by `sortOrder`; the current one is the first with open issues. Follow-up issues go in the same project and milestone, except production-readiness work, which goes in the project `Path to production`. An issue about the `fidant` command gets the label `cli`, and no "CLI:" in its title.
 - Setup in a new worktree: `pnpm install`, which also installs the git hooks. When `node -v` doesn't print v26, prefix every command, and every subagent's, with `export PATH=$(ls -d ~/.nvm/versions/node/v26*/bin | tail -1):$PATH`. Node 26 ships without Corepack, so install pnpm under it once with `npm install -g pnpm@<version>`, the version in `packageManager` in `package.json`.
