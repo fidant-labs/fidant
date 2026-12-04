@@ -142,6 +142,8 @@ const traces: TraceTexts = {
       `Passed on ${plural(count, "encrypted setup message", "encrypted setup messages")} (${size(bytes)}) for link ID ${id(link)}, which it can't read.`,
     serverToken: ({ link }) =>
       `A random token for this page's place in the transfer on link ID ${id(link)}, which it doesn't log.`,
+    parked: ({ link }) =>
+      `This page's request to join link ID ${id(link)}, which it holds until a sender connects to that link or this page's connection closes. It tells this page nothing while it waits.`,
     logHost: ({ links }) =>
       links === undefined
         ? "A line, if the links this page holds changed, with how many it holds, not counting any another connection holds, and without their IDs."
@@ -152,6 +154,10 @@ const traces: TraceTexts = {
       role === "sender"
         ? `A line that a recipient's page joined link ID ${id(link)}.`
         : `A line that this page joined link ID ${id(link)}.`,
+    logParked: ({ link, maybe }) =>
+      maybe
+        ? `A line that this page waited for a sender on link ID ${id(link)}, if our server held its request before answering. The answer doesn't say.`
+        : `A line that this page waited for a sender on link ID ${id(link)}.`,
     logRelay: ({ link, count, bytes }, { size }) =>
       `${plural(count, "line", "lines")} for setup messages on link ID ${id(link)}, with their sizes (${size(bytes)} in all).`,
     logRefused: ({ link, reason }, { role }) =>

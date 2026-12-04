@@ -98,6 +98,8 @@ const traces: TraceTexts = {
       `Skickade vidare ${plural(count, "krypterat uppkopplingsmeddelande", "krypterade uppkopplingsmeddelanden")} (${size(bytes)}) för länk-ID ${id(link)}, som servern inte kan läsa.`,
     serverToken: ({ link }) =>
       `Ett slumpmässigt värde för den här sidans plats i överföringen på länk-ID ${id(link)}, som servern inte loggar.`,
+    parked: ({ link }) =>
+      `Den här sidans begäran att ansluta till länk-ID ${id(link)}, som servern håller kvar tills en avsändare ansluter till länken eller sidans anslutning stängs. Servern säger inget till sidan medan den väntar.`,
     logHost: ({ links }) =>
       links === undefined
         ? "En rad, om länkarna som den här sidan har ändrades, med hur många den har, utan de som en annan anslutning har och utan deras ID."
@@ -108,6 +110,10 @@ const traces: TraceTexts = {
       role === "sender"
         ? `En rad om att en mottagares sida anslöt till länk-ID ${id(link)}.`
         : `En rad om att den här sidan anslöt till länk-ID ${id(link)}.`,
+    logParked: ({ link, maybe }) =>
+      maybe
+        ? `En rad om att den här sidan väntade på en avsändare på länk-ID ${id(link)}, om servern höll kvar sidans begäran innan den svarade. Svaret säger inte vilket.`
+        : `En rad om att den här sidan väntade på en avsändare på länk-ID ${id(link)}.`,
     logRelay: ({ link, count, bytes }, { size }) =>
       `${plural(count, "rad", "rader")} om uppkopplingsmeddelanden för länk-ID ${id(link)}, med deras storlek (${size(bytes)} totalt).`,
     logRefused: ({ link, reason }, { role }) =>

@@ -82,10 +82,17 @@ export type What =
   | { kind: "credentials" }
   | { kind: "relayed"; link: string; count: number; bytes: number }
   | { kind: "serverToken"; link: string }
+  /** A request page's join, which the server holds until a sender hosts the link (decision 0074). */
+  | { kind: "parked"; link: string }
   // Our server's log
   /** `links` is undefined when another connection held a link, so the server's count is not known here. */
   | { kind: "logHost"; links: number | undefined }
   | { kind: "logJoined"; link: string }
+  /**
+   * `maybe`: the server answered the join, at once or after holding it, and its answer doesn't say
+   * which, so it logged `parked` only if it held the join first (decision 0074).
+   */
+  | { kind: "logParked"; link: string; maybe: boolean }
   | { kind: "logRelay"; link: string; count: number; bytes: number }
   /** Never `turn`: the server doesn't log that refusal (decision 0036). */
   | { kind: "logRefused"; reason: LoggedRefusal; link: string }
@@ -138,8 +145,10 @@ const PLACES: Record<What["kind"], { holder: Holder; where?: Where } | undefined
   credentials: { holder: "server", where: "memory" },
   relayed: { holder: "server", where: "memory" },
   serverToken: { holder: "server", where: "memory" },
+  parked: { holder: "server", where: "memory" },
   logHost: { holder: "server", where: "log" },
   logJoined: { holder: "server", where: "log" },
+  logParked: { holder: "server", where: "log" },
   logRelay: { holder: "server", where: "log" },
   logRefused: { holder: "server", where: "log" },
   logLeft: { holder: "server", where: "log" },
@@ -220,7 +229,8 @@ export function tracesLeft(log: TraceLog): number {
 export type Signal =
   // Sent
   | { t: "host"; links: string[] }
-  | { t: "join"; link: string }
+  /** `wait`: a request page's join, which the server holds until a sender hosts the link (decision 0074). */
+  | { t: "join"; link: string; wait?: true }
   | { t: "refuse"; link: string; attempt: number; reason: RefusedReason }
   | { t: "path"; path: ConnectionPath }
   | { t: "resume"; link: string }
@@ -333,7 +343,7 @@ function fromSent(message: ClientMessage): Signal | undefined {
     case "host":
       return { t: "host", links: message.links.map(prefix) };
     case "join":
-      return { t: "join", link: prefix(message.link) };
+      return { t: "join", link: prefix(message.link), ...(message.wait && { wait: true }) };
     case "relay":
       return { t: "relay", link: prefix(message.link), bytes: message.data.length };
     case "refuse":
@@ -391,6 +401,7 @@ const SEEN_ON_CLOSE = new Set<What["kind"]>([
   "holdsLinkMaybe",
   "paired",
   "serverToken",
+  "parked",
 ]);
 
 /**
@@ -448,6 +459,33 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
     closeKey(`pair:${link}`);
     armed = without(armed, link);
     return was;
+  };
+  /**
+   * Ends a link's waiting join when the server answers it. A pairing or a refusal may come at once
+   * or after the server held the join, so its `parked` line becomes a maybe. A `bad-message` from a
+   * server before decision 0074 means it never held the join, so both lines go.
+   */
+  const settlePark = (link: string, held: "maybe" | "never") => {
+    const key = `park:${link}`;
+    if (!isOpen(key)) {
+      return;
+    }
+    const index = lastIndex(
+      (what) => what.kind === "logParked" && what.link === link && !what.maybe,
+    );
+    if (held === "never") {
+      if (index >= 0) {
+        entries.splice(index, 1);
+      }
+      const open = entries.findIndex((entry) => entry.open === key);
+      entries.splice(open, 1);
+      return;
+    }
+    closeKey(key);
+    const at = entries[index];
+    if (at) {
+      entries[index] = { ...at, what: { kind: "logParked", link, maybe: true } };
+    }
   };
   /** The sender's server line for a link whose recipient it tells that the sender is gone. */
   const hostGone = (link: string, later: boolean) => {
@@ -613,6 +651,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       }
       case "joined": {
         const key = `pair:${message.link}`;
+        settlePark(message.link, "maybe");
         attempts = { ...attempts, [message.link]: message.attempt };
         refusing = without(refusing, message.link);
         restarting = without(restarting, message.link);
@@ -639,6 +678,12 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         // A join while paired asks for a restart, which a refusal leaves bound (decision 0031).
         if (isOpen(`pair:${message.link}`)) {
           restarting = [...without(restarting, message.link), message.link];
+        }
+        // Silence means the server holds it: a refusal comes at once (decision 0074).
+        if (message.wait) {
+          closeKey(`park:${message.link}`);
+          add({ kind: "parked", link: message.link }, stated("connection"), `park:${message.link}`);
+          add({ kind: "logParked", link: message.link, maybe: false }, stated("log14d"));
         }
         break;
       case "refuse":
@@ -680,6 +725,9 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
             entry.open?.startsWith("pair:") ? [entry.open.slice("pair:".length)] : [],
           );
           const link = lastJoin ?? open[0];
+          if (link !== undefined) {
+            settlePark(link, "maybe");
+          }
           if (restarting.length === 0) {
             for (const it of open) {
               unpair(it);
@@ -702,6 +750,10 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       }
       case "error":
         add({ kind: "logError", code: message.code }, stated("log14d"));
+        // A server before decision 0074 rejects the field `wait` and never held the join.
+        if (message.code === "bad-message" && lastJoin !== undefined) {
+          settlePark(lastJoin, "never");
+        }
         if (message.code === "already-hosted") {
           add({ kind: "alreadyHosted" }, stated("notKept"));
           if (lastHost) {

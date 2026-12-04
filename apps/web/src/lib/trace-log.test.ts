@@ -791,3 +791,108 @@ test("the relay's lines name its fault log, never a log it keeps of every connec
   assert.deepEqual(until("stunSees"), { kind: "stated", how: "relayNoLog" });
   assert.deepEqual(until("relayAdded"), { kind: "stated", how: "relayAllocation" });
 });
+
+const waitJoin = (link = LINK): SignalMessage => [
+  "sent",
+  { t: "join", link, attempt: OTHER, wait: true },
+];
+
+test("a waiting join is held in the server's memory while connected and logged as parked", () => {
+  const log = play("recipient", { t: "socket-open" }, waitJoin());
+  assert.deepEqual(kinds(log), ["connected", "parked", "logParked"]);
+  const [, parked, logged] = log.entries;
+  assert.deepEqual(parked?.what, { kind: "parked", link: "abc123" });
+  assert.deepEqual(parked?.until, { kind: "stated", how: "connection" });
+  assert.deepEqual(placeOf({ kind: "parked", link: "abc123" }, "recipient"), {
+    who: "server",
+    where: "memory",
+  });
+  assert.deepEqual(logged?.what, { kind: "logParked", link: "abc123", maybe: false });
+  assert.deepEqual(logged?.until, { kind: "stated", how: "log14d" });
+  assert.deepEqual(placeOf({ kind: "logParked", link: "abc123", maybe: false }, "recipient"), {
+    who: "server",
+    where: "log",
+  });
+  assert.equal(tracesLeft(log), 3);
+  // A plain join is never held.
+  const plain = play("recipient", { t: "socket-open" }, [
+    "sent",
+    { t: "join", link: LINK, attempt: OTHER },
+  ]);
+  assert.deepEqual(kinds(plain), ["connected"]);
+});
+
+test("a park ends with its connection and logs nothing more: seen when clean, the hold when dropped", () => {
+  const clean = play("recipient", { t: "socket-open" }, waitJoin(), {
+    t: "socket-closed",
+    code: 1000,
+  });
+  assert.deepEqual(kinds(clean), ["connected", "parked", "logParked"]);
+  assert.deepEqual(clean.entries[1]?.until, { kind: "seen", at: T0 + 2 });
+  assert.equal(clean.entries[1]?.open, undefined);
+  assert.deepEqual(clean.entries[2]?.what, { kind: "logParked", link: "abc123", maybe: false });
+  const dropped = play("recipient", { t: "socket-open" }, waitJoin(), {
+    t: "socket-closed",
+    code: 1006,
+  });
+  assert.deepEqual(kinds(dropped), ["connected", "parked", "logParked"]);
+  assert.deepEqual(dropped.entries[1]?.until, { kind: "stated", how: "dropped" });
+});
+
+test("a pairing ends the park, and the parked line becomes a maybe, since it may have come at once", () => {
+  const log = play("recipient", { t: "socket-open" }, waitJoin(), joined([]));
+  assert.deepEqual(kinds(log), ["connected", "parked", "logParked", "paired", "logJoined"]);
+  assert.deepEqual(log.entries[1]?.until, { kind: "seen", at: T0 + 2 });
+  assert.equal(log.entries[1]?.open, undefined);
+  assert.deepEqual(log.entries[2]?.what, { kind: "logParked", link: "abc123", maybe: true });
+  // The pairing is the server's from here on; a later close leaves the parked lines as they are.
+  const closed = record(log, { t: "socket-closed", code: 1000 }, T0 + 9);
+  assert.deepEqual(closed.entries[1]?.until, { kind: "seen", at: T0 + 2 });
+  assert.deepEqual(closed.entries[2]?.what, { kind: "logParked", link: "abc123", maybe: true });
+});
+
+test("a refusal ends the park as a maybe and logs the refusal; waiting again parks afresh", () => {
+  const busy: SignalMessage = ["received", { t: "refused", reason: "busy" }];
+  const log = play("recipient", { t: "socket-open" }, waitJoin(), busy, waitJoin());
+  assert.deepEqual(kinds(log), [
+    "connected",
+    "parked",
+    "logParked",
+    "logRefused",
+    "parked",
+    "logParked",
+  ]);
+  assert.deepEqual(log.entries[1]?.until, { kind: "seen", at: T0 + 2 });
+  assert.deepEqual(log.entries[2]?.what, { kind: "logParked", link: "abc123", maybe: true });
+  assert.deepEqual(log.entries[3]?.what, { kind: "logRefused", reason: "busy", link: "abc123" });
+  assert.equal(log.entries[4]?.open, "park:abc123");
+  assert.deepEqual(log.entries[5]?.what, { kind: "logParked", link: "abc123", maybe: false });
+});
+
+test("a server that rejects the waiting join's field never held it, so only its error is logged", () => {
+  const log = play(
+    "recipient",
+    { t: "socket-open" },
+    waitJoin(),
+    ["received", { t: "error", code: "bad-message" }],
+    { t: "socket-closed", code: 1000 },
+  );
+  assert.deepEqual(kinds(log), ["connected", "logError"]);
+  assert.equal(
+    log.entries.some((entry) => entry.open !== undefined),
+    false,
+  );
+});
+
+test("a waiting join keeps only the link's prefix and no attempt ID", () => {
+  const link = `link00${"Q".repeat(16)}`;
+  const attempt = `CANARYATTEMPT${"Q".repeat(9)}`;
+  const log = play("recipient", { t: "socket-open" }, [
+    "sent",
+    { t: "join", link, attempt, wait: true },
+  ]);
+  const text = JSON.stringify(log);
+  assert.ok(!text.includes(link));
+  assert.ok(!text.includes("CANARYAT"));
+  assert.ok(text.includes('"link00"'));
+});
