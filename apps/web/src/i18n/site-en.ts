@@ -140,6 +140,8 @@ const traces: TraceTexts = {
     credentials: () => "Made relay credentials for this pair and sent them to both pages.",
     relayed: ({ link, count, bytes }, { size }) =>
       `Passed on ${plural(count, "encrypted setup message", "encrypted setup messages")} (${size(bytes)}) for link ID ${id(link)}, which it can't read.`,
+    requestKey: ({ link }) =>
+      `Passed on the sender's public key for link ID ${id(link)}, unencrypted, so our server and the load balancer in front of it can read it. The key is not secret and unlocks nothing on its own.`,
     serverToken: ({ link }) =>
       `A random token for this page's place in the transfer on link ID ${id(link)}, which it doesn't log.`,
     parked: ({ link }) =>
@@ -902,7 +904,7 @@ export const en = {
   /** The Ask for a file page, which makes a request link and waits on it for a sender (decision 0063). */
   ask: {
     title: "Ask for a file",
-    lede: "This page makes a link that asks someone to send you a file, for example a CI job that runs the fidant command. When a sender answers the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
+    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Nothing we have released answers it yet: the fidant command will. When a sender answers the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
     linkLabel: "Your request link",
     copy: "Copy link",
     copyNote: {
@@ -914,12 +916,12 @@ export const en = {
       "Keep this tab open until the file has arrived. The link works only while it is: closing or reloading the tab makes it stop working, and so does the browser putting the tab to sleep to save memory while it's in the background.",
     fingerprint: {
       label: "Key fingerprint (optional)",
-      help: "The sending job prints a key fingerprint when it answers. Paste it here to check that the sender this page connects to is that job.",
+      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one.",
       results: {
         "no-sender": "No sender yet. The fingerprint is checked once a sender answers.",
         incomplete:
           "That's only part of the fingerprint. Download and Show stay off until all of it is here.",
-        match: "It matches: this page is connected to the sender that printed this fingerprint.",
+        match: "It matches: this page is connected to the sender this fingerprint belongs to.",
         "no-match":
           "It doesn't match the sender this page is connected to. Download and Show stay off until you correct or clear it.",
       },
@@ -1221,7 +1223,7 @@ export const en = {
       ],
       [
         "Setup messages",
-        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them.",
+        "A few small, locked messages that help the two browsers connect. We pass them on and don't keep them. We can't read them, except the sender's public key on the Ask for a file page, which isn't locked and isn't secret.",
       ],
       [
         "The sender's relay choice",

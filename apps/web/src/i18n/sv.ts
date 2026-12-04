@@ -213,7 +213,7 @@ export const sv: { technical: Technical } = {
           "Vår server håller kvar sidans förfrågan tills en avsändare ansluter till länken, utan tidsgräns, så länge sidans anslutning är öppen. Under tiden sparar den länk-ID:t, ett slumpat försöks-ID och hur många sidor som väntar från den IP-adressen, och den loggar en rad om att en sida väntar, med de 6 första tecknen i länk-ID:t. Förfrågan finns bara i fliken: stänger eller laddar du om den tar förfrågan slut, och likaså om webbläsaren söver fliken i bakgrunden.",
           "Sidan svarar den första avsändare som ansluter utan att fråga dig, så den avsändaren får veta dina IP-adresser från uppkopplingen, och att sidan är öppen, vem den än är. Den som kan läsa förfrågningslänken kan ansluta först och skicka en egen fil till dig. Ladda ner och Visa kräver fortfarande ditt klick.",
           "Därefter kopplar sidan bara ihop sig med den avsändarens nyckel. En annan nyckel får inget svar, och sidan säger att en annan avsändare svarade. Om jobbet som skickar filen till dig kördes igen, med en ny nyckel, släpper Vänta på en ny avsändare in det.",
-          "Jobbet som skickar skriver ut ett fingeravtryck av sin nyckel, 22 tecken långt. Klistra in det på sidan, så säger sidan om avsändaren den är ansluten till är just det jobbet. Så länge det inte stämmer, eller bara en del av det finns där, är Ladda ner och Visa avstängda. Utan fingeravtrycket skulle en fientlig server, eller någon som läst förfrågningslänken, kunna ta jobbets plats utan att det syns. Inte ens då skulle de kunna läsa jobbets fil, eftersom jobbets hemlighet beror på båda publika nycklarna.",
+          "Ett jobb som skickar kan skriva ut ett fingeravtryck av sin nyckel, 22 tecken långt. Klistra in det på sidan, så säger sidan om avsändaren den är ansluten till är just det jobbet. Så länge det inte stämmer, eller bara en del av det finns där, är Ladda ner och Visa avstängda. Utan fingeravtrycket skulle en fientlig server, eller någon som läst förfrågningslänken, kunna ta jobbets plats utan att det syns. Inte ens då skulle de kunna läsa jobbets fil, eftersom jobbets hemlighet beror på båda publika nycklarna.",
           "Namnet som avsändaren ger sig själv kontrolleras inte. När filen eller hemligheten har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
         ],
       },
@@ -329,7 +329,7 @@ export const sv: { technical: Technical } = {
       ],
       signaling: [
         "Signalering",
-        "Att skicka meddelandena för uppkopplingen mellan två webbläsare innan de når varandra. WebRTC lämnar det till appen. Fidant skickar dem via vår server, krypterade så att servern inte kan läsa eller ändra dem.",
+        "Att skicka meddelandena för uppkopplingen mellan två webbläsare innan de når varandra. WebRTC lämnar det till appen. Fidant skickar dem via vår server, krypterade så att servern inte kan läsa eller ändra dem, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
       ],
       websocket: [
         "WebSocket",
@@ -341,7 +341,7 @@ export const sv: { technical: Technical } = {
       ],
       balancer: [
         "Lastbalanserare",
-        "En tjänst som tar emot anslutningarna till en server och skickar dem vidare. Vår server står bakom en från AWS. Den dekrypterar anslutningen och ser därför vad sidorna och vår server skickar till varandra. Uppkopplingsmeddelandena förblir krypterade.",
+        "En tjänst som tar emot anslutningarna till en server och skickar dem vidare. Vår server står bakom en från AWS. Den dekrypterar anslutningen och ser därför vad sidorna och vår server skickar till varandra. Uppkopplingsmeddelandena förblir krypterade, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
       ],
       sdp: [
         "Erbjudande och svar",
@@ -594,7 +594,7 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem.",
+              "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig.",
             ],
             [
               "direct,relay",
@@ -661,7 +661,7 @@ export const sv: { technical: Technical } = {
           lines: [
             [
               "",
-              "Den dekrypterar anslutningen till vår server och ser därför, bara i minnet, varje webbläsares IP-adress och webbläsaruppgifter och alla meddelanden som sidorna utbyter med vår server. Uppkopplingsmeddelandena förblir krypterade.",
+              "Den dekrypterar anslutningen till vår server och ser därför, bara i minnet, varje webbläsares IP-adress och webbläsaruppgifter och alla meddelanden som sidorna utbyter med vår server. Uppkopplingsmeddelandena förblir krypterade, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig.",
             ],
             [
               "",

@@ -96,6 +96,8 @@ const traces: TraceTexts = {
       "Skapade inloggningsuppgifter till reläet för det här paret och skickade dem till båda sidorna.",
     relayed: ({ link, count, bytes }, { size }) =>
       `Skickade vidare ${plural(count, "krypterat uppkopplingsmeddelande", "krypterade uppkopplingsmeddelanden")} (${size(bytes)}) för länk-ID ${id(link)}, som servern inte kan läsa.`,
+    requestKey: ({ link }) =>
+      `Skickade vidare avsändarens publika nyckel för länk-ID ${id(link)}, okrypterad, så servern och lastbalanseraren framför den kan läsa den. Nyckeln är ingen hemlighet och låser inte upp något på egen hand.`,
     serverToken: ({ link }) =>
       `Ett slumpmässigt värde för den här sidans plats i överföringen på länk-ID ${id(link)}, som servern inte loggar.`,
     parked: ({ link }) =>
@@ -849,7 +851,7 @@ export const sv: Messages = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   ask: {
     title: "Be om en fil",
-    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel ett CI-jobb som kör kommandot fidant. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Inget vi har släppt svarar på den ännu: kommandot fidant kommer att göra det. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
@@ -861,13 +863,13 @@ export const sv: Messages = {
       "Håll fliken öppen tills filen har kommit fram. Länken fungerar bara så länge fliken är öppen: om du stänger eller laddar om den slutar länken att fungera, och likaså om webbläsaren söver fliken för att spara minne medan den ligger i bakgrunden.",
     fingerprint: {
       label: "Nyckelns fingeravtryck (valfritt)",
-      help: "Jobbet som skickar skriver ut ett fingeravtryck för sin nyckel när det svarar. Klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just det jobbet.",
+      help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den.",
       results: {
         "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare svarar.",
         incomplete:
           "Det är bara en del av fingeravtrycket. Ladda ner och Visa är avstängda tills hela finns här.",
         match:
-          "Det stämmer: sidan är ansluten till avsändaren som skrev ut det här fingeravtrycket.",
+          "Det stämmer: sidan är ansluten till avsändaren som det här fingeravtrycket hör till.",
         "no-match":
           "Det stämmer inte med avsändaren som sidan är ansluten till. Ladda ner och Visa är avstängda tills du rättar eller tömmer fältet.",
       },
@@ -1170,7 +1172,7 @@ export const sv: Messages = {
       ],
       [
         "Uppkopplingsmeddelanden",
-        "Några små, låsta meddelanden som hjälper de två webbläsarna att ansluta. Vi skickar dem vidare och sparar dem inte. Vi kan inte läsa dem.",
+        "Några små, låsta meddelanden som hjälper de två webbläsarna att ansluta. Vi skickar dem vidare och sparar dem inte. Vi kan inte läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som inte är låst och inte är hemlig.",
       ],
       [
         "Avsändarens val om reläet",

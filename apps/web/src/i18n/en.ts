@@ -216,7 +216,7 @@ export const en = {
           "Our server holds the page's request until a sender connects to the link, with no time limit, while the page's connection is open. Meanwhile it keeps the link ID, a random attempt ID and how many pages wait from that IP address, and it logs one line that a page waits, with the first 6 characters of the link ID. The request lives only in the tab: closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
           "The page answers the first sender that connects without asking you, so that sender learns your IP addresses from the connection setup, and that the page is open, whoever it is. Anyone who can read the request link can connect first and send you a file of their own. Download and Show still need your click.",
           "From then on the page pairs only with that sender's key. Another key gets no answer, and the page says another sender answered. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in.",
-          "The sending job prints a fingerprint of its key, 22 characters long. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download and Show stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
+          "A sending job can print a fingerprint of its key, 22 characters long. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download and Show stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
           "The name the sender gives itself isn't verified. Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
         ],
       },
@@ -332,7 +332,7 @@ export const en = {
       ],
       signaling: [
         "Signaling",
-        "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them.",
+        "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them, except the sender's public key on the Ask for a file page, which isn't secret.",
       ],
       websocket: [
         "WebSocket",
@@ -344,7 +344,7 @@ export const en = {
       ],
       balancer: [
         "Load balancer",
-        "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted.",
+        "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted, except the sender's public key on the Ask for a file page, which is not secret.",
       ],
       sdp: [
         "Offer and answer",
@@ -595,7 +595,10 @@ export const en = {
               "",
               "Whether the sender allows our relay, and the links the sender allowed it for one at a time. It never writes them to its log.",
             ],
-            ["", "Encrypted setup messages pass through it and aren't kept. It can't read them."],
+            [
+              "",
+              "Encrypted setup messages pass through it and aren't kept. It can't read them, except, on the Ask for a file page, the sender's public key, which passes through unencrypted and isn't secret.",
+            ],
             [
               "direct,relay",
               "While the sender allows our relay and it is available, it makes relay credentials for this pair of browsers, with which a relay connection can start for 5 minutes, and sends them to both pages without keeping them. It makes new ones each time the recipient's page asks again after a dropped route.",
@@ -661,7 +664,7 @@ export const en = {
           lines: [
             [
               "",
-              "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted.",
+              "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted, except, on the Ask for a file page, the sender's public key, which passes through unencrypted and is not secret.",
             ],
             [
               "",

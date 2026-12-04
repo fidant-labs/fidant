@@ -120,7 +120,8 @@
 // With `request`, the page waits on a request link instead (decisions 0063 and 0074). Its `join`
 // carries `wait`, which the server parks until a sender hosts the link, with no connect timeout
 // until `joined`; `busy` while parked joins again after BUSY_RETRY_MS, and a socket that drops
-// while parked, or `host-gone` before the file arrives, parks again, never counting as a rejoin.
+// while parked, after a growing jittered wait (`retryDelay`), or `host-gone` before the file
+// arrives parks again, never counting as a rejoin.
 // A server from before 0074 answers `wait` with `bad-message`, which ends the page. On each
 // pairing the sender's first `relay` is its public key: the page derives the link secret from it
 // and only then makes its peer, so the signals after it wait. A key that isn't valid, is the
@@ -143,7 +144,11 @@ import {
   webRtcAvailable,
 } from "@fidant/transfer/peer";
 import { deriveRequestSecret, parseJobKey } from "@fidant/transfer/request";
-import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
+import {
+  connectSignaling,
+  retryDelay,
+  type SignalingClient,
+} from "@fidant/transfer/signaling-client";
 import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
 import { cn } from "cn";
 import { type ComponentChildren, Fragment, type VNode } from "preact";
@@ -515,7 +520,9 @@ export function ReceivePage({
   };
 
   // `turnRestarts` counts the attempts started by `refused` with `turn` since the last click.
-  const start = (rejoins = 0, turnRestarts = 0) => {
+  // `reparks` counts a request page's parks again after a closed socket in a row. Every other
+  // start, among them the park after `host-gone`, which follows a `joined`, counts from 0 again.
+  const start = (rejoins = 0, turnRestarts = 0, reparks = 0) => {
     if (!link || preview) {
       return;
     }
@@ -742,10 +749,24 @@ export function ReceivePage({
           // safety number, so a new one would be another guess: only the recipient's Try again makes it.
           finish({ s: "failed", problem: lostMessage() });
           break;
-        case "repark":
-          // Waiting for the sender has no limit, so this is no failed attempt.
-          start(rejoins, turnRestarts);
+        case "repark": {
+          // Waiting for the sender has no limit, so this is no failed attempt. The old client
+          // stops retrying, and the new attempt first waits the signaling client's own jittered
+          // backoff (up to 1 s, doubling to 30 s), counted over the closes since the last
+          // `joined`: each park opens a new client, whose own backoff starts again from nothing,
+          // so a server or proxy that keeps closing the socket would get a loop without a pause.
+          signalingClosed = true;
+          signaling.close();
+          const next = reparks + 1;
+          attempt.timers.push(
+            setTimeout(() => {
+              if (current()) {
+                start(rejoins, turnRestarts, next);
+              }
+            }, retryDelay(reparks)),
+          );
           break;
+        }
         case "restart":
           if (rejoins < MAX_REJOINS) {
             start(rejoins + 1, turnRestarts);

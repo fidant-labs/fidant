@@ -896,3 +896,85 @@ test("a waiting join keeps only the link's prefix and no attempt ID", () => {
   assert.ok(!text.includes("CANARYAT"));
   assert.ok(text.includes('"link00"'));
 });
+
+const pairedOn = (attempt: string): SignalMessage => [
+  "received",
+  { t: "joined", link: LINK, attempt, turn: false, iceServers: [] },
+];
+const received = (data: string): SignalMessage => ["received", { t: "relay", link: LINK, data }];
+const JOB_KEY = "K".repeat(87);
+
+test("a request's first received relay is the sender's public key, on its own line and not counted as sealed", () => {
+  const log = play(
+    "recipient",
+    { t: "socket-open" },
+    waitJoin(),
+    pairedOn(OTHER),
+    received(JOB_KEY),
+    received("abcd"),
+    relay(LINK, "ef"),
+  );
+  assert.deepEqual(kinds(log), [
+    "connected",
+    "parked",
+    "logParked",
+    "paired",
+    "logJoined",
+    "requestKey",
+    "logRelay",
+    "relayed",
+  ]);
+  const [key, logged, sealed] = log.entries.slice(-3);
+  assert.deepEqual(key?.what, { kind: "requestKey", link: "abc123" });
+  assert.deepEqual(key?.until, { kind: "stated", how: "notKept" });
+  assert.deepEqual(placeOf({ kind: "requestKey", link: "abc123" }, "recipient"), {
+    who: "server",
+    where: "memory",
+  });
+  // The server logs every relay's size, the key's too.
+  assert.deepEqual(logged?.what, { kind: "logRelay", link: "abc123", count: 3, bytes: 93 });
+  // Only the two sealed signals count as sealed.
+  assert.deepEqual(sealed?.what, { kind: "relayed", link: "abc123", count: 2, bytes: 6 });
+  // The key itself never reaches the log.
+  assert.ok(!JSON.stringify(log).includes(JOB_KEY));
+});
+
+test("each new attempt's pairing on a request starts with a key, and a repeated joined brings none", () => {
+  const log = play(
+    "recipient",
+    { t: "socket-open" },
+    waitJoin(),
+    pairedOn(OTHER),
+    // A repeated `joined` before the key leaves the key still to come.
+    pairedOn(OTHER),
+    received(JOB_KEY),
+    received("abcd"),
+    // A repeated `joined` for the same attempt (decision 0031): no new key.
+    pairedOn(OTHER),
+    received("ef"),
+    // The sender went, and the page parks again on a new attempt.
+    ["received", { t: "host-gone" }],
+    waitJoin(),
+    pairedOn(LINK),
+    received(JOB_KEY),
+  );
+  assert.equal(log.entries.filter((entry) => entry.what.kind === "requestKey").length, 2);
+  const sealed = log.entries.filter((entry) => entry.what.kind === "relayed").map((e) => e.what);
+  assert.deepEqual(sealed, [
+    { kind: "relayed", link: "abc123", count: 1, bytes: 4 },
+    { kind: "relayed", link: "abc123", count: 1, bytes: 2 },
+  ]);
+});
+
+test("a receive link's relays are all sealed, the first one after joined included", () => {
+  const log = play(
+    "recipient",
+    { t: "socket-open" },
+    ["sent", { t: "join", link: LINK, attempt: OTHER }],
+    pairedOn(OTHER),
+    received(JOB_KEY),
+    relay(LINK, "ef"),
+  );
+  assert.deepEqual(kinds(log), ["connected", "paired", "logJoined", "relayed", "logRelay"]);
+  assert.deepEqual(log.entries[3]?.what, { kind: "relayed", link: "abc123", count: 2, bytes: 89 });
+});

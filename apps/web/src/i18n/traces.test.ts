@@ -29,6 +29,7 @@ const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {
   ],
   serverToken: [{ kind: "serverToken", link: "abc123" }],
   parked: [{ kind: "parked", link: "abc123" }],
+  requestKey: [{ kind: "requestKey", link: "abc123" }],
   logHost: [
     { kind: "logHost", links: undefined },
     { kind: "logHost", links: 0 },
