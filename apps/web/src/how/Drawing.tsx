@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useContext, useEffect, useRef } from "preact/hooks";
 import { useI18n } from "../i18n/I18n.tsx";
+import { technicalText } from "../i18n/texts.ts";
 import {
   ArtAt as At,
   ArtComputer as Computer,
@@ -11,6 +12,8 @@ import {
   ArtServer as Server,
   useCopyNote,
 } from "../ui.tsx";
+import { HerePath } from "./here.ts";
+import { termParts } from "./terms.ts";
 
 const run = "group-data-seen/art:[animation-play-state:running] print:animate-none";
 const animate = {
@@ -349,9 +352,9 @@ export function Drawing({ id }: { id: ArtId }) {
   return ART[id];
 }
 
-/** A ref for the page's <main>: each drawing in it starts its animation once half of it is in view. */
+/** A ref for the page's content: each drawing in it starts its animation once half of it is in view. */
 export function useRevealDrawings() {
-  const main = useRef<HTMLElement>(null);
+  const main = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -414,7 +417,7 @@ export function Heading({
   class: string;
   children: ComponentChildren;
 }) {
-  const { t } = useI18n();
+  const how = technicalText(useI18n().lang).how;
   const { note, copy } = useCopyNote();
   return (
     <div class={`group/heading flex items-baseline ${cls}`}>
@@ -424,7 +427,7 @@ export function Heading({
       <button
         type="button"
         onClick={() => copy(`${location.origin}${location.pathname}#${id}`)}
-        aria-label={t.how.copyLink}
+        aria-label={how.copyLink}
         class="ml-2 inline-flex size-[0.9em] translate-y-[0.1em] cursor-pointer items-center justify-center rounded-sm align-baseline text-muted-foreground opacity-0 group-hover/heading:opacity-100 hover:text-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <svg
@@ -441,7 +444,7 @@ export function Heading({
         </svg>
       </button>
       <span class="sr-only" aria-live="polite">
-        {note === "copied" ? t.how.copied : note === "failed" ? t.how.copyFailed : ""}
+        {note === "copied" ? how.copied : note === "failed" ? how.copyFailed : ""}
       </span>
     </div>
   );
@@ -455,47 +458,27 @@ export function Paragraphs({ body }: { body: readonly string[] }) {
   ));
 }
 
-/** Technical words, longest first, and their entry on /how/tech. The same in every language. */
-const TERMS: ReadonlyArray<readonly [string, string]> = [
-  ["HKDF-SHA-256", "hkdf"],
-  ["AES-256-GCM", "aes"],
-  ["SHA-256", "sha"],
-  ["WebRTC", "webrtc"],
-  ["WebSocket", "websocket"],
-  ["STUN", "stun"],
-  ["TURN", "turn"],
-  ["DTLS", "dtls"],
-  ["Padmé", "padme"],
-  ["HMAC", "hmac"],
-  ["nonce", "nonce"],
-];
-// The words hold no regex characters. A word on its own or starting a compound ("STUN-tjänst").
-const TERM = new RegExp(`(?<![\\w-])(${TERMS.map(([word]) => word).join("|")})(?!\\w)`, "g");
-
-/** Text with the first mention of each technical word linked to its entry on /how/tech, except `skip`. */
+/**
+ * Text with the first mention of each technical word linked to its entry on /how/tech, and each
+ * word for the relay to /how/relay, except `skip` (an id on /how/tech) and links to the page shown.
+ */
 export function Terms({ text, skip }: { text: string; skip?: string }) {
-  const seen = new Set<string>();
-  const parts: ComponentChildren[] = [];
-  let last = 0;
-  for (const match of text.matchAll(TERM)) {
-    const [word = ""] = match.slice(1);
-    const id = TERMS.find(([term]) => term === word)?.[1];
-    if (!id || id === skip || seen.has(id)) {
-      continue;
-    }
-    seen.add(id);
-    parts.push(
-      text.slice(last, match.index),
-      <Link
-        key={match.index}
-        href={`/how/tech#${id}`}
-        class="underline decoration-dotted underline-offset-4"
-      >
-        {word}
-      </Link>,
-    );
-    last = match.index + word.length;
-  }
-  parts.push(text.slice(last));
-  return <>{parts}</>;
+  const here = useContext(HerePath);
+  return (
+    <>
+      {termParts(text, { skip, here }).map((part) =>
+        typeof part === "string" ? (
+          part
+        ) : (
+          <Link
+            key={part.index}
+            href={part.href}
+            class="underline decoration-dotted underline-offset-4"
+          >
+            {part.word}
+          </Link>
+        ),
+      )}
+    </>
+  );
 }

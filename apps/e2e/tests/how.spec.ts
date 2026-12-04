@@ -6,6 +6,7 @@ test.use({ reducedMotion: "no-preference" });
 
 const SECTIONS = [
   "stays",
+  "secret",
   "encryption",
   "link",
   "open",
@@ -81,12 +82,25 @@ async function expectBelowHeader(page: Page, selector: string) {
     .toBe(true);
 }
 
-test("the landing page links to the steps, which end with a link to /privacy", async ({ page }) => {
+test("the landing page links to the introduction, and the overview lists the steps and ends with /privacy", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Read how it works" }).click();
   await expect(page).toHaveURL(/\/how$/);
-  await expect(page.locator("main h1")).toHaveText("How it works");
+  await expect(page.locator("main h1")).toHaveText("What Fidant is");
+  await expect(page).toHaveTitle("What Fidant is – Fidant");
+  await expect(page.locator("main").getByRole("link", { name: "Share a secret" })).toHaveAttribute(
+    "href",
+    "/send/secret",
+  );
+  await expect(page.locator("footer").getByRole("link", { name: "How it works" })).toHaveAttribute(
+    "href",
+    "/how",
+  );
 
+  await page.goto("/how/overview");
+  await expect(page.locator("main h1")).toHaveText("How it works");
   const sections = page.locator("main section");
   await expect(sections).toHaveCount(SECTIONS.length);
   for (const [index, id] of SECTIONS.entries()) {
@@ -98,15 +112,40 @@ test("the landing page links to the steps, which end with a link to /privacy", a
     "href",
     "/privacy",
   );
-  await expect(page.locator("footer").getByRole("link", { name: "How it works" })).toHaveAttribute(
-    "href",
-    "/how",
-  );
 });
 
-test("each step has a Read more page with the step menu and the next step", async ({ page }) => {
+test("the docs menu groups the pages, lists the open page's headings and marks the one in view", async ({
+  page,
+}) => {
+  await page.goto("/how/link");
+  const menu = page.getByRole("navigation", { name: "Documentation" });
+  for (const [name, href] of [
+    ["Introduction", "/how"],
+    ["Send", "/how/send"],
+    ["Request", "/how/request"],
+    ["Slack", "/how/slack"],
+    ["CLI", "/how/cli"],
+    ["Overview", "/how/overview"],
+    ["Link", "/how/link"],
+  ] as const) {
+    await expect(menu.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  }
+  await expect(menu.getByRole("link", { name: "Link", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  const risks = menu.getByRole("link", { name: "Who can see the key" });
+  await expect(risks).toHaveAttribute("href", "#linkWho");
+  await risks.click();
+  await expect(risks).toHaveAttribute("aria-current", "location");
+});
+
+test("each step has a Read more page with the docs menu and the previous and next page", async ({
+  page,
+}) => {
   const slugs = [
     "file",
+    "secret",
     "encryption",
     "link",
     "connect",
@@ -119,10 +158,10 @@ test("each step has a Read more page with the step menu and the next step", asyn
     "protection",
     "tech",
   ];
-  await page.goto("/how");
-  const menu = page.getByRole("navigation", { name: "Steps" }).getByRole("link");
-  await expect(menu).toHaveCount(slugs.length + 1);
-  await expect(menu.first()).toHaveAttribute("aria-current", "page");
+  await page.goto("/how/overview");
+  const menu = page.getByRole("navigation", { name: "Documentation" });
+  const item = (name: string) => menu.getByRole("link", { name, exact: true });
+  await expect(item("Overview")).toHaveAttribute("aria-current", "page");
   const readMore = page.getByRole("link", { name: /^Read more/ });
   await expect(readMore).toHaveCount(slugs.length);
   for (const [index, slug] of slugs.entries()) {
@@ -134,19 +173,34 @@ test("each step has a Read more page with the step menu and the next step", asyn
   await expect(page.locator("main h1")).toHaveText("Your file stays on your computer");
   await expect(page.locator("main h1")).toBeFocused();
   await expect(page).toHaveTitle("Your file stays on your computer – Fidant");
-  await expect(menu.nth(1)).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("#parts")).toBeVisible();
+  await expect(item("File")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#onComputer")).toBeVisible();
 
-  await page.getByRole("link", { name: "It is locked twice" }).click();
+  const pages = page.getByRole("navigation", { name: "Previous and next page" });
+  await expect(pages.getByRole("link", { name: "Overview" })).toHaveAttribute(
+    "href",
+    "/how/overview",
+  );
+  await pages.getByRole("link", { name: "Secret" }).click();
+  await expect(page).toHaveURL(/\/how\/secret$/);
+  await expect(item("Secret")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Read more: Shared secrets" })).toHaveAttribute(
+    "href",
+    "/how/sharing-secrets",
+  );
+
+  await item("Encryption").click();
   await expect(page).toHaveURL(/\/how\/encryption$/);
-  await expect(menu.nth(2)).toHaveAttribute("aria-current", "page");
+  await expect(item("Encryption")).toHaveAttribute("aria-current", "page");
 
-  await menu.nth(3).click();
+  await item("Link").click();
   await expect(page).toHaveURL(/\/how\/link$/);
-  await expect(
-    page.getByRole("heading", { name: "How the link reaches the recipient" }),
-  ).toBeVisible();
-  await expect(page.getByRole("table", { name: "Who can see the key" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What's in the link" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who can see the key" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Read more: Links and recipients" })).toHaveAttribute(
+    "href",
+    "/how/recipients",
+  );
 
   // A technical word links to its entry in the word list, which scrolls into view and takes focus.
   await page.goto("/how/direct");
@@ -175,22 +229,52 @@ test("each step has a Read more page with the step menu and the next step", asyn
   }
 });
 
+test("the word relay links to the relay step, except on that step and in an address", async ({
+  page,
+}) => {
+  // Body text only: the previous/next links sit in a nav that points at /how/relay from /how/direct.
+  const body = 'main section a[href="/how/relay"]';
+  await page.goto("/how/direct");
+  await expect(page.locator("main h1")).toBeVisible();
+  const first = page.locator(body).first();
+  await expect(first).toBeVisible();
+  await expect(first).toHaveText(/^[Rr]elay$/);
+  await expect(page.locator("main section nav")).toHaveCount(0);
+  await page.goto("/how/relay");
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(page.locator(body)).toHaveCount(0);
+  await page.goto("/how/link");
+  await expect(page.locator("main h1")).toBeVisible();
+  const address = page.getByText("limit@relay.fidant.se").first();
+  await expect(address).toBeVisible();
+  // The whole address is in one text node, so a reader can select and copy it.
+  expect(
+    await address.evaluate((el) =>
+      [...el.childNodes].some(
+        (node) => node.nodeType === 3 && node.textContent?.includes("limit@relay.fidant.se"),
+      ),
+    ),
+  ).toBe(true);
+  expect(await address.evaluate((el) => el.closest("a") !== null)).toBe(false);
+  await expect(page.locator('main a:has-text("limit@relay")')).toHaveCount(0);
+});
+
 test("the old /technical address opens /how", async ({ page }) => {
   await page.goto("/technical");
   await expect(page).toHaveURL(/\/how$/);
-  await expect(page.locator("main h1")).toHaveText("How it works");
+  await expect(page.locator("main h1")).toHaveText("What Fidant is");
 });
 
 test("a heading's button copies a link to its section", async ({ page, context }) => {
   await page.goto("/how/link");
   await allowClipboard(context, new URL(page.url()).origin);
-  await page.locator("#linkRisks h2").hover();
-  await page.locator("#linkRisks").getByRole("button", { name: "Copy link to this part" }).click();
+  await page.locator("#linkWho h2").hover();
+  await page.locator("#linkWho").getByRole("button", { name: "Copy link to this part" }).click();
   const origin = new URL(page.url()).origin;
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    `${origin}/how/link#linkRisks`,
+    `${origin}/how/link#linkWho`,
   );
-  await expect(page.locator("#linkRisks [aria-live]")).toHaveText("Link copied");
+  await expect(page.locator("#linkWho [aria-live]")).toHaveText("Link copied");
 });
 
 test("the top nav links to How it works between Send and Privacy", async ({ page }) => {
@@ -210,8 +294,10 @@ test.describe("in Swedish", () => {
 
   test("the page is in Swedish", async ({ page }) => {
     await page.goto("/how");
+    await expect(page.locator("main h1")).toHaveText("Vad Fidant är");
+    await expect(page).toHaveTitle("Vad Fidant är – Fidant");
+    await page.goto("/how/overview");
     await expect(page.locator("main h1")).toHaveText("Så fungerar det");
-    await expect(page).toHaveTitle("Så fungerar det – Fidant");
     await expect(page.locator("#relay h2")).toHaveText("Ibland går den via vårt relä");
   });
 
@@ -224,16 +310,16 @@ test.describe("in Swedish", () => {
   });
 });
 
-test("opening /how#relay shows the relay step below the header", async ({ page }) => {
-  await page.goto("/how#relay");
+test("opening /how/overview#relay shows the relay step below the header", async ({ page }) => {
+  await page.goto("/how/overview#relay");
   await expectBelowHeader(page, "#relay h2");
 });
 
-test("an in-app link to /how#relay shows and focuses the relay step", async ({ page }) => {
+test("an in-app link to /how/overview#relay shows and focuses the relay step", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("main h1")).toBeVisible();
   await page.evaluate(() => {
-    history.pushState(null, "", "/how#relay");
+    history.pushState(null, "", "/how/overview#relay");
     dispatchEvent(new PopStateEvent("popstate"));
     scrollTo(0, 0);
   });
@@ -243,7 +329,7 @@ test("an in-app link to /how#relay shows and focuses the relay step", async ({ p
 
 test("with reduced motion nothing animates", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/how");
+  await page.goto("/how/overview");
   await expect(page.locator("main h1")).toHaveText("How it works");
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   for (const id of SECTIONS) {
@@ -256,7 +342,7 @@ test("with reduced motion nothing animates", async ({ page }) => {
 
 test("printing shows every drawing at its final frame", async ({ page }) => {
   await page.emulateMedia({ media: "print" });
-  await page.goto("/how");
+  await page.goto("/how/overview");
   await expect(page.locator("main h1")).toHaveText("How it works");
   await expectFinalFrames(page);
 });
@@ -264,7 +350,7 @@ test("printing shows every drawing at its final frame", async ({ page }) => {
 test("a drawing below the fold waits, and each one plays once scrolled into view", async ({
   page,
 }) => {
-  await page.goto("/how");
+  await page.goto("/how/overview");
   const states = (id: string) =>
     page
       .locator(`#${id} > svg`)
@@ -316,7 +402,7 @@ test("only the How it works page looks up its fragment as an anchor", async ({ p
     await expect(page).toHaveTitle(title);
     expect(await lookups()).not.toContain(fragment);
   }
-  await page.goto("/how#relay");
+  await page.goto("/how/overview#relay");
   await expect(page).toHaveTitle("How it works – Fidant");
   expect(await lookups()).toContain("relay");
 });
