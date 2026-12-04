@@ -121,16 +121,18 @@ type StatusText = Messages["send"]["status"];
 
 /** Where a card can post its link (decision 0032, "The post"), shared by every card in both modes. */
 export type ChatPost = {
-  /** The channel and workspace, as `#general (acme.slack.com)`. */
+  /** Slack takes the post from the page; Mattermost's plugin page, which the page opens in a new tab, posts it there. */
+  service: "slack" | "mattermost";
+  /** The channel and where it is, as `#general (acme.slack.com)` or `~town-square (chat.example.com)`. */
   where: string;
-  /** The channel alone, as `#general`: the cards made for it are named after it (lib/chat.ts). */
+  /** The channel alone, as `#general` or `~town-square`: the cards made for it are named after it (lib/chat.ts). */
   channel: string;
-  /** The workspace, as `acme.slack.com`. */
+  /** The workspace or the server, as `acme.slack.com` or `chat.example.com`. */
   workspace: string;
   /** The chat still takes a post from this command: fewer than five so far, within 30 minutes. */
   open: boolean;
-  /** Counts a post and sends it, resolving true once the chat took it; undefined when it takes no more. `lead` follows a mention of the sender where the chat has one. */
-  send(text: string, lead: string): Promise<boolean> | undefined;
+  /** Counts a post and sends `text` to Slack, or opens Mattermost's plugin page for `url`, resolving true once Slack took it or the page opened; undefined when it takes no more. `lead` follows a mention of the sender where the chat has one. */
+  send(text: string, lead: string, url: string): Promise<boolean> | undefined;
 };
 
 /** An open check: its number, the sender's own answer once given, and whether they put the dialog off with "Not now". */
@@ -416,20 +418,22 @@ function RecipientRow({
   const postNote = !post
     ? ""
     : postState === "posted"
-      ? t.send.chat.posted(
-          post.channel,
-          new Intl.DateTimeFormat(lang, {
-            hour: "2-digit",
-            minute: "2-digit",
-            hourCycle: "h23",
-          }).format(posting?.at),
-        )
+      ? post.service === "mattermost"
+        ? t.send.post.opened(post.where)
+        : t.send.chat.posted(
+            post.channel,
+            new Intl.DateTimeFormat(lang, {
+              hour: "2-digit",
+              minute: "2-digit",
+              hourCycle: "h23",
+            }).format(posting?.at),
+          )
       : !shareable
         ? ""
         : postState === "failed"
           ? t.send.post.failed(post.where)
           : postState === undefined && !post.open
-            ? t.send.post.over
+            ? t.send.post.over[post.service]
             : "";
   const chatStatus = !channel
     ? undefined
@@ -456,7 +460,7 @@ function RecipientRow({
     if (!post || postState !== undefined) {
       return;
     }
-    const sent = post.send(passed, postLead);
+    const sent = post.send(passed, postLead, url);
     if (!sent) {
       noteTakesFocus.current = document.activeElement === button;
       return;

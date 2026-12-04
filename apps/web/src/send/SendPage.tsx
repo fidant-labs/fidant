@@ -286,7 +286,7 @@ export function SendPage({
   kind: "file" | "text";
   /** The `#chat` marker the page was opened with (lib/chat.ts), or "". With a marker, the toggle starts on the safety number. */
   chat: string;
-  /** Where each card can post its link, while the page holds a valid Slack target. */
+  /** Where each card can post its link, while the page holds a valid Slack or Mattermost target. */
   post?: ChatPost | undefined;
   /**
    * A send is held, on its way or delivered and not yet cleared, here or in the other mode
@@ -1631,7 +1631,7 @@ export function SendPage({
           <p class={lede}>
             {forChat ? t.send.chat.lede(text ? "secret" : "file", forChat) : t.send.peopleLede}
           </p>
-          {post && !forChat && <p class={lede}>{t.send.chat.closed}</p>}
+          {post && !forChat && <p class={lede}>{t.send.chat.closed[post.service]}</p>}
           <form
             class={formRows}
             onSubmit={onAdd}
@@ -1865,7 +1865,7 @@ export function SendPage({
         {hasRecipients && barText}
       </p>
       <p class="sr-only" role="status">
-        {post && !forChat && t.send.chat.closed}
+        {post && !forChat && t.send.chat.closed[post.service]}
       </p>
       <div
         data-bottom-bar

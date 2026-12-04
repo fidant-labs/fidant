@@ -12,6 +12,11 @@ import { LandingPage } from "./landing/LandingPage.tsx";
 import { chatMarker } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
 import {
+  type MattermostTarget,
+  mattermostPostUrl,
+  mattermostTarget,
+} from "./lib/mattermost-target.ts";
+import {
   heldStatus,
   type SendMode,
   type SendReport,
@@ -203,12 +208,14 @@ export function App({
       : "";
   });
   // Both modes share one target and its five posts (decision 0032).
-  const [target, setTarget] = useState<SlackTarget | undefined>(undefined);
+  const [target, setTarget] = useState<SlackTarget | MattermostTarget | undefined>(() =>
+    chat ? mattermostTarget(chat, Date.now()) : undefined,
+  );
   const [posts, setPosts] = useState(0);
   const postsSent = useRef(0);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
-    if (chat) {
+    if (chat && !target) {
       slackTarget(chat, builtTargetKeys(), Date.now()).then(setTarget);
     }
   }, []);
@@ -218,24 +225,52 @@ export function App({
       return () => clearTimeout(timer);
     }
   }, [target]);
-  const post: ChatPost | undefined = target && {
-    where: `#${target.channel} (${target.team}.slack.com)`,
-    channel: `#${target.channel}`,
-    workspace: `${target.team}.slack.com`,
-    open: !expired && posts < POSTS_PER_TARGET,
-    send: (text, lead) => {
-      if (Date.now() >= target.until) {
-        setExpired(true);
-        return undefined;
-      }
-      if (postsSent.current >= POSTS_PER_TARGET) {
-        return undefined;
-      }
-      postsSent.current += 1;
-      setPosts(postsSent.current);
-      return postToSlack(target, slackPostText(target, lead, text));
-    },
+  const countPost = (until: number) => {
+    if (Date.now() >= until) {
+      setExpired(true);
+      return false;
+    }
+    if (postsSent.current >= POSTS_PER_TARGET) {
+      return false;
+    }
+    postsSent.current += 1;
+    setPosts(postsSent.current);
+    return true;
   };
+  const open = !expired && posts < POSTS_PER_TARGET;
+  const post: ChatPost | undefined = !target
+    ? undefined
+    : "site" in target
+      ? {
+          service: "mattermost",
+          where: `~${target.channel} (${target.host})`,
+          channel: `~${target.channel}`,
+          workspace: target.host,
+          open,
+          send: (_text, _lead, url) => {
+            const to = mattermostPostUrl(target, lang, url);
+            if (!to) {
+              return Promise.resolve(false);
+            }
+            if (!countPost(target.until)) {
+              return undefined;
+            }
+            // In the click, so the browser lets it open; noopener keeps the plugin's page from reaching this one.
+            window.open(to, "_blank", "noopener");
+            return Promise.resolve(true);
+          },
+        }
+      : {
+          service: "slack",
+          where: `#${target.channel} (${target.team}.slack.com)`,
+          channel: `#${target.channel}`,
+          workspace: `${target.team}.slack.com`,
+          open,
+          send: (text, lead) =>
+            countPost(target.until)
+              ? postToSlack(target, slackPostText(target, lead, text))
+              : undefined,
+        };
   const [theme, setTheme] = useState(startTheme);
   const chooseTheme = (next: Theme) => {
     applyTheme(next);

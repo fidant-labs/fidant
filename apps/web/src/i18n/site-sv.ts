@@ -626,7 +626,11 @@ export const sv: Messages = {
       to: (where: string) => `Posta i ${where}`,
       toFor: (where: string, name: string) => `Posta i ${where}, länken till ${name}`,
       failed: (where: string) => `Det gick inte att posta i ${where}. Kopiera länken i stället.`,
-      over: "Slack tar inte emot fler inlägg från det här kommandot. Kopiera länken i stället.",
+      over: {
+        slack: "Slack tar inte emot fler inlägg från det här kommandot. Kopiera länken i stället.",
+        mattermost: "Kommandot tar inte emot fler inlägg. Kopiera länken i stället.",
+      },
+      opened: (where: string) => `Öppnade ${where} i en ny flik för att posta länken.`,
     },
     chat: {
       title: (kind: Kind, channel: string) =>
@@ -635,8 +639,12 @@ export const sv: Messages = {
       lede: (kind: Kind, channel: string) =>
         `Varje länk går till ${channel}, och bara den första som öppnar den får ${items[kind].the}. Skapa en länk för varje person som ska få ${items[kind].it}.`,
       create: (channel: string) => `Skapa en länk till ${channel}`,
-      closed:
-        "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
+      closed: {
+        slack:
+          "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
+        mattermost:
+          "Kommandot tar inte emot fler inlägg, så ge varje mottagare ett namn och skicka dem deras länk.",
+      },
       linksLede: (channel: string) =>
         `Posta varje länk i ${channel}, eller kopiera den. Håll sidan öppen tills alla har fått den.`,
       unposted: "Inte postad än",

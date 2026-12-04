@@ -670,14 +670,19 @@ export const en = {
       channel ? `Remove the link for ${name}` : `Remove ${name}`,
     linkFor: (name: string) => `Link for ${name}`,
     chatLine: "Open this link now. It works once, and only while the sender's Fidant page is open.",
-    /** "Post in #channel" on a page opened from a Slack command. `where` is `#general (acme.slack.com)`: the channel and the workspace. */
+    /** "Post in #channel" on a page opened from a chat command. `where` is `#general (acme.slack.com)` or `~town-square (chat.example.com)`: the channel and where it is. */
     post: {
       to: (where: string) => `Post in ${where}`,
       toFor: (where: string, name: string) => `Post in ${where}, link for ${name}`,
       failed: (where: string) => `Couldn't post in ${where}. Copy the link instead.`,
-      over: "Slack takes no more posts from this command. Copy the link instead.",
+      over: {
+        slack: "Slack takes no more posts from this command. Copy the link instead.",
+        mattermost: "This command takes no more posts. Copy the link instead.",
+      },
+      /** Mattermost's post: the page opens the plugin's page, which says whether it posted. */
+      opened: (where: string) => `Opened ${where} in a new tab to post the link.`,
     },
-    /** A page opened from a chat with a target it can post to. `channel` is the channel alone, as `#general`. */
+    /** A page opened from a chat with a target it can post to. `channel` is the channel alone, as `#general` or `~town-square`. */
     chat: {
       title: (kind: Kind, channel: string) =>
         kind === "file" ? `Send a file in ${channel}` : `Share a secret in ${channel}`,
@@ -685,8 +690,12 @@ export const en = {
       lede: (kind: Kind, channel: string) =>
         `Each link goes to ${channel}, and only the first person who opens it gets ${items[kind].the}. Create one link for each person who should get it.`,
       create: (channel: string) => `Create a link for ${channel}`,
-      closed:
-        "Slack takes no more posts from this command, so name each recipient and send them their link.",
+      closed: {
+        slack:
+          "Slack takes no more posts from this command, so name each recipient and send them their link.",
+        mattermost:
+          "This command takes no more posts, so name each recipient and send them their link.",
+      },
       linksLede: (channel: string) =>
         `Post each link in ${channel}, or copy it. Keep this page open until everyone has it.`,
       unposted: "Not posted yet",
