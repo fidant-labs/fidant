@@ -4,7 +4,7 @@
 // would show the secret's length, and never the secret itself. A frame version mismatch gets the
 // menu's words (menu-view.ts), as a sentence. With --to names on a terminal, + adds a recipient
 // while it runs (add-keys.ts, 0080). With --answer (0063) it prints nothing on stdout: it sends on
-// the request link, and stderr shows the job's key fingerprint for the recipient to compare.
+// the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page.
 
 import type { RequestAnswer } from "@fidant/transfer/request";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
@@ -149,7 +149,7 @@ export async function runSend(
   if (answer) {
     // Once, before the link is hosted. A fingerprint comes from a public key only: not secret.
     log(`Key fingerprint: ${answer.fingerprint}`);
-    log("Compare it with the one the request page shows. Waiting for the page to connect…");
+    log("Give it to whoever asked: their request page checks it. Waiting for the page to connect…");
   }
   let results: Awaited<ReturnType<typeof send>>;
   try {

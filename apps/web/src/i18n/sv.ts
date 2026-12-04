@@ -508,7 +508,7 @@ export const sv: { technical: Technical } = {
         },
         cli: {
           title: "Kommandot fidant",
-          lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
+          lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, eller från ett CI-jobb du kör, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
         },
       },
       /** /how/request: how to ask someone for a file on the Ask for a file page (/a). */

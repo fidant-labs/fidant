@@ -67,9 +67,9 @@ Options:
   -y, --no-interactive Don't open the menu (needs --print-links)
   --answer <link>      Send to the page that made this request link
                        (https://fidant.se/a/...), with no menu and no link
-                       printed. Prints the key fingerprint on stderr: it
-                       must match the one the request page shows. Not with
-                       --to, --print-links or --browser
+                       printed. Prints the key fingerprint on stderr, for
+                       the requester to paste into their request page. Not
+                       with --to, --print-links or --browser
   --browser            Open Fidant's send page with the file chosen instead
                        (not in Safari, which can't take it). The page reads
                        the file from the command: keep the command running
@@ -240,9 +240,19 @@ if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
 // The request link, checked before anything is read or sent. It holds only the page's public
 // key, no secret, but is still never printed.
 let request: import("@fidant/transfer/request").RequestLink | undefined;
+// The job's key pair for this request, made once, here, because a key that is no point on the
+// curve passes parseRequestLink and only fails when the pair is made.
+let answer: import("@fidant/transfer/request").RequestAnswer | undefined;
 if (values.answer !== undefined) {
-  const { parseRequestLink } = await import("@fidant/transfer/request");
+  const { parseRequestLink, answerRequest } = await import("@fidant/transfer/request");
   request = parseRequestLink(values.answer);
+  if (request) {
+    try {
+      answer = await answerRequest(request);
+    } catch {
+      request = undefined;
+    }
+  }
   if (!request) {
     usageError(
       "--answer takes a request link as the request page shows it, like https://fidant.se/a/<id>#<key>.",
@@ -453,12 +463,6 @@ if (sending) {
   }
   const { runSend } = await import("./send-command.ts");
   const what = "text" in input ? { text: input.text } : { path: input.path };
-  // The job's key pair for this request, made once, after the floor check and before any host.
-  let answer: import("@fidant/transfer/request").RequestAnswer | undefined;
-  if (request) {
-    const { answerRequest } = await import("@fidant/transfer/request");
-    answer = await answerRequest(request);
-  }
   // + adds a recipient while the run goes on (0080), read only from a terminal on stdin with
   // the Name: line on a terminal on stderr, with --to names, and only in the terminal's
   // foreground, where raw mode can't stop the job. Otherwise stdin is never touched. A typed

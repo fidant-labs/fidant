@@ -514,7 +514,7 @@ export const en = {
         },
         cli: {
           title: "The fidant command",
-          lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+          lede: "fidant sends a file or a secret from a terminal on your own computer, or from a CI job you run, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
         },
       },
       /** /how/request: how to ask someone for a file on the Ask for a file page (/a). */

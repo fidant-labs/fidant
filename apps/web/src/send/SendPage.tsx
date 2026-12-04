@@ -1204,8 +1204,11 @@ export function SendPage({
       check: false,
       jobKey: answer.jobKey,
     });
-    // Refused if the list filled up, or took the same request, while the key pair was made.
-    if (!findRecipient(senderRef.current, linkId)) {
+    // Refused if the list filled up, or took the same request, while the key pair was made. The
+    // recipient that holds this answer's key is the one the page sends, so only it gets a fingerprint.
+    if (findRecipient(senderRef.current, linkId)?.jobKey !== answer.jobKey) {
+      setAnswerError("taken");
+      input?.focus();
       return;
     }
     setFingerprints((all) => ({ ...all, [linkId]: answer.fingerprint }));

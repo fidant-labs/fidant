@@ -278,7 +278,9 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     sender.locator("[data-status]", { hasText: `Delivered through ${anna}'s link` }),
   ).toBeFocused();
   // Reaching step 3 closes the gap below step 2.
-  await expect.poll(() => step2Fills(recipients, links)).toBe(false);
+  // Step 2 drops its min-height, so nothing but its own content holds step 3 below the fold. Its
+  // height isn't compared with the window: its content alone can be as tall as the window.
+  await expect(recipients).toHaveCSS("min-height", "0px");
   // Choices the new send puts back: the relay, ticked here, goes to the server at once.
   await allowRelay(sender);
   await expect.poll(async () => (await hosts()).at(-1)?.turn).toBe(true);
@@ -369,6 +371,9 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   }
   await expect(address).toHaveCount(0);
   await expect(sender.locator("#allow-relay")).not.toBeChecked();
+  // Taller than step 2's own content, which the request form made nearly as tall as the default
+  // window, so the gap below it that the wheel closes below is more than the test's 100 px.
+  await sender.setViewportSize({ width: 1280, height: 900 });
   const hostsBefore = (await hosts()).length;
   const bo = makeName(leaks, canary, "Bo");
   const secondLink = await addRecipient(leaks, sender, bo);

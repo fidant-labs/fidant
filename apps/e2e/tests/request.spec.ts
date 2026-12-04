@@ -310,3 +310,29 @@ test("the send page answers the Ask for a file page", async ({ demo, leaks, cana
     "a waiting join is never refused",
   ).toEqual([]);
 });
+
+test("two quick answers to one request keep the one key the page sends", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const from = makeName(leaks, canary, "Anna");
+  const page = await demo.open("recipient");
+  const link = await ask(page);
+
+  const sender = await openSender(demo, file, from);
+  await sender.getByLabel("Answer a request link").fill(link);
+  // Both submits run before the first key pair is made.
+  await sender.getByLabel("Answer a request link").evaluate((input) => {
+    const form = (input as HTMLInputElement).form;
+    form?.requestSubmit();
+    form?.requestSubmit();
+  });
+  await expect(sender.getByText("That request is already on the list.")).toBeVisible();
+  const line = recipientRow(sender, "Request 1").getByText("Key fingerprint:");
+  const shown = /Key fingerprint: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1];
+  await expect(sender.getByText("Key fingerprint:")).toHaveCount(1);
+  await fingerprint(page).fill(shown ?? "");
+  await expect(result(page, MATCH)).toBeVisible();
+});

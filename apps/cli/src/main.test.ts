@@ -565,6 +565,8 @@ test("--answer refuses a link that isn't a request link for --origin, before the
     [`https://127.0.0.1:9/a/${linkId}#${publicKey.slice(1)}`, /--answer takes a request link/],
     // Not an uncompressed point: its first byte isn't 0x04.
     [`https://127.0.0.1:9/a/${linkId}#A${publicKey.slice(1)}`, /--answer takes a request link/],
+    // 65 bytes with a leading 0x04, but no point on P-256.
+    [`https://127.0.0.1:9/a/${linkId}#BA${"A".repeat(85)}`, /--answer takes a request link/],
     [
       url.replace("127.0.0.1:9", "fidant.se"),
       /for https:\/\/fidant\.se, not https:\/\/127\.0\.0\.1:9: pass --origin https:\/\/fidant\.se/,
