@@ -478,7 +478,7 @@ test("publish accepts a published release only when its one file is this build",
   });
 });
 
-test("publish makes the formula from the tap's blob before it publishes anything, and commits it only when it is the formula brew installed", () => {
+test("publish makes the formula from the tap's blob before it creates the release, and commits it only when it is the formula brew installed", () => {
   const names = (jobs.publish?.steps ?? []).map((s) => s.name);
   const make = names.indexOf("Make the formula");
   assert.ok(make >= 0 && make < names.indexOf("Publish the release"));
@@ -503,7 +503,15 @@ test("publish makes the formula from the tap's blob before it publishes anything
         ...extra,
       };
       const made = run("publish", "Make the formula", env);
-      return made.status === 0 ? run("publish", "Point the formula at the release", env) : made;
+      if (made.status !== 0) {
+        return made;
+      }
+      // Once checked, the artifact's formula plays no part: the commit is publish's own text.
+      const checked = readFileSync(artifact, "utf8");
+      writeFileSync(artifact, "class Other < Formula\nend\n");
+      const result = run("publish", "Point the formula at the release", env);
+      writeFileSync(artifact, checked);
+      return result;
     };
     const log = join(dir, "gh.log");
     const calls = () => readFileSync(log, "utf8").split("\n");

@@ -335,8 +335,8 @@ jobs:
           formula="$RUNNER_TEMP/fidant.rb"
           sed -E -e 's|^  url "[^"]*"$|  url "'"$url"'"|' -e 's|^  sha256 "[^"]*"$|  sha256 "'"$DIGEST"'"|' \
             "$RUNNER_TEMP/tap.rb" >"$formula"
-          # brew installed the artifact's formula, so publish commits only that same text, and checks it before
-          # it publishes anything.
+          # brew installed (apart from the url when V is already published) and x64 audited the artifact's formula,
+          # so publish commits only that same text, and checks it before it creates the release.
           cmp -s "$formula" "$RUNNER_TEMP/command/fidant.rb" ||
             { echo "::error::the build's formula is not the tap's with this url and sha256"; exit 1; }
       - name: Publish the release
