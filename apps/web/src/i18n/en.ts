@@ -521,7 +521,6 @@ export const en = {
       request: {
         title: "Request a file or secret",
         lede: "Make a link that asks someone to send you a file, for example from a CI job, and wait for it with the page open. Nothing we have released answers a request yet: the fidant command will.",
-        cta: "Ask for a file",
         sections: [
           {
             id: "make",

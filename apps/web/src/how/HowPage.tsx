@@ -97,7 +97,8 @@ function DetailsPage({ page }: { page: DetailPage }) {
 
 /**
  * /how/send and /how/request: the short versions, for someone who just wants to send something
- * or ask someone for a file. The request guide links its page and the Details page with the rest.
+ * or ask someone for a file. The request guide links the Details page with the rest, but not the
+ * Ask for a file page, which no page links to until a sender can answer it (decision 0084).
  */
 function GuidePage({ page }: { page: "send" | "request" }) {
   const how = technicalText(useI18n().lang).how;
@@ -108,13 +109,6 @@ function GuidePage({ page }: { page: "send" | "request" }) {
         {guide.title}
       </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{guide.lede}</p>
-      {"cta" in guide && (
-        <p class="mt-8">
-          <Link href="/a" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
-            {guide.cta}
-          </Link>
-        </p>
-      )}
       {guide.sections.map(({ id, heading, body }) => (
         <DrawnSection key={id} id={id} heading={heading}>
           <Paragraphs body={body} />
