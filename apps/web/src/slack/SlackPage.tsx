@@ -48,11 +48,8 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
       </p>
       <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>{s.title}</h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{s.lede}</p>
-      <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div class="mt-8">
         <AddToSlack />
-        <a href="#how-heading" class="rounded-sm font-medium underline underline-offset-4">
-          {s.how}
-        </a>
       </div>
       <p class="mt-4 max-w-2xl text-[0.9rem] text-muted-foreground">{s.approval}</p>
 

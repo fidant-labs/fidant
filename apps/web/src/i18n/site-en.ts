@@ -1098,8 +1098,7 @@ export const en = {
   slack: {
     eyebrow: "Fidant for Slack",
     title: "Stop leaving passwords in Slack.",
-    lede: "A password pasted into Slack stays in its history, search and exports, on paid plans for the life of the workspace. Fidant posts a link that works once instead, and the password goes from your browser to theirs, encrypted the whole way.",
-    how: "See how it works",
+    lede: "A password pasted into Slack stays in its history, search and exports, on paid plans by default for the life of the workspace. Fidant posts a link that works once instead, and the password goes from your browser to theirs, encrypted the whole way.",
     approval:
       "Slack will show “App not approved by Slack” because Fidant isn't in Slack's directory.",
     leavesHeading: "What a password leaves behind",
@@ -1109,14 +1108,14 @@ export const en = {
       "Can end up in exports, and in any app that can read the channel.",
       "Turns up when someone who took over an account searches for passwords.",
       "Travels through Slack's servers to every device that shows it.",
-    ] as readonly string[],
+    ],
     fidantHeading: "Sent with Fidant",
     fidant: [
       "Leaves a link that opens nothing once it has delivered, or once you close the page.",
       "Exports and apps get only that link.",
-      "Nothing goes until you and the recipient have compared a safety number.",
+      "With the safety number, on by default, nothing goes until you both confirm that the number they read you matches yours.",
       "Goes from your browser to theirs, encrypted, without passing through Slack.",
-    ] as readonly string[],
+    ],
     leavesNote:
       "On paid plans, Slack keeps messages for the life of the workspace unless an admin sets a shorter retention, and on the free plan for a year. Owners and admins can export public channels on every plan, and private channels and DMs too on Business+ and Enterprise. Searching chat for passwords is attack technique T1552.008 in MITRE ATT&CK.",
     incidentHeading: "One hacked account leaked Disney's Slack",
@@ -1145,11 +1144,11 @@ export const en = {
       ],
       [
         "Write the secret on the page",
-        "Or pick a file, with /fidant-file. Then post a link that works once with “Post in #channel”. The post names you.",
+        "Or pick a file, with /fidant-file. Then post a link that works once with “Post in #channel”, or copy it. The post names you.",
       ],
       [
         "Compare the safety number",
-        "The recipient opens the link and reads you their number, which is on by default. Nothing goes until it matches.",
+        "The recipient opens the link and reads you their number on a call or in person. It is on by default, and nothing goes until you both confirm it matches.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     commandsHeading: "Three commands",

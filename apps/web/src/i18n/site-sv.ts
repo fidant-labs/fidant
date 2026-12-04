@@ -1044,8 +1044,7 @@ export const sv: Messages = {
   slack: {
     eyebrow: "Fidant för Slack",
     title: "Sluta lämna lösenord i Slack.",
-    lede: "Ett lösenord som klistras in i Slack ligger kvar i historiken, sökningen och exporterna, på betalda planer så länge arbetsytan finns. Fidant postar i stället en länk som fungerar en gång, och lösenordet går från din webbläsare till mottagarens, krypterat hela vägen.",
-    how: "Se hur det fungerar",
+    lede: "Ett lösenord som klistras in i Slack ligger kvar i historiken, sökningen och exporterna, på betalda planer som standard så länge arbetsytan finns. Fidant postar i stället en länk som fungerar en gång, och lösenordet går från din webbläsare till mottagarens, krypterat hela vägen.",
     approval:
       "Slack visar ”App not approved by Slack” eftersom Fidant inte finns i Slacks katalog.",
     leavesHeading: "Det här lämnar ett lösenord efter sig",
@@ -1060,7 +1059,7 @@ export const sv: Messages = {
     fidant: [
       "Lämnar en länk som inte öppnar något när den väl har levererat, eller när du har stängt sidan.",
       "Exporter och appar får bara länken.",
-      "Inget skickas förrän du och mottagaren har jämfört ett säkerhetsnummer.",
+      "Med säkerhetsnumret, som är på från början, skickas inget förrän ni båda har bekräftat att numret mottagaren läser upp för dig stämmer.",
       "Går från din webbläsare till mottagarens, krypterat, utan att passera Slack.",
     ],
     leavesNote:
@@ -1091,11 +1090,11 @@ export const sv: Messages = {
       ],
       [
         "Skriv hemligheten på sidan",
-        "Eller välj en fil, med /fidant-file. Posta sedan en länk som fungerar en gång med ”Posta i #kanal”. Inlägget nämner dig.",
+        "Eller välj en fil, med /fidant-file. Posta sedan en länk som fungerar en gång med ”Posta i #kanal”, eller kopiera den. Inlägget nämner dig.",
       ],
       [
         "Jämför säkerhetsnumret",
-        "Mottagaren öppnar länken och läser upp sitt nummer för dig. Numret är på från början, och inget skickas förrän det stämmer.",
+        "Mottagaren öppnar länken och läser upp sitt nummer för dig i telefon eller på plats. Numret är på från början, och inget skickas förrän ni båda har bekräftat att det stämmer.",
       ],
     ],
     commandsHeading: "Tre kommandon",
