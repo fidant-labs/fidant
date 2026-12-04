@@ -161,13 +161,18 @@ export function startTerminal(
 
 /**
  * Reads the stderr file at `path`, or "" if the program never got to write it, then removes
- * `dir`, which holds it.
+ * `dir`, which holds it. A failed removal keeps what was read, so the leak scan still gets it.
  */
 export const readStderr = (path: string, dir: string) => async () => {
   try {
-    return await readFile(path, "utf8").catch(() => "");
+    return await readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") {
+        return "";
+      }
+      throw error;
+    });
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 };
 
@@ -203,16 +208,16 @@ export function driveTerminal(
   child.stdin?.on("error", () => {});
 
   // `close`, not `exit`: stdio can still be open at `exit`, so the last chunk would be missed.
-  const exited = new Promise<TerminalEnded>((resolve) => {
+  // A stderr that can't be read rejects `exited`, and so `kill`, which fails the test rather than
+  // let the scan of the program's stderr pass on nothing. A test that had already failed then
+  // reports that read error instead of its own.
+  const exited = new Promise<TerminalEnded>((resolve, reject) => {
     const end = (code: number | null, signal: NodeJS.Signals | null) => {
       stopped = true;
       // Ends `cat`, the last process of the group.
       child.stdin?.end();
       changed();
-      void stderr().then(
-        (text) => resolve({ code, signal, transcript, stderr: text }),
-        (error: unknown) => resolve({ code, signal, transcript, stderr: String(error) }),
-      );
+      stderr().then((text) => resolve({ code, signal, transcript, stderr: text }), reject);
     };
     child.once("close", end);
     child.once("error", (error) => {
@@ -220,6 +225,9 @@ export function driveTerminal(
       end(null, null);
     });
   });
+
+  // Callers await it later, from `kill` or `exited`; until then a rejection isn't unhandled.
+  exited.catch(() => {});
 
   const screen = () => stripVTControlCharacters(transcript);
   const waitFor = (pattern: RegExp, timeoutMs = 30_000) =>

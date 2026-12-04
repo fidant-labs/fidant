@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
   driveTerminal,
   maskError,
+  readStderr,
   scriptArgv,
   shellQuote,
   startTerminal,
@@ -145,4 +149,50 @@ test("driveTerminal kills through its function only while the child runs", async
   await terminal.kill();
   assert.equal(kills, 1);
   await assert.rejects(terminal.press("x"), /has exited/);
+});
+
+test("readStderr gives the file's text, or nothing when it is missing, and removes its directory", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-terminal-test-"));
+  await writeFile(join(dir, "stderr"), "a warning\n");
+  assert.equal(await readStderr(join(dir, "stderr"), dir)(), "a warning\n");
+  await assert.rejects(stat(dir), { code: "ENOENT" });
+
+  const empty = await mkdtemp(join(tmpdir(), "fidant-terminal-test-"));
+  assert.equal(await readStderr(join(empty, "stderr"), empty)(), "");
+  await assert.rejects(stat(empty), { code: "ENOENT" });
+
+  // A directory where the file should be is not a missing file: the read fails, not passes empty.
+  const odd = await mkdtemp(join(tmpdir(), "fidant-terminal-test-"));
+  await assert.rejects(readStderr(odd, odd)(), { code: "EISDIR" });
+  await assert.rejects(stat(odd), { code: "ENOENT" });
+});
+
+test("readStderr keeps the text it read when the directory can't be removed", {
+  skip: process.getuid?.() === 0 ? "root removes it anyway" : false,
+}, async () => {
+  const parent = await mkdtemp(join(tmpdir(), "fidant-terminal-test-"));
+  const dir = join(parent, "run");
+  await mkdir(dir);
+  await writeFile(join(dir, "stderr"), "a warning\n");
+  // Without write permission on the parent, `dir` can't be removed.
+  await chmod(parent, 0o500);
+  try {
+    assert.equal(await readStderr(join(dir, "stderr"), dir)(), "a warning\n");
+  } finally {
+    await chmod(parent, 0o700);
+    await rm(parent, { recursive: true, force: true });
+  }
+});
+
+test("driveTerminal rejects exited and kill when the program's stderr can't be read", async () => {
+  const child = spawn("sh", ["-c", "exit 0"], { stdio: ["pipe", "pipe", "pipe"] });
+  const terminal = driveTerminal(
+    child,
+    () => {},
+    async () => {
+      throw new Error("unreadable");
+    },
+  );
+  await assert.rejects(terminal.exited, /unreadable/);
+  await assert.rejects(terminal.kill(), /unreadable/);
 });
