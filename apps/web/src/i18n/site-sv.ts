@@ -224,6 +224,7 @@ export const sv: Messages = {
     send: "Skicka en fil – Fidant",
     secret: "Dela en hemlighet – Fidant",
     receive: "Ta emot – Fidant",
+    ask: "Be om en fil – Fidant",
     privacy: "Integritet – Fidant",
     how: "Så fungerar det – Fidant",
     about: "Om Fidant – Fidant",
@@ -248,6 +249,7 @@ export const sv: Messages = {
     send: "En filöverföring är fortfarande öppen i den här fliken.",
     secret: "En hemlighet delas fortfarande från den här fliken.",
     receive: "En överföring till dig är fortfarande öppen i den här fliken.",
+    ask: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
     back: "Gå tillbaka",
   },
   menu: {
@@ -843,6 +845,35 @@ export const sv: Messages = {
         body: "Avsändaren skickade ingen nyckel som sidan kunde använda, så den fick inget svar och inget togs emot. Försök igen för att vänta på avsändaren, och säg till om det fortsätter att hända.",
       },
     },
+  },
+  /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
+  ask: {
+    title: "Be om en fil",
+    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel ett CI-jobb som kör kommandot fidant. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
+    linkLabel: "Din förfrågningslänk",
+    copy: "Kopiera länk",
+    copyNote: {
+      copied: "Kopierad",
+      failed: "Det gick inte att kopiera. Markera länken ovanför och kopiera den själv.",
+    },
+    making: "Gör länken…",
+    keepOpen:
+      "Håll fliken öppen tills filen har kommit fram. Länken fungerar bara så länge fliken är öppen: om du stänger eller laddar om den slutar länken att fungera, och likaså om webbläsaren söver fliken för att spara minne medan den ligger i bakgrunden.",
+    fingerprint: {
+      label: "Nyckelns fingeravtryck (valfritt)",
+      help: "Jobbet som skickar skriver ut ett fingeravtryck för sin nyckel när det svarar. Klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just det jobbet.",
+      results: {
+        "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare svarar.",
+        incomplete:
+          "Det är bara en del av fingeravtrycket. Ladda ner och Visa är avstängda tills hela finns här.",
+        match:
+          "Det stämmer: sidan är ansluten till avsändaren som skrev ut det här fingeravtrycket.",
+        "no-match":
+          "Det stämmer inte med avsändaren som sidan är ansluten till. Ladda ner och Visa är avstängda tills du rättar eller tömmer fältet.",
+      },
+    },
+    used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
+    askAgain: "Be om en fil till",
   },
   secret: {
     lede: "Klistra in ett lösenord, en API-nyckel eller en annan kort hemlighet. Den går från den här webbläsaren till dem du väljer, krypterad, och laddas aldrig upp eller sparas på vägen.",

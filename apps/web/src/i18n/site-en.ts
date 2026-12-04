@@ -269,6 +269,7 @@ export const en = {
     send: "Send a file – Fidant",
     secret: "Share a secret – Fidant",
     receive: "Receive – Fidant",
+    ask: "Ask for a file – Fidant",
     privacy: "Privacy – Fidant",
     how: "How it works – Fidant",
     about: "About – Fidant",
@@ -293,6 +294,7 @@ export const en = {
     send: "A file transfer is still open in this tab.",
     secret: "A secret is still being shared from this tab.",
     receive: "A transfer to you is still open in this tab.",
+    ask: "A request for a file is still open in this tab.",
     back: "Go back to it",
   },
   menu: {
@@ -896,6 +898,34 @@ export const en = {
         body: "The sender didn't send a key this page could use, so it got no answer and nothing was received. Try again to wait for the sender, and tell them if it keeps happening.",
       },
     },
+  },
+  /** The Ask for a file page, which makes a request link and waits on it for a sender (decision 0063). */
+  ask: {
+    title: "Ask for a file",
+    lede: "This page makes a link that asks someone to send you a file, for example a CI job that runs the fidant command. When a sender answers the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
+    linkLabel: "Your request link",
+    copy: "Copy link",
+    copyNote: {
+      copied: "Copied",
+      failed: "Couldn't copy. Select the link above and copy it yourself.",
+    },
+    making: "Making the link…",
+    keepOpen:
+      "Keep this tab open until the file has arrived. The link works only while it is: closing or reloading the tab makes it stop working, and so does the browser putting the tab to sleep to save memory while it's in the background.",
+    fingerprint: {
+      label: "Key fingerprint (optional)",
+      help: "The sending job prints a key fingerprint when it answers. Paste it here to check that the sender this page connects to is that job.",
+      results: {
+        "no-sender": "No sender yet. The fingerprint is checked once a sender answers.",
+        incomplete:
+          "That's only part of the fingerprint. Download and Show stay off until all of it is here.",
+        match: "It matches: this page is connected to the sender that printed this fingerprint.",
+        "no-match":
+          "It doesn't match the sender this page is connected to. Download and Show stay off until you correct or clear it.",
+      },
+    },
+    used: "This request link has been used. To get another file, make a new link.",
+    askAgain: "Ask for another file",
   },
   secret: {
     lede: "Paste a password, an API key or another short secret. It goes from this browser to the people you choose, encrypted, and is never uploaded or stored along the way.",
