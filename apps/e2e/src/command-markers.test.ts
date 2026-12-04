@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { compareVersions, isVersion } from "../../../packages/transfer/src/command-floor.ts";
+import { compareVersions, isVersion } from "@fidant/transfer/command-floor";
 import { commandRelease, lacksCommandAfter } from "./command.ts";
 
 // Every `needsCommandAfter("X.Y.Z")` in a spec names the newest release that lacks what the test
-// checks (decision 0074). A marker above the checkout's own version names no release yet, so it
+// checks (decision 0076). A marker above the checkout's own version names no release yet, so it
 // would skip the test for releases that may have it.
 
 const cliVersion = (

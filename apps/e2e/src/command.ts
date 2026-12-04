@@ -1,8 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { compareVersions, isVersion } from "@fidant/transfer/command-floor";
 import { expect, test } from "@playwright/test";
-import { compareVersions, isVersion } from "../../../packages/transfer/src/command-floor.ts";
 import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
 import type { ObservationRecord } from "./observations.ts";
 
@@ -18,7 +18,7 @@ const installed = process.env.FIDANT_E2E_CLI;
 /**
  * The release that FIDANT_E2E_CLI_RELEASE names, X.Y.Z, or undefined when it is unset or empty.
  * It names which published release the command that FIDANT_E2E_CLI names is, as ci.yml's
- * command-compat job sets the two (decision 0074), so it means nothing without FIDANT_E2E_CLI:
+ * command-compat job sets the two (decision 0076), so it means nothing without FIDANT_E2E_CLI:
  * throws then, and on a value that isn't X.Y.Z.
  */
 export function commandRelease(
@@ -56,7 +56,7 @@ export function lacksCommandAfter(release: string | undefined, version: string):
  * Marks a test, or every test of a describe, as needing a command newer than `version`, the
  * newest release that lacks what it checks. It skips when FIDANT_E2E_CLI_RELEASE names that
  * release or an older one, and runs against the checkout's command and every newer release
- * (decision 0074).
+ * (decision 0076).
  */
 export function needsCommandAfter(version: string): void {
   test.skip(
