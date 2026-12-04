@@ -1,4 +1,4 @@
-# 0078: Watching the command's `--to` names in the leak checks
+# 0080: Watching the command's `--to` names in the leak checks
 
 - Status: Accepted
 - Date: 2026-12-04
@@ -28,7 +28,7 @@ This record amends 0049 (`0049-record-the-commands-signaling.md`). Read the firs
 
 ### Replacement to 0049
 
-- In "Decision", under "The command's stdout and stderr", the first bullet reads: "`commandOutputCaptures` in `apps/e2e/src/leaks/captures.ts` turns them into one capture per line, at points such as `command stdout:1` and `command stderr:3`. On stdout the first exact copy of the link is replaced with `<link>` before the scan, so a second copy, or the link's secret on its own, is still found. Links are never masked on stderr. Then every exact copy of each `--to` name the test passes is replaced with `<name>`, on stdout and stderr, because 0070 lets the names reach both (0078)."
+- In "Decision", under "The command's stdout and stderr", the first bullet reads: "`commandOutputCaptures` in `apps/e2e/src/leaks/captures.ts` turns them into one capture per line, at points such as `command stdout:1` and `command stderr:3`. On stdout the first exact copy of the link is replaced with `<link>` before the scan, so a second copy, or the link's secret on its own, is still found. Links are never masked on stderr. Then every exact copy of each `--to` name the test passes is replaced with `<name>`, on stdout and stderr, because 0070 lets the names reach both (0080)."
 
 ## Consequences
 
