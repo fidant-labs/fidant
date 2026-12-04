@@ -9,7 +9,7 @@ import {
   framesOf,
   startCommand,
 } from "../src/command.ts";
-import { canaryFile, expect, type Observed } from "../src/fixtures.ts";
+import { canaryFile, expect, makeName, type Observed } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { serverStderrLog, serverStdoutLog } from "../src/paths.ts";
@@ -291,7 +291,9 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
 // With several --to names (decision 0070) the command makes one link per name and prints them as
 // `name<TAB>link` lines in --to order. Each recipient ends on its own: a declined link leaves the
 // next `host` while the other recipient goes on, and the run ends once both have ended, with the
-// declined code (20) since one was declined and the other delivered.
+// declined code (20) since one was declined and the other delivered. The names stay in the
+// command (decision 0070): they are watched, so the leak check fails if one reaches a request, a
+// signaling frame or a server log line, and are allowed only in the command's stdout and stderr.
 test("the fidant command sends to two named recipients and combines how they end", async ({
   demo,
   leaks,
@@ -302,7 +304,8 @@ test("the fidant command sends to two named recipients and combines how they end
 }) => {
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 28 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
-  const names = ["Anna", "Build box"];
+  const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Build box")];
+  const [annaName, boxName] = names as [string, string];
   let command: Command | undefined;
   let printed: string[] = [];
   try {
@@ -352,9 +355,9 @@ test("the fidant command sends to two named recipients and combines how they end
     // 20: one declined, the other delivered (docs/decisions/0070-several-recipients-without-the-menu.md).
     expect(ended.code, ended.stderr).toBe(20);
     // Each link goes to stdout once, on its name's line, and nowhere else the command writes.
-    expect(ended.stdout).toBe(`Anna\t${printed[0]}\nBuild box\t${printed[1]}\n`);
-    expect(ended.stderr).toContain("Anna: delivered");
-    expect(ended.stderr).toContain("Build box: declined the file.");
+    expect(ended.stdout).toBe(`${annaName}\t${printed[0]}\n${boxName}\t${printed[1]}\n`);
+    expect(ended.stderr).toContain(`${annaName}: delivered`);
+    expect(ended.stderr).toContain(`${boxName}: declined the file.`);
     for (const { secret } of [anna, box]) {
       expect(ended.stderr).not.toContain(secret);
     }
@@ -375,12 +378,20 @@ test("the fidant command sends to two named recipients and combines how they end
       ),
       "a host message names both links",
     ).toBe(true);
+    // The leak check covers this too; asserted here so a failure names the frame's direction.
+    for (const direction of ["frame-sent", "frame-received"] as const) {
+      const frames = JSON.stringify(framesOf(records, proxy.origin, direction));
+      for (const name of names) {
+        expect(frames, `no ${direction} frame carries a --to name`).not.toContain(name);
+      }
+    }
   } finally {
     if (command) {
       command.child.kill();
       const ended = await command.exited;
-      // In memory only, never written to observations/; each link may appear once, on stdout.
-      leaks.capture(commandOutputCaptures("command", ended, printed));
+      // In memory only, never written to observations/; each link may appear once, on stdout, and
+      // the names anywhere in stdout and stderr.
+      leaks.capture(commandOutputCaptures("command", ended, printed, names));
     }
     await rm(dir, { recursive: true, force: true });
   }
