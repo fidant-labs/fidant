@@ -9,6 +9,9 @@ const edgeFunctionFile = fileURLToPath(new URL("../edge/site.js", import.meta.ur
  * refuses a line inside a multi-line string or template literal, whose text the trim would change.
  */
 export function compactEdge(source: string): string {
+  if (source.includes("\r")) {
+    throw new Error("the source has a carriage return");
+  }
   const lines = source.split("\n");
   lines.forEach((line, i) => {
     if (line.split("`").length % 2 === 0 || line.endsWith("\\")) {

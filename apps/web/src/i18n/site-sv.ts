@@ -1,4 +1,4 @@
-// Swedish text, apart from the technical text of /how and /apps/cli in sv.ts. Same keys as site-en.ts.
+// Swedish text, apart from the technical text of /how in sv.ts. Same keys as site-en.ts.
 
 import type { LogFields } from "@fidant/protocol";
 import type { Kind, Messages, Nouns, Sections, TraceTexts } from "./site-en.ts";

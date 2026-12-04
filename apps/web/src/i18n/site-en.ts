@@ -1,4 +1,4 @@
-// English text, apart from the technical text of /how and /apps/cli in en.ts. site-sv.ts must have the same keys;
+// English text, apart from the technical text of /how in en.ts. site-sv.ts must have the same keys;
 // messages.test.ts checks it.
 // Plain strings, or functions for text with numbers or names in it.
 
