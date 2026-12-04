@@ -1,4 +1,4 @@
-import type { RefusedReason } from "@fidant/protocol";
+import type { ErrorCode, RefusedReason } from "@fidant/protocol";
 
 // The recipient page's answers to a repeated `join` (decision 0031). Once the data channel is
 // open, these keep the server's answers from ending a transfer that goes on without it.
@@ -66,7 +66,9 @@ export function onSocketClose(attempt: {
   aborted: boolean;
   answered: boolean;
   hasToken: boolean;
-}): "resume" | "close" | "lost" | "restart" {
+  /** A request page's join still waits for its sender (decision 0074). */
+  parked?: boolean;
+}): "resume" | "close" | "lost" | "restart" | "repark" {
   if (attempt.channelOpen && attempt.aborted) {
     return "lost";
   }
@@ -76,7 +78,10 @@ export function onSocketClose(attempt: {
   if (attempt.channelOpen) {
     return "close";
   }
-  return attempt.answered ? "lost" : "restart";
+  if (attempt.answered) {
+    return "lost";
+  }
+  return attempt.parked ? "repark" : "restart";
 }
 
 /** What a new socket sends first: `resume` with a token, else `gate` or `join`, which never follow an open channel. */
@@ -136,4 +141,64 @@ export function createRestartWatch(): {
       return pending;
     },
   };
+}
+
+// A request page's join, which waits for the sender (decisions 0063 and 0074). It is parked from
+// the `join` with `wait` until the server pairs it (`joined`). Waiting has no time limit, and a
+// new park after a dropped socket or a gone sender is no failed attempt, so it never counts
+// toward the page's rejoins.
+
+/**
+ * Whether a `refused` before any signal from the sender sends the same `join` again later: the
+ * server's `starting` (decision 0018), and `busy` while parked, when another page holds the link's
+ * one waiting place or the link is over its pairings for now.
+ */
+export function retriesRefusal(attempt: { parked?: boolean }, reason: RefusedReason): boolean {
+  return reason === "starting" || (attempt.parked === true && reason === "busy");
+}
+
+/**
+ * The problem an `error` from the server shows, or undefined once the channel is open. A server
+ * from before 0074 answers `wait` with `bad-message` and closes the socket: joining again would
+ * get the same answer, so that is the end.
+ */
+export function errorProblem(
+  attempt: { parked?: boolean; channelOpen: boolean },
+  code: ErrorCode,
+): "oldServer" | "server" | undefined {
+  if (attempt.channelOpen) {
+    return undefined;
+  }
+  return attempt.parked && code === "bad-message" ? "oldServer" : "server";
+}
+
+/**
+ * What `host-gone` does: remembered while the file arrives (the transfer may finish without the
+ * server), and it ends the attempt once the peer dropped; before the file arrives, a request page
+ * waits for its sender again, and any other page ends.
+ */
+export function hostGoneAction(attempt: {
+  receiving: boolean;
+  aborted: boolean;
+  request: boolean;
+}): "remember" | "repark" | "end" {
+  if (attempt.receiving) {
+    return attempt.aborted ? "end" : "remember";
+  }
+  return attempt.request ? "repark" : "end";
+}
+
+/**
+ * Where a `relay` goes on a request page. The job's first `relay` on each new pairing is its
+ * public key (`parseJobKey`), told apart by its position only; the signals after it wait until
+ * the key made the peer, so they reach it in order.
+ */
+export function relayRoute(attempt: {
+  awaitingKey: boolean;
+  pairing: boolean;
+}): "key" | "queue" | "peer" {
+  if (attempt.awaitingKey) {
+    return "key";
+  }
+  return attempt.pairing ? "queue" : "peer";
 }

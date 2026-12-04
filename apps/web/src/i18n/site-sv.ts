@@ -638,6 +638,11 @@ export const sv: Messages = {
   receive: {
     connecting: "Ansluter till avsändaren…",
     askingRelay: "Det gick inte att ansluta direkt. Väntar på att avsändaren tillåter vårt relä.",
+    waiting: {
+      title: "Väntar på avsändaren",
+      body: "Det finns ingen tidsgräns. Håll fliken öppen: om du stänger eller laddar om den slutar förfrågningslänken att fungera.",
+    },
+    waitAgain: "Vänta på en ny avsändare",
     verify: {
       title: "Bekräfta din mejladress för att öppna länken",
       body: (to: string) => `Vi mejlar en kod till ${to}.`,
@@ -690,6 +695,7 @@ export const sv: Messages = {
     },
     bar: {
       connecting: "Ansluter till avsändaren",
+      waiting: "Väntar på avsändaren",
       verify: "Bekräfta din e-post",
       check: "Jämför kontrollnumret",
       checkWaiting: "Väntar på avsändaren",
@@ -804,6 +810,18 @@ export const sv: Messages = {
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
         body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera kommandot fidant (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
+      },
+      taken: {
+        title: "En annan avsändare svarade på förfrågan",
+        body: "Det var inte avsändaren som sidan först anslöt till, så den fick inget svar. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du göra en ny förfrågan.",
+      },
+      oldServer: {
+        title: "Servern kan inte hålla förfrågningar än",
+        body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Försök igen senare.",
+      },
+      badSender: {
+        title: "Avsändarens svar fungerade inte",
+        body: "Avsändaren skickade ingen nyckel som sidan kunde använda, så den fick inget svar och inget togs emot. Försök igen för att vänta på avsändaren, och säg till om det fortsätter att hända.",
       },
     },
   },

@@ -690,6 +690,13 @@ export const en = {
   receive: {
     connecting: "Connecting to the sender…",
     askingRelay: "Couldn't connect directly. Waiting for the sender to allow our relay.",
+    /** A request page's join, which waits for its sender. */
+    waiting: {
+      title: "Waiting for the sender",
+      body: "There's no time limit. Keep this tab open: closing or reloading it makes the request link stop working.",
+    },
+    /** After another sender answered a request, waits for a new one. */
+    waitAgain: "Wait for a new sender",
     /** The code step of a link that was emailed. `to` is the masked address, like a***@example.se. */
     verify: {
       title: "Confirm your email to open this link",
@@ -746,6 +753,7 @@ export const en = {
     // The bottom bar: short, at most two rows beside the bell and the Traces button.
     bar: {
       connecting: "Connecting to the sender",
+      waiting: "Waiting for the sender",
       verify: "Confirm your email",
       check: "Compare the safety number",
       checkWaiting: "Waiting for the sender",
@@ -859,6 +867,18 @@ export const en = {
       senderOutdated: {
         title: "The sender's Fidant is out of date",
         body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the fidant command (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+      },
+      taken: {
+        title: "Another sender answered this request",
+        body: "It wasn't the sender this page first connected to, so it got no answer. If the job that sends you the file ran again, wait for a new sender. Otherwise, make a new request.",
+      },
+      oldServer: {
+        title: "The server can't hold requests yet",
+        body: "The server that connects you to the sender can't wait for one yet. Try again later.",
+      },
+      badSender: {
+        title: "The sender's answer didn't work",
+        body: "The sender didn't send a key this page could use, so it got no answer and nothing was received. Try again to wait for the sender, and tell them if it keeps happening.",
       },
     },
   },
