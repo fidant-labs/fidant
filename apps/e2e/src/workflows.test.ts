@@ -144,12 +144,16 @@ test("deploy-infra.yml skips a push that changes only Markdown under apps/infra,
   }
 });
 
-test("no workflow deploys FidantCi or FidantOrg: only deploy-infra.yml runs cdk, through one deploy line over literal stack names", () => {
+test("no workflow deploys FidantCi, FidantOrg or FidantWatch: only deploy-infra.yml runs cdk, through one deploy line over literal stack names", () => {
   const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
   assert.ok(names.includes("deploy-infra.yml"));
   for (const name of names) {
     const text = readFileSync(new URL(name, dir), "utf8");
-    assert.doesNotMatch(text, /fidantci|fidantorg|FIDANT_MGMT_ACCOUNT|FIDANT_ORG_ID/i, name);
+    assert.doesNotMatch(
+      text,
+      /fidantci|fidantorg|fidantwatch|FIDANT_MGMT_ACCOUNT|FIDANT_ORG_ID/i,
+      name,
+    );
     if (name !== "deploy-infra.yml") {
       assert.doesNotMatch(text, /\bcdk\b/, name);
     }
@@ -174,7 +178,9 @@ test("no workflow deploys FidantCi or FidantOrg: only deploy-infra.yml runs cdk,
   assert.ok(Array.isArray(matrix.include) && matrix.include.length > 0, "matrix.include");
   for (const entry of matrix.include as { stack?: unknown }[]) {
     assert.match(String(entry.stack), /^Fidant[A-Za-z]+$/);
-    assert.ok(!["fidantci", "fidantorg"].includes(String(entry.stack).toLowerCase()));
+    assert.ok(
+      !["fidantci", "fidantorg", "fidantwatch"].includes(String(entry.stack).toLowerCase()),
+    );
   }
 });
 
