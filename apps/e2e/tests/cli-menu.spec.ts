@@ -12,7 +12,7 @@ import { download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command's menu, run in a pseudo-terminal (src/terminal.ts), over the direct
 // route on this loopback stack, with no test hooks (decision 0041). The spec starts sending from
-// the setup screen, shows bob's link with `s`, and the recipient's page gets the file. The relay
+// the setup screen, shows bob's link with `v`, and the recipient's page gets the file. The relay
 // is left at "ask per link", but the direct route connects, so the menu never asks: no bell, no
 // grant and no refusal.
 //
@@ -59,8 +59,9 @@ test("the fidant menu sends a file over the direct route", async ({
     // link to act on. This notice is drawn only after both.
     await menu.waitFor(/Select a recipient and press c to copy/);
 
-    // The cursor is on bob: s shows the link, drawn whole on one line.
-    await menu.press("s");
+    // The cursor is on bob: v shows the link, drawn whole on one line. The spec never presses s,
+    // which opens the system's share menu on macOS.
+    await menu.press("v");
     const [, printed = ""] = await menu.waitFor(/(https:\/\/\S+\/r\/\S+#\S+)\s/);
     shown = printed;
     const link = new URL(printed);
