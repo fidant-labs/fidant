@@ -416,6 +416,52 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
   }
 });
 
+test("once the command stops, the page stops hosting the handed file's links", async ({
+  demo,
+  leaks,
+  canary,
+  baseURL,
+  loopback,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 100_001 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const path = join(dir, file.name);
+  await writeFile(path, file.bytes);
+  const origin = new URL(baseURL ?? "").origin;
+  const command = await startCommand(origin, path);
+  try {
+    const { port } = parseHandoffFragment(new URL(command.address).hash) ?? {};
+    loopback(`http://127.0.0.1:${port}`);
+    const sender = await demo.open("sender");
+    await sender.goto(command.address);
+    await expect.poll(command.output).toContain(handedLine);
+    await continueToLinks(sender);
+    const name = makeName(leaks, canary, "Anna");
+    const link = await addRecipient(leaks, sender, name);
+
+    // The command stops while the page holds the file and before anyone has opened the link.
+    command.child.kill("SIGINT");
+    await exitWithin(command.exited, 5_000);
+    await expect(sender.locator("#file-error")).toHaveText(
+      "The fidant command stopped, so the file it handed over can't be sent any more, and links that haven't got it no longer work. Run the command again, or remove everyone and choose the file here.",
+    );
+    await expect(
+      sender.getByText("The file can't be sent any more, so this link no longer works."),
+    ).toBeVisible();
+    await expect(sender.getByRole("button", { name: "Add recipient", exact: true })).toBeDisabled();
+
+    // The page no longer hosts the link, so the server knows no sender for it.
+    const recipient = await demo.open("recipient");
+    await recipient.goto(link);
+    await expect(recipient.getByRole("heading", { name: "This link isn't active" })).toBeVisible();
+  } finally {
+    command.child.kill();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test.describe("in a Swedish browser", () => {
   test.use({ locale: "sv-SE" });
 
