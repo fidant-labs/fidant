@@ -48,9 +48,9 @@ const sends = (source: string) =>
 const actionCapability = ACTION_CAPABILITY as Readonly<Record<string, Capability | null>>;
 const messageCapability = MESSAGE_CAPABILITY as Readonly<Record<string, Capability | null>>;
 
-// The send page sends through the controller with every capability (checked below), so it needs them all.
+// The send page sends through the controller with every capability (checked below), so it needs
+// them all: ALL_CAPABILITIES is what it does.
 const pageSource = read("apps/web/src/send/SendPage.tsx");
-const pageNeeds = new Set<Capability>(ALL_CAPABILITIES);
 
 // What the controller dispatches and sends for every sender, with the peer it starts, which sends `relay`.
 const controllerSource = read("packages/transfer/src/sender-controller.ts");
@@ -71,8 +71,8 @@ test("the reading finds what the controller does", () => {
 });
 
 test("the send page sends through the controller with ALL_CAPABILITIES", () => {
-  // pageNeeds holds only while SendPage.tsx makes the controller with every capability and
-  // does nothing beside it.
+  // The page needing every capability holds only while SendPage.tsx makes the controller with
+  // every capability and does nothing beside it.
   assert.ok(
     between(pageSource, "createSenderController({", "});").includes(
       "capabilities: ALL_CAPABILITIES,",
@@ -125,7 +125,7 @@ test("what every sender does, the controller does", () => {
 });
 
 test("everything the send page does, the command does too or lists as a gap", () => {
-  const missing = [...pageNeeds].filter(
+  const missing = ALL_CAPABILITIES.filter(
     (capability) => !command.has(capability) && !(`capability:${capability}` in GAPS),
   );
   assert.deepEqual(
@@ -145,8 +145,6 @@ test("a gap the command has closed leaves the list", () => {
   assert.deepEqual(unknown, [], "A gap is keyed capability:<Capability>.");
   const closed = keys.filter((key) => command.has(gapCapability(key) as Capability));
   assert.deepEqual(closed, [], "The command does this now: remove it from GAPS.");
-  const gone = keys.filter((key) => !pageNeeds.has(gapCapability(key) as Capability));
-  assert.deepEqual(gone, [], "The send page no longer does this: remove it from GAPS.");
 });
 
 test("every gap names its issue or why the command never needs it", () => {
