@@ -13,7 +13,7 @@
       "Bash(pnpm typecheck)",
       "Bash(pnpm test)",
       "Bash(pnpm format)",
-      "Bash(bash .claude/scripts/review-gate.sh mark)"
+      "Bash(review-gate mark)"
     ],
     "deny": [
       "Bash(*modern-web-guidance@*)",
@@ -35,15 +35,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/review-gate.sh\""
-          },
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/behind-main.sh\""
-          },
-          {
-            "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/production-guard.sh\""
+          },
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/plugin-guard.sh\""
           }
         ]
       }
@@ -57,32 +53,14 @@
             "command": "f=$(jq -r '.tool_input.file_path // empty'); [ -n \"$f\" ] && cd \"$CLAUDE_PROJECT_DIR\" && pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true \"$f\" >/dev/null 2>&1; exit 0"
           }
         ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/linear-reminder.sh\""
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/session-title.sh\""
-          }
-        ]
       }
     ]
   },
   "enabledPlugins": {
     "superpowers@claude-plugins-official": true,
     "ponytail@fidant-tools": true,
-    "ponytail@ponytail": false
+    "ponytail@ponytail": false,
+    "fidant-workflow@fidant-tools": true
   },
   "extraKnownMarketplaces": {
     "fidant-tools": {
@@ -98,6 +76,16 @@
               "source": "github",
               "repo": "DietrichGebert/ponytail",
               "sha": "7086abecc268657a2da241a7acde62fa11793036"
+            }
+          },
+          {
+            "name": "fidant-workflow",
+            "description": "The next-issue and review-changes flow, its reviewer agents and its hooks, pinned to a reviewed commit of fidant-labs/claude-plugins.",
+            "source": {
+              "source": "git-subdir",
+              "url": "fidant-labs/claude-plugins",
+              "path": "plugins/fidant-workflow",
+              "sha": "e18311c16c35901513e5e5407dac38a0b4322307"
             }
           }
         ]

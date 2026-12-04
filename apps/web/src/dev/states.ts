@@ -204,6 +204,11 @@ export const STATES: readonly DevState[] = [
   send("File name not allowed", () => ({ fileError: "unsafe" })),
   send("File name too long", () => ({ fileError: "tooLong" })),
   send("File too big", () => ({ fileError: "tooBig" })),
+  send("File from the fidant command lost", () => ({
+    file: FILE,
+    hash: { status: "failed" },
+    fileError: "localLost",
+  })),
   send("Form errors", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },

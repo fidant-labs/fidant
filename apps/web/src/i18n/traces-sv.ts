@@ -35,7 +35,7 @@ export const traces: TracesText = {
         name: "Din webbläsare",
         kept: "Mest tills du stänger fliken",
         never:
-          "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över (se /sv/hur/cli).",
+          "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil.",
         lines: [
           [
             "",

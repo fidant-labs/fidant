@@ -38,8 +38,7 @@ export const traces = {
       sender: {
         name: "Your browser",
         kept: "Mostly until you close the tab",
-        never:
-          "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /how/cli).",
+        never: "Fidant itself saves no secret, link or key on your device, and no file.",
         lines: [
           [
             "",
