@@ -449,6 +449,8 @@ export const en = {
     previous: "Previous",
     /** The link from a short answer to the Details page that has the rest. */
     moreIn: (title: string) => `More: ${title}`,
+    /** The link at the end of a step to the Details page that goes deeper. */
+    readMoreIn: (title: string) => `Read more: ${title}`,
     pages: "Previous and next page",
     /** The side menu's two groups and the names of the pages in its first. */
     menu: {

@@ -36,16 +36,14 @@ export const STEPS = [
       { section: "onComputer", art: "keys" },
       { section: "sentFile", art: "file" },
     ],
+    more: ["architecture"],
   },
   {
     id: "secret",
     slug: "secret",
     art: "secret",
-    detail: [
-      { section: "onComputerSecret", art: "keys" },
-      { section: "sentSecret" },
-      { section: "secret" },
-    ],
+    detail: [{ section: "onComputerSecret", art: "keys" }, { section: "sentSecret" }],
+    more: ["sharing-secrets"],
   },
   {
     id: "encryption",
@@ -107,6 +105,8 @@ export const STEPS = [
   slug: string;
   art: ArtId;
   detail: ReadonlyArray<Block>;
+  /** The Details pages to read more on, linked at the end of the step's page. */
+  more?: ReadonlyArray<DetailPage["slug"]>;
 }>;
 
 export type Step = (typeof STEPS)[number];

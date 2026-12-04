@@ -192,9 +192,9 @@ test("each step has a Read more page with the docs menu and the previous and nex
   await pages.getByRole("link", { name: "Secret" }).click();
   await expect(page).toHaveURL(/\/how\/secret$/);
   await expect(item("Secret")).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("link", { name: "More: Shared secrets" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "Read more: Shared secrets" })).toHaveAttribute(
     "href",
-    "/how/sharing-secrets#secret",
+    "/how/sharing-secrets",
   );
 
   await item("Encryption").click();

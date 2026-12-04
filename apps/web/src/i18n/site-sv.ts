@@ -408,6 +408,7 @@ export const sv: Messages = {
     next: "Nästa",
     previous: "Föregående",
     moreIn: (title: string) => `Mer: ${title}`,
+    readMoreIn: (title: string) => `Läs mer: ${title}`,
     pages: "Föregående och nästa sida",
     menu: {
       start: "Kom igång",

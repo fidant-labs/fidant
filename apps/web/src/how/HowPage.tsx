@@ -179,6 +179,15 @@ function StepPage({ step }: { step: Step }) {
         </div>
       </section>
       <Detail step={step} />
+      {"more" in step && (
+        <p class="mt-12 border-t border-border pt-8 text-[1.05rem]">
+          {step.more.map((slug) => (
+            <Link key={slug} href={`/how/${slug}`} class={`${link} mr-6 inline-block`}>
+              {t.how.readMoreIn(t.how.detailPages[slug].title)}
+            </Link>
+          ))}
+        </p>
+      )}
     </DocsLayout>
   );
 }
