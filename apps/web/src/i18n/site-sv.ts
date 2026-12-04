@@ -838,11 +838,11 @@ export const sv: Messages = {
       },
       taken: {
         title: "En annan avsändare svarade på förfrågan",
-        body: "Det var inte avsändaren som sidan först anslöt till, så den fick inget svar. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du göra en ny förfrågan.",
+        body: "Det var inte avsändaren som sidan först anslöt till, så den fick inget svar. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",
-        body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Försök igen senare.",
+        body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Ladda om sidan senare för att försöka igen. Då görs en ny förfrågningslänk och den här slutar att fungera.",
       },
       badSender: {
         title: "Avsändarens svar fungerade inte",

@@ -895,11 +895,11 @@ export const en = {
       },
       taken: {
         title: "Another sender answered this request",
-        body: "It wasn't the sender this page first connected to, so it got no answer. If the job that sends you the file ran again, wait for a new sender. Otherwise, make a new request.",
+        body: "It wasn't the sender this page first connected to, so it got no answer. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
       },
       oldServer: {
         title: "The server can't hold requests yet",
-        body: "The server that connects you to the sender can't wait for one yet. Try again later.",
+        body: "The server that connects you to the sender can't wait for one yet. Reload this page later to try again; that makes a new request link, and this one stops working.",
       },
       badSender: {
         title: "The sender's answer didn't work",
