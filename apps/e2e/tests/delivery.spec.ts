@@ -142,7 +142,7 @@ test("delivers a file to two recipients with a verified checksum", async ({
     }
     await expect(scope.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
       "href",
-      "/how#direct",
+      "/how/direct",
     );
   }
   // The receive page hides nothing behind a disclosure.
@@ -608,8 +608,10 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
     await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
     const back = page.url();
     await scope.getByRole("link", { name: "More about how it works" }).click();
-    await expect(page).toHaveURL(/\/how#direct$/);
-    await expect(page.locator("#direct h2")).toBeVisible();
+    await expect(page).toHaveURL(/\/how\/direct$/);
+    await expect(page.locator("main:not([hidden] *) h1").first()).toHaveText(
+      "The file goes straight to them, locked",
+    );
     await page.goBack();
     await expect(page).toHaveURL(back);
   }

@@ -8,9 +8,14 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/send/file": "Choose a file and who gets it. It goes to them encrypted and is never uploaded.",
     "/send/secret":
       "Send a password or an API key, encrypted, to the people you choose. Nothing is uploaded.",
-    "/how": "What happens to your file, step by step, from your browser to theirs.",
+    "/how":
+      "Send a file or a secret straight to the person you choose, encrypted the whole way. Nothing is uploaded.",
+    "/how/overview": "What happens to your file, step by step, from your browser to theirs.",
+    "/how/send": "Choose a file, add who it's for, share the link. No account, nothing uploaded.",
     "/how/file":
       "Your browser locks it before it leaves your computer. It isn't uploaded anywhere.",
+    "/how/secret":
+      "Up to 10,000 characters, such as a password, sent like a file and shown as text, never downloaded.",
     "/how/encryption":
       "With a key from the link, and again by the connection between the two browsers.",
     "/how/link":
@@ -31,7 +36,16 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "What our server, relay and CDN see and keep, and the traces left in the two browsers.",
     "/how/protection":
       "Each risk, what in Fidant stands against it, and the risks it can't protect you from.",
+    "/how/architecture": "The parts Fidant is made of, where each runs, and what each one stores.",
+    "/how/recipients":
+      "What a link is made of, what sees which part, and when it can be opened again or is used up.",
+    "/how/keys":
+      "The two keys made from the link, what each one locks, and how every piece is encrypted.",
+    "/how/sharing-secrets":
+      "How a shared secret is sent and shown, and what our servers and AWS can see.",
     "/how/tech": "What WebRTC, STUN, TURN and the other technical words on these pages mean.",
+    "/how/slack": "How Fidant's Slack commands work, and what Slack and we see when you use them.",
+    "/how/cli": "How the fidant command sends from your terminal, and the traces it leaves.",
     "/apps": "Start a send from Slack, or send from a terminal on your own computer.",
     "/apps/cli":
       "Send a file or a secret from a terminal on your own computer, with the same code as the send page.",
@@ -49,9 +63,15 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "Välj en fil och vem som får den. Den går krypterad till dem och laddas aldrig upp.",
     "/send/secret":
       "Skicka ett lösenord eller en API-nyckel krypterat till dem du väljer. Inget laddas upp.",
-    "/how": "Vad som händer med din fil, steg för steg, från din webbläsare till deras.",
+    "/how":
+      "Skicka en fil eller en hemlighet direkt till den du väljer, krypterad hela vägen. Inget laddas upp.",
+    "/how/overview": "Vad som händer med din fil, steg för steg, från din webbläsare till deras.",
+    "/how/send":
+      "Välj en fil, lägg till vem den är till, dela länken. Inget konto, inget laddas upp.",
     "/how/file":
       "Webbläsaren låser den innan den lämnar din dator. Den laddas inte upp någonstans.",
+    "/how/secret":
+      "Upp till 10 000 tecken, till exempel ett lösenord, skickas som en fil och visas som text, laddas aldrig ner.",
     "/how/encryption":
       "Med en nyckel från länken, och en gång till av anslutningen mellan de två webbläsarna.",
     "/how/link":
@@ -70,7 +90,17 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "Vad vår server, vårt relä och CDN:et ser och sparar, och spåren kvar i de två webbläsarna.",
     "/how/protection":
       "Varje risk, vad i Fidant som står emot den, och riskerna Fidant inte kan skydda dig mot.",
+    "/how/architecture": "Delarna Fidant består av, var var och en körs och vad var och en sparar.",
+    "/how/recipients":
+      "Vad en länk består av, vad som ser vilken del, och när den kan öppnas igen eller är förbrukad.",
+    "/how/keys":
+      "De två nycklarna som görs av länken, vad var och en låser, och hur varje del krypteras.",
+    "/how/sharing-secrets":
+      "Hur en delad hemlighet skickas och visas, och vad våra servrar och AWS kan se.",
     "/how/tech": "Vad WebRTC, STUN, TURN och de andra tekniska orden på de här sidorna betyder.",
+    "/how/slack":
+      "Hur Fidants Slack-kommandon fungerar, och vad Slack och vi ser när du använder dem.",
+    "/how/cli": "Hur kommandot fidant skickar från terminalen, och spåren det lämnar.",
     "/apps": "Börja skicka från Slack, eller skicka från en terminal på din egen dator.",
     "/apps/cli":
       "Skicka en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan.",
