@@ -44,7 +44,10 @@ function uses(path: string): Set<string> {
 }
 
 const page = uses("apps/web/src/send/SendPage.tsx");
-const command = uses("apps/cli/src/sender.ts");
+const command = new Set([
+  ...uses("apps/cli/src/sender.ts"),
+  ...uses("packages/transfer/src/sender-controller.ts"),
+]);
 
 test("the reading finds what both senders do", () => {
   assert.ok(ACTIONS.size > 20 && MESSAGES.size > 5);
@@ -59,7 +62,7 @@ test("everything the send page does, the command does too or lists as a gap", ()
   assert.deepEqual(
     missing,
     [],
-    "The send page does this and the command doesn't. Add it to apps/cli/src/sender.ts, or add a gap with its Linear issue to apps/cli/src/parity.ts.",
+    "The send page does this and the command doesn't. Add it to apps/cli/src/sender.ts or packages/transfer/src/sender-controller.ts, or add a gap with its Linear issue to apps/cli/src/parity.ts.",
   );
 });
 
