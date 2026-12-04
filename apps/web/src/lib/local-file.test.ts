@@ -13,7 +13,7 @@ import {
   parseHandoffRange,
 } from "@fidant/protocol";
 import { hashFile } from "@fidant/transfer/send-file";
-import { blocksLoopback, startLocalHandoff, takesHandoff } from "./local-file.ts";
+import { blocksLoopback, startLocalHandoff, takesHandoff, unreachable } from "./local-file.ts";
 
 const TOKEN = `${"a".repeat(42)}_`;
 
@@ -267,6 +267,16 @@ test("hashes a file of several ranges, one range per request, never as a Blob", 
     `bytes=${3 * HANDOFF_MAX_RANGE + 5}-${size - 6}`,
   ]);
   file.close();
+});
+
+test("a page that gets no answer from 127.0.0.1 tells it from an answer the command refused", async () => {
+  // Chrome and Firefox reject the fetch with a TypeError when the person chose Block (FID-671).
+  const blocked = (async () => {
+    throw new TypeError("Failed to fetch");
+  }) as typeof fetch;
+  assert.equal(unreachable(await startLocalHandoff(HANDOFF, blocked).file.catch((e) => e)), true);
+  const refused = (async () => new Response(null, { status: 403 })) as typeof fetch;
+  assert.equal(unreachable(await startLocalHandoff(HANDOFF, refused).file.catch((e) => e)), false);
 });
 
 test("slices as Blob.slice does, and an empty slice asks the command nothing", async () => {
