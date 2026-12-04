@@ -1582,9 +1582,10 @@ export function SendPage({
             )}
           </div>
         )}
-        {fromCommand && !file && !fileError && (
+        {/* Always rendered (empty, it takes no space) so the note is announced when it appears. */}
+        {!text && (
           <p class={`m-0 ${hint}`} role="status">
-            {t.send.fromCommand}
+            {fromCommand && !file && !fileError && t.send.fromCommand}
           </p>
         )}
         {fileError && (
