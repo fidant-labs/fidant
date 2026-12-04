@@ -601,6 +601,6 @@ test("--help documents --answer, its 2-minute wait and the exit for a taken requ
   assert.match(result.stdout, /with --answer 2;/);
   assert.match(
     result.stdout,
-    /\n {2}1 {5}Any other error, as with --answer when --wait ran out while\n {8}another sender had the request/,
+    /\n {2}1 {5}Any other error, as with --answer when --wait ran out while\n {8}the server held the request for another connection/,
   );
 });

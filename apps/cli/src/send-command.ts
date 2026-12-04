@@ -31,8 +31,13 @@ const processIO: SendIO = {
 export const UNSENDABLE =
   "The secret wasn't sent, because its length would have shown on this connection.";
 
-/** What the command prints when another sender holds the request it answers. */
-export const TAKEN = "Another sender has this request, so nothing was sent.";
+/**
+ * What the command prints when the server still holds the request it answers for another
+ * connection: most likely another sender, but the server can't tell that from the command's own old
+ * socket after a reconnect (0074).
+ */
+export const TAKEN =
+  "The server still held this request for another connection, most likely another sender, so nothing was sent.";
 
 /**
  * Sends the file at `path`, or the secret `text` (checked by secretProblem), on one link, or one

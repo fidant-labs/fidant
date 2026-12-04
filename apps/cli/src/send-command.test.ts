@@ -887,7 +887,11 @@ test("--answer ends as taken, exit 1, when the wait runs out while the server st
   t.mock.timers.tick(1000);
   assert.equal(await run.code, EXIT.error);
   assert.ok(run.err.text.endsWith(`${TAKEN}\n`));
-  assert.equal(run.err.text.match(/Another sender is answering/g)?.length, 1, "said once");
+  assert.equal(
+    run.err.text.match(/holds this request for another connection/g)?.length,
+    1,
+    "said once",
+  );
   assert.doesNotMatch(run.err.text, /reported an error/);
 });
 

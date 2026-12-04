@@ -93,7 +93,7 @@ Exit status:
         page took the file and then let go of it; in the menu, quit with
         every recipient's checksum matched
   ${String(EXIT.error).padEnd(6)}Any other error, as with --answer when --wait ran out while
-        another sender had the request
+        the server held the request for another connection
   ${String(EXIT.usage).padEnd(6)}A bad or conflicting option or argument
   ${String(EXIT.declined).padEnd(6)}A recipient declined (without the menu)
   ${String(EXIT.failed).padEnd(6)}A transfer failed, as on a checksum mismatch (without the menu)
