@@ -1495,7 +1495,6 @@ test("FidantApp's only box is the Stockholm relay box", () => {
     { Protocol: "tcp", FromPort: 22, ToPort: 22, CidrListAliases: ["lightsail-connect"] },
     { Protocol: "tcp", FromPort: 80, ToPort: 80, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
     { Protocol: "tcp", FromPort: 443, ToPort: 443, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
-    { Protocol: "tcp", FromPort: 3478, ToPort: 3478, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
     { Protocol: "udp", FromPort: 3478, ToPort: 3478, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
     { Protocol: "udp", FromPort: 49152, ToPort: 65535, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
   ]);
@@ -1619,7 +1618,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box, whose new public key must then be committed.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-8325b3bb");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-d4ee0459");
 });
 
 test("the committed config signs notify.fidant.se's SES mail with three DKIM keys", () => {
@@ -2055,7 +2054,6 @@ const relayCamelPorts = [
   { protocol: "tcp", fromPort: 22, toPort: 22, cidrListAliases: ["lightsail-connect"] },
   { protocol: "tcp", fromPort: 80, toPort: 80, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
   { protocol: "tcp", fromPort: 443, toPort: 443, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
-  { protocol: "tcp", fromPort: 3478, toPort: 3478, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
   { protocol: "udp", fromPort: 3478, toPort: 3478, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
   { protocol: "udp", fromPort: 49152, toPort: 65535, cidrs: ["0.0.0.0/0"], ipv6Cidrs: ["::/0"] },
 ];

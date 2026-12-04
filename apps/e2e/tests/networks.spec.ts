@@ -1549,12 +1549,12 @@ async function relayedChannel(
 }
 
 /** TURN on the relay box, with credentials for `secret`. */
-const relayIce = (transport: "udp" | "tcp" | "tls", secret: string): RTCIceServer => ({
+const relayIce = (transport: "udp" | "tls", secret: string): RTCIceServer => ({
   urls:
     transport === "tls"
       ? `turns:${relayHost}:443?transport=tcp`
       : // By address: Chrome resolves names through --host-resolver-rules for TCP only.
-        `turn:${relayIp}:3478?transport=${transport}`,
+        `turn:${relayIp}:3478?transport=udp`,
   ...turnCredentials(secret, Date.now()),
 });
 
@@ -1584,9 +1584,14 @@ test.describe("the relay box", () => {
     ).toMatch(/Public-Key: \(3072 bit\)/);
     const ufw = await inRelay("ufw", "status");
     expect(ufw).toMatch(/^Status: active/);
-    for (const rule of ["22/tcp", "80/tcp", "443/tcp", "3478/tcp", "3478/udp", "49152:65535/udp"]) {
-      expect(ufw).toContain(rule);
-    }
+    const rules = ["22/tcp", "80/tcp", "443/tcp", "3478/udp", "49152:65535/udp"];
+    // After the status line, a blank line and two header lines, one line per rule and address family.
+    const allowed = ufw
+      .split("\n")
+      .slice(4)
+      .filter(Boolean)
+      .map((line) => line.split(/\s+ALLOW\s/)[0]);
+    expect(allowed).toEqual([...rules, ...rules.map((rule) => `${rule} (v6)`)]);
     expect(await inRelay("ss", "-lnu")).toMatch(/:3478\b/);
     const pins = "Restart,RestartUSec,StartLimitIntervalUSec";
     // Sorted: the order of the lines is systemd's.
@@ -1656,13 +1661,6 @@ test.describe("the relay box", () => {
       const { path, echoed } = await relayedChannel(sender, recipient, relayIce("udp", secret));
       expect(echoed).toBe(true);
       expect(path).toMatch(/^relay\+udp\/(relay|prflx)$/);
-    });
-
-    test("relays over TCP", async ({ actor }) => {
-      const [sender, recipient] = await relayPeers(actor);
-      const { path, echoed } = await relayedChannel(sender, recipient, relayIce("tcp", secret));
-      expect(echoed).toBe(true);
-      expect(path).toMatch(/^relay\+tcp\//);
     });
 
     test("accepts the new and the previous secret after a rotation, then drops the old one after 24 hours", async ({

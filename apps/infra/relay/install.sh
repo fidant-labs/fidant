@@ -356,7 +356,7 @@ EOF
 ufw logging off
 ufw default deny incoming
 ufw default allow outgoing
-for rule in 22/tcp 80/tcp 443/tcp 3478/tcp 3478/udp 49152:65535/udp; do
+for rule in 22/tcp 80/tcp 443/tcp 3478/udp 49152:65535/udp; do
   ufw allow "$rule"
 done
 ufw --force enable
