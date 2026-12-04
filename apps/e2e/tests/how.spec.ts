@@ -135,7 +135,7 @@ test("the docs menu groups the pages, lists the open page's headings and marks t
     "page",
   );
   const risks = menu.getByRole("link", { name: "Who can see the key" });
-  await expect(risks).toHaveAttribute("href", "#linkRisks");
+  await expect(risks).toHaveAttribute("href", "#linkWho");
   await risks.click();
   await expect(risks).toHaveAttribute("aria-current", "location");
 
@@ -203,10 +203,12 @@ test("each step has a Read more page with the docs menu and the previous and nex
 
   await item("Link").click();
   await expect(page).toHaveURL(/\/how\/link$/);
-  await expect(
-    page.getByRole("heading", { name: "How the link reaches the recipient" }),
-  ).toBeVisible();
-  await expect(page.getByRole("table", { name: "Who can see the key" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What's in the link" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Who can see the key" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Read more: Links and recipients" })).toHaveAttribute(
+    "href",
+    "/how/recipients",
+  );
 
   // A technical word links to its entry in the word list, which scrolls into view and takes focus.
   await page.goto("/how/direct");
@@ -259,13 +261,13 @@ test("the old /technical address opens /how", async ({ page }) => {
 test("a heading's button copies a link to its section", async ({ page, context }) => {
   await page.goto("/how/link");
   await allowClipboard(context, new URL(page.url()).origin);
-  await page.locator("#linkRisks h2").hover();
-  await page.locator("#linkRisks").getByRole("button", { name: "Copy link to this part" }).click();
+  await page.locator("#linkWho h2").hover();
+  await page.locator("#linkWho").getByRole("button", { name: "Copy link to this part" }).click();
   const origin = new URL(page.url()).origin;
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    `${origin}/how/link#linkRisks`,
+    `${origin}/how/link#linkWho`,
   );
-  await expect(page.locator("#linkRisks [aria-live]")).toHaveText("Link copied");
+  await expect(page.locator("#linkWho [aria-live]")).toHaveText("Link copied");
 });
 
 test("the top nav links to How it works between Send and Privacy", async ({ page }) => {

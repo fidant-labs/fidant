@@ -459,6 +459,10 @@ export const sv: Messages = {
       use: "Så använder du det",
     },
     detailPages: {
+      recipients: {
+        title: "Länkar och mottagare",
+        lede: "Vad en länk består av, vad som ser vilken del av den, och när en länk kan öppnas igen eller är förbrukad.",
+      },
       keys: {
         title: "Nycklar och kryptering",
         lede: "De två nycklarna som görs av länken, vad var och en låser, och hur varje del av filen krypteras och kontrolleras.",

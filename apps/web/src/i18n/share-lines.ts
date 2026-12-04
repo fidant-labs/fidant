@@ -37,6 +37,8 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/protection":
       "Each risk, what in Fidant stands against it, and the risks it can't protect you from.",
     "/how/architecture": "The parts Fidant is made of, where each runs, and what each one stores.",
+    "/how/recipients":
+      "What a link is made of, what sees which part, and when it can be opened again or is used up.",
     "/how/keys":
       "The two keys made from the link, what each one locks, and how every piece is encrypted.",
     "/how/sharing-secrets":
@@ -89,6 +91,8 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/protection":
       "Varje risk, vad i Fidant som står emot den, och riskerna Fidant inte kan skydda dig mot.",
     "/how/architecture": "Delarna Fidant består av, var var och en körs och vad var och en sparar.",
+    "/how/recipients":
+      "Vad en länk består av, vad som ser vilken del, och när den kan öppnas igen eller är förbrukad.",
     "/how/keys":
       "De två nycklarna som görs av länken, vad var och en låser, och hur varje del krypteras.",
     "/how/sharing-secrets":

@@ -505,6 +505,10 @@ export const en = {
     },
     /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
     detailPages: {
+      recipients: {
+        title: "Links and recipients",
+        lede: "What a link is made of, what sees which part of it, and when a link can be opened again or is used up.",
+      },
       keys: {
         title: "Keys and encryption",
         lede: "The two keys made from the link, what each one locks, and how every piece of the file is encrypted and checked.",

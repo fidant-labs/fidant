@@ -22,7 +22,7 @@ export type Block =
   | {
       [G in keyof Modes]: { modes: G; cards: ReadonlyArray<keyof Modes[G]["items"] & ArtId> };
     }[keyof Modes]
-  | { table: "protect" | "data" | "linkRisks" }
+  | { table: "protect" | "data" }
   | { glossary: true }
   | { explorer: true };
 
@@ -61,11 +61,11 @@ export const STEPS = [
     slug: "link",
     art: "link",
     detail: [
-      { modes: "link", cards: ["link"] },
-      { section: "link" },
-      { table: "linkRisks" },
-      { section: "recipients", art: "recipients" },
+      { section: "linkParts" },
+      { section: "linkPerPerson", art: "recipients" },
+      { section: "linkWho", art: "keys" },
     ],
+    more: ["recipients"],
   },
   { id: "open", slug: "connect", art: "open", detail: [{ section: "signal", art: "signal" }] },
   {
@@ -130,6 +130,13 @@ export function howStep(path: string): Step | undefined {
 export const DETAILS = [
   { slug: "architecture", sections: [{ section: "parts", art: "parts" }] },
   { slug: "sharing-secrets", sections: [{ section: "secret", art: "secret" }] },
+  {
+    slug: "recipients",
+    sections: [
+      { section: "link", art: "link" },
+      { section: "recipients", art: "recipients" },
+    ],
+  },
   {
     slug: "keys",
     sections: [

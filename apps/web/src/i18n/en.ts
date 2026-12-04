@@ -95,6 +95,34 @@ export const en = {
       ] satisfies Sections,
     },
     sections: {
+      linkParts: {
+        heading: "What's in the link",
+        items: [
+          "fidant.se/r/: the address of the receive page.",
+          "The link ID, which our server uses to connect the two browsers.",
+          "After the # sign, the secret the keys are made from. Browsers don't send that part to servers when they open the link.",
+        ],
+        body: [],
+      },
+      linkPerPerson: {
+        heading: "One link per person",
+        items: [
+          "Each recipient gets their own link, with its own key.",
+          "One send can go to up to 256 people.",
+          "A link works until its file has arrived, and only while your page is open.",
+          "Before that, it can be opened again, for example after a dropped connection.",
+        ],
+        body: [],
+      },
+      linkWho: {
+        heading: "Who can see the key",
+        items: [
+          "Anyone who can read the channel you send the link over, such as a chat or email service.",
+          "Slack, when you post the link with “Post in #channel” from a page opened in Slack.",
+          "Us, only if you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+        ],
+        body: ["Send each link only to the person it is for, over a channel you trust."],
+      },
       encLocks: {
         heading: "The two locks",
         items: [
@@ -186,6 +214,7 @@ export const en = {
           "The link ID only names the link: our server uses it to pair the sender with the recipient, and the CDN sees it in the address of the recipient's page. The secret is in the fragment, the part after #, which browsers don't send to servers when they open the address. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere, unless you click “Post in #channel” on a page opened from one of our Slack commands, which sends the link to Slack. Otherwise it only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
           "Every recipient gets their own link ID and secret, so one recipient's link says nothing about another's.",
         ],
+        subheads: ["Its form", "What sees which part", "One per recipient"],
       },
       keys: {
         heading: "Keys",
@@ -283,6 +312,12 @@ export const en = {
           "A link counts as used only once the recipient's RECEIPT matches. After that it is refused. A link that is already connected in one tab is refused in another, and so is a link that has had 10 connection attempts in the current 30-second window. A recipient's page that asks again after a dropped route counts as an attempt, but keeps its connection if it is refused.",
           "Until then the link can be opened again: after a decline, a dropped connection or a failed check. After a dropped connection, Try again in the same tab continues a file's download where it stopped if it can. Every new attempt has a new transfer ID and attempt ID, and so a new file key. A link with the safety number on stops working after 5 attempts that ended before both people confirmed the number. An attempt the sender's page stopped because the two pages run different versions doesn't count.",
           "The file or shared secret isn't stored along the way, so a link works only while the sender's page is open. When it closes, our server forgets its links within a minute.",
+        ],
+        subheads: [
+          "Up to 256 people",
+          "When a link is used up",
+          "Opening it again",
+          "While the sender's page is open",
         ],
       },
       secret: {
@@ -475,18 +510,6 @@ export const en = {
       hmac: [
         "HMAC",
         "A checksum made with a key. Only someone who has the key can make or check it.",
-      ],
-    },
-    linkRisks: {
-      heading: "Who can see the key",
-      body: ["Who else can see the key depends on the channel the link travels over."],
-      columns: ["How the link travels", "Who else can see the key", "What limits the risk"],
-      rows: [
-        [
-          "The sender passes it on",
-          "Anyone who can read the channel the sender uses, such as the chat or email service.",
-          "The link works only until its file is delivered, and only while the sender's page is open. Send each link only to the person it is for, over a channel you trust.",
-        ],
       ],
     },
     protect: {

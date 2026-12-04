@@ -92,6 +92,34 @@ export const sv: { technical: Technical } = {
       ] satisfies Sections,
     },
     sections: {
+      linkParts: {
+        heading: "Det här finns i länken",
+        items: [
+          "fidant.se/r/: adressen till mottagarsidan.",
+          "Länk-ID:t, som vår server använder för att koppla ihop de två webbläsarna.",
+          "Efter tecknet #, hemligheten som nycklarna görs av. Webbläsare skickar inte den delen till servrar när de öppnar länken.",
+        ],
+        body: [],
+      },
+      linkPerPerson: {
+        heading: "En länk per person",
+        items: [
+          "Varje mottagare får en egen länk, med en egen nyckel.",
+          "En sändning kan gå till upp till 256 personer.",
+          "En länk fungerar tills filen har kommit fram, och bara medan din sida är öppen.",
+          "Innan dess kan den öppnas igen, till exempel efter en bruten anslutning.",
+        ],
+        body: [],
+      },
+      linkWho: {
+        heading: "Vem som kan se nyckeln",
+        items: [
+          "Alla som kan läsa kanalen du skickar länken via, till exempel en chatt- eller mejltjänst.",
+          "Slack, när du lägger upp länken med ”Posta i #kanal” från en sida som öppnats i Slack.",
+          "Vi, bara om du klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+        ],
+        body: ["Skicka varje länk bara till den den är till, via en kanal du litar på."],
+      },
       encLocks: {
         heading: "De två låsen",
         items: [
@@ -183,6 +211,7 @@ export const sv: { technical: Technical } = {
           'Länk-ID:t är bara ett namn på länken: vår server använder det för att koppla ihop avsändaren med mottagaren, och CDN:et ser det i adressen till mottagarens sida. Hemligheten står i fragmentet, delen efter #, som webbläsare inte skickar till servrar när de öppnar adressen. Webbplatsen säger också åt webbläsare att inte skicka sidans adress vidare till andra webbplatser. Appen skickar aldrig hemligheten någonstans, om du inte klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, som skickar länken till Slack. Annars tar den bara fram nycklar ur hemligheten och håller mottagarsidans första adress, med hemligheten, i minnet. Det gör att fältet "Gå tillbaka" kan föra dig tillbaka till en överföring som inte är klar. Länken i fältet har bara sökvägen; när du följer den hamnar hemligheten i adressfältet igen.',
           "Varje mottagare får ett eget länk-ID och en egen hemlighet, så en mottagares länk säger ingenting om någon annans.",
         ],
+        subheads: ["Formen", "Vad som ser vilken del", "En per mottagare"],
       },
       keys: {
         heading: "Nycklar",
@@ -280,6 +309,12 @@ export const sv: { technical: Technical } = {
           "En länk räknas som använd först när mottagarens RECEIPT stämmer. Därefter nekas den. En länk som redan är ansluten i en flik nekas i en annan, och så gör en länk som har haft 10 anslutningsförsök under den pågående perioden på 30 sekunder. En mottagares sida som frågar igen efter en bruten väg räknas som ett försök, men behåller sin anslutning om den nekas.",
           "Fram till dess kan länken öppnas igen: efter att mottagaren tackat nej, efter en bruten anslutning eller efter en misslyckad kontroll. Efter en bruten anslutning fortsätter Försök igen i samma flik en fils nedladdning där den avbröts, om det går. Varje nytt försök har ett nytt överförings-ID och ett nytt försöks-ID, och därmed en ny filnyckel. En länk med kontrollnummer slutar fungera efter 5 försök som tog slut innan båda hade bekräftat numret. Ett försök som avsändarens sida stoppade för att de två sidorna kör olika versioner räknas inte.",
           "Filen eller den delade hemligheten sparas inte på vägen, så en länk fungerar bara medan avsändarens sida är öppen. När den stängs glömmer vår server dess länkar inom en minut.",
+        ],
+        subheads: [
+          "Upp till 256 personer",
+          "När en länk är förbrukad",
+          "Att öppna den igen",
+          "Medan avsändarens sida är öppen",
         ],
       },
       secret: {
@@ -472,18 +507,6 @@ export const sv: { technical: Technical } = {
       hmac: [
         "HMAC",
         "En kontrollsumma gjord med en nyckel. Bara den som har nyckeln kan göra eller kontrollera den.",
-      ],
-    },
-    linkRisks: {
-      heading: "Vem som kan se nyckeln",
-      body: ["Vem mer som kan se nyckeln beror på kanalen som länken skickas i."],
-      columns: ["Hur länken skickas", "Vem mer som kan se nyckeln", "Det här begränsar risken"],
-      rows: [
-        [
-          "Avsändaren skickar den vidare",
-          "Den som kan läsa kanalen avsändaren använder, till exempel chatt- eller mejltjänsten.",
-          "Länken fungerar bara tills dess fil har levererats, och bara medan avsändarens sida är öppen. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
-        ],
       ],
     },
     protect: {

@@ -116,7 +116,7 @@ test("the send page fetches the same fonts whatever the file is called", async (
 test("every page in the sitemap answers with its own canonical", async ({ request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1] ?? "");
-  expect(urls).toHaveLength(62);
+  expect(urls).toHaveLength(64);
   for (const url of urls) {
     const res = await request.get(url.replace("https://fidant.se", ""), { maxRedirects: 0 });
     expect(res.status(), url).toBe(200);
@@ -390,7 +390,7 @@ test("every internal link on a Swedish page leads to a Swedish page", async ({ p
   const swedish = [...sitemap.matchAll(/<loc>https:\/\/fidant\.se(\/sv[^<]*)<\/loc>/g)].map(
     (m) => m[1] ?? "",
   );
-  expect(swedish).toHaveLength(31);
+  expect(swedish).toHaveLength(32);
   // The menu's /sv/skicka is left out of the sitemap, which lists its canonical /sv/skicka/fil.
   const linkable = [...swedish, "/sv/skicka"];
   for (const path of swedish) {
