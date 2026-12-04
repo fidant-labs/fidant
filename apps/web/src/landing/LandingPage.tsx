@@ -3,7 +3,7 @@
 
 import { cn } from "cn";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { SlackLogo, TerminalIcon } from "#components/icons";
+import { appIcon } from "#components/icons";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
 import { display, Icon, Link, SECRET_HREF } from "../ui.tsx";
@@ -113,11 +113,7 @@ export function LandingPage() {
                 href={href}
                 class="group flex h-full items-start gap-4 rounded-xl border border-border p-5 no-underline transition-colors hover:bg-muted/50"
               >
-                {href === "/apps/slack" ? (
-                  <SlackLogo class="size-8 shrink-0" />
-                ) : (
-                  <TerminalIcon class="size-8 shrink-0" />
-                )}
+                {appIcon(href, "size-8 shrink-0")}
                 <span>
                   <span class="flex items-center gap-2 text-[1.1rem] font-semibold">
                     {title}
