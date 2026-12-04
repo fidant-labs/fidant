@@ -225,17 +225,16 @@ export function App({
       return () => clearTimeout(timer);
     }
   }, [target]);
-  const countPost = (until: number) => {
+  const takesPost = (until: number) => {
     if (Date.now() >= until) {
       setExpired(true);
       return false;
     }
-    if (postsSent.current >= POSTS_PER_TARGET) {
-      return false;
-    }
+    return postsSent.current < POSTS_PER_TARGET;
+  };
+  const countPost = () => {
     postsSent.current += 1;
     setPosts(postsSent.current);
-    return true;
   };
   const open = !expired && posts < POSTS_PER_TARGET;
   const post: ChatPost | undefined = !target
@@ -252,11 +251,12 @@ export function App({
             if (!to) {
               return Promise.resolve(false);
             }
-            if (!countPost(target.until)) {
+            if (!takesPost(target.until)) {
               return undefined;
             }
-            // In the click, so the browser lets it open; noopener keeps the plugin's page from reaching this one.
+            // In the click, so the browser lets it open, and before the count: Firefox renders pending state inside window.open.
             window.open(to, "_blank", "noopener");
+            countPost();
             return Promise.resolve(true);
           },
         }
@@ -266,10 +266,13 @@ export function App({
           channel: `#${target.channel}`,
           workspace: `${target.team}.slack.com`,
           open,
-          send: (text, lead) =>
-            countPost(target.until)
-              ? postToSlack(target, slackPostText(target, lead, text))
-              : undefined,
+          send: (text, lead) => {
+            if (!takesPost(target.until)) {
+              return undefined;
+            }
+            countPost();
+            return postToSlack(target, slackPostText(target, lead, text));
+          },
         };
   const [theme, setTheme] = useState(startTheme);
   const chooseTheme = (next: Theme) => {
