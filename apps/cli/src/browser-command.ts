@@ -1,6 +1,7 @@
 // The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
-// sender's own browser (handoff.ts, decisions 0040, 0042 and 0052) and turns how the handoff
-// ended into an exit code (decision 0057).
+// sender's own browser (handoff.ts, decisions 0040, 0042, 0052 and 0077), runs while the page
+// holds it and turns how the handoff ended into an exit code (decision 0057). Ctrl-C ends the
+// process, and with it the server and the page's hold, with 130.
 
 import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
@@ -31,7 +32,7 @@ export async function runBrowser(options: {
   path: string;
   /** The Fidant origin whose send page takes the file, like https://fidant.se. */
   origin: string;
-  /** How long to wait for a page to take the file, validated by waitMilliseconds. */
+  /** How long to wait for a page to take the file (open the hold), validated by waitMilliseconds. */
   waitMs: number;
   /** Open the address in the browser; false prints it instead (--no-open). */
   open: boolean;
@@ -104,8 +105,22 @@ export async function runBrowser(options: {
   const late = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), waitMs);
   });
-  // --wait counts only until the page opens the hold, which is when it took the file (0077).
-  void handoff.taken.then(() => clearTimeout(timer));
+  // The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
+  const handedLine =
+    "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.";
+  let saidHanded = false;
+  const sayHanded = () => {
+    if (!saidHanded) {
+      saidHanded = true;
+      out(handedLine);
+    }
+  };
+  // The page opening the hold is when it took the file: --wait stops counting and the command says
+  // so at once, then runs until the page lets go of the file or another end (decision 0077).
+  void handoff.taken.then(() => {
+    clearTimeout(timer);
+    sayHanded();
+  });
 
   if (options.open) {
     out(`Opening ${origin} in your browser with ${printable(basename(path))}…`);
@@ -147,10 +162,10 @@ export async function runBrowser(options: {
         "the address was used twice, so someone else may have read it and taken the file; stopped.",
       );
     case "handed":
-      // The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
-      out(
-        "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.",
-      );
+      // The hold closed: the page that took the file let go of it (decision 0077). The handed line
+      // came when the hold opened; said here only should that not have been seen yet.
+      sayHanded();
+      out("The send page let go of the file; stopped.");
       return EXIT.delivered;
   }
 }

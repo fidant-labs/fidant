@@ -144,6 +144,7 @@ import type { TransferStatus } from "../lib/favicon.ts";
 import { formatBytes, toHex } from "../lib/format.ts";
 import {
   blocksLoopback,
+  type HandedFile,
   type LocalHandoffHandle,
   startLocalHandoff,
   takesHandoff,
@@ -938,7 +939,15 @@ export function SendPage({
     }
   }, [preview]);
 
+  // The file the `fidant` command handed over, while it is the page's file. Let go of, so the
+  // command stops, as soon as it no longer is: another file, a cleared file or a new send
+  // (decision 0077). The page closing lets go of it through the handoff's own close.
+  const heldRef = useRef<HandedFile | undefined>(undefined);
   const prepare = (chosen: FileSource | undefined) => {
+    if (heldRef.current && heldRef.current !== chosen) {
+      heldRef.current.close();
+      heldRef.current = undefined;
+    }
     hashAbortRef.current?.abort(new Error("a different file was chosen"));
     hashAbortRef.current = undefined;
     setFile(chosen);
@@ -1025,7 +1034,20 @@ export function SendPage({
             hasFile: !!fileRef.current,
           })
         ) {
-          choose(taken);
+          if (choose(taken)) {
+            heldRef.current = taken;
+            // The command stopped while the page held the file: reads fail from here on, so the
+            // hash shows as failed and each transfer under way fails as on any unreadable file.
+            taken.onLost(() => {
+              if (heldRef.current === taken) {
+                setFileError("localLost");
+              }
+            });
+          } else {
+            // The page's file check refused it, so it never became the page's file: tell the
+            // command, which then stops (decision 0077's point 9).
+            handed.drop();
+          }
         } else {
           // Not taken: tell the command, which then stops (decision 0077's point 9).
           handed.drop();
