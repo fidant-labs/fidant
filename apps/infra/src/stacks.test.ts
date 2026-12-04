@@ -1612,7 +1612,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box, whose new public key must then be committed.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-e2c85d75");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-a6e452ae");
 });
 
 test("the committed config signs notify.fidant.se's SES mail with three DKIM keys", () => {

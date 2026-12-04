@@ -157,17 +157,12 @@ fi
 if [ -e "$dir/previous" ]; then
   since=$(cat "$dir/previous-since" 2>/dev/null || true)
   case $since in
-  '' | *[!0-9]* | 0?* | ???????????*)
+  *[!0-9]* | 0?* | ???????????*) since= ;;
+  esac
+  if [ -z "$since" ] || [ "$since" -gt "$now" ]; then
     since=$now
     printf '%s\n' "$now" >"$dir/previous-since"
-    ;;
-  *)
-    if [ "$since" -gt "$now" ]; then
-      since=$now
-      printf '%s\n' "$now" >"$dir/previous-since"
-    fi
-    ;;
-  esac
+  fi
   if [ $((now - since)) -gt 86400 ]; then
     rm -f "$dir/previous" "$dir/previous-since"
   fi
