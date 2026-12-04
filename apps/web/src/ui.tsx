@@ -1101,13 +1101,13 @@ export function TraceDrawer({
   );
 }
 
+/** A step's heading where it sits under a page's own h1: a size below the h1. */
+export const subHeading = "mt-0 mb-2 text-xl leading-tight font-bold wrap-anywhere";
+
 /**
  * What went wrong, as the step's heading with a body under it. Announced at once (role="alert"),
  * and the red stays on the icon, so the heading and body read as calmly as any other step.
  */
-/** A step's heading where it sits under a page's own h1: a size below the h1. */
-export const subHeading = "mt-0 mb-2 text-xl leading-tight font-bold wrap-anywhere";
-
 export function Problem({
   title,
   body,

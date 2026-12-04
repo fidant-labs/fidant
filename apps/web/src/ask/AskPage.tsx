@@ -43,9 +43,6 @@ const PREVIEW_REQUEST: Request = {
   url: `https://fidant.se/a/preview#${"B".repeat(87)}`,
 };
 
-/** Why the page can't make a request: no Web Crypto (no secure connection), or no WebRTC. */
-type Blocked = "insecure" | "browser";
-
 export function AskPage({
   onStatus,
   shown,
@@ -67,7 +64,7 @@ export function AskPage({
   // Counts requests, so a new one remounts the receive page and a late one is dropped.
   const [count, setCount] = useState(0);
   const [made, setMade] = useState<Request | undefined>(undefined);
-  const [blocked, setBlocked] = useState<Blocked | undefined>(undefined);
+  const [blocked, setBlocked] = useState(false);
   const [status, setStatus] = useState<TransferStatus>("idle");
   const pinned = useRef<string | undefined>(undefined);
   const [senderKey, setSenderKey] = useState<string | undefined>(undefined);
@@ -83,19 +80,15 @@ export function AskPage({
       setMade(PREVIEW_REQUEST);
       return;
     }
-    if (!window.isSecureContext || typeof crypto === "undefined" || !crypto.subtle) {
-      setBlocked("insecure");
-      return;
-    }
     // As on a receive link: a browser without WebRTC could never take the file.
     if (!webRtcAvailable()) {
-      setBlocked("browser");
+      setBlocked(true);
       return;
     }
     let current = true;
     createRequest(location.origin).then(
       (request) => current && setMade(request),
-      () => current && setBlocked("browser"),
+      () => current && setBlocked(true),
     );
     return () => {
       current = false;
@@ -181,7 +174,7 @@ export function AskPage({
   }, [made]);
 
   if (blocked) {
-    const problem = blocked === "insecure" ? t.insecure : t.receive.problems.browser;
+    const problem = t.receive.problems.browser;
     return (
       <Page>
         <Problem title={problem.title} body={problem.body} />
