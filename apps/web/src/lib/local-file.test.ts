@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { HANDOFF_DROP, HANDOFF_NAME_HEADER, HANDOFF_SESSION } from "@fidant/protocol";
+import {
+  formatHandoffContentRange,
+  HANDOFF_DROP,
+  HANDOFF_FILE,
+  HANDOFF_HOLD,
+  HANDOFF_MAX_RANGE,
+  HANDOFF_NAME_HEADER,
+  HANDOFF_SESSION,
+  HANDOFF_SIZE_HEADER,
+  parseHandoffRange,
+} from "@fidant/protocol";
+import { hashFile } from "@fidant/transfer/send-file";
 import { blocksLoopback, startLocalHandoff, takesHandoff } from "./local-file.ts";
 
 const TOKEN = `${"a".repeat(42)}_`;
@@ -9,30 +21,117 @@ const SESSION = `${"b".repeat(42)}-`;
 
 const HANDOFF = { port: 4321, token: TOKEN };
 
+const NAME = "ä b.txt";
+
 interface Asked {
   url: string;
   init: RequestInit | undefined;
 }
 
-/** A command that trades the token for SESSION and answers the file to SESSION only. */
-function command(asked: Asked[], file: () => Response = () => named("data")): typeof fetch {
-  return (async (url: string, init?: RequestInit) => {
+/** No handoff answer may be read as a Blob (decision 0077). */
+function noBlob(res: Response): Response {
+  Object.defineProperty(res, "blob", {
+    value: () => {
+      throw new Error("the page read a handoff answer as a Blob");
+    },
+  });
+  return res;
+}
+
+/** A hold's answer whose body the test ends or fails. */
+function holdAnswer(size: number, headers: Record<string, string> = {}) {
+  let control: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      control = c;
+      c.enqueue(new Uint8Array([32]));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const response = noBlob(
+    new Response(body, {
+      headers: {
+        [HANDOFF_NAME_HEADER]: encodeURIComponent(NAME),
+        [HANDOFF_SIZE_HEADER]: String(size),
+        ...headers,
+      },
+    }),
+  );
+  return {
+    response,
+    end: () => control?.close(),
+    fail: () => control?.error(new TypeError("network error")),
+    get cancelled() {
+      return cancelled;
+    },
+  };
+}
+
+/** The 206 a command answers to one range of `bytes`. */
+function rangeAnswer(bytes: Uint8Array, init: RequestInit | undefined): Response {
+  const header = (init?.headers as Record<string, string> | undefined)?.range;
+  const range = parseHandoffRange(header, bytes.length);
+  if (!range) {
+    return noBlob(new Response(null, { status: 416 }));
+  }
+  return noBlob(
+    new Response(bytes.slice(range.start, range.end + 1), {
+      status: 206,
+      headers: {
+        "content-range": formatHandoffContentRange(range.start, range.end, bytes.length),
+      },
+    }),
+  );
+}
+
+interface CommandOptions {
+  bytes?: Uint8Array;
+  hold?: () => Response | Promise<Response>;
+  range?: (init: RequestInit | undefined) => Response | Promise<Response>;
+}
+
+/**
+ * A command that trades the token for SESSION and answers the hold and ranges to SESSION only.
+ * Each fetch rejects when its signal aborts, as a browser's does.
+ */
+function command(asked: Asked[], options: CommandOptions = {}) {
+  const bytes = options.bytes ?? new TextEncoder().encode("data");
+  const holds: ReturnType<typeof holdAnswer>[] = [];
+  const fetcher = (async (url: string, init?: RequestInit) => {
     asked.push({ url, init });
+    init?.signal?.throwIfAborted();
     const auth = (init?.headers as Record<string, string> | undefined)?.authorization;
     if (url.endsWith(HANDOFF_SESSION)) {
       return auth === `Bearer ${TOKEN}`
-        ? new Response(SESSION)
-        : new Response(null, { status: 403 });
+        ? noBlob(new Response(SESSION))
+        : noBlob(new Response(null, { status: 403 }));
     }
     if (url.endsWith(HANDOFF_DROP)) {
-      return new Response(null, { status: 204 });
+      return noBlob(new Response(null, { status: 204 }));
     }
-    return auth === `Bearer ${SESSION}` ? file() : new Response(null, { status: 403 });
+    if (auth !== `Bearer ${SESSION}`) {
+      return noBlob(new Response(null, { status: 403 }));
+    }
+    const answer = url.endsWith(HANDOFF_HOLD)
+      ? (
+          options.hold ??
+          (() => {
+            const hold = holdAnswer(bytes.length);
+            holds.push(hold);
+            return hold.response;
+          })
+        )()
+      : (options.range ?? ((given) => rangeAnswer(bytes, given)))(init);
+    return new Promise<Response>((resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      Promise.resolve(answer).then(resolve, reject);
+    });
   }) as typeof fetch;
+  return { fetcher, holds };
 }
-
-const named = (body: string) =>
-  new Response(body, { headers: { [HANDOFF_NAME_HEADER]: encodeURIComponent("ä b.txt") } });
 
 /** A promise with its resolve outside. */
 function deferred<T>() {
@@ -44,7 +143,7 @@ function deferred<T>() {
 }
 
 /**
- * A command whose answers to the trade and the file wait until released. Each held fetch rejects
+ * A command whose answers to the trade and the hold wait until released. Each held fetch rejects
  * when its signal aborts, as a browser's does.
  */
 function heldCommand(
@@ -73,16 +172,22 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const drops = (asked: Asked[]) => asked.filter(({ url }) => url.endsWith(HANDOFF_DROP));
 
-const fileFetch = (asked: Asked[]) => asked.find(({ url }) => url.endsWith("/file"));
+const holdFetch = (asked: Asked[]) => asked.find(({ url }) => url.endsWith(HANDOFF_HOLD));
 
-test("trades the token for a session token, then fetches the file with it", async () => {
+const rangeFetches = (asked: Asked[]) => asked.filter(({ url }) => url.endsWith(HANDOFF_FILE));
+
+const rangeOf = ({ init }: Asked) => (init?.headers as Record<string, string> | undefined)?.range;
+
+const SETTINGS = { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" };
+
+test("trades the token for a session token, then opens the hold with it", async () => {
   const asked: Asked[] = [];
-  const file = await startLocalHandoff(HANDOFF, command(asked)).file;
+  const file = await startLocalHandoff(HANDOFF, command(asked).fetcher).file;
   assert.deepEqual(
     asked.map(({ url, init }) => [url, init?.headers]),
     [
       ["http://127.0.0.1:4321/session", { authorization: `Bearer ${TOKEN}` }],
-      ["http://127.0.0.1:4321/file", { authorization: `Bearer ${SESSION}` }],
+      ["http://127.0.0.1:4321/hold", { authorization: `Bearer ${SESSION}` }],
     ],
   );
   for (const { init } of asked) {
@@ -90,22 +195,245 @@ test("trades the token for a session token, then fetches the file with it", asyn
     assert.equal(init?.referrerPolicy, "no-referrer");
     assert.equal(init?.cache, "no-store");
   }
-  assert.equal(file.name, "ä b.txt");
-  assert.equal(await file.text(), "data");
+  assert.equal(file.name, NAME);
+  assert.equal(file.type, "");
+  assert.equal(file.size, 4);
+  assert.equal(rangeFetches(asked).length, 0, "nothing is read before it is asked for");
+  assert.equal(new TextDecoder().decode(await file.slice(0, 4).arrayBuffer()), "data");
+  const [range] = rangeFetches(asked);
+  assert.equal(range?.url, "http://127.0.0.1:4321/file");
+  const { signal, ...settings } = range?.init ?? {};
+  assert.ok(signal);
+  assert.deepEqual(settings, {
+    headers: { authorization: `Bearer ${SESSION}`, range: "bytes=0-3" },
+    ...SETTINGS,
+  });
+  file.close();
 });
 
-test("rejects a refused trade, a bad session token, a refusal or a reply without a name", async () => {
+test("rejects a refused trade, a bad session token or a hold that can't be opened", async () => {
   const refused = (async () => new Response(null, { status: 403 })) as typeof fetch;
   await assert.rejects(startLocalHandoff(HANDOFF, refused).file);
   const badSession = (async () => new Response("not a token")) as typeof fetch;
   await assert.rejects(startLocalHandoff(HANDOFF, badSession).file);
-  const nameless = command([], () => new Response("data"));
-  await assert.rejects(startLocalHandoff(HANDOFF, nameless).file);
-  const fileRefused = command([], () => new Response(null, { status: 403 }));
-  await assert.rejects(startLocalHandoff(HANDOFF, fileRefused).file);
+  const answers: (() => Response | Promise<Response>)[] = [
+    // A command from before decision 0077 has no hold.
+    () => new Response(null, { status: 404 }),
+    () => Promise.reject(new TypeError("Failed to fetch")),
+    () => holdAnswer(4, { [HANDOFF_NAME_HEADER]: "" }).response,
+    () => holdAnswer(4, { [HANDOFF_NAME_HEADER]: "%E4" }).response,
+  ];
+  for (const size of ["", "01", "-1", "1.5", "+4", "4,4", "1e3", "0x10", String(2 ** 52 + 1)]) {
+    answers.push(() => holdAnswer(4, { [HANDOFF_SIZE_HEADER]: size }).response);
+  }
+  for (const hold of answers) {
+    const asked: Asked[] = [];
+    await assert.rejects(startLocalHandoff(HANDOFF, command(asked, { hold }).fetcher).file);
+    await settle();
+    assert.deepEqual(drops(asked), []);
+    assert.deepEqual(rangeFetches(asked), [], "never a read without a hold");
+  }
 });
 
-test("a drop after the trade cancels the file fetch and tells the command once", async () => {
+test("hashes a file of several ranges, one range per request, never as a Blob", async () => {
+  const size = 3 * HANDOFF_MAX_RANGE + 1000;
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    bytes[i] = (i * 7 + (i >> 11)) & 0xff;
+  }
+  const asked: Asked[] = [];
+  const file = await startLocalHandoff(HANDOFF, command(asked, { bytes }).fetcher).file;
+  assert.equal(file.size, size);
+  const digest = await hashFile(file);
+  assert.equal(
+    Buffer.from(digest).toString("hex"),
+    createHash("sha256").update(bytes).digest("hex"),
+  );
+  assert.deepEqual(rangeFetches(asked).map(rangeOf), [
+    `bytes=0-${HANDOFF_MAX_RANGE - 1}`,
+    `bytes=${HANDOFF_MAX_RANGE}-${2 * HANDOFF_MAX_RANGE - 1}`,
+    `bytes=${2 * HANDOFF_MAX_RANGE}-${3 * HANDOFF_MAX_RANGE - 1}`,
+    `bytes=${3 * HANDOFF_MAX_RANGE}-${size - 1}`,
+  ]);
+
+  // A span over the cap is read in ranges of at most the cap, one after another.
+  const before = rangeFetches(asked).length;
+  const whole = await file.slice(5, size - 5).arrayBuffer();
+  assert.deepEqual(new Uint8Array(whole), bytes.subarray(5, size - 5));
+  assert.deepEqual(rangeFetches(asked).slice(before).map(rangeOf), [
+    `bytes=5-${HANDOFF_MAX_RANGE + 4}`,
+    `bytes=${HANDOFF_MAX_RANGE + 5}-${2 * HANDOFF_MAX_RANGE + 4}`,
+    `bytes=${2 * HANDOFF_MAX_RANGE + 5}-${3 * HANDOFF_MAX_RANGE + 4}`,
+    `bytes=${3 * HANDOFF_MAX_RANGE + 5}-${size - 6}`,
+  ]);
+  file.close();
+});
+
+test("slices as Blob.slice does, and an empty slice asks the command nothing", async () => {
+  const text = "0123456789";
+  const bytes = new TextEncoder().encode(text);
+  const blob = new Blob([bytes]);
+  const asked: Asked[] = [];
+  const file = await startLocalHandoff(HANDOFF, command(asked, { bytes }).fetcher).file;
+  const spans: [number | undefined, number | undefined][] = [
+    [undefined, undefined],
+    [2, undefined],
+    [2, 5],
+    [-3, undefined],
+    [-3, -1],
+    [-20, 4],
+    [4, 20],
+    [8, 3],
+    [10, 12],
+    [20, 30],
+    [0, 0],
+    [Number.NaN, 3],
+  ];
+  for (const [start, end] of spans) {
+    const expected = blob.slice(start, end);
+    const slice = file.slice(start, end);
+    assert.equal(slice.size, expected.size, `slice(${start}, ${end})`);
+    const before = rangeFetches(asked).length;
+    assert.deepEqual(
+      new Uint8Array(await slice.arrayBuffer()),
+      new Uint8Array(await expected.arrayBuffer()),
+      `slice(${start}, ${end})`,
+    );
+    assert.equal(rangeFetches(asked).length - before, expected.size === 0 ? 0 : 1);
+  }
+  file.close();
+});
+
+test("rejects a read the command doesn't answer with exactly the range asked for", async () => {
+  const bytes = new TextEncoder().encode("0123456789");
+  const wrong: ((init: RequestInit | undefined) => Response | Promise<Response>)[] = [
+    () => new Response(bytes.slice(2, 6), { status: 200 }),
+    () =>
+      new Response(bytes.slice(2, 6), {
+        status: 206,
+        headers: { "content-range": "bytes 1-4/10" },
+      }),
+    () =>
+      new Response(bytes.slice(2, 6), {
+        status: 206,
+        headers: { "content-range": "bytes 2-6/10" },
+      }),
+    () =>
+      new Response(bytes.slice(2, 6), {
+        status: 206,
+        headers: { "content-range": "bytes 2-5/11" },
+      }),
+    () => new Response(bytes.slice(2, 6), { status: 206 }),
+    () =>
+      new Response(bytes.slice(2, 5), {
+        status: 206,
+        headers: { "content-range": "bytes 2-5/10" },
+      }),
+    () =>
+      new Response(bytes.slice(2, 7), {
+        status: 206,
+        headers: { "content-range": "bytes 2-5/10" },
+      }),
+    () => new Response(null, { status: 416 }),
+    () => Promise.reject(new TypeError("Failed to fetch")),
+  ];
+  for (const range of wrong) {
+    const file = await startLocalHandoff(
+      HANDOFF,
+      command([], { bytes, range: (init) => Promise.resolve(range(init)).then(noBlob) }).fetcher,
+    ).file;
+    await assert.rejects(file.slice(2, 6).arrayBuffer());
+    file.close();
+  }
+});
+
+test("closing the file aborts the hold and every read, and tells the command nothing", async () => {
+  const asked: Asked[] = [];
+  const pending = new Promise<Response>(() => {});
+  const { fetcher, holds } = command(asked, { range: () => pending });
+  const handed = startLocalHandoff(HANDOFF, fetcher);
+  const file = await handed.file;
+  let lost = 0;
+  file.onLost(() => lost++);
+  const reads = [file.slice(0, 2).arrayBuffer(), file.slice(2, 4).arrayBuffer()].map((read) =>
+    assert.rejects(read),
+  );
+  await settle();
+  file.close();
+  file.close();
+  await Promise.all(reads);
+  await assert.rejects(file.slice(0, 1).arrayBuffer());
+  await settle();
+  assert.equal(holdFetch(asked)?.init?.signal?.aborted, true);
+  assert.ok(rangeFetches(asked).every(({ init }) => init?.signal?.aborted));
+  assert.equal(holds[0]?.cancelled, true, "the page stops reading the hold");
+  handed.drop();
+  await settle();
+  assert.deepEqual(drops(asked), [], "no drop once the page let go of the file");
+  assert.equal(handed.dropped, false);
+  assert.equal(lost, 0);
+});
+
+test("closing the page after it took the file aborts the hold", async () => {
+  const asked: Asked[] = [];
+  const handed = startLocalHandoff(HANDOFF, command(asked).fetcher);
+  const file = await handed.file;
+  let lost = 0;
+  file.onLost(() => lost++);
+  handed.close();
+  await settle();
+  assert.equal(holdFetch(asked)?.init?.signal?.aborted, true);
+  await assert.rejects(file.slice(0, 1).arrayBuffer());
+  assert.deepEqual(drops(asked), []);
+  assert.equal(lost, 0);
+});
+
+test("a hold that ends or fails without the page letting go is lost, once", async () => {
+  for (const ending of ["end", "fail"] as const) {
+    const asked: Asked[] = [];
+    const pending = new Promise<Response>(() => {});
+    const { fetcher, holds } = command(asked, { range: () => pending });
+    const file = await startLocalHandoff(HANDOFF, fetcher).file;
+    let lost = 0;
+    file.onLost(() => lost++);
+    const read = assert.rejects(file.slice(0, 2).arrayBuffer(), "a read under way fails");
+    await settle();
+    holds[0]?.[ending]();
+    await settle();
+    assert.equal(lost, 1, ending);
+    await read;
+    await assert.rejects(file.slice(0, 1).arrayBuffer(), "a later read fails");
+    let late = 0;
+    file.onLost(() => late++);
+    await settle();
+    assert.equal(late, 1, "a callback added after the loss still hears of it");
+    file.close();
+    await settle();
+    assert.equal(lost, 1);
+    assert.deepEqual(drops(asked), []);
+  }
+});
+
+test("a file the page doesn't take is dropped once, after the hold opened", async () => {
+  const asked: Asked[] = [];
+  const handed = startLocalHandoff(HANDOFF, command(asked).fetcher);
+  const file = await handed.file;
+  let lost = 0;
+  file.onLost(() => lost++);
+  handed.drop();
+  handed.drop();
+  await settle();
+  assert.equal(handed.dropped, true);
+  assert.equal(holdFetch(asked)?.init?.signal?.aborted, true);
+  assert.deepEqual(
+    drops(asked).map(({ init }) => init?.headers),
+    [{ authorization: `Bearer ${SESSION}` }],
+  );
+  await assert.rejects(file.slice(0, 1).arrayBuffer());
+  assert.equal(lost, 0);
+});
+
+test("a drop while the hold opens cancels it and tells the command once", async () => {
   const asked: Asked[] = [];
   const handed = startLocalHandoff(
     HANDOFF,
@@ -113,21 +441,19 @@ test("a drop after the trade cancels the file fetch and tells the command once",
   );
   const rejected = assert.rejects(handed.file);
   await settle();
-  assert.ok(fileFetch(asked), "the page asked for the file");
+  assert.ok(holdFetch(asked), "the page opened the hold");
   handed.drop();
   handed.drop();
   await rejected;
   await settle();
   assert.equal(handed.dropped, true);
-  assert.equal(fileFetch(asked)?.init?.signal?.aborted, true);
+  assert.equal(holdFetch(asked)?.init?.signal?.aborted, true);
   const [drop, ...more] = drops(asked);
   assert.deepEqual(more, []);
   assert.equal(drop?.url, "http://127.0.0.1:4321/drop");
   assert.deepEqual(drop?.init, {
     headers: { authorization: `Bearer ${SESSION}` },
-    cache: "no-store",
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
+    ...SETTINGS,
   });
 });
 
@@ -144,7 +470,7 @@ test("a drop during the trade waits for the session token, then tells the comman
   trade.resolve(new Response(SESSION));
   await rejected;
   await settle();
-  assert.equal(fileFetch(asked), undefined, "no file fetch after the drop");
+  assert.equal(holdFetch(asked), undefined, "no hold after the drop");
   assert.deepEqual(
     drops(asked).map(({ init }) => init?.headers),
     [{ authorization: `Bearer ${SESSION}` }],
@@ -165,20 +491,24 @@ test("a drop during a trade that fails tells the command nothing", async () => {
   }
 });
 
-test("a drop after a failed fetch or after the file was taken tells the command nothing", async () => {
+test("a drop after the hold failed or after the hold was lost tells the command nothing", async () => {
   const asked: Asked[] = [];
   const failed = startLocalHandoff(
     HANDOFF,
-    command(asked, () => new Response(null, { status: 500 })),
+    command(asked, { hold: () => new Response(null, { status: 500 }) }).fetcher,
   );
   await assert.rejects(failed.file);
   failed.drop();
-  const taken = startLocalHandoff(HANDOFF, command(asked));
-  await taken.file;
-  taken.drop();
+  const { fetcher, holds } = command(asked);
+  const gone = startLocalHandoff(HANDOFF, fetcher);
+  await gone.file;
+  holds[0]?.end();
+  await settle();
+  gone.drop();
   await settle();
   assert.deepEqual(drops(asked), []);
-  assert.equal(taken.dropped, false);
+  assert.equal(failed.dropped, false);
+  assert.equal(gone.dropped, false);
 });
 
 test("closing the page cancels the trade and tells the command nothing", async () => {

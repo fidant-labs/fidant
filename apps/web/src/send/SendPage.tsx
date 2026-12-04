@@ -106,7 +106,7 @@ import {
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { createLink } from "@fidant/transfer/link";
 import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
-import { hashFile, sendFile } from "@fidant/transfer/send-file";
+import { type FileSource, hashFile, sendFile } from "@fidant/transfer/send-file";
 import {
   armedLinks,
   CHECK_TIMEOUT_MS,
@@ -251,7 +251,7 @@ function glideTo(el: HTMLElement) {
  * and each new one replaces the page's state in place, so the change shows as it would live.
  */
 export type SendPreview = {
-  file?: File | undefined;
+  file?: FileSource | undefined;
   /** The text in the box. */
   text?: string;
   hash?: Hash;
@@ -315,7 +315,7 @@ export function SendPage({
   const text = kind === "text";
   // Both kinds can be mounted at once, so the text page prefixes its element IDs.
   const id = (name: string) => (text ? `secret-${name}` : name);
-  const [file, setFile] = useState<File | undefined>(undefined);
+  const [file, setFile] = useState<FileSource | undefined>(undefined);
   const [hash, setHash] = useState<Hash>({ status: "none" });
   const [sender, setSender] = useState<SenderState>(initialSenderState);
   const [lostServer, setLostServer] = useState(false);
@@ -364,7 +364,7 @@ export function SendPage({
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
   const allowRelayRef = useRef(false);
-  const fileRef = useRef<{ file: File; sha256: Promise<Uint8Array> } | undefined>(undefined);
+  const fileRef = useRef<{ file: FileSource; sha256: Promise<Uint8Array> } | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   const signalingRef = useRef<SignalingClient | undefined>(undefined);
   const connectionsRef = useRef(new Map<string, Connection>());
@@ -938,7 +938,7 @@ export function SendPage({
     }
   }, [preview]);
 
-  const prepare = (chosen: File | undefined) => {
+  const prepare = (chosen: FileSource | undefined) => {
     hashAbortRef.current?.abort(new Error("a different file was chosen"));
     hashAbortRef.current = undefined;
     setFile(chosen);
@@ -968,7 +968,7 @@ export function SendPage({
   };
 
   /** Takes a chosen file, from the picker or the `fidant` command. False when it can't be sent. */
-  const choose = (chosen: File | undefined): boolean => {
+  const choose = (chosen: FileSource | undefined): boolean => {
     const problem = chosen ? fileProblem(chosen) : "";
     const fits = !problem;
     setFileError(problem);
@@ -1026,6 +1026,9 @@ export function SendPage({
           })
         ) {
           choose(taken);
+        } else {
+          // Not taken: tell the command, which then stops (decision 0077's point 9).
+          handed.drop();
         }
       },
       () => {
