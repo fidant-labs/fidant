@@ -43,7 +43,8 @@
 // GH_TOKEN, when set, is sent as a bearer token on the plan's GETs, which go to
 // https://api.github.com only and refuse a redirect, and handed to gh through its environment; it
 // is never printed. The release file's download sends no token, and `npm ci` and the release's
-// `--version` run without GH_TOKEN and GITHUB_TOKEN, so the tap's code never runs with them.
+// `--version` run without GH_TOKEN and GITHUB_TOKEN in their environment. As the same user as this
+// process, they could still read it from here; check (d) is what keeps out code CI didn't build.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -487,7 +488,7 @@ export type InstallDeps = {
 };
 
 /** An environment without the job's tokens, for the release's own code: npm ci and --version. */
-export const tokenless = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+const tokenless = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
   Object.fromEntries(
     Object.entries(env).filter(([key]) => key !== "GH_TOKEN" && key !== "GITHUB_TOKEN"),
   );

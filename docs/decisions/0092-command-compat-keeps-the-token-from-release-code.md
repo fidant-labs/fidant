@@ -15,11 +15,11 @@ This record amends 0076 (`0076-run-released-commands-against-pull-requests.md`),
 
 ## Options considered
 
-| Option                                                                         | For                                                       | Against                                                     |
-| ------------------------------------------------------------------------------ | --------------------------------------------------------- | ----------------------------------------------------------- |
-| Leave the token in the environment of `npm ci` and `--version`                 | No change                                                 | The tap's code runs with a token, which 0076 doesn't say    |
-| Drop `GH_TOKEN` and `GITHUB_TOKEN` from those two, keep them for `gh` (chosen) | No code from the tap runs with a token; `gh` still has it | A unit test, not the job, shows the two calls get no token  |
-| Split the install step so `gh` runs in a step of its own with the token        | The workflow shows where the token goes                   | Two steps share one loop over releases; much more to change |
+| Option                                                                         | For                                                                         | Against                                                     |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Leave the token in the environment of `npm ci` and `--version`                 | No change                                                                   | The tap's code runs with a token, which 0076 doesn't say    |
+| Drop `GH_TOKEN` and `GITHUB_TOKEN` from those two, keep them for `gh` (chosen) | The tap's code and npm get no token in their environment; `gh` still has it | A unit test, not the job, shows the two calls get no token  |
+| Split the install step so `gh` runs in a step of its own with the token        | The workflow shows where the token goes                                     | Two steps share one loop over releases; much more to change |
 
 ## Decision
 
@@ -28,7 +28,7 @@ This record amends 0076 (`0076-run-released-commands-against-pull-requests.md`),
 
 ## Consequences
 
-- The tap's code, and npm while it installs a release, never see a token in this job.
+- `npm ci` and the release's `--version` get no token in their environment, so npm, and a release that only reads its own environment, never see it. The token is not out of their reach: they run as the same user as the step's shell and `node`, which hold `GH_TOKEN`, so they could read it from those processes on the Linux runner (`/proc/<pid>/environ`). The build provenance check (d) stays what keeps code CI didn't build from running at all. Moving `gh` to a step of its own, the third option, would put the token out of reach, and is not done because (d) already holds and the token can only read public repositories.
 - The release files' download counts on `fidant-labs/homebrew-tap` now mostly count CI runs, one per supported release and pull request push, not installs. Nobody may read them as a count of users.
 
 ### Replacements to 0076
