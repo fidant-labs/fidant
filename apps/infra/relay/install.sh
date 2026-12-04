@@ -53,6 +53,9 @@ if [ ! -e /var/lib/fidant-relay/turndb ]; then
   chmod 640 /var/lib/fidant-relay/turndb
 fi
 
+# Both writers of the config lock this file: the config's own inode changes with each rename.
+exec 9>/run/fidant-relay-conf.lock
+flock 9
 external_ip=$(grep '^external-ip=' /etc/turnserver.conf || true)
 tmp=$(mktemp /etc/turnserver.conf.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
@@ -96,6 +99,7 @@ if [ -n "$external_ip" ]; then
 fi
 mv "$tmp" /etc/turnserver.conf
 trap - EXIT
+exec 9>&-
 
 install -d /etc/systemd/system/coturn.service.d
 cat >/etc/systemd/system/coturn.service.d/online.conf <<'EOF'
@@ -306,6 +310,8 @@ set -eu
 . /etc/fidant-relay/relay.env
 conf=/etc/turnserver.conf
 address=$(getent ahostsv4 "$RELAY_NAME" | awk '$1 !~ /^127\./ { print $1; exit }')
+exec 9>/run/fidant-relay-conf.lock
+flock 9
 relay_ip=$(sed -n 's/^relay-ip=//p' $conf)
 # A failed lookup changes nothing: the restart would drop every relayed transfer.
 if [ -z "$address" ] || [ -z "$relay_ip" ]; then
@@ -327,6 +333,7 @@ if [ -n "$wanted" ]; then
 fi
 mv "$tmp" $conf
 trap - EXIT
+exec 9>&-
 systemctl try-restart coturn
 EOF
 chmod 700 /usr/local/bin/fidant-relay-address
