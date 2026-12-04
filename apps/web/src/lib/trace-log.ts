@@ -82,10 +82,22 @@ export type What =
   | { kind: "credentials" }
   | { kind: "relayed"; link: string; count: number; bytes: number }
   | { kind: "serverToken"; link: string }
+  /** A request page's join, which the server holds until a sender hosts the link (decision 0074). */
+  | { kind: "parked"; link: string }
+  /**
+   * The sender's public key on a request page: the first `relay` of each new pairing, which the
+   * server passes on unsealed (decision 0084). It is not secret, so it is no sealed setup message.
+   */
+  | { kind: "requestKey"; link: string }
   // Our server's log
   /** `links` is undefined when another connection held a link, so the server's count is not known here. */
   | { kind: "logHost"; links: number | undefined }
   | { kind: "logJoined"; link: string }
+  /**
+   * `maybe`: the server answered the join, at once or after holding it, and its answer doesn't say
+   * which, so it logged `parked` only if it held the join first (decision 0074).
+   */
+  | { kind: "logParked"; link: string; maybe: boolean }
   | { kind: "logRelay"; link: string; count: number; bytes: number }
   /** Never `turn`: the server doesn't log that refusal (decision 0036). */
   | { kind: "logRefused"; reason: LoggedRefusal; link: string }
@@ -138,8 +150,11 @@ const PLACES: Record<What["kind"], { holder: Holder; where?: Where } | undefined
   credentials: { holder: "server", where: "memory" },
   relayed: { holder: "server", where: "memory" },
   serverToken: { holder: "server", where: "memory" },
+  parked: { holder: "server", where: "memory" },
+  requestKey: { holder: "server", where: "memory" },
   logHost: { holder: "server", where: "log" },
   logJoined: { holder: "server", where: "log" },
+  logParked: { holder: "server", where: "log" },
   logRelay: { holder: "server", where: "log" },
   logRefused: { holder: "server", where: "log" },
   logLeft: { holder: "server", where: "log" },
@@ -220,7 +235,8 @@ export function tracesLeft(log: TraceLog): number {
 export type Signal =
   // Sent
   | { t: "host"; links: string[] }
-  | { t: "join"; link: string }
+  /** `wait`: a request page's join, which the server holds until a sender hosts the link (decision 0074). */
+  | { t: "join"; link: string; wait?: true }
   | { t: "refuse"; link: string; attempt: number; reason: RefusedReason }
   | { t: "path"; path: ConnectionPath }
   | { t: "resume"; link: string }
@@ -231,8 +247,8 @@ export type Signal =
   | { t: "host-gone" }
   | { t: "error"; code: ErrorCode }
   | { t: "resume-answer"; link: string; token: boolean }
-  // Either way
-  | { t: "relay"; link: string; bytes: number };
+  // Either way. `received`: from the other page, through the server.
+  | { t: "relay"; link: string; bytes: number; received?: true };
 
 /** What the page saw. `link` may be a whole link ID; the log keeps only its prefix. */
 export type TraceEvent =
@@ -270,6 +286,13 @@ export type Tracking = {
   readonly lastHost?: { readonly fresh: readonly string[]; readonly logged: boolean };
   /** True after an `already-hosted` answer: the server holds an unknown part of what `hosted` names. */
   readonly uncertain: boolean;
+  /** Links this page joined with `wait`, as a request page does (decision 0074). */
+  readonly requests: readonly string[];
+  /**
+   * Request links paired on an attempt this page hadn't seen, whose next received `relay` is the
+   * sender's public key, unsealed (decision 0084).
+   */
+  readonly awaitingKey: readonly string[];
 };
 
 export type TraceLog = {
@@ -288,6 +311,8 @@ const NO_TRACKING: Tracking = {
   restarting: [],
   refusing: [],
   uncertain: false,
+  requests: [],
+  awaitingKey: [],
 };
 
 export function createTraceLog(role: Role): TraceLog {
@@ -333,7 +358,7 @@ function fromSent(message: ClientMessage): Signal | undefined {
     case "host":
       return { t: "host", links: message.links.map(prefix) };
     case "join":
-      return { t: "join", link: prefix(message.link) };
+      return { t: "join", link: prefix(message.link), ...(message.wait && { wait: true }) };
     case "relay":
       return { t: "relay", link: prefix(message.link), bytes: message.data.length };
     case "refuse":
@@ -367,7 +392,12 @@ function fromReceived(message: ServerMessage): Signal | undefined {
     case "left":
       return { t: "left", link: prefix(message.link) };
     case "relay":
-      return { t: "relay", link: prefix(message.link), bytes: message.data.length };
+      return {
+        t: "relay",
+        link: prefix(message.link),
+        bytes: message.data.length,
+        received: true,
+      };
     case "refused":
       return { t: "refused", reason: message.reason };
     case "host-gone":
@@ -391,6 +421,7 @@ const SEEN_ON_CLOSE = new Set<What["kind"]>([
   "holdsLinkMaybe",
   "paired",
   "serverToken",
+  "parked",
 ]);
 
 /**
@@ -415,7 +446,17 @@ function trim(entries: TraceEntry[]): TraceEntry[] {
 export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog {
   const entries = [...log.entries];
   let { hosted, resuming } = log;
-  let { attempts, armed, lastJoin, restarting, refusing, lastHost, uncertain } = log.tracking;
+  let {
+    attempts,
+    armed,
+    lastJoin,
+    restarting,
+    refusing,
+    lastHost,
+    uncertain,
+    requests,
+    awaitingKey,
+  } = log.tracking;
 
   const add = (what: What, until: Until, open?: string) => {
     entries.push({ at: now, what, until, ...(open && { open }) });
@@ -447,7 +488,35 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
     const was = isOpen(`pair:${link}`);
     closeKey(`pair:${link}`);
     armed = without(armed, link);
+    awaitingKey = without(awaitingKey, link);
     return was;
+  };
+  /**
+   * Ends a link's waiting join when the server answers it. A pairing or a refusal may come at once
+   * or after the server held the join, so its `parked` line becomes a maybe. A `bad-message` from a
+   * server before decision 0074 means it never held the join, so both lines go.
+   */
+  const settlePark = (link: string, held: "maybe" | "never") => {
+    const key = `park:${link}`;
+    if (!isOpen(key)) {
+      return;
+    }
+    const index = lastIndex(
+      (what) => what.kind === "logParked" && what.link === link && !what.maybe,
+    );
+    if (held === "never") {
+      if (index >= 0) {
+        entries.splice(index, 1);
+      }
+      const open = entries.findIndex((entry) => entry.open === key);
+      entries.splice(open, 1);
+      return;
+    }
+    closeKey(key);
+    const at = entries[index];
+    if (at) {
+      entries[index] = { ...at, what: { kind: "logParked", link, maybe: true } };
+    }
   };
   /** The sender's server line for a link whose recipient it tells that the sender is gone. */
   const hostGone = (link: string, later: boolean) => {
@@ -513,6 +582,7 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       if (!held) {
         armed = [];
       }
+      awaitingKey = [];
       hosted = undefined;
       uncertain = false;
       lastHost = undefined;
@@ -577,6 +647,8 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       lastJoin = undefined;
       restarting = [];
       refusing = [];
+      requests = [];
+      awaitingKey = [];
       add({ kind: "newTransfer" }, stated("tab"));
       break;
   }
@@ -613,6 +685,13 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       }
       case "joined": {
         const key = `pair:${message.link}`;
+        settlePark(message.link, "maybe");
+        // On a request, each pairing on a new attempt starts with the sender's key (decision 0084).
+        // A repeated `joined` for the same attempt (decision 0031) brings none, and leaves a key
+        // still to come as it was.
+        if (requests.includes(message.link) && attempts[message.link] !== message.attempt) {
+          awaitingKey = [...without(awaitingKey, message.link), message.link];
+        }
         attempts = { ...attempts, [message.link]: message.attempt };
         refusing = without(refusing, message.link);
         restarting = without(restarting, message.link);
@@ -632,13 +711,25 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
         break;
       }
       case "relay":
-        relay(message.link, message.bytes);
+        if (message.received && awaitingKey.includes(message.link)) {
+          awaitingKey = without(awaitingKey, message.link);
+          relay(message.link, message.bytes, false);
+        } else {
+          relay(message.link, message.bytes, true);
+        }
         break;
       case "join":
         lastJoin = message.link;
         // A join while paired asks for a restart, which a refusal leaves bound (decision 0031).
         if (isOpen(`pair:${message.link}`)) {
           restarting = [...without(restarting, message.link), message.link];
+        }
+        // Silence means the server holds it: a refusal comes at once (decision 0074).
+        if (message.wait) {
+          requests = [...without(requests, message.link), message.link];
+          closeKey(`park:${message.link}`);
+          add({ kind: "parked", link: message.link }, stated("connection"), `park:${message.link}`);
+          add({ kind: "logParked", link: message.link, maybe: false }, stated("log14d"));
         }
         break;
       case "refuse":
@@ -680,6 +771,9 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
             entry.open?.startsWith("pair:") ? [entry.open.slice("pair:".length)] : [],
           );
           const link = lastJoin ?? open[0];
+          if (link !== undefined) {
+            settlePark(link, "maybe");
+          }
           if (restarting.length === 0) {
             for (const it of open) {
               unpair(it);
@@ -702,6 +796,10 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       }
       case "error":
         add({ kind: "logError", code: message.code }, stated("log14d"));
+        // A server before decision 0074 rejects the field `wait` and never held the join.
+        if (message.code === "bad-message" && lastJoin !== undefined) {
+          settlePark(lastJoin, "never");
+        }
         if (message.code === "already-hosted") {
           add({ kind: "alreadyHosted" }, stated("notKept"));
           if (lastHost) {
@@ -800,28 +898,46 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
   }
 
   /**
-   * Counts a relay message on the link's two lines, while only relay lines came after them. Each
-   * message adds or updates both, so the trailing run holds at most one pair per link.
+   * Counts a relay message on the link's lines, while only relay lines came after them: a sealed
+   * one on the server's line and its log's, and a request's key, which is not sealed, on a line of
+   * its own and the log's, since the server logs every relay's size. Each message adds or updates
+   * its lines, so the trailing run holds at most one of each per link, besides the key lines.
    */
-  function relay(link: string, bytes: number) {
-    let counted = false;
+  function relay(link: string, bytes: number, sealed: boolean) {
+    let passed = !sealed;
+    let logged = false;
     for (let index = entries.length - 1; index >= 0; index--) {
       const entry = entries[index];
       const what = entry?.what;
-      if (!entry || (what?.kind !== "relayed" && what?.kind !== "logRelay")) {
+      if (
+        !entry ||
+        (what?.kind !== "relayed" && what?.kind !== "logRelay" && what?.kind !== "requestKey")
+      ) {
         break;
       }
-      if (what.link === link) {
-        const sum = { count: what.count + 1, bytes: what.bytes + bytes };
-        entries[index] = { ...entry, what: { ...what, ...sum } };
-        counted = true;
+      if (
+        what.link !== link ||
+        what.kind === "requestKey" ||
+        (what.kind === "relayed" && !sealed)
+      ) {
+        continue;
+      }
+      const sum = { count: what.count + 1, bytes: what.bytes + bytes };
+      entries[index] = { ...entry, what: { ...what, ...sum } };
+      if (what.kind === "relayed") {
+        passed = true;
+      } else {
+        logged = true;
       }
     }
-    if (counted) {
-      return;
+    if (!sealed) {
+      add({ kind: "requestKey", link }, stated("notKept"));
+    } else if (!passed) {
+      add({ kind: "relayed", link, count: 1, bytes }, stated("notKept"));
     }
-    add({ kind: "relayed", link, count: 1, bytes }, stated("notKept"));
-    add({ kind: "logRelay", link, count: 1, bytes }, stated("log14d"));
+    if (!logged) {
+      add({ kind: "logRelay", link, count: 1, bytes }, stated("log14d"));
+    }
   }
 
   return {
@@ -834,6 +950,8 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       restarting,
       refusing,
       uncertain,
+      requests,
+      awaitingKey,
       ...(lastJoin !== undefined && { lastJoin }),
       ...(lastHost !== undefined && { lastHost }),
     },

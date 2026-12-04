@@ -26,6 +26,12 @@
 // is long on purpose: the exchange has no commitment step, so only its length
 // stops a hostile server from grinding key pairs until one matches. Never
 // shorten it.
+//
+// The job's public key on the wire: on each new pairing (a `joined` with an attempt ID the page
+// hasn't seen), the job's first `relay` is its raw public key, 87 base64url characters, unsealed,
+// before any sealed signal. The page reads it with `parseJobKey`. It is told apart by its
+// position, never by its length, so a sealed signal can't be read as a key or a key as a signal.
+// It fits a relay's data, which takes base64url up to `MAX_RELAY_DATA` characters.
 
 import { isLinkId } from "@fidant/protocol";
 import { decodeBase64url, encodeBase64url } from "./base64url.ts";
@@ -34,6 +40,8 @@ import { createLinkId } from "./link.ts";
 export const REQUEST_INFO = "fidant/v1/request";
 export const PUBLIC_KEY_BYTES = 65;
 const FINGERPRINT_BYTES = 16;
+/** A key fingerprint's length in base64url characters: 16 bytes, unpadded. */
+export const FINGERPRINT_LENGTH = 22;
 const PUBLIC_KEY_PATTERN = /^[A-Za-z0-9_-]{87}$/;
 const SHARED_BITS = 256;
 const SECRET_BITS = 256;
@@ -70,6 +78,15 @@ function decodePublicKey(publicKey: unknown): Uint8Array<ArrayBuffer> | undefine
   }
   const bytes = decodeBase64url(publicKey);
   return bytes?.length === PUBLIC_KEY_BYTES && bytes[0] === 0x04 ? bytes : undefined;
+}
+
+/**
+ * Reads the job's public key from the data of the job's first `relay` on a new pairing. Returns it
+ * as sent, or undefined unless it is 87 characters of an uncompressed point. Whether it is on the
+ * curve is checked when a secret is derived from it.
+ */
+export function parseJobKey(data: unknown): string | undefined {
+  return decodePublicKey(data) ? (data as string) : undefined;
 }
 
 /** Decodes a link ID's 16 bytes, or undefined unless it is canonical base64url. */
@@ -152,4 +169,15 @@ export async function keyFingerprint(publicKey: string): Promise<string> {
   }
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return encodeBase64url(digest.subarray(0, FINGERPRINT_BYTES));
+}
+
+/**
+ * A typed or pasted key fingerprint, ready to compare with `keyFingerprint`'s output. It removes
+ * all whitespace, at the ends and inside: base64url has no whitespace character, so nothing a
+ * fingerprint contains is lost, and a copy from a job log can pick up a trailing newline, or a
+ * line break where a narrow terminal wrapped it. It changes nothing else: case matters in
+ * base64url, and any other character makes the comparison fail.
+ */
+export function normalizeFingerprint(typed: string): string {
+  return typed.replace(/\s+/g, "");
 }
