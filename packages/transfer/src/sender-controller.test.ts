@@ -18,7 +18,7 @@ import {
   openInfo,
   silentChannel,
 } from "./sender-fakes.ts";
-import type { Recipient, SenderAction } from "./sender-state.ts";
+import { RECIPIENT_OUTDATED, type Recipient, type SenderAction } from "./sender-state.ts";
 import type { SignalingClose } from "./signaling-client.ts";
 
 const options = (f: ReturnType<typeof fakes>) => ({
@@ -545,4 +545,83 @@ test("without a payload when the channel opens, the attempt opens and then drops
   ]);
   assert.equal(peer.closed, true);
   assert.equal(h.recipient()?.status, "waiting");
+});
+
+// Server messages against the signals relayed before them.
+
+test("a left waits for the signal relayed before it, which may say the recipient's page is older", async (t) => {
+  let release: () => void = () => {};
+  const handled = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const h: Harness = start(t, {
+    createPeer: (peerOptions) => {
+      const peer = h.seams.createPeer(peerOptions);
+      const record = h.peers.at(-1);
+      // The relayed marker names another version, and the peer closes once it has opened it.
+      peer.handleRelay = async () => {
+        await handled;
+        if (!record?.closed) {
+          peerOptions.onClose?.("peer-outdated");
+        }
+      };
+      return peer;
+    },
+  });
+  h.open();
+  const linkId = added(h);
+  await h.join(linkId, A1);
+  h.receive({ t: "relay", link: linkId, data: "sealed" });
+  h.receive({ t: "left", link: linkId });
+  await settle();
+  assert.equal(
+    h.actions().some((a) => a.type === "left"),
+    false,
+    "the left waits for the relayed signal",
+  );
+  release();
+  await settle();
+  const types = h.actions().map((a) => a.type);
+  assert.ok(types.includes("outdated"), "the relayed signal was handled");
+  assert.ok(
+    !types.includes("left") || types.indexOf("left") > types.indexOf("outdated"),
+    "the left comes after it",
+  );
+  assert.equal(h.recipient()?.error, RECIPIENT_OUTDATED);
+});
+
+test("a joined applies a left still waiting on a relayed signal first", async (t) => {
+  const h: Harness = start(t, {
+    createPeer: (peerOptions) => {
+      const peer = h.seams.createPeer(peerOptions);
+      peer.handleRelay = () => new Promise<void>(() => {});
+      return peer;
+    },
+  });
+  h.open();
+  const linkId = added(h);
+  await h.join(linkId, A1);
+  h.receive({ t: "relay", link: linkId, data: "sealed" });
+  h.receive({ t: "left", link: linkId });
+  await h.join(linkId, A2);
+  const types = h.actions().map((a) => a.type);
+  assert.deepEqual(types.slice(-2), ["left", "joined"]);
+  assert.equal(h.recipient()?.attempt, A2);
+});
+
+test("a signal key that fails drops the attempt", async (t) => {
+  t.mock.method(crypto.subtle, "importKey", () => Promise.reject(new Error("no key")));
+  const h = start(t);
+  h.open();
+  const linkId = added(h);
+  const rejections: unknown[] = [];
+  const onRejection = (reason: unknown) => rejections.push(reason);
+  process.on("unhandledRejection", onRejection);
+  t.after(() => process.off("unhandledRejection", onRejection));
+  h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: false });
+  await settle();
+  assert.equal(h.peers.length, 0, "no peer without a signal key");
+  assert.deepEqual(h.actions().at(-1), { type: "dropped", linkId });
+  assert.deepEqual(h.sent.at(-1), { t: "refuse", link: linkId, attempt: A1, reason: "drop" });
+  assert.deepEqual(rejections, []);
 });

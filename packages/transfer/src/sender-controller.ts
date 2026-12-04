@@ -118,6 +118,10 @@ type Connection = {
   peer?: Peer;
   /** Relay data that came before the peer existed. */
   early: string[];
+  /** Settles once the peer has handled the last relay data it was given. */
+  relayed?: Promise<void>;
+  /** A `left` waiting for `relayed`; a `joined` for the link applies it first. */
+  pendingLeft?: () => void;
   deadline?: ReturnType<typeof setTimeout>;
   pathSent?: boolean;
   /** Resolves once the path was read and reported, so the socket can close after it. */
@@ -223,7 +227,16 @@ export function createSenderController(options: SenderControllerOptions): Sender
       }
     }, setupTimeoutMs);
 
-    const signalKey = await deriveSignalKey(recipient.secret, linkId);
+    let signalKey: CryptoKey;
+    try {
+      signalKey = await deriveSignalKey(recipient.secret, linkId);
+    } catch {
+      // As the page: the attempt ends as a drop instead of waiting for its setup timeout.
+      if (connections.get(linkId) === connection) {
+        dispatch({ type: "dropped", linkId });
+      }
+      return;
+    }
     if (connection.abort.signal.aborted) {
       return;
     }
@@ -363,7 +376,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       },
     });
     for (const data of connection.early.splice(0)) {
-      void connection.peer.handleRelay(data);
+      connection.relayed = connection.peer.handleRelay(data);
     }
   };
 
@@ -428,6 +441,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
     }
     switch (message.t) {
       case "joined":
+        // Keeps socket order: a `left` still waiting on a signal is applied before this join.
+        connections.get(message.link)?.pendingLeft?.();
         dispatch({
           type: "joined",
           linkId: message.link,
@@ -448,15 +463,31 @@ export function createSenderController(options: SenderControllerOptions): Sender
           break;
         }
         if (connection.peer) {
-          void connection.peer.handleRelay(message.data);
+          connection.relayed = connection.peer.handleRelay(message.data);
         } else {
           connection.early.push(message.data);
         }
         break;
       }
-      case "left":
-        dispatch({ type: "left", linkId: message.link });
+      case "left": {
+        const linkId = message.link;
+        const connection = connections.get(linkId);
+        if (!connection?.relayed) {
+          dispatch({ type: "left", linkId });
+          break;
+        }
+        // As the page: a signal relayed before `left` is applied first, since it may close the
+        // peer with the reason the recipient left, such as its version (`peer-outdated`).
+        const apply = () => {
+          delete connection.pendingLeft;
+          if (connections.get(linkId) === connection) {
+            dispatch({ type: "left", linkId });
+          }
+        };
+        connection.pendingLeft = apply;
+        void connection.relayed.then(() => connection.pendingLeft === apply && apply());
         break;
+      }
       case "turn-up":
         dispatch({ type: "turn-up", linkId: message.link, attempt: message.attempt });
         break;
