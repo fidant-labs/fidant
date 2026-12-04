@@ -9,6 +9,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
+import { stripVTControlCharacters } from "node:util";
 import type { Page } from "@playwright/test";
 // ponytail: relative imports, not a workspace dependency on the server, for two small functions and a limit.
 import { relaySecret } from "../../server/src/relay-secret.ts";
@@ -30,9 +31,10 @@ import {
 } from "../src/fixtures.ts";
 import { readPeerConnections, recordPeerConnections, selectedPair } from "../src/ice.ts";
 import { base32Token } from "../src/leaks/canary.ts";
+import { commandOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
 import { checkServerLog, serverLogAllowlist } from "../src/leaks/server-log.ts";
 import { coturnLog, serverStdoutLog, signalLog } from "../src/paths.ts";
-import { allocations } from "../src/relay.ts";
+import { allocations, reportedPaths } from "../src/relay.ts";
 import {
   albIp,
   applyRelaySecret,
@@ -61,9 +63,11 @@ import {
   signalHost,
   signalLogs,
   startCommand,
+  startMenu,
   turnIp,
   winningJournald,
 } from "../src/stack/networks.ts";
+import { maskError, type Terminal, withoutKey } from "../src/terminal.ts";
 
 // Transfers between browsers in Docker networks behind NAT routers (networks/compose.yaml).
 // Run with `pnpm e2e:networks`. Sites: a1 and a2 share site A, b1 is alone in site B.
@@ -916,6 +920,143 @@ test.describe("the fidant command", () => {
     } finally {
       try {
         await command?.stop();
+      } finally {
+        await routerMode("router-b", "cone");
+      }
+    }
+  });
+
+  // The same route from the command's menu (decision 0041), run in a pseudo-terminal in cli-a1
+  // with the relay left at its default, asked per link. The stalled link asks once, with a bell,
+  // and r allows the relay for it, which `pnpm e2e`'s loopback stack can't reach (FID-591).
+  test("asks before its relay in the menu, and r sends through it", async ({
+    actor,
+    observed,
+    leaks,
+    canary,
+    baseURL,
+  }) => {
+    test.setTimeout(120_000);
+    await expect.poll(someRelayUp, { timeout: 30_000, intervals: [1_000] }).toBe(true);
+    const stdoutStart = await sizeOf(serverStdoutLog);
+    const coturnStart = await sizeOf(coturnLog);
+    const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
+    const origin = new URL(baseURL ?? "").origin;
+    const paths = () => reportedPaths(stdoutStart);
+    let menu: Terminal | undefined;
+    let shown = "";
+    let secret = "";
+    // The routers are shared across the run, so router-b goes back to its compose default.
+    try {
+      await routerMode("router-b", "symmetric");
+      menu = await startMenu("a1", { origin, file, to: ["bob"] });
+
+      // Setup, drawn after raw mode: the relay row, From, bob, Add recipient and Start sending.
+      await menu.waitFor(/\( \) Ask when a link can't connect directly/);
+      await menu.press(`${"\x1b[B".repeat(4)}\r`);
+      await menu.waitFor(/Our relay: asked per link/);
+      // Drawn only once the sender has started and added bob, so s has a link to show.
+      await menu.waitFor(/Select a recipient and press c to copy/);
+      await menu.press("s");
+      // The link, drawn whole on one line; the whitespace after it shows it was drawn to its end.
+      shown = (await menu.waitFor(/(https:\/\/\S+\/r\/\S+#\S+)\s/))[1] ?? "";
+      const link = new URL(shown);
+      expect(link.origin).toBe(origin);
+      secret = link.hash.slice(1);
+      leaks.watchKey("link secret from the command", secret);
+
+      const recipient = await actor("recipient");
+      await recordPeerConnections(recipient.context);
+      await recipient.page.goto(shown);
+
+      // The first attempt stalls with no relay, and the menu asks on bob's row.
+      await menu.waitFor(/no direct route · r allows our relay/, 60_000);
+      await menu.waitFor(
+        /bob's link couldn't connect directly\. Select it and press r to allow our relay\./,
+      );
+      await expect.poll(paths).toEqual(['{"event":"path","path":"failed"}']);
+
+      // The cursor is still on bob.
+      await menu.press("r");
+      const downloading = recipient.page.waitForEvent("download", { timeout: 90_000 });
+      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      await expect(downloadButton).toBeVisible({ timeout: 60_000 });
+      await downloadButton.click();
+      await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
+      // path() is not available from a remote browser.
+      const download = await downloading;
+      expect(sha256Hex(await buffer(await download.createReadStream()))).toBe(
+        sha256Hex(file.bytes),
+      );
+      await menu.waitFor(/delivered ✓/);
+
+      // Every recipient has the file, so q quits at once.
+      await menu.press("q");
+      const ended = await menu.exited;
+      // What the menu leaves in the scrollback, after it leaves the alternate screen. Compared as
+      // a boolean first, so a failure message never prints the key.
+      const scrollback = stripVTControlCharacters(
+        ended.transcript.slice(ended.transcript.lastIndexOf("\x1b[?1049l")),
+      );
+      expect(scrollback.includes(secret), "the summary holds the link's secret").toBe(false);
+      expect(ended.code, `${scrollback}\n${withoutKey(ended.stderr, secret, [file.name])}`).toBe(0);
+      expect(scrollback).toMatch(/^bob: delivered ✓ \(relayed\)/m);
+      expect(ended.transcript.split("\x07").length - 1, "bells").toBe(1);
+
+      // The stalled attempt, then the one through the relay the menu allowed.
+      await expect.poll(async () => (await paths()).length).toBe(2);
+      expect(await paths()).toEqual([
+        '{"event":"path","path":"failed"}',
+        '{"event":"path","path":"relay"}',
+      ]);
+      expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
+
+      // A connection per attempt, and the page gathered no relay candidate (FID-564).
+      const connections = await readPeerConnections(recipient.page);
+      expect(connections.length, "recipient peer connections").toBe(2);
+      const gathered = connections.flatMap((pc) => pc.gathered);
+      expect(gathered, "recipient gathered").not.toContain("relay");
+      for (const pc of connections) {
+        for (const pwd of new Set(pc.events.map((event) => event.pwd))) {
+          if (pwd) {
+            leaks.watchKey("recipient ICE pwd", pwd);
+          }
+        }
+      }
+
+      const records = await observed("recipient").records();
+      expect(
+        records.some((r) => r.type === "websocket-open" && new URL(r.url).pathname === "/signal"),
+        "recipient websocket-open on /signal",
+      ).toBe(true);
+      expect(records.some((r) => r.type === "frame-sent")).toBe(true);
+      expect(records.some((r) => r.type === "frame-received")).toBe(true);
+    } catch (error) {
+      // The screen shows the link with its key and the file's name in its header: print it, its
+      // stderr and any error that quotes it (a failed expect may), with the key, every fragment
+      // and the name masked, as menuScreenCaptures masks the name only on the screen.
+      maskError(error, secret, [file.name]);
+      const ended = await menu?.kill();
+      if (ended) {
+        const masked = (text: string) => withoutKey(text, secret, [file.name]);
+        console.error(`The menu's screen:\n${masked(stripVTControlCharacters(ended.transcript))}`);
+        console.error(`The command's stderr:\n${masked(ended.stderr)}`);
+      }
+      throw error;
+    } finally {
+      try {
+        if (menu) {
+          const ended = await menu.kill();
+          // In memory only, never written to observations/.
+          leaks.capture(
+            menuScreenCaptures("menu", ended.transcript, {
+              links: shown ? [shown] : [],
+              names: [file.name],
+            }),
+          );
+          // The command's stderr, never masked (decision 0049).
+          leaks.capture(commandOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
+        }
       } finally {
         await routerMode("router-b", "cone");
       }

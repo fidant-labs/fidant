@@ -7,6 +7,7 @@ import {
   linkPlaceholder,
   logCaptures,
   logSlice,
+  menuScreenCaptures,
   namePlaceholder,
   recordCaptures,
 } from "./captures.ts";
@@ -261,4 +262,61 @@ test("masks nothing without a link and captures nothing from empty output", () =
     "c stderr:2 = ",
     "c stderr:3 = b",
   ]);
+});
+
+/** One menu draw as `runMenu` writes it: home, each line cleared to its end, then the rest. */
+const draw = (...lines: string[]) =>
+  `\x1b[H${lines.map((line) => `${line}\x1b[K`).join("\r\n")}\x1b[J`;
+const open = "\x1b[?1049h\x1b[?25l";
+const close = "\x1b[?25h\x1b[?1049l";
+
+test("masks every copy of a shown link and the file's name on the menu's screen only", () => {
+  const transcript =
+    `starting\r\n${open}` +
+    draw("  \x1b[1mreport.pdf\x1b[22m  1 MB", "bob  waiting", `      ${outputLink}`) +
+    draw("  \x1b[1mreport.pdf\x1b[22m  1 MB", "bob  waiting", `      ${outputLink}`) +
+    `${close}bob: delivered\r\n${outputLink}\r\nreport.pdf\r\n`;
+  assert.deepEqual(
+    shown(menuScreenCaptures("m", transcript, { links: [outputLink], names: ["report.pdf"] })),
+    [
+      `m screen:1 =   ${namePlaceholder}  1 MB`,
+      "m screen:2 = bob  waiting",
+      `m screen:3 =       ${linkPlaceholder}  ${namePlaceholder}  1 MB`,
+      "m screen:4 = bob  waiting",
+      `m screen:5 =       ${linkPlaceholder}`,
+      "m scrollback:1 = starting",
+      "m scrollback:2 = bob: delivered",
+      `m scrollback:3 = ${outputLink}`,
+      "m scrollback:4 = report.pdf",
+    ],
+  );
+});
+
+test("still finds a link's secret on the menu's screen when it is not part of a whole link", () => {
+  const secret = outputLink.slice(outputLink.indexOf("#") + 1);
+  const transcript = `${open}${draw(`      ${outputLink}`, `key ${secret}`, outputLink.slice(0, -1))}${close}`;
+  assert.deepEqual(shown(menuScreenCaptures("m", transcript, { links: [outputLink] })), [
+    `m screen:1 =       ${linkPlaceholder}`,
+    `m screen:2 = key ${secret}`,
+    `m screen:3 = ${outputLink.slice(0, -1)}`,
+  ]);
+});
+
+test("counts the rest as the screen when the menu never left it", () => {
+  const transcript = `${open}${draw(`      ${outputLink}`)}${draw(`      ${outputLink}`)}`;
+  assert.deepEqual(shown(menuScreenCaptures("m", transcript, { links: [outputLink] })), [
+    `m screen:1 =       ${linkPlaceholder}      ${linkPlaceholder}`,
+  ]);
+});
+
+test("numbers the parts of each kind across several screens and masks nothing without links", () => {
+  const transcript = `a\r\n${open}${draw("x")}${close}b\r\n${open}${draw(outputLink)}${close}c`;
+  assert.deepEqual(shown(menuScreenCaptures("m", transcript)), [
+    "m screen:1 = x",
+    `m screen:2 = ${outputLink}`,
+    "m scrollback:1 = a",
+    "m scrollback:2 = b",
+    "m scrollback:3 = c",
+  ]);
+  assert.deepEqual(menuScreenCaptures("m", ""), []);
 });
