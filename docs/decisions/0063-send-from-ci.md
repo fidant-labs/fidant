@@ -9,7 +9,7 @@ FID-518 decided this record and merged it as Proposed. FID-645 built the command
 - 0041 (`0041-send-from-the-command-line.md`): read its classes C and K under "Where content and keys may appear" with the replacements under "Replacements to 0041" below.
 - 0071 (`0071-request-links-in-the-leak-model.md`): read "The gap when nobody's keys are in a test" with "The key-capture gap" below, which accepts the gap that 0071 left to FID-645.
 - 0074 (`0074-held-join-for-request-pages.md`) point 9 and 0084 (`0084-request-page.md`) points 11 and 14, and the Consequences of both, which leave the job's side, one key pair per run, the `already-hosted` limit, listing the request page and the key-capture gap to FID-645: read them as settled by "What FID-645 built" and "The key-capture gap" below.
-- "Where keys live" in `docs/invariant-exceptions.md`, which now lists the memory of the command on a CI runner that the sender runs it on as an exception to the key invariant in `AGENTS.md` (see "The sender's machine"). The invariant's own wording doesn't change.
+- "Where keys live" in `docs/invariant-exceptions.md`, which now lists the memory of the command on a CI runner that the sender runs it on as an exception to the key invariant in `AGENTS.md` (see "The sender's machine").
 
 It changes nothing in 0061 (`0061-print-links-for-scripts.md`): its CI section stays as it is until FID-616 builds the tightened file rule below, and that pull request names the replacement. With 0041 and 0071 amended, it joins the records that "What counts as a leak" in `docs/invariant-exceptions.md` lists.
 
@@ -129,7 +129,7 @@ A public key in the link means the exchange is not authenticated. This is accept
 
 ### The sender's machine
 
-A CI runner that the sender runs the command on counts as "the sender's machine" in the key invariant and in 0041's classes C and K: the file's content and the keys are in the memory of the `fidant` process on the machine the sender runs it on, a hosted runner that the CI provider operates included. Whoever operates that machine can read that memory, as malware on the sender's own computer could; `docs/how-fidant-works.md` lists it under "What Fidant doesn't protect against". FID-645 lists it in "Where keys live" in `docs/invariant-exceptions.md`.
+A CI runner that the sender runs the command on is an exception to the key invariant, listed in "Where keys live" in `docs/invariant-exceptions.md`, and counts as "the sender's machine" in 0041's classes C and K: the file's content and the keys are in the memory of the `fidant` process on the machine the sender runs it on, a hosted runner that the CI provider operates included. Whoever operates that machine can read that memory, as malware on the sender's own computer could; `docs/how-fidant-works.md` lists it under "What Fidant doesn't protect against". FID-645 lists it in "Where keys live" in `docs/invariant-exceptions.md`.
 
 #### Replacements to 0041
 
