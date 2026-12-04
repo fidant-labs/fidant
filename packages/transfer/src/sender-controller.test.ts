@@ -590,6 +590,34 @@ test("a left waits for the signal relayed before it, which may say the recipient
   assert.equal(h.recipient()?.error, RECIPIENT_OUTDATED);
 });
 
+for (const [settles, handleRelay] of [
+  ["is applied", () => Promise.resolve()],
+  ["fails", () => Promise.reject(new Error("bad signal"))],
+] as const) {
+  test(`a left after a relayed signal that ${settles} still sends the link back to waiting`, async (t) => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", onRejection);
+    t.after(() => process.off("unhandledRejection", onRejection));
+    const h: Harness = start(t, {
+      createPeer: (peerOptions) => {
+        const peer = h.seams.createPeer(peerOptions);
+        peer.handleRelay = handleRelay;
+        return peer;
+      },
+    });
+    h.open();
+    const linkId = added(h);
+    await h.join(linkId, A1);
+    h.receive({ t: "relay", link: linkId, data: "sealed" });
+    h.receive({ t: "left", link: linkId });
+    await settle();
+    assert.equal(h.actions().at(-1)?.type, "left");
+    assert.equal(h.recipient()?.status, "waiting");
+    assert.deepEqual(rejections, []);
+  });
+}
+
 test("a joined applies a left still waiting on a relayed signal first", async (t) => {
   const h: Harness = start(t, {
     createPeer: (peerOptions) => {

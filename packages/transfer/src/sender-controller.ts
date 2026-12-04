@@ -531,7 +531,14 @@ export function createSenderController(options: SenderControllerOptions): Sender
           }
         };
         connection.pendingLeft = apply;
-        void connection.relayed.then(() => connection.pendingLeft === apply && apply());
+        // Applied however the relayed signal settles, so a rejection neither loses the `left`
+        // nor goes unhandled.
+        const settled = () => {
+          if (connection.pendingLeft === apply) {
+            apply();
+          }
+        };
+        void connection.relayed.then(settled, settled);
         break;
       }
       case "turn-up":
