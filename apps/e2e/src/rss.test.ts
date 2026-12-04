@@ -67,7 +67,9 @@ test("tells exited and exiting processes from live ones", () => {
   ]);
 });
 
-test("sums the RSS of a child process with this platform's ps", async () => {
+// The interval is mocked so a slow machine can't add samples; the ps runs are real.
+test("sums the RSS of a child process with this platform's ps", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"]);
   await once(child, "spawn");
   try {
