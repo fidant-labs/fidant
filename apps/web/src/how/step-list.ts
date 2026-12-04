@@ -50,6 +50,7 @@ export const STEPS = [
       { section: "link" },
       { table: "linkRisks" },
       { section: "recipients", art: "recipients" },
+      { section: "request" },
     ],
   },
   { id: "open", slug: "connect", art: "open", detail: [{ section: "signal", art: "signal" }] },
