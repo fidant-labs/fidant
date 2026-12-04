@@ -3,7 +3,7 @@
 // and turns the outcomes into one exit code. For a secret text it prints no progress, since that
 // would show the secret's length, and never the secret itself. A frame version mismatch gets the
 // menu's words (menu-view.ts), as a sentence. With --to names on a terminal, + adds a recipient
-// while it runs (add-keys.ts, 0073).
+// while it runs (add-keys.ts, 0080).
 
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
@@ -195,7 +195,7 @@ export async function runSend(
           log(`${name}: ${namedMessageFor(outcome, what, upgrade())}`);
         }
         ended += 1;
-        // The run ends once every recipient has, even with a Name: line open (0070, 0073).
+        // The run ends once every recipient has, even with a Name: line open (0070, 0080).
         if (ended === recipients && reader?.stop() && !signalled) {
           log(RUN_ENDED);
         }

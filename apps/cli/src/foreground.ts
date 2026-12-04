@@ -1,4 +1,4 @@
-// Whether the command runs in its terminal's foreground process group (0073). A background job
+// Whether the command runs in its terminal's foreground process group (0080). A background job
 // (`fidant … > links.tsv &`) that switches the terminal to raw mode gets SIGTTOU, and one that
 // reads it gets SIGTTIN, and the shell then stops it; so the command reads keys only in the
 // foreground. Node has no tcgetpgrp, so this asks ps(1), which on macOS and Linux prints the

@@ -519,13 +519,21 @@ test("--help says --to repeats and needs --print-links without the menu, and how
   const { stdout } = await run(["--help"]);
   assert.match(
     stdout,
-    /--to <name> {10}Add a recipient \(repeat for more\); without the menu,\n\s+needs --print-links\n/,
+    /--to <name> {10}Add a recipient \(repeat for more\); without the menu,\n\s+needs --print-links\./,
   );
   assert.doesNotMatch(stdout, /menu only/);
   const status = stdout.slice(stdout.indexOf("Exit status:"));
   assert.match(
     status,
     /Several recipients without the menu: it waits for every one, then exits\n\s+with 21 if any transfer failed, else 20 if any declined, else 124, and\n\s+with 0 only when every recipient's checksum matched\./,
+  );
+});
+
+test("--help says + adds a recipient while --print-links runs on a terminal", async () => {
+  const { stdout } = await run(["--help"]);
+  assert.match(
+    stdout,
+    /needs --print-links\. With --print-links and a\n\s+terminal, \+ adds one while it runs\n/,
   );
 });
 

@@ -1,5 +1,5 @@
 // Reads keys on the terminal while --print-links runs with --to names, so + can add a recipient
-// without the menu (0061, 0073). Runs the Name: line (name-line.ts) on stderr and keeps it below
+// without the menu (0061, 0080). Runs the Name: line (name-line.ts) on stderr and keeps it below
 // every other status line: a line logged while it is open is written above it, and the line is
 // drawn again. Nothing here sees a link: the caller prints it on stdout. Only names typed after +
 // are echoed, on stderr.

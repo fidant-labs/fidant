@@ -1,5 +1,5 @@
 // The Name: line that + opens while --print-links runs, to add a recipient without the menu
-// (0061, 0073). Keys go in, a new state and one effect come out; add-keys.ts reads the
+// (0061, 0080). Keys go in, a new state and one effect come out; add-keys.ts reads the
 // terminal, draws the line on stderr and runs the effects.
 //
 // Closed: + opens the line, Ctrl-C quits, every other key does nothing.

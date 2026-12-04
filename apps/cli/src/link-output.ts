@@ -116,7 +116,7 @@ export function namesProblem(names: readonly string[]): string | undefined {
   return undefined;
 }
 
-// The Name: line that + opens while --print-links runs (name-line.ts, 0073).
+// The Name: line that + opens while --print-links runs (name-line.ts, 0080).
 export const NAME_TAKEN = "That name already has a link: give each recipient its own name.";
 export const NO_MORE_LINKS = "No more links can be added.";
 export const RUN_ENDED = "Every recipient has ended; nobody was added.";
