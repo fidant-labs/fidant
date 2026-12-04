@@ -9,9 +9,9 @@ FID-518 decided this record and merged it as Proposed. FID-645 built the command
 - 0041 (`0041-send-from-the-command-line.md`): read its classes C and K under "Where content and keys may appear" with the replacements under "Replacements to 0041" below.
 - 0071 (`0071-request-links-in-the-leak-model.md`): read "The gap when nobody's keys are in a test" with "The key-capture gap" below, which accepts the gap that 0071 left to FID-645.
 - 0074 (`0074-held-join-for-request-pages.md`) point 9 and 0084 (`0084-request-page.md`) points 11 and 14, and the Consequences of both, which leave the job's side, one key pair per run, the `already-hosted` limit, listing the request page and the key-capture gap to FID-645: read them as settled by "What FID-645 built" and "The key-capture gap" below.
-- The key invariant in `AGENTS.md`, which now names a CI runner that the sender runs the command on as the sender's machine (see "The sender's machine").
+- The key invariant in `AGENTS.md` and "Where keys live" in `docs/invariant-exceptions.md`, which now name a CI runner that the sender runs the command on as the sender's machine (see "The sender's machine").
 
-It changes nothing in 0061 (`0061-print-links-for-scripts.md`): its CI section stays as it is until FID-616 builds the tightened file rule below, and that pull request names the replacement. With 0041 and 0071 amended, it joins the records that `AGENTS.md`'s "What counts as a leak" lists.
+It changes nothing in 0061 (`0061-print-links-for-scripts.md`): its CI section stays as it is until FID-616 builds the tightened file rule below, and that pull request names the replacement. With 0041 and 0071 amended, it joins the records that "What counts as a leak" in `docs/invariant-exceptions.md` lists.
 
 ## Context
 
@@ -160,7 +160,7 @@ A CI runner that the sender runs the command on counts as "the sender's machine"
 
 ## Consequences
 
-- `AGENTS.md`: the key invariant names a CI runner that the sender runs the command on as the sender's machine; 0063 joins the records listed under "What counts as a leak"; the `apps/cli` Layout entry names `--answer`.
+- `AGENTS.md` and `docs/invariant-exceptions.md`: the key invariant and "Where keys live" name a CI runner that the sender runs the command on as the sender's machine; 0063 joins the records listed under "What counts as a leak"; the `apps/cli` Layout entry names `--answer`.
 - `docs/how-fidant-works.md`, `/apps/cli` and the `/how/traces` text gain the command's and the send page's side of a request: the request link on the command line, in the shell's history and the process list, which holds no secret; the fingerprint in the job's log; the job's keys in the runner's memory; and the runner's operator under "What Fidant doesn't protect against".
 - `/a` and `/how/request` are listed: in the sitemap and `llms.txt`, with share lines and preview images, and the guide links to the page again, which 0084 point 11 kept off until a released command could answer.
 - `apps/cli` goes to 0.3.0, and its release in the tap is the first command that answers a request.
