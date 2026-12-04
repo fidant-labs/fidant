@@ -17,7 +17,7 @@ This record amends 0052 (`0052-tell-the-command-when-the-page-takes-another-file
 - Other users of the same computer can read the address of `fidant --browser <file>`, token included, in the process list (0042 accepts this). Until the page has traded the token, they can trade it first and read the file from `GET /file` with the session token.
 - They can then end the handoff before the page's trade comes: with a `GET /drop` with the session token (0052), or with 5 wrong or missing tokens (0047). Once the handoff has ended, every request gets an empty 403 before its token is read, and the server closes, so the page's trade never makes the command say the address was used twice ("reused").
 - The command then said only `fidant: the send page moved on without the file; stopped.` or `fidant: too many wrong or missing tokens; stopped. Run the command again for a new address.` Neither says that the file may be gone.
-- A review of FID-597 showed it: with a 300 KiB file, a second process traded the token, read 262,144 bytes from `GET /file` and sent the drop. The command printed only the "dropped" line.
+- The review of FID-569 showed it: with a 300 KiB file, a second process traded the token, read 262,144 bytes from `GET /file` and sent the drop. The command printed only the "dropped" line.
 - In WebKit browsers such as Safari the page never trades the token (0048), so no "reused" comes either. Someone who trades it, reads part of the file and stops reading leaves the command waiting until `--wait` runs out, and it then says only that no browser took the file in time.
 
 ## Options considered
