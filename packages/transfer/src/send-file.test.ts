@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
+import { HANDOFF_MAX_RANGE } from "@fidant/protocol";
 import {
   decodeCheck,
   decodeInit,
@@ -550,6 +551,10 @@ test("hashFile matches node:crypto across slice boundaries", async () => {
     const digest = await hashFile(new Blob([bytes as Uint8Array<ArrayBuffer>]));
     assert.deepEqual(digest, sha256(bytes), `size ${size}`);
   }
+});
+
+test("a hash slice of a handed file fits in one handoff range", () => {
+  assert.equal(HASH_SLICE_BYTES, HANDOFF_MAX_RANGE);
 });
 
 test("hashFile stops when aborted", async () => {
