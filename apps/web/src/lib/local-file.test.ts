@@ -433,6 +433,96 @@ test("a file the page doesn't take is dropped once, after the hold opened", asyn
   assert.equal(lost, 0);
 });
 
+test("a drop reaches the command before the hold closes, whatever the drop's answer", async () => {
+  for (const answer of ["ok", "refused", "fails"]) {
+    const asked: Asked[] = [];
+    const { fetcher, holds } = command(asked);
+    const events: string[] = [];
+    const spy = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith(HANDOFF_DROP)) {
+        events.push(`drop, hold aborted ${holdFetch(asked)?.init?.signal?.aborted}`);
+        await settle();
+        events.push("drop answered");
+        if (answer === "fails") {
+          throw new TypeError("network");
+        }
+        return new Response(null, { status: answer === "ok" ? 204 : 403 });
+      }
+      return fetcher(url, init);
+    }) as typeof fetch;
+    const handed = startLocalHandoff(HANDOFF, spy);
+    await handed.file;
+    holdFetch(asked)?.init?.signal?.addEventListener("abort", () => events.push("hold aborted"));
+    handed.drop();
+    await settle();
+    await settle();
+    assert.deepEqual(events, ["drop, hold aborted false", "drop answered", "hold aborted"]);
+    assert.equal(holds[0]?.cancelled, true);
+  }
+});
+
+test("a hold the command cuts on a drop is no loss", async () => {
+  const asked: Asked[] = [];
+  const { fetcher, holds } = command(asked);
+  const spy = (async (url: string, init?: RequestInit) => {
+    if (url.endsWith(HANDOFF_DROP)) {
+      asked.push({ url, init });
+      // As the command does: it cuts the hold before it answers the drop.
+      holds[0]?.end();
+      await settle();
+      return new Response(null, { status: 204 });
+    }
+    return fetcher(url, init);
+  }) as typeof fetch;
+  const handed = startLocalHandoff(HANDOFF, spy);
+  const taken = await handed.file;
+  let lost = 0;
+  taken.onLost(() => {
+    lost += 1;
+  });
+  handed.drop();
+  await settle();
+  await settle();
+  await settle();
+  assert.equal(drops(asked).length, 1);
+  assert.equal(lost, 0);
+});
+
+test("a hold that opens while the drop is on its way stays open until the drop answered", async () => {
+  const asked: Asked[] = [];
+  const hold = holdAnswer(4);
+  const opened = deferred<Response>();
+  const answered = deferred<Response>();
+  const events: string[] = [];
+  const { fetcher } = command(asked, { hold: () => opened.promise });
+  const spy = (async (url: string, init?: RequestInit) => {
+    if (url.endsWith(HANDOFF_DROP)) {
+      asked.push({ url, init });
+      events.push(`drop, hold cancelled ${hold.cancelled}`);
+      const res = await answered.promise;
+      events.push("drop answered");
+      return res;
+    }
+    return fetcher(url, init);
+  }) as typeof fetch;
+  const handed = startLocalHandoff(HANDOFF, spy);
+  const rejected = assert.rejects(handed.file);
+  await settle();
+  assert.ok(holdFetch(asked), "the page asked for the hold");
+  handed.drop();
+  await settle();
+  opened.resolve(hold.response);
+  await rejected;
+  await settle();
+  assert.equal(hold.cancelled, false, "the hold stays open while the drop is on its way");
+  answered.resolve(new Response(null, { status: 204 }));
+  await settle();
+  await settle();
+  assert.deepEqual(events, ["drop, hold cancelled false", "drop answered"]);
+  assert.equal(hold.cancelled, true);
+  assert.equal(drops(asked).length, 1);
+});
+
 test("a drop while the hold opens cancels it and tells the command once", async () => {
   const asked: Asked[] = [];
   const handed = startLocalHandoff(
