@@ -56,7 +56,7 @@ This record amends 0013 (`0013-relay-service.md`). Read it with the replacements
 - Anyone with Lightsail's snapshot rights in `fidant-poc`, deploy jobs included, can also copy the box's disk, the relay's secrets and `relay.key` included: `CreateInstanceSnapshot` or `CreateDiskSnapshot`, then `CreateInstancesFromSnapshot` with a key pair the caller picks, or `ExportSnapshot` to EC2 (Context). FID-708 means to deny those too.
 - `rm` unlinks the private key's file without overwriting it. Step 2 makes and deletes it in one command line, so it exists for the seconds the import takes, mode 0600 in a 0700 directory from `mktemp -d` on the maintainer's machine, and the runbook keeps no copy. A filesystem snapshot or backup taken in those seconds could still keep one.
 - The key's comment is `fidant-relay-sto` instead of `ssh-keygen`'s default `user@host`, so the maintainer's user and host names reach neither Lightsail nor the box.
-- `AGENTS.md`'s `systemd-analyze cat-config` check after a relay box replacement runs through browser SSH, so its first run on the new box also shows that browser SSH works with the box's own key pair.
+- `docs/runbooks/relay-box.md`'s `systemd-analyze cat-config` check after a relay box replacement runs through browser SSH, so its first run on the new box also shows that browser SSH works with the box's own key pair.
 
 ## Runbook
 

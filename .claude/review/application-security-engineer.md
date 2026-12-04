@@ -2,7 +2,7 @@ Read by the `fidant-workflow:application-security-engineer` agent as its repo no
 
 ## Fidant specifics
 
-The invariants are your core: the `AGENTS.md` Invariants section and the decision records it names (the leak model is `docs/decisions/0001-e2e-tests-and-leak-model.md`, read with the records that amend it).
+The invariants are your core: the `AGENTS.md` Invariants section and the exceptions `docs/invariant-exceptions.md` lists (the leak model is `docs/decisions/0001-e2e-tests-and-leak-model.md`, read with the records that amend it). Read that file as it stands at the merge base, like `AGENTS.md`: `mb=$(git merge-base HEAD origin/main) && git show "$mb:docs/invariant-exceptions.md"` (if the merge base is empty, stop and report); when it is missing there, the exceptions listed in the merge base's `AGENTS.md` Invariants apply instead.
 
 - **Key material.** Keys live only in the URL fragment, in browser memory, or in the memory of the `fidant` command. Outside the exceptions, flag keys in `localStorage`, `sessionStorage`, IndexedDB, cookies or `postMessage`. The browser never sends the fragment, but code that reads `location.href` or `location.hash` and passes it on does.
 - **What leaves the browser or the `fidant` command.** Flag file content, file names, file metadata (type, size, `lastModified`) and keys in fetch or WebSocket payloads, signaling messages, URL paths or queries, `Referer`, error reports, `console.*` or server logs.
