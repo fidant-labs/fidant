@@ -532,11 +532,14 @@ test("a signal with several --to names closes the socket and exits 128+N with no
 });
 
 /** A terminal on stdin for + (add-keys.ts), recording what the run did to it. */
-function fakeKeys() {
+function fakeKeys(rawFails = false) {
   const stdin = Object.assign(new EventEmitter(), {
     raw: false,
     reading: false,
     setRawMode(raw: boolean) {
+      if (raw && rawFails) {
+        throw new Error("not a terminal");
+      }
       stdin.raw = raw;
       return stdin;
     },
@@ -556,9 +559,9 @@ function fakeKeys() {
 }
 
 /** Runs the command with --to names and keys on a terminal, until every --to link is out. */
-async function keyed(names: string[]) {
+async function keyed(names: string[], rawFails = false) {
   const f = fakes();
-  const keys = fakeKeys();
+  const keys = fakeKeys(rawFails);
   const s = signals();
   const exits: number[] = [];
   const out: string[] = [];
@@ -741,6 +744,20 @@ for (const open of [false, true]) {
     assert.equal(run.out.length, open ? 1 : 2);
   });
 }
+
+test("a terminal that won't go into raw mode costs the run only +", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await keyed(["Anna"], true);
+  assert.ok(run.keys.untouched(), "the terminal is as it was");
+  assert.equal(run.out.length, 1, "stdout has only the link");
+  assert.match(run.out[0] as string, /^Anna\thttps:\/\/fidant\.test\/\S+#\S+$/);
+  assert.ok(run.err.text.endsWith("+ is off: the terminal can't be read.\n"));
+  assert.deepEqual(run.exits, []);
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.ok(run.unlistened());
+  assertNoLinks(run.err.text, run.links());
+});
 
 test("a crash while keys are read restores the terminal, prints the reason and exits 1", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

@@ -97,37 +97,43 @@ export async function runSend(
     if (!options.keys || signalled) {
       return;
     }
-    reader = readKeys({
-      stdin: options.keys,
-      stderr: err,
-      events,
-      exit: options.exit ?? ((code) => process.exit(code)),
-      // Ctrl-C ends the run as SIGINT does, line open or not.
-      onQuit: () => onSignal("SIGINT"),
-      onSubmit(name) {
-        const problem = typedNameProblem(name, had);
-        if (problem) {
-          log(problem);
-          return true;
-        }
-        adding = true;
-        let added: ReturnType<AddRecipient>;
-        try {
-          added = add(name);
-        } finally {
-          adding = false;
-        }
-        if (added === "added") {
-          had.push(name);
-        } else if (added === "full") {
-          log(NO_MORE_LINKS);
-        } else {
-          log(RUN_ENDED);
-          reader?.stop();
-        }
-        return false;
-      },
-    });
+    try {
+      reader = readKeys({
+        stdin: options.keys,
+        stderr: err,
+        events,
+        exit: options.exit ?? ((code) => process.exit(code)),
+        // Ctrl-C ends the run as SIGINT does, line open or not.
+        onQuit: () => onSignal("SIGINT"),
+        onSubmit(name) {
+          const problem = typedNameProblem(name, had);
+          if (problem) {
+            log(problem);
+            return true;
+          }
+          adding = true;
+          let added: ReturnType<AddRecipient>;
+          try {
+            added = add(name);
+          } finally {
+            adding = false;
+          }
+          if (added === "added") {
+            had.push(name);
+          } else if (added === "full") {
+            log(NO_MORE_LINKS);
+          } else {
+            log(RUN_ENDED);
+            reader?.stop();
+          }
+          return false;
+        },
+      });
+    } catch {
+      // A terminal that won't go into raw mode (readKeys has put it back) costs the run only
+      // +: its links are out and its recipients are waited for. The hint above promised +.
+      log("+ is off: the terminal can't be read.");
+    }
   };
   for (const signal of Object.keys(SIGNAL_EXIT)) {
     events.once(signal, onSignal);

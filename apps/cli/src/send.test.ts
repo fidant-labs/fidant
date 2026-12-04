@@ -449,6 +449,34 @@ test("onReady is called once, after every link is out", async () => {
   assert.deepEqual(seen, [2], "once, with both links out");
 });
 
+test("an onReady that throws still stops the timers and closes the sender, and send rejects with its error", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fakes();
+  const ended: string[] = [];
+  await assert.rejects(
+    send({
+      path: join(dir, "file.txt"),
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+      waitMs: WAIT_MS,
+      log() {},
+      onLink() {},
+      onEnd(name) {
+        ended.push(name);
+      },
+      onReady() {
+        throw new Error("no raw mode");
+      },
+      sender: f.seams,
+    }),
+    /no raw mode/,
+  );
+  assert.equal(f.closes(), 1, "the sender is closed");
+  t.mock.timers.tick(WAIT_MS * 2);
+  assert.deepEqual(ended, [], "the wait timers are stopped");
+});
+
 test("an added recipient gets its link, its own wait from when it is added, and is waited for", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const ends: string[] = [];

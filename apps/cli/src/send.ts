@@ -216,54 +216,58 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       end(t, "failed");
     }
   };
-  options.signal?.addEventListener("abort", onAbort, { once: true });
-  if (options.signal?.aborted) {
-    // Aborted while the sender started: no listener fires for an abort that came before it,
-    // and no link goes out.
-    onAbort();
-  }
-  // Hosts `t`'s link and hands it out. False when the sender could add no link.
-  const host = (t: Tracked): boolean => {
-    const linkId = sender.add(t.name);
-    const recipient = linkId ? findRecipient(sender.state(), linkId) : undefined;
-    if (!linkId || !recipient) {
-      return false;
-    }
-    t.linkId = linkId;
-    // Its status now, so another link's change doesn't read as this one's and restart its window.
-    t.status = recipient.status;
-    byLink.set(linkId, t);
-    if (options.waitMs !== undefined) {
-      t.timer = idleTimer(options.waitMs, () => end(t, "timeout"));
-    }
-    options.onLink(t.name, recipient.url);
-    return true;
-  };
-  for (const t of tracked) {
-    if (done) {
-      break;
-    }
-    if (!host(t)) {
-      end(t, "failed");
-    }
-  }
-  const add: AddRecipient = (name) => {
-    if (done) {
-      return "ended";
-    }
-    const t: Tracked = { name, status: "", sent: -1 };
-    // Tracked before its link goes out, so an abort from within onLink ends it too.
-    tracked.push(t);
-    if (!host(t)) {
-      tracked.splice(tracked.indexOf(t), 1);
-      return "full";
-    }
-    return "added";
-  };
-  if (!done) {
-    options.onReady?.(add);
-  }
+  // The calls made while the first links go out and onReady runs (onLink, onEnd, onReady) are
+  // inside the try, so one that throws still stops the timers, removes the abort listener and
+  // closes the sender; `send` then rejects with that error, after the socket's close frame is
+  // out. Later calls, from the sender's changes, the idle timers or `add`, are not covered.
   try {
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    if (options.signal?.aborted) {
+      // Aborted while the sender started: no listener fires for an abort that came before it,
+      // and no link goes out.
+      onAbort();
+    }
+    // Hosts `t`'s link and hands it out. False when the sender could add no link.
+    const host = (t: Tracked): boolean => {
+      const linkId = sender.add(t.name);
+      const recipient = linkId ? findRecipient(sender.state(), linkId) : undefined;
+      if (!linkId || !recipient) {
+        return false;
+      }
+      t.linkId = linkId;
+      // Its status now, so another link's change doesn't read as this one's and restart its window.
+      t.status = recipient.status;
+      byLink.set(linkId, t);
+      if (options.waitMs !== undefined) {
+        t.timer = idleTimer(options.waitMs, () => end(t, "timeout"));
+      }
+      options.onLink(t.name, recipient.url);
+      return true;
+    };
+    for (const t of tracked) {
+      if (done) {
+        break;
+      }
+      if (!host(t)) {
+        end(t, "failed");
+      }
+    }
+    const add: AddRecipient = (name) => {
+      if (done) {
+        return "ended";
+      }
+      const t: Tracked = { name, status: "", sent: -1 };
+      // Tracked before its link goes out, so an abort from within onLink ends it too.
+      tracked.push(t);
+      if (!host(t)) {
+        tracked.splice(tracked.indexOf(t), 1);
+        return "full";
+      }
+      return "added";
+    };
+    if (!done) {
+      options.onReady?.(add);
+    }
     await finished;
     return tracked.map((t) => ({ name: t.name, outcome: t.outcome ?? "failed" }));
   } finally {
