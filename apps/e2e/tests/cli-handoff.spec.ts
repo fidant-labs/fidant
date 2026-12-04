@@ -2,7 +2,6 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   HANDOFF_DROP,
   HANDOFF_FILE,
@@ -14,6 +13,7 @@ import {
   parseHandoffFragment,
 } from "@fidant/protocol";
 import type { Route } from "@playwright/test";
+import { commandLaunch } from "../src/command.ts";
 import {
   canaryFile,
   continueToLinks,
@@ -30,16 +30,11 @@ import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 // the page tells the command with GET /drop (0052). Here the command runs with --no-open, and the
 // test opens the address it prints in a recorded sender.
 
-const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
-
 /** Starts the command and resolves with the address it prints and a promise of its exit and output. */
 async function startCommand(origin: string, path: string) {
   const child: ChildProcess = spawn(
-    process.execPath,
-    [main, "--browser", "--no-open", "--origin", origin, path],
-    {
-      stdio: ["ignore", "pipe", "pipe"],
-    },
+    ...commandLaunch(["--browser", "--no-open", "--origin", origin, path]),
+    { stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
   const exited = new Promise<{ code: number | null; output: string }>((resolve) =>
@@ -291,6 +286,8 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     const ended = await command.exited;
     expect(ended.code, ended.output).toBe(1);
     expect(ended.output).toContain("fidant: the send page moved on without the file; stopped.");
+    // The held request never reached the command, so it warns of no theft (decision 0078).
+    expect(ended.output).not.toContain("may have taken part");
 
     // The page dropped the handoff when the person picked, so the request may already be gone.
     try {

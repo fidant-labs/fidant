@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import type { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
+import { fakes } from "@fidant/transfer/sender-fakes";
 import { type Recipient, TOO_SMALL_FOR_TEXT } from "@fidant/transfer/sender-state";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
 import { copyToClipboard, type MenuIo, runMenu } from "./menu.ts";
 import { createSender } from "./sender.ts";
-import { fakes } from "./sender-fakes.ts";
 
 type Outcome = "missing" | "fails" | "copies";
 
