@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@fidant/protocol": "workspace:*",
+    "@fidant/transfer": "workspace:*",
     "ws": "^8.23.0"
   }
 }
