@@ -155,6 +155,7 @@ export type Route =
   | "privacy"
   | "how"
   | "receive"
+  | "ask"
   | "about"
   | "terms"
   | "security"
@@ -1100,18 +1101,30 @@ export function TraceDrawer({
   );
 }
 
+/** A step's heading where it sits under a page's own h1: a size below the h1. */
+export const subHeading = "mt-0 mb-2 text-xl leading-tight font-bold wrap-anywhere";
+
 /**
  * What went wrong, as the step's heading with a body under it. Announced at once (role="alert"),
  * and the red stays on the icon, so the heading and body read as calmly as any other step.
  */
-export function Problem({ title, body }: { title: string; body: string }) {
+export function Problem({
+  title,
+  body,
+  heading: Heading = "h1",
+}: {
+  title: string;
+  body: string;
+  /** h2 where the problem sits under another page's h1, as the receive page does on the Ask for a file page. */
+  heading?: "h1" | "h2";
+}) {
   return (
     <div role="alert" class="mb-6">
       <span class="mb-4 inline-flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive">
         <Icon name="alert" class="size-5" />
       </span>
-      {/* The page heading: the receive page moves focus to `#receive h1` after each step. */}
-      <h1>{title}</h1>
+      {/* The page heading: the receive page moves focus to it after each step. */}
+      <Heading class={Heading === "h2" ? subHeading : undefined}>{title}</Heading>
       <p class={`${lede} mb-0`}>{body}</p>
     </div>
   );

@@ -7,7 +7,7 @@ export const glossary = {
   ],
   signaling: [
     "Signalering",
-    "Att skicka meddelandena för uppkopplingen mellan två webbläsare innan de når varandra. WebRTC lämnar det till appen. Fidant skickar dem via vår server, krypterade så att servern inte kan läsa eller ändra dem.",
+    "Att skicka meddelandena för uppkopplingen mellan två webbläsare innan de når varandra. WebRTC lämnar det till appen. Fidant skickar dem via vår server, krypterade så att servern inte kan läsa eller ändra dem, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
   ],
   websocket: [
     "WebSocket",
@@ -19,7 +19,7 @@ export const glossary = {
   ],
   balancer: [
     "Lastbalanserare",
-    "En tjänst som tar emot anslutningarna till en server och skickar dem vidare. Vår server står bakom en från AWS. Den dekrypterar anslutningen och ser därför vad sidorna och vår server skickar till varandra. Uppkopplingsmeddelandena förblir krypterade.",
+    "En tjänst som tar emot anslutningarna till en server och skickar dem vidare. Vår server står bakom en från AWS. Den dekrypterar anslutningen och ser därför vad sidorna och vår server skickar till varandra. Uppkopplingsmeddelandena förblir krypterade, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
   ],
   sdp: [
     "Erbjudande och svar",
@@ -63,7 +63,7 @@ export const glossary = {
   ],
   fragment: [
     "Fragment",
-    "Delen av en adress efter tecknet #. Webbläsare skickar den inte till servrar när de öppnar adressen, så det är där länken har sin hemlighet.",
+    "Delen av en adress efter tecknet #. Webbläsare skickar den inte till servrar när de öppnar adressen, så det är där länken har sin hemlighet. En förfrågningslänk har bara en publik nyckel där, och den är ingen hemlighet.",
   ],
   padme: [
     "Padmé",

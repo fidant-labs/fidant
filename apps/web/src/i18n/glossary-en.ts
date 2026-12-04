@@ -7,7 +7,7 @@ export const glossary = {
   ],
   signaling: [
     "Signaling",
-    "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them.",
+    "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them, except the sender's public key on the Ask for a file page, which isn't secret.",
   ],
   websocket: [
     "WebSocket",
@@ -19,7 +19,7 @@ export const glossary = {
   ],
   balancer: [
     "Load balancer",
-    "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted.",
+    "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted, except the sender's public key on the Ask for a file page, which is not secret.",
   ],
   sdp: [
     "Offer and answer",
@@ -63,7 +63,7 @@ export const glossary = {
   ],
   fragment: [
     "Fragment",
-    "The part of an address after the # sign. Browsers don't send it to servers when they open the address, so that is where the link keeps its secret.",
+    "The part of an address after the # sign. Browsers don't send it to servers when they open the address, so that is where the link keeps its secret. A request link keeps only a public key there, which is no secret.",
   ],
   padme: ["Padmé", "A way to round a size up so that it shows only roughly. It adds at most 12 %."],
   hmac: ["HMAC", "A checksum made with a key. Only someone who has the key can make or check it."],

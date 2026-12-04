@@ -3,11 +3,15 @@ import { test } from "node:test";
 import {
   createRestartWatch,
   endsAttempt,
+  errorProblem,
+  hostGoneAction,
   joinedAction,
   joinsAgain,
   onSocketClose,
   onSocketOpen,
+  relayRoute,
   resumeAction,
+  retriesRefusal,
   takesGate,
   takesRefusal,
 } from "./receive-guards.ts";
@@ -149,4 +153,43 @@ test("endsAttempt holds back the grace timer and a lost socket only while joinin
   assert.equal(endsAttempt({ rejoining: true }), false);
   assert.equal(endsAttempt({ rejoining: false }), true);
   assert.equal(endsAttempt({}), true);
+});
+
+test("onSocketClose parks a request's join again on a new socket, unless the page answered", () => {
+  const parked = { channelOpen: false, aborted: false, answered: false, hasToken: false };
+  assert.equal(onSocketClose({ ...parked, parked: true }), "repark");
+  assert.equal(onSocketClose({ ...parked, parked: false }), "restart");
+  assert.equal(onSocketClose({ ...parked, answered: true, parked: true }), "lost");
+});
+
+test("retriesRefusal joins again after starting, and after busy only while parked", () => {
+  assert.equal(retriesRefusal({}, "starting"), true);
+  assert.equal(retriesRefusal({ parked: true }, "busy"), true);
+  assert.equal(retriesRefusal({ parked: false }, "busy"), false);
+  for (const reason of ["unknown", "used", "drop"] as const) {
+    assert.equal(retriesRefusal({ parked: true }, reason), false, reason);
+  }
+});
+
+test("errorProblem reads bad-message to a parked join as a server from before 0074", () => {
+  assert.equal(errorProblem({ parked: true, channelOpen: false }, "bad-message"), "oldServer");
+  assert.equal(errorProblem({ parked: true, channelOpen: false }, "already-joined"), "server");
+  assert.equal(errorProblem({ parked: false, channelOpen: false }, "bad-message"), "server");
+  assert.equal(errorProblem({ channelOpen: true }, "bad-message"), undefined);
+});
+
+test("hostGoneAction parks a request again until the file arrives, and ends any other page", () => {
+  const before = { receiving: false, aborted: false };
+  assert.equal(hostGoneAction({ ...before, request: true }), "repark");
+  assert.equal(hostGoneAction({ ...before, request: false }), "end");
+  for (const request of [true, false]) {
+    assert.equal(hostGoneAction({ receiving: true, aborted: false, request }), "remember");
+    assert.equal(hostGoneAction({ receiving: true, aborted: true, request }), "end");
+  }
+});
+
+test("relayRoute reads the first relay of a pairing as the key and queues the rest until the peer", () => {
+  assert.equal(relayRoute({ awaitingKey: true, pairing: false }), "key");
+  assert.equal(relayRoute({ awaitingKey: false, pairing: true }), "queue");
+  assert.equal(relayRoute({ awaitingKey: false, pairing: false }), "peer");
 });

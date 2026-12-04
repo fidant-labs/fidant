@@ -73,6 +73,8 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/apps/slack": "/appar/slack",
   [SLACK_INSTALLED_PAGE]: "/appar/slack/installerad",
   [SLACK_NOT_INSTALLED_PAGE]: "/appar/slack/inte-installerad",
+  // The Ask for a file page keeps its short address in Swedish: a request link starts with it.
+  "/a": "/a",
 };
 
 const ENGLISH_PATHS: Readonly<Record<string, string>> = Object.fromEntries(
