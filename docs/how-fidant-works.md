@@ -800,7 +800,7 @@ A `join` from the Ask for a file page, which waits for its sender, logs `parked`
 
 `apps/web/src/ask/AskPage.tsx`, `apps/web/src/receive/ReceivePage.tsx`, `apps/web/src/lib/request-pin.ts`, `apps/web/src/lib/receive-guards.ts`, `packages/transfer/src/request.ts`, `docs/decisions/0063-send-from-ci.md`, `docs/decisions/0071-request-links-in-the-leak-model.md`, `docs/decisions/0074-held-join-for-request-pages.md`, `docs/decisions/0084-request-page.md`
 
-The Ask for a file page, at `/a` (`/sv/a` in Swedish), turns the link around: the recipient's page makes a request link and waits on it, and a sender that has the link, such as a CI job, sends a file or a shared secret to it. It is unlisted: no page links to it, its pages carry `noindex`, and it is left out of the sitemap and `llms.txt`, until the `fidant` command can answer a request (FID-645). Until then nothing released answers one, and only test code does (`apps/e2e/src/request-job.ts`, `apps/e2e/tests/request.spec.ts`).
+The Ask for a file page, at `/a` (`/sv/a` in Swedish), turns the link around: the recipient's page makes a request link and waits on it, and a sender that has the link, such as a CI job, sends a file or a shared secret to it. It is unlisted: no page links to it, its pages carry `noindex`, and it is left out of the sitemap and `llms.txt`, until the `fidant` command can answer a request (FID-645). Until then nothing released answers one; `apps/e2e/tests/request.spec.ts` answers it with the command and the send page from this repository.
 
 ```
 recipient → server     join {link, attempt, wait}           the server holds it and answers nothing
