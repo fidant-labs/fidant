@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { Aws, CfnOutput, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
@@ -17,8 +16,7 @@ import {
   siteDistributionOutput,
   zoneNames,
 } from "./config.ts";
-
-export const edgeFunctionFile = fileURLToPath(new URL("../edge/site.js", import.meta.url));
+import { edgeFunctionCode } from "./edge-code.ts";
 
 export type PagesStackProps = StackProps & { certificateIds: Record<string, string> };
 
@@ -36,7 +34,7 @@ export class PagesStack extends Stack {
       const site = zone === primaryDomain;
       // A distribution on a flat-rate plan can share neither its function nor its web ACL.
       const edge = new cloudfront.Function(this, `${name}Function`, {
-        code: cloudfront.FunctionCode.fromFile({ filePath: edgeFunctionFile }),
+        code: cloudfront.FunctionCode.fromInline(edgeFunctionCode),
         runtime: cloudfront.FunctionRuntime.JS_2_0,
       });
       const firewall = new wafv2.CfnWebACL(this, `${name}Firewall`, {

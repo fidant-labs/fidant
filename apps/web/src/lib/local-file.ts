@@ -7,7 +7,7 @@
 // with it: an answer that names the file and its size and lasts as long as the page holds the
 // file. While the hold is open, the page reads the file from that port range by range, as the
 // hash and each transfer ask for it, and never holds the whole file or builds a Blob from it
-// (decision 0077). The token in the address works once (decision 0042).
+// (decision 0083). The token in the address works once (decision 0042).
 // When the person picks another file, adds a link or starts a new send before the page took the
 // file, the page tells the command with the session token, so it stops at once instead of
 // waiting (decision 0052). Once the page took the file it lets go by aborting the hold.
@@ -114,7 +114,7 @@ export function startLocalHandoff(
   const closing = new AbortController();
   const holding = new AbortController();
   // The session token, kept while the page opens the hold and holds the file, or until the drop
-  // request is sent (decisions 0052, 0077). The handle outlives the handoff, so every end clears it.
+  // request is sent (decisions 0052, 0083). The handle outlives the handoff, so every end clears it.
   let session: string | undefined;
   let dropped = false;
   let closed = false;

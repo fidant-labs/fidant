@@ -1155,6 +1155,8 @@ test("a drop with the session token ends the handoff as dropped", async () => {
     assert.equal(reply.headers.vary, "origin");
     assert.equal(reply.headers["cache-control"], "no-store");
     assert.equal(await handoff.done, "dropped");
+    // No hold opened, so the command has nothing to warn of (decisions 0078 and 0083).
+    assert.equal(handoff.fileStarted, false);
     // Ended: neither the hold, the file nor a second drop gets anything now.
     for (const path of [HANDOFF_HOLD, HANDOFF_FILE, HANDOFF_DROP]) {
       const late = await send(handoff.port, { path, headers: { ...auth, range: "bytes=0-1" } });
@@ -1185,8 +1187,10 @@ test("a drop after the hold opened cuts it and a range on its way, and ends as d
   try {
     const session = await trade(handoff.port, handoff.token);
     const auth = { authorization: `Bearer ${session}` };
+    assert.equal(handoff.fileStarted, false);
     const hold = await openHold(handoff.port, session);
     await handoff.taken;
+    assert.equal(handoff.fileStarted, true);
     const range = read(handoff.port, session, 0, size - 1);
     while (reads < 1) {
       await delay(5);
@@ -1196,6 +1200,8 @@ test("a drop after the hold opened cuts it and a range on its way, and ends as d
     assert.equal(reply.body, "");
     // The hold closing on the drop doesn't make it "handed".
     assert.equal(await handoff.done, "dropped");
+    // The hold had opened, so the command warns of a theft (decisions 0078 and 0083).
+    assert.equal(handoff.fileStarted, true);
     await hold.closed;
     assert.equal(hold.res.complete, false);
     const cut = await range;
@@ -1266,4 +1272,42 @@ test("closing the handoff cuts the hold without ending it as handed", async () =
   await handoff.close();
   await hold.closed;
   assert.equal(await state(handoff.done), "pending");
+});
+
+test("refused after the hold opened still says the file started to go out", async () => {
+  const handoff = await start();
+  try {
+    assert.equal(handoff.fileStarted, false);
+    const { hold } = await takeFile(handoff.port, handoff.token);
+    assert.equal(handoff.fileStarted, true);
+    // Someone else, or the same holder, then sends wrong tokens until the handoff gives up.
+    for (let i = 0; i < MAX_REFUSALS; i++) {
+      const reply = await send(handoff.port, {
+        headers: { authorization: `Bearer ${newToken()}` },
+      });
+      assert.equal(reply.status, 403);
+    }
+    assert.equal(await handoff.done, "refused");
+    await hold.closed;
+    assert.equal(handoff.fileStarted, true);
+  } finally {
+    await handoff.close();
+  }
+});
+
+test("a handoff refused before any hold says the file never started", async () => {
+  const handoff = await start();
+  try {
+    const session = await trade(handoff.port, handoff.token);
+    // A range with the session token but no hold is refused without counting, and starts nothing.
+    const early = await read(handoff.port, session, 0, 1);
+    assert.equal(early.status, 403);
+    for (let i = 0; i < MAX_REFUSALS; i++) {
+      await send(handoff.port, { headers: {} });
+    }
+    assert.equal(await handoff.done, "refused");
+    assert.equal(handoff.fileStarted, false);
+  } finally {
+    await handoff.close();
+  }
 });

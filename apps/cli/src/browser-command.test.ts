@@ -39,7 +39,10 @@ async function run(
   return { code, out, err };
 }
 
-/** A handoff that ends at once as given, after the page took the file unless `taken` is false. */
+/**
+ * A handoff that ends at once as given, after the page took the file unless `taken` is false. The
+ * file started to go out exactly when the page took it: both are the hold opening (decision 0083).
+ */
 function endingWith(end: HandoffEnd, failure?: HandoffFailure, taken = true) {
   return async (options: HandoffOptions): Promise<Handoff> => ({
     port: 1234,
@@ -47,9 +50,30 @@ function endingWith(end: HandoffEnd, failure?: HandoffFailure, taken = true) {
     taken: taken ? Promise.resolve() : new Promise<void>(() => {}),
     done: Promise.resolve(end),
     failure,
+    fileStarted: taken,
     close: () => options.file.close(),
   });
 }
+
+/** A handoff that no page ever takes, so the file never starts to go out. */
+function neverEnding(onClose = () => {}) {
+  return async (options: HandoffOptions): Promise<Handoff> => ({
+    port: 1234,
+    token: "t".repeat(43),
+    // No page ever takes the file.
+    taken: new Promise<void>(() => {}),
+    done: new Promise<HandoffEnd>(() => {}),
+    failure: undefined,
+    fileStarted: false,
+    close: async () => {
+      onClose();
+      await options.file.close();
+    },
+  });
+}
+
+const LATE =
+  "fidant: no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.";
 
 test("a port it can't listen on is said in one line and closes the file", async () => {
   let file: HandoffOptions["file"] | undefined;
@@ -136,6 +160,7 @@ test("says it handed the file as soon as the page takes it, not when the page le
       taken,
       done,
       failure: undefined,
+      fileStarted: true,
       close: () => options.file.close(),
     }),
     out: (line) => out.push(line),
@@ -154,11 +179,13 @@ test("says it handed the file as soon as the page takes it, not when the page le
   assert.deepEqual(out.slice(-2), [HANDED, LET_GO]);
 });
 
-test("a drop after the page took the file says both lines and exits 1", async () => {
+test("a drop after the page took the file says both lines, warns and exits 1", async () => {
   const result = await run(endingWith("dropped"));
   assert.equal(result.code, 1);
   assert.deepEqual(result.out.slice(-1), [HANDED]);
-  assert.deepEqual(result.err, ["fidant: the send page moved on without the file; stopped."]);
+  assert.deepEqual(result.err, [
+    "fidant: the send page moved on without the file; stopped. The file had started to go out, so if you didn't choose something else on the page, someone else on this computer may have taken part of it.",
+  ]);
 });
 
 test("a name the send page would refuse is refused before anything listens", async () => {
@@ -215,7 +242,8 @@ test("each way a handoff stops says its own line and exits 1", async () => {
     ],
   ];
   for (const [end, line] of lines) {
-    const result = await run(endingWith(end));
+    // Before the page took the file, so nothing had started to go out (decision 0078).
+    const result = await run(endingWith(end, undefined, false));
     assert.equal(result.code, 1, end);
     assert.deepEqual(result.err, [line], end);
   }
@@ -224,25 +252,12 @@ test("each way a handoff stops says its own line and exits 1", async () => {
 test("no page taking the file within --wait exits 124 and closes the handoff", async () => {
   let closed = 0;
   const result = await run(
-    async (options) => ({
-      port: 1234,
-      token: "t".repeat(43),
-      // No page ever takes the file.
-      taken: new Promise<void>(() => {}),
-      done: new Promise<HandoffEnd>(() => {}),
-      failure: undefined,
-      close: async () => {
-        closed++;
-        await options.file.close();
-      },
-    }),
+    neverEnding(() => closed++),
     path,
     20,
   );
   assert.equal(result.code, 124);
-  assert.deepEqual(result.err, [
-    "fidant: no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
-  ]);
+  assert.deepEqual(result.err, [LATE]);
   assert.equal(closed, 1);
   assert.ok(!result.out.includes(HANDED));
 });
@@ -256,6 +271,7 @@ test("--wait stops counting once the page took the file", async () => {
       // The page holds the file well past --wait, then lets go of it.
       done: new Promise<HandoffEnd>((resolve) => setTimeout(() => resolve("handed"), 100)),
       failure: undefined,
+      fileStarted: true,
       close: () => options.file.close(),
     }),
     path,
@@ -264,4 +280,55 @@ test("--wait stops counting once the page took the file", async () => {
   assert.equal(result.code, 0);
   assert.deepEqual(result.err, []);
   assert.deepEqual(result.out.slice(-2), [HANDED, LET_GO]);
+});
+
+test("a handoff that ends after the file started to go out warns of a theft", async () => {
+  // Someone else on this computer may have traded the token, opened the hold, read some ranges
+  // and then ended the handoff (decisions 0078 and 0083).
+  const lines: [HandoffEnd, string][] = [
+    [
+      "dropped",
+      "fidant: the send page moved on without the file; stopped. The file had started to go out, so if you didn't choose something else on the page, someone else on this computer may have taken part of it.",
+    ],
+    [
+      "refused",
+      "fidant: too many wrong or missing tokens; stopped. The file had started to go out, so someone else on this computer may have taken part of it. Run the command again for a new address.",
+    ],
+  ];
+  for (const [end, line] of lines) {
+    const result = await run(endingWith(end, undefined, true));
+    assert.equal(result.code, 1, end);
+    assert.deepEqual(result.err, [line], end);
+  }
+});
+
+test("the other ends say the same after the file started to go out", async () => {
+  const lines: [HandoffEnd, HandoffFailure | undefined, string][] = [
+    [
+      "changed",
+      undefined,
+      "fidant: the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
+    ],
+    [
+      "reused",
+      undefined,
+      "fidant: the address was used twice, so someone else may have read it and taken the file; stopped.",
+    ],
+    [
+      "failed",
+      { during: "read", reason: "EIO" },
+      `fidant: could not read ${path} while handing it over: EIO; stopped. Run the command again.`,
+    ],
+  ];
+  for (const [end, failure, line] of lines) {
+    const result = await run(endingWith(end, failure, true));
+    assert.equal(result.code, 1, end);
+    assert.deepEqual(result.err, [line], end);
+  }
+  // Whoever opened the hold and let go of it gets the handed line, which warns already, and
+  // --wait stopped counting when the hold opened, so no late line follows a started file.
+  const handed = await run(endingWith("handed", undefined, true));
+  assert.equal(handed.code, 0);
+  assert.deepEqual(handed.err, []);
+  assert.deepEqual(handed.out.slice(1), [HANDED, LET_GO]);
 });

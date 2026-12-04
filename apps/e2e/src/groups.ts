@@ -6,6 +6,7 @@ export const groups = {
   transfer: [
     "cli-floor.spec.ts",
     "cli-handoff.spec.ts",
+    "cli-menu.spec.ts",
     "cli-relay.spec.ts",
     "cli-send.spec.ts",
     "delivery.spec.ts",
@@ -38,6 +39,18 @@ export const groups = {
 } satisfies Record<string, string[]>;
 
 export type Group = keyof typeof groups;
+
+/**
+ * The specs that ci.yml's command-compat job runs with each supported release of the `fidant`
+ * command (decision 0076). All are in the `transfer` group, which src/groups.test.ts checks.
+ * tests/cli-floor.spec.ts is left out: it answers `/command.json` itself and checks the
+ * checkout's version.
+ */
+export const commandCompatSpecs = [
+  "cli-send.spec.ts",
+  "cli-handoff.spec.ts",
+  "cli-relay.spec.ts",
+] as const;
 
 /** The group `FIDANT_E2E_GROUP` names, or undefined when it is unset or empty. Throws on any other name. */
 export const pickGroup = (name: string | undefined): Group | undefined => {

@@ -1,7 +1,10 @@
 // The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
-// sender's own browser (handoff.ts, decisions 0040, 0042, 0052 and 0077), runs while the page
+// sender's own browser (handoff.ts, decisions 0040, 0042, 0052 and 0083), runs while the page
 // holds it and turns how the handoff ended into an exit code (decision 0057). Ctrl-C ends the
-// process, and with it the server and the page's hold, with 130.
+// process, and with it the server and the page's hold, with 130. When the file had started to go
+// out, which is when the hold opened, and the handoff then ended as dropped or refused, the line
+// also warns that someone else on this computer may have taken part of it (decisions 0078 and
+// 0083).
 
 import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
@@ -116,7 +119,7 @@ export async function runBrowser(options: {
     }
   };
   // The page opening the hold is when it took the file: --wait stops counting and the command says
-  // so at once, then runs until the page lets go of the file or another end (decision 0077).
+  // so at once, then runs until the page lets go of the file or another end (decision 0083).
   void handoff.taken.then(() => {
     clearTimeout(timer);
     sayHanded();
@@ -132,6 +135,11 @@ export async function runBrowser(options: {
   const end = await Promise.race([handoff.done, late]);
   clearTimeout(timer);
   await handoff.close();
+  // Whoever opened the hold got the file's name and size, and perhaps some of its ranges, so the
+  // dropped and refused lines say so (decisions 0078 and 0083). The first sentence of each stays as
+  // it was without it. --wait stops counting when the hold opens, so the late line never follows
+  // a started file: whoever opened the hold gets the handed line, which warns already.
+  const started = handoff.fileStarted;
   switch (end) {
     case "late":
       // --wait ran out with no page taking the file: the timeout code (decision 0057).
@@ -141,7 +149,9 @@ export async function runBrowser(options: {
       );
     case "refused":
       return fail(
-        "too many wrong or missing tokens; stopped. Run the command again for a new address.",
+        started
+          ? "too many wrong or missing tokens; stopped. The file had started to go out, so someone else on this computer may have taken part of it. Run the command again for a new address."
+          : "too many wrong or missing tokens; stopped. Run the command again for a new address.",
       );
     case "changed":
       return fail(
@@ -155,14 +165,19 @@ export async function runBrowser(options: {
       );
     case "dropped":
       // The page drops the handoff when the person picks a file, adds a link or starts a new send,
-      // so the line names none of them (decision 0052).
-      return fail("the send page moved on without the file; stopped.");
+      // so the line names none of them (decision 0052). The person may have picked another file
+      // while it was on its way, so the warning allows for that (decision 0078).
+      return fail(
+        started
+          ? "the send page moved on without the file; stopped. The file had started to go out, so if you didn't choose something else on the page, someone else on this computer may have taken part of it."
+          : "the send page moved on without the file; stopped.",
+      );
     case "reused":
       return fail(
         "the address was used twice, so someone else may have read it and taken the file; stopped.",
       );
     case "handed":
-      // The hold closed: the page that took the file let go of it (decision 0077). The handed line
+      // The hold closed: the page that took the file let go of it (decision 0083). The handed line
       // came when the hold opened; said here only should that not have been seen yet.
       sayHanded();
       out("The send page let go of the file; stopped.");

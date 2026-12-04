@@ -5,7 +5,7 @@
 // first trades that token for a session token (GET /session), then opens GET /hold with the
 // session token, whose answer names the file and its size and lasts as long as the page holds the
 // file. While the hold is open, the page reads the file range by range with GET /file and one
-// `Range: bytes=a-b` (decision 0077). When the page lets go of the file, the hold's connection
+// `Range: bytes=a-b` (decision 0083). When the page lets go of the file, the hold's connection
 // closes and the handoff ends as "handed". Nothing here talks to Fidant's servers.
 //
 // When the person picks another file, adds a link or starts a new send first, the page tells the
@@ -17,6 +17,11 @@
 // else traded it, so the command stops. A request is answered only with the
 // page's origin, this server's own Host (against DNS rebinding) and the right
 // token. The server stops after a few wrong or missing tokens.
+//
+// Once the hold's answer has begun, `Handoff.fileStarted` stays true: its headers carry the file's
+// name and size, and every range comes after it. The command can then warn that whoever holds the
+// session token may have part of the file when the handoff ends as dropped or refused (decisions
+// 0078 and 0083).
 //
 // The command opens the file once and measures it then. Each range is read from that open file,
 // and cut, ending the handoff as "changed", when the file changed in between.
@@ -47,7 +52,7 @@ import { errorReason } from "./printable.ts";
 /** Wrong or missing tokens the server answers before it gives up on the handoff. */
 export const MAX_REFUSALS = 5;
 
-/** How often the hold's answer gets one byte, so no browser or proxy times it out (decision 0077). */
+/** How often the hold's answer gets one byte, so no browser or proxy times it out (decision 0083). */
 export const HEARTBEAT_MS = 30_000;
 
 /** How many bytes of the file the handoff reads at a time. */
@@ -95,7 +100,7 @@ export interface Handoff {
   /** The token in the address. It works for one GET /session only. */
   token: string;
   /**
-   * Settles once a page opened the hold, which is when it took the file (decision 0077). Never
+   * Settles once a page opened the hold, which is when it took the file (decision 0083). Never
    * settles when the handoff ends before that.
    */
   taken: Promise<void>;
@@ -106,6 +111,12 @@ export interface Handoff {
   done: Promise<HandoffEnd>;
   /** Set when the handoff ended "failed". */
   readonly failure: HandoffFailure | undefined;
+  /**
+   * True once a GET /hold with the session token got its 200, and never false again (decisions
+   * 0078 and 0083). Its headers carry the file's name and size, and ranges of the file may have
+   * followed. It settles `taken` at the same moment.
+   */
+  readonly fileStarted: boolean;
   close(): Promise<void>;
 }
 
@@ -126,7 +137,8 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   let session: string | undefined;
   let refusals = 0;
   let ended = false;
-  // The open hold, while the page holds the file, and whether one was ever opened.
+  // The open hold, while the page holds the file, and whether one was ever opened, which is
+  // when the file started to go out (decisions 0078 and 0083).
   let hold: ServerResponse | undefined;
   let held = false;
   // The ranges on their way, which every end cuts.
@@ -282,7 +294,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
   }
 
   /**
-   * The page took the file (decision 0077): the answer names it and its size and never ends while
+   * The page took the file (decision 0083): the answer names it and its size and never ends while
    * the handoff lasts. Its connection closing means the page let go of the file.
    */
   function openHold(res: ServerResponse, cors: Record<string, string>) {
@@ -419,6 +431,9 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
         done,
         get failure() {
           return failure;
+        },
+        get fileStarted() {
+          return held;
         },
         close: async () => {
           await new Promise<void>((closed) => {

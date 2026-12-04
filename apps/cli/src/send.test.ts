@@ -3,6 +3,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { MAX_LINKS } from "@fidant/protocol";
+import {
+  acceptingChannel,
+  type Fakes,
+  fakes,
+  openInfo,
+  silentChannel,
+} from "@fidant/transfer/sender-fakes";
 import {
   CHECKSUM_MISMATCH,
   RECIPIENT_OUTDATED,
@@ -10,8 +18,14 @@ import {
   SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
-import { outcomeOf, type SendOptions, type SendOutcome, type SendResult, send } from "./send.ts";
-import { acceptingChannel, type Fakes, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
+import {
+  type AddRecipient,
+  outcomeOf,
+  type SendOptions,
+  type SendOutcome,
+  type SendResult,
+  send,
+} from "./send.ts";
 
 const WAIT_MS = 60_000;
 
@@ -38,6 +52,8 @@ type Run = {
   linkId: string;
   /** Every link's ID, in the order they were added. */
   linkIds: string[];
+  /** What onReady handed out, once it has been called. */
+  add: AddRecipient | undefined;
 };
 
 /** Starts send() on the fakes and resolves once it has handed out every link. */
@@ -46,6 +62,7 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
   const links: string[] = [];
   const named: string[] = [];
   const count = Math.max(options.names?.length ?? 0, 1);
+  let add: AddRecipient | undefined;
   let linked: () => void = () => {};
   const shown = new Promise<void>((resolve) => {
     linked = resolve;
@@ -67,6 +84,10 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
     // Longer than any tick here, so a joined attempt stays connecting.
     sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
     ...options,
+    onReady(given) {
+      add = given;
+      options.onReady?.(given);
+    },
   } as SendOptions);
   await shown;
   f.open();
@@ -74,7 +95,7 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
   const linkId = linkIds[0] ?? "";
   assert.ok(linkId, "the link is hosted");
   const outcome = results.then((r) => r[0]?.outcome ?? "failed");
-  return { f, outcome, results, links, named, linkId, linkIds };
+  return { f, outcome, results, links, named, linkId, linkIds, add };
 }
 
 /** The link IDs of the last `host` the sender sent. */
@@ -395,4 +416,194 @@ test("an abort fails every recipient that has not ended", async (t) => {
     (await settledYet(r.results)) as SendResult[],
     ["Anna", "Bo", "Cy"].map((name) => ({ name, outcome: "failed" })),
   );
+});
+
+/** The `add` that onReady handed out: fails the test when there is none. */
+function adder(r: Run): AddRecipient {
+  assert.ok(r.add, "onReady handed out add");
+  return r.add;
+}
+
+test("onReady is called once, after every link is out", async () => {
+  const f = fakes();
+  const abort = new AbortController();
+  const seen: number[] = [];
+  let links = 0;
+  const results = send({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    names: ["Anna", "Bo"],
+    log() {},
+    onLink() {
+      links++;
+    },
+    onReady() {
+      seen.push(links);
+      abort.abort();
+    },
+    signal: abort.signal,
+    sender: f.seams,
+  });
+  assert.equal((await results).length, 2);
+  assert.deepEqual(seen, [2], "once, with both links out");
+});
+
+test("an onReady that throws still stops the timers and closes the sender, and send rejects with its error", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fakes();
+  const ended: string[] = [];
+  await assert.rejects(
+    send({
+      path: join(dir, "file.txt"),
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+      waitMs: WAIT_MS,
+      log() {},
+      onLink() {},
+      onEnd(name) {
+        ended.push(name);
+      },
+      onReady() {
+        throw new Error("no raw mode");
+      },
+      sender: f.seams,
+    }),
+    /no raw mode/,
+  );
+  assert.equal(f.closes(), 1, "the sender is closed");
+  t.mock.timers.tick(WAIT_MS * 2);
+  assert.deepEqual(ended, [], "the wait timers are stopped");
+});
+
+test("an added recipient gets its link, its own wait from when it is added, and is waited for", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ends: string[] = [];
+  const r = await run({
+    names: ["Anna"],
+    onEnd(name, outcome) {
+      ends.push(`${name} ${outcome}`);
+    },
+  });
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.equal(adder(r)("Bo"), "added");
+  assert.deepEqual(r.named, ["Anna", "Bo"]);
+  assert.notEqual(r.links[0], r.links[1]);
+  const [anna, bo] = hosted(r.f) as [string, string];
+  assert.equal(anna, r.linkId);
+  assert.ok(bo, "Bo's link is hosted");
+  assert.ok(!JSON.stringify(r.f.sent).includes("Bo"), "no name reaches the server");
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.equal(await settledYet(r.results), "pending", "Anna timed out, Bo has not");
+  assert.deepEqual(ends, ["Anna timeout"]);
+  assert.deepEqual(hosted(r.f), [bo], "Anna's link is removed");
+  t.mock.timers.tick(WAIT_MS / 2 - 1);
+  assert.equal(await settledYet(r.results), "pending");
+  t.mock.timers.tick(1);
+  assert.deepEqual(await settledYet(r.results), [
+    { name: "Anna", outcome: "timeout" },
+    { name: "Bo", outcome: "timeout" },
+  ]);
+  assert.deepEqual(ends, ["Anna timeout", "Bo timeout"]);
+});
+
+test("an added recipient who declines ends alone and its link is removed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const abort = new AbortController();
+  const r = await run({ names: ["Anna"], signal: abort.signal });
+  assert.equal(adder(r)("Bo"), "added");
+  const bo = hosted(r.f)[1] as string;
+  const peer = await r.f.join(bo, ATTEMPT);
+  const secret = new URL(r.links[1] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 0, "decline"), openInfo());
+  while (hosted(r.f).includes(bo)) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(hosted(r.f), [r.linkId]);
+  assert.equal(await settledYet(r.results), "pending", "Anna goes on");
+  abort.abort();
+  assert.deepEqual(await settledYet(r.results), [
+    { name: "Anna", outcome: "failed" },
+    { name: "Bo", outcome: "declined" },
+  ]);
+});
+
+test("a recipient can be added after another has ended, and keeps the run going", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = await run({ names: ["Anna", "Cy"] });
+  const peer = await r.f.join(r.linkId, ATTEMPT);
+  const secret = new URL(r.links[0] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 0, "decline"), openInfo());
+  while (hosted(r.f).includes(r.linkId)) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.equal(adder(r)("Bo"), "added");
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.equal(await settledYet(r.results), "pending", "Cy timed out, Bo has not");
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.deepEqual(await settledYet(r.results), [
+    { name: "Anna", outcome: "declined" },
+    { name: "Cy", outcome: "timeout" },
+    { name: "Bo", outcome: "timeout" },
+  ]);
+});
+
+test("add answers ended once every recipient has ended, and adds nobody", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const r = await run({ names: ["Anna"] });
+  const add = adder(r);
+  t.mock.timers.tick(WAIT_MS);
+  assert.deepEqual(await settledYet(r.results), [{ name: "Anna", outcome: "timeout" }]);
+  const hosts = r.f.sent.filter((m) => m.t === "host").length;
+  assert.equal(add("Bo"), "ended");
+  assert.deepEqual(r.named, ["Anna"], "no link handed out");
+  assert.equal(r.f.sent.filter((m) => m.t === "host").length, hosts, "nothing hosted");
+});
+
+test("add answers ended once the run is aborted", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const abort = new AbortController();
+  const r = await run({ names: ["Anna"], signal: abort.signal });
+  abort.abort();
+  assert.equal(adder(r)("Bo"), "ended");
+  assert.deepEqual(await settledYet(r.results), [{ name: "Anna", outcome: "failed" }]);
+  assert.deepEqual(r.named, ["Anna"]);
+});
+
+test("add answers full when the sender can add no more links, and tracks nobody", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const abort = new AbortController();
+  const names = Array.from({ length: MAX_LINKS }, (_, i) => `R${i}`);
+  const r = await run({ names, signal: abort.signal });
+  assert.equal(adder(r)("Bo"), "full");
+  assert.equal(r.links.length, MAX_LINKS, "no link handed out");
+  abort.abort();
+  const results = (await settledYet(r.results)) as SendResult[];
+  assert.deepEqual(
+    results,
+    names.map((name) => ({ name, outcome: "failed" })),
+  );
+});
+
+test("onReady is not called when the run is aborted before the links go out", async () => {
+  const f = fakes();
+  const abort = new AbortController();
+  abort.abort();
+  let ready = 0;
+  await send({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    names: ["Anna"],
+    log() {},
+    onLink() {},
+    onReady() {
+      ready++;
+    },
+    signal: abort.signal,
+    sender: f.seams,
+  });
+  assert.equal(ready, 0);
 });

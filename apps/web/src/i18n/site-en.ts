@@ -330,6 +330,15 @@ export const en = {
       "Send a file to yourself, open the link on your phone and watch it arrive. It takes about a minute.",
     tryCta: "Send a file to yourself",
     trySecret: "Or share a secret",
+    appsHeading: "Also from Slack and your terminal",
+    apps: [
+      ["Slack", "Start a send or share a secret from a Slack conversation.", "/apps/slack"],
+      [
+        "The fidant command",
+        "Send a file or a secret from a terminal on your own computer.",
+        "/apps/cli",
+      ],
+    ] as ReadonlyArray<readonly [string, string, string]>,
   },
   how: {
     title: "How it works",
