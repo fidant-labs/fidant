@@ -140,8 +140,8 @@ export const namePlaceholder = "<name>";
  * and 0070), so the first exact copy of each of `links` there is replaced with `linkPlaceholder`
  * before the scan. A second copy, or a link's secret on its own anywhere, is still found. stderr
  * is never masked for links. The command writes its `--to` names to stdout and stderr, and only
- * there (decision 0070), so every copy of each of `names` is replaced with `namePlaceholder` in
- * both, after the links. A watched name then fails the check anywhere else it appears.
+ * there (decisions 0070 and 0077), so every copy of each of `names` is replaced with
+ * `namePlaceholder` in both, after the links. A watched name then fails the check anywhere else.
  * A final newline ends the last line rather than starting an empty one.
  */
 export function commandOutputCaptures(
