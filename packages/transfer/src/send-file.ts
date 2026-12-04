@@ -82,11 +82,26 @@ export type FrameChannel = Pick<
   | "removeEventListener"
 > & { send(data: Uint8Array<ArrayBuffer>): void };
 
+/**
+ * What sendFile and hashFile read a file through: a File or Blob fits, and so
+ * does anything else that hands out byte ranges the same way, such as the send
+ * page's reader for a file the `fidant` command hands over (0077). The core
+ * reads the file only through `slice(start, end).arrayBuffer()`, and every call
+ * it makes has 0 <= start < end <= size; the source may rely on that. It never
+ * asks for an empty range: an empty file is never sliced.
+ */
+export type FileSource = {
+  readonly name: string;
+  readonly type: string;
+  readonly size: number;
+  slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
+};
+
 export type SendFileOptions = {
   channel: FrameChannel;
   /** From PeerOpenInfo. Every frame is checked against it. */
   maxMessageSize: number;
-  file: Blob & { readonly name: string; readonly type: string };
+  file: FileSource;
   /** The sender's own name for the recipient to see, or "". Travels only inside META. */
   from: string;
   /** The recipient's link secret. */
@@ -447,7 +462,10 @@ export function yieldToPage(): Promise<void> {
  * page stays responsive. Rejects with `signal.reason` if `signal` aborts (for
  * example because a different file was chosen).
  */
-export async function hashFile(file: Blob, signal?: AbortSignal): Promise<Uint8Array> {
+export async function hashFile(
+  file: Pick<FileSource, "size" | "slice">,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
   const hash = new Sha256();
   for (let offset = 0; offset < file.size; offset += HASH_SLICE_BYTES) {
     signal?.throwIfAborted();

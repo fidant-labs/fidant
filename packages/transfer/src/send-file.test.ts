@@ -28,6 +28,7 @@ import { DEFAULT_MAX_MESSAGE_SIZE } from "./peer.ts";
 import {
   anySignal,
   anySignalFallback,
+  type FileSource,
   type FrameChannel,
   HASH_SLICE_BYTES,
   hashFile,
@@ -561,6 +562,82 @@ test("hashFile stops when aborted", async () => {
   const controller = new AbortController();
   controller.abort(new Error("other file"));
   await assert.rejects(hashFile(new Blob([new Uint8Array(10)]), controller.signal), /other file/);
+});
+
+/**
+ * A file that is not a Blob: it hands out copies of `bytes` the way the send
+ * page's reader for a handed file does, and fails the test on a range outside
+ * the file, an empty one or one that runs backwards.
+ */
+function plainSource(bytes: Uint8Array, name = "report.bin") {
+  const ranges: [number, number][] = [];
+  const source: FileSource = {
+    name,
+    type: "application/octet-stream",
+    size: bytes.length,
+    slice(start, end) {
+      assert.ok(Number.isInteger(start) && Number.isInteger(end), `range ${start}-${end}`);
+      assert.ok(0 <= start && start < end && end <= bytes.length, `range ${start}-${end}`);
+      ranges.push([start, end]);
+      return { arrayBuffer: async () => bytes.slice(start, end).buffer };
+    },
+  };
+  return { source, ranges };
+}
+
+test("hashFile reads a source that is not a Blob to the same hash as a Blob", async () => {
+  for (const size of [0, 1, HASH_SLICE_BYTES - 1, HASH_SLICE_BYTES, 2 * HASH_SLICE_BYTES + 7]) {
+    const bytes = new Uint8Array(randomBytes(size));
+    const { source, ranges } = plainSource(bytes);
+    const digest = await hashFile(source);
+    assert.deepEqual(digest, await hashFile(new Blob([bytes as Uint8Array<ArrayBuffer>])));
+    assert.deepEqual(digest, sha256(bytes), `size ${size}`);
+    assert.equal(ranges.length, Math.ceil(size / HASH_SLICE_BYTES), `size ${size}`);
+  }
+});
+
+test("sendFile sends a source that is not a Blob as it sends a Blob", async () => {
+  const c = MAX_CHUNK_BYTES;
+  for (const size of [0, 1, c - 1, c, 3 * c + 7]) {
+    const bytes = new Uint8Array(randomBytes(size));
+    const sent: { meta: FileMeta | undefined; bytes: number; chunks: number }[] = [];
+    for (const kind of ["blob", "plain"] as const) {
+      const { secret } = createLink("https://localhost");
+      const fake = fakeChannel(secret, "accept");
+      const o = options(fake.channel, secret, bytes);
+      const plain = plainSource(bytes);
+      const file = kind === "plain" ? plain.source : o.value.file;
+      const result = await sendFile({ ...o.value, file });
+      await fake.done();
+      assert.deepEqual(result, { type: "receipt", match: true }, `${kind}, size ${size}`);
+      assert.equal(fake.received.bytes, size);
+      sent.push({
+        meta: fake.received.meta,
+        bytes: fake.received.bytes,
+        chunks: fake.received.chunkFrames.length,
+      });
+      if (kind === "plain") {
+        assert.equal(plain.ranges.length, Math.ceil(size / c), `size ${size}`);
+      }
+    }
+    assert.deepEqual(sent[1], sent[0], `size ${size}`);
+  }
+});
+
+test("sendFile resumed from ACCEPT's offset reads a plain source only from there", async () => {
+  const c = MAX_CHUNK_BYTES;
+  const bytes = new Uint8Array(randomBytes(3 * c + 7));
+  const offset = 2 * c;
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "accept", { offset, held: bytes.subarray(0, offset) });
+  const o = options(fake.channel, secret, bytes);
+  const plain = plainSource(bytes);
+  const result = await sendFile({ ...o.value, file: plain.source });
+  assert.deepEqual(result, { type: "receipt", match: true });
+  assert.deepEqual(plain.ranges, [
+    [2 * c, 3 * c],
+    [3 * c, 3 * c + 7],
+  ]);
 });
 
 test("the sender refuses a connection too small for the smallest chunk a recipient accepts", async () => {
