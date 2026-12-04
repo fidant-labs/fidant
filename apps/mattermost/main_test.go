@@ -1,13 +1,17 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -31,8 +35,12 @@ type fake struct {
 	kv         map[string][]byte
 	expiry     map[string]int64
 	kvFails    bool
+	interfere  int
 	registered []*model.Command
 	rejects    string
+	denied     bool
+	postFails  bool
+	posts      []*model.Post
 	calls      []string
 }
 
@@ -107,6 +115,13 @@ func (f *fake) KVSetWithOptions(key string, value []byte, options model.PluginKV
 	if f.kvFails {
 		return false, model.NewAppError("KVSetWithOptions", "down", nil, "", 500)
 	}
+	if options.OldValue != nil && f.interfere > 0 {
+		f.interfere--
+		var g grant
+		_ = json.Unmarshal(f.kv[key], &g)
+		g.Links = append(g.Links, strings.Repeat("Z", 22))
+		f.kv[key], _ = json.Marshal(g)
+	}
 	current, ok := f.kv[key]
 	if (options.OldValue == nil && ok) || (options.OldValue != nil && string(current) != string(options.OldValue)) {
 		return false, nil
@@ -114,6 +129,23 @@ func (f *fake) KVSetWithOptions(key string, value []byte, options model.PluginKV
 	f.kv[key] = value
 	f.expiry[key] = options.ExpireInSeconds
 	return true, nil
+}
+
+func (f *fake) HasPermissionToChannel(user, channel string, permission *model.Permission) bool {
+	f.record("HasPermissionToChannel", user, channel, permission.Id)
+	if permission != model.PermissionCreatePost {
+		f.t.Errorf("checked %s, want create_post", permission.Id)
+	}
+	return !f.denied
+}
+
+func (f *fake) CreatePost(post *model.Post) (*model.Post, *model.AppError) {
+	f.record("CreatePost", post)
+	if f.postFails {
+		return nil, model.NewAppError("CreatePost", "down", nil, "", 500)
+	}
+	f.posts = append(f.posts, post)
+	return post, nil
 }
 
 func newPlugin(api plugin.API) *Plugin {
@@ -434,7 +466,7 @@ func TestThePluginImplementsOnlyItsHooks(t *testing.T) {
 			got = append(got, m.Name)
 		}
 	}
-	if want := []string{"ExecuteCommand", "OnActivate"}; !slices.Equal(got, want) {
+	if want := []string{"ExecuteCommand", "OnActivate", "ServeHTTP"}; !slices.Equal(got, want) {
 		t.Errorf("methods %v, want %v", got, want)
 	}
 }
@@ -492,5 +524,239 @@ func TestNoNetworkRequestAndNoLogLine(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+func send(p *Plugin, method, path, user, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	if user != "" {
+		r.Header.Set("Mattermost-User-Id", user)
+	}
+	w := httptest.NewRecorder()
+	p.ServeHTTP(&plugin.Context{}, w, r)
+	return w
+}
+
+func issued(t *testing.T, f *fake, user string) string {
+	t.Helper()
+	_, token, _, _ := decodeTarget(t, targetOf(t, run(t, newPlugin(f), user, "town", "/fidant")))
+	return token
+}
+
+var (
+	linkID = strings.Repeat("A", 21) + "Q"
+	secret = strings.Repeat("A", 42) + "Q"
+)
+
+func TestAPostGoesOutOnceAsTheUserWithTheFixedLine(t *testing.T) {
+	for lang, line := range map[string]string{"en": words["en"].Line, "sv": words["sv"].Line} {
+		f := newFake(t)
+		token := issued(t, f, "alice")
+		var g grant
+		_ = json.Unmarshal(f.kv[token], &g)
+		g.Until -= 20 * 60
+		f.kv[token], _ = json.Marshal(g)
+		w := send(newPlugin(f), "POST", "/post", "alice", token+"."+lang+"."+linkID+"."+secret)
+		if w.Code != 200 || w.Body.String() != words[lang].Posted || w.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+			t.Fatalf("%s: %d %q", lang, w.Code, w.Body)
+		}
+		want := &model.Post{UserId: "alice", ChannelId: "town", RootId: "root", Message: line + "\nhttps://fidant.se/r/" + linkID + "#" + secret}
+		if len(f.posts) != 1 || !reflect.DeepEqual(f.posts[0], want) {
+			t.Errorf("%s: posted %v, want %v", lang, f.posts, want.Message)
+		}
+		g = grant{}
+		_ = json.Unmarshal(f.kv[token], &g)
+		if !slices.Equal(g.Links, []string{linkID}) || f.expiry[token] < 10*60-5 || f.expiry[token] > 10*60 {
+			t.Errorf("%s: stored %s for %ds", lang, f.kv[token], f.expiry[token])
+		}
+		if w := send(newPlugin(f), "POST", "/post", "alice", token+"."+lang+"."+linkID+"."+secret); w.Code != 409 || w.Body.String() != words[lang].Again || len(f.posts) != 1 {
+			t.Errorf("%s: the same link again got %d %q", lang, w.Code, w.Body)
+		}
+	}
+}
+
+func TestTheM1VectorsMessages(t *testing.T) {
+	for name, v := range vectors(t) {
+		f := newFake(t)
+		f.kv[v.Token], _ = json.Marshal(grant{User: "alice", Channel: "town", Until: time.Now().Unix() + 60, Links: []string{}})
+		w := send(newPlugin(f), "POST", "/post", "alice", v.Fragment)
+		if w.Code != 200 || len(f.posts) != 1 || f.posts[0].Message != v.Message {
+			t.Errorf("%s: %d, posted %+v, want %q", name, w.Code, f.posts, v.Message)
+		}
+	}
+}
+
+func TestATokenPostsAfterARestart(t *testing.T) {
+	f := newFake(t)
+	token := issued(t, f, "alice")
+	if w := send(newPlugin(f), "POST", "/post", "alice", token+".en."+linkID+"."+secret); w.Code != 200 || len(f.posts) != 1 {
+		t.Fatalf("a new Plugin on the same store got %d", w.Code)
+	}
+}
+
+func TestALostCompareAndSetIsRetried(t *testing.T) {
+	f := newFake(t)
+	token := issued(t, f, "alice")
+	f.interfere = 2
+	if w := send(newPlugin(f), "POST", "/post", "alice", token+".en."+linkID+"."+secret); w.Code != 200 || len(f.posts) != 1 {
+		t.Fatalf("after two lost writes got %d", w.Code)
+	}
+	var g grant
+	_ = json.Unmarshal(f.kv[token], &g)
+	if z := strings.Repeat("Z", 22); !slices.Equal(g.Links, []string{z, z, linkID}) {
+		t.Errorf("links %v", g.Links)
+	}
+
+	f = newFake(t)
+	token = issued(t, f, "alice")
+	f.interfere = 3
+	w := send(newPlugin(f), "POST", "/post", "alice", token+".sv."+linkID+"."+secret)
+	if w.Code != 500 || w.Body.String() != words["sv"].Failed || len(f.posts) != 0 {
+		t.Errorf("after three lost writes got %d %q and %d posts", w.Code, w.Body, len(f.posts))
+	}
+}
+
+func TestAFailedPostStillCounts(t *testing.T) {
+	f := newFake(t)
+	token := issued(t, f, "alice")
+	f.postFails = true
+	body := token + ".en." + linkID + "." + secret
+	if w := send(newPlugin(f), "POST", "/post", "alice", body); w.Code != 500 || w.Body.String() != words["en"].Failed {
+		t.Fatalf("got %d %q", w.Code, w.Body)
+	}
+	f.postFails = false
+	if w := send(newPlugin(f), "POST", "/post", "alice", body); w.Code != 409 || len(f.posts) != 0 {
+		t.Errorf("the link again got %d", w.Code)
+	}
+}
+
+func TestEveryRefusalWritesNothing(t *testing.T) {
+	good := func(token string) string { return token + ".sv." + linkID + "." + secret }
+	links := func(n int) []string {
+		out := []string{}
+		for i := range n {
+			out = append(out, strings.Repeat(string(rune('B'+i)), 21)+"A")
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name, user, lang string
+		body             func(token string) string
+		row              func(g *grant)
+		denied, kvFails  bool
+		status           int
+		text             func(t texts) string
+	}{
+		{name: "no user", lang: "sv", body: good, status: 401, text: func(t texts) string { return t.SignIn }},
+		{name: "another user", user: "bertil", lang: "sv", body: good, status: 410, text: func(t texts) string { return t.Gone }},
+		{name: "unknown token", user: "alice", lang: "sv", body: func(string) string { return good(strings.Repeat("B", 26)) }, status: 410, text: func(t texts) string { return t.Gone }},
+		{name: "expired", user: "alice", lang: "sv", body: good, row: func(g *grant) { g.Until = time.Now().Unix() }, status: 410, text: func(t texts) string { return t.Gone }},
+		{name: "a sixth post", user: "alice", lang: "sv", body: good, row: func(g *grant) { g.Links = links(5) }, status: 429, text: func(t texts) string { return t.Over }},
+		{name: "already posted", user: "alice", lang: "en", body: func(token string) string { return token + ".en." + linkID + "." + secret }, row: func(g *grant) { g.Links = append(links(4), linkID) }, status: 409, text: func(t texts) string { return t.Again }},
+		{name: "no permission", user: "alice", lang: "sv", body: good, denied: true, status: 403, text: func(t texts) string { return t.Denied }},
+		{name: "store down", user: "alice", lang: "en", body: func(token string) string { return token + ".en." + linkID + "." + secret }, kvFails: true, status: 500, text: func(t texts) string { return t.Failed }},
+		{name: "empty", user: "alice", lang: "en", body: func(string) string { return "" }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "another language", user: "alice", lang: "en", body: func(token string) string { return token + ".de." + linkID + "." + secret }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "a lowercase token", user: "alice", lang: "sv", body: func(token string) string { return good(strings.ToLower(token)) }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "a short token", user: "alice", lang: "sv", body: func(token string) string { return good(token[1:]) }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "a short link ID", user: "alice", lang: "sv", body: func(token string) string { return token + ".sv." + linkID[1:] + "." + secret }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "a long secret", user: "alice", lang: "sv", body: func(token string) string { return good(token) + "A" }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "a link ID that isn't canonical", user: "alice", lang: "sv", body: func(token string) string { return token + ".sv." + linkID[:21] + "B." + secret }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "a secret that isn't canonical", user: "alice", lang: "sv", body: func(token string) string { return token + ".sv." + linkID + "." + secret[:42] + "B" }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "an extra field", user: "alice", lang: "sv", body: func(token string) string { return good(token) + ".x" }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "a line break", user: "alice", lang: "sv", body: func(token string) string { return good(token) + "\n" }, status: 400, text: func(t texts) string { return t.Bad }},
+		{name: "a whole link", user: "alice", lang: "en", body: func(token string) string { return token + ".en.https://evil.example/r/" + linkID + "#" + secret }, status: 400, text: func(t texts) string { return t.Bad }},
+	} {
+		f := newFake(t)
+		token := issued(t, f, "alice")
+		if c.row != nil {
+			var g grant
+			_ = json.Unmarshal(f.kv[token], &g)
+			c.row(&g)
+			f.kv[token], _ = json.Marshal(g)
+		}
+		before := maps.Clone(f.kv)
+		f.denied, f.kvFails = c.denied, c.kvFails
+		w := send(newPlugin(f), "POST", "/post", c.user, c.body(token))
+		if w.Code != c.status || w.Body.String() != c.text(words[c.lang]) {
+			t.Errorf("%s: %d %q, want %d %q", c.name, w.Code, w.Body, c.status, c.text(words[c.lang]))
+		}
+		if !maps.EqualFunc(before, f.kv, func(a, b []byte) bool { return string(a) == string(b) }) || len(f.posts) != 0 {
+			t.Errorf("%s: wrote %d rows and %d posts", c.name, len(f.kv), len(f.posts))
+		}
+	}
+}
+
+type endless struct{ read int }
+
+func (e *endless) Read(p []byte) (int, error) {
+	if e.read > 1<<20 {
+		return 0, io.EOF
+	}
+	for i := range p {
+		p[i] = 'A'
+	}
+	e.read += len(p)
+	return len(p), nil
+}
+
+func TestTheBodyIsReadOnlyUpToItsCap(t *testing.T) {
+	f := newFake(t)
+	body := &endless{}
+	r := httptest.NewRequest("POST", "/post", body)
+	r.Header.Set("Mattermost-User-Id", "alice")
+	w := httptest.NewRecorder()
+	newPlugin(f).ServeHTTP(&plugin.Context{}, w, r)
+	if w.Code != 400 || body.read > maxBody+1 || len(f.calls) != 0 {
+		t.Errorf("got %d after reading %d bytes", w.Code, body.read)
+	}
+}
+
+func TestOnlyPostToPostIsServed(t *testing.T) {
+	f := newFake(t)
+	for _, c := range []struct {
+		method, path string
+		status       int
+	}{
+		{"GET", "/", 404}, {"POST", "/post/", 404}, {"GET", "/post.js", 404}, {"POST", "/Post", 404},
+		{"PUT", "/post", 405}, {"DELETE", "/post", 405}, {"HEAD", "/post", 405},
+	} {
+		w := send(newPlugin(f), c.method, c.path, "alice", "")
+		if w.Code != c.status || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s %s: %d with %v", c.method, c.path, w.Code, w.Header())
+		}
+		if c.status == 405 && w.Header().Get("Allow") != "GET, POST" {
+			t.Errorf("%s %s: Allow %q", c.method, c.path, w.Header().Get("Allow"))
+		}
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("calls %v", f.calls)
+	}
+}
+
+func TestThePageAllowsOnlyItsOwnScript(t *testing.T) {
+	f := newFake(t)
+	w := send(newPlugin(f), "GET", "/post", "", "")
+	script, err := os.ReadFile("page.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(script)
+	want := http.Header{
+		"Content-Security-Policy": {"default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"},
+		"Referrer-Policy":         {"no-referrer"},
+		"Cache-Control":           {"no-store"},
+		"X-Content-Type-Options":  {"nosniff"},
+		"Content-Type":            {"text/html; charset=utf-8"},
+	}
+	if w.Code != 200 || !reflect.DeepEqual(w.Header(), want) {
+		t.Errorf("%d with %v, want %v", w.Code, w.Header(), want)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "<script>"+string(script)+"</script>") || strings.Count(body, "<script") != 1 {
+		t.Errorf("page %q doesn't hold page.js as its one script", body)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("serving the page called %v", f.calls)
 	}
 }

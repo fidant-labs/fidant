@@ -3,12 +3,28 @@
     "line": "Open this link now. It works once, and only while the sender's Fidant page is open.",
     "secret": "Share a secret with Fidant:",
     "file": "Send a file with Fidant:",
-    "warning": "Never type a secret, a file name or a link after the command."
+    "warning": "Never type a secret, a file name or a link after the command.",
+    "posted": "Posted. You can close this tab.",
+    "signIn": "Sign in to Mattermost in this browser, then reload this page.",
+    "bad": "This page's address isn't one Fidant makes. Copy the link on Fidant's page instead.",
+    "denied": "You can't post in that conversation. Copy the link on Fidant's page instead.",
+    "again": "This link is already posted.",
+    "gone": "This command has ended or isn't yours. Run it again in Mattermost.",
+    "over": "This command takes no more posts. Copy the link on Fidant's page instead.",
+    "failed": "Mattermost didn't take the post. Copy the link on Fidant's page instead."
   },
   "sv": {
     "line": "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.",
     "secret": "Dela en hemlighet med Fidant:",
     "file": "Skicka en fil med Fidant:",
-    "warning": "Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot."
+    "warning": "Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot.",
+    "posted": "Postat. Du kan stänga fliken.",
+    "signIn": "Logga in i Mattermost i den här webbläsaren och ladda sedan om sidan.",
+    "bad": "Sidans adress är inte en som Fidant gör. Kopiera länken på Fidants sida i stället.",
+    "denied": "Du kan inte posta i den konversationen. Kopiera länken på Fidants sida i stället.",
+    "again": "Länken är redan postad.",
+    "gone": "Kommandot har tagit slut eller är inte ditt. Kör det igen i Mattermost.",
+    "over": "Kommandot tar inte emot fler inlägg. Kopiera länken på Fidants sida i stället.",
+    "failed": "Mattermost tog inte emot inlägget. Kopiera länken på Fidants sida i stället."
   }
 }
