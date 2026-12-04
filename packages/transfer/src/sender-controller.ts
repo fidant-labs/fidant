@@ -27,7 +27,8 @@
 //   waits for both people to confirm it. "email" lets `add` ask the server to email a link,
 //   and reports the server's `hello` (`hello`). "reset" lets `reset` clear the list.
 //   "outdated-refusal" refuses the joiner of an attempt that ended on another frame version
-//   with "drop" at its join deadline, while its link is still hosted.
+//   with "drop" at its join deadline, while its link is still hosted. "handoff" lets `fileLost`
+//   stop every link that hasn't got a file another program handed the sender and then lost.
 //
 // Seams: `createPeer`, `rtc`, `setupTimeoutMs` and `rehostAfterMs`. Browser-neutral: no Node
 // module and no DOM-only global.
@@ -72,6 +73,7 @@ export const ALL_CAPABILITIES = [
   "email",
   "reset",
   "outdated-refusal",
+  "handoff",
 ] as const;
 export type Capability = (typeof ALL_CAPABILITIES)[number];
 
@@ -95,6 +97,7 @@ export const ACTION_CAPABILITY = {
   timeout: null,
   left: null,
   "server-lost": null,
+  "file-lost": "handoff",
   "resume-refused": null,
   "turn-up": null,
   stalled: null,
@@ -197,6 +200,11 @@ export type SenderController = {
   setRelay(allowed: boolean): void;
   /** Clears the list, closing every active connection, and goes back to the relay it was made with. Needs "reset". */
   reset(): void;
+  /**
+   * The file another program handed the sender can't be read any more: every link that hasn't got
+   * it fails and is no longer hosted. Needs "handoff".
+   */
+  fileLost(): void;
   /** Ends every connection but keeps the signaling client open, as the page does before the back-forward cache. */
   closeConnections(): void;
   /** The sender's own verdict on a link's safety number; does nothing without an open check. */
@@ -810,6 +818,12 @@ export function createSenderController(options: SenderControllerOptions): Sender
       if (state === before) {
         host();
       }
+    },
+    fileLost() {
+      if (!options.capabilities.includes("handoff")) {
+        throw new Error("a lost handed file needs the handoff capability");
+      }
+      dispatch({ type: "file-lost" });
     },
     reset() {
       if (!options.capabilities.includes("reset")) {

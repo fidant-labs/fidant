@@ -1,13 +1,19 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { closeCodes, closed, expectRecorded, framesOf, startMenu } from "../src/command.ts";
-import { canaryFile, expect } from "../src/fixtures.ts";
+import { canaryFile, expect, makeName } from "../src/fixtures.ts";
 import { commandOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
 import { serverStdoutLog } from "../src/paths.ts";
 import { reportedPaths, sizeOf } from "../src/relay.ts";
-import { maskError, type Terminal, withoutKey } from "../src/terminal.ts";
+import {
+  maskError,
+  shellQuote,
+  type Terminal,
+  type TerminalEnded,
+  withoutKey,
+} from "../src/terminal.ts";
 import { download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file>` command's menu, run in a pseudo-terminal (src/terminal.ts), over the direct
@@ -23,12 +29,20 @@ import { download, sha256Hex, test } from "../src/transfer.ts";
 // Its stderr, kept out of the terminal (src/terminal.ts), is scanned with nothing masked. The
 // screen holds the link with its key, so no check prints the screen or the transcript, and a
 // failure's message is printed with the key masked.
+//
+// The last test runs `fidant <file> --to <name> --print-links` with no menu: stdin and stderr on
+// the terminal and stdout in a file, so + adds a recipient on a Name: line (decision 0080). Its
+// transcript is then the command's stderr, names and status lines but never a link, and is
+// scanned with only the names masked. A last one checks that + is off with stderr in a file or
+// the command in the background, and scans the stderr and transcript of each the same way.
 
 /** The types the command may send, for the shape check of the recording proxy. */
 const sends = ["host", "relay", "refuse", "path"] as const;
 
 const down = "\x1b[B";
 const enter = "\r";
+/** What the command writes to erase the Name: line (apps/cli/src/name-line.ts). */
+const eraseLine = "\r\x1b[K";
 
 test("the fidant menu sends a file over the direct route", async ({
   demo,
@@ -137,6 +151,190 @@ test("the fidant menu sends a file over the direct route", async ({
       // The command's stderr, never masked (decision 0049).
       leaks.capture(commandOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
     }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// + reads keys only with --to names and stdin and stderr on a terminal in its foreground
+// (apps/cli/src/main.ts), so the wrap line keeps stderr on the terminal. The same name is refused,
+// Esc adds nothing, and a new name gets its own link, printed on stdout after the first. Bo
+// downloads; Anna only opens her link, so the run goes on until Ctrl-C ends it as SIGINT does,
+// with 130.
+test("+ adds a recipient while --print-links runs in a terminal", async ({
+  demo,
+  leaks,
+  canary,
+  baseURL,
+  observed,
+  recordingProxy,
+}) => {
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 28 }));
+  const anna = makeName(leaks, canary, "Anna");
+  const bo = makeName(leaks, canary, "Bo");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const out = join(dir, "links.tsv");
+  let keys: Terminal | undefined;
+  /** The stdout file's `name<TAB>link` lines, split at the tab; none before it exists. */
+  const lines = async () =>
+    (await readFile(out, "utf8").catch(() => ""))
+      .split("\n")
+      .filter(Boolean)
+      .map((row) => row.split("\t") as [string, string]);
+  const names = async () => (await lines()).map(([name]) => name);
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("command", { sends });
+    keys = startMenu(proxy.origin, proxy.cert, path, {
+      args: ["--print-links"],
+      to: [anna],
+      wrap: `exec "$@" >${shellQuote(out)}`,
+    });
+    const terminal = keys;
+    // What the command wrote to its terminal since `mark`, as sent.
+    const since = (mark: number) => () => terminal.output().slice(mark);
+
+    // Logged in the turn that switches the terminal to raw mode, after Anna's line is out, so
+    // keys typed now arrive as keys.
+    await keys.waitFor(/or press \+ to add another/);
+    expect(await names(), "Anna's line").toEqual([anna]);
+
+    // + opens the Name: line; Esc erases it and adds nothing.
+    let mark = keys.output().length;
+    await keys.press("+");
+    await expect.poll(since(mark)).toContain("Name: ");
+    mark = keys.output().length;
+    await keys.press("\x1b");
+    await expect.poll(since(mark)).toBe(eraseLine);
+
+    // Anna's name is taken: refused, and the line stays open with it.
+    mark = keys.output().length;
+    await keys.press(`+${anna}${enter}`);
+    await expect.poll(since(mark)).toMatch(/already has a link[\s\S]*Name: \S+$/);
+    expect(await names(), "nothing added").toEqual([anna]);
+
+    // Esc, then Bo: a link of its own, on its own line after Anna's.
+    mark = keys.output().length;
+    await keys.press("\x1b");
+    await expect.poll(since(mark)).toBe(eraseLine);
+    await keys.press(`+${bo}${enter}`);
+    await keys.waitFor(new RegExp(`${bo}: link printed`));
+    expect(await names(), "one line per name, Anna's first").toEqual([anna, bo]);
+    const [annaLink, boLink] = (await lines()).map(([, printed]) => {
+      const link = new URL(printed);
+      expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
+      leaks.watchKey("link secret from the command", link.hash.slice(1));
+      return link;
+    }) as [URL, URL];
+    expect(boLink.pathname, "each name has its own link").not.toBe(annaLink.pathname);
+
+    // Bo downloads the file; Anna is offered it and leaves it, so the run goes on.
+    const recipient = await demo.open("bo");
+    await recipient.goto(new URL(boLink.pathname + boLink.hash, baseURL).href);
+    const bytes = await download(recipient, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+    await keys.waitFor(new RegExp(`${bo}: delivered`));
+    const waiting = await demo.open("anna");
+    await waiting.goto(new URL(annaLink.pathname + annaLink.hash, baseURL).href);
+    await expect(waiting.getByText(file.name)).toBeVisible();
+
+    // Ctrl-C ends the run as SIGINT does: 128 + 2.
+    await keys.press("\x03");
+    expect((await keys.exited).code).toBe(130);
+
+    await expect
+      .poll(async () => closed(await observed("command").records(), proxy.origin))
+      .toBe(true);
+    const records = await observed("command").records();
+    // One close frame, 1000: the command closed its socket before it exited.
+    expect(closeCodes(records, proxy.origin)).toEqual([1000]);
+    expectRecorded(records, proxy.origin);
+  } catch (error) {
+    // The transcript holds no link, but a failed goto or expect may quote one, or a name.
+    maskError(error, "", [anna, bo, file.name]);
+    throw error;
+  } finally {
+    if (keys) {
+      const ended = await keys.kill();
+      const stdout = await readFile(out, "utf8").catch(() => "");
+      const printed = (await lines()).map(([, link]) => link);
+      // In memory only, never written to observations/. The transcript is the command's stderr:
+      // the names are masked, a link never is. Each redraw of the Name: line echoes the name typed
+      // so far, so a whole name appears only once it is typed whole, and is masked there too.
+      leaks.capture(
+        commandOutputCaptures(
+          "keys",
+          { stdout, stderr: stripVTControlCharacters(ended.transcript) },
+          printed,
+          [anna, bo],
+        ),
+      );
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// + is off unless stderr is on the terminal and the command is in its foreground. With stderr in a
+// file, or started in the background, the command reads no key, and its hint doesn't offer +.
+// --wait 0.02 ends each run after 1.2 s with 124. The two runs go at once, one per terminal.
+test("+ is off with stderr in a file or in the background", async ({
+  leaks,
+  canary,
+  recordingProxy,
+}) => {
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 28 }));
+  const anna = makeName(leaks, canary, "Anna");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const runs = {
+    "stderr in a file": (out: string) => `exec "$@" >${shellQuote(out)} 2>"$0"`,
+    // set -m gives the job its own process group, which isn't the terminal's foreground one;
+    // without it a non-interactive sh keeps `&` jobs in its own, foreground, group. Such a sh
+    // also gives a `&` job /dev/null as stdin, so </dev/tty keeps stdin on the terminal and
+    // leaves the foreground check alone to keep + off.
+    background: (out: string) => `set -m; "$@" </dev/tty >${shellQuote(out)} & wait $!`,
+  };
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("command", { sends });
+    await Promise.all(
+      Object.entries(runs).map(async ([label, wrap], index) => {
+        const out = join(dir, `links-${index}.tsv`);
+        const terminal = startMenu(proxy.origin, proxy.cert, path, {
+          args: ["--print-links", "--wait", "0.02"],
+          to: [anna],
+          wrap: wrap(out),
+        });
+        // The hint is on stderr: in the file in one run, in the transcript in the other.
+        const said = (ended: TerminalEnded) =>
+          ended.stderr + stripVTControlCharacters(ended.transcript);
+        let link = "";
+        try {
+          const ended = await terminal.exited;
+          const stdout = await readFile(out, "utf8");
+          link = stdout.split("\t")[1]?.trimEnd() ?? "";
+          leaks.watchKey("link secret from the command", new URL(link).hash.slice(1));
+          expect(ended.code, `${label}: --wait ran out`).toBe(124);
+          expect(said(ended), label).toContain("Send this link to the recipient. Waiting");
+          expect(said(ended), label).not.toContain("press +");
+          expect(stdout, `${label}: Anna's line alone`).toBe(`${anna}\t${link}\n`);
+        } finally {
+          // In memory only. Both runs' stderr is scanned with only Anna's name masked.
+          const ended = await terminal.kill();
+          const stdout = await readFile(out, "utf8").catch(() => "");
+          leaks.capture(
+            commandOutputCaptures(label, { stdout, stderr: said(ended) }, link ? [link] : [], [
+              anna,
+            ]),
+          );
+        }
+      }),
+    );
+  } catch (error) {
+    // A failed expect may quote a link or a name.
+    maskError(error, "", [anna, file.name]);
+    throw error;
+  } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });

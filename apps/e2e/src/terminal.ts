@@ -16,10 +16,11 @@ import { namePlaceholder } from "./leaks/captures.ts";
 // the background so that it doesn't wait for it, and that ends once Node closes its stdin. Node
 // keeps that open until script exits, because script sends ^D to the program at end of input.
 //
-// The program's stderr goes to a file of its own, never to the terminal (`withStderr`), so the
+// The program's stderr goes to a file of its own, not to the terminal (`withStderr`), so the
 // transcript holds only what the program wrote to the terminal, and a caller scans stderr with
 // nothing masked (decisions 0041 and 0049). The program opens its menu when stdin and stdout are
-// terminals, whatever stderr is.
+// terminals, whatever stderr is. A caller's own `wrap` line can leave stderr on the terminal
+// instead, and send stdout elsewhere: then stderr is in the transcript.
 //
 // Keys sent before the program has put its terminal in raw mode are echoed and held until Enter,
 // so a caller waits (`waitFor`) for the program's first output that comes after raw mode before
@@ -31,10 +32,14 @@ export interface TerminalEnded {
   signal: NodeJS.Signals | null;
   /**
    * Everything the program wrote to its terminal, as sent, escape sequences included, and
-   * anything script itself wrote to its stderr. Never the program's stderr.
+   * anything script itself wrote to its stderr. Not the program's stderr, unless a `wrap` line left
+   * it on the terminal.
    */
   transcript: string;
-  /** Everything the program wrote to its stderr, read once script has exited. */
+  /**
+   * Everything the program wrote to its stderr, read once script has exited, or "" when a `wrap`
+   * line left stderr on the terminal.
+   */
   stderr: string;
 }
 
@@ -66,6 +71,8 @@ export interface Terminal {
 
 export interface TerminalOptions {
   env?: NodeJS.ProcessEnv;
+  /** The `sh -c` line that runs the program, as `withStderr` takes it. */
+  wrap?: string;
 }
 
 /**
@@ -118,14 +125,17 @@ export function scriptArgv(
 /**
  * The file to run and its arguments for running `file` with `args` with its stderr written to
  * `stderrPath`, outside the terminal: `sh` points its stderr there and `exec`s the program, so the
- * program keeps the PID and its exit code is the shell's.
+ * program keeps the PID and its exit code is the shell's. A caller's `wrap` line runs instead,
+ * with `$0` the stderr path and `"$@"` the program, and may leave stderr on the terminal, such as
+ * `exec "$@" >out`, which writes stdout to `out`; the stderr file is then never written.
  */
 export function withStderr(
   stderrPath: string,
   file: string,
   args: readonly string[],
+  wrap = 'exec "$@" 2>"$0"',
 ): [string, string[]] {
-  return ["sh", ["-c", 'exec "$@" 2>"$0"', stderrPath, file, ...args]];
+  return ["sh", ["-c", wrap, stderrPath, file, ...args]];
 }
 
 // An asynchronous list's stdin is /dev/null unless redirected, so `cat` reads Node's through fd 3.
@@ -135,16 +145,17 @@ const shell = '{ cat <&3 2>/dev/null & } 3<&0 | script "$@"';
 
 /**
  * Starts `file` with `args` in a pseudo-terminal, with its stderr in a file of a directory of its
- * own, which goes once script has exited and the file has been read.
+ * own, unless `wrap` leaves it on the terminal. The directory goes once script has exited and the
+ * file has been read.
  */
 export function startTerminal(
   file: string,
   args: readonly string[],
-  { env = process.env }: TerminalOptions = {},
+  { env = process.env, wrap }: TerminalOptions = {},
 ): Terminal {
   const dir = mkdtempSync(join(tmpdir(), "fidant-terminal-"));
   const stderrPath = join(dir, "stderr");
-  const [program, programArgs] = withStderr(stderrPath, file, args);
+  const [program, programArgs] = withStderr(stderrPath, file, args, wrap);
   // util-linux script runs its `-c` line with $SHELL, so that is pinned to sh. `detached` makes
   // the sh lead a process group, so `kill` reaches script and `cat` too.
   const child = spawn("sh", ["-c", shell, "sh", ...scriptArgv(program, programArgs)], {
@@ -188,7 +199,8 @@ export const readStderr = (path: string, dir: string) => async () => {
  * to this process, such as one that `docker compose exec -T` starts in a container. `killScript`
  * kills script; `kill` calls it only while `child` is running, and ignores what it throws, since
  * script may have just exited. `stderr`, called once `child` has closed, gives the program's
- * stderr for `exited`, kept apart from the terminal as `withStderr` keeps it.
+ * stderr for `exited`, kept apart from the terminal as `withStderr` keeps it, unless its `wrap`
+ * leaves it there.
  */
 export function driveTerminal(
   child: ChildProcess,

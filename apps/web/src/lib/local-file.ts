@@ -323,6 +323,14 @@ export function startLocalHandoff(
   };
 }
 
+/**
+ * Whether a handoff's `file` rejected because no answer came from 127.0.0.1, rather than an answer
+ * the command refused: fetch rejects with a TypeError when the browser blocks the page from this
+ * device (Chrome's and Firefox's question about other apps and services on this device, answered
+ * Block), and when the command stopped (FID-671).
+ */
+export const unreachable = (error: unknown): boolean => error instanceof TypeError;
+
 /** Safari, like every WebKit browser, blocks http://127.0.0.1 from an https page as mixed content (0048). */
 export const blocksLoopback = (vendor: string = navigator.vendor): boolean =>
   vendor.startsWith("Apple");

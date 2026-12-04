@@ -1101,3 +1101,28 @@ test("a share menu that fails late says so once it settles", { timeout: 5000 }, 
   fake.stdin.emit("data", Buffer.from("q"));
   assert.equal(await ran, 1);
 });
+
+test("a character split across two reads reaches a new recipient's name whole", {
+  timeout: 5000,
+}, async () => {
+  const sender = heldSender();
+  const fake = fakeIo(sender.createSender);
+  const { ran } = await startedMenu(fake);
+  const å = Buffer.from("å");
+  fake.stdin.emit("data", Buffer.from("aB"));
+  fake.stdin.emit("data", å.subarray(0, 1));
+  fake.stdin.emit("data", å.subarray(1));
+  fake.stdin.emit("data", Buffer.from("\r"));
+  try {
+    const deadline = Date.now() + 4000;
+    while (sender.recipients.length < 2) {
+      assert.ok(Date.now() < deadline, "the menu added the recipient");
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    assert.equal(sender.recipients[1]?.name, "Bå");
+  } finally {
+    sender.release();
+    fake.stdin.emit("data", Buffer.from("q"));
+    assert.equal(await ran, 1);
+  }
+});

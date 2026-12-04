@@ -21,6 +21,7 @@ import {
   CHECK_EXPIRED,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  FILE_LOST,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -554,7 +555,9 @@ function RecipientRow({
                                 ? statusText.senderOutdated(name, channel)
                                 : error === RECIPIENT_OUTDATED
                                   ? statusText.recipientOutdated(name, channel)
-                                  : (chatStatus ?? statusText[status](name, channel))}
+                                  : error === FILE_LOST
+                                    ? t.send.lostLink
+                                    : (chatStatus ?? statusText[status](name, channel))}
             </span>
           </p>
           {email && mail && (

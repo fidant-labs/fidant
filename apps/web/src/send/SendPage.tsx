@@ -53,6 +53,7 @@ import {
   type LocalHandoffHandle,
   startLocalHandoff,
   takesHandoff,
+  unreachable,
 } from "../lib/local-file.ts";
 import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
@@ -221,6 +222,9 @@ export function SendPage({
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
   const [emailError, setEmailError] = useState(false);
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
+  // The page waits for the file from the fidant command, which may wait for the browser's
+  // question about reaching this device (FID-671).
+  const [fromCommand, setFromCommand] = useState(false);
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(false);
@@ -464,6 +468,14 @@ export function SendPage({
     hashAbortRef.current?.abort(new Error("a different file was chosen"));
     hashAbortRef.current = undefined;
     setFile(chosen);
+    if (chosen && senderRef.current.fileLost) {
+      // A file after a lost one: the page showed no picker while links existed, so none are left.
+      // The reset puts the relay back to refused; the box keeps its tick, so the relay follows it.
+      controllerRef.current?.reset();
+      if (allowRelay) {
+        controllerRef.current?.setRelay(true);
+      }
+    }
     if (!chosen) {
       fileRef.current = undefined;
       setHash({ status: "none" });
@@ -507,6 +519,7 @@ export function SendPage({
   // command is told so it stops (decision 0052). Cleared once the handoff ends either way.
   const handoffRef = useRef<LocalHandoffHandle | undefined>(undefined);
   const dropHandoff = () => {
+    setFromCommand(false);
     handoffRef.current?.drop();
     handoffRef.current = undefined;
   };
@@ -532,11 +545,13 @@ export function SendPage({
     handoffRef.current = handed;
     let closed = false;
     const settled = () => {
+      setFromCommand(false);
       if (handoffRef.current === handed) {
         handoffRef.current = undefined;
       }
     };
     setFileError("");
+    setFromCommand(true);
     handed.file.then(
       (taken) => {
         settled();
@@ -549,11 +564,15 @@ export function SendPage({
         ) {
           if (choose(taken)) {
             heldRef.current = taken;
-            // The command stopped while the page held the file: reads fail from here on, so the
-            // hash shows as failed and each transfer under way fails as on any unreadable file.
+            // The command stopped while the page held the file: reads fail from here on. The page
+            // lets go of the file, so nobody can be added, and the controller's `fileLost` fails every link
+            // that hasn't got it, so the next host leaves them out.
             taken.onLost(() => {
               if (heldRef.current === taken) {
-                setFileError("localLost");
+                const linked = senderRef.current.recipients.length > 0;
+                prepare(undefined);
+                setFileError(linked ? "localLostLinks" : "localLost");
+                controllerRef.current?.fileLost();
               }
             });
           } else {
@@ -566,10 +585,12 @@ export function SendPage({
           handed.drop();
         }
       },
-      () => {
+      (error: unknown) => {
         settled();
         if (!handed.dropped && !closed) {
-          setFileError(blocksLoopback() ? "localSafari" : "local");
+          setFileError(
+            blocksLoopback() ? "localSafari" : unreachable(error) ? "localBlocked" : "local",
+          );
         }
       },
     );
@@ -825,7 +846,9 @@ export function SendPage({
       ? tooLong
         ? t.secret.tooLong
         : t.secret.first
-      : t.send.fileFirst
+      : hasRecipients
+        ? undefined
+        : t.send.fileFirst
     : full
       ? t.send.full(MAX_LINKS)
       : undefined;
@@ -1075,6 +1098,13 @@ export function SendPage({
                 </span>
               </label>
             )}
+            {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
+                the browser's question about this device (FID-671). */}
+            <p class="m-0" role="status">
+              {fromCommand && !file && !fileError && (
+                <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
+              )}
+            </p>
           </div>
         )}
         {fileError && (
