@@ -2,13 +2,16 @@
 // or one name<TAB>link line per --to name (0070), on stdout and status and progress on stderr,
 // and turns the outcomes into one exit code. For a secret text it prints no progress, since that
 // would show the secret's length, and never the secret itself. A frame version mismatch gets the
-// menu's words (menu-view.ts), as a sentence.
+// menu's words (menu-view.ts), as a sentence. With --to names on a terminal, + adds a recipient
+// while it runs (add-keys.ts, 0080).
 
+import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
+import { NO_MORE_LINKS, RUN_ENDED, typedNameProblem } from "./link-output.ts";
 import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./menu-view.ts";
 import { printable } from "./printable.ts";
-import { type SendOutcome, send } from "./send.ts";
+import { type AddRecipient, type SendOutcome, send } from "./send.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
 
 /** Where the command writes: the link to `out`, everything else to `err`. */
@@ -46,8 +49,16 @@ export async function runSend(
     /** For tests: stdout and stderr, and the sender's seams. */
     io?: SendIO;
     sender?: SenderSeams;
-    /** For tests: where SIGHUP, SIGINT and SIGTERM arrive; `process` by default. */
-    events?: Pick<NodeJS.Process, "once" | "off">;
+    /**
+     * The terminal to read + from while the run goes on, with --to names only. main.ts passes it
+     * only when stdin and stderr are terminals and the command runs in the foreground; without
+     * it, stdin is never touched.
+     */
+    keys?: AddKeysIo["stdin"];
+    /** For tests: where SIGHUP, SIGINT and SIGTERM arrive, and crashes while keys are read; `process` by default. */
+    events?: Pick<NodeJS.Process, "on" | "once" | "off">;
+    /** For tests: how a crash while keys are read exits; `process.exit` by default. */
+    exit?: (code: number) => void;
   },
 ): Promise<number> {
   const { out, err } = options.io ?? processIO;
@@ -56,7 +67,10 @@ export async function runSend(
   const input: SenderInput = secret ? { text: options.text } : { path: options.path };
   const names = options.names ?? [];
   const named = names.length > 0;
-  const log = (line: string) => err.write(`${printable(line)}\n`);
+  // Set while + is read: status lines then go above the Name: line.
+  let reader: KeyReader | undefined;
+  const log = (line: string) => (reader ? reader.log(line) : err.write(`${printable(line)}\n`));
+  const reads = named && options.keys !== undefined;
   const upgrade = () => options.upgrade ?? upgradeHow(installKind());
   // The last 10 % step each link's progress line showed.
   const shown = new Map<string, number>();
@@ -69,7 +83,57 @@ export async function runSend(
   let signalled: keyof typeof SIGNAL_EXIT | undefined;
   const onSignal = (signal: NodeJS.Signals) => {
     signalled ??= signal as keyof typeof SIGNAL_EXIT;
+    reader?.stop();
     abort.abort();
+  };
+  // Every name this run has had, ended recipients' included: a typed one may not repeat any.
+  const had = [...names];
+  let recipients = names.length;
+  let ended = 0;
+  // True while a name typed after + is being added, so its link prints as an added one.
+  let adding = false;
+  /** Starts reading + once the --to links are out. */
+  const startKeys = (add: AddRecipient) => {
+    if (!options.keys || signalled) {
+      return;
+    }
+    try {
+      reader = readKeys({
+        stdin: options.keys,
+        stderr: err,
+        events,
+        exit: options.exit ?? ((code) => process.exit(code)),
+        // Ctrl-C ends the run as SIGINT does, line open or not.
+        onQuit: () => onSignal("SIGINT"),
+        onSubmit(name) {
+          const problem = typedNameProblem(name, had);
+          if (problem) {
+            log(problem);
+            return true;
+          }
+          adding = true;
+          let added: ReturnType<AddRecipient>;
+          try {
+            added = add(name);
+          } finally {
+            adding = false;
+          }
+          if (added === "added") {
+            had.push(name);
+          } else if (added === "full") {
+            log(NO_MORE_LINKS);
+          } else {
+            log(RUN_ENDED);
+            reader?.stop();
+          }
+          return false;
+        },
+      });
+    } catch {
+      // A terminal that won't go into raw mode (readKeys has put it back) costs the run only
+      // +: its links are out and its recipients are waited for. The hint above promised +.
+      log("+ is off: the terminal can't be read.");
+    }
   };
   for (const signal of Object.keys(SIGNAL_EXIT)) {
     events.once(signal, onSignal);
@@ -92,12 +156,24 @@ export async function runSend(
         // break (namesProblem), so each line splits at its one tab.
         out(named ? `${name}\t${url}` : url);
         linked += 1;
-        if (names.length > 1) {
+        if (adding) {
+          // One added with +: it counts until it ends.
+          recipients += 1;
+          log(`${name}: link printed. Waiting for them to open it…`);
+        } else if (names.length > 1) {
           if (linked === names.length) {
-            log("Send each link to its recipient. Waiting for them to open it…");
+            log(
+              reads
+                ? "Send each link to its recipient, or press + to add one. Waiting for them to open it…"
+                : "Send each link to its recipient. Waiting for them to open it…",
+            );
           }
         } else {
-          log("Send this link to the recipient. Waiting for them to open it…");
+          log(
+            reads
+              ? "Send this link to the recipient, or press + to add another. Waiting for them to open it…"
+              : "Send this link to the recipient. Waiting for them to open it…",
+          );
         }
       },
       onProgress(name, sent, size) {
@@ -124,10 +200,18 @@ export async function runSend(
         if (named && !signalled) {
           log(`${name}: ${namedMessageFor(outcome, what, upgrade())}`);
         }
+        ended += 1;
+        // The run ends once every recipient has, even with a Name: line open (0070, 0080).
+        if (ended === recipients && reader?.stop() && !signalled) {
+          log(RUN_ENDED);
+        }
       },
+      ...(reads && { onReady: startKeys }),
       signal: abort.signal,
     });
   } finally {
+    // Gives the terminal back before anything else, however the run ended.
+    reader?.stop();
     for (const signal of Object.keys(SIGNAL_EXIT)) {
       events.off(signal, onSignal);
     }
