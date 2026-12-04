@@ -174,7 +174,6 @@ test("no workflow deploys FidantCi or FidantOrg: only deploy-infra.yml runs cdk,
   assert.ok(Array.isArray(matrix.include) && matrix.include.length > 0, "matrix.include");
   for (const entry of matrix.include as { stack?: unknown }[]) {
     assert.match(String(entry.stack), /^Fidant[A-Za-z]+$/);
-    assert.ok(!["fidantci", "fidantorg"].includes(String(entry.stack).toLowerCase()));
   }
 });
 

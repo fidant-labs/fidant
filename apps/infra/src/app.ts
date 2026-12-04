@@ -93,7 +93,7 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
   }
 
   for (const stack of app.node.children) {
-    if (stack instanceof Stack && !(stack instanceof CiStack) && !(stack instanceof OrgStack)) {
+    if (stack instanceof Stack && !(stack instanceof CiStack)) {
       iam.PermissionsBoundary.of(stack).apply(
         iam.ManagedPolicy.fromManagedPolicyArn(
           stack,
