@@ -37,7 +37,7 @@ It adds to 0070 (`0070-several-recipients-without-the-menu.md`) without replacin
 ### Ctrl-C while a name is typed
 
 - **Ctrl-C cancels the line first, and a second Ctrl-C ends the run.** Like some shells. Ctrl-C then means two things, and someone who presses it once to stop the send finds the send still going.
-- **Ctrl-C always ends the run with 130 (chosen).** As 0061 says, as in the menu, and as SIGINT does without keys. Esc cancels the line.
+- **Ctrl-C always ends the run with 130 (chosen).** As 0061 says, and as SIGINT does without keys. Esc cancels the line. The menu differs: there Ctrl-C while a name is typed only closes the line, and Ctrl-C as a key quits with 0 or 1.
 
 ### Which terminals
 
@@ -72,12 +72,13 @@ Without the menu, with `--print-links` and at least one `--to` name, when stdin 
 
 - Ctrl-C ends the run with exit 130, line open or not, by the same path as SIGINT: every recipient ends at once, the signaling socket closes with 1000, and no end line is printed (0057, 0070).
 - In raw mode Ctrl-Z and `Ctrl-\` reach the command as keys and do nothing.
+- When the terminal won't switch to raw mode, the command gives it back as it was, writes "+ is off: the terminal can't be read." on stderr after the hint, and the run goes on without `+`.
 - However the run ends, the command gives the terminal back before it returns: it erases the line if open, leaves raw mode and stops reading stdin.
 - A crash while keys are read gives the terminal back, writes the error on stderr and exits 1 at once, without waiting for the socket close, so the server sees a 1006, as for a crash without keys.
 
 ### What it narrows
 
-- 0061's bullet under "`+` to add a recipient": outside the menu, with `--print-links`, `--to` and a terminal on stdin and on stderr, in the terminal's foreground, `+` opens a `Name:` line on stderr once the `--to` links are out. Enter adds that recipient and prints its `name<TAB>link` on stdout, Esc cancels, and Ctrl-C ends the command with exit 130, line open or not, as in the menu.
+- 0061's bullet under "`+` to add a recipient": outside the menu, with `--print-links`, `--to` and a terminal on stdin and on stderr, in the terminal's foreground, `+` opens a `Name:` line on stderr once the `--to` links are out. Enter adds that recipient and prints its `name<TAB>link` on stdout, Esc cancels, and Ctrl-C ends the command with exit 130, line open or not, as SIGINT does.
 - 0061's chosen option, likewise: only with `--to`, a terminal on stdin and on stderr, and in the foreground.
 - 0061's Consequences bullet on what is left for FID-613: this record decides it.
 
