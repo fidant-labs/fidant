@@ -139,7 +139,9 @@ test("a page that took the file and let go of it exits 0", async () => {
   assert.deepEqual(result.out.slice(-2), [HANDED, LET_GO]);
 });
 
-test("says it handed the file as soon as the page takes it, not when the page lets go", async () => {
+test("says it handed the file as soon as the page takes it, not when the page lets go", {
+  timeout: 5000,
+}, async () => {
   let take = () => {};
   let letGo = () => {};
   const taken = new Promise<void>((resolve) => {
@@ -166,13 +168,17 @@ test("says it handed the file as soon as the page takes it, not when the page le
     out: (line) => out.push(line),
     err: () => {},
   });
-  // Let the command start and print the address.
+  // Let the command start and print the address, however slow the machine is.
+  while (out.length === 0) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.ok(!out.includes(HANDED));
   take();
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  while (out.at(-1) !== HANDED) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
   // Taken, still running: the page holds the file.
-  assert.equal(out.at(-1), HANDED);
   assert.ok(!out.includes(LET_GO));
   letGo();
   assert.equal(await running, 0);
