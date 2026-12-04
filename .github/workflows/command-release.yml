@@ -190,7 +190,7 @@ jobs:
             # The release already has a file, so Homebrew would fetch it, find its size differs from the cached build's,
             # drop the cache and fail the new build's sha256. A url that answers 404 keeps the cache, so brew checks
             # the new build on a push too, and publish's byte check decides (0075).
-            # Only the local tap copy changes: the artifact's fidant.rb, which publish commits, does not.
+            # Only the local tap copy changes: the artifact's fidant.rb, which publish checks its own against, does not.
             sed -i '' -E 's|^(  url ".*/)v[^/]+/(fidant-[^/]*\.tgz")$|\1v'"$VERSION"'-dry-run/\2|' "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
             grep -q "^  url \".*/v$VERSION-dry-run/fidant-$VERSION\.tgz\"$" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb" ||
               { echo "::error::could not point the local formula at a missing url"; exit 1; }
