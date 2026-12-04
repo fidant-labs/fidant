@@ -118,7 +118,7 @@ test("the docs menu groups the pages, lists the open page's headings and marks t
   page,
 }) => {
   await page.goto("/how/link");
-  const menu = page.getByRole("navigation", { name: "Steps" });
+  const menu = page.getByRole("navigation", { name: "Documentation" });
   for (const [name, href] of [
     ["Introduction", "/how"],
     ["How to use", "/how/use"],
@@ -158,7 +158,7 @@ test("each step has a Read more page with the docs menu and the previous and nex
     "tech",
   ];
   await page.goto("/how/overview");
-  const menu = page.getByRole("navigation", { name: "Steps" });
+  const menu = page.getByRole("navigation", { name: "Documentation" });
   const item = (name: string) => menu.getByRole("link", { name, exact: true });
   await expect(item("Overview")).toHaveAttribute("aria-current", "page");
   const readMore = page.getByRole("link", { name: /^Read more/ });
@@ -231,16 +231,23 @@ test("each step has a Read more page with the docs menu and the previous and nex
 test("the word relay links to the relay step, except on that step and in an address", async ({
   page,
 }) => {
+  // Body text only: the previous/next links sit in a nav that points at /how/relay from /how/direct.
+  const body = 'main section a[href="/how/relay"]';
   await page.goto("/how/direct");
-  await expect(page.locator('main > div a[href="/how/relay"]').first()).toBeVisible();
+  await expect(page.locator("main h1")).toBeVisible();
+  const first = page.locator(body).first();
+  await expect(first).toBeVisible();
+  await expect(first).toHaveText(/^[Rr]elay$/);
+  await expect(page.locator("main section nav")).toHaveCount(0);
   await page.goto("/how/relay");
   await expect(page.locator("main h1")).toBeVisible();
-  await expect(page.locator('main > div a[href="/how/relay"]')).toHaveCount(0);
+  await expect(page.locator(body)).toHaveCount(0);
   await page.goto("/how/link");
   await expect(page.locator("main h1")).toBeVisible();
-  for (const link of await page.locator('main > div a[href="/how/relay"]').all()) {
-    await expect(link).toHaveText(/^[Rr]elay$/);
-  }
+  const address = page.getByText("limit@relay.fidant.se").first();
+  await expect(address).toBeVisible();
+  expect(await address.evaluate((el) => el.closest("a") !== null)).toBe(false);
+  await expect(page.locator('main a:has-text("limit@relay")')).toHaveCount(0);
 });
 
 test("the old /technical address opens /how", async ({ page }) => {

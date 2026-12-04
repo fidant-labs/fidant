@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { cli as enCli } from "./cli-en.ts";
+import { cli as svCli } from "./cli-sv.ts";
 import { en as enHow } from "./en.ts";
 import { pickLanguage } from "./language.ts";
 import { en } from "./site-en.ts";
 import { sv } from "./site-sv.ts";
 import { sv as svHow } from "./sv.ts";
+import { traces as enTraces } from "./traces-en.ts";
+import { traces as svTraces } from "./traces-sv.ts";
 
 /** Every key path with the type of its value, like "menu.send: string". */
 function shape(value: unknown, path = ""): string[] {
@@ -54,12 +58,12 @@ test("index.html's noscript text is the English noscript message", () => {
 test("the public pages don't mention emailed links", () => {
   const banned =
     /emailed|we email|us to email|emails it|email the link|mailbox|our mail service|mejlad|mejlar|mejla länk|email or code|mejl eller en kod|emailed codes|mejlade koder|vår mejltjänst|inkorg|brevlåd/i;
-  for (const [messages, { technical }] of [
-    [en, enHow],
-    [sv, svHow],
+  for (const [messages, { technical }, cli, traces] of [
+    [en, enHow, enCli, enTraces],
+    [sv, svHow, svCli, svTraces],
   ] as const) {
     const { landing, how, terms, security, privacy } = messages;
-    const text = JSON.stringify({ landing, how, terms, security, technical, privacy });
+    const text = JSON.stringify({ landing, how, terms, security, technical, cli, traces, privacy });
     assert.doesNotMatch(text, banned);
   }
 });
@@ -67,8 +71,8 @@ test("the public pages don't mention emailed links", () => {
 // /how/cli is where the command's requests and options are described (docs/how-fidant-works.md,
 // "Sending from the command"), in both languages.
 test("the /how/cli text names the command's requests and options", () => {
-  for (const { technical } of [enHow, svHow]) {
-    const text = JSON.stringify(technical.cli);
+  for (const cli of [enCli, svCli]) {
+    const text = JSON.stringify(cli);
     for (const needle of ["/command.json", "/signals.json", "--signaling", "--from"]) {
       assert.ok(text.includes(needle), needle);
     }
@@ -81,14 +85,13 @@ test("the /how/cli text names the command's requests and options", () => {
 test("the web text describes the web app, not the fidant command", () => {
   const banned =
     /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/command\.json|\/signals\.json/i;
-  for (const [messages, { technical }] of [
-    [en, enHow],
-    [sv, svHow],
+  for (const [messages, { technical }, traces] of [
+    [en, enHow, enTraces],
+    [sv, svHow, svTraces],
   ] as const) {
-    const { cli: _cli, ...rest } = technical;
     const { cli: _page, ...site } = messages;
     assert.doesNotMatch(JSON.stringify(site), banned);
-    assert.doesNotMatch(JSON.stringify(rest), banned);
+    assert.doesNotMatch(JSON.stringify({ technical, traces }), banned);
   }
 });
 

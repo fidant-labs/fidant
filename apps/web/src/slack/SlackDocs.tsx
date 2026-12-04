@@ -7,7 +7,7 @@ import { useI18n } from "../i18n/I18n.tsx";
 import { technicalText } from "../i18n/texts.ts";
 import { Facts } from "../privacy/PrivacyPage.tsx";
 import { lede, SectionLink } from "../ui.tsx";
-import { AddToSlack } from "./SlackPage.tsx";
+import { AddToSlack } from "./AddToSlack.tsx";
 
 const section = "mt-10 scroll-mt-20";
 const h2 = "mb-3 text-[1.25rem] font-bold";

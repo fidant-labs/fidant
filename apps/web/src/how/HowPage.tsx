@@ -156,7 +156,7 @@ function StepPage({ step }: { step: Step }) {
   return (
     <DocsLayout
       href={`/how/${step.slug}`}
-      headings={detailHeadings(step, technicalText(lang))}
+      headings={detailHeadings(step, technicalText(lang), lang)}
       contentRef={content}
     >
       <section

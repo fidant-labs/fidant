@@ -443,17 +443,15 @@ export const en = {
     more: "Want the details? The privacy page says what our server and the CDN see, and what is logged and kept.",
     moreLink: "Read the privacy page",
     readMore: "Read more",
-    steps: "Steps",
     overview: "Overview",
     next: "Next",
     previous: "Previous",
-    /** The link from a short answer to the Details page that has the rest. */
-    moreIn: (title: string) => `More: ${title}`,
     /** The link at the end of a step to the Details page that goes deeper. */
     readMoreIn: (title: string) => `Read more: ${title}`,
     pages: "Previous and next page",
-    /** The side menu's two groups and the names of the pages in its first. */
+    /** The side menu: its label, its four groups and the names of the pages in the first. */
     menu: {
+      label: "Documentation",
       start: "Get started",
       apps: "Apps",
       depth: "How it works",
@@ -463,7 +461,6 @@ export const en = {
       slack: "Slack",
       cli: "CLI",
     },
-    /** /how/use: the short version, for someone who just wants to send something. */
     /** /how: what Fidant is, for someone who has just heard of it. */
     intro: {
       title: "What Fidant is",
@@ -532,6 +529,7 @@ export const en = {
         lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
       },
     },
+    /** /how/use: the short version, for someone who just wants to send something. */
     use: {
       title: "How to use Fidant",
       lede: "Send a file or a secret in three steps. No account, and nothing is uploaded.",
@@ -1374,8 +1372,6 @@ export type Messages = typeof en;
 /** A text page: each section a heading, paragraphs and an optional [text, href] link. */
 export type Section = {
   heading: string;
-  /** The short answer, shown first; `body` then sits in a details fold below it. */
-  short?: readonly string[];
   body: readonly string[];
   /** A plain list, shown before `body`. */
   items?: readonly string[];

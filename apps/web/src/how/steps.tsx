@@ -5,11 +5,12 @@
 import { Fragment } from "preact";
 import type { Technical } from "../i18n/en.ts";
 import { useI18n } from "../i18n/I18n.tsx";
+import type { Lang } from "../i18n/language.ts";
 import type { Section } from "../i18n/site-en.ts";
-import { technicalText } from "../i18n/texts.ts";
+import { technicalText, tracesText } from "../i18n/texts.ts";
 import { SectionLink } from "../ui.tsx";
 import { type ArtId, Drawing, DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
-import { type Block, detailOf, type Step } from "./step-list.ts";
+import type { Block, Step } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";
 
 type Modes = Technical["modes"];
@@ -117,13 +118,14 @@ function Frames({ body }: { body: readonly string[] }) {
 export function detailHeadings(
   step: Step,
   technical: Technical,
+  lang: Lang,
 ): ReadonlyArray<{ id: string; heading: string }> {
   return step.detail.flatMap((block: Block) => {
     if ("modes" in block) {
       return [{ id: `modes-${block.cards[0]}`, heading: technical.modes[block.modes].heading }];
     }
     if ("explorer" in block) {
-      return [{ id: "explorer", heading: technical.explorer.heading }];
+      return [{ id: "explorer", heading: tracesText(lang).explorer.heading }];
     }
     if ("glossary" in block) {
       return Object.entries(technical.glossary).map(([id, [term]]) => ({
@@ -132,7 +134,12 @@ export function detailHeadings(
       }));
     }
     if ("table" in block) {
-      return [{ id: block.table, heading: technical[block.table].heading }];
+      return [
+        {
+          id: block.table,
+          heading: (block.table === "data" ? tracesText(lang).data : technical.protect).heading,
+        },
+      ];
     }
     return [{ id: block.section, heading: technical.sections[block.section].heading }];
   });
@@ -176,40 +183,9 @@ export function FullText({
   );
 }
 
-/**
- * A section on a step page: its short answer and a link to where the rest is (its Details page,
- * or `brief`), or, for a section with no short answer yet, all of it.
- */
-function StepSection({
-  id,
-  section,
-  frames,
-  brief,
-}: {
-  id: keyof Technical["sections"];
-  section: Section;
-  frames: boolean;
-  brief: readonly [string, string] | undefined;
-}) {
-  const { t } = useI18n();
-  const detail = detailOf(id);
-  if (!section.short) {
-    return <FullText section={section} frames={frames} />;
-  }
-  const more: readonly [string, string] | undefined =
-    brief ??
-    (detail && [t.how.moreIn(t.how.detailPages[detail.slug].title), `/how/${detail.slug}#${id}`]);
-  return (
-    <>
-      <Paragraphs body={section.short} />
-      {more && <SectionLink link={more} />}
-    </>
-  );
-}
-
 /** The technical sections that explain one /how step. */
 export function Detail({ step }: { step: Step }) {
-  const { t, lang } = useI18n();
+  const { lang } = useI18n();
   const technical = technicalText(lang);
   const { sections } = technical;
   return step.detail.map((block: Block) => {
@@ -232,7 +208,7 @@ export function Detail({ step }: { step: Step }) {
       ));
     }
     if ("table" in block) {
-      const table = technical[block.table];
+      const table = block.table === "data" ? tracesText(lang).data : technical.protect;
       return (
         <DrawnSection key={block.table} id={block.table} heading={table.heading}>
           <Paragraphs body={table.body} />
@@ -248,12 +224,7 @@ export function Detail({ step }: { step: Step }) {
         art={block.art}
         heading={section.heading}
       >
-        <StepSection
-          id={block.section}
-          section={section}
-          frames={block.section === "frames"}
-          brief={"brief" in block && block.brief ? t[block.brief].docsLink : undefined}
-        />
+        <FullText section={section} frames={block.section === "frames"} />
       </DrawnSection>
     );
   });

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { en } from "../i18n/en.ts";
-import { sv } from "../i18n/sv.ts";
+import { traces as en } from "../i18n/traces-en.ts";
+import { traces as sv } from "../i18n/traces-sv.ts";
 import { CHOICES, type Choice, holds, tracesFor } from "./traces.ts";
 
 const choices: Choice[] = CHOICES.what.flatMap((what) =>
   CHOICES.link.flatMap((link) => CHOICES.route.map((route) => ({ what, link, route }))),
 );
-const places = en.technical.explorer.places;
+const places = en.explorer.places;
 
 test("holds reads alternatives split by commas and options split by spaces", () => {
   const choice: Choice = { what: "secret", link: "email", route: "relay" };
@@ -25,7 +25,7 @@ test("every when names only real options, the same in Swedish", () => {
     for (const option of whens.flatMap((when) => when.split(/[ ,]/)).filter(Boolean)) {
       assert.ok(options.has(option), `${id}: ${option}`);
     }
-    const swedish = sv.technical.explorer.places[id as keyof typeof places];
+    const swedish = sv.explorer.places[id as keyof typeof places];
     assert.deepEqual(
       swedish.lines.map(([when]) => when),
       whens,
@@ -68,7 +68,7 @@ test("a posted path says the post mentions the sender, and the server's line tha
     [en, "a line that mentions you", "your Slack user ID"],
     [sv, "en rad som nämner dig", "ditt användar-id i Slack"],
   ] as const) {
-    const { places: at } = texts.technical.explorer;
+    const { places: at } = texts.explorer;
     for (const place of ["sender", "slack"] as const) {
       const lines = tracesFor(at[place].lines, posted).filter((text) => text.includes(mentions));
       assert.equal(lines.length, 1, `${place}: ${mentions}`);

@@ -1,13 +1,14 @@
-// The frame of the docs pages (DOCS in step-list.ts): a side menu in two groups that lists the
+// The frame of the docs pages (DOCS in step-list.ts): a side menu in four groups that lists the
 // headings of the page it is on and marks the one the reader has scrolled to, then the page, then
 // links to the previous and next page. Kept apart from Drawing.tsx so /how/slack and /how/cli
-// don't need the drawings.
+// (the pages of the apps) don't load the drawings with it, as the main script doesn't.
 
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { appIcon } from "#components/icons";
 import { useI18n } from "../i18n/I18n.tsx";
 import { Link } from "../ui.tsx";
+import { currentSection } from "./current-section.ts";
 import { HerePath } from "./here.ts";
 import { DETAILS, DOCS, STEPS } from "./step-list.ts";
 
@@ -16,41 +17,41 @@ export type Heading = { id: string; heading: string };
 const link = "rounded-sm font-medium underline underline-offset-4";
 
 /**
- * The id of the section the reader is in: the first of `ids` that crosses a band near the top of
- * the viewport, or the last one once the end of the page is in view. Undefined above the first.
- * IntersectionObserver, not a scroll handler, so nothing measures layout while the page scrolls.
+ * The id of the section the reader is in (see currentSection). One observer per section watches
+ * the region from far above the page down to a line near the top of the viewport, so a section
+ * that a jump (to the top, Home) moves across the line in one step still reports an entry.
+ * A marker at the top of the content tells whether the reader has scrolled past it. Only
+ * IntersectionObserver, no scroll handler, so nothing runs or measures while the page scrolls.
  */
 function useCurrentSection(ids: readonly string[]) {
   const [current, setCurrent] = useState<string>();
+  const start = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const key = ids.join(" ");
   useEffect(() => {
-    const inBand = new Set<string>();
+    const reached = new Set<string>();
     let atEnd = false;
-    // The last section that left the band upwards, current until the next one enters the band.
-    let above: string | undefined;
-    const pick = () => setCurrent(atEnd ? ids.at(-1) : (ids.find((id) => inBand.has(id)) ?? above));
+    let scrolled = false;
+    const pick = () => setCurrent(currentSection(ids, reached, atEnd, scrolled));
     const band = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          const id = entry.target.id;
           if (entry.isIntersecting) {
-            inBand.add(id);
+            reached.add(entry.target.id);
           } else {
-            inBand.delete(id);
-            if (entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0)) {
-              above = id;
-            } else if (above === id) {
-              above = ids[ids.indexOf(id) - 1];
-            }
+            reached.delete(entry.target.id);
           }
         }
         pick();
       },
-      { rootMargin: "-20% 0px -70% 0px" },
+      { rootMargin: "100000px 0px -80% 0px" },
     );
     const bottom = new IntersectionObserver(([entry]) => {
       atEnd = entry?.isIntersecting ?? false;
+      pick();
+    });
+    const top = new IntersectionObserver(([entry]) => {
+      scrolled = !(entry?.isIntersecting ?? true);
       pick();
     });
     for (const id of ids) {
@@ -62,12 +63,16 @@ function useCurrentSection(ids: readonly string[]) {
     if (end.current) {
       bottom.observe(end.current);
     }
+    if (start.current) {
+      top.observe(start.current);
+    }
     return () => {
       band.disconnect();
       bottom.disconnect();
+      top.disconnect();
     };
   }, [key]);
-  return { current, end };
+  return { current, start, end };
 }
 
 /**
@@ -111,7 +116,7 @@ export function DocsLayout({
 }) {
   const { t } = useI18n();
   const h = t.how;
-  const { current: here, end } = useCurrentSection(headings.map(({ id }) => id));
+  const { current: here, start, end } = useCurrentSection(headings.map(({ id }) => id));
   const label = (path: string): string => {
     const step = STEPS.find((s) => `/how/${s.slug}` === path);
     if (step) {
@@ -188,7 +193,7 @@ export function DocsLayout({
     <main class="mx-auto max-w-6xl px-4 pt-28 pb-20 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:pt-36">
       <nav
         ref={nav}
-        aria-label={h.steps}
+        aria-label={h.menu.label}
         class="mb-10 text-[0.95rem] lg:sticky lg:top-[calc(4.5rem-var(--open-top,0px))] lg:mb-0 lg:self-start"
       >
         {group(h.menu.start, DOCS.start)}
@@ -197,6 +202,7 @@ export function DocsLayout({
         {group(h.menu.details, DOCS.details)}
       </nav>
       <div ref={contentRef ?? null} class="min-w-0">
+        <div ref={start} aria-hidden="true" />
         <HerePath.Provider value={href}>{children}</HerePath.Provider>
         {(previous || next) && (
           <nav

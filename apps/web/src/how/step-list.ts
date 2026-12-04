@@ -16,8 +16,6 @@ export type Block =
   | {
       section: keyof Technical["sections"];
       art?: ArtId;
-      /** Only the short answer and a link to the page that has the rest, named by its text's key. */
-      brief?: "slack";
     }
   | {
       [G in keyof Modes]: { modes: G; cards: ReadonlyArray<keyof Modes[G]["items"] & ArtId> };
@@ -123,9 +121,8 @@ export function howStep(path: string): Step | undefined {
 }
 
 /**
- * The Details pages: the full technical text of the sections whose step pages show only a short
- * answer. A step's section with a short answer links to the page here that holds it. English URL
- * slug (the Swedish one is in SWEDISH_PATHS), the sections in order, and a drawing for each.
+ * The Details pages: the full technical text of the sections that the step pages only summarise
+ * as lists. English URL slug (the Swedish one is in SWEDISH_PATHS), the sections in order, and a drawing for each.
  */
 export const DETAILS = [
   { slug: "architecture", sections: [{ section: "parts", art: "parts" }] },
@@ -150,11 +147,6 @@ export const DETAILS = [
 }>;
 
 export type DetailPage = (typeof DETAILS)[number];
-
-/** The Details page that holds a section's full text, if it has one. */
-export function detailOf(section: keyof Technical["sections"]): DetailPage | undefined {
-  return DETAILS.find((page) => page.sections.some((s) => s.section === section));
-}
 
 /** The pages in the side menu of /how and the pages under it, by English path, in groups. Previous and next follow this order. */
 export const DOCS = {

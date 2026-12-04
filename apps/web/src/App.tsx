@@ -160,17 +160,27 @@ export function pageDescription(t: Messages, path: string): string {
   return route === "notFound" ? t.notFound.body : t[route].lede;
 }
 
+/** The parts of the technical text that a /how page needs besides its common part. */
+function technicalParts(path: string): Array<"cli" | "traces"> {
+  if (/^\/how\/cli\/?$/.test(path)) {
+    return ["cli"];
+  }
+  return /^\/how\/traces\/?$/.test(path) ? ["traces"] : [];
+}
+
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
 const pages: { send?: typeof SendPage; receive?: typeof ReceivePage; how?: typeof HowPage } = {};
 
 /** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. Both send modes share it. */
-export async function loadRoute(route: Route, lang: Lang): Promise<void> {
+export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<void> {
   if (route === "send" || route === "secret") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
   } else if (route === "receive") {
     pages.receive ??= (await import("./receive/ReceivePage.tsx")).ReceivePage;
   } else if (route === "how") {
-    const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang)]);
+    // The command's and the explorer's text come only with their own page. Without a path, with all.
+    const parts = path === "" ? undefined : technicalParts(path);
+    const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang, parts)]);
     pages.how ??= how.HowPage;
   }
 }
@@ -397,7 +407,7 @@ export function App({
       // The page shown stays until the next one's code loads, or the address loads in full or is restored; the last move wins.
       const next = where();
       const pop = ++pops.current;
-      loadRoute(routeOf(next.path), lang).then(
+      loadRoute(routeOf(next.path), lang, next.path).then(
         () => pop === pops.current && setPlace(next),
         () => {
           if (pop !== pops.current) {
