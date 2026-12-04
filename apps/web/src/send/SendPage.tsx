@@ -1580,13 +1580,14 @@ export function SendPage({
                 </span>
               </label>
             )}
+            {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
+                the browser's question about this device (FID-671). */}
+            <p class="m-0" role="status">
+              {fromCommand && !file && !fileError && (
+                <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
+              )}
+            </p>
           </div>
-        )}
-        {/* Always rendered (empty, it takes no space) so the note is announced when it appears. */}
-        {!text && (
-          <p class={`m-0 ${hint}`} role="status">
-            {fromCommand && !file && !fileError && t.send.fromCommand}
-          </p>
         )}
         {fileError && (
           <p id="file-error" class={fieldError}>
