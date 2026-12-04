@@ -157,7 +157,7 @@ for (const transport of ["udp", "tcp"] as const) {
       }
       await expect(page.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
         "href",
-        "/how#relay",
+        "/how/relay",
       );
       // The only ICE servers the page was given are loc's, on the local coturn.
       const urls = await peerList(page, "iceUrls");

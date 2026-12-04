@@ -3,11 +3,11 @@ import { buttonVariants } from "#components/ui/button";
 import type { AskPage } from "./ask/AskPage.tsx";
 import { CliPage } from "./cli/CliPage.tsx";
 import type { HowPage } from "./how/HowPage.tsx";
-import { howStep } from "./how/step-list.ts";
+import { DETAILS, DOC_PAGE, howStep } from "./how/step-list.ts";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import type { Messages } from "./i18n/site-en.ts";
-import { loadTechnical } from "./i18n/texts.ts";
+import { loadTechnical, technicalText } from "./i18n/texts.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
 import { chatMarker } from "./lib/chat.ts";
@@ -31,7 +31,7 @@ import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import type { ReceivePage, ReceivePreview } from "./receive/ReceivePage.tsx";
 import type { ChatPost } from "./send/RecipientList.tsx";
 import type { SendPage, SendPreview } from "./send/SendPage.tsx";
-import { pageUrl } from "./site-files.ts";
+import { pageUrl, technicalParts } from "./site-files.ts";
 import { SlackPage } from "./slack/SlackPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
 import {
@@ -110,7 +110,7 @@ export function routeOf(path: string): Route {
   if (named) {
     return named;
   }
-  if (howStep(path)) {
+  if (howStep(path) || DOC_PAGE.test(path)) {
     return "how";
   }
   if (path.startsWith("/r/")) {
@@ -119,21 +119,59 @@ export function routeOf(path: string): Route {
   return path === "/" ? "landing" : "notFound";
 }
 
-export function pageTitle(t: Messages, path: string): string {
-  const step = howStep(path);
-  return step ? `${t.how.sections[step.id].heading} – Fidant` : t.tabTitles[routeOf(path)];
+/** The title and lede of a docs page under /how that is no step, or undefined. Reads the technical text, so only for a /how path, once loadRoute has loaded it. */
+function docPage(path: string, lang: Lang): { title: string; lede: string } | undefined {
+  const page = /^\/how\/?$/.test(path) ? "intro" : DOC_PAGE.exec(path)?.[1];
+  if (!page) {
+    return undefined;
+  }
+  const how = technicalText(lang).how;
+  if (page === "intro") {
+    return how.intro;
+  }
+  if (page === "overview") {
+    return how;
+  }
+  const detail = DETAILS.find(({ slug }) => slug === page);
+  if (detail) {
+    return how.detailPages[detail.slug];
+  }
+  return page === "send" || page === "request"
+    ? how[page]
+    : page === "slack" || page === "cli"
+      ? how.docs[page]
+      : undefined;
 }
 
-export function pageDescription(t: Messages, path: string): string {
+export function pageTitle(t: Messages, path: string, lang: Lang): string {
+  const doc = docPage(path, lang);
+  if (doc) {
+    return `${doc.title} – Fidant`;
+  }
+  const step = howStep(path);
+  return step
+    ? `${technicalText(lang).how.sections[step.id].heading} – Fidant`
+    : t.tabTitles[routeOf(path)];
+}
+
+export function pageDescription(t: Messages, path: string, lang: Lang): string {
+  const doc = docPage(path, lang);
+  if (doc) {
+    return doc.lede;
+  }
   const step = howStep(path);
   if (step) {
-    return t.how.sections[step.id].body[0] ?? t.how.lede;
+    const how = technicalText(lang).how;
+    return how.sections[step.id].body[0] ?? how.lede;
   }
   const route = routeOf(path);
   if (route === "receive") {
     return t.preview.receiveDescription;
   }
-  return route === "notFound" ? t.notFound.body : t[route].lede;
+  if (route === "notFound") {
+    return t.notFound.body;
+  }
+  return route === "how" ? technicalText(lang).how.lede : t[route].lede;
 }
 
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
@@ -144,8 +182,8 @@ const pages: {
   how?: typeof HowPage;
 } = {};
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and on /how and /apps/cli the technical text. Both send modes share it. */
-export async function loadRoute(route: Route, lang: Lang): Promise<void> {
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. Both send modes share it. */
+export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<void> {
   if (route === "send" || route === "secret") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
   } else if (route === "receive") {
@@ -153,10 +191,10 @@ export async function loadRoute(route: Route, lang: Lang): Promise<void> {
   } else if (route === "ask") {
     pages.ask ??= (await import("./ask/AskPage.tsx")).AskPage;
   } else if (route === "how") {
-    const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang)]);
+    // The command's, the explorer's, the glossary's and the protection table's text come only with their own page. Without a path, with all.
+    const parts = path === "" ? undefined : technicalParts(path);
+    const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang, parts)]);
     pages.how ??= how.HowPage;
-  } else if (route === "cli") {
-    await loadTechnical(lang);
   }
 }
 
@@ -389,7 +427,7 @@ export function App({
       // The page shown stays until the next one's code loads, or the address loads in full or is restored; the last move wins.
       const next = where();
       const pop = ++pops.current;
-      loadRoute(routeOf(next.path), lang).then(
+      loadRoute(routeOf(next.path), lang, next.path).then(
         () => pop === pops.current && setPlace(next),
         () => {
           if (pop !== pops.current) {
@@ -409,8 +447,8 @@ export function App({
   }, [lang, secure]);
 
   useEffect(() => {
-    document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path);
-    const description = pageDescription(t, path);
+    document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path, lang);
+    const description = pageDescription(t, path, lang);
     document.querySelector('meta[name="description"]')?.setAttribute("content", description);
     if (route !== "receive" && route !== "notFound") {
       const set = (selector: string, to: Lang) =>

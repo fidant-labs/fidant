@@ -80,7 +80,7 @@ test.describe("without JavaScript", () => {
   });
 
   test("an English page links to the other English pages", async ({ page }) => {
-    await page.goto("/how");
+    await page.goto("/how/overview");
     await expect(page.locator("main h1")).toHaveText("How it works");
     await page
       .locator("main")
@@ -116,7 +116,7 @@ test("the send page fetches the same fonts whatever the file is called", async (
 test("every page in the sitemap answers with its own canonical", async ({ request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1] ?? "");
-  expect(urls).toHaveLength(46);
+  expect(urls).toHaveLength(64);
   for (const url of urls) {
     const res = await request.get(url.replace("https://fidant.se", ""), { maxRedirects: 0 });
     expect(res.status(), url).toBe(200);
@@ -295,7 +295,7 @@ test.describe("in a Swedish browser", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/sv$/);
     await page.goto("/how/encryption");
-    await expect(page).toHaveURL(/\/sv\/sa-fungerar-det\/kryptering$/);
+    await expect(page).toHaveURL(/\/sv\/hur\/kryptering$/);
     await expect(page.locator("main h1")).toBeVisible();
     expect(scripts).toContain("site-sv");
     expect(scripts).toContain("sv");
@@ -362,7 +362,7 @@ test("back after a language switch shows the earlier page in the new language", 
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
   await expect(page).toHaveURL(/\/how$/);
   await choose(page, "Language", "Svenska");
-  await expect(page).toHaveURL(/\/sv\/sa-fungerar-det$/);
+  await expect(page).toHaveURL(/\/sv\/hur$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/sv\/integritet$/);
   await expect(page.locator("main h1")).toHaveText("Integritet");
@@ -390,9 +390,10 @@ test("every internal link on a Swedish page leads to a Swedish page", async ({ p
   const swedish = [...sitemap.matchAll(/<loc>https:\/\/fidant\.se(\/sv[^<]*)<\/loc>/g)].map(
     (m) => m[1] ?? "",
   );
-  expect(swedish).toHaveLength(23);
-  // The menu's /sv/skicka is left out of the sitemap, which lists its canonical /sv/skicka/fil.
-  const linkable = [...swedish, "/sv/skicka"];
+  expect(swedish).toHaveLength(32);
+  // The menu's /sv/skicka is left out of the sitemap, which lists its canonical /sv/skicka/fil, and
+  // the docs menu's request guide /sv/hur/be-om stays unlisted until a sender can answer a request.
+  const linkable = [...swedish, "/sv/skicka", "/sv/hur/be-om"];
   for (const path of swedish) {
     await page.goto(path);
     await expect(page.locator("html")).toHaveAttribute("lang", "sv");
@@ -408,11 +409,11 @@ test("every internal link on a Swedish page leads to a Swedish page", async ({ p
 });
 
 test("switching language on a step page opens its twin and keeps the anchor", async ({ page }) => {
-  await page.goto("/sv/sa-fungerar-det/kryptering#keys");
+  await page.goto("/sv/hur/kryptering#keys");
   await expect(page.locator("main h1")).not.toBeEmpty();
   await choose(page, "Språk", "English");
   await expect(page).toHaveURL(/\/how\/encryption#keys$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await choose(page, "Language", "Svenska");
-  await expect(page).toHaveURL(/\/sv\/sa-fungerar-det\/kryptering#keys$/);
+  await expect(page).toHaveURL(/\/sv\/hur\/kryptering#keys$/);
 });

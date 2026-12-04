@@ -1,4 +1,4 @@
-// Swedish text, apart from the technical text of /how and /apps/cli in sv.ts. Same keys as site-en.ts.
+// Swedish text, apart from the technical text of /how in sv.ts. Same keys as site-en.ts.
 
 import type { LogFields } from "@fidant/protocol";
 import type { Kind, Messages, Nouns, Sections, TraceTexts } from "./site-en.ts";
@@ -309,123 +309,6 @@ export const sv: Messages = {
         "/apps/cli",
       ],
     ],
-  },
-  how: {
-    title: "Så fungerar det",
-    lede: "Vad som händer med din fil, steg för steg. Kort sagt: den låses på din dator. Bara den som har länken kan låsa upp den.",
-    sections: {
-      stays: {
-        heading: "Din fil stannar på din dator",
-        body: [
-          "Du väljer en fil i webbläsaren. Den laddas inte upp någonstans.",
-          "Webbläsaren låser filen innan den lämnar din dator.",
-        ],
-      },
-      link: {
-        heading: "Du får en länk med nyckeln i",
-        body: [
-          "Du får en länk per person. Varje länk fungerar en gång. Du skickar den själv, till exempel via mejl eller chatt.",
-          "Nyckeln som låser upp filen är delen efter tecknet #. Webbläsare skickar aldrig den delen till oss. Därför ser vi aldrig nyckeln, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
-          "Alla som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
-        ],
-      },
-      open: {
-        heading: "De öppnar länken medan din sida är öppen",
-        body: [
-          "Filen sparas inte på vägen, så din sida måste vara öppen tills de har fått den.",
-          "Vår server hjälper de två webbläsarna att hitta varandra. Den är som en telefonist som kopplar ett samtal. Den skickar vidare några små meddelanden. De som kopplar upp anslutningen är låsta, så den kan inte läsa dem.",
-          "De ser filens namn och storlek och väljer om de vill ladda ner den.",
-        ],
-      },
-      direct: {
-        heading: "Filen går direkt till dem, låst",
-        body: [
-          "När nätverken tillåter det går filen direkt från din dator till deras. Den är låst hela vägen.",
-          "Deras webbläsare låser upp den och kontrollerar att det är exakt den fil du skickade.",
-          "Precis som i ett videosamtal kan varje enhet se den andras internetadress.",
-        ],
-      },
-      relay: {
-        heading: "Ibland går den via vårt relä",
-        body: [
-          "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och på kontorsnätverk.",
-          "Då kan avsändaren tillåta vårt relä i Stockholm. Om reläet är tillgängligt går filen via det i stället, fortfarande låst.",
-          "Reläet kan inte öppna filen och sparar den inte.",
-          "Det ser varje enhets internetadress och ungefär hur stor filen är.",
-        ],
-      },
-      never: {
-        heading: "Det här lämnas kvar",
-        body: [
-          "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. Vårt relä ser aldrig nyckeln alls.",
-          "Vår server och vårt relä har det de ser i minnet eller i korta loggar, förutom månatliga trafiksummor. CDN:et som levererar våra sidor och lastbalanseraren framför vår server har sina loggar över förfrågningar avstängda, och CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd, som AWS slår på som standard och som sparar fullständiga loggar över förfrågningar. Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i säkerhetsanalysens loggar tills AWS raderar dem efter 30 dagar. AWS sparar hur många förfrågningar CDN:et och lastbalanseraren har haft. CDN:ets egna rapporter sparar sammanfattningar av sidladdningar i 60 dagar, till exempel de mest hämtade sidadresserna, utan IP-adresser. CDN:ets abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter. Några spår finns också kvar i de två webbläsarna, och mottagaren har filen.",
-        ],
-      },
-      encryption: {
-        heading: "Den låses två gånger",
-        body: [
-          "Din webbläsare låser filen med en nyckel som kommer från länken. Utan länken kan ingen låsa upp den.",
-          "Anslutningen mellan de två webbläsarna är också låst, så filen är låst två gånger på vägen.",
-        ],
-      },
-      transfer: {
-        heading: "Den skickas i små numrerade delar",
-        body: [
-          "Din webbläsare skickar filen i lika stora delar, var och en låst och numrerad.",
-          "Ingen del skickas förrän mottagaren har tackat ja till filen.",
-        ],
-      },
-      verification: {
-        heading: "Mottagarens webbläsare kontrollerar den",
-        body: [
-          "När sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
-          "Saknas eller ändras något kastas filen. Du ser att den kommit fram först när kontrollen har gått igenom.",
-        ],
-      },
-      masking: {
-        heading: "Storleken suddas ut",
-        body: [
-          "Den som ser trafiken ser ungefär hur mycket som skickas, men inte filens exakta storlek.",
-          "En delad hemlighet ser alltid lika stor ut, hur lång den än är.",
-        ],
-      },
-      protection: {
-        heading: "Det som skyddar dig, och det som inte gör det",
-        body: [
-          "Varje risk, och vad i Fidant som står emot den.",
-          "Och riskerna Fidant inte kan skydda dig mot, till exempel att någon annan får tag på länken.",
-        ],
-      },
-      tech: {
-        heading: "Orden förklarade",
-        body: [
-          "Fidant bygger på WebRTC, tekniken webbläsare använder för videosamtal. Den här sidan förklarar den och de andra tekniska orden på de här sidorna, till exempel STUN och TURN.",
-        ],
-      },
-    },
-    more: "Vill du veta mer? På integritetssidan står vad vår server och CDN:et ser, och vad som loggas och sparas.",
-    moreLink: "Läs integritetssidan",
-    readMore: "Läs mer",
-    steps: "Steg",
-    overview: "Översikt",
-    next: "Nästa",
-    copyLink: "Kopiera länk till den här delen",
-    copied: "Länken kopierad",
-    copyFailed: "Det gick inte att kopiera länken. Kopiera den från adressfältet i stället.",
-    nav: {
-      stays: "Filen",
-      encryption: "Kryptering",
-      link: "Länken",
-      open: "Uppkoppling",
-      direct: "Direkt",
-      relay: "Relä",
-      transfer: "Överföring",
-      verification: "Kontroll",
-      masking: "Maskering",
-      never: "Spår",
-      protection: "Skydd",
-      tech: "Ordlista",
-    },
   },
   insecure: {
     title: "Sidan behöver en säker anslutning",
@@ -1049,7 +932,24 @@ export const sv: Messages = {
   },
   cli: {
     title: "Kommandot fidant",
-    lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
+    lede: "Skicka en fil eller en hemlighet direkt från terminalen, krypterad på din egen dator.",
+    points: [
+      [
+        "Skicka där du jobbar",
+        "fidant <fil> skickar en fil, och fidant --secret en hemlighet. I en meny lägger du till mottagare och kopierar var och ens länk.",
+      ],
+      [
+        "Samma länkar som webbappen",
+        "Kommandot kör samma kod som Skicka en fil, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt.",
+      ],
+      [
+        "Gjort för skript också",
+        "Med --print-links skriver det ut länkarna i stället för att öppna menyn, så att ett skript kan skicka dem vidare.",
+      ],
+    ] as ReadonlyArray<readonly [string, string]>,
+    installHeading: "Installera med Homebrew",
+    install: "brew install fidant-labs/tap/fidant",
+    docsLink: ["Läs hur kommandot fungerar", "/how/cli"] as readonly [string, string],
   },
   security: {
     title: "Säkerhet",
@@ -1063,7 +963,7 @@ export const sv: Messages = {
           "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
           "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Sidan Skicka en fil får också ansluta till 127.0.0.1 på din egen dator, för en fil som kommandot fidant lämnar över och för att säga till kommandot när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta länken, med nyckeln, i konversationen efter en rad som nämner dig.",
         ],
-        link: ["Så fungerar det, steg för steg", "/how"],
+        link: ["Så fungerar det, steg för steg", "/how/overview"],
       },
       {
         heading: "Det här skyddar den inte mot",
@@ -1087,7 +987,7 @@ export const sv: Messages = {
         body: [
           "Den här sidan gäller webbappen. Kommandot fidant skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
-        link: ["Kommandot fidant", "/apps/cli"],
+        link: ["Kommandot fidant", "/how/cli"],
       },
       {
         heading: "Rapportera en sårbarhet",
@@ -1191,6 +1091,7 @@ export const sv: Messages = {
       "Sedan kan ert team skriva /fidant i valfri konversation. Fidant är inte listat: appen finns inte i Slack Marketplace.",
     privacyLink: ["Vad vi ser och sparar, på integritetssidan", "/privacy"],
     add: "Lägg till i Slack",
+    docsLink: ["Läs hur Fidant fungerar i Slack", "/how/slack"],
   },
   slackInstalled: {
     title: "Fidant lades till i Slack",
@@ -1231,7 +1132,7 @@ export const sv: Messages = {
     sees: [
       [
         "Din IP-adress och uppgifter om din webbläsare",
-        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, texten till Så fungerar det och till sidan om kommandot fidant, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en sida som skickar, tar emot eller ber om en fil ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
+        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, texten till Så fungerar det, som dess sidor om kommandot fidant, spåren, ordlistan och vad som skyddar dig bygger på, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en sida som skickar, tar emot eller ber om en fil ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
       ],
       [
         "Ett länk-ID",
@@ -1293,7 +1194,7 @@ export const sv: Messages = {
     check:
       "Den här sidan är den korta versionen. Så fungerar det förklarar varje steg, och varje påstående här går att kontrollera mot den offentliga koden.",
     checkLinks: [
-      ["Så fungerar det, steg för steg", "/how"],
+      ["Så fungerar det, steg för steg", "/how/overview"],
       ["Det som ses och sparas i varje steg", "/how/traces"],
       ["Koden på GitHub", "https://github.com/fidant-labs/fidant"],
     ] as ReadonlyArray<readonly [string, string]>,
