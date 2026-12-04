@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const edgeFunctionFile = fileURLToPath(new URL("../edge/site.js", import.meta.url));
+const edgeFunctionFile = fileURLToPath(new URL("../edge/site.js", import.meta.url));
 
 /**
  * The source without indentation, blank lines or whole-line comments, since CloudFront takes at
