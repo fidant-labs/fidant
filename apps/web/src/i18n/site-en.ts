@@ -324,6 +324,10 @@ export const en = {
       "If the two browsers can't connect directly, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. The relay then sees roughly how big the file is, and can't unlock it. Either way, each browser asks the relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together.",
     caveat:
       "The catch: since the file isn't stored along the way, keep your tab open until it has arrived.",
+    slackHeading: "Stop leaving passwords in Slack",
+    slackBody:
+      "Add the Fidant app to your Slack workspace and type /fidant in any conversation to share a password or send a file. The channel gets a link that works once, not the password.",
+    slackCta: "See the Slack app",
     tryHeading: "Try it on yourself",
     tryBody:
       "Send a file to yourself, open the link on your phone and watch it arrive. It takes about a minute.",

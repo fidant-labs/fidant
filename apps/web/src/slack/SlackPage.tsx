@@ -209,9 +209,9 @@ function AddToSlack({ inverted }: { inverted?: boolean }) {
   );
 }
 
-function SlackLogo() {
+export function SlackLogo({ class: cls = "size-5" }: { class?: string }) {
   return (
-    <svg aria-hidden="true" focusable="false" class="size-5" viewBox="0 0 122.8 122.8">
+    <svg aria-hidden="true" focusable="false" class={cls} viewBox="0 0 122.8 122.8">
       <path
         d="M25.8 77.6c0 7.1-5.8 12.9-12.9 12.9S0 84.7 0 77.6s5.8-12.9 12.9-12.9h12.9v12.9zm6.5 0c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9v32.3c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V77.6z"
         fill="#e01e5a"

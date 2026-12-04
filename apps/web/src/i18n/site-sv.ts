@@ -280,6 +280,10 @@ export const sv: Messages = {
       "Om de två webbläsarna inte kan ansluta direkt kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då via det i stället, fortfarande krypterad. Reläet ser då ungefär hur stor filen är, men kan inte låsa upp den. Hur filen än går frågar varje webbläsare reläet om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop.",
     caveat:
       "Haken: eftersom filen inte sparas på vägen måste fliken vara öppen tills den har kommit fram.",
+    slackHeading: "Sluta lämna lösenord i Slack",
+    slackBody:
+      "Lägg till Fidant-appen i er arbetsyta i Slack och skriv /fidant i valfri konversation för att dela ett lösenord eller skicka en fil. Kanalen får en länk som fungerar en gång, inte lösenordet.",
+    slackCta: "Se Slack-appen",
     tryHeading: "Prova på dig själv",
     tryBody:
       "Skicka en fil till dig själv, öppna länken på mobilen och se den komma fram. Det tar ungefär en minut.",

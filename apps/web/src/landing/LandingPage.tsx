@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "../i18n/I18n.tsx";
+import { SlackLogo } from "../slack/SlackPage.tsx";
 import { display, Icon, Link, SECRET_HREF } from "../ui.tsx";
 
 // Made-up, but the real shape: a 16-byte link ID and a 32-byte secret, both base64url (`@fidant/transfer/link`).
@@ -116,6 +117,29 @@ export function LandingPage() {
             </li>
           ))}
         </ol>
+      </section>
+
+      <section
+        class="mt-24 rounded-2xl border border-border p-6 sm:p-8"
+        aria-labelledby="slack-heading"
+      >
+        <h2
+          id="slack-heading"
+          class={`${display} m-0 flex items-start gap-3 text-[1.75rem] sm:gap-4 sm:text-[2.1rem]`}
+        >
+          <SlackLogo class="mt-1 size-7 flex-none sm:size-8" />
+          {l.slackHeading}
+        </h2>
+        <p class="mt-3 max-w-2xl text-[1.05rem] text-muted-foreground">{l.slackBody}</p>
+        <Link
+          href="/slack"
+          class={cn(
+            buttonVariants({ variant: "outline", size: "lg" }),
+            "mt-4 h-12 gap-2 px-6 text-base",
+          )}
+        >
+          {l.slackCta} <Icon name="arrow" class="size-4" />
+        </Link>
       </section>
 
       <section class="mt-24 grid gap-10 sm:grid-cols-2" aria-label={l.serverHeading}>
