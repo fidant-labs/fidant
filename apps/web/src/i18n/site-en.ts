@@ -943,7 +943,7 @@ export const en = {
     terms: "Terms",
     security: "Security",
     cli: "The fidant command",
-    slack: "Slack",
+    slack: "The Slack app",
     source: "Source code",
     license: "Open source, MIT license",
   },
@@ -1063,25 +1063,93 @@ export const en = {
     ] as Sections,
   },
   slack: {
-    title: "Fidant in Slack",
-    lede: "Share a secret or send a file from a Slack conversation, without pasting it into Slack.",
+    eyebrow: "Fidant for Slack",
+    title: "Stop leaving passwords in Slack.",
+    lede: "A password pasted into Slack stays in its history, search and exports, on paid plans for the life of the workspace. Fidant posts a link that works once instead, and the password goes from your browser to theirs, encrypted the whole way.",
+    how: "See how it works",
+    approval:
+      "Slack will show “App not approved by Slack” because Fidant isn't in Slack's directory.",
+    leavesHeading: "What a password leaves behind",
+    pastedHeading: "Pasted into Slack",
+    pasted: [
+      "Stays in history and search for as long as Slack keeps messages.",
+      "Can end up in exports, and in any app that can read the channel.",
+      "Turns up when someone who took over an account searches for passwords.",
+      "Travels through Slack's servers to every device that shows it.",
+    ] as readonly string[],
+    fidantHeading: "Sent with Fidant",
+    fidant: [
+      "Leaves a link that opens nothing once it has delivered, or once you close the page.",
+      "Exports and apps get only that link.",
+      "Nothing goes until you and the recipient have compared a safety number.",
+      "Goes from your browser to theirs, encrypted, without passing through Slack.",
+    ] as readonly string[],
+    leavesNote:
+      "On paid plans, Slack keeps messages for the life of the workspace unless an admin sets a shorter retention, and on the free plan for a year. Owners and admins can export public channels on every plan, and private channels and DMs too on Business+ and Enterprise. Searching chat for passwords is attack technique T1552.008 in MITRE ATT&CK.",
+    incidentHeading: "One hacked account leaked Disney's Slack",
+    incidentFigure: "1.1 TB",
+    incident:
+      "of Disney's Slack data, from thousands of channels, was downloaded in 2024 through one employee's account, after malware on their personal computer gave the attacker its login. He published it, and Disney then decided to move most of its business off Slack.",
+    sourcesLabel: "Sources:",
+    sources: [
+      [
+        "Slack on retention",
+        "https://slack.com/help/articles/203457187-Customize-message-and-file-retention-policies",
+      ],
+      ["Slack on exports", "https://slack.com/help/articles/201658943-Export-your-workspace-data"],
+      ["MITRE ATT&CK T1552.008", "https://attack.mitre.org/techniques/T1552/008/"],
+      [
+        "US Department of Justice",
+        "https://www.justice.gov/usao-cdca/pr/santa-clarita-man-agrees-plead-guilty-hacking-disney-employees-computer-downloading",
+      ],
+      ["Fortune", "https://fortune.com/2024/09/20/disney-slack-data-breach-nullbulge/"],
+    ] as ReadonlyArray<readonly [string, string]>,
+    stepsHeading: "How it works",
+    steps: [
+      [
+        "Type /fidant",
+        "In any conversation. Slack shows the reply only to you, with a link to the page.",
+      ],
+      [
+        "Write the secret on the page",
+        "Or pick a file, with /fidant-file. Then post a link that works once with “Post in #channel”. The post names you.",
+      ],
+      [
+        "Compare the safety number",
+        "The recipient opens the link and reads you their number, which is on by default. Nothing goes until it matches.",
+      ],
+    ] as ReadonlyArray<readonly [string, string]>,
     commandsHeading: "Three commands",
     commands: [
       ["/fidant", "opens Share a secret, for a password, a key or any other secret"],
       ["/fidant-secret", "does the same"],
       ["/fidant-file", "opens Send a file"],
     ] as ReadonlyArray<readonly [string, string]>,
-    commandsBody: [
-      "Slack shows the reply only to you. Its link opens the page, where you write the secret or pick the file, create a link for the channel and post it there with “Post in #channel”. The post names you, and only the first person who opens the link gets what you send. The safety number is on by default, so you confirm who opened the link before anything goes.",
-      "Never type a secret, a file name or a link after the command: Slack sends it to us.",
+    warning: "Never type a secret, a file name or a link after the command: Slack sends it to us.",
+    adminHeading: "For the admin who adds it",
+    admin: [
+      [
+        "It can't read your messages",
+        "It asks Slack only for its commands, and we keep no Slack token.",
+      ],
+      [
+        "Nothing to roll out",
+        "No accounts, for your team or for the people they send to. They need only the link.",
+      ],
+      [
+        "Open source",
+        "The code of the pages, the server and the Slack app is public under the MIT license, for your security team to review.",
+      ],
+    ] as ReadonlyArray<readonly [string, string]>,
+    securityLink: ["How Fidant is secured, on the security page", "/security"] as readonly [
+      string,
+      string,
     ],
     seesHeading: "What Slack and we see",
     sees: [slackFacts.command, slackFacts.install] as ReadonlyArray<readonly [string, string]>,
-    addHeading: "Add it to your workspace",
-    approval:
-      "Slack will show “App not approved by Slack” because Fidant isn't in Slack's directory.",
-    unlisted:
-      "Fidant is unlisted: it isn't in the Slack Marketplace. It asks Slack only for its commands, so it can't read messages.",
+    addHeading: "Add Fidant to your workspace",
+    addBody:
+      "Then your team can type /fidant in any conversation. Fidant is unlisted: it isn't in the Slack Marketplace.",
     privacyLink: ["What we see and keep, on the privacy page", "/privacy"] as readonly [
       string,
       string,
