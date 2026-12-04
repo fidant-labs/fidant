@@ -122,6 +122,21 @@ async function settle(turns = 20): Promise<void> {
   }
 }
 
+/**
+ * Waits until the controller dispatched an action of `type`, for up to 5 s, as the fakes' `join`
+ * does: the WebCrypto work before it can fall behind on a busy machine.
+ */
+async function dispatched(h: Harness, type: SenderAction["type"]): Promise<void> {
+  const until = performance.now() + 5000;
+  while (!h.actions().some((a) => a.type === type) && performance.now() < until) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(
+    h.actions().some((a) => a.type === type),
+    `${type} was dispatched`,
+  );
+}
+
 /** Waits until the fakes made `count` peers, for a join the test sends itself. */
 async function peersMade(h: Fakes, count: number): Promise<FakePeer> {
   for (let i = 0; i < 1000 && h.peers.length < count; i++) {
@@ -805,7 +820,7 @@ test("both confirming the safety number checks the link, then offers the file", 
   await settle();
   assert.equal(h.recipient()?.status, "checking", "nothing goes on before the sender confirms");
   h.controller.confirm(linkId, true);
-  await settle(40);
+  await dispatched(h, "accepted");
   const entry = h.log.find((e) => e.kind === "change" && e.action.type === "checked");
   assert.ok(entry?.kind === "change");
   assert.deepEqual(entry.action, { type: "checked", linkId });
@@ -828,7 +843,7 @@ test("the recipient saying the numbers differ ends the attempt as check-differs"
     acceptingChannel(secretOf(h), A1, 0, 0, "accept", false),
     openInfo("direct", 65536, "1"),
   );
-  await settle(40);
+  await dispatched(h, "check-differs");
   assert.deepEqual(h.actions().at(-1), { type: "check-differs", linkId });
   assert.equal(h.recipient()?.status, "waiting");
   assert.equal(h.recipient()?.error, CHECK_DIFFERS);
@@ -887,7 +902,7 @@ test("a text with the check on is not refused at channel open, only once both co
     false,
   );
   h.controller.confirm(linkId, true);
-  await settle(40);
+  await dispatched(h, "unsendable");
   assert.deepEqual(
     h
       .actions()
