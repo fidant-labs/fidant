@@ -324,6 +324,47 @@ test("in WebKit the send page says Safari can't take the file, and the command k
   }
 });
 
+test("when the browser blocks the page from 127.0.0.1, the page says how to allow it", async ({
+  actor,
+  baseURL,
+  loopback,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "WebKit gets the Safari message instead");
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  const path = join(dir, "report.txt");
+  await writeFile(path, "not handed");
+  const origin = new URL(baseURL ?? "").origin;
+  const command = await startCommand(origin, path);
+  try {
+    const [, port] = /#local=(\d+)\./.exec(command.address) ?? [];
+    loopback(`http://127.0.0.1:${port}`);
+    const { page } = await actor("sender");
+    // A Block in Chrome or Firefox fails the page's fetch with no answer, as an aborted request
+    // does. It waits until the waiting note was seen, as the browser's question would.
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    await page.route(`http://127.0.0.1:${port}/**`, async (route) => {
+      await asked;
+      await route.abort("accessdenied");
+    });
+    await page.goto(command.address);
+    await expect(page.getByRole("status").filter({ hasText: "fidant command" })).toHaveText(
+      "Getting the file from the fidant command… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
+    );
+    answer();
+    await expect(page.locator("#file-error")).toContainText(
+      "In Chrome, click the icon to the left of the address and set Local network access to Allow.",
+    );
+    await expect(page.getByRole("status").filter({ hasText: "fidant command" })).toHaveCount(0);
+  } finally {
+    command.child.kill();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a file the person picks while the handoff is under way stays chosen", async ({
   demo,
   leaks,
