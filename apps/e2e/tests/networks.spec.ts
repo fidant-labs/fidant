@@ -955,9 +955,9 @@ test.describe("the fidant command", () => {
       await menu.waitFor(/\( \) Ask when a link can't connect directly/);
       await menu.press(`${"\x1b[B".repeat(4)}\r`);
       await menu.waitFor(/Our relay: asked per link/);
-      // Drawn only once the sender has started and added bob, so s has a link to show.
+      // Drawn only once the sender has started and added bob, so v has a link to show.
       await menu.waitFor(/Select a recipient and press c to copy/);
-      await menu.press("s");
+      await menu.press("v");
       // The link, drawn whole on one line; the whitespace after it shows it was drawn to its end.
       shown = (await menu.waitFor(/(https:\/\/\S+\/r\/\S+#\S+)\s/))[1] ?? "";
       const link = new URL(shown);
