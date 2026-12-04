@@ -239,7 +239,7 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         event("logs.amazonaws.com", "PutRetentionPolicy"),
       ],
     },
-    // API operation names of S3, CloudWatch Logs, Observability Access Manager, Elastic Load Balancing and EC2. A load balancer's access logs and a flow log may go to another account's bucket (https://docs.aws.amazon.com/elasticloadbalancing/latest/application/enable-access-logging.html, https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-s3-permissions.html), and so may a vended log delivery (https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AWS-vended-logs-permissions-V2.html).
+    // API operation names of S3, CloudWatch Logs, Observability Access Manager, Elastic Load Balancing, EC2 and WAF. A load balancer's access logs and a flow log may go to another account's bucket (https://docs.aws.amazon.com/elasticloadbalancing/latest/application/enable-access-logging.html, https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-s3-permissions.html), and so may a vended log delivery (https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AWS-vended-logs-permissions-V2.html), a scheduled query's results (https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_S3Configuration.html) and a web ACL's logs (https://docs.aws.amazon.com/waf/latest/developerguide/logging-s3.html).
     "Fidant AWS logs shared out": {
       match: [
         event("s3.amazonaws.com", "PutBucketLogging"),
@@ -253,21 +253,26 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
           "PutDestination",
           "PutDestinationPolicy",
           "CreateExportTask",
+          "CreateScheduledQuery",
+          "UpdateScheduledQuery",
         ]),
         ...calls("oam.amazonaws.com", ["CreateLink", "UpdateLink"]),
         event("elasticloadbalancing.amazonaws.com", "ModifyLoadBalancerAttributes"),
         event("ec2.amazonaws.com", "CreateFlowLogs"),
+        event("wafv2.amazonaws.com", "PutLoggingConfiguration", { awsRegion: "us-east-1" }),
       ],
       miss: [
         event("s3.amazonaws.com", "GetBucketLogging", { readOnly: true }),
         event("logs.amazonaws.com", "GetDeliverySource", { readOnly: true }),
         event("logs.amazonaws.com", "PutRetentionPolicy"),
+        event("logs.amazonaws.com", "DeleteScheduledQuery"),
+        event("wafv2.amazonaws.com", "DeleteLoggingConfiguration", { awsRegion: "us-east-1" }),
         event("oam.amazonaws.com", "DeleteLink"),
         event("elasticloadbalancing.amazonaws.com", "ModifyTargetGroupAttributes"),
         event("ec2.amazonaws.com", "DeleteFlowLogs"),
       ],
     },
-    // Route 53 logs every action in us-east-1 (https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/logging-using-cloudtrail.html), and CloudFront its calls there too, with UpdateDistribution undated (https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/logging_using_cloudtrail.html); the rest are API operation names.
+    // Route 53 logs every action in us-east-1 (https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/logging-using-cloudtrail.html), and CloudFront its calls there too, with UpdateDistribution undated (https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/logging_using_cloudtrail.html); WAF logs as wafv2.amazonaws.com, a CloudFront web ACL's calls in us-east-1 (https://docs.aws.amazon.com/waf/latest/developerguide/understanding-waf-entries.html); ACM as acm.amazonaws.com (https://docs.aws.amazon.com/acm/latest/userguide/acm-supported-actions-in-cloudtrail.html); the rest are API operation names.
     "Fidant AWS site or name changed": {
       match: [
         ...[
@@ -291,8 +296,37 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
           "AssociateDistributionWebACL",
           "AssociateDistributionTenantWebACL",
         ].map((name) => event("cloudfront.amazonaws.com", name, { awsRegion: "us-east-1" })),
+        ...["UpdateWebACL", "UpdateRuleGroup"].map((name) =>
+          event("wafv2.amazonaws.com", name, { awsRegion: "us-east-1" }),
+        ),
+        event("wafv2.amazonaws.com", "AssociateWebACL"),
+        ...["us-east-1", "eu-north-1", "eu-west-1"].map((awsRegion) =>
+          event("acm.amazonaws.com", "RequestCertificate", { awsRegion }),
+        ),
+        ...calls("acm.amazonaws.com", [
+          "ExportCertificate",
+          "CreateAcmeEndpoint",
+          "CreateAcmeExternalAccountBinding",
+          "CreateAcmeDomainValidation",
+        ]),
+        ...calls("elasticloadbalancing.amazonaws.com", [
+          "ModifyListener",
+          "CreateRule",
+          "ModifyRule",
+        ]),
+        ...calls("ec2.amazonaws.com", [
+          "CreateVpcPeeringConnection",
+          "AcceptVpcPeeringConnection",
+          "CreateRoute",
+        ]),
       ],
       miss: [
+        event("wafv2.amazonaws.com", "GetWebACL", { awsRegion: "us-east-1", readOnly: true }),
+        event("wafv2.amazonaws.com", "CreateWebACL", { awsRegion: "us-east-1" }),
+        event("acm.amazonaws.com", "DescribeCertificate", { readOnly: true }),
+        event("acm.amazonaws.com", "DeleteCertificate"),
+        event("elasticloadbalancing.amazonaws.com", "RegisterTargets"),
+        event("ec2.amazonaws.com", "CreateRouteTable"),
         event("cloudfront.amazonaws.com", "CreateInvalidation", { awsRegion: "us-east-1" }),
         event("cloudfront.amazonaws.com", "GetDistribution", {
           awsRegion: "us-east-1",
