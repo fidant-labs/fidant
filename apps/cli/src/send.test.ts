@@ -4,6 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import {
+  acceptingChannel,
+  type Fakes,
+  fakes,
+  openInfo,
+  silentChannel,
+} from "@fidant/transfer/sender-fakes";
+import {
   CHECKSUM_MISMATCH,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -11,7 +18,6 @@ import {
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
 import { outcomeOf, type SendOptions, type SendOutcome, type SendResult, send } from "./send.ts";
-import { acceptingChannel, type Fakes, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
 const WAIT_MS = 60_000;
 
