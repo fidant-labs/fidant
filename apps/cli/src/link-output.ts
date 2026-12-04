@@ -3,6 +3,7 @@
 // on stdout, which only --print-links allows, only into a pipe or a file, and in CI only into a
 // file. Decided before the file or a piped secret is read and before any request.
 // Several `--to` names print one `name<TAB>link` line each (0070), once namesProblem passes them.
+// --answer (0063) hands out no link: it sends on a request link, never with the menu.
 
 import { MAX_LINKS } from "@fidant/protocol";
 import { MAX_NAME } from "./menu-state.ts";
@@ -12,6 +13,8 @@ export interface LinkOutputInput {
   /** -y, --no-interactive. */
   noInteractive: boolean;
   browser: boolean;
+  /** --answer: sends on a request link, which needs no link handed out. */
+  answer: boolean;
   stdinTTY: boolean;
   stdoutTTY: boolean;
   /** Whether stdout is a regular file, as in `> links.tsv`. */
@@ -19,7 +22,7 @@ export interface LinkOutputInput {
   env: Record<string, string | undefined>;
 }
 
-export type LinkOutput = { output: "menu" | "print" | "browser" } | { problem: string };
+export type LinkOutput = { output: "menu" | "print" | "browser" | "answer" } | { problem: string };
 
 export const NEEDS_FLAG =
   "Without the menu, the link goes only to stdout: add --print-links. Whatever reads stdout gets the link and its key.";
@@ -29,6 +32,8 @@ export const IN_CI =
   "In CI, --print-links prints only into a file (> links.tsv): the job log keeps what stdout prints.";
 export const WITH_BROWSER =
   "--print-links can't be used with --browser: the send page hands links over itself.";
+export const ANSWER_PRINTS =
+  "--print-links can't be used with --answer: the request page made the link, so there is none to print.";
 export const TOO_MANY_NAMES = `--to names at most ${MAX_LINKS} recipients.`;
 export const NAME_CONTROL =
   "A --to name can't hold a tab, a line break or another control character.";
@@ -45,6 +50,9 @@ export function inCI(env: Record<string, string | undefined>): boolean {
 export function linkOutput(input: LinkOutputInput): LinkOutput {
   if (input.browser) {
     return input.printLinks ? { problem: WITH_BROWSER } : { output: "browser" };
+  }
+  if (input.answer) {
+    return input.printLinks ? { problem: ANSWER_PRINTS } : { output: "answer" };
   }
   // A piped secret holds stdin, so it never gets the menu.
   if (!input.printLinks && !input.noInteractive && input.stdinTTY && input.stdoutTTY) {

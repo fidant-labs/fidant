@@ -48,6 +48,7 @@ import type {
 import { deriveSignalKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
+import { type RequestAnswer, sendJobKey } from "./request.ts";
 import { type FileSource, sendFile } from "./send-file.ts";
 import {
   armedLinks,
@@ -180,13 +181,16 @@ export type SenderController = {
   /**
    * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit.
    * `check` asks for the safety number, and needs the "check" capability. `email` asks the
-   * server to email the link to `to`, and needs the "email" capability.
+   * server to email the link to `to`, and needs the "email" capability. With `request`, the
+   * recipient answers a request link (request.ts): it hosts the request's link and sends the
+   * job's key first on each new attempt.
    */
   add(
     name: string,
     options?: {
       check?: boolean;
       email?: { to: string; from: string; lang: EmailMessage["lang"] };
+      request?: Pick<RequestAnswer, "link" | "jobKey">;
     },
   ): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
@@ -348,6 +352,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
         dispatch({ type: "timeout", linkId });
       }
     }, setupTimeoutMs);
+    // A new attempt on a request link: the job's key goes first, before the peer sends anything.
+    if (recipient.jobKey !== undefined) {
+      sendJobKey(signaling, linkId, recipient.jobKey);
+    }
 
     let signalKey: CryptoKey;
     try {
@@ -769,16 +777,23 @@ export function createSenderController(options: SenderControllerOptions): Sender
 
   return {
     state: () => state,
-    add(name, { check = false, email } = {}) {
+    add(name, { check = false, email, request } = {}) {
       if (check && !options.capabilities.includes("check")) {
         throw new Error("a check link needs the check capability");
       }
       if (email && !mails) {
         throw new Error("an emailed link needs the email capability");
       }
-      const link = createLink(origin);
+      const link = request?.link ?? createLink(origin);
       // Hosts the new link: dispatch hosts on any change to the hosted links.
-      dispatch({ type: "add", link, name, check, ...(email && { email: email.to }) });
+      dispatch({
+        type: "add",
+        link,
+        name,
+        check,
+        ...(email && { email: email.to }),
+        ...(request && { jobKey: request.jobKey }),
+      });
       if (!findRecipient(state, link.linkId)) {
         return undefined;
       }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emailedFragment, type ServerMessage } from "@fidant/protocol";
+import { answerRequest, createRequest, parseRequestLink } from "./request.ts";
 import {
   type Capability,
   createSenderController,
@@ -138,6 +139,50 @@ const added = (h: Harness) => {
   assert.ok(linkId);
   return linkId;
 };
+
+test("a request recipient sends the job's key first on each new attempt, and once per attempt", async (t) => {
+  const madeAt: number[] = [];
+  const h: Harness = start(t, {
+    createPeer: (o) => {
+      madeAt.push(h.sent.length);
+      return h.seams.createPeer(o);
+    },
+  });
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const answer = await answerRequest(parsed);
+  const linkId = h.controller.add("", { request: answer });
+  assert.equal(linkId, request.linkId);
+  h.open();
+  const keySent = () =>
+    h.sent.flatMap((m, i) =>
+      m.t === "relay" && m.link === linkId && m.data === answer.jobKey ? [i] : [],
+    );
+
+  await h.join(linkId, A1);
+  assert.deepEqual(h.sent.filter((m) => m.t === "relay").length, 1, "only the key so far");
+  assert.ok((keySent()[0] ?? Infinity) < (madeAt[0] ?? -1), "the key goes before the peer starts");
+
+  // The same attempt again sends no key.
+  h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: false });
+  await settle();
+  assert.equal(keySent().length, 1);
+
+  // A new attempt, once the first left, sends it again, first.
+  h.receive({ t: "left", link: linkId });
+  await h.join(linkId, A2);
+  assert.equal(keySent().length, 2);
+  assert.ok((keySent()[1] ?? Infinity) < (madeAt[1] ?? -1));
+});
+
+test("a plain recipient sends no key", async (t) => {
+  const h = start(t);
+  const linkId = added(h);
+  h.open();
+  await h.join(linkId, A1);
+  assert.equal(h.sent.filter((m) => m.t === "relay").length, 0);
+});
 
 test("it hosts an added link once the socket opens", async () => {
   const f = fakes();

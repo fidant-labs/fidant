@@ -13,12 +13,12 @@ export const en = {
       request: {
         heading: "Asking for a file",
         body: [
-          "The Ask for a file page turns the link around. The recipient's page makes a request link of the form https://fidant.se/a/<link ID>#<public key> and waits on it, and whoever has the link, such as a CI job, sends a file or a secret to it. Nothing we have released answers a request yet: the fidant command will.",
+          "The Ask for a file page turns the link around. The recipient's page makes a request link of the form https://fidant.se/a/<link ID>#<public key> and waits on it, and whoever has the link, such as a CI job, sends a file or a secret to it, with fidant --answer or from the send page's Answer a request link field.",
           "The page makes a key pair of its own, whose private key the browser won't let it read out. The part after # is only the public key, so the request link holds no secret. The sender makes its own key pair and sends its public key to the page through our server, unencrypted, before any other setup message. Each side then works out the same secret from its own private key and the other's public key, with ECDH and HKDF-SHA-256, and from there the transfer runs as with any link. Our server passes the sender's public key on, but can't work out the secret from the two public keys.",
           "Our server holds the page's request until a sender connects to the link, with no time limit, while the page's connection is open. Meanwhile it keeps the link ID, a random attempt ID and how many pages wait from that IP address, and it logs one line that a page waits, with the first 6 characters of the link ID. The request lives only in the tab: closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
           "The page answers the first sender that connects without asking you, so that sender learns your IP addresses from the connection setup, and that the page is open, whoever it is. Anyone who can read the request link can connect first and send you a file of their own. Download and Show still need your click.",
           "From then on the page pairs only with that sender's key. Another key gets no answer, and the page says another sender answered. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in.",
-          "A sending job can print a fingerprint of its key, 22 characters long. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download and Show stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
+          "A sender shows a fingerprint of its key, 22 characters long: fidant --answer prints it, and the send page shows it on the request's card. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download and Show stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
           "The name the sender gives itself isn't verified. Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
         ],
       },
@@ -514,13 +514,14 @@ export const en = {
         },
         cli: {
           title: "The fidant command",
-          lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+          lede: "fidant sends a file or a secret from a terminal on your own computer, or from a CI job you run, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
         },
       },
       /** /how/request: how to ask someone for a file on the Ask for a file page (/a). */
       request: {
         title: "Request a file or secret",
-        lede: "Make a link that asks someone to send you a file, for example from a CI job, and wait for it with the page open. Nothing we have released answers a request yet: the fidant command will.",
+        lede: "Make a link that asks someone to send you a file, for example from a CI job, and wait for it with the page open. Whoever has the link answers it with fidant --answer, or by pasting it into the send page's Answer a request link field.",
+        cta: "Ask for a file",
         sections: [
           {
             id: "make",

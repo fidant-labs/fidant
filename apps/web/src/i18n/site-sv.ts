@@ -440,6 +440,23 @@ export const sv: Messages = {
       missing: "Skriv ett namn.",
       taken: "Det namnet finns redan på listan.",
     },
+    /** Svar på en förfrågningslänk från någons sida Be om en fil (beslut 0063). */
+    answer: {
+      label: "Svara på en förfrågningslänk",
+      hint: (kind: Kind) =>
+        `Har någon bett dig om en fil med en förfrågningslänk? Klistra in den här, så går ${items[kind].the} direkt till deras sida. Du får ingen länk att skicka vidare.`,
+      submit: "Svara på förfrågan",
+      name: (n: number) => `Förfrågan ${n}`,
+      fingerprint: "Nyckelns fingeravtryck:",
+      fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
+      error: {
+        invalid:
+          "Det där är ingen förfrågningslänk. Kopiera hela länken från sidan Be om en fil, även delen efter #.",
+        origin:
+          "Den förfrågningslänken hör till en annan Fidant-webbplats. Svara på den på webbplatsen som gjorde den.",
+        taken: "Den förfrågan finns redan på listan.",
+      },
+    },
     emailChoice: "Mejla länken åt mig (mindre privat)",
     emailMore: "Vad det innebär att mejla en länk",
     emailLabel: "Mottagarens mejladress",
@@ -743,7 +760,7 @@ export const sv: Messages = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   ask: {
     title: "Be om en fil",
-    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Inget vi har släppt svarar på den ännu: kommandot fidant kommer att göra det. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken svarar på den med fidant --answer, eller klistrar in den i fältet Svara på en förfrågningslänk på skicka-sidan. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
