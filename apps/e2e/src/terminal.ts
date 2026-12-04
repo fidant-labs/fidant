@@ -32,7 +32,8 @@ export interface TerminalEnded {
   signal: NodeJS.Signals | null;
   /**
    * Everything the program wrote to its terminal, as sent, escape sequences included, and
-   * anything script itself wrote to its stderr. Never the program's stderr.
+   * anything script itself wrote to its stderr. Not the program's stderr, unless a `wrap` line left
+   * it on the terminal.
    */
   transcript: string;
   /**
@@ -144,7 +145,8 @@ const shell = '{ cat <&3 2>/dev/null & } 3<&0 | script "$@"';
 
 /**
  * Starts `file` with `args` in a pseudo-terminal, with its stderr in a file of a directory of its
- * own, which goes once script has exited and the file has been read.
+ * own, unless `wrap` leaves it on the terminal. The directory goes once script has exited and the
+ * file has been read.
  */
 export function startTerminal(
   file: string,
@@ -197,7 +199,8 @@ export const readStderr = (path: string, dir: string) => async () => {
  * to this process, such as one that `docker compose exec -T` starts in a container. `killScript`
  * kills script; `kill` calls it only while `child` is running, and ignores what it throws, since
  * script may have just exited. `stderr`, called once `child` has closed, gives the program's
- * stderr for `exited`, kept apart from the terminal as `withStderr` keeps it.
+ * stderr for `exited`, kept apart from the terminal as `withStderr` keeps it, unless its `wrap`
+ * leaves it there.
  */
 export function driveTerminal(
   child: ChildProcess,
