@@ -305,6 +305,8 @@ export type Recipient = {
   readonly unbound?: true;
   /** Both people compare the safety number before anything about the file goes. */
   readonly check?: true;
+  /** A request link's: the job's public key, sent first on each new attempt (request.ts). */
+  readonly jobKey?: string;
   /** Checked attempts that ended before both sides confirmed. Never lowered. */
   readonly checkFailures?: number;
   /** The check failed CHECK_ATTEMPTS times: the link no longer works and is no longer hosted. */
@@ -315,7 +317,7 @@ export type Recipient = {
 export type SenderState = { readonly recipients: readonly Recipient[] };
 
 export type SenderAction =
-  | { type: "add"; link: Link; name: string; email?: string; check?: boolean }
+  | { type: "add"; link: Link; name: string; email?: string; check?: boolean; jobKey?: string }
   | { type: "remove"; linkId: string }
   /** Empties the list, as `remove` on every recipient, so the sender can start on a new file or secret. */
   | { type: "reset" }
@@ -495,7 +497,7 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       return { state, effects: [] };
     }
     const { linkId, secret, url } = action.link;
-    const { email } = action;
+    const { email, jobKey } = action;
     const recipient: Recipient = {
       name: action.name,
       linkId,
@@ -505,6 +507,7 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       bytesSent: 0,
       ...(email === undefined ? {} : { email, mail: "sending" as const }),
       ...(action.check ? { check: true as const } : {}),
+      ...(jobKey === undefined ? {} : { jobKey }),
     };
     return { state: { recipients: [...state.recipients, recipient] }, effects: [] };
   }
