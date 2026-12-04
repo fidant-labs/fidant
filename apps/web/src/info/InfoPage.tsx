@@ -1,11 +1,11 @@
-// About, Terms and Security: plain text pages whose content lives in i18n under the same key.
+// About, Terms, Security and Apps: plain text pages whose content lives in i18n under the same key.
 // Keep every sentence true of what the code does today, like the privacy page.
 
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Sections } from "../i18n/site-en.ts";
 import { lede, Page, SectionLink } from "../ui.tsx";
 
-export function InfoPage({ page }: { page: "about" | "terms" | "security" }) {
+export function InfoPage({ page }: { page: "about" | "terms" | "security" | "apps" }) {
   const { t } = useI18n();
   const { title, lede: intro, sections } = t[page];
   return <TextPage title={title} intro={intro} sections={sections} />;

@@ -1,21 +1,25 @@
 // The files the build writes for search engines and AI assistants, from the same page list as the prerender.
 // The client imports ORIGIN and pageUrl from here too, so it must not import node: modules.
 
+import { SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE } from "@fidant/protocol";
 import { type Lang, localizedPath } from "./i18n/language.ts";
 
 export const ORIGIN = "https://fidant.se";
 
+/** Pages only Slack's install sends a browser to: kept out of search, the sitemap and llms.txt. */
+export const UNLISTED: readonly string[] = [SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE];
+
 /** Pages that show another page, by its path: their canonical address is that page's. */
-const SAME_AS: Readonly<Record<string, string>> = { "/send": "/send/file" };
+export const SAME_AS: Readonly<Record<string, string>> = { "/send": "/send/file" };
 
 /** The canonical address of a page in `lang`: no trailing slash except the root. */
 export function pageUrl(path: string, lang: Lang): string {
   return ORIGIN + localizedPath(SAME_AS[path] ?? path, lang);
 }
 
-/** The pages that show the technical text (en.ts or sv.ts), by English path: /how, its steps and /cli. */
+/** The pages that show the technical text (en.ts or sv.ts), by English path: /how, its steps and /apps/cli. */
 export function usesTechnicalText(path: string): boolean {
-  return /^\/(how(\/|$)|cli$)/.test(path);
+  return /^\/(how(\/|$)|apps\/cli$)/.test(path);
 }
 
 export function sitemap(urls: readonly string[]): string {

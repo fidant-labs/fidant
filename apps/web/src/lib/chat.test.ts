@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatMarker } from "./chat.ts";
+import { chatMarker, nextChannelCard } from "./chat.ts";
 
 test("#chat alone or with a target after a dot is the marker, kept as it is", () => {
   for (const hash of ["#chat", "#chat.x", "#chat.a.b#c%20d"]) {
@@ -22,4 +22,13 @@ test("anything else is no marker", () => {
   ]) {
     assert.equal(chatMarker(hash), "");
   }
+});
+
+test("a channel's cards are named #general, then the lowest free number from 2", () => {
+  assert.equal(nextChannelCard("#general", []), "#general");
+  assert.equal(nextChannelCard("#general", ["#general"]), "#general (2)");
+  assert.equal(nextChannelCard("#general", ["#general", "#general (2)"]), "#general (3)");
+  assert.equal(nextChannelCard("#general", ["#general (2)"]), "#general");
+  assert.equal(nextChannelCard("#general", ["#general", "#general (3)"]), "#general (2)");
+  assert.equal(nextChannelCard("#general", ["#general (2)", "Anna"]), "#general");
 });

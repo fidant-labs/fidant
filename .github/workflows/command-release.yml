@@ -1,7 +1,7 @@
 name: Command release
 
 # Releases the fidant command to fidant-labs/homebrew-tap when apps/cli/package.json's version is not
-# released yet (docs/decisions/0072-release-the-command-from-ci.md, read with 0068 and 0056).
+# released yet (docs/decisions/0075-release-the-command-from-ci.md, read with 0068 and 0056).
 # A pull request runs build, brew and x64 as a dry run: it attests and publishes nothing.
 on:
   push:
@@ -155,7 +155,7 @@ jobs:
           if-no-files-found: error
 
   # Installs exactly the formula text and file that publish uploads, on Apple silicon. An Intel Mac gets no
-  # bottle for Node or much of its build toolchain, so brew install there compiles for hours (0072); x64 below
+  # bottle for Node or much of its build toolchain, so brew install there compiles for hours (0075); x64 below
   # checks Intel without it.
   brew:
     needs: [plan, build]
@@ -189,14 +189,14 @@ jobs:
           if [ "$PUBLISHED" = true ]; then
             # The release already has a file, so Homebrew would fetch it, find its size differs from the cached build's,
             # drop the cache and fail the new build's sha256. A url that answers 404 keeps the cache, so brew checks
-            # the new build on a push too, and publish's byte check decides (0072).
+            # the new build on a push too, and publish's byte check decides (0075).
             # Only the local tap copy changes: the artifact's fidant.rb, which publish commits, does not.
             sed -i '' -E 's|^(  url ".*/)v[^/]+/(fidant-[^/]*\.tgz")$|\1v'"$VERSION"'-dry-run/\2|' "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
             grep -q "^  url \".*/v$VERSION-dry-run/fidant-$VERSION\.tgz\"$" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb" ||
               { echo "::error::could not point the local formula at a missing url"; exit 1; }
           fi
           # Homebrew installs a file already at this path, after checking its sha256, when it can't fetch the url or
-          # the url's file has the same size and an older date (0072). The path depends on the url, so it comes last.
+          # the url's file has the same size and an older date (0075). The path depends on the url, so it comes last.
           cache=$(brew --cache --build-from-source fidant-labs/tap/fidant)
           mkdir -p "$(dirname "$cache")"
           cp "$file" "$cache"
@@ -216,7 +216,7 @@ jobs:
           found=$(ls "$(brew --prefix fidant-labs/tap/fidant)/libexec/node_modules/@node-datachannel")
           [ "$found" = darwin-arm64 ] || { echo "::error::@node-datachannel holds $found, not only darwin-arm64"; exit 1; }
 
-  # Intel's gate (0072): the documented npm install of the file publish uploads, on x64 Node, and the
+  # Intel's gate (0075): the documented npm install of the file publish uploads, on x64 Node, and the
   # formula's audit, without the hours-long brew install.
   x64:
     needs: [plan, build]

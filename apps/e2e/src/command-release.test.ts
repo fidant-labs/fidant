@@ -16,7 +16,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 
-// The command release (docs/decisions/0072-release-the-command-from-ci.md): these tests fail when the
+// The command release (docs/decisions/0075-release-the-command-from-ci.md): these tests fail when the
 // workflow loses a property that record gives it.
 
 const text = readFileSync(
@@ -72,7 +72,7 @@ test("push runs on main wait for each other, and a pull request's runs never sha
   });
 });
 
-test("the command release has the jobs, order and permissions of 0072", () => {
+test("the command release has the jobs, order and permissions of 0075", () => {
   assert.deepEqual(workflow.permissions, {});
   assert.deepEqual(Object.keys(jobs), [
     "plan",
@@ -130,7 +130,7 @@ test("Apple silicon installs, tests and audits, and Intel installs with npm and 
     assert.ok(install.includes(`\n${command}\n`), command);
   }
   assert.match(step("brew", "Check the installed command"), /\[ "\$found" = darwin-arm64 \]/);
-  // Intel gets no bottle of Node or much of its toolchain, so brew install there compiles for hours (0072).
+  // Intel gets no bottle of Node or much of its toolchain, so brew install there compiles for hours (0075).
   const x64 = jobs.x64;
   assert.equal(x64?.["runs-on"], "macos-26-intel");
   assert.equal(x64?.["timeout-minutes"], 30);

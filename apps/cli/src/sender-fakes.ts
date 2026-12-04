@@ -15,7 +15,7 @@ import {
 } from "@fidant/transfer/frames";
 import { deriveFileKey } from "@fidant/transfer/keys";
 import type { Peer, PeerOptions } from "@fidant/transfer/peer";
-import type { SignalingClient } from "@fidant/transfer/signaling-client";
+import type { SignalingClient, SignalingClose } from "@fidant/transfer/signaling-client";
 import type { SenderSeams } from "./sender.ts";
 
 const SERVERS: IceServer[] = [
@@ -42,8 +42,20 @@ export type Fakes = {
   receive(message: ServerMessage): void;
   /** Opens the signaling socket. */
   open(): void;
+  /**
+   * Drops the signaling socket as the network would (`byClient` false). Until the next `open`,
+   * `send` returns false and records nothing, as the real client does on a closed socket.
+   */
+  drop(code?: number): void;
   /** What a server with 0036 would answer: `turn` for the link from the last `host`. */
   join(linkId: string, attempt: string): Promise<FakePeer>;
+  /** How often the sender closed the signaling client. */
+  closes(): number;
+  /**
+   * Keeps the signaling socket from closing, as a server that never answers the close frame,
+   * until the returned function runs.
+   */
+  holdClose(): () => void;
 };
 
 /** Records the configuration each peer connection was made with. */
@@ -66,8 +78,15 @@ export function fakes(): Fakes {
   const configs: RTCConfiguration[] = [];
   const listeners: ((message: ServerMessage) => void)[] = [];
   const opens: (() => void)[] = [];
+  let closeCalls = 0;
+  let held: Promise<void> | undefined;
+  const closes: ((info: SignalingClose) => void)[] = [];
+  let dropped = false;
   const client: SignalingClient = {
     send(message) {
+      if (dropped) {
+        return false;
+      }
       sent.push(message);
       return true;
     },
@@ -79,10 +98,14 @@ export function fakes(): Fakes {
       opens.push(listener);
       return () => {};
     },
-    onClose() {
+    onClose(listener) {
+      closes.push(listener);
       return () => {};
     },
-    close() {},
+    close() {
+      closeCalls++;
+      return held ?? Promise.resolve();
+    },
   };
   const receive = (message: ServerMessage) => {
     for (const listener of listeners) {
@@ -121,9 +144,24 @@ export function fakes(): Fakes {
     peers,
     configs,
     receive,
+    closes: () => closeCalls,
+    holdClose() {
+      let release: () => void = () => {};
+      held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
     open() {
+      dropped = false;
       for (const listener of opens) {
         listener();
+      }
+    },
+    drop(code = 1006) {
+      dropped = true;
+      for (const listener of closes) {
+        listener({ code, byClient: false });
       }
     },
     async join(linkId, attempt) {

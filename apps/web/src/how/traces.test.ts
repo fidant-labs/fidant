@@ -61,3 +61,19 @@ test("each path shows exactly the places it uses", () => {
     );
   }
 });
+
+test("a posted path says the post mentions the sender, and the server's line that it reads their Slack user ID", () => {
+  const posted: Choice = { what: "secret", link: "slack", route: "direct" };
+  for (const [texts, mentions, userId] of [
+    [en, "a line that mentions you", "your Slack user ID"],
+    [sv, "en rad som nämner dig", "ditt användar-id i Slack"],
+  ] as const) {
+    const { places: at } = texts.technical.explorer;
+    for (const place of ["sender", "slack"] as const) {
+      const lines = tracesFor(at[place].lines, posted).filter((text) => text.includes(mentions));
+      assert.equal(lines.length, 1, `${place}: ${mentions}`);
+    }
+    const server = tracesFor(at.server.lines, posted).filter((text) => text.includes(userId));
+    assert.equal(server.length, 1, `server: ${userId}`);
+  }
+});

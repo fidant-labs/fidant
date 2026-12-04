@@ -313,15 +313,20 @@ const killScript =
 export type CommandEnd = { code: number | null; stdout: string; stderr: string };
 
 /**
- * Runs `fidant -y --print-links --origin <origin> <file>` (apps/cli) in cli-a1, at a1's address in site A, with
- * the file under its own name and the server's certificate trusted. `link` resolves with the link
- * it prints on stdout; `exited` once it has ended and its output is complete. `stop` kills it and
- * waits for that: call it from a `finally`, since the command outlives a killed `docker compose
- * exec`, and the container is shared across the run. It is safe to call twice.
+ * Runs `fidant -y --print-links --origin <origin> [args] <file>` (apps/cli) in cli-a1, at a1's
+ * address in site A, with the file under its own name and the server's certificate trusted. `args`
+ * are more flags, such as `--relay`, placed after the origin and before the file. `link` resolves
+ * with the link it prints on stdout; `exited` once it has ended and its output is complete. `stop`
+ * kills it and waits for that: call it from a `finally`, since the command outlives a killed
+ * `docker compose exec`, and the container is shared across the run. It is safe to call twice.
  */
 export async function startCommand(
   site: "a1",
-  options: { origin: string; file: { name: string; bytes: Uint8Array } },
+  options: {
+    origin: string;
+    file: { name: string; bytes: Uint8Array };
+    args?: readonly string[];
+  },
 ): Promise<{
   link: Promise<string>;
   exited: Promise<CommandEnd>;
@@ -348,6 +353,7 @@ export async function startCommand(
       // Writes its PID first, so stop() can kill it inside the container.
       ...["sh", "-c", 'echo $$ > "$0/pid" && exec "$@"', inside],
       ...["node", "apps/cli/src/main.ts", "-y", "--print-links", "--origin", options.origin],
+      ...(options.args ?? []),
       `${inside}/${options.file.name}`,
     ],
     { stdio: ["ignore", "pipe", "pipe"] },

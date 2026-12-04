@@ -307,6 +307,7 @@ test("rejects extra fields", () => {
     { t: "refuse", link, attempt, reason: "used", ...extra },
     { t: "path", link, path: "relay", ...extra },
     { t: "join", link, attempt, token, ...extra },
+    { t: "join", link, attempt, wait: true, ...extra },
     { ...email, ...extra },
     { t: "gate", link, ...extra },
     { t: "send-code", link, ...extra },
@@ -665,6 +666,29 @@ test("treats a present but invalid join token as invalid, not as absent", () => 
   }
 });
 
+test("parses a join that asks to wait until its link is hosted", () => {
+  assert.deepEqual(client({ t: "join", link, attempt, wait: true }), {
+    t: "join",
+    link,
+    attempt,
+    wait: true,
+  });
+});
+
+test("takes wait only as true, and never with a token or another field", () => {
+  for (const value of [false, "true", 1, 0, null, [], {}, [true]]) {
+    assert.equal(client({ t: "join", link, attempt, wait: value }), undefined, String(value));
+  }
+  assert.equal(client({ t: "join", link, attempt, token, wait: true }), undefined);
+  assert.equal(client({ t: "join", link, attempt, wait: true, mark }), undefined);
+  assert.equal(client({ t: "join", link, wait: true }), undefined);
+  assert.equal(client({ t: "join", attempt, wait: true }), undefined);
+  assert.equal(client({ t: "join", link: "short", attempt, wait: true }), undefined);
+  assert.equal(client({ t: "join", link, attempt: "short", wait: true }), undefined);
+  // A server message never carries it.
+  assert.equal(server({ t: "join", link, attempt, wait: true }), undefined);
+});
+
 test("treats a present but invalid mark as invalid, not as absent", () => {
   for (const value of [
     "",
@@ -821,6 +845,7 @@ test("one mutation of a valid message never throws, and what is accepted parses 
     { t: "host", links: [link, other], turn: false, turnLinks: [other] },
     { t: "join", link, attempt },
     { t: "join", link, attempt, token },
+    { t: "join", link, attempt, wait: true },
     { t: "relay", link, data: "abc" },
     { t: "refuse", link, attempt, reason: "used" },
     { t: "path", link, path: "stun" },

@@ -394,8 +394,7 @@ if (sending) {
   let sender: import("./sender.ts").SenderSeams | undefined;
   if (testHooks) {
     const { testSeams } = await import("./test-hooks.ts");
-    const { NodeRTC } = await import("./rtc.ts");
-    sender = testSeams(testHooks, NodeRTC);
+    sender = testSeams(testHooks);
   }
   const what = "text" in input ? { text: input.text } : { path: input.path };
   process.exit(
