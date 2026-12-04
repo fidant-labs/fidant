@@ -501,7 +501,7 @@ export const en = {
         },
       ],
       send: "Send a file",
-      use: "How to use it",
+      secret: "Share a secret",
     },
     /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
     detailPages: {

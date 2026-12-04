@@ -4,7 +4,7 @@ import { CliDocs } from "../cli/CliDocs.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { technicalText } from "../i18n/texts.ts";
 import { SlackDocs } from "../slack/SlackDocs.tsx";
-import { display, Link } from "../ui.tsx";
+import { display, Link, SECRET_HREF } from "../ui.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
 import { DETAILS, type DetailPage, DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
@@ -44,15 +44,12 @@ function IntroPage() {
         {intro.title}
       </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{intro.lede}</p>
-      <p class="mt-8 flex flex-wrap gap-3">
+      <p class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
         <Link href="/send/file" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
           {intro.send}
         </Link>
-        <Link
-          href="/how/use"
-          class={cn(buttonVariants({ variant: "outline", size: "lg" }), "h-12 px-6 text-base")}
-        >
-          {intro.use}
+        <Link href={SECRET_HREF} class={link}>
+          {intro.secret}
         </Link>
       </p>
       {intro.sections.map(({ id, heading, body }) => (

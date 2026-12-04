@@ -456,7 +456,7 @@ export const sv: Messages = {
         },
       ],
       send: "Skicka en fil",
-      use: "Så använder du det",
+      secret: "Dela en hemlighet",
     },
     detailPages: {
       recipients: {

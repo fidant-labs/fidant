@@ -90,9 +90,9 @@ test("the landing page links to the introduction, and the overview lists the ste
   await expect(page).toHaveURL(/\/how$/);
   await expect(page.locator("main h1")).toHaveText("What Fidant is");
   await expect(page).toHaveTitle("What Fidant is – Fidant");
-  await expect(page.locator("main").getByRole("link", { name: "How to use it" })).toHaveAttribute(
+  await expect(page.locator("main").getByRole("link", { name: "Share a secret" })).toHaveAttribute(
     "href",
-    "/how/use",
+    "/send/secret",
   );
   await expect(page.locator("footer").getByRole("link", { name: "How it works" })).toHaveAttribute(
     "href",
