@@ -515,7 +515,6 @@ export const sv: { technical: Technical } = {
       request: {
         title: "Be om en fil eller hemlighet",
         lede: "Gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb, och vänta på den med sidan öppen. Inget vi har släppt svarar på en förfrågan ännu: kommandot fidant kommer att göra det.",
-        cta: "Be om en fil",
         sections: [
           {
             id: "make",

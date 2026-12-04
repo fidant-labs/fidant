@@ -12,8 +12,6 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "Send a file or a secret straight to the person you choose, encrypted the whole way. Nothing is uploaded.",
     "/how/overview": "What happens to your file, step by step, from your browser to theirs.",
     "/how/send": "Choose a file, add who it's for, share the link. No account, nothing uploaded.",
-    "/how/request":
-      "Make a link that asks someone to send you a file, and wait for it with the page open.",
     "/how/file":
       "Your browser locks it before it leaves your computer. It isn't uploaded anywhere.",
     "/how/secret":
@@ -70,8 +68,6 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/overview": "Vad som händer med din fil, steg för steg, från din webbläsare till deras.",
     "/how/send":
       "Välj en fil, lägg till vem den är till, dela länken. Inget konto, inget laddas upp.",
-    "/how/request":
-      "Gör en länk som ber någon skicka en fil till dig, och vänta på den med sidan öppen.",
     "/how/file":
       "Webbläsaren låser den innan den lämnar din dator. Den laddas inte upp någonstans.",
     "/how/secret":
