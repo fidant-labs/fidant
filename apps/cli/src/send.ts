@@ -57,9 +57,22 @@ export type SendOptions = SenderInput & {
    */
   waitMs?: number;
   signal?: AbortSignal;
+  /**
+   * Called once, after every `names` link is out and while the run goes on, with `add`, which
+   * adds a recipient later in the run. Names are not checked here: the caller checks them.
+   */
+  onReady?(add: AddRecipient): void;
   /** For tests: the sender's seams (sender.ts). */
   sender?: SenderSeams;
 };
+
+/**
+ * Adds a recipient named `name` to a running send. "added": its link went out through `onLink`,
+ * it has its own `waitMs` from now, and the run waits for it like any other. "full": the sender
+ * could add no more links (MAX_LINKS), and nothing changed. "ended": every recipient has ended or
+ * the run was aborted, so nobody is added.
+ */
+export type AddRecipient = (name: string) => "added" | "full" | "ended";
 
 /** How one recipient ended: `name` is "" for the unnamed link. */
 export type SendResult = { name: string; outcome: SendOutcome };
@@ -101,9 +114,10 @@ type Tracked = {
 
 /**
  * Sends the file at `path`, or the secret `text`, on one link per name (or one unnamed link),
- * each to the first browser that opens it. Each recipient ends on its own; a link that ends
- * other than delivered is removed while the others go on (0070). Resolves once every
- * recipient has ended, with their outcomes in `names` order.
+ * each to the first browser that opens it, and to any recipient `onReady`'s `add` adds later.
+ * Each recipient ends on its own; a link that ends other than delivered is removed while the
+ * others go on (0070). Resolves once every recipient has ended, with their outcomes in `names`
+ * order and then in the order they were added.
  */
 export async function send(options: SendOptions): Promise<SendResult[]> {
   const tracked: Tracked[] = (options.names.length > 0 ? options.names : [""]).map((name) => ({
@@ -208,15 +222,12 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     // and no link goes out.
     onAbort();
   }
-  for (const t of tracked) {
-    if (done) {
-      break;
-    }
+  // Hosts `t`'s link and hands it out. False when the sender could add no link.
+  const host = (t: Tracked): boolean => {
     const linkId = sender.add(t.name);
     const recipient = linkId ? findRecipient(sender.state(), linkId) : undefined;
     if (!linkId || !recipient) {
-      end(t, "failed");
-      continue;
+      return false;
     }
     t.linkId = linkId;
     // Its status now, so another link's change doesn't read as this one's and restart its window.
@@ -226,6 +237,31 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       t.timer = idleTimer(options.waitMs, () => end(t, "timeout"));
     }
     options.onLink(t.name, recipient.url);
+    return true;
+  };
+  for (const t of tracked) {
+    if (done) {
+      break;
+    }
+    if (!host(t)) {
+      end(t, "failed");
+    }
+  }
+  const add: AddRecipient = (name) => {
+    if (done) {
+      return "ended";
+    }
+    const t: Tracked = { name, status: "", sent: -1 };
+    // Tracked before its link goes out, so an abort from within onLink ends it too.
+    tracked.push(t);
+    if (!host(t)) {
+      tracked.splice(tracked.indexOf(t), 1);
+      return "full";
+    }
+    return "added";
+  };
+  if (!done) {
+    options.onReady?.(add);
   }
   try {
     await finished;
