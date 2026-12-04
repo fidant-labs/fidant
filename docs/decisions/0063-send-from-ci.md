@@ -9,7 +9,7 @@ FID-518 decided this record and merged it as Proposed. FID-645 built the command
 - 0041 (`0041-send-from-the-command-line.md`): read its classes C and K under "Where content and keys may appear" with the replacements under "Replacements to 0041" below.
 - 0071 (`0071-request-links-in-the-leak-model.md`): read "The gap when nobody's keys are in a test" with "The key-capture gap" below, which accepts the gap that 0071 left to FID-645.
 - 0074 (`0074-held-join-for-request-pages.md`) point 9 and 0084 (`0084-request-page.md`) points 11 and 14, and the Consequences of both, which leave the job's side, one key pair per run, the `already-hosted` limit, listing the request page and the key-capture gap to FID-645: read them as settled by "What FID-645 built" and "The key-capture gap" below.
-- The key invariant in `AGENTS.md` and "Where keys live" in `docs/invariant-exceptions.md`, which now name a CI runner that the sender runs the command on as the sender's machine (see "The sender's machine").
+- "Where keys live" in `docs/invariant-exceptions.md`, which now lists the memory of the command on a CI runner that the sender runs it on as an exception to the key invariant in `AGENTS.md` (see "The sender's machine"). The invariant's own wording doesn't change.
 
 It changes nothing in 0061 (`0061-print-links-for-scripts.md`): its CI section stays as it is until FID-616 builds the tightened file rule below, and that pull request names the replacement. With 0041 and 0071 amended, it joins the records that "What counts as a leak" in `docs/invariant-exceptions.md` lists.
 
@@ -129,7 +129,7 @@ A public key in the link means the exchange is not authenticated. This is accept
 
 ### The sender's machine
 
-A CI runner that the sender runs the command on counts as "the sender's machine" in the key invariant and in 0041's classes C and K: the file's content and the keys are in the memory of the `fidant` process on the machine the sender runs it on, a hosted runner that the CI provider operates included. Whoever operates that machine can read that memory, as malware on the sender's own computer could; `docs/how-fidant-works.md` lists it under "What Fidant doesn't protect against". FID-645 changes `AGENTS.md`'s wording to say so.
+A CI runner that the sender runs the command on counts as "the sender's machine" in the key invariant and in 0041's classes C and K: the file's content and the keys are in the memory of the `fidant` process on the machine the sender runs it on, a hosted runner that the CI provider operates included. Whoever operates that machine can read that memory, as malware on the sender's own computer could; `docs/how-fidant-works.md` lists it under "What Fidant doesn't protect against". FID-645 lists it in "Where keys live" in `docs/invariant-exceptions.md`.
 
 #### Replacements to 0041
 
@@ -160,7 +160,7 @@ A CI runner that the sender runs the command on counts as "the sender's machine"
 
 ## Consequences
 
-- `AGENTS.md` and `docs/invariant-exceptions.md`: the key invariant and "Where keys live" name a CI runner that the sender runs the command on as the sender's machine; 0063 joins the records listed under "What counts as a leak"; the `apps/cli` Layout entry names `--answer`.
+- `docs/invariant-exceptions.md`: "Where keys live" lists the command's memory on a CI runner that the sender runs it on, and 0063 joins the records listed under "What counts as a leak". `AGENTS.md`: the `apps/cli` Layout entry names `--answer`.
 - `docs/how-fidant-works.md`, `/apps/cli` and the `/how/traces` text gain the command's and the send page's side of a request: the request link on the command line, in the shell's history and the process list, which holds no secret; the fingerprint in the job's log; the job's keys in the runner's memory; and the runner's operator under "What Fidant doesn't protect against".
 - `/a` and `/how/request` are listed: in the sitemap and `llms.txt`, with share lines and preview images, and the guide links to the page again, which 0084 point 11 kept off until a released command could answer.
 - `apps/cli` goes to 0.3.0, and its release in the tap is the first command that answers a request.
@@ -170,7 +170,7 @@ A CI runner that the sender runs the command on counts as "the sender's machine"
 - **The server issue.** The held `join`: for a join that asks for it with a new field that only the request page sends, the server parks one guest per link while its socket is open and pairs it when someone hosts the link, with a cap on parked guests per address. A `/r/` join keeps 0018's refused `unknown` and `starting`. For `already-hosted`, 0074 (`0074-held-join-for-request-pages.md`) decided that the server doesn't tell another socket from the job's own old one, and recommends the page-side option, which FID-644 settles: the page, once paired with a first sender, refuses any other public key across rejoin and recovery (0031, 0033). A new log event for the parked join, added to `packages/protocol`, to "Every path and its traces" in `docs/how-fidant-works.md`, to the `/how/traces` text and to `packages/protocol/src/transfer-paths.test.ts`.
 - **The core issue.** `packages/transfer/src/request.ts`: make a request, read a request link, derive its secret, and make the key fingerprint, with unit tests. Its record, 0071 (`0071-request-links-in-the-leak-model.md`), puts both private keys, their shared bits and the derived secret in class K and both public keys and the key fingerprint on 0001's "Not secret" list, and says which passages of 0001 it replaces. The pull request adds 0071, not 0063, to the list of records that amend 0001 in `AGENTS.md`'s "What counts as a leak" bullet, which needs a maintainer's approval.
 - **The page issue.** The request page in `apps/web`: its route in `PAGES` in `apps/infra/edge/site.js`, which needs a maintainer's approval, and in `apps/e2e/src/pages.test.ts`; `docs/how-fidant-works.md`; the `technical` text in `en.ts` and `sv.ts`; `/how`, `/privacy` and `/security` wherever they become untrue.
-- **The command issue.** `fidant --answer`, the key fingerprint on stderr, the 2-minute `--wait` default in request mode, `--help`, an e2e spec, and the `AGENTS.md` invariant wording for a CI runner.
+- **The command issue.** `fidant --answer`, the key fingerprint on stderr, the 2-minute `--wait` default in request mode, `--help`, an e2e spec, and the CI runner listed in `docs/invariant-exceptions.md`.
 - **Parity.** The send page's side, a browser answering a request link, lands in the same pull request as the command. `apps/cli/src/parity.ts` lists only what the page does that the command doesn't, so it has no place for a gap on the page's side; if the page's side can't land with it, that pull request files a Linear issue for it.
 - **FID-616** gains the five-file refusal.
 - **CI recipes** for GitHub Actions and GitLab, with `--wait` and `timeout-minutes`, in the command's own docs, not in the web text.

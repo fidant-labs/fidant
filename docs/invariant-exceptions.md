@@ -14,8 +14,9 @@ Never sent to the server or any other infrastructure, and never logged, except:
 
 ## Where keys live
 
-Keys live only in the URL fragment, in browser memory, or in the memory of the `fidant` command on the sender's own machine, a CI runner the sender runs it on included (`docs/decisions/0063-send-from-ci.md`), except:
+Keys live only in the URL fragment, in browser memory, or in the memory of the `fidant` command on the sender's own machine, except:
 
+- The memory of the `fidant` command on a CI runner the sender runs it on, which counts as the sender's machine. Whoever operates the runner, the CI provider for a hosted one, can read that memory, as malware on the sender's own computer could (see `docs/decisions/0063-send-from-ci.md`, "The sender's machine").
 - The server-held half of a verified transfer's split key, which the server stores and releases only after the receipt is signed (see `docs/decisions/0001-e2e-tests-and-leak-model.md`).
 - While email is on (it is off, see `docs/decisions/0030-email-off-until-verified-transfers.md`), the key in a peer-to-peer link that Fidant emails, which our server holds in memory only until it refuses the registering message, its one send attempt ends, or the sender's socket closes before the attempt starts, and which passes through AWS's load balancer on its way to our server and through our mail service (see `docs/decisions/0012-email-recipients.md` and `docs/decisions/0023-hosting-off-the-box.md`).
 - The key of a link a person pastes after one of the Slack app's commands, which reaches the signaling container's load balancer and the container inside Slack's request, and stays in their memory only while the request is answered (see `docs/decisions/0032-slack-and-mattermost-commands.md`).

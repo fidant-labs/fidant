@@ -50,7 +50,7 @@ export const traces = {
           ],
           [
             "",
-            "If you answered a request link in the Answer a request link field: the request link, the key pair the page made for it, the secret worked out from them and the key fingerprint on its card, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
+            "If you answered a request link in the Answer a request link field: the request link, the public key the page made for it (it keeps no reference to the private key once the secret is worked out), that secret and the key fingerprint on its card, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
           ],
           [
             "",
