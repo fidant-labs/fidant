@@ -4,13 +4,16 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { MAX_LINKS } from "@fidant/protocol";
 import { parseRecipientLocation } from "@fidant/transfer/link";
+import { acceptingChannel, fakes, openInfo, silentChannel } from "@fidant/transfer/sender-fakes";
 import { EXIT } from "./exit-codes.ts";
 import { upgradeHow } from "./install.ts";
+import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
+import { drawLine, ERASE_LINE } from "./name-line.ts";
 import type { SendOutcome } from "./send.ts";
 import { combinedExitCode, exitCodeFor, runSend, UNSENDABLE } from "./send-command.ts";
 import type { SenderInput } from "./sender.ts";
-import { acceptingChannel, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
 const WAIT_MS = 60_000;
 
@@ -384,14 +387,14 @@ test("a secret to two names shows neither the secret nor its length, nor a link"
 /** A stand-in for `process` as where signals arrive. */
 function signals() {
   const emitter = new EventEmitter();
-  const events = emitter as unknown as Pick<NodeJS.Process, "once" | "off">;
+  const events = emitter as unknown as Pick<NodeJS.Process, "on" | "once" | "off">;
   const listening = () =>
     ["SIGHUP", "SIGINT", "SIGTERM"].reduce((n, signal) => n + emitter.listenerCount(signal), 0);
   return { emitter, events, listening };
 }
 
 /** Runs the command on the fakes with `events` until the link is out. */
-async function linkedWith(events: Pick<NodeJS.Process, "once" | "off">) {
+async function linkedWith(events: Pick<NodeJS.Process, "on" | "once" | "off">) {
   const f = fakes();
   const out: string[] = [];
   const err = { text: "" };
@@ -526,4 +529,290 @@ test("a signal with several --to names closes the socket and exits 128+N with no
   assert.equal(s.listening(), 0);
   assert.equal(out.length, 2, "stdout holds only the two lines");
   assert.equal(err, "Send each link to its recipient. Waiting for them to open it…\n");
+});
+
+/** A terminal on stdin for + (add-keys.ts), recording what the run did to it. */
+function fakeKeys(rawFails = false) {
+  const stdin = Object.assign(new EventEmitter(), {
+    raw: false,
+    reading: false,
+    setRawMode(raw: boolean) {
+      if (raw && rawFails) {
+        throw new Error("not a terminal");
+      }
+      stdin.raw = raw;
+      return stdin;
+    },
+    resume() {
+      stdin.reading = true;
+      return stdin;
+    },
+    pause() {
+      stdin.reading = false;
+      return stdin;
+    },
+  });
+  const type = (text: string) => stdin.emit("data", Buffer.from(text, "utf8"));
+  /** Cooked mode, paused and not listened to. */
+  const untouched = () => !stdin.raw && !stdin.reading && stdin.listenerCount("data") === 0;
+  return { stdin, type, untouched };
+}
+
+/** Runs the command with --to names and keys on a terminal, until every --to link is out. */
+async function keyed(names: string[], rawFails = false) {
+  const f = fakes();
+  const keys = fakeKeys(rawFails);
+  const s = signals();
+  const exits: number[] = [];
+  const out: string[] = [];
+  const err = { text: "" };
+  let printed: () => void = () => {};
+  const linked = new Promise<void>((resolve) => {
+    printed = resolve;
+  });
+  const code = runSend({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    waitMs: WAIT_MS,
+    names,
+    keys: keys.stdin as unknown as NodeJS.ReadStream,
+    events: s.events,
+    exit: (n) => void exits.push(n),
+    sender: { ...f.seams, setupTimeoutMs: WAIT_MS * 10 },
+    io: {
+      out(line) {
+        out.push(line);
+        if (out.length === names.length) {
+          printed();
+        }
+      },
+      err: {
+        isTTY: true,
+        write(text) {
+          err.text += text;
+        },
+      },
+    },
+  });
+  await linked;
+  f.open();
+  /** The link IDs of the last host message, in the order the links went out. */
+  const hosted = () => {
+    const host = f.sent.findLast((m) => m.t === "host");
+    return host?.t === "host" ? host.links : [];
+  };
+  const links = () => out.map((line) => line.slice(line.indexOf("\t") + 1));
+  /** Whether no listener of the run is left on `events`. */
+  const unlistened = () =>
+    s.listening() +
+      s.emitter.listenerCount("uncaughtException") +
+      s.emitter.listenerCount("unhandledRejection") ===
+    0;
+  return { f, keys, s, exits, out, err, code, hosted, links, unlistened };
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test("+, a name and Enter print name<TAB>link on stdout, and the added recipient's wait starts then", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await keyed(["Anna"]);
+  assert.ok(run.keys.stdin.raw, "keys are read once the --to links are out");
+  assert.equal(
+    run.err.text,
+    "Send this link to the recipient, or press + to add another. Waiting for them to open it…\n",
+  );
+  t.mock.timers.tick(WAIT_MS / 2);
+  run.keys.type("+Bo\r");
+  assert.equal(run.out.length, 2);
+  assert.match(run.out[1] as string, /^Bo\thttps:\/\/fidant\.test\/\S+#\S+$/);
+  assert.ok(parseRecipientLocation(new URL(run.links()[1] as string)), "a link the page reads");
+  assert.ok(run.err.text.endsWith(`${ERASE_LINE}Bo: link printed. Waiting for them to open it…\n`));
+  // Anna's wait ends; Bo's, from when Bo was added, goes on and the run waits for it.
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.equal(await Promise.race([run.code, tick().then(() => "pending")]), "pending");
+  assert.ok(run.err.text.endsWith("Anna: nobody took the file in time.\n"));
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.ok(run.err.text.endsWith("Bo: nobody took the file in time.\n"));
+  assert.ok(run.keys.untouched(), "the terminal is given back before the run returns");
+  assert.ok(run.unlistened());
+  assert.ok(!run.err.text.includes(RUN_ENDED), "the line was closed");
+  assertNoLinks(run.err.text, run.links());
+});
+
+test("an added recipient's outcome counts in the exit code", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await keyed(["Anna"]);
+  run.keys.type("+Bo\r");
+  const bo = run.hosted()[1] as string;
+  const peer = await run.f.join(bo, ATTEMPT);
+  const secret = new URL(run.links()[1] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 0, 0, "decline"), openInfo());
+  while (!run.err.text.includes("Bo: declined the file.\n")) {
+    await tick();
+  }
+  t.mock.timers.tick(WAIT_MS);
+  // Anna's timeout alone would be 124; Bo's decline outranks it.
+  assert.equal(await run.code, EXIT.declined);
+});
+
+test("a typed name that this run has had is refused and the line stays open with it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await keyed(["Anna", "Cy"]);
+  assert.ok(
+    run.err.text.startsWith(
+      "Send each link to its recipient, or press + to add one. Waiting for them to open it…\n",
+    ),
+  );
+  t.mock.timers.tick(WAIT_MS / 2);
+  run.keys.type("+Bo\r");
+  // Anna and Cy have ended; Bo goes on.
+  t.mock.timers.tick(WAIT_MS / 2);
+  for (const typed of [" Anna ", "Bo"]) {
+    run.keys.type(`+${typed}`);
+    run.err.text = "";
+    run.keys.type("\r");
+    assert.equal(run.err.text, `${ERASE_LINE}${NAME_TAKEN}\n${drawLine(typed)}`, typed);
+    run.keys.type("\x1b");
+  }
+  // A blank name closes the line and adds nobody.
+  run.keys.type("+  \r");
+  assert.equal(run.out.length, 3, "nothing more on stdout");
+  t.mock.timers.tick(WAIT_MS / 2);
+  assert.equal(await run.code, EXIT.timeout);
+});
+
+test("a status line while the Name: line is open goes above it, and the line is drawn again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await keyed(["Anna"]);
+  run.keys.type("+Bo");
+  run.err.text = "";
+  await run.f.join(run.hosted()[0] as string, ATTEMPT);
+  while (!run.err.text.includes("Connecting")) {
+    await tick();
+  }
+  assert.equal(run.err.text, `${ERASE_LINE}Anna: opened the link. Connecting…\n${drawLine("Bo")}`);
+  run.keys.type("\x03");
+  assert.equal(await run.code, 130);
+});
+
+test("the run ends when every recipient has, even with the Name: line open", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await keyed(["Anna"]);
+  run.keys.type("+Bo");
+  run.err.text = "";
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.equal(
+    run.err.text,
+    `${ERASE_LINE}Anna: nobody took the file in time.\n${drawLine("Bo")}${ERASE_LINE}${RUN_ENDED}\n`,
+  );
+  assert.equal(run.out.length, 1, "nobody was added");
+  assert.ok(run.keys.untouched());
+  assert.ok(run.unlistened());
+});
+
+test("a name past the last link the sender can add is refused, and nothing is printed", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const names = Array.from({ length: MAX_LINKS }, (_, i) => `R${i}`);
+  const run = await keyed(names);
+  run.keys.type("+Bo");
+  run.err.text = "";
+  run.keys.type("\r");
+  assert.equal(run.err.text, `${ERASE_LINE}${NO_MORE_LINKS}\n`, "the line closes");
+  assert.equal(run.out.length, MAX_LINKS);
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+});
+
+for (const open of [false, true]) {
+  test(`Ctrl-C ends the run as SIGINT does, with exit 130, the Name: line ${open ? "open" : "closed"}`, async () => {
+    const run = await keyed(["Anna"]);
+    run.keys.type(open ? "+Bo" : "+Bo\r");
+    const before = run.err.text;
+    const release = run.f.holdClose();
+    run.keys.type("\x03");
+    assert.ok(run.keys.untouched(), "the terminal is given back at once");
+    assert.equal(await Promise.race([run.code, tick().then(() => "pending")]), "pending");
+    assert.equal(run.f.closes(), 1, "the socket is closing");
+    release();
+    assert.equal(await run.code, 130);
+    assert.equal(run.f.closes(), 1);
+    assert.equal(run.err.text, open ? `${before}${ERASE_LINE}` : before, "no end line");
+    assert.ok(run.unlistened());
+    assert.equal(run.out.length, open ? 1 : 2);
+  });
+}
+
+test("a terminal that won't go into raw mode costs the run only +", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await keyed(["Anna"], true);
+  assert.ok(run.keys.untouched(), "the terminal is as it was");
+  assert.equal(run.out.length, 1, "stdout has only the link");
+  assert.match(run.out[0] as string, /^Anna\thttps:\/\/fidant\.test\/\S+#\S+$/);
+  assert.ok(run.err.text.endsWith("+ is off: the terminal can't be read.\n"));
+  assert.deepEqual(run.exits, []);
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+  assert.ok(run.unlistened());
+  assertNoLinks(run.err.text, run.links());
+});
+
+test("a crash while keys are read restores the terminal, prints the reason and exits 1", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const run = await keyed(["Anna"]);
+  run.keys.type("+Bo");
+  run.s.emitter.emit("uncaughtException", new Error("boom \x1b[2J"));
+  assert.ok(run.keys.untouched());
+  assert.ok(run.err.text.endsWith(`${ERASE_LINE}boom ?[2J\n`));
+  assert.deepEqual(run.exits, [1]);
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
+});
+
+test("keys without --to names leave stdin untouched, and so does a run without keys", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const keys = fakeKeys();
+  let resumed = false;
+  keys.stdin.resume = () => {
+    resumed = true;
+    return keys.stdin;
+  };
+  let err = "";
+  let printed: () => void = () => {};
+  const linked = new Promise<void>((resolve) => {
+    printed = resolve;
+  });
+  const stdinListeners = process.stdin.listenerCount("data");
+  const code = runSend({
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    waitMs: WAIT_MS,
+    keys: keys.stdin as unknown as NodeJS.ReadStream,
+    sender: fakes().seams,
+    io: {
+      out: () => printed(),
+      err: {
+        isTTY: true,
+        write(text) {
+          err += text;
+        },
+      },
+    },
+  });
+  await linked;
+  keys.type("+Bo\r");
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await code, EXIT.timeout);
+  assert.ok(keys.untouched() && !resumed && keys.stdin.listenerCount("data") === 0);
+  assert.ok(!err.includes("press +"));
+  assert.equal(process.stdin.listenerCount("data"), stdinListeners);
+
+  const run = await named({ path: join(dir, "file.txt") }, ["Anna"], true);
+  assert.equal(process.stdin.listenerCount("data"), stdinListeners, "process.stdin is never read");
+  assert.equal(run.err.text, "Send this link to the recipient. Waiting for them to open it…\n");
+  t.mock.timers.tick(WAIT_MS);
+  assert.equal(await run.code, EXIT.timeout);
 });

@@ -1,9 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { expect } from "@playwright/test";
+import { compareVersions, isVersion } from "@fidant/transfer/command-floor";
+import { expect, test } from "@playwright/test";
 import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
 import type { ObservationRecord } from "./observations.ts";
+import { startTerminal, type Terminal } from "./terminal.ts";
 
 // The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
 // checkout, which sends the file itself and, with --print-links, prints one link on stdout, or one
@@ -15,11 +17,69 @@ const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 const installed = process.env.FIDANT_E2E_CLI;
 
 /**
+ * The release that FIDANT_E2E_CLI_RELEASE names, X.Y.Z, or undefined when it is unset or empty.
+ * It names which published release the command that FIDANT_E2E_CLI names is, as ci.yml's
+ * command-compat job sets the two (decision 0076), so it means nothing without FIDANT_E2E_CLI:
+ * throws then, and on a value that isn't X.Y.Z.
+ */
+export function commandRelease(
+  release: string | undefined,
+  cli: string | undefined,
+): string | undefined {
+  if (!release) {
+    return undefined;
+  }
+  if (!cli) {
+    throw new Error(
+      "FIDANT_E2E_CLI_RELEASE names the release of the command that FIDANT_E2E_CLI names; set both or neither",
+    );
+  }
+  if (!isVersion(release)) {
+    throw new Error(`FIDANT_E2E_CLI_RELEASE takes a version X.Y.Z, not ${JSON.stringify(release)}`);
+  }
+  return release;
+}
+
+const release = commandRelease(process.env.FIDANT_E2E_CLI_RELEASE, installed);
+
+/**
+ * Whether a spec marked `needsCommandAfter(version)` skips for the released command `release`:
+ * only when one is set and it is `version` or older. Throws when `version` isn't X.Y.Z.
+ */
+export function lacksCommandAfter(release: string | undefined, version: string): boolean {
+  if (!isVersion(version)) {
+    throw new Error(`needsCommandAfter takes a version X.Y.Z, not ${JSON.stringify(version)}`);
+  }
+  return release !== undefined && compareVersions(release, version) <= 0;
+}
+
+/**
+ * Marks a test, or every test of a describe, as needing a command newer than `version`, the
+ * newest release that lacks what it checks. It skips when FIDANT_E2E_CLI_RELEASE names that
+ * release or an older one, and runs against the checkout's command and every newer release
+ * (decision 0076).
+ */
+export function needsCommandAfter(version: string): void {
+  test.skip(
+    lacksCommandAfter(release, version),
+    `fidant ${release} lacks what this checks, which came after ${version}`,
+  );
+}
+
+/**
  * The upgrade the command names for how the copy a spec runs was installed: the checkout's, or
  * for FIDANT_E2E_CLI the one its own module's path gives, as Node resolves its symlinks.
  */
 export const commandUpgradeHow = () =>
   upgradeHow(installKindOf(pathToFileURL(installed ? realpathSync(installed) : main).href));
+
+/**
+ * The file to run and its arguments for `fidant <argv>`: the checkout's `main.ts` under this
+ * Node, or the command that FIDANT_E2E_CLI names. Every spec that starts the command goes
+ * through this, so the knob reaches each one.
+ */
+export const commandLaunch = (argv: readonly string[]): [string, string[]] =>
+  installed ? [installed, [...argv]] : [process.execPath, [main, ...argv]];
 
 export interface CommandOptions {
   /** Flags placed before `-y --print-links --origin <origin> <path>`, such as `--wait`. */
@@ -54,6 +114,33 @@ export interface Command {
 }
 
 /**
+ * The file to run and its arguments for
+ * `fidant <args> [--to <name>]… <flags> --origin <origin> <path>`: the checkout's main.ts under
+ * this Node, or the command FIDANT_E2E_CLI names.
+ */
+function commandArgv(
+  origin: string,
+  path: string,
+  { args, to, flags = [] }: { args: readonly string[]; to: readonly string[]; flags?: string[] },
+): [string, string[]] {
+  const named = to.flatMap((name) => ["--to", name]);
+  const argv = [...args, ...named, ...flags, "--origin", origin, path];
+  return commandLaunch(argv);
+}
+
+/**
+ * The command's environment. `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the
+ * harness's own environment. CI is cleared: the harness reads stdout itself through a pipe, which
+ * the command refuses to print into when CI is set (decision 0061). `env` can still set it.
+ */
+const commandEnv = (cert: string, env: Record<string, string>): NodeJS.ProcessEnv => ({
+  ...process.env,
+  CI: "",
+  ...env,
+  NODE_EXTRA_CA_CERTS: cert,
+});
+
+/**
  * Starts `fidant -y --print-links --origin <origin> <path>`, or with `--secret` as `path` the secret command
  * that reads `stdin`, adding the PEM certificate `cert` to the roots it
  * trusts: the recording proxy's throwaway certificate, not the stack's, so the command reaches the
@@ -65,21 +152,13 @@ export function startCommand(
   path: string,
   { args = [], yes = true, env = {}, stdin, to = [] }: CommandOptions = {},
 ): Command {
-  const named = to.flatMap((name) => ["--to", name]);
-  const argv = [
-    ...args,
-    ...named,
-    ...(yes ? ["-y", "--print-links"] : []),
-    "--origin",
-    origin,
-    path,
-  ];
-  const [file, fileArgs] = installed ? [installed, argv] : [process.execPath, [main, ...argv]];
+  const [file, fileArgs] = commandArgv(origin, path, {
+    args,
+    to,
+    flags: yes ? ["-y", "--print-links"] : [],
+  });
   const child: ChildProcess = spawn(file, fileArgs, {
-    // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
-    // CI is cleared: the harness reads stdout itself through a pipe, which the command refuses to
-    // print into when CI is set (decision 0061). `env` can still set it.
-    env: { ...process.env, CI: "", ...env, NODE_EXTRA_CA_CERTS: cert },
+    env: commandEnv(cert, env),
     stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   });
   child.stdin?.end(stdin);
@@ -125,6 +204,33 @@ export function startCommand(
   link.catch(() => {});
   links.catch(() => {});
   return { child, link, links, exited };
+}
+
+export interface MenuOptions {
+  /** Flags placed before the `--to` names, such as `--wait`. */
+  args?: string[];
+  /** Variables added to the command's environment, over the harness's own. */
+  env?: Record<string, string>;
+  /** Names given as `--to`, in order, after `args`. */
+  to?: readonly string[];
+}
+
+/**
+ * Starts `fidant --origin <origin> <path>` in a pseudo-terminal, with no `-y` and no
+ * `--print-links`, so it opens its menu (decision 0041), in the environment `startCommand` gives
+ * it and with TERM=xterm-256color. A spec waits for the menu's first draw, which comes after raw
+ * mode, before it presses a key (see terminal.ts).
+ */
+export function startMenu(
+  origin: string,
+  cert: string,
+  path: string,
+  { args = [], env = {}, to = [] }: MenuOptions = {},
+): Terminal {
+  const [file, fileArgs] = commandArgv(origin, path, { args, to });
+  return startTerminal(file, fileArgs, {
+    env: commandEnv(cert, { TERM: "xterm-256color", ...env }),
+  });
 }
 
 /** A signaling message the command sent or received, as the proxy recorded it. */

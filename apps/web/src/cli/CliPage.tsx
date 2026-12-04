@@ -1,4 +1,4 @@
-// /cli: the `fidant` command's page. Its title and lede are in site-en.ts and site-sv.ts, its
+// /apps/cli: the `fidant` command's page. Its title and lede are in site-en.ts and site-sv.ts, its
 // sections in the technical text (en.ts and sv.ts), which App's loadRoute loads before it shows.
 // A reader's version of the command's parts of docs/how-fidant-works.md: change both together.
 

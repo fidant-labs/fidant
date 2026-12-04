@@ -1,21 +1,25 @@
-import { readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { runInNewContext } from "node:vm";
+// A relative import, not a workspace dependency on @fidant/infra, for the one string CloudFront runs.
+import { edgeFunctionCode as code } from "../../infra/src/edge-code.ts";
 
 type Fields = Record<string, { value: string }>;
 type Generated = { statusCode: number; headers: Fields };
 type Forwarded = { uri: string; headers: Fields };
 
-const code = readFileSync(new URL("../../infra/edge/site.js", import.meta.url), "utf8");
 // CloudFront runs functions in strict mode.
 const site = runInNewContext(
-  `"use strict";\n${code}\n;({ handler, PAGES, SEND_PAGE, SEND_PAGE_SV })`,
+  `"use strict";\n${code}\n;({ handler, PAGES, MOVED, SEND_PAGE, SEND_PAGE_SV })`,
   Object.create(null),
 );
 const handler = site.handler as (event: unknown) => Generated | Forwarded;
 
 export const edgePages: readonly string[] = [...(site.PAGES as string[])];
+/** The old paths the function redirects, each to the page that replaced it. */
+export const edgeMoved: Readonly<Record<string, string>> = {
+  ...(site.MOVED as Record<string, string>),
+};
 /** The pages whose answer the function lets reach 127.0.0.1. */
 export const edgeSendPages: readonly string[] = [
   site.SEND_PAGE as string,

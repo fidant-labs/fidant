@@ -4,7 +4,7 @@ import { type Actor, expect } from "./fixtures.ts";
 import { coturnLog, serverStdoutLog } from "./paths.ts";
 
 // What the relay specs share: the run logs they read since a test started, the wait for the
-// local relay `loc`, and an actor whose peer connections may use only the relay.
+// local relay `loc` and an actor whose peer connections may use only the relay.
 
 /** What a run log has written since `start` bytes. */
 export const since = async (file: string, start: number) => (await readFile(file)).subarray(start);
@@ -20,6 +20,13 @@ export const allocations = async (start: number) =>
     .split("\n")
     .filter((line) => line.includes("ALLOCATE processed, success"))
     .filter((line) => !/user <\d+:probe>/.test(line));
+
+/** The server's log lines since `start` bytes that report a connection's path. */
+export const reportedPaths = async (start: number) =>
+  (await since(serverStdoutLog, start))
+    .toString()
+    .split("\n")
+    .filter((line) => line.startsWith('{"event":"path"'));
 
 /** Waits until the server reports the local relay `loc` up; it checks it at startup and after every restart. */
 export async function relayUp(playwright: PlaywrightWorkerArgs["playwright"]): Promise<void> {

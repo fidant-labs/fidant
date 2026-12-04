@@ -1,8 +1,8 @@
-// For tests only: a fake signaling server, peer and peer connection class to hand
-// createSender (sender.ts) as its seams, so a test can join, open and close
-// attempts without a network. Nothing the command runs imports this file.
+// For tests only: a fake signaling server, peer and peer connection class to hand a sender
+// (the command's createSender) as its seams, so a test can join, open and close attempts
+// without a network. Nothing a sender runs imports this file. Like the rest of the package it
+// imports no Node module.
 
-import assert from "node:assert/strict";
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
 import {
   decodeInit,
@@ -12,11 +12,17 @@ import {
   FrameWriter,
   RecipientKind,
   SenderKind,
-} from "@fidant/transfer/frames";
-import { deriveFileKey } from "@fidant/transfer/keys";
-import type { Peer, PeerOptions } from "@fidant/transfer/peer";
-import type { SignalingClient, SignalingClose } from "@fidant/transfer/signaling-client";
-import type { SenderSeams } from "./sender.ts";
+} from "./frames.ts";
+import { deriveFileKey } from "./keys.ts";
+import type { createSenderPeer, Peer, PeerOptions } from "./peer.ts";
+import type { SignalingClient, SignalingClose } from "./signaling-client.ts";
+
+/** The seams the fakes replace: the signaling client, the peer and its connection class. */
+export type FakeSeams = {
+  connect: (options: { url: string }) => SignalingClient;
+  createPeer: typeof createSenderPeer;
+  rtc: typeof RTCPeerConnection;
+};
 
 const SERVERS: IceServer[] = [
   { urls: ["stun:turn.example:3478"] },
@@ -33,7 +39,7 @@ export type FakePeer = PeerOptions & { closed: boolean; rejoins: number };
 
 export type Fakes = {
   /** What createSender takes as `connect`, `createPeer` and `rtc`. */
-  seams: Required<Pick<SenderSeams, "connect" | "createPeer" | "rtc">>;
+  seams: FakeSeams;
   /** Every message the sender sent to the server. */
   sent: ClientMessage[];
   peers: FakePeer[];
@@ -180,7 +186,9 @@ export function fakes(): Fakes {
       receive({ t: "joined", link: linkId, attempt, iceServers: SERVERS, turn });
       await made;
       const peer = peers.at(-1);
-      assert.ok(peer && peers.length === before + 1, "a peer was made for the join");
+      if (!peer || peers.length !== before + 1) {
+        throw new Error("no peer was made for the join");
+      }
       return peer;
     },
   };

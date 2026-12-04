@@ -1,0 +1,655 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ServerMessage } from "@fidant/protocol";
+import {
+  type Capability,
+  createSenderController,
+  type RelayPolicy,
+  type SenderController,
+  type SenderControllerOptions,
+  type SenderEvent,
+  type SenderPayload,
+} from "./sender-controller.ts";
+import {
+  type FakePeer,
+  type Fakes,
+  fakes,
+  hasTurn,
+  openInfo,
+  silentChannel,
+} from "./sender-fakes.ts";
+import { RECIPIENT_OUTDATED, type Recipient, type SenderAction } from "./sender-state.ts";
+import type { SignalingClose } from "./signaling-client.ts";
+
+const options = (f: ReturnType<typeof fakes>) => ({
+  signaling: f.seams.connect({ url: "wss://fidant.test/signal" }),
+  origin: "https://fidant.test",
+  text: false,
+  payload: () => undefined,
+  relay: "refused" as const,
+  asks: false,
+  createPeer: f.seams.createPeer,
+  rtc: f.seams.rtc,
+});
+
+// Attempt IDs as the server makes them: 16 bytes in base64url.
+const A1 = "AAAAAAAAAAAAAAAAAAAAAA";
+const A2 = "BBBBBBBBBBBBBBBBBBBBBA";
+
+const SERVERS = [
+  { urls: ["stun:turn.example:3478"] },
+  { urls: ["turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
+];
+
+const payload = (): SenderPayload => ({
+  file: new File(["hello"], "file.txt"),
+  sha256: Promise.resolve(new Uint8Array(32)),
+  from: "",
+});
+
+/** What the controller reported, in order: its events, and each action it dispatched with the recipient after it. */
+type Entry =
+  | { kind: "event"; event: SenderEvent; recipient: Recipient | undefined; sent: number }
+  | { kind: "change"; action: SenderAction; recipient: Recipient | undefined };
+
+type Harness = Fakes & {
+  controller: SenderController;
+  log: Entry[];
+  events: () => SenderEvent[];
+  actions: () => SenderAction[];
+  recipient: () => Recipient | undefined;
+  /** Calls the controller's socket close listener, as the client does for its own close. */
+  closeSocket: (info: SignalingClose) => void;
+};
+
+function start(
+  t: { after: (fn: () => unknown) => void },
+  overrides: Partial<SenderControllerOptions> & {
+    relay?: RelayPolicy;
+    capabilities?: Capability[];
+  } = {},
+): Harness {
+  const f = fakes();
+  const log: Entry[] = [];
+  const base = f.seams.connect({ url: "wss://fidant.test/signal" });
+  const closeListeners: ((info: SignalingClose) => void)[] = [];
+  const signaling = {
+    ...base,
+    onClose(listener: (info: SignalingClose) => void) {
+      closeListeners.push(listener);
+      return base.onClose(listener);
+    },
+  };
+  const first = () => controller.state().recipients[0];
+  const controller: SenderController = createSenderController({
+    ...options(f),
+    signaling,
+    capabilities: [],
+    ...overrides,
+    onEvent: (event) => log.push({ kind: "event", event, recipient: first(), sent: f.sent.length }),
+    onChange: (state, action) =>
+      log.push({ kind: "change", action, recipient: state.recipients[0] }),
+  });
+  t.after(() => controller.close());
+  return {
+    ...f,
+    controller,
+    log,
+    events: () => log.flatMap((e) => (e.kind === "event" ? [e.event] : [])),
+    actions: () => log.flatMap((e) => (e.kind === "change" ? [e.action] : [])),
+    recipient: first,
+    closeSocket: (info) => {
+      for (const listener of closeListeners) {
+        listener(info);
+      }
+    },
+  };
+}
+
+/** Lets pending promise callbacks and the signal key's WebCrypto derivation run. */
+async function settle(turns = 20): Promise<void> {
+  for (let i = 0; i < turns; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/** Waits until the fakes made `count` peers, for a join the test sends itself. */
+async function peersMade(h: Fakes, count: number): Promise<FakePeer> {
+  for (let i = 0; i < 1000 && h.peers.length < count; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const peer = h.peers[count - 1];
+  assert.ok(peer, `peer ${count} was made`);
+  return peer;
+}
+
+const joinedAction = (h: Harness) => h.actions().find((a) => a.type === "joined");
+
+const added = (h: Harness) => {
+  const linkId = h.controller.add("Ada");
+  assert.ok(linkId);
+  return linkId;
+};
+
+test("a capability the controller doesn't implement yet throws", () => {
+  const f = fakes();
+  assert.throws(() => createSenderController({ ...options(f), capabilities: ["check"] }));
+});
+
+test("it hosts an added link once the socket opens", async () => {
+  const f = fakes();
+  const controller = createSenderController({ ...options(f), capabilities: [] });
+  const linkId = controller.add("Ada");
+  f.open();
+  assert.deepEqual(f.sent.at(-1), { t: "host", links: [linkId], turn: false });
+  await controller.close();
+  assert.equal(f.closes(), 1);
+});
+
+// The relay policies.
+
+for (const relay of ["refused", "on-stall"] as const) {
+  test(`relay ${relay}: hosts with turn false, joins without allowRelay, and a server's turn gets no TURN server`, async (t) => {
+    const h = start(t, { relay });
+    h.open();
+    const linkId = added(h);
+    assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
+    h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: true });
+    const peer = await peersMade(h, 1);
+    assert.deepEqual(
+      { ...joinedAction(h), iceServers: undefined },
+      {
+        type: "joined",
+        linkId,
+        attempt: A1,
+        iceServers: undefined,
+        turn: true,
+        allowRelay: false,
+        restarts: false,
+      },
+    );
+    assert.equal(hasTurn(peer.iceServers), false);
+    assert.equal(h.recipient()?.turn, false);
+  });
+}
+
+test("relay allowed: hosts with turn true, joins with allowRelay, and the first attempt gets TURN", async (t) => {
+  const h = start(t, { relay: "allowed" });
+  h.open();
+  const linkId = added(h);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: true });
+  const peer = await h.join(linkId, A1);
+  const joined = joinedAction(h);
+  assert.equal(joined?.type === "joined" && joined.allowRelay, true);
+  assert.equal(hasTurn(peer.iceServers), true);
+  assert.equal(h.recipient()?.turn, true);
+});
+
+test("relay refused without asks: a stall sends nothing, keeps the attempt and only marks it", async (t) => {
+  const h = start(t, { relay: "refused", asks: false });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  h.receive({ t: "turn-up", link: linkId, attempt: A1 });
+  const before = h.sent.length;
+  peer.onSetupStalled?.();
+  assert.deepEqual(h.actions().at(-1), {
+    type: "stalled",
+    linkId,
+    allowRelay: false,
+    noAsk: true,
+  });
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(peer.closed, false);
+  assert.equal(h.recipient()?.status, "connecting");
+  assert.equal(h.recipient()?.stalled, true);
+  assert.equal(h.recipient()?.ask, undefined);
+});
+
+test("relay refused with asks: a stall reports the path failed, closes the attempt and asks", async (t) => {
+  const h = start(t, { relay: "refused", asks: true });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  h.receive({ t: "turn-up", link: linkId, attempt: A1 });
+  const before = h.sent.length;
+  peer.onSetupStalled?.();
+  assert.deepEqual(h.actions().at(-1), { type: "stalled", linkId, allowRelay: false });
+  assert.deepEqual(h.sent.slice(before), [{ t: "path", link: linkId, path: "failed" }]);
+  assert.equal(peer.closed, true);
+  assert.equal(h.recipient()?.status, "waiting");
+  assert.equal(h.recipient()?.ask, A1);
+
+  const allowed = h.sent.length;
+  h.controller.allow(linkId);
+  assert.deepEqual(h.sent.slice(allowed), [
+    { t: "host", links: [linkId], turn: false, turnLinks: [linkId] },
+    { t: "refuse", link: linkId, attempt: A1, reason: "turn" },
+  ]);
+});
+
+for (const asks of [false, true]) {
+  test(`relay on-stall, asks ${asks ? "on" : "off"}: a stall grants the link at once and refuses the attempt with turn`, async (t) => {
+    const h = start(t, { relay: "on-stall", asks });
+    h.open();
+    const linkId = added(h);
+    const first = await h.join(linkId, A1);
+    h.receive({ t: "turn-up", link: linkId, attempt: A1 });
+    const before = h.sent.length;
+    first.onSetupStalled?.();
+    assert.deepEqual(h.actions().at(-1), {
+      type: "stalled",
+      linkId,
+      allowRelay: true,
+      ...(!asks && { noAsk: true }),
+    });
+    assert.deepEqual(h.sent.slice(before), [
+      { t: "path", link: linkId, path: "failed" },
+      { t: "host", links: [linkId], turn: false, turnLinks: [linkId] },
+      { t: "refuse", link: linkId, attempt: A1, reason: "turn" },
+    ]);
+    assert.equal(first.closed, true);
+    assert.equal(h.recipient()?.ask, undefined);
+    const second = await h.join(linkId, A2);
+    assert.equal(hasTurn(second.iceServers), true, "the granted link's next attempt has TURN");
+  });
+}
+
+for (const asks of [false, true]) {
+  test(`relay allowed, asks ${asks ? "on" : "off"}: a stall sends nothing and keeps the attempt`, async (t) => {
+    const h = start(t, { relay: "allowed", asks });
+    h.open();
+    const linkId = added(h);
+    const peer = await h.join(linkId, A1);
+    h.receive({ t: "turn-up", link: linkId, attempt: A1 });
+    const before = h.sent.length;
+    peer.onSetupStalled?.();
+    assert.deepEqual(h.actions().at(-1), {
+      type: "stalled",
+      linkId,
+      allowRelay: true,
+      ...(!asks && { noAsk: true }),
+    });
+    assert.deepEqual(h.sent.slice(before), []);
+    assert.equal(peer.closed, false);
+    assert.equal(h.recipient()?.status, "connecting");
+    assert.equal(h.recipient()?.ask, undefined);
+  });
+}
+
+// The "restarts" capability.
+
+/** Joins `a1` and opens its channel with a transfer that stays in flight: the recipient is offered. */
+async function offered(h: Harness): Promise<{ linkId: string; peer: FakePeer }> {
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo());
+  await settle();
+  assert.equal(h.recipient()?.status, "offered");
+  return { linkId, peer };
+}
+
+test("with restarts, joins say nothing of restarts and a join again on the open attempt restarts ICE", async (t) => {
+  const h = start(t, { capabilities: ["restarts"], payload });
+  h.open();
+  const { linkId, peer } = await offered(h);
+  const joined = joinedAction(h);
+  assert.ok(joined?.type === "joined");
+  assert.equal("restarts" in joined, false);
+
+  const before = h.sent.length;
+  h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: false });
+  await settle();
+  assert.equal(peer.rejoins, 1);
+  assert.equal(h.peers.length, 1, "no new peer");
+  assert.equal(peer.closed, false);
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(h.recipient()?.status, "offered");
+});
+
+test("with restarts, the sender's own peer dropping once the channel opened is a plain drop", async (t) => {
+  const h = start(t, { capabilities: ["restarts"], payload });
+  h.open();
+  const { linkId, peer } = await offered(h);
+  const before = h.sent.length;
+  peer.onClose?.("connection-failed");
+  assert.deepEqual(h.actions().at(-1), { type: "dropped", linkId });
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "refuse", link: linkId, attempt: A1, reason: "drop" },
+  ]);
+  assert.equal(h.recipient()?.status, "waiting");
+});
+
+test("without restarts, joins say restarts false and a join again while connecting calls no rejoined", async (t) => {
+  const h = start(t, { capabilities: [] });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  const joined = joinedAction(h);
+  assert.equal(joined?.type === "joined" && joined.restarts, false);
+
+  h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: false });
+  await settle();
+  assert.equal(peer.rejoins, 0);
+  assert.equal(h.peers.length, 1);
+  assert.equal(h.recipient()?.status, "connecting");
+});
+
+test("without restarts, a join again once the channel opened ends the attempt as a new one, without rejoined", async (t) => {
+  const h = start(t, { capabilities: [], payload });
+  h.open();
+  const { linkId, peer } = await offered(h);
+  const before = h.sent.length;
+  h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: false });
+  await settle();
+  assert.equal(peer.rejoins, 0);
+  assert.equal(peer.closed, true);
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "refuse", link: linkId, attempt: A1, reason: "turn" },
+  ]);
+  assert.equal(h.recipient()?.status, "waiting");
+});
+
+test("without restarts, the sender's own peer dropping once the channel opened asks for a new attempt", async (t) => {
+  const h = start(t, { capabilities: [], payload });
+  h.open();
+  const { linkId, peer } = await offered(h);
+  const before = h.sent.length;
+  peer.onClose?.("connection-failed");
+  assert.deepEqual(h.actions().at(-1), { type: "dropped", linkId, rejoin: true });
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "refuse", link: linkId, attempt: A1, reason: "turn" },
+  ]);
+});
+
+// The events.
+
+test("socket-open comes before the host it sends", (t) => {
+  const h = start(t);
+  const linkId = added(h);
+  h.open();
+  const entry = h.log.find((e) => e.kind === "event");
+  assert.deepEqual(entry?.kind === "event" && entry.event, { type: "socket-open" });
+  assert.equal(entry?.kind === "event" && entry.sent, 0, "nothing sent before the event");
+  assert.deepEqual(h.sent, [{ t: "host", links: [linkId], turn: false }]);
+});
+
+test("socket-closed by the network carries its code and comes before the server is lost", async (t) => {
+  const h = start(t);
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  h.drop(4001);
+  const index = h.log.findIndex((e) => e.kind === "event" && e.event.type === "socket-closed");
+  const entry = h.log[index];
+  assert.ok(entry?.kind === "event");
+  assert.deepEqual(entry.event, { type: "socket-closed", code: 4001, byClient: false });
+  assert.equal(entry.recipient?.status, "connecting", "the recipient is as it was at the event");
+  const lost = h.log.findIndex((e) => e.kind === "change" && e.action.type === "server-lost");
+  assert.ok(lost > index, "server-lost after the event");
+  assert.equal(h.recipient()?.status, "waiting");
+  assert.equal(peer.closed, true);
+});
+
+test("socket-closed by the client carries byClient and loses nothing", async (t) => {
+  const h = start(t);
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  const changes = h.actions().length;
+  h.closeSocket({ code: 1000, byClient: true });
+  assert.deepEqual(h.events().at(-1), { type: "socket-closed", code: 1000, byClient: true });
+  assert.equal(h.actions().length, changes, "no action");
+  assert.equal(h.recipient()?.status, "connecting");
+  assert.equal(peer.closed, false);
+});
+
+test("peer-closed carries the reason and the error's name, never its detail, before the drop", async (t) => {
+  const h = start(t);
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onClose?.(
+    "connection-failed",
+    "a=candidate:1 1 udp 2122260223 192.0.2.1 54400",
+    "OperationError",
+  );
+  const index = h.log.findIndex((e) => e.kind === "event" && e.event.type === "peer-closed");
+  const entry = h.log[index];
+  assert.ok(entry?.kind === "event");
+  assert.deepEqual(entry.event, {
+    type: "peer-closed",
+    linkId,
+    reason: "connection-failed",
+    name: "OperationError",
+  });
+  assert.equal(entry.recipient?.status, "connecting");
+  assert.ok(
+    h.log.findIndex((e) => e.kind === "change" && e.action.type === "dropped") > index,
+    "the drop after the event",
+  );
+  assert.equal(JSON.stringify(h.log).includes("candidate"), false, "the detail goes nowhere");
+
+  const second = await h.join(linkId, A2);
+  second.onClose?.("channel-closed");
+  assert.deepEqual(h.events().at(-1), { type: "peer-closed", linkId, reason: "channel-closed" });
+});
+
+test("path is sent and reported once, before the path action", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo("direct"));
+  await settle();
+  assert.deepEqual(
+    h.sent.filter((m) => m.t === "path"),
+    [{ t: "path", link: linkId, path: "direct" }],
+  );
+  const index = h.log.findIndex((e) => e.kind === "event" && e.event.type === "path");
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "path"),
+    [{ type: "path", linkId, path: "direct" }],
+  );
+  const action = h.log.findIndex((e) => e.kind === "change" && e.action.type === "path");
+  assert.ok(action > index, "the path action after the event");
+  assert.equal(h.recipient()?.path, "direct");
+
+  peer.onClose?.("connection-failed");
+  assert.equal(
+    h.sent.filter((m) => m.t === "path").length,
+    1,
+    "a later failure sends no second path",
+  );
+});
+
+test("timeout reports the path failed and comes before the timeout action", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { setupTimeoutMs: 50 });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  t.mock.timers.tick(49);
+  assert.equal(
+    h.events().some((e) => e.type === "timeout"),
+    false,
+  );
+  const before = h.sent.length;
+  t.mock.timers.tick(1);
+  const index = h.log.findIndex((e) => e.kind === "event" && e.event.type === "timeout");
+  const entry = h.log[index];
+  assert.ok(entry?.kind === "event");
+  assert.deepEqual(entry.event, { type: "timeout", linkId });
+  assert.equal(entry.recipient?.status, "connecting");
+  assert.equal(entry.sent, before + 1, "the failed path went out before the event");
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "path", link: linkId, path: "failed" },
+    { t: "refuse", link: linkId, attempt: A1, reason: "drop" },
+  ]);
+  assert.ok(
+    h.log.findIndex((e) => e.kind === "change" && e.action.type === "timeout") > index,
+    "the timeout action after the event",
+  );
+  assert.equal(peer.closed, true);
+});
+
+test("server-error carries the code, before already-hosted hosts again", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { rehostAfterMs: 20 });
+  h.open();
+  const linkId = added(h);
+  const before = h.sent.length;
+  h.receive({ t: "error", code: "already-hosted" } as ServerMessage);
+  assert.deepEqual(h.events().at(-1), { type: "server-error", code: "already-hosted" });
+  assert.deepEqual(h.sent.slice(before), [], "nothing hosts at once");
+  t.mock.timers.tick(20);
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [linkId], turn: false }]);
+});
+
+test("server-error comes before a bad-message drops the grants", async (t) => {
+  const h = start(t, { relay: "on-stall" });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  h.receive({ t: "turn-up", link: linkId, attempt: A1 });
+  peer.onSetupStalled?.();
+  h.receive({ t: "error", code: "bad-message" } as ServerMessage);
+  const index = h.log.findIndex((e) => e.kind === "event" && e.event.type === "server-error");
+  const entry = h.log[index];
+  assert.ok(entry?.kind === "event");
+  assert.deepEqual(entry.event, { type: "server-error", code: "bad-message" });
+  assert.ok(
+    h.log.findIndex((e) => e.kind === "change" && e.action.type === "grants-refused") > index,
+  );
+});
+
+// The payload.
+
+test("without a payload when the channel opens, the attempt opens and then drops", async (t) => {
+  const h = start(t, { payload: () => undefined });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  const before = h.sent.length;
+  peer.onOpen?.(silentChannel(), openInfo());
+  assert.deepEqual(
+    h
+      .actions()
+      .slice(-2)
+      .map((a) => a.type),
+    ["channel-open", "dropped"],
+  );
+  assert.deepEqual(h.actions().at(-1), { type: "dropped", linkId });
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "refuse", link: linkId, attempt: A1, reason: "drop" },
+  ]);
+  assert.equal(peer.closed, true);
+  assert.equal(h.recipient()?.status, "waiting");
+});
+
+// Server messages against the signals relayed before them.
+
+test("a left waits for the signal relayed before it, which may say the recipient's page is older", async (t) => {
+  let release: () => void = () => {};
+  const handled = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const h: Harness = start(t, {
+    createPeer: (peerOptions) => {
+      const peer = h.seams.createPeer(peerOptions);
+      const record = h.peers.at(-1);
+      // The relayed marker names another version, and the peer closes once it has opened it.
+      peer.handleRelay = async () => {
+        await handled;
+        if (!record?.closed) {
+          peerOptions.onClose?.("peer-outdated");
+        }
+      };
+      return peer;
+    },
+  });
+  h.open();
+  const linkId = added(h);
+  await h.join(linkId, A1);
+  h.receive({ t: "relay", link: linkId, data: "sealed" });
+  h.receive({ t: "left", link: linkId });
+  await settle();
+  assert.equal(
+    h.actions().some((a) => a.type === "left"),
+    false,
+    "the left waits for the relayed signal",
+  );
+  release();
+  await settle();
+  const types = h.actions().map((a) => a.type);
+  assert.ok(types.includes("outdated"), "the relayed signal was handled");
+  assert.ok(
+    !types.includes("left") || types.indexOf("left") > types.indexOf("outdated"),
+    "the left comes after it",
+  );
+  assert.equal(h.recipient()?.error, RECIPIENT_OUTDATED);
+});
+
+for (const [settles, handleRelay] of [
+  ["is applied", () => Promise.resolve()],
+  ["fails", () => Promise.reject(new Error("bad signal"))],
+] as const) {
+  test(`a left after a relayed signal that ${settles} still sends the link back to waiting`, async (t) => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on("unhandledRejection", onRejection);
+    t.after(() => process.off("unhandledRejection", onRejection));
+    const h: Harness = start(t, {
+      createPeer: (peerOptions) => {
+        const peer = h.seams.createPeer(peerOptions);
+        peer.handleRelay = handleRelay;
+        return peer;
+      },
+    });
+    h.open();
+    const linkId = added(h);
+    await h.join(linkId, A1);
+    h.receive({ t: "relay", link: linkId, data: "sealed" });
+    h.receive({ t: "left", link: linkId });
+    await settle();
+    assert.equal(h.actions().at(-1)?.type, "left");
+    assert.equal(h.recipient()?.status, "waiting");
+    assert.deepEqual(rejections, []);
+  });
+}
+
+test("a joined applies a left still waiting on a relayed signal first", async (t) => {
+  const h: Harness = start(t, {
+    createPeer: (peerOptions) => {
+      const peer = h.seams.createPeer(peerOptions);
+      peer.handleRelay = () => new Promise<void>(() => {});
+      return peer;
+    },
+  });
+  h.open();
+  const linkId = added(h);
+  await h.join(linkId, A1);
+  h.receive({ t: "relay", link: linkId, data: "sealed" });
+  h.receive({ t: "left", link: linkId });
+  await h.join(linkId, A2);
+  const types = h.actions().map((a) => a.type);
+  assert.deepEqual(types.slice(-2), ["left", "joined"]);
+  assert.equal(h.recipient()?.attempt, A2);
+});
+
+test("a signal key that fails drops the attempt", async (t) => {
+  t.mock.method(crypto.subtle, "importKey", () => Promise.reject(new Error("no key")));
+  const h = start(t);
+  h.open();
+  const linkId = added(h);
+  const rejections: unknown[] = [];
+  const onRejection = (reason: unknown) => rejections.push(reason);
+  process.on("unhandledRejection", onRejection);
+  t.after(() => process.off("unhandledRejection", onRejection));
+  h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: false });
+  await settle();
+  assert.equal(h.peers.length, 0, "no peer without a signal key");
+  assert.deepEqual(h.actions().at(-1), { type: "dropped", linkId });
+  assert.deepEqual(h.sent.at(-1), { t: "refuse", link: linkId, attempt: A1, reason: "drop" });
+  assert.deepEqual(rejections, []);
+});

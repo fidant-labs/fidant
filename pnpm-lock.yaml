@@ -51,6 +51,9 @@ importers:
       '@fidant/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@fidant/transfer':
+        specifier: workspace:*
+        version: link:../../packages/transfer
       ws:
         specifier: ^8.23.0
         version: 8.23.1
