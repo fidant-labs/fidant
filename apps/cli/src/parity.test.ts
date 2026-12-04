@@ -54,6 +54,8 @@ const pageMessages = sends(pageSource);
 const PAGE_SIGNS: readonly [RegExp, Capability][] = [
   // The reducer's `restart` effect restarts ICE on the open connection.
   [/\.rejoined\(/, "restarts"],
+  // The joiner of an attempt on another frame version is refused at its join deadline.
+  [/joinedAt \+ SETUP_TIMEOUT_MS/, "outdated-refusal"],
 ];
 
 const actionCapability = ACTION_CAPABILITY as Readonly<Record<string, Capability | null>>;

@@ -139,11 +139,6 @@ const added = (h: Harness) => {
   return linkId;
 };
 
-test("a capability the controller doesn't implement yet throws", () => {
-  const f = fakes();
-  assert.throws(() => createSenderController({ ...options(f), capabilities: ["reset"] }));
-});
-
 test("it hosts an added link once the socket opens", async () => {
   const f = fakes();
   const controller = createSenderController({ ...options(f), capabilities: [] });
@@ -928,4 +923,160 @@ test("a refusal without a mark swaps in a fresh link and hosts its ID", (t) => {
   const last = h.sent.at(-1);
   assert.ok(last?.t === "host");
   assert.deepEqual(last.links, [fresh.linkId]);
+});
+
+// Reset and the relay toggle.
+
+/** A link whose attempt stalled with the relay refused, so it asks the sender. */
+async function asking(h: Harness): Promise<string> {
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  h.receive({ t: "turn-up", link: linkId, attempt: A1 });
+  peer.onSetupStalled?.();
+  assert.equal(h.recipient()?.ask, A1);
+  return linkId;
+}
+
+test("a reset needs the reset capability", (t) => {
+  const h = start(t);
+  h.open();
+  added(h);
+  assert.throws(() => h.controller.reset());
+  assert.equal(h.controller.state().recipients.length, 1);
+});
+
+test("a reset closes the active connections and hosts no link", async (t) => {
+  const h = start(t, { capabilities: ["reset"] });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  added(h);
+  const before = h.sent.length;
+  h.controller.reset();
+  assert.equal(peer.closed, true);
+  assert.deepEqual(h.controller.state().recipients, []);
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [], turn: false }]);
+});
+
+test("a reset of an empty list sends nothing", (t) => {
+  const h = start(t, { capabilities: ["reset"] });
+  h.open();
+  const before = h.sent.length;
+  h.controller.reset();
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(
+    h.actions().some((a) => a.type === "reset"),
+    true,
+  );
+});
+
+test("a reset goes back to the relay the controller was made with", (t) => {
+  const h = start(t, { capabilities: ["reset"] });
+  h.open();
+  h.controller.setRelay(true);
+  const allowed = added(h);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [allowed], turn: true });
+  h.controller.reset();
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
+  const linkId = added(h);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
+});
+
+test("allowing the relay hosts once with the grants and turn on, then refuses each open ask", async (t) => {
+  const h = start(t, { asks: true });
+  h.open();
+  const first = await asking(h);
+  const second = await asking(h);
+  const before = h.sent.length;
+  h.controller.setRelay(true);
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "host", links: [first, second], turn: true, turnLinks: [first, second] },
+    { t: "refuse", link: first, attempt: A1, reason: "turn" },
+    { t: "refuse", link: second, attempt: A1, reason: "turn" },
+  ]);
+  assert.equal(
+    h.controller.state().recipients.some((r) => r.ask !== undefined),
+    false,
+  );
+});
+
+test("allowing the relay with no ask hosts with turn on, and refusing it hosts with turn off", (t) => {
+  const h = start(t);
+  h.open();
+  const linkId = added(h);
+  const before = h.sent.length;
+  h.controller.setRelay(true);
+  h.controller.setRelay(false);
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "host", links: [linkId], turn: true },
+    { t: "host", links: [linkId], turn: false },
+  ]);
+});
+
+// Teardown.
+
+test("closeConnections closes every peer and cancels pending refusals, but keeps signaling", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { capabilities: ["outdated-refusal"], setupTimeoutMs: 50 });
+  h.open();
+  const first = added(h);
+  const outdated = await h.join(first, A1);
+  outdated.onClose?.("peer-outdated");
+  const second = added(h);
+  const peer = await h.join(second, A1);
+  h.controller.closeConnections();
+  assert.equal(peer.closed, true);
+  assert.equal(h.closes(), 0);
+  const before = h.sent.length;
+  t.mock.timers.tick(50);
+  assert.deepEqual(h.sent.slice(before), [], "the outdated attempt's refusal is cancelled");
+});
+
+// The refusal of an outdated attempt's joiner.
+
+for (const reason of ["outdated", "peer-outdated"] as const) {
+  test(`with outdated-refusal, a ${reason} attempt's joiner is refused at its join deadline while hosted`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const h = start(t, { capabilities: ["outdated-refusal"], setupTimeoutMs: 50 });
+    h.open();
+    const linkId = added(h);
+    const peer = await h.join(linkId, A1);
+    const before = h.sent.length;
+    peer.onClose?.(reason);
+    assert.deepEqual(h.sent.slice(before), [], "the reducer refuses nothing");
+    t.mock.timers.tick(50);
+    assert.deepEqual(h.sent.slice(before), [
+      { t: "refuse", link: linkId, attempt: A1, reason: "drop" },
+    ]);
+  });
+}
+
+for (const [after, end] of [
+  ["the link is removed", (h: Harness, linkId: string) => h.controller.remove(linkId)],
+  ["close()", (h: Harness) => void h.controller.close()],
+] as const) {
+  test(`with outdated-refusal, nothing is refused after ${after}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const h = start(t, { capabilities: ["outdated-refusal"], setupTimeoutMs: 50 });
+    h.open();
+    const linkId = added(h);
+    const peer = await h.join(linkId, A1);
+    peer.onClose?.("peer-outdated");
+    end(h, linkId);
+    const before = h.sent.length;
+    t.mock.timers.tick(50);
+    assert.deepEqual(h.sent.slice(before), []);
+  });
+}
+
+test("without outdated-refusal, an outdated attempt's joiner is never refused", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { setupTimeoutMs: 50 });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  const before = h.sent.length;
+  peer.onClose?.("peer-outdated");
+  t.mock.timers.tick(50);
+  assert.deepEqual(h.sent.slice(before), []);
 });

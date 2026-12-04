@@ -10,7 +10,7 @@
 // name) and hands it over through `payload()`, which is read once a channel opens; it connects
 // the signaling client and passes it in; it passes the peer connection class (`rtc`) and may
 // wrap `createPeer`; and it shows what happens, from `onChange` and `onEvent`. It owns its own
-// links' presentation and closes nothing but through `close()`.
+// links' presentation and closes nothing but through `close()` and `closeConnections()`.
 //
 // What the controller does differs only where the sender asks for it:
 // - `relay`: "refused" hosts as the page with its relay box unticked; "on-stall" also answers
@@ -25,8 +25,9 @@
 //   a new attempt (`dropped` with `rejoin`), and `rejoined` is never called. "check" lets `add`
 //   ask for the safety number: the controller reports it (`check-number`) and the transfer
 //   waits for both people to confirm it. "email" lets `add` ask the server to email a link,
-//   and reports the server's `hello` (`hello`). The other capabilities name what the page does
-//   that the controller does not yet; passing one throws.
+//   and reports the server's `hello` (`hello`). "reset" lets `reset` clear the list.
+//   "outdated-refusal" refuses the joiner of an attempt that ended on another frame version
+//   with "drop" at its join deadline, while its link is still hosted.
 //
 // Seams: `createPeer`, `rtc`, `setupTimeoutMs` and `rehostAfterMs`. Browser-neutral: no Node
 // module and no DOM-only global.
@@ -64,11 +65,15 @@ import {
 import { REHOST_AFTER_MS, type SignalingClient } from "./signaling-client.ts";
 import { MAX_TEXT_BYTES, textFitsOneChunk } from "./text-secret.ts";
 
-/** What a sender can do beyond the plain transfer. The controller implements only "restarts", "check" and "email" so far. */
-export const ALL_CAPABILITIES = ["restarts", "check", "email", "reset"] as const;
+/** What a sender can do beyond the plain transfer. */
+export const ALL_CAPABILITIES = [
+  "restarts",
+  "check",
+  "email",
+  "reset",
+  "outdated-refusal",
+] as const;
 export type Capability = (typeof ALL_CAPABILITIES)[number];
-
-const IMPLEMENTED: readonly Capability[] = ["restarts", "check", "email"];
 
 // What each sender action and message needs, for the parity check (apps/cli/src/parity.test.ts):
 // null for what every sender does through this controller, or the capability a sender needs
@@ -180,6 +185,15 @@ export type SenderController = {
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
+  /**
+   * Allows our relay for every link from now on, answering every open ask, or refuses it again,
+   * as the page's relay box. Hosts with the new setting.
+   */
+  setRelay(allowed: boolean): void;
+  /** Clears the list, closing every active connection, and goes back to the relay it was made with. Needs "reset". */
+  reset(): void;
+  /** Ends every connection but keeps the signaling client open, as the page does before the back-forward cache. */
+  closeConnections(): void;
   /** The sender's own verdict on a link's safety number; does nothing without an open check. */
   confirm(linkId: string, matches: boolean): void;
   /**
@@ -211,14 +225,11 @@ type Connection = {
 };
 
 export function createSenderController(options: SenderControllerOptions): SenderController {
-  for (const capability of options.capabilities) {
-    if (!IMPLEMENTED.includes(capability)) {
-      throw new Error(`the sender controller does not implement ${capability} yet`);
-    }
-  }
-  const { signaling, origin, text, relay, asks } = options;
+  const { signaling, origin, text, asks } = options;
+  let relay = options.relay;
   const restarts = options.capabilities.includes("restarts");
   const mails = options.capabilities.includes("email");
+  const refusesOutdated = options.capabilities.includes("outdated-refusal");
   const emit = (event: SenderEvent) => options.onEvent?.(event);
 
   let state = initialSenderState;
@@ -239,6 +250,8 @@ export function createSenderController(options: SenderControllerOptions): Sender
   // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
   // server after the `host` that carries its grant (decision 0036).
   let heldTurnRefusals: { linkId: string; attempt: string }[] = [];
+  // With "outdated-refusal": the refusals waiting for an outdated attempt's join deadline.
+  const refusals = new Set<ReturnType<typeof setTimeout>>();
 
   const host = () => {
     // The last answer to a `resume` hosts, once the server said which links it gave back.
@@ -287,6 +300,16 @@ export function createSenderController(options: SenderControllerOptions): Sender
     connection.peer?.close();
   };
 
+  const closeConnections = () => {
+    for (const refusal of refusals) {
+      clearTimeout(refusal);
+    }
+    refusals.clear();
+    for (const linkId of [...connections.keys()]) {
+      closeConnection(linkId);
+    }
+  };
+
   // A drop the sender's own peer sees: without restarts it asks the recipient's page to join
   // again as a new attempt once the channel opened.
   const dropped = (linkId: string): SenderAction =>
@@ -300,6 +323,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
     closeConnection(linkId);
     // A new attempt: the token was for the one before.
     tokens.delete(linkId);
+    const joinedAt = performance.now();
     const connection: Connection = { abort: new AbortController(), early: [] };
     connections.set(linkId, connection);
     connection.deadline = setTimeout(() => {
@@ -480,6 +504,20 @@ export function createSenderController(options: SenderControllerOptions): Sender
             linkId,
             older: reason === "outdated" ? "sender" : "recipient",
           });
+          // The reducer sends no refusal (sender-state.ts). At the join deadline, a recipient page
+          // that saw the mismatch has left; any other joiner is unbound. Outlives closeConnection.
+          if (refusesOutdated) {
+            const refusal = setTimeout(
+              () => {
+                refusals.delete(refusal);
+                if (!closing && hostedLinks(state).includes(linkId)) {
+                  signaling.send({ t: "refuse", link: linkId, attempt, reason: "drop" });
+                }
+              },
+              Math.max(0, joinedAt + setupTimeoutMs - performance.now()),
+            );
+            refusals.add(refusal);
+          }
           return;
         }
         // After "It differs" the recipient closes the channel as it should.
@@ -749,6 +787,27 @@ export function createSenderController(options: SenderControllerOptions): Sender
       // attempt with "turn", so the recipient's page joins again with the relay.
       dispatch({ type: "allow", linkId });
     },
+    setRelay(allowed) {
+      relay = allowed ? "allowed" : "refused";
+      const before = state;
+      // Answers every open ask, as the page's box does: a change hosts and refuses those attempts.
+      if (allowed) {
+        dispatch({ type: "allow" });
+      }
+      // Hosts with the new setting, unless the allow already did.
+      if (state === before) {
+        host();
+      }
+    },
+    reset() {
+      if (!options.capabilities.includes("reset")) {
+        throw new Error("a reset needs the reset capability");
+      }
+      // Before the reset, so a list that was hosted is hosted empty with the relay it started with.
+      relay = options.relay;
+      dispatch({ type: "reset" });
+    },
+    closeConnections,
     confirm(linkId, matches) {
       const connection = connections.get(linkId);
       if (connection) {
@@ -765,9 +824,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       tokens.clear();
       resuming.clear();
       heldTurnRefusals = [];
-      for (const linkId of [...connections.keys()]) {
-        closeConnection(linkId);
-      }
+      closeConnections();
       closing = signaling.close();
       return closing;
     },
