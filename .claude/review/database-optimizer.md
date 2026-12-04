@@ -4,7 +4,7 @@ Read by the `fidant-workflow:database-optimizer` agent as its repo notes, as thi
 
 The store is DynamoDB.
 
-- What gets stored: the Invariants section of `AGENTS.md` and the decision records it names say what may be stored. Outside those places, no table, attribute, index or captured request holds file content, file names or file metadata (size, type, timestamps of the file itself).
+- What gets stored: the Invariants section of `AGENTS.md` and the exceptions `docs/invariant-exceptions.md` lists say what may be stored. Outside those places, no table, attribute, index or captured request holds file content, file names or file metadata (size, type, timestamps of the file itself).
 - Keys: no key, key fragment or anything a key can be recovered from is stored. The server key half is stored only in the `serverHalf` attribute of `key_halves` (0004).
 - Audit log: no code path updates or deletes items in `audit_events`, `audit_anchors` or `audit_proofs`. Writes are conditional `PutItem` with `attribute_not_exists`, and the app's IAM policy denies updates, deletes and table changes on those three tables (0003). `audit_pending` is the one audit table the app may delete from, and only with a condition on its token. Do not weaken the hash chain or the anchors.
 - `key_halves` and `receipts`: IAM denies updates, deletes and table changes, the same actions as on the audit tables, and TTL stays off (0004). Deleting at expiry runs under its own role (FID-29).
