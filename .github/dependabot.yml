@@ -10,6 +10,18 @@ updates:
     groups:
       dependencies:
         patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /apps/mattermost
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      go:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
