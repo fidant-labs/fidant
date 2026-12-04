@@ -588,7 +588,7 @@ What it can't show:
 - It checks the file, not the copy in Homebrew's Cellar, which `npm ci` wrote and which anything running with the user's rights can change later.
 - `npm ci` fetches `node-datachannel` and its dependencies from npm at install. The attestation doesn't cover them; the hashes in the tarball's `npm-shrinkwrap.json` do.
 - It shows where the file was built, not that the commit, or a package it pins, is free of bad code. It trusts GitHub, which runs the workflow and signs the statement, and the computer it runs on.
-- It doesn't cover the tap's `Formula/fidant.rb`, which Homebrew runs as Ruby at every install and upgrade. The workflow writes only its `url` and `sha256` lines, from the tap's own copy, not from the build, but the `maintainers` team and the release's GitHub App can change the rest of it, and the tap's commit history is the record of each change.
+- It doesn't cover the tap's `Formula/fidant.rb`, which Homebrew runs as Ruby at every install and upgrade. The workflow writes only its `url` and `sha256` lines, from the tap's own copy, not from the build, but the `maintainers` team and the release's GitHub App can change the rest of it, and the tap's commit history is the record of each change (`docs/decisions/0077-publish-makes-the-tap-formula.md`).
 
 ## Every path and its traces
 

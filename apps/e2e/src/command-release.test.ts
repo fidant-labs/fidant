@@ -16,8 +16,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 
-// The command release (docs/decisions/0075-release-the-command-from-ci.md): these tests fail when the
-// workflow loses a property that record gives it.
+// The command release (docs/decisions/0075-release-the-command-from-ci.md, read with
+// docs/decisions/0077-publish-makes-the-tap-formula.md): these tests fail when the workflow loses a
+// property those records give it.
 
 const text = readFileSync(
   new URL("../../../.github/workflows/command-release.yml", import.meta.url),

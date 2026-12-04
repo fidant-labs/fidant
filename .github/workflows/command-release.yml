@@ -1,7 +1,7 @@
 name: Command release
 
 # Releases the fidant command to fidant-labs/homebrew-tap when apps/cli/package.json's version is not
-# released yet (docs/decisions/0075-release-the-command-from-ci.md, read with 0068 and 0056).
+# released yet (docs/decisions/0075-release-the-command-from-ci.md, read with 0077, 0068 and 0056).
 # A pull request runs build, brew and x64 as a dry run: it attests and publishes nothing.
 on:
   push:
@@ -322,7 +322,7 @@ jobs:
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unexpected version"; exit 1; }
           # The formula comes from the tap, not from build, which installed dependencies and ran repository
           # code: only its url and sha256 change, to this release's file and the build's digest, which the tarball
-          # must match before anything is published (0075).
+          # must match before anything is published (0077).
           gh api "repos/$repo/git/blobs/$FORMULA_SHA" --jq .content | tr -d '\n' | base64 -d >"$RUNNER_TEMP/tap.rb"
           [ "$(git hash-object "$RUNNER_TEMP/tap.rb")" = "$FORMULA_SHA" ] ||
             { echo "::error::the tap's formula blob does not match its sha"; exit 1; }
