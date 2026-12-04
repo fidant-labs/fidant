@@ -298,15 +298,11 @@ async function readSecret(): Promise<string> {
   return result.text;
 }
 
-// Test-only hooks (test-hooks.ts): read only without the menu, for apps/e2e alone, and left
-// out of --help. Unset, nothing changes; none of them can make a key or file content leave
-// the machine.
+// Test-only hooks (test-hooks.ts): read when sending, with the menu or without it, for apps/e2e
+// alone, and left out of --help. Unset, nothing changes; none of them can make a key or file
+// content leave the machine.
 let testHooks: import("./test-hooks.ts").TestHooks | undefined;
-if (
-  sending &&
-  !menuOpen &&
-  Object.keys(process.env).some((name) => name.startsWith("FIDANT_TEST_"))
-) {
+if (sending && Object.keys(process.env).some((name) => name.startsWith("FIDANT_TEST_"))) {
   const { parseTestHooks } = await import("./test-hooks.ts");
   const parsed = parseTestHooks(process.env);
   if ("problem" in parsed) {
@@ -380,9 +376,22 @@ if (sending) {
     fail(found.problem);
   }
   const signalingUrl = found.url;
+  let sender: import("./sender.ts").SenderSeams | undefined;
+  if (testHooks) {
+    const { testSeams } = await import("./test-hooks.ts");
+    sender = testSeams(testHooks);
+  }
   if (menuOpen) {
     const { runMenu } = await import("./menu.ts");
-    const code = await runMenu({ ...input, origin, signalingUrl, relay, names, from });
+    const code = await runMenu({
+      ...input,
+      origin,
+      signalingUrl,
+      relay,
+      names,
+      from,
+      ...(sender && { sender }),
+    });
     // After the menu has given the terminal back; a menu ended by a signal or a crash exits
     // without it.
     if (floor.notice) {
@@ -391,11 +400,6 @@ if (sending) {
     process.exit(code);
   }
   const { runSend } = await import("./send-command.ts");
-  let sender: import("./sender.ts").SenderSeams | undefined;
-  if (testHooks) {
-    const { testSeams } = await import("./test-hooks.ts");
-    sender = testSeams(testHooks);
-  }
   const what = "text" in input ? { text: input.text } : { path: input.path };
   process.exit(
     await runSend({
