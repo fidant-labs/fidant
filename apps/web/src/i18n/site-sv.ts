@@ -1058,8 +1058,8 @@ export const sv: Messages = {
     fidantHeading: "Skickat med Fidant",
     fidant: [
       "Lämnar en länk som inte öppnar något när den väl har levererat, eller när du har stängt sidan.",
-      "Exporter och appar får bara länken.",
-      "Med säkerhetsnumret, som är på från början, skickas inget förrän ni båda har bekräftat att numret mottagaren läser upp för dig stämmer.",
+      "Medan den fungerar kan vem som helst som kan läsa kanalen, även en app, öppna den först.",
+      "Säkerhetsnumret, som är på från början, stoppar dem: inget skickas förrän ni båda har bekräftat att numret mottagaren läser upp för dig stämmer.",
       "Går från din webbläsare till mottagarens, krypterat, utan att passera Slack.",
     ],
     leavesNote:
