@@ -6,17 +6,8 @@ import { type Lang, localizedPath } from "./i18n/language.ts";
 
 export const ORIGIN = "https://fidant.se";
 
-/**
- * Pages kept out of search, the sitemap and llms.txt: the two only Slack's install sends a browser
- * to, and the Ask for a file page and its guide, until a sender can answer its requests (FID-645,
- * decision 0084).
- */
-export const UNLISTED: readonly string[] = [
-  SLACK_INSTALLED_PAGE,
-  SLACK_NOT_INSTALLED_PAGE,
-  "/a",
-  "/how/request",
-];
+/** Pages kept out of search, the sitemap and llms.txt: the two only Slack's install sends a browser to. */
+export const UNLISTED: readonly string[] = [SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE];
 
 /** Pages that show another page, by its path: their canonical address is that page's. */
 export const SAME_AS: Readonly<Record<string, string>> = { "/send": "/send/file" };

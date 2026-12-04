@@ -12,7 +12,7 @@ export const sv: { technical: Technical } = {
       request: {
         heading: "Att be om en fil",
         body: [
-          "Sidan Be om en fil vänder på länken. Mottagarens sida gör en förfrågningslänk av formen https://fidant.se/a/<länk-ID>#<publik nyckel> och väntar på den, och den som har länken, till exempel ett CI-jobb, skickar en fil eller en hemlighet till den. Inget vi har släppt svarar på en förfrågan ännu: kommandot fidant kommer att göra det.",
+          "Sidan Be om en fil vänder på länken. Mottagarens sida gör en förfrågningslänk av formen https://fidant.se/a/<länk-ID>#<publik nyckel> och väntar på den, och den som har länken, till exempel ett CI-jobb, skickar en fil eller en hemlighet till den, med fidant --answer eller från fältet Svara på en förfrågningslänk på skicka-sidan.",
           "Sidan gör ett eget nyckelpar, vars privata nyckel webbläsaren inte låter den läsa ut. Delen efter # är bara den publika nyckeln, så förfrågningslänken innehåller ingen hemlighet. Avsändaren gör ett eget nyckelpar och skickar sin publika nyckel till sidan via vår server, okrypterad, före alla andra uppkopplingsmeddelanden. Sedan räknar båda sidor fram samma hemlighet ur sin egen privata nyckel och den andras publika, med ECDH och HKDF-SHA-256, och därifrån går överföringen som med vilken länk som helst. Vår server skickar vidare avsändarens publika nyckel, men kan inte räkna fram hemligheten ur de två publika nycklarna.",
           "Vår server håller kvar sidans förfrågan tills en avsändare ansluter till länken, utan tidsgräns, så länge sidans anslutning är öppen. Under tiden sparar den länk-ID:t, ett slumpat försöks-ID och hur många sidor som väntar från den IP-adressen, och den loggar en rad om att en sida väntar, med de 6 första tecknen i länk-ID:t. Förfrågan finns bara i fliken: stänger eller laddar du om den tar förfrågan slut, och likaså om webbläsaren söver fliken i bakgrunden.",
           "Sidan svarar den första avsändare som ansluter utan att fråga dig, så den avsändaren får veta dina IP-adresser från uppkopplingen, och att sidan är öppen, vem den än är. Den som kan läsa förfrågningslänken kan ansluta först och skicka en egen fil till dig. Ladda ner och Visa kräver fortfarande ditt klick.",
@@ -514,7 +514,8 @@ export const sv: { technical: Technical } = {
       /** /how/request: how to ask someone for a file on the Ask for a file page (/a). */
       request: {
         title: "Be om en fil eller hemlighet",
-        lede: "Gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb, och vänta på den med sidan öppen. Inget vi har släppt svarar på en förfrågan ännu: kommandot fidant kommer att göra det.",
+        lede: "Gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb, och vänta på den med sidan öppen. Den som har länken svarar på den med fidant --answer, eller klistrar in den i fältet Svara på en förfrågningslänk på skicka-sidan.",
+        cta: "Be om en fil",
         sections: [
           {
             id: "make",

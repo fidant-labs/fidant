@@ -808,7 +808,7 @@ export const en = {
   /** The Ask for a file page, which makes a request link and waits on it for a sender (decision 0063). */
   ask: {
     title: "Ask for a file",
-    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Nothing we have released answers it yet: the fidant command will. When a sender answers the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
+    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Whoever has the link answers it with fidant --answer, or by pasting it into the send page's Answer a request link field. When a sender answers the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
     linkLabel: "Your request link",
     copy: "Copy link",
     copyNote: {
