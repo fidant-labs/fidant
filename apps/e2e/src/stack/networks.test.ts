@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { load } from "js-yaml";
 import {
   otherRun,
   projectName,
@@ -32,7 +33,7 @@ test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .n
   );
 });
 
-test("the command image installs the node-datachannel prebuild of apps/cli's version, on the pinned node", () => {
+test("the command image installs the node-datachannel prebuild of apps/cli's version, checked against pnpm-lock.yaml, on the pinned node", () => {
   const cli = JSON.parse(
     readFileSync(new URL("../../../cli/package.json", import.meta.url), "utf8"),
   ) as { dependencies: Record<string, string> };
@@ -46,6 +47,27 @@ test("the command image installs the node-datachannel prebuild of apps/cli's ver
     (match) => match[1],
   );
   assert.deepEqual(installed, [version]);
+  // Each architecture's expected sum is the sha512 pnpm-lock.yaml records for that prebuild.
+  const sums = Object.fromEntries(
+    [...dockerfile.matchAll(/^ {4}\w+\) a=(\w+); sum=(sha512-[\w+/=]+);; \\$/gm)].map((match) => [
+      match[1],
+      match[2],
+    ]),
+  );
+  assert.deepEqual(Object.keys(sums).sort(), ["arm64", "x64"]);
+  const lock = load(
+    readFileSync(new URL("../../../../pnpm-lock.yaml", import.meta.url), "utf8"),
+  ) as { packages: Record<string, { resolution: { integrity: string } } | undefined> };
+  for (const [arch, sum] of Object.entries(sums)) {
+    assert.equal(
+      sum,
+      lock.packages[`@node-datachannel/linux-${arch}-gnu@${version}`]?.resolution.integrity,
+      `the ${arch} sum is pnpm-lock.yaml's`,
+    );
+  }
+  // The build compares the packed tarball with the sum before it installs that tarball.
+  assert.match(dockerfile, /\[ "\$got" = "\$sum" \] \|\| \{[^}]*exit 1; \}/);
+  assert.match(dockerfile, /npm install [^\n]*--ignore-scripts "\.\/\$f"/);
   // Built on the image node/Dockerfile pins, which compose.yaml passes in.
   assert.match(dockerfile, /^ARG NODE_IMAGE\nFROM \$\{NODE_IMAGE\}$/m);
   const compose = readFileSync(new URL("../../networks/compose.yaml", import.meta.url), "utf8");
