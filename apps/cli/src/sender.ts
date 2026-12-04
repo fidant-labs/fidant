@@ -252,7 +252,6 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     relay: relay ? "on-stall" : "refused",
     asks,
     capabilities: COMMAND_CAPABILITIES,
-    rtc: baseRtc,
     // A granted link's connection gets the TURN servers from the start.
     createPeer: (peerOptions) =>
       createPeer({ ...peerOptions, rtc: rtcFor(baseRtc, peerOptions.iceServers) }),
