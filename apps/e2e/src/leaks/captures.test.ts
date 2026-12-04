@@ -234,7 +234,7 @@ test("masks the first copy of each of several links on stdout", () => {
   ]);
 });
 
-test("masks every copy of each --to name on stdout and stderr, after the links", () => {
+test("masks every copy of each --to name on stdout and stderr", () => {
   const captures = commandOutputCaptures(
     "c",
     {
