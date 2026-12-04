@@ -79,6 +79,7 @@ export const en = {
             "When you send with fidant --secret: the same, except that the secret isn't part of the command line, so it is in neither your shell's history nor the list of running programs, except for a late part of a paste (below). If you piped it in, such as pass show db | fidant --secret --print-links, the history keeps that command, but not the secret, and the program that wrote it, or the file you read with <, keeps its own traces. The secret stays in the command's memory until it exits. The hidden prompt shows nothing it reads. If you paste a long secret into a terminal that doesn't mark pastes, a part that arrives after the prompt has ended, such as over a slow connection or after you stopped the command, is shown on screen and can reach the shell, and with it the shell's history. So pipe in a secret of several lines.",
             "When you run fidant --browser: the command with the file's path in your shell's history, until you clear it. While the program that opens the browser runs, the address with the token in the list of running programs. In the command's memory until it exits: the file's path, name, size and modification time, the two tokens and an open handle to the file, and while it sends the file, pieces of it, the last held back until the file proved unchanged.",
             "The command writes nothing to disk and logs nothing but what it prints. If you installed it from its release tarball, npm's cache on your computer keeps the packages until you clear it, and npm's log keeps the install's command line and working directory until npm has written 10 newer logs and runs again. The folder you unpacked the tarball into and ran npm ci in keeps the command and the packages npm put in it until you delete it.",
+            "If you installed it with Homebrew, Homebrew's download cache keeps the command's tarball and the packages npm fetched, and its logs keep the install's output, both until brew cleanup, which brew install and brew upgrade also run now and then. Homebrew keeps its copy of our tap, with the formula's history, until you untap it, and its trust list keeps the command's name until you uninstall it or run brew untrust. The command and its packages stay installed until you uninstall it, and an older version until brew cleanup.",
           ],
         },
         {
@@ -88,6 +89,7 @@ export const en = {
             "Our signaling server, and AWS's load balancer in front of it, see what they see of a sending page, except that the command names no browser and sends no Origin header. With --signaling, the server you named sees that instead, your IP address included. The command closes its connection to our server before it exits, also when you stop it. Then our server keeps no place for it. If the command is killed outright, crashes without its menu, is stopped or crashes just as its menu starts to send, or loses its network, our server keeps its place in a transfer under way for up to 30 seconds, as for a page, and if the command connects again within that time, it takes its place back.",
             "Our relay sees your IP address when the command asks it for your public address. Once the relay is allowed and a stall has made the command reserve a relay address on that link, the relay can also learn the recipient's IP address, even when a direct route carries the file. When it carries the transfer, it also sees when the transfer happens and roughly how big the file is. Each recipient sees your IP address, and the file's name, type and size and your name, as when you send from the page.",
             "If you installed the command from its release tarball, the npm registry, which isn't ours, saw your computer's address when you installed it.",
+            "If you installed the command with Homebrew, GitHub saw your computer's address when Homebrew fetched our tap and the command's tarball, and counts each download of that tarball, which anyone can read. GitHub's package registry also saw it when Homebrew fetched ready-built packages: on an Apple silicon Mac for Node and all its dependencies, on an Intel Mac only for the few built for every Mac. On an Intel Mac, Homebrew fetches the source of the rest, and of what it needs to build them, from each one's own site, such as nodejs.org, and those sites saw it. The npm registry, which isn't ours, also saw it when npm fetched the command's packages. Unless you turned Homebrew's analytics off, Homebrew counts the install under our tap's name, with your Mac's processor and major macOS version, keeps that for a year, and its public totals may include it. The signed record that our workflow built the command's tarball is public and names no one who installs it.",
           ],
         },
       ] satisfies Sections,
@@ -597,6 +599,10 @@ export const en = {
               "",
               "If someone added our Slack app from fidant.se: Slack's one-time code, which it sends back to Slack once with the app's own secret, and Slack's answer, which holds the token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. It reads only whether the install worked, keeps and logs none of it, and drops both once it has answered, within about 5 seconds.",
             ],
+            [
+              "",
+              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: the link ID and the page's attempt ID while its connection is open, and how many pages wait from its address.",
+            ],
           ],
         },
         cdn: {
@@ -684,6 +690,10 @@ export const en = {
             [
               "",
               "If someone added our Slack app from fidant.se: one line saying whether it was added, and when, with nothing else.",
+            ],
+            [
+              "",
+              "If a recipient's page asks our server to wait until its sender connects, as a page we're building for asking someone for a file will: a line that it is waiting, with the link's first 6 characters. If the page closes before the sender connects, no line says so.",
             ],
           ],
         },

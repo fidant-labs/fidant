@@ -13,6 +13,14 @@ import {
 } from "@fidant/transfer/frames";
 import { deriveFileKey } from "@fidant/transfer/keys";
 import {
+  acceptingChannel,
+  type Fakes,
+  fakes,
+  hasTurn,
+  openInfo,
+  silentChannel,
+} from "@fidant/transfer/sender-fakes";
+import {
   hostedLinks,
   INTERRUPTED,
   type Recipient,
@@ -22,14 +30,6 @@ import {
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { allDelivered, CLOSE_WAIT_MS, createSender, type Sender } from "./sender.ts";
-import {
-  acceptingChannel,
-  type Fakes,
-  fakes,
-  hasTurn,
-  openInfo,
-  silentChannel,
-} from "./sender-fakes.ts";
 
 /** `logs`: every status line the sender logged. */
 type Harness = Fakes & { sender: Sender; logs: string[] };

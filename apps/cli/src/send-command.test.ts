@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { MAX_LINKS } from "@fidant/protocol";
 import { parseRecipientLocation } from "@fidant/transfer/link";
+import { acceptingChannel, fakes, openInfo, silentChannel } from "@fidant/transfer/sender-fakes";
 import { EXIT } from "./exit-codes.ts";
 import { upgradeHow } from "./install.ts";
 import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
@@ -13,7 +14,6 @@ import { drawLine, ERASE_LINE } from "./name-line.ts";
 import type { SendOutcome } from "./send.ts";
 import { combinedExitCode, exitCodeFor, runSend, UNSENDABLE } from "./send-command.ts";
 import type { SenderInput } from "./sender.ts";
-import { acceptingChannel, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
 const WAIT_MS = 60_000;
 

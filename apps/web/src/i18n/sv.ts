@@ -76,6 +76,7 @@ export const sv: { technical: Technical } = {
             "När du skickar med fidant --secret: samma sak, förutom att hemligheten inte ingår i kommandoraden, så den finns varken i skalets historik eller i listan över program som körs, utom en sen del av en inklistrad text (se nedan). Om du skickade den via en pipe, till exempel pass show db | fidant --secret --print-links, sparar historiken det kommandot, men inte hemligheten, och programmet som skrev den, eller filen du läste med <, behåller sina egna spår. Hemligheten finns i kommandots minne tills det avslutas. Den dolda inmatningen visar inget den läser. Om du klistrar in en lång hemlighet i en terminal som inte markerar inklistringar, visas en del som kommer efter att inmatningen har avslutats, till exempel över en långsam anslutning eller efter att du stoppat kommandot, på skärmen och kan nå skalet, och med det skalets historik. Skicka därför en hemlighet på flera rader via en pipe.",
             "När du kör fidant --browser: kommandot med filens sökväg i skalets historik, tills du rensar den. Medan programmet som öppnar webbläsaren körs, adressen med värdet i listan över program som körs. I kommandots minne tills det avslutas: filens sökväg, namn, storlek och ändringstid, de två värdena och ett öppet handtag till filen, och medan det skickar filen bitar av den, där den sista hålls kvar tills filen visat sig oförändrad.",
             "Kommandot skriver inget till disk och loggar inget utöver det det skriver ut. Om du installerade det från dess release-paket behåller npm:s cache på din dator paketen tills du rensar den, och npm:s logg behåller installationens kommandorad och arbetskatalog tills npm har skrivit 10 nyare loggar och körs igen. Mappen där du packade upp paketet och körde npm ci behåller kommandot och paketen som npm lade där tills du raderar den.",
+            "Om du installerade det med Homebrew behåller Homebrews nedladdningscache kommandots paket och paketen som npm hämtade, och dess loggar behåller installationens utdata, båda tills brew cleanup körs, vilket brew install och brew upgrade också gör då och då. Homebrew behåller sin kopia av vår tap, med formelns historik, tills du tar bort den med brew untap, och dess förtroendelista behåller kommandots namn tills du avinstallerar det eller kör brew untrust. Kommandot och dess paket ligger kvar tills du avinstallerar det, och en äldre version tills brew cleanup körs.",
           ],
         },
         {
@@ -85,6 +86,7 @@ export const sv: { technical: Technical } = {
             "Vår signalserver, och AWS:s lastbalanserare framför den, ser det de ser av en sida som skickar, förutom att kommandot inte uppger någon webbläsare och inte skickar någon Origin-header. Med --signaling ser den server du angav det i stället, din IP-adress medräknad. Kommandot stänger sin anslutning till vår server innan det avslutas, även när du stoppar det. Då håller vår server ingen plats åt det. Om kommandot dödas direkt, kraschar utan menyn, stoppas eller kraschar precis när menyn börjar skicka, eller tappar nätverket, håller vår server dess plats i en pågående överföring i upp till 30 sekunder, som för en sida, och om kommandot ansluter igen inom den tiden tar det tillbaka sin plats.",
             "Vårt relä ser din IP-adress när kommandot frågar det efter din offentliga adress. När reläet är tillåtet och ett stopp har fått kommandot att reservera en reläadress på den länken kan reläet också få veta mottagarens IP-adress, även när en direkt väg bär filen. När det skickar vidare överföringen ser det också när överföringen sker och ungefär hur stor filen är. Varje mottagare ser din IP-adress, och filens namn, typ och storlek och ditt namn, som när du skickar från sidan.",
             "Om du installerade kommandot från dess release-paket såg npm-registret, som inte är vårt, din dators adress när du installerade det.",
+            "Om du installerade kommandot med Homebrew såg GitHub din dators adress när Homebrew hämtade vår tap och kommandots paket, och räknar varje hämtning av paketet, och antalet kan vem som helst läsa. GitHubs paketregister såg den också när Homebrew hämtade färdigbyggda paket: på en Mac med Apple-chip för Node och alla dess beroenden, på en Mac med Intel bara för de få som är byggda för alla Mac-datorer. På en Mac med Intel hämtar Homebrew källkoden för resten, och för det som behövs för att bygga dem, från varje projekts egen webbplats, som nodejs.org, och de webbplatserna såg den. Även npm-registret, som inte är vårt, såg den när npm hämtade kommandots paket. Om du inte har stängt av Homebrews statistik räknar Homebrew installationen under vår taps namn, med din Macs processor och huvudversion av macOS, behåller uppgiften i ett år, och den kan ingå i Homebrews offentliga summor. Det signerade intyget om att vårt arbetsflöde byggde kommandots paket är offentligt och namnger ingen som installerar det.",
           ],
         },
       ] satisfies Sections,
@@ -597,6 +599,10 @@ export const sv: { technical: Technical } = {
               "",
               "Om någon lade till vår Slack-app från fidant.se: Slacks engångskod, som den skickar tillbaka till Slack en gång med appens egen hemlighet, och Slacks svar, som innehåller arbetsytans token, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Den läser bara om installationen lyckades, sparar och loggar inget av det och kastar båda när den har svarat, inom ungefär 5 sekunder.",
             ],
+            [
+              "",
+              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: länkens ID och sidans försöks-ID medan dess anslutning är öppen, och hur många sidor som väntar från dess adress.",
+            ],
           ],
         },
         cdn: {
@@ -687,6 +693,10 @@ export const sv: { technical: Technical } = {
             [
               "",
               "Om någon lade till vår Slack-app från fidant.se: en rad om att den lades till eller inte, och när, utan något annat.",
+            ],
+            [
+              "",
+              "Om mottagarens sida ber vår server att vänta tills avsändaren ansluter, som en sida vi bygger för att be någon om en fil kommer att göra: en rad om att den väntar, med länkens 6 första tecken. Stängs sidan innan avsändaren ansluter säger ingen rad det.",
             ],
           ],
         },

@@ -5,6 +5,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { MAX_LINKS } from "@fidant/protocol";
 import {
+  acceptingChannel,
+  type Fakes,
+  fakes,
+  openInfo,
+  silentChannel,
+} from "@fidant/transfer/sender-fakes";
+import {
   CHECKSUM_MISMATCH,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -19,7 +26,6 @@ import {
   type SendResult,
   send,
 } from "./send.ts";
-import { acceptingChannel, type Fakes, fakes, openInfo, silentChannel } from "./sender-fakes.ts";
 
 const WAIT_MS = 60_000;
 
