@@ -999,7 +999,7 @@ test.describe("the fidant command", () => {
         ended.transcript.slice(ended.transcript.lastIndexOf("\x1b[?1049l")),
       );
       expect(scrollback.includes(secret), "the summary holds the link's secret").toBe(false);
-      expect(ended.code, `${scrollback}\n${withoutKey(ended.stderr, secret)}`).toBe(0);
+      expect(ended.code, `${scrollback}\n${withoutKey(ended.stderr, secret, [file.name])}`).toBe(0);
       expect(scrollback).toMatch(/^bob: delivered ✓ \(relayed\)/m);
       expect(ended.transcript.split("\x07").length - 1, "bells").toBe(1);
 
@@ -1032,15 +1032,15 @@ test.describe("the fidant command", () => {
       expect(records.some((r) => r.type === "frame-sent")).toBe(true);
       expect(records.some((r) => r.type === "frame-received")).toBe(true);
     } catch (error) {
-      // The screen shows the link with its key: print it, its stderr and any error that quotes it
-      // (a failed expect may), with the key and every fragment masked.
-      maskError(error, secret);
+      // The screen shows the link with its key and the file's name in its header: print it, its
+      // stderr and any error that quotes it (a failed expect may), with the key, every fragment
+      // and the name masked, as menuScreenCaptures masks the name only on the screen.
+      maskError(error, secret, [file.name]);
       const ended = await menu?.kill();
       if (ended) {
-        console.error(
-          `The menu's screen:\n${withoutKey(stripVTControlCharacters(ended.transcript), secret)}`,
-        );
-        console.error(`The command's stderr:\n${withoutKey(ended.stderr, secret)}`);
+        const masked = (text: string) => withoutKey(text, secret, [file.name]);
+        console.error(`The menu's screen:\n${masked(stripVTControlCharacters(ended.transcript))}`);
+        console.error(`The command's stderr:\n${masked(ended.stderr)}`);
       }
       throw error;
     } finally {

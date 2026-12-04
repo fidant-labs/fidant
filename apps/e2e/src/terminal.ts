@@ -4,6 +4,7 @@ import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { namePlaceholder } from "./leaks/captures.ts";
 
 // Runs a program in a pseudo-terminal through script(1), which every macOS and Linux runner has,
 // so a spec can drive a program that only opens its full-screen interface when stdin and stdout
@@ -73,19 +74,25 @@ export interface TerminalOptions {
  */
 export const unkeyed = (text: string) => text.replace(/#\S+/g, "#…");
 
-/** `text` with every copy of `secret` and every URL fragment masked. */
-export const withoutKey = (text: string, secret: string) =>
-  unkeyed(secret ? text.replaceAll(secret, "…") : text);
+/**
+ * `text` with every copy of `secret`, every URL fragment and every copy of each of `names`, such
+ * as the file's name the menu draws in its header, masked.
+ */
+export const withoutKey = (text: string, secret: string, names: readonly string[] = []) =>
+  names.reduce(
+    (masked, name) => (name ? masked.replaceAll(name, namePlaceholder) : masked),
+    unkeyed(secret ? text.replaceAll(secret, "…") : text),
+  );
 
 /**
  * Masks `error`'s message and stack with `withoutKey`, so a failure that quotes the screen or a
- * link, as a failed `expect` or `goto` may, prints no key.
+ * link, as a failed `waitFor`, `expect` or `goto` may, prints no key and none of `names`.
  */
-export function maskError(error: unknown, secret: string): void {
+export function maskError(error: unknown, secret: string, names: readonly string[] = []): void {
   if (error instanceof Error) {
-    error.message = withoutKey(error.message, secret);
+    error.message = withoutKey(error.message, secret, names);
     if (error.stack) {
-      error.stack = withoutKey(error.stack, secret);
+      error.stack = withoutKey(error.stack, secret, names);
     }
   }
 }

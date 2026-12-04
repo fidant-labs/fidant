@@ -110,6 +110,17 @@ test("withoutKey masks the secret and every URL fragment, and maskError an error
   assert.doesNotMatch(error.stack ?? "", /k1/);
 });
 
+test("withoutKey and maskError also mask the names they are given", () => {
+  assert.equal(
+    withoutKey("sending f.bin to https://x/r/1#k1", "k1", ["f.bin"]),
+    "sending <name> to https://x/r/1#…",
+  );
+  const error = new Error("no match within 30000 ms: f.bin · bob");
+  maskError(error, "", ["f.bin"]);
+  assert.equal(error.message, "no match within 30000 ms: <name> · bob");
+  assert.doesNotMatch(error.stack ?? "", /f\.bin/);
+});
+
 test("unkeyed masks every URL fragment", () => {
   assert.equal(
     unkeyed("a https://x/r/1#k1 b\nhttps://x/r/2#k2\t"),

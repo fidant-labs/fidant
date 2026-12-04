@@ -85,7 +85,7 @@ test("the fidant menu sends a file over the direct route", async ({
       ended.transcript.slice(ended.transcript.lastIndexOf("\x1b[?1049l")),
     );
     expect(scrollback.includes(secret), "the summary holds the link's secret").toBe(false);
-    expect(ended.code, `${scrollback}\n${withoutKey(ended.stderr, secret)}`).toBe(0);
+    expect(ended.code, `${scrollback}\n${withoutKey(ended.stderr, secret, [file.name])}`).toBe(0);
     expect(scrollback).toMatch(/^bob: delivered ✓/m);
     expect(ended.transcript.split("\x07").length - 1, "the menu never rang").toBe(0);
 
@@ -119,8 +119,8 @@ test("the fidant menu sends a file over the direct route", async ({
       "nothing refused",
     ).toEqual([]);
   } catch (error) {
-    // A failed expect or goto may quote the link: its message is printed with the key masked.
-    maskError(error, secret);
+    // A failed waitFor, expect or goto may quote the screen or the link: its message is printed with the key, every fragment and the file's name masked.
+    maskError(error, secret, [file.name]);
     throw error;
   } finally {
     if (menu) {
