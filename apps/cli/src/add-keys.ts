@@ -6,13 +6,13 @@
 //
 // In raw mode Ctrl-C arrives as a key (onQuit), and the shell's job control can't stop the
 // command with Ctrl-Z. A signal is the caller's to handle; it calls stop(). A crash would
-// otherwise leave the terminal in raw mode, so while keys are read it restores the terminal,
-// writes the reason through printable and exits with 1, as the menu does.
+// otherwise leave the terminal in raw mode, so while keys are read raw-terminal.ts restores the
+// terminal, and the reader writes the reason through printable and exits with 1, as the menu does.
 
-import { StringDecoder } from "node:string_decoder";
 import { parseKeys } from "./menu-state.ts";
 import { CLOSED, drawLine, ERASE_LINE, type NameLine, pressLine } from "./name-line.ts";
 import { printable } from "./printable.ts";
+import { rawTerminal } from "./raw-terminal.ts";
 
 /** The terminal and the process the reader uses; tests pass their own. */
 export type AddKeysIo = {
@@ -50,7 +50,6 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** Switches the terminal to raw mode and reads keys until stop(). */
 export function readKeys(options: AddKeysOptions): KeyReader {
   const { stdin, stderr, events, exit } = options;
-  const decoder = new StringDecoder("utf8");
   let line: NameLine = CLOSED;
   let stopped = false;
   const isOpen = () => !stopped && line.text !== undefined;
@@ -63,8 +62,7 @@ export function readKeys(options: AddKeysOptions): KeyReader {
     }
   };
 
-  const onData = (data: Buffer | string) => {
-    const input = typeof data === "string" ? data : decoder.write(data);
+  const onText = (input: string) => {
     for (const key of parseKeys(input)) {
       // A key before this one may have stopped the reader (Ctrl-C, the run's end); the rest of
       // the chunk is dropped.
@@ -103,32 +101,15 @@ export function readKeys(options: AddKeysOptions): KeyReader {
     }
   };
 
-  const unlisten = () => {
-    stdin.off("data", onData);
-    events.off("uncaughtException", onCrash);
-    events.off("unhandledRejection", onCrash);
-  };
   const stop = (): boolean => {
     if (stopped) {
       return false;
     }
     const open = isOpen();
     stopped = true;
+    // onRestore erases the line, so it must still see it open.
+    terminal.release();
     line = CLOSED;
-    unlisten();
-    try {
-      stdin.setRawMode(false);
-    } catch {
-      // The terminal may be gone (SIGHUP); still try to give the rest back.
-    }
-    try {
-      stdin.pause();
-      if (open) {
-        stderr.write(ERASE_LINE);
-      }
-    } catch {
-      // Nothing left to write to.
-    }
     return open;
   };
   const onCrash = (error: unknown) => {
@@ -140,16 +121,16 @@ export function readKeys(options: AddKeysOptions): KeyReader {
     }
   };
 
-  // `on`, not `once`: a second error before the exit must not reach Node's handler.
-  events.on("uncaughtException", onCrash);
-  events.on("unhandledRejection", onCrash);
-  try {
-    stdin.setRawMode(true);
-    stdin.on("data", onData);
-    stdin.resume();
-  } catch (error) {
-    stop();
-    throw error;
-  }
+  const terminal = rawTerminal({
+    stdin,
+    events,
+    onText,
+    onRestore: () => {
+      if (line.text !== undefined) {
+        stderr.write(ERASE_LINE);
+      }
+    },
+    onCrash,
+  });
   return { log, stop };
 }

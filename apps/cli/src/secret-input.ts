@@ -3,8 +3,8 @@
 // shell's history and the process list. Nothing written here ever holds a character of the
 // secret: the prompt echoes nothing, and a refusal names at most the secret's length.
 
-import { StringDecoder } from "node:string_decoder";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
+import { rawTerminal } from "./raw-terminal.ts";
 
 /**
  * The most bytes read from a pipe. A secret of MAX_TEXT_LENGTH UTF-16 units is at most
@@ -93,7 +93,7 @@ export type SecretPromptIo = {
   stdin: Pick<NodeJS.ReadStream, "on" | "off" | "setRawMode" | "resume" | "pause">;
   stderr: Pick<NodeJS.WriteStream, "write">;
   /** Where the signal and crash handlers go. */
-  events: Pick<NodeJS.Process, "once" | "off">;
+  events: Pick<NodeJS.Process, "on" | "once" | "off">;
   exit(code: number): void;
   /** The timer the quiet period after the input's end runs on. */
   timers: {
@@ -144,7 +144,6 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
       clear: (timer: unknown) => clearTimeout(timer as NodeJS.Timeout),
     },
   } = io;
-  const decoder = new StringDecoder("utf8");
   let text = "";
   let pasting = false;
   /**
@@ -271,14 +270,15 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     }, QUIET_MS);
   };
   let result: PromptResult | undefined;
-  const onData = (data: Buffer | string) => {
+  const onText = (input: string) => {
     if (ended) {
-      // After the end, in raw mode still, input is read and dropped, not even decoded,
-      // until none has come for QUIET_MS. It never reaches the tty's echo or a later reader.
+      // After the end, in raw mode still, input is decoded and dropped, never looked at, until
+      // none has come for QUIET_MS; an empty read, such as one that ends mid-character, counts
+      // too. It never reaches the tty's echo or a later reader.
       wait(result as PromptResult);
       return;
     }
-    const taken = take(typeof data === "string" ? data : decoder.write(data));
+    const taken = take(input);
     if (taken) {
       ended = true;
       result = taken;
@@ -286,41 +286,15 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     }
   };
 
-  let restored = false;
-  /** Gives the terminal back as it was. Runs once. */
-  const restore = () => {
-    if (restored) {
-      return;
-    }
-    restored = true;
-    if (quiet !== undefined) {
-      timers.clear(quiet);
-      quiet = undefined;
-    }
-    stdin.off("data", onData);
-    try {
-      stdin.setRawMode(false);
-    } catch {
-      // The terminal may be gone (SIGHUP); still try to give the rest back.
-    }
-    try {
-      stdin.pause();
-      stderr.write(PASTE_OFF);
-    } catch {
-      // Nothing left to write to.
-    }
-  };
-  const unlisten = () => {
+  const unlistenSignals = () => {
     for (const signal of Object.keys(SIGNAL_CODES)) {
       events.off(signal, onSignal);
     }
-    events.off("uncaughtException", onCrash);
-    events.off("unhandledRejection", onCrash);
   };
   const end = (code: number, crashed: boolean) => {
     try {
-      unlisten();
-      restore();
+      unlistenSignals();
+      terminal.release();
     } finally {
       if (crashed) {
         // Not the error's message, which nothing here can promise holds none of the secret.
@@ -329,22 +303,32 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
       exit(code);
     }
   };
-  // A signal or a crash would otherwise leave the terminal in raw mode with echo off.
-  // In raw mode ctrl-c arrives as a key, but `kill -INT` still sends SIGINT.
+  // A signal would otherwise leave the terminal in raw mode with echo off. In raw mode ctrl-c
+  // arrives as a key, but `kill -INT` still sends SIGINT.
   const onSignal = (signal: NodeJS.Signals) =>
     end(SIGNAL_CODES[signal as keyof typeof SIGNAL_CODES] ?? 1, false);
-  const onCrash = () => end(1, true);
 
+  // Raw mode is on before the prompt shows. A failed setup gives everything back and throws,
+  // before any signal handler is installed.
+  const terminal = rawTerminal({
+    stdin,
+    events,
+    onText,
+    onRestore: () => {
+      if (quiet !== undefined) {
+        timers.clear(quiet);
+        quiet = undefined;
+      }
+      stderr.write(PASTE_OFF);
+    },
+    // The error is ignored: nothing here can promise its message holds none of the secret.
+    onCrash: () => end(1, true),
+  });
   try {
     for (const signal of Object.keys(SIGNAL_CODES)) {
       events.once(signal, onSignal);
     }
-    events.once("uncaughtException", onCrash);
-    events.once("unhandledRejection", onCrash);
-    stdin.setRawMode(true);
     stderr.write(`${PASTE_ON}${PROMPT}`);
-    stdin.on("data", onData);
-    stdin.resume();
     const final = await done;
     if ("cancelled" in final) {
       stderr.write("\r\n");
@@ -352,7 +336,7 @@ export async function promptSecret(io: Partial<SecretPromptIo> = {}): Promise<Pr
     return final;
   } finally {
     text = "";
-    unlisten();
-    restore();
+    unlistenSignals();
+    terminal.release();
   }
 }
