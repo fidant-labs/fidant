@@ -1173,8 +1173,8 @@ export const en = {
     fidantHeading: "Sent with Fidant",
     fidant: [
       "Leaves a link that opens nothing once it has delivered, or once you close the page.",
-      "Exports and apps get only that link.",
-      "With the safety number, on by default, nothing goes until you both confirm that the number they read you matches yours.",
+      "While it still works, anyone who can read the channel, an app included, could open it first.",
+      "The safety number, on by default, holds the secret back until whoever opened the link reads you their number and you both confirm, so confirm only with the person you meant it for.",
       "Goes from your browser to theirs, encrypted, without passing through Slack.",
     ],
     leavesNote:
