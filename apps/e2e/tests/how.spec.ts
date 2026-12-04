@@ -81,12 +81,25 @@ async function expectBelowHeader(page: Page, selector: string) {
     .toBe(true);
 }
 
-test("the landing page links to the steps, which end with a link to /privacy", async ({ page }) => {
+test("the landing page links to the introduction, and the overview lists the steps and ends with /privacy", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Read how it works" }).click();
   await expect(page).toHaveURL(/\/how$/);
-  await expect(page.locator("main h1")).toHaveText("How it works");
+  await expect(page.locator("main h1")).toHaveText("What Fidant is");
+  await expect(page).toHaveTitle("What Fidant is – Fidant");
+  await expect(page.locator("main").getByRole("link", { name: "How to use it" })).toHaveAttribute(
+    "href",
+    "/how/use",
+  );
+  await expect(page.locator("footer").getByRole("link", { name: "How it works" })).toHaveAttribute(
+    "href",
+    "/how",
+  );
 
+  await page.goto("/how/overview");
+  await expect(page.locator("main h1")).toHaveText("How it works");
   const sections = page.locator("main section");
   await expect(sections).toHaveCount(SECTIONS.length);
   for (const [index, id] of SECTIONS.entries()) {
@@ -98,13 +111,45 @@ test("the landing page links to the steps, which end with a link to /privacy", a
     "href",
     "/privacy",
   );
-  await expect(page.locator("footer").getByRole("link", { name: "How it works" })).toHaveAttribute(
-    "href",
-    "/how",
-  );
 });
 
-test("each step has a Read more page with the step menu and the next step", async ({ page }) => {
+test("the docs menu groups the pages, lists the open page's headings and marks the one in view", async ({
+  page,
+}) => {
+  await page.goto("/how/link");
+  const menu = page.getByRole("navigation", { name: "Steps" });
+  for (const [name, href] of [
+    ["Introduction", "/how"],
+    ["How to use", "/how/use"],
+    ["Security and privacy", "/security"],
+    ["Slack", "/how/slack"],
+    ["CLI", "/how/cli"],
+    ["Overview", "/how/overview"],
+    ["Link", "/how/link"],
+  ] as const) {
+    await expect(menu.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
+  }
+  await expect(menu.getByRole("link", { name: "Link", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  const risks = menu.getByRole("link", { name: "Who can see the key" });
+  await expect(risks).toHaveAttribute("href", "#linkRisks");
+  await risks.click();
+  await expect(risks).toHaveAttribute("aria-current", "location");
+
+  // Security has the same menu, with its own headings.
+  await page.goto("/security");
+  await expect(
+    page
+      .getByRole("navigation", { name: "Steps" })
+      .getByRole("link", { name: "Security and privacy" }),
+  ).toHaveAttribute("aria-current", "page");
+});
+
+test("each step has a Read more page with the docs menu and the previous and next page", async ({
+  page,
+}) => {
   const slugs = [
     "file",
     "encryption",
@@ -119,10 +164,10 @@ test("each step has a Read more page with the step menu and the next step", asyn
     "protection",
     "tech",
   ];
-  await page.goto("/how");
-  const menu = page.getByRole("navigation", { name: "Steps" }).getByRole("link");
-  await expect(menu).toHaveCount(slugs.length + 1);
-  await expect(menu.first()).toHaveAttribute("aria-current", "page");
+  await page.goto("/how/overview");
+  const menu = page.getByRole("navigation", { name: "Steps" });
+  const item = (name: string) => menu.getByRole("link", { name, exact: true });
+  await expect(item("Overview")).toHaveAttribute("aria-current", "page");
   const readMore = page.getByRole("link", { name: /^Read more/ });
   await expect(readMore).toHaveCount(slugs.length);
   for (const [index, slug] of slugs.entries()) {
@@ -134,14 +179,19 @@ test("each step has a Read more page with the step menu and the next step", asyn
   await expect(page.locator("main h1")).toHaveText("Your file stays on your computer");
   await expect(page.locator("main h1")).toBeFocused();
   await expect(page).toHaveTitle("Your file stays on your computer – Fidant");
-  await expect(menu.nth(1)).toHaveAttribute("aria-current", "page");
+  await expect(item("File")).toHaveAttribute("aria-current", "page");
   await expect(page.locator("#parts")).toBeVisible();
 
-  await page.getByRole("link", { name: "It is locked twice" }).click();
+  const pages = page.getByRole("navigation", { name: "Previous and next page" });
+  await expect(pages.getByRole("link", { name: "Overview" })).toHaveAttribute(
+    "href",
+    "/how/overview",
+  );
+  await pages.getByRole("link", { name: "Encryption" }).click();
   await expect(page).toHaveURL(/\/how\/encryption$/);
-  await expect(menu.nth(2)).toHaveAttribute("aria-current", "page");
+  await expect(item("Encryption")).toHaveAttribute("aria-current", "page");
 
-  await menu.nth(3).click();
+  await item("Link").click();
   await expect(page).toHaveURL(/\/how\/link$/);
   await expect(
     page.getByRole("heading", { name: "How the link reaches the recipient" }),
@@ -178,7 +228,7 @@ test("each step has a Read more page with the step menu and the next step", asyn
 test("the old /technical address opens /how", async ({ page }) => {
   await page.goto("/technical");
   await expect(page).toHaveURL(/\/how$/);
-  await expect(page.locator("main h1")).toHaveText("How it works");
+  await expect(page.locator("main h1")).toHaveText("What Fidant is");
 });
 
 test("a heading's button copies a link to its section", async ({ page, context }) => {
@@ -210,8 +260,10 @@ test.describe("in Swedish", () => {
 
   test("the page is in Swedish", async ({ page }) => {
     await page.goto("/how");
+    await expect(page.locator("main h1")).toHaveText("Vad Fidant är");
+    await expect(page).toHaveTitle("Vad Fidant är – Fidant");
+    await page.goto("/how/overview");
     await expect(page.locator("main h1")).toHaveText("Så fungerar det");
-    await expect(page).toHaveTitle("Så fungerar det – Fidant");
     await expect(page.locator("#relay h2")).toHaveText("Ibland går den via vårt relä");
   });
 
@@ -224,16 +276,16 @@ test.describe("in Swedish", () => {
   });
 });
 
-test("opening /how#relay shows the relay step below the header", async ({ page }) => {
-  await page.goto("/how#relay");
+test("opening /how/overview#relay shows the relay step below the header", async ({ page }) => {
+  await page.goto("/how/overview#relay");
   await expectBelowHeader(page, "#relay h2");
 });
 
-test("an in-app link to /how#relay shows and focuses the relay step", async ({ page }) => {
+test("an in-app link to /how/overview#relay shows and focuses the relay step", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("main h1")).toBeVisible();
   await page.evaluate(() => {
-    history.pushState(null, "", "/how#relay");
+    history.pushState(null, "", "/how/overview#relay");
     dispatchEvent(new PopStateEvent("popstate"));
     scrollTo(0, 0);
   });
@@ -243,7 +295,7 @@ test("an in-app link to /how#relay shows and focuses the relay step", async ({ p
 
 test("with reduced motion nothing animates", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/how");
+  await page.goto("/how/overview");
   await expect(page.locator("main h1")).toHaveText("How it works");
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   for (const id of SECTIONS) {
@@ -256,7 +308,7 @@ test("with reduced motion nothing animates", async ({ page }) => {
 
 test("printing shows every drawing at its final frame", async ({ page }) => {
   await page.emulateMedia({ media: "print" });
-  await page.goto("/how");
+  await page.goto("/how/overview");
   await expect(page.locator("main h1")).toHaveText("How it works");
   await expectFinalFrames(page);
 });
@@ -264,7 +316,7 @@ test("printing shows every drawing at its final frame", async ({ page }) => {
 test("a drawing below the fold waits, and each one plays once scrolled into view", async ({
   page,
 }) => {
-  await page.goto("/how");
+  await page.goto("/how/overview");
   const states = (id: string) =>
     page
       .locator(`#${id} > svg`)
@@ -316,7 +368,7 @@ test("only the How it works page looks up its fragment as an anchor", async ({ p
     await expect(page).toHaveTitle(title);
     expect(await lookups()).not.toContain(fragment);
   }
-  await page.goto("/how#relay");
+  await page.goto("/how/overview#relay");
   await expect(page).toHaveTitle("How it works – Fidant");
   expect(await lookups()).toContain("relay");
 });

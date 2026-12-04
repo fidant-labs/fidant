@@ -1169,7 +1169,7 @@ export const en = {
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
           "The pages may connect only to our own site and our server's own address. The Send a file page may also connect to 127.0.0.1 on your own computer, for a file the fidant command hands it and to tell the command when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post the link, key included, into the conversation after a line that mentions you.",
         ],
-        link: ["How it works, step by step", "/how"],
+        link: ["How it works, step by step", "/how/overview"],
       },
       {
         heading: "What it doesn't protect against",
@@ -1329,7 +1329,7 @@ export const en = {
     check:
       "This page is the short version. How it works explains every step, and every claim here can be checked against the public code.",
     checkLinks: [
-      ["How it works, step by step", "/how"],
+      ["How it works, step by step", "/how/overview"],
       ["What is seen and kept at each step", "/how/traces"],
       ["The code on GitHub", "https://github.com/fidant-labs/fidant"],
     ] as ReadonlyArray<readonly [string, string]>,

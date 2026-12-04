@@ -117,7 +117,13 @@ export function routeOf(path: string): Route {
 
 /** The title and lede of a docs page under /how that is no step, or undefined. */
 function docPage(t: Messages, path: string): { title: string; lede: string } | undefined {
+  if (/^\/how\/?$/.test(path)) {
+    return t.how.intro;
+  }
   const page = DOC_PAGE.exec(path)?.[1];
+  if (page === "overview") {
+    return t.how;
+  }
   return page === "use"
     ? t.how.use
     : page === "slack" || page === "cli"

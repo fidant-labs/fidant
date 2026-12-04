@@ -1115,7 +1115,7 @@ export const sv: Messages = {
           "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
           "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Sidan Skicka en fil får också ansluta till 127.0.0.1 på din egen dator, för en fil som kommandot fidant lämnar över och för att säga till kommandot när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta länken, med nyckeln, i konversationen efter en rad som nämner dig.",
         ],
-        link: ["Så fungerar det, steg för steg", "/how"],
+        link: ["Så fungerar det, steg för steg", "/how/overview"],
       },
       {
         heading: "Det här skyddar den inte mot",
@@ -1275,7 +1275,7 @@ export const sv: Messages = {
     check:
       "Den här sidan är den korta versionen. Så fungerar det förklarar varje steg, och varje påstående här går att kontrollera mot den offentliga koden.",
     checkLinks: [
-      ["Så fungerar det, steg för steg", "/how"],
+      ["Så fungerar det, steg för steg", "/how/overview"],
       ["Det som ses och sparas i varje steg", "/how/traces"],
       ["Koden på GitHub", "https://github.com/fidant-labs/fidant"],
     ] as ReadonlyArray<readonly [string, string]>,

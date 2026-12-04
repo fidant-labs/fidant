@@ -171,7 +171,8 @@ test("each page has its own tab title", async ({ page }) => {
     ["/send/file", "Send a file – Fidant"],
     ["/send/secret", "Share a secret – Fidant"],
     ["/privacy", "Privacy – Fidant"],
-    ["/how", "How it works – Fidant"],
+    ["/how", "What Fidant is – Fidant"],
+    ["/how/overview", "How it works – Fidant"],
     ["/r/unknown", "Receive – Fidant"],
   ] as const) {
     await page.goto(path);

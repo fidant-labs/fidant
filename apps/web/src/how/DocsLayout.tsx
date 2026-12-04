@@ -113,8 +113,13 @@ export function DocsLayout({
     const marked = overview
       ? path === (hereStep ? `/how/${hereStep.slug}` : "/how/overview")
       : page && here === undefined;
+    // The open page's entry, with its headings, sticks below the header while the page scrolls.
+    // The lists around it are `contents` from lg, so the whole menu is the box it sticks in.
     return (
-      <li key={path}>
+      <li
+        key={path}
+        class={`border-l border-border ${page ? "lg:sticky lg:top-28 lg:z-10 lg:bg-background" : ""}`}
+      >
         <Link
           href={path}
           aria-current={page ? "page" : undefined}
@@ -142,11 +147,15 @@ export function DocsLayout({
     );
   };
   const group = (title: string, paths: readonly string[]) => (
-    <div class="mb-6 last:mb-0">
-      <p class="m-0 mb-2 text-[0.8rem] font-semibold tracking-wide text-muted-foreground uppercase">
+    <div class="mb-6 last:mb-0 lg:contents">
+      <p class="m-0 mb-2 text-[0.8rem] font-semibold tracking-wide text-muted-foreground uppercase lg:mt-6 lg:first:mt-0">
         {title}
       </p>
-      <ol class="m-0 list-none border-l border-border p-0">{paths.map(item)}</ol>
+      {/* role="list" keeps it a list for screen readers while `contents` drops its box. */}
+      {/* biome-ignore lint/a11y/noRedundantRoles: some browsers drop the list role of a `contents` list */}
+      <ol role="list" class="m-0 list-none p-0 lg:contents">
+        {paths.map(item)}
+      </ol>
     </div>
   );
 
