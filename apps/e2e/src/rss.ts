@@ -6,25 +6,37 @@ const run = promisify(execFile);
 export interface ProcessInfo {
   pid: number;
   ppid: number;
+  /** The `stat` column, such as `S`, `Ssl` or `?NE`. */
+  state: string;
   rssBytes: number;
   command: string;
 }
 
-/** Parses `ps -A -o pid=,ppid=,rss=,comm=` output. RSS is in KiB; the command may contain spaces. */
+/** Parses `ps -A -o pid=,ppid=,stat=,rss=,comm=` output. RSS is in KiB; the command may contain spaces. */
 export function parsePs(text: string): ProcessInfo[] {
   const processes: ProcessInfo[] = [];
   for (const line of text.split("\n")) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
-    if (match?.[1] && match[2] && match[3] && match[4]) {
+    const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
+    if (match?.[1] && match[2] && match[3] && match[4] && match[5]) {
       processes.push({
         pid: Number(match[1]),
         ppid: Number(match[2]),
-        rssBytes: Number(match[3]) * 1024,
-        command: match[4],
+        state: match[3],
+        rssBytes: Number(match[4]) * 1024,
+        command: match[5],
       });
     }
   }
   return processes;
+}
+
+/**
+ * Whether a process has exited or is exiting: a zombie (`Z`) or dead (`X`) process, or one that
+ * macOS marks as trying to exit (`E`). Such a process holds no memory, and under load the `ps`
+ * runs of earlier samples linger like this until Node reaps them, under a name that isn't `ps`.
+ */
+export function exited(info: ProcessInfo): boolean {
+  return /^[ZX]|E/.test(info.state);
 }
 
 /** The processes below `root` in the process tree, without `root` itself. */
@@ -88,10 +100,10 @@ export async function sampleRss(): Promise<{ end(): Promise<RssWindow> }> {
 }
 
 async function treeRss(): Promise<{ bytes: number; processes: number }> {
-  const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid=,rss=,comm="]);
+  const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid=,stat=,rss=,comm="]);
   // ps itself is a child of this process while it runs.
   const tree = descendants(parsePs(stdout), process.pid).filter(
-    (info) => !/(^|\/)ps$/.test(info.command),
+    (info) => !exited(info) && !/(^|\/)ps$/.test(info.command),
   );
   return { bytes: tree.reduce((sum, info) => sum + info.rssBytes, 0), processes: tree.length };
 }
