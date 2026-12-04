@@ -1,4 +1,4 @@
-// Swedish text, apart from the technical text of /how and /cli in sv.ts. Same keys as site-en.ts.
+// Swedish text, apart from the technical text of /how and /apps/cli in sv.ts. Same keys as site-en.ts.
 
 import type { LogFields } from "@fidant/protocol";
 import type { Kind, Messages, Nouns, Sections, TraceTexts } from "./site-en.ts";
@@ -199,11 +199,11 @@ const traces: TraceTexts = {
   },
 };
 
-// The Slack app's rows under "What our server and the CDN see", which /slack shows too.
+// The Slack app's rows under "What our server and the CDN see", which /apps/slack shows too.
 const slackFacts = {
   command: [
     "Ett Slack-kommando",
-    "Om du kör ett av våra Slack-kommandon berättar Slack för oss att någon i din arbetsyta körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot, som vi aldrig använder eller sparar. Bara kanalens och arbetsytans namn, Slacks adress för att svara där och tiden går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det. Om du klickar på ”Posta i #kanal” på sidan som öppnas skickar din webbläsare mottagarens länk, med nyckeln, med en kort rad före, direkt till Slack, som postar den i konversationen och sparar den. Länken går aldrig via oss. Anropet berättar också för Slack din IP-adress och webbläsaruppgifter, att det kom från fidant.se, och när.",
+    "Om du kör ett av våra Slack-kommandon berättar Slack för oss vilken Slack-användare som körde det, och när. Slack skickar också användarens, kanalens och arbetsytans namn och id, och det du skrev efter kommandot. Den texten använder eller sparar vi aldrig. Bara kanalens och arbetsytans namn, ditt användar-id, Slacks adress för att svara där och tiden går tillbaka till dig, i svarets länk, efter tecknet # och signerade. Vi sparar och loggar inget av det. Om du klickar på ”Posta i #kanal” på sidan som öppnas skickar din webbläsare länken du skapade för kanalen, med nyckeln, direkt till Slack, efter en rad som nämner dig och en rad om att den fungerar en gång. Slack postar den i konversationen och sparar den. Länken går aldrig via oss. Anropet berättar också för Slack din IP-adress och webbläsaruppgifter, att det kom från fidant.se, och när.",
   ],
   install: [
     "Att lägga till vår Slack-app",
@@ -223,6 +223,7 @@ export const sv: Messages = {
     about: "Om Fidant – Fidant",
     terms: "Användarvillkor – Fidant",
     security: "Säkerhet – Fidant",
+    apps: "Appar – Fidant",
     cli: "Kommandot fidant – Fidant",
     slack: "Slack-appen – Fidant",
     slackInstalled: "Tillagd i Slack – Fidant",
@@ -533,7 +534,8 @@ export const sv: Messages = {
     check: {
       hint: (kind: Kind) =>
         `Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan ${items[kind].the} skickas, så att du vet att ingen är emellan.`,
-      ask: (name: string) => `Be ${name} läsa upp numret på sin skärm. Stämmer det?`,
+      ask: (name: string, channel?: string) =>
+        `Be ${channel ? `den som öppnade den i ${channel}` : name} läsa upp numret på sin skärm. Stämmer det?`,
       matches: "Det stämmer",
       differs: "Det skiljer sig",
       matchesFor: (name: string) => `Det stämmer för ${name}`,
@@ -547,8 +549,8 @@ export const sv: Messages = {
         "Numren stämde inte, så inget skickades. Någon kan ha varit emellan. Länken fungerar fortfarande om du vill försöka igen.",
       expired:
         "Kontrollnumret bekräftades inte inom 5 minuter, så inget skickades. Länken fungerar fortfarande om du vill försöka igen.",
-      limit: (times: number) =>
-        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. Någon kan försöka ta sig in mellan er. Lägg till mottagaren igen för en ny länk.`,
+      limit: (times: number, channel?: string) =>
+        `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. Någon kan försöka ta sig in mellan er. ${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
     },
     fileFirst: "Välj en fil först.",
     full: (max: number) => `Du kan skicka till högst ${max} personer åt gången.`,
@@ -573,10 +575,10 @@ export const sv: Messages = {
         `Överföringen via länken till ${name} avbröts. Länken kan öppnas igen för att försöka på nytt.`,
       failed: (name: string) =>
         `Filen kom inte fram oskadd via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
-      senderOutdated: (name: string) =>
-        `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och lägg till ${name} igen för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
-      recipientOutdated: (name: string) =>
-        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på filen. Be mottagaren att ladda om den sidan.`,
+      senderOutdated: (name: string, channel?: string) =>
+        `Länken till ${name} öppnades i en nyare version av Fidant. Ladda om sidan och ${channel ? "skapa länken igen" : `lägg till ${name} igen`} för att skicka via en ny länk. När du laddar om försvinner alla länkar på sidan.`,
+      recipientOutdated: (name: string, channel?: string) =>
+        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på filen. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
     },
     noConnect: (name: string) =>
       `Länken till ${name} öppnades men kunde inte ansluta till din dator. Länken fungerar fortfarande om de försöker igen.`,
@@ -602,16 +604,35 @@ export const sv: Messages = {
       failed: "Det gick inte att kopiera. Markera länken nedan och kopiera den själv.",
     },
     remove: "Ta bort",
-    removeFor: (name: string) => `Ta bort ${name}`,
+    removeFor: (name: string, channel?: string) =>
+      channel ? `Ta bort länken till ${name}` : `Ta bort ${name}`,
     linkFor: (name: string) => `Länk till ${name}`,
     chatLine:
       "Öppna länken nu. Den fungerar en gång, och bara medan avsändarens Fidant-sida är öppen.",
     post: {
       to: (where: string) => `Posta i ${where}`,
       toFor: (where: string, name: string) => `Posta i ${where}, länken till ${name}`,
-      posted: (where: string) => `Postad i ${where}.`,
       failed: (where: string) => `Det gick inte att posta i ${where}. Kopiera länken i stället.`,
       over: "Slack tar inte emot fler inlägg från det här kommandot. Kopiera länken i stället.",
+    },
+    chat: {
+      title: (kind: Kind, channel: string) =>
+        kind === "file" ? `Skicka en fil i ${channel}` : `Dela en hemlighet i ${channel}`,
+      heading: (channel: string) => `Posta den i ${channel}`,
+      lede: (kind: Kind, channel: string) =>
+        `Varje länk går till ${channel}, och bara den första som öppnar den får ${items[kind].the}. Skapa en länk för varje person som ska få ${items[kind].it}.`,
+      create: (channel: string) => `Skapa en länk till ${channel}`,
+      closed:
+        "Slack tar inte emot fler inlägg från det här kommandot, så ge varje mottagare ett namn och skicka dem deras länk.",
+      linksLede: (channel: string) =>
+        `Posta varje länk i ${channel}, eller kopiera den. Håll sidan öppen tills alla har fått den.`,
+      unposted: "Inte postad än",
+      waiting: (channel: string) => `Väntar på att någon i ${channel} öppnar den`,
+      opened: (channel: string) => `Öppnad i ${channel}`,
+      checking: (channel: string) => `Öppnad i ${channel}. Jämför kontrollnumret.`,
+      posted: (channel: string, time: string) => `Postad i ${channel} kl. ${time}`,
+      lead: (kind: Kind) =>
+        kind === "file" ? "delade en fil med Fidant:" : "delade en hemlighet med Fidant:",
     },
   },
   receive: {
@@ -840,8 +861,8 @@ export const sv: Messages = {
         `Länken till ${name} öppnades och hemligheten avböjdes. Länken fungerar fortfarande.`,
       failed: (name: string) =>
         `Hemligheten kom inte fram oskadd via länken till ${name}. Länken kan öppnas igen för att försöka på nytt.`,
-      recipientOutdated: (name: string) =>
-        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på hemligheten. Be mottagaren att ladda om den sidan.`,
+      recipientOutdated: (name: string, channel?: string) =>
+        `Länken till ${name} öppnades i en äldre version av Fidant. Det är inget fel på hemligheten. Be ${channel ? `den som öppnade den i ${channel}` : "mottagaren"} att ladda om den sidan.`,
     },
     unsendable: (name: string) =>
       `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
@@ -868,8 +889,7 @@ export const sv: Messages = {
     about: "Om Fidant",
     terms: "Villkor",
     security: "Säkerhet",
-    cli: "Kommandot fidant",
-    slack: "Slack",
+    apps: "Appar",
     source: "Källkod",
     license: "Öppen källkod, MIT-licens",
   },
@@ -935,6 +955,26 @@ export const sv: Messages = {
       },
     ] as Sections,
   },
+  apps: {
+    title: "Appar",
+    lede: "Förutom fidant.se i webbläsaren kan du börja skicka från Slack eller skicka från en terminal på din egen dator.",
+    sections: [
+      {
+        heading: "Slack",
+        body: [
+          "Dela en hemlighet eller skicka en fil från en konversation i Slack, utan att klistra in den i Slack. Tre kommandon öppnar Dela en hemlighet eller Skicka en fil, och svaret som bara du ser länkar till sidan. Lägg till appen i din arbetsyta från dess sida.",
+        ],
+        link: ["Fidant i Slack", "/apps/slack"],
+      },
+      {
+        heading: "Kommandot fidant",
+        body: [
+          "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kryptering som skicka-sidan. Mottagaren öppnar länken i sin webbläsare som vanligt.",
+        ],
+        link: ["Kommandot fidant", "/apps/cli"],
+      },
+    ] as Sections,
+  },
   cli: {
     title: "Kommandot fidant",
     lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
@@ -949,7 +989,7 @@ export const sv: Messages = {
           "Din webbläsare krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server när de öppnar länken.",
           "Filen går direkt mellan de två webbläsarna. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan de två webbläsarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem.",
           "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
-          "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Sidan Skicka en fil får också ansluta till 127.0.0.1 på din egen dator, för en fil som kommandot fidant lämnar över och för att säga till kommandot när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta mottagarens länk, med nyckeln, i konversationen.",
+          "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Sidan Skicka en fil får också ansluta till 127.0.0.1 på din egen dator, för en fil som kommandot fidant lämnar över och för att säga till kommandot när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta länken, med nyckeln, i konversationen efter en rad som nämner dig.",
         ],
         link: ["Så fungerar det, steg för steg", "/how"],
       },
@@ -974,7 +1014,7 @@ export const sv: Messages = {
         body: [
           "Den här sidan gäller webbappen. Kommandot fidant skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
-        link: ["Kommandot fidant", "/cli"],
+        link: ["Kommandot fidant", "/apps/cli"],
       },
       {
         heading: "Rapportera en sårbarhet",
@@ -997,24 +1037,26 @@ export const sv: Messages = {
         "/fidant",
         "öppnar Dela en hemlighet, för ett lösenord, en nyckel eller någon annan hemlighet",
       ],
-      ["/send-secret", "gör samma sak"],
-      ["/send-file", "öppnar Skicka en fil"],
+      ["/fidant-secret", "gör samma sak"],
+      ["/fidant-file", "öppnar Skicka en fil"],
     ],
     commandsBody: [
-      "Slack visar svaret bara för dig. Länken i det öppnar sidan, där du skriver hemligheten eller väljer filen och skapar en länk för varje mottagare. Varje mottagares kort kan posta länken i konversationen med ”Posta i #kanal”. Säkerhetsnumret är på från början, så du bekräftar vem som öppnade länken innan något skickas.",
+      "Slack visar svaret bara för dig. Länken i det öppnar sidan, där du skriver hemligheten eller väljer filen, skapar en länk till kanalen och postar den där med ”Posta i #kanal”. Inlägget nämner dig, och bara den första som öppnar länken får det du skickar. Säkerhetsnumret är på från början, så du bekräftar vem som öppnade länken innan något skickas.",
       "Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot: Slack skickar det till oss.",
     ],
     seesHeading: "Vad Slack och vi ser",
     sees: [slackFacts.command, slackFacts.install],
     addHeading: "Lägg till den i din arbetsyta",
+    approval:
+      "Slack visar ”App not approved by Slack” eftersom Fidant inte finns i Slacks katalog.",
     unlisted:
-      "Slack visar ”App not approved by Slack” när du lägger till Fidant, eftersom appen inte är listad: den finns inte i Slack Marketplace. Den ber Slack bara om sina kommandon, så den kan inte läsa meddelanden.",
+      "Fidant är inte listat: appen finns inte i Slack Marketplace. Den ber Slack bara om sina kommandon, så den kan inte läsa meddelanden.",
     privacyLink: ["Vad vi ser och sparar, på integritetssidan", "/privacy"],
     add: "Lägg till i Slack",
   },
   slackInstalled: {
     title: "Fidant lades till i Slack",
-    lede: "Skriv /fidant i valfri konversation i den arbetsytan för att dela en hemlighet, eller /send-file för att skicka en fil.",
+    lede: "Skriv /fidant i valfri konversation i den arbetsytan för att dela en hemlighet, eller /fidant-file för att skicka en fil.",
     body: [
       "Slack visar svaret bara för dig, med en länk till sidan. Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot: Slack skickar det till oss.",
     ],

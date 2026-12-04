@@ -6,9 +6,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { HANDOFF_PAGES } from "@fidant/protocol";
-// ponytail: relative import, not a workspace dependency on the server, for two functions.
-import { serveRelays, serveStatic } from "../../server/src/server.ts";
-import { type EdgeAnswer, edgeAnswer, edgePages, edgeSendPages, viewerRequest } from "./edge.ts";
+// ponytail: relative import, not a workspace dependency on the server, for two functions and its redirects.
+import { moved, serveRelays, serveStatic } from "../../server/src/server.ts";
+import {
+  type EdgeAnswer,
+  edgeAnswer,
+  edgeMoved,
+  edgePages,
+  edgeSendPages,
+  viewerRequest,
+} from "./edge.ts";
 
 const root = mkdtempSync(join(tmpdir(), "fidant-edge-"));
 const files: Record<string, string> = {
@@ -24,6 +31,7 @@ const files: Record<string, string> = {
   "data.json": "{}",
   "command.json": '{"minimum":"0.1.0","current":"0.1.0"}\n',
   "preview.png": "png",
+  "og/apps-slack-en.png": "png",
   "favicon.ico": "ico",
   "assets/font.woff2": "woff2",
   "sitemap.xml": "<urlset/>",
@@ -133,6 +141,7 @@ const cases: [string, Record<string, string>?][] = [
   ["/command.json"],
   ["/command.json?x=1"],
   ["/preview.png"],
+  ["/og/apps-slack-en.png"],
   ["/favicon.ico"],
   ["/assets/font.woff2"],
   ["/sitemap.xml"],
@@ -166,6 +175,7 @@ const cases: [string, Record<string, string>?][] = [
   ["/a\\..\\favicon.svg"],
   ["/.env"],
   ...edgePages.map((page): [string] => [page]),
+  ...Object.keys(edgeMoved).flatMap((path): [string][] => [[path], [`${path}/?a=1`]]),
 ];
 
 // The send-a-file page, in both languages, alone may reach the `fidant` command on 127.0.0.1 (decision 0040).
@@ -297,5 +307,15 @@ test("the function passes /relay-secret/ exactly when the server hands out a sec
     }
   } finally {
     server.close();
+  }
+});
+
+// The cases above compare each moved path's answer on both sides; this keeps the two lists equal,
+// and every target a page, which both sides need before they redirect.
+test("the function and the server redirect the same paths, each to a page", () => {
+  assert.ok(Object.keys(edgeMoved).length > 0);
+  assert.deepEqual(moved, edgeMoved);
+  for (const target of Object.values(edgeMoved)) {
+    assert.ok(edgePages.includes(target), target);
   }
 });

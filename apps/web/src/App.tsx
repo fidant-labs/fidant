@@ -23,6 +23,7 @@ import {
   POSTS_PER_TARGET,
   postToSlack,
   type SlackTarget,
+  slackPostText,
   slackTarget,
 } from "./lib/slack-target.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
@@ -78,8 +79,7 @@ const NAMED: ReadonlyArray<Route> = [
   "about",
   "terms",
   "security",
-  "slack",
-  "cli",
+  "apps",
 ];
 
 /** The route of a page's English path, as barePath returns it. */
@@ -90,10 +90,16 @@ export function routeOf(path: string): Route {
   if (/^\/send\/file\/?$/.test(path)) {
     return "send";
   }
-  if (/^\/slack\/installed\/?$/.test(path)) {
+  if (/^\/apps\/cli\/?$/.test(path)) {
+    return "cli";
+  }
+  if (/^\/apps\/slack\/?$/.test(path)) {
+    return "slack";
+  }
+  if (/^\/apps\/slack\/installed\/?$/.test(path)) {
     return "slackInstalled";
   }
-  if (/^\/slack\/not-installed\/?$/.test(path)) {
+  if (/^\/apps\/slack\/not-installed\/?$/.test(path)) {
     return "slackNotInstalled";
   }
   const named = NAMED.find((name) => new RegExp(`^/${name}/?$`).test(path));
@@ -129,7 +135,7 @@ export function pageDescription(t: Messages, path: string): string {
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
 const pages: { send?: typeof SendPage; receive?: typeof ReceivePage; how?: typeof HowPage } = {};
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and on /how and /cli the technical text. Both send modes share it. */
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how and /apps/cli the technical text. Both send modes share it. */
 export async function loadRoute(route: Route, lang: Lang): Promise<void> {
   if (route === "send" || route === "secret") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
@@ -213,9 +219,11 @@ export function App({
     }
   }, [target]);
   const post: ChatPost | undefined = target && {
-    where: `#${target.channel} (${target.team})`,
+    where: `#${target.channel} (${target.team}.slack.com)`,
+    channel: `#${target.channel}`,
+    workspace: `${target.team}.slack.com`,
     open: !expired && posts < POSTS_PER_TARGET,
-    send: (text) => {
+    send: (text, lead) => {
       if (Date.now() >= target.until) {
         setExpired(true);
         return undefined;
@@ -225,7 +233,7 @@ export function App({
       }
       postsSent.current += 1;
       setPosts(postsSent.current);
-      return postToSlack(target, text);
+      return postToSlack(target, slackPostText(target, lead, text));
     },
   };
   const [theme, setTheme] = useState(startTheme);
@@ -441,7 +449,7 @@ export function App({
           {route === "privacy" && <PrivacyPage />}
           {route === "how" && How && <How path={path} />}
           {route === "cli" && <CliPage />}
-          {(route === "about" || route === "terms" || route === "security") && (
+          {(route === "about" || route === "terms" || route === "security" || route === "apps") && (
             <InfoPage page={route} />
           )}
           {(route === "slack" || route === "slackInstalled" || route === "slackNotInstalled") && (

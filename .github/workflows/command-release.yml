@@ -1,8 +1,8 @@
 name: Command release
 
 # Releases the fidant command to fidant-labs/homebrew-tap when apps/cli/package.json's version is not
-# released yet (docs/decisions/0072-release-the-command-from-ci.md, read with 0068 and 0056).
-# A pull request runs build and brew as a dry run: it attests and publishes nothing.
+# released yet (docs/decisions/0075-release-the-command-from-ci.md, read with 0068 and 0056).
+# A pull request runs build, brew and x64 as a dry run: it attests and publishes nothing.
 on:
   push:
     branches: [main]
@@ -154,23 +154,14 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Installs exactly the formula text and file that publish uploads, on both architectures.
+  # Installs exactly the formula text and file that publish uploads, on Apple silicon. An Intel Mac gets no
+  # bottle for Node or much of its build toolchain, so brew install there compiles for hours (0075); x64 below
+  # checks Intel without it.
   brew:
     needs: [plan, build]
     if: needs.plan.outputs.release == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-26
-            platform: darwin-arm64
-            timeout: 45
-          # Homebrew builds no Node bottle for Intel (Tier 3), so this leg compiles Node (0072).
-          - runner: macos-26-intel
-            platform: darwin-x64
-            timeout: 120
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.timeout }}
+    runs-on: macos-26
+    timeout-minutes: 45
     permissions: {}
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -198,14 +189,14 @@ jobs:
           if [ "$PUBLISHED" = true ]; then
             # The release already has a file, so Homebrew would fetch it, find its size differs from the cached build's,
             # drop the cache and fail the new build's sha256. A url that answers 404 keeps the cache, so brew checks
-            # the new build on a push too, and publish's byte check decides (0072).
+            # the new build on a push too, and publish's byte check decides (0075).
             # Only the local tap copy changes: the artifact's fidant.rb, which publish commits, does not.
             sed -i '' -E 's|^(  url ".*/)v[^/]+/(fidant-[^/]*\.tgz")$|\1v'"$VERSION"'-dry-run/\2|' "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
             grep -q "^  url \".*/v$VERSION-dry-run/fidant-$VERSION\.tgz\"$" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb" ||
               { echo "::error::could not point the local formula at a missing url"; exit 1; }
           fi
           # Homebrew installs a file already at this path, after checking its sha256, when it can't fetch the url or
-          # the url's file has the same size and an older date (0072). The path depends on the url, so it comes last.
+          # the url's file has the same size and an older date (0075). The path depends on the url, so it comes last.
           cache=$(brew --cache --build-from-source fidant-labs/tap/fidant)
           mkdir -p "$(dirname "$cache")"
           cp "$file" "$cache"
@@ -218,17 +209,59 @@ jobs:
       - name: Check the installed command
         env:
           VERSION: ${{ needs.plan.outputs.version }}
-          PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
           said=$("$(brew --prefix)/bin/fidant" --version)
           [ "$said" = "$VERSION" ] || { echo "::error::fidant --version printed $said"; exit 1; }
           found=$(ls "$(brew --prefix fidant-labs/tap/fidant)/libexec/node_modules/@node-datachannel")
-          [ "$found" = "$PLATFORM" ] || { echo "::error::@node-datachannel holds $found, not only $PLATFORM"; exit 1; }
+          [ "$found" = darwin-arm64 ] || { echo "::error::@node-datachannel holds $found, not only darwin-arm64"; exit 1; }
+
+  # Intel's gate (0075): the documented npm install of the file publish uploads, on x64 Node, and the
+  # formula's audit, without the hours-long brew install.
+  x64:
+    needs: [plan, build]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.node-version
+            /apps/cli/scripts/install-check.ts
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: command
+          path: ${{ runner.temp }}/command
+      - name: Install with npm and audit the formula
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/command/fidant-$VERSION.tgz"
+          [ "$(shasum -a 256 "$file" | cut -c1-64)" = "$DIGEST" ] || { echo "::error::the artifact is not the build"; exit 1; }
+          [ "$(node -p process.arch)" = x64 ] || { echo "::error::Node runs as $(node -p process.arch), not x64"; exit 1; }
+          node apps/cli/scripts/install-check.ts "$file"
+          brew update
+          brew tap fidant-labs/tap
+          brew trust --formula fidant-labs/tap/fidant
+          cp "$RUNNER_TEMP/command/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
+          brew audit --strict fidant-labs/tap/fidant
 
   # Runs no repository code.
   attest:
-    needs: [plan, build, brew]
+    needs: [plan, build, brew, x64]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -255,7 +288,7 @@ jobs:
 
   # The only job that can write to the tap: it checks out nothing and runs no Node or pnpm.
   publish:
-    needs: [plan, build, brew, attest]
+    needs: [plan, build, brew, x64, attest]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'
     runs-on: ubuntu-latest
     # Holds the App's key and deploys only from main, so no other branch's workflow can read it.
