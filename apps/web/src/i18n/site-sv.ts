@@ -417,7 +417,6 @@ export const sv: Messages = {
       details: "Detaljer",
       intro: "Introduktion",
       use: "Så använder du det",
-      security: "Säkerhet och integritet",
       slack: "Slack",
       cli: "CLI",
     },

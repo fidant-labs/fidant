@@ -156,9 +156,9 @@ export function detailOf(section: keyof Technical["sections"]): DetailPage | und
   return DETAILS.find((page) => page.sections.some((s) => s.section === section));
 }
 
-/** The pages in the side menu of /how, /security and the pages under /how, by English path, in groups. Previous and next follow this order. */
+/** The pages in the side menu of /how and the pages under it, by English path, in groups. Previous and next follow this order. */
 export const DOCS = {
-  start: ["/how", "/how/use", "/security"],
+  start: ["/how", "/how/use"],
   apps: ["/how/slack", "/how/cli"],
   depth: ["/how/overview", ...STEPS.map((step) => `/how/${step.slug}`)],
   details: DETAILS.map((page) => `/how/${page.slug}`),

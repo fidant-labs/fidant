@@ -122,7 +122,6 @@ test("the docs menu groups the pages, lists the open page's headings and marks t
   for (const [name, href] of [
     ["Introduction", "/how"],
     ["How to use", "/how/use"],
-    ["Security and privacy", "/security"],
     ["Slack", "/how/slack"],
     ["CLI", "/how/cli"],
     ["Overview", "/how/overview"],
@@ -138,14 +137,6 @@ test("the docs menu groups the pages, lists the open page's headings and marks t
   await expect(risks).toHaveAttribute("href", "#linkWho");
   await risks.click();
   await expect(risks).toHaveAttribute("aria-current", "location");
-
-  // Security has the same menu, with its own headings.
-  await page.goto("/security");
-  await expect(
-    page
-      .getByRole("navigation", { name: "Steps" })
-      .getByRole("link", { name: "Security and privacy" }),
-  ).toHaveAttribute("aria-current", "page");
 });
 
 test("each step has a Read more page with the docs menu and the previous and next page", async ({

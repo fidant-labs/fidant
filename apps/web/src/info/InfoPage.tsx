@@ -3,7 +3,6 @@
 
 import { cn } from "cn";
 import { appIcon } from "#components/icons";
-import { DocsLayout } from "../how/DocsLayout.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Sections } from "../i18n/site-en.ts";
 import { lede, Page, SectionLink } from "../ui.tsx";
@@ -11,21 +10,6 @@ import { lede, Page, SectionLink } from "../ui.tsx";
 export function InfoPage({ page }: { page: "about" | "terms" | "security" | "apps" }) {
   const { t } = useI18n();
   const { title, lede: intro, sections } = t[page];
-  if (page === "security") {
-    // Security is one of the docs pages, with their side menu.
-    return (
-      <DocsLayout
-        href="/security"
-        headings={sections.map(({ heading }, i) => ({ id: sectionId(i), heading }))}
-      >
-        <div class="max-w-2xl">
-          <h1>{title}</h1>
-          <p class={lede}>{intro}</p>
-          <TextSections sections={sections} />
-        </div>
-      </DocsLayout>
-    );
-  }
   return (
     <TextPage title={title} intro={intro} sections={sections} withAppIcons={page === "apps"} />
   );

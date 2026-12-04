@@ -460,7 +460,6 @@ export const en = {
       details: "Details",
       intro: "Introduction",
       use: "How to use",
-      security: "Security and privacy",
       slack: "Slack",
       cli: "CLI",
     },
