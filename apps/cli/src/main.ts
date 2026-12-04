@@ -398,6 +398,18 @@ if (sending) {
     sender = testSeams(testHooks, NodeRTC);
   }
   const what = "text" in input ? { text: input.text } : { path: input.path };
+  // + adds a recipient while the run goes on (0073), read only from a terminal on stdin with
+  // the Name: line on a terminal on stderr, with --to names, and only in the terminal's
+  // foreground, where raw mode can't stop the job. Otherwise stdin is never touched. A typed
+  // secret's prompt has given the terminal back by now.
+  const { isForeground } = await import("./foreground.ts");
+  const keys =
+    names.length > 0 &&
+    process.stdin.isTTY === true &&
+    process.stderr.isTTY === true &&
+    isForeground(process.pid)
+      ? process.stdin
+      : undefined;
   process.exit(
     await runSend({
       ...what,
@@ -407,6 +419,7 @@ if (sending) {
       relay,
       from,
       names,
+      ...(keys && { keys }),
       ...(sender && { sender }),
     }),
   );
