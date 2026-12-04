@@ -174,6 +174,8 @@ export type ViewInput = {
   style: Style;
   /** How to upgrade this command, from install.ts's upgradeHow. */
   upgrade: string;
+  /** Whether s opens the share menu (share-menu.ts), which the footer then names. */
+  share?: boolean;
 };
 
 function cursorLine(selected: boolean, text: string, style: Style): string {
@@ -252,7 +254,7 @@ export function render(input: ViewInput): string[] {
       );
       if (menu.shown === recipient.linkId) {
         lines.push(`      ${recipient.url}`);
-        lines.push(`      ${style.dim(`This link holds the key to the ${what}. s hides it.`)}`);
+        lines.push(`      ${style.dim(`This link holds the key to the ${what}. v hides it.`)}`);
       }
     });
     lines.push(
@@ -265,8 +267,9 @@ export function render(input: ViewInput): string[] {
     lines.push(`  ${done} of ${recipients.length} delivered`);
     lines.push("");
     const allow = recipients.some((r) => r.ask !== undefined) ? " · r allow relay" : "";
+    const share = input.share ? " · s share" : "";
     lines.push(
-      `  ${style.dim(`↑↓ move · c copy link · s show link${allow} · a/+ add · d remove · q quit`)}`,
+      `  ${style.dim(`↑↓ move · c copy link · v view link${share}${allow} · a/+ add · d remove · q quit`)}`,
     );
   }
   if (menu.notice) {

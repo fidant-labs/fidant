@@ -300,7 +300,7 @@ export const sv: Messages = {
     apps: [
       [
         "Slack",
-        "Börja skicka eller dela en hemlighet från en konversation i Slack.",
+        "Sluta lämna lösenord i Slack: dela dem från valfri konversation med en länk som fungerar en gång.",
         "/apps/slack",
       ],
       [
@@ -1100,8 +1100,61 @@ export const sv: Messages = {
     ] as Sections,
   },
   slack: {
-    title: "Fidant i Slack",
-    lede: "Dela en hemlighet eller skicka en fil från en konversation i Slack, utan att klistra in den i Slack.",
+    eyebrow: "Fidant för Slack",
+    title: "Sluta lämna lösenord i Slack.",
+    lede: "Ett lösenord som klistras in i Slack ligger kvar i historiken, sökningen och exporterna, på betalda planer som standard så länge arbetsytan finns. Fidant postar i stället en länk som fungerar en gång, och lösenordet går från din webbläsare till mottagarens, krypterat hela vägen.",
+    approval:
+      "Slack visar ”App not approved by Slack” eftersom Fidant inte finns i Slacks katalog.",
+    leavesHeading: "Det här lämnar ett lösenord efter sig",
+    pastedHeading: "Inklistrat i Slack",
+    pasted: [
+      "Ligger kvar i historiken och sökningen så länge Slack sparar meddelanden.",
+      "Kan hamna i exporter, och i varje app som kan läsa kanalen.",
+      "Dyker upp när någon som har kapat ett konto söker efter lösenord.",
+      "Går genom Slacks servrar till varje enhet som visar det.",
+    ],
+    fidantHeading: "Skickat med Fidant",
+    fidant: [
+      "Lämnar en länk som inte öppnar något när den väl har levererat, eller när du har stängt sidan.",
+      "Exporter och appar får bara länken.",
+      "Med säkerhetsnumret, som är på från början, skickas inget förrän ni båda har bekräftat att numret mottagaren läser upp för dig stämmer.",
+      "Går från din webbläsare till mottagarens, krypterat, utan att passera Slack.",
+    ],
+    leavesNote:
+      "På betalda planer sparar Slack meddelanden så länge arbetsytan finns, om inte en administratör ställer in en kortare lagringstid, och på gratisplanen i ett år. Ägare och administratörer kan exportera offentliga kanaler på alla planer, och privata kanaler och direktmeddelanden också på Business+ och Enterprise. Att söka efter lösenord i chattar är attacktekniken T1552.008 i MITRE ATT&CK.",
+    incidentHeading: "Ett hackat konto läckte Disneys Slack",
+    incidentFigure: "1,1 TB",
+    incident:
+      "Slack-data från tusentals av Disneys kanaler laddades ner 2024 via en enda anställds konto, sedan skadlig kod på personens privata dator hade gett angriparen inloggningen. Han publicerade det, och Disney beslutade sedan att flytta större delen av verksamheten från Slack.",
+    sourcesLabel: "Källor:",
+    sources: [
+      [
+        "Slack om lagringstid",
+        "https://slack.com/help/articles/203457187-Customize-message-and-file-retention-policies",
+      ],
+      ["Slack om export", "https://slack.com/help/articles/201658943-Export-your-workspace-data"],
+      ["MITRE ATT&CK T1552.008", "https://attack.mitre.org/techniques/T1552/008/"],
+      [
+        "USA:s justitiedepartement",
+        "https://www.justice.gov/usao-cdca/pr/santa-clarita-man-agrees-plead-guilty-hacking-disney-employees-computer-downloading",
+      ],
+      ["Fortune", "https://fortune.com/2024/09/20/disney-slack-data-breach-nullbulge/"],
+    ],
+    stepsHeading: "Så fungerar det",
+    steps: [
+      [
+        "Skriv /fidant",
+        "I valfri konversation. Slack visar svaret bara för dig, med en länk till sidan.",
+      ],
+      [
+        "Skriv hemligheten på sidan",
+        "Eller välj en fil, med /fidant-file. Posta sedan en länk som fungerar en gång med ”Posta i #kanal”, eller kopiera den. Inlägget nämner dig.",
+      ],
+      [
+        "Jämför säkerhetsnumret",
+        "Mottagaren öppnar länken och läser upp sitt nummer för dig i telefon eller på plats. Numret är på från början, och inget skickas förrän ni båda har bekräftat att det stämmer.",
+      ],
+    ],
     commandsHeading: "Tre kommandon",
     commands: [
       [
@@ -1111,17 +1164,29 @@ export const sv: Messages = {
       ["/fidant-secret", "gör samma sak"],
       ["/fidant-file", "öppnar Skicka en fil"],
     ],
-    commandsBody: [
-      "Slack visar svaret bara för dig. Länken i det öppnar sidan, där du skriver hemligheten eller väljer filen, skapar en länk till kanalen och postar den där med ”Posta i #kanal”. Inlägget nämner dig, och bara den första som öppnar länken får det du skickar. Säkerhetsnumret är på från början, så du bekräftar vem som öppnade länken innan något skickas.",
+    warning:
       "Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot: Slack skickar det till oss.",
+    adminHeading: "För administratören som lägger till den",
+    admin: [
+      [
+        "Den kan inte läsa era meddelanden",
+        "Den ber Slack bara om sina kommandon, och vi sparar ingen Slack-token.",
+      ],
+      [
+        "Inget att rulla ut",
+        "Inga konton, varken för ert team eller för dem de skickar till. De behöver bara länken.",
+      ],
+      [
+        "Öppen källkod",
+        "Koden för sidorna, servern och Slack-appen är öppen under MIT-licensen, så ert säkerhetsteam kan granska den.",
+      ],
     ],
+    securityLink: ["Hur Fidant skyddas, på säkerhetssidan", "/security"],
     seesHeading: "Vad Slack och vi ser",
     sees: [slackFacts.command, slackFacts.install],
-    addHeading: "Lägg till den i din arbetsyta",
-    approval:
-      "Slack visar ”App not approved by Slack” eftersom Fidant inte finns i Slacks katalog.",
-    unlisted:
-      "Fidant är inte listat: appen finns inte i Slack Marketplace. Den ber Slack bara om sina kommandon, så den kan inte läsa meddelanden.",
+    addHeading: "Lägg till Fidant i er arbetsyta",
+    addBody:
+      "Sedan kan ert team skriva /fidant i valfri konversation. Fidant är inte listat: appen finns inte i Slack Marketplace.",
     privacyLink: ["Vad vi ser och sparar, på integritetssidan", "/privacy"],
     add: "Lägg till i Slack",
   },

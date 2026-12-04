@@ -17,8 +17,8 @@ test("/apps/slack adds the app through the server, which lands on a page that sa
   const { page } = await actor("installer");
 
   for (const [path, title, add] of [
-    ["/apps/slack", "Fidant in Slack", "Add to Slack"],
-    ["/sv/appar/slack", "Fidant i Slack", "Lägg till i Slack"],
+    ["/apps/slack", "Stop leaving passwords in Slack.", "Add to Slack"],
+    ["/sv/appar/slack", "Sluta lämna lösenord i Slack.", "Lägg till i Slack"],
   ] as const) {
     await page.goto(path);
     await expect(page.locator("main h1")).toHaveText(title);
