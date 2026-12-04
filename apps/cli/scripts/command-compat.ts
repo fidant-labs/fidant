@@ -1,6 +1,7 @@
 // Plans ci.yml's command-compat job, which runs every published fidant release at or above the
 // version floor through the command's e2e specs against a pull request's stack
-// (docs/decisions/0076-run-released-commands-against-pull-requests.md, read with 0055 and 0068).
+// (docs/decisions/0076-run-released-commands-against-pull-requests.md, read with 0055, 0068 and
+// 0092).
 // It reads the releases of fidant-labs/homebrew-tap and the history of its Formula/fidant.rb
 // through GitHub's REST API, the floor from MINIMUM_COMMAND through commandFile, exactly what the
 // pages publish at /command.json, and the pull request's own version from apps/cli/package.json.
@@ -39,8 +40,10 @@
 //     `::error::command-compat: fidant <V>: <check>: <detail>` on stdout and exits 1; wrong usage
 //     exits 2. gh reads GH_TOKEN from the environment, which needs `attestations: read`.
 //
-// GH_TOKEN, when set, is sent as a bearer token to https://api.github.com only, and handed to gh
-// through its environment; it is never printed. The release file's download sends no token.
+// GH_TOKEN, when set, is sent as a bearer token on the plan's GETs, which go to
+// https://api.github.com only and refuse a redirect, and handed to gh through its environment; it
+// is never printed. The release file's download sends no token, and `npm ci` and the release's
+// `--version` run without GH_TOKEN and GITHUB_TOKEN, so the tap's code never runs with them.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -313,7 +316,10 @@ export async function planCompat(input: {
   return { kind: "run", floor, releases: plan.releases };
 }
 
-/** A GET through fetch, with the run's token when GH_TOKEN is set. */
+/**
+ * A GET through fetch, with the run's token when GH_TOKEN is set. A redirect fails the GET, so
+ * the token goes only to the URL checked here, whatever fetch would do with it on a redirect.
+ */
 const fetchGet: Get = async (url) => {
   if (!url.startsWith(`${API}/`)) {
     throw new Error(`refusing to GET ${url} off ${API}/`);
@@ -327,7 +333,11 @@ const fetchGet: Get = async (url) => {
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(url, {
+    headers,
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  });
   const text = await response.text();
   let body: unknown;
   try {
@@ -466,11 +476,21 @@ type Ran = {
 export type InstallDeps = {
   /** The bytes at a release file's URL, fetched without a sign-in. */
   download: (url: string) => Promise<Buffer>;
-  /** A command run with an args array and no shell, in this process's environment. */
-  run: (command: string, args: string[]) => Ran;
+  /** A command run with an args array and no shell, in env, or this process's environment without it. */
+  run: (command: string, args: string[], env?: NodeJS.ProcessEnv) => Ran;
   unpack: (file: string, dir: string) => void;
-  npmCi: (dir: string, cache: string) => { status: number | null; stderr?: string | null };
+  npmCi: (
+    dir: string,
+    cache: string,
+    env: NodeJS.ProcessEnv,
+  ) => { status: number | null; stderr?: string | null };
 };
+
+/** An environment without the job's tokens, for the release's own code: npm ci and --version. */
+export const tokenless = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    Object.entries(env).filter(([key]) => key !== "GH_TOKEN" && key !== "GITHUB_TOKEN"),
+  );
 
 class CheckFailed extends Error {
   constructor(version: string, check: string, detail: string) {
@@ -544,11 +564,12 @@ export async function installRelease(
   } catch (error) {
     throw fail("unpack", message(error));
   }
-  const installed = deps.npmCi(paths.install, resolve(dir, "npm-cache"));
+  const env = tokenless(process.env);
+  const installed = deps.npmCi(paths.install, resolve(dir, "npm-cache"), env);
   if (installed.status !== 0) {
     throw fail("npm ci", failure(installed));
   }
-  const printed = deps.run(process.execPath, [paths.binary, "--version"]);
+  const printed = deps.run(process.execPath, [paths.binary, "--version"], env);
   if (printed.status !== 0 || printed.error) {
     throw fail("--version", failure(printed));
   }
@@ -602,8 +623,9 @@ async function fetchFile(url: string): Promise<Buffer> {
 /** The real dependencies: fetch, spawnSync with no shell, and install-check's unpack and npm ci. */
 const realInstallDeps: InstallDeps = {
   download: fetchFile,
-  run: (command, args) => {
+  run: (command, args, env) => {
     const ran = spawnSync(command, args, {
+      env,
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
       timeout: 300_000,
