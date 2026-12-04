@@ -313,6 +313,10 @@ export const traces = {
           ],
           [
             "",
+            "AWS's logs of the calls we make to its services record each time the totals are saved, and keep that for 90 days. AWS doesn't say whether those logs also hold the totals themselves, so we assume they do.",
+          ],
+          [
+            "",
             "The month's total as it stood every 5 minutes, for 63 days, and every hour, for 15 months. The count's own log keeps it for 30 days.",
           ],
           [
