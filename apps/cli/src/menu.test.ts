@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import type { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
+import { fakes } from "@fidant/transfer/sender-fakes";
 import { type Recipient, TOO_SMALL_FOR_TEXT } from "@fidant/transfer/sender-state";
 import { TEXT_NAME } from "@fidant/transfer/text-secret";
 import { copyToClipboard, type MenuIo, runMenu } from "./menu.ts";
 import { createSender } from "./sender.ts";
-import { fakes } from "./sender-fakes.ts";
 
 type Outcome = "missing" | "fails" | "copies";
 
@@ -677,4 +677,86 @@ test("a crash whose error cannot be written still exits", { timeout: 5000 }, asy
   assert.deepEqual(fake.exits, [1]);
   assert.equal(fake.events.listenerCount("uncaughtException"), 0);
   void ran.catch(() => {});
+});
+
+test("the test hooks' seams reach the sender the menu starts", { timeout: 5000 }, async () => {
+  const given: Parameters<MenuIo["createSender"]>[0][] = [];
+  const recipients: Recipient[] = [];
+  const fakeSender: MenuIo["createSender"] = async (options) => {
+    given.push(options);
+    return {
+      file: { name: "f", size: 1 },
+      state: () => ({ recipients }),
+      add: () => undefined,
+      remove() {},
+      allow() {},
+      async close() {},
+    };
+  };
+  const rtc = class {} as unknown as typeof RTCPeerConnection;
+  const fake = fakeIo(fakeSender);
+  const ran = runMenu(
+    {
+      path: file,
+      size: 1,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+      sender: { rtc, setupTimeoutMs: 1234 },
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[B\x1b[B\x1b[B\r"));
+  const deadline = Date.now() + 4000;
+  while (given.length === 0) {
+    assert.ok(Date.now() < deadline, "the menu started the sender");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  fake.stdin.emit("data", Buffer.from("q"));
+  await ran;
+  assert.equal(given[0]?.rtc, rtc);
+  assert.equal(given[0]?.setupTimeoutMs, 1234);
+  assert.equal(given[0]?.path, file);
+  assert.equal(given[0]?.asks, true);
+});
+
+test("without the test hooks the menu's sender gets no seams", { timeout: 5000 }, async () => {
+  const given: Parameters<MenuIo["createSender"]>[0][] = [];
+  const fakeSender: MenuIo["createSender"] = async (options) => {
+    given.push(options);
+    return {
+      file: { name: "f", size: 1 },
+      state: () => ({ recipients: [] }),
+      add: () => undefined,
+      remove() {},
+      allow() {},
+      async close() {},
+    };
+  };
+  const fake = fakeIo(fakeSender);
+  const ran = runMenu(
+    {
+      path: file,
+      size: 1,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna"],
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[B\x1b[B\x1b[B\r"));
+  const deadline = Date.now() + 4000;
+  while (given.length === 0) {
+    assert.ok(Date.now() < deadline, "the menu started the sender");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  fake.stdin.emit("data", Buffer.from("q"));
+  await ran;
+  for (const seam of ["connect", "createPeer", "rtc", "setupTimeoutMs", "closeWaitMs"]) {
+    assert.equal(seam in (given[0] ?? {}), false, seam);
+  }
 });

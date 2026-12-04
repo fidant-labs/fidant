@@ -32,14 +32,15 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/protection":
       "Each risk, what in Fidant stands against it, and the risks it can't protect you from.",
     "/how/tech": "What WebRTC, STUN, TURN and the other technical words on these pages mean.",
-    "/cli":
+    "/apps": "Start a send from Slack, or send from a terminal on your own computer.",
+    "/apps/cli":
       "Send a file or a secret from a terminal on your own computer, with the same code as the send page.",
     "/about": "An open-source proof of concept, with no ads, no accounts and no tracking.",
     "/privacy": "What we see and keep when you send with Fidant, and for how long.",
     "/security":
       "How your file is protected, where that protection ends, and how to report a problem.",
     "/terms": "Fidant is free, comes as is, and you are responsible for what you send.",
-    "/slack":
+    "/apps/slack":
       "A password pasted into Slack stays in its history and exports. Fidant posts a link that works once.",
   },
   sv: {
@@ -70,13 +71,14 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/protection":
       "Varje risk, vad i Fidant som står emot den, och riskerna Fidant inte kan skydda dig mot.",
     "/how/tech": "Vad WebRTC, STUN, TURN och de andra tekniska orden på de här sidorna betyder.",
-    "/cli":
+    "/apps": "Börja skicka från Slack, eller skicka från en terminal på din egen dator.",
+    "/apps/cli":
       "Skicka en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan.",
     "/about": "Ett konceptbevis med öppen källkod, utan annonser, konton och spårning.",
     "/privacy": "Vad vi ser och sparar när du skickar med Fidant, och hur länge.",
     "/security": "Hur din fil skyddas, var skyddet tar slut och hur du rapporterar ett problem.",
     "/terms": "Fidant är gratis, levereras i befintligt skick och du ansvarar för det du skickar.",
-    "/slack":
+    "/apps/slack":
       "Ett inklistrat lösenord ligger kvar i Slacks historik och exporter. Fidant postar en länk som fungerar en gång.",
   },
 };

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { signalName, signals, siteNames } from "./config.ts";
+import { compactEdge, edgeFunctionCode } from "./edge-code.ts";
 
-const code = readFileSync(new URL("../edge/site.js", import.meta.url), "utf8");
+// The tests run the code CloudFront gets, not the file as written.
+const code = edgeFunctionCode;
 // CloudFront runs functions in strict mode; every regex method calls exec, so any regex the function runs throws.
 const site = runInNewContext(
   `"use strict";\nRegExp.prototype.exec = () => { throw new Error("site.js ran a regular expression"); };\n${code}\n;({ handler, PAGES, MOVED })`,
@@ -122,6 +123,19 @@ test("a moved path or a page's path with a slash is redirected, with its query",
     ["/secret/?a=1", "/send/secret?a=1"],
     ["/sv/hemlighet", "/sv/skicka/hemlighet"],
     ["/sv/hemlighet/", "/sv/skicka/hemlighet"],
+    ["/cli", "/apps/cli"],
+    ["/cli/?a=1", "/apps/cli?a=1"],
+    ["/sv/cli", "/sv/appar/cli"],
+    ["/sv/cli/", "/sv/appar/cli"],
+    ["/apps/cli/", "/apps/cli"],
+    ["/slack", "/apps/slack"],
+    ["/slack/?a=1", "/apps/slack?a=1"],
+    ["/slack/installed", "/apps/slack/installed"],
+    ["/slack/not-installed/", "/apps/slack/not-installed"],
+    ["/sv/slack", "/sv/appar/slack"],
+    ["/sv/slack/installerad", "/sv/appar/slack/installerad"],
+    ["/sv/slack/inte-installerad?a=1", "/sv/appar/slack/inte-installerad?a=1"],
+    ["/apps/slack/", "/apps/slack"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.statusCode, 301, target);
@@ -560,8 +574,8 @@ test("the shorthand pattern catches object shorthand and lets a regex quantifier
   assert.doesNotMatch("/^[a-z]{1,15}$/.test(x) && /a{2}/", shorthand);
 });
 
-test("the file fits CloudFront's 10 KB and keeps to what cloudfront-js-2.0 runs", () => {
-  assert.ok(Buffer.byteLength(code) < 10 * 1024);
+test("the code CloudFront gets fits its 10 KB and keeps to what cloudfront-js-2.0 runs", () => {
+  assert.ok(Buffer.byteLength(code) < 10 * 1024, `${Buffer.byteLength(code)} bytes`);
   const source = code.replace(/\/\/.*$/gm, "");
   for (const [what, pattern] of [
     ["??", /\?\?/],
@@ -579,4 +593,17 @@ test("the file fits CloudFront's 10 KB and keeps to what cloudfront-js-2.0 runs"
   ] as const) {
     assert.doesNotMatch(source, pattern, what);
   }
+});
+
+test("compacting drops indentation, blank lines and whole-line comments and keeps the rest", () => {
+  assert.equal(
+    compactEdge('// note\nconst a = "x // y";\n\n  if (a) {\n    // why\n    f(`a`);\n  }\n'),
+    'const a = "x // y";\nif (a) {\nf(`a`);\n}',
+  );
+});
+
+test("compacting refuses a string or template literal that runs onto the next line", () => {
+  assert.throws(() => compactEdge("const a = `x\n  y`;"), /line 1/);
+  assert.throws(() => compactEdge('const a = "x\\\n  y";'), /line 1/);
+  assert.throws(() => compactEdge('const a = "x\\\r\n  y";'), /carriage return/);
 });

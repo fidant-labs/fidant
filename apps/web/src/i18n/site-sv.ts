@@ -1,4 +1,4 @@
-// Swedish text, apart from the technical text of /how and /cli in sv.ts. Same keys as site-en.ts.
+// Swedish text, apart from the technical text of /how and /apps/cli in sv.ts. Same keys as site-en.ts.
 
 import type { LogFields } from "@fidant/protocol";
 import type { Kind, Messages, Nouns, Sections, TraceTexts } from "./site-en.ts";
@@ -199,7 +199,7 @@ const traces: TraceTexts = {
   },
 };
 
-// The Slack app's rows under "What our server and the CDN see", which /slack shows too.
+// The Slack app's rows under "What our server and the CDN see", which /apps/slack shows too.
 const slackFacts = {
   command: [
     "Ett Slack-kommando",
@@ -223,6 +223,7 @@ export const sv: Messages = {
     about: "Om Fidant – Fidant",
     terms: "Användarvillkor – Fidant",
     security: "Säkerhet – Fidant",
+    apps: "Appar – Fidant",
     cli: "Kommandot fidant – Fidant",
     slack: "Slack-appen – Fidant",
     slackInstalled: "Tillagd i Slack – Fidant",
@@ -280,15 +281,24 @@ export const sv: Messages = {
       "Om de två webbläsarna inte kan ansluta direkt kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då via det i stället, fortfarande krypterad. Reläet ser då ungefär hur stor filen är, men kan inte låsa upp den. Hur filen än går frågar varje webbläsare reläet om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop.",
     caveat:
       "Haken: eftersom filen inte sparas på vägen måste fliken vara öppen tills den har kommit fram.",
-    slackHeading: "Sluta lämna lösenord i Slack",
-    slackBody:
-      "Lägg till Fidant-appen i er arbetsyta i Slack och skriv /fidant i valfri konversation för att dela ett lösenord eller skicka en fil. Kanalen får en länk som fungerar en gång, inte lösenordet.",
-    slackCta: "Se Slack-appen",
     tryHeading: "Prova på dig själv",
     tryBody:
       "Skicka en fil till dig själv, öppna länken på mobilen och se den komma fram. Det tar ungefär en minut.",
     tryCta: "Skicka en fil till dig själv",
     trySecret: "Eller dela en hemlighet",
+    appsHeading: "Även från Slack och terminalen",
+    apps: [
+      [
+        "Slack",
+        "Börja skicka eller dela en hemlighet från en konversation i Slack.",
+        "/apps/slack",
+      ],
+      [
+        "Kommandot fidant",
+        "Skicka en fil eller en hemlighet från en terminal på din egen dator.",
+        "/apps/cli",
+      ],
+    ],
   },
   how: {
     title: "Så fungerar det",
@@ -892,8 +902,7 @@ export const sv: Messages = {
     about: "Om Fidant",
     terms: "Villkor",
     security: "Säkerhet",
-    cli: "Kommandot fidant",
-    slack: "Slack-appen",
+    apps: "Appar",
     source: "Källkod",
     license: "Öppen källkod, MIT-licens",
   },
@@ -959,6 +968,26 @@ export const sv: Messages = {
       },
     ] as Sections,
   },
+  apps: {
+    title: "Appar",
+    lede: "Förutom fidant.se i webbläsaren kan du börja skicka från Slack eller skicka från en terminal på din egen dator.",
+    sections: [
+      {
+        heading: "Slack",
+        body: [
+          "Dela en hemlighet eller skicka en fil från en konversation i Slack, utan att klistra in den i Slack. Tre kommandon öppnar Dela en hemlighet eller Skicka en fil, och svaret som bara du ser länkar till sidan. Lägg till appen i din arbetsyta från dess sida.",
+        ],
+        link: ["Fidant i Slack", "/apps/slack"],
+      },
+      {
+        heading: "Kommandot fidant",
+        body: [
+          "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kryptering som skicka-sidan. Mottagaren öppnar länken i sin webbläsare som vanligt.",
+        ],
+        link: ["Kommandot fidant", "/apps/cli"],
+      },
+    ] as Sections,
+  },
   cli: {
     title: "Kommandot fidant",
     lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
@@ -998,7 +1027,7 @@ export const sv: Messages = {
         body: [
           "Den här sidan gäller webbappen. Kommandot fidant skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
-        link: ["Kommandot fidant", "/cli"],
+        link: ["Kommandot fidant", "/apps/cli"],
       },
       {
         heading: "Rapportera en sårbarhet",
