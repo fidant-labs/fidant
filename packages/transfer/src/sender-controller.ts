@@ -143,6 +143,8 @@ export type SenderEvent =
   | { type: "path"; linkId: string; path: OpenPath }
   /** The link's connection added our relay after a stall. */
   | { type: "relay-added"; linkId: string }
+  /** The link's signal key couldn't be derived, so its attempt ends as a drop with no peer made. */
+  | { type: "signal-key-failed"; linkId: string }
   /** The controller closed the link's connection itself, which then reports no `peer-closed`. */
   | { type: "connection-closed"; linkId: string }
   | { type: "timeout"; linkId: string }
@@ -202,8 +204,11 @@ export type SenderController = {
    * as the page's relay box. Hosts with the new setting.
    */
   setRelay(allowed: boolean): void;
-  /** Clears the list, closing every active connection, and goes back to the relay it was made with. Needs "reset". */
-  reset(): void;
+  /**
+   * Clears the list, closing every active connection, and goes on with `relay`, or the relay it was
+   * made with: an emptied list that was hosted is hosted empty with it. Needs "reset".
+   */
+  reset(relay?: RelayPolicy): void;
   /**
    * The file another program handed the sender can't be read any more: every link that hasn't got
    * it fails and is no longer hosted. Needs "handoff".
@@ -361,8 +366,9 @@ export function createSenderController(options: SenderControllerOptions): Sender
     try {
       signalKey = await deriveSignalKey(recipient.secret, linkId);
     } catch {
-      // As the page: the attempt ends as a drop instead of waiting for its setup timeout.
+      // The attempt ends as a drop instead of waiting for its setup timeout.
       if (connections.get(linkId) === connection) {
+        emit({ type: "signal-key-failed", linkId });
         dispatch({ type: "dropped", linkId });
       }
       return;
@@ -840,12 +846,12 @@ export function createSenderController(options: SenderControllerOptions): Sender
       }
       dispatch({ type: "file-lost" });
     },
-    reset() {
+    reset(next = options.relay) {
       if (!options.capabilities.includes("reset")) {
         throw new Error("a reset needs the reset capability");
       }
-      // Before the reset, so a list that was hosted is hosted empty with the relay it started with.
-      relay = options.relay;
+      // Before the reset, so a list that was hosted is hosted empty with the relay it goes on with.
+      relay = next;
       dispatch({ type: "reset" });
     },
     closeConnections,

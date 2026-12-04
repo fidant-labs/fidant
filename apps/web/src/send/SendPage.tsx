@@ -352,6 +352,9 @@ export function SendPage({
             `fidant: sender dropped a connection: ${event.reason}${event.name ? ` (${event.name})` : ""}`,
           );
           break;
+        case "signal-key-failed":
+          console.warn("fidant: sender dropped a connection: signal-key");
+          break;
         case "connection-closed":
           trace({ t: "peer-closed", link: event.linkId });
           setChecks((all) => {
@@ -476,11 +479,8 @@ export function SendPage({
     setFile(chosen);
     if (chosen && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
-      // The reset puts the relay back to refused; the box keeps its tick, so the relay follows it.
-      controllerRef.current?.reset();
-      if (allowRelay) {
-        controllerRef.current?.setRelay(true);
-      }
+      // The relay box keeps its tick, so the relay follows it.
+      controllerRef.current?.reset(allowRelay ? "allowed" : "refused");
     }
     if (!chosen) {
       fileRef.current = undefined;

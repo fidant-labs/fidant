@@ -743,6 +743,10 @@ test("a signal key that fails drops the attempt", async (t) => {
   h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: false });
   await settle();
   assert.equal(h.peers.length, 0, "no peer without a signal key");
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "signal-key-failed"),
+    [{ type: "signal-key-failed", linkId }],
+  );
   assert.deepEqual(h.actions().at(-1), { type: "dropped", linkId });
   assert.deepEqual(h.sent.at(-1), { t: "refuse", link: linkId, attempt: A1, reason: "drop" });
   assert.deepEqual(rejections, []);
@@ -1091,6 +1095,18 @@ test("a lost handed file closes an unsent link's connection and hosts without it
   assert.equal(peer.closed, true);
   assert.equal(h.controller.state().recipients[0]?.locked, true);
   assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [], turn: false }]);
+});
+
+test("a reset can keep the relay allowed, hosting once with it", (t) => {
+  const h = start(t, { capabilities: ["reset"] });
+  h.open();
+  h.controller.setRelay(true);
+  added(h);
+  const before = h.sent.length;
+  h.controller.reset("allowed");
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [], turn: true }]);
+  const linkId = added(h);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: true });
 });
 
 test("allowing the relay hosts once with the grants and turn on, then refuses each open ask", async (t) => {
