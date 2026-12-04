@@ -1,7 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { expect } from "@playwright/test";
+import { compareVersions, isVersion } from "@fidant/transfer/command-floor";
+import { expect, test } from "@playwright/test";
 import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
 import type { ObservationRecord } from "./observations.ts";
 import { startTerminal, type Terminal } from "./terminal.ts";
@@ -16,11 +17,69 @@ const main = fileURLToPath(new URL("../../cli/src/main.ts", import.meta.url));
 const installed = process.env.FIDANT_E2E_CLI;
 
 /**
+ * The release that FIDANT_E2E_CLI_RELEASE names, X.Y.Z, or undefined when it is unset or empty.
+ * It names which published release the command that FIDANT_E2E_CLI names is, as ci.yml's
+ * command-compat job sets the two (decision 0076), so it means nothing without FIDANT_E2E_CLI:
+ * throws then, and on a value that isn't X.Y.Z.
+ */
+export function commandRelease(
+  release: string | undefined,
+  cli: string | undefined,
+): string | undefined {
+  if (!release) {
+    return undefined;
+  }
+  if (!cli) {
+    throw new Error(
+      "FIDANT_E2E_CLI_RELEASE names the release of the command that FIDANT_E2E_CLI names; set both or neither",
+    );
+  }
+  if (!isVersion(release)) {
+    throw new Error(`FIDANT_E2E_CLI_RELEASE takes a version X.Y.Z, not ${JSON.stringify(release)}`);
+  }
+  return release;
+}
+
+const release = commandRelease(process.env.FIDANT_E2E_CLI_RELEASE, installed);
+
+/**
+ * Whether a spec marked `needsCommandAfter(version)` skips for the released command `release`:
+ * only when one is set and it is `version` or older. Throws when `version` isn't X.Y.Z.
+ */
+export function lacksCommandAfter(release: string | undefined, version: string): boolean {
+  if (!isVersion(version)) {
+    throw new Error(`needsCommandAfter takes a version X.Y.Z, not ${JSON.stringify(version)}`);
+  }
+  return release !== undefined && compareVersions(release, version) <= 0;
+}
+
+/**
+ * Marks a test, or every test of a describe, as needing a command newer than `version`, the
+ * newest release that lacks what it checks. It skips when FIDANT_E2E_CLI_RELEASE names that
+ * release or an older one, and runs against the checkout's command and every newer release
+ * (decision 0076).
+ */
+export function needsCommandAfter(version: string): void {
+  test.skip(
+    lacksCommandAfter(release, version),
+    `fidant ${release} lacks what this checks, which came after ${version}`,
+  );
+}
+
+/**
  * The upgrade the command names for how the copy a spec runs was installed: the checkout's, or
  * for FIDANT_E2E_CLI the one its own module's path gives, as Node resolves its symlinks.
  */
 export const commandUpgradeHow = () =>
   upgradeHow(installKindOf(pathToFileURL(installed ? realpathSync(installed) : main).href));
+
+/**
+ * The file to run and its arguments for `fidant <argv>`: the checkout's `main.ts` under this
+ * Node, or the command that FIDANT_E2E_CLI names. Every spec that starts the command goes
+ * through this, so the knob reaches each one.
+ */
+export const commandLaunch = (argv: readonly string[]): [string, string[]] =>
+  installed ? [installed, [...argv]] : [process.execPath, [main, ...argv]];
 
 export interface CommandOptions {
   /** Flags placed before `-y --print-links --origin <origin> <path>`, such as `--wait`. */
@@ -66,7 +125,7 @@ function commandArgv(
 ): [string, string[]] {
   const named = to.flatMap((name) => ["--to", name]);
   const argv = [...args, ...named, ...flags, "--origin", origin, path];
-  return installed ? [installed, argv] : [process.execPath, [main, ...argv]];
+  return commandLaunch(argv);
 }
 
 /**
