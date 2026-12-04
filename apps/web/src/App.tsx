@@ -136,7 +136,11 @@ function docPage(path: string, lang: Lang): { title: string; lede: string } | un
   if (detail) {
     return how.detailPages[detail.slug];
   }
-  return page === "use" ? how.use : page === "slack" || page === "cli" ? how.docs[page] : undefined;
+  return page === "send" || page === "request"
+    ? how[page]
+    : page === "slack" || page === "cli"
+      ? how.docs[page]
+      : undefined;
 }
 
 export function pageTitle(t: Messages, path: string, lang: Lang): string {

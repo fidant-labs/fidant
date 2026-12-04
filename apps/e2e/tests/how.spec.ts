@@ -121,7 +121,8 @@ test("the docs menu groups the pages, lists the open page's headings and marks t
   const menu = page.getByRole("navigation", { name: "Documentation" });
   for (const [name, href] of [
     ["Introduction", "/how"],
-    ["How to use", "/how/use"],
+    ["Send a file or secret", "/how/send"],
+    ["Request a file or secret", "/how/request"],
     ["Slack", "/how/slack"],
     ["CLI", "/how/cli"],
     ["Overview", "/how/overview"],

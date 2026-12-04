@@ -131,6 +131,7 @@ export const DETAILS = [
     sections: [
       { section: "link", art: "link" },
       { section: "recipients", art: "recipients" },
+      { section: "request" },
     ],
   },
   {
@@ -149,7 +150,7 @@ export type DetailPage = (typeof DETAILS)[number];
 
 /** The pages in the side menu of /how and the pages under it, by English path, in groups. Previous and next follow this order. */
 export const DOCS = {
-  start: ["/how", "/how/use"],
+  start: ["/how", "/how/send", "/how/request"],
   apps: ["/how/slack", "/how/cli"],
   depth: ["/how/overview", ...STEPS.map((step) => `/how/${step.slug}`)],
   details: DETAILS.map((page) => `/how/${page.slug}`),
@@ -157,5 +158,5 @@ export const DOCS = {
 
 /** The docs pages under /how that are no step: how to use Fidant, its Slack app, its command, the steps' overview and the Details pages. */
 export const DOC_PAGE = new RegExp(
-  `^/how/(use|slack|cli|overview|${DETAILS.map((page) => page.slug).join("|")})/?$`,
+  `^/how/(send|request|slack|cli|overview|${DETAILS.map((page) => page.slug).join("|")})/?$`,
 );

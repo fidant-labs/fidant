@@ -15,8 +15,8 @@ const link = "rounded-sm font-medium underline underline-offset-4";
 /** /how, one of its docs pages, or one step of /how with its technical detail when the path names one. */
 export function HowPage({ path }: { path: string }) {
   const page = DOC_PAGE.exec(path)?.[1];
-  if (page === "use") {
-    return <UsePage />;
+  if (page === "send" || page === "request") {
+    return <GuidePage key={page} page={page} />;
   }
   if (page === "slack") {
     return <SlackDocs />;
@@ -81,29 +81,52 @@ function DetailsPage({ page }: { page: DetailPage }) {
     >
       <h1 class={`${display} max-w-3xl text-[2.4rem] leading-[1.05] sm:text-[3.2rem]`}>{title}</h1>
       <p class="mt-6 max-w-2xl text-[1.1rem] text-muted-foreground">{lede}</p>
-      {page.sections.map(({ section, art }) => (
-        <DrawnSection key={section} id={section} art={art} heading={sections[section].heading}>
-          <FullText section={sections[section]} />
+      {page.sections.map((part) => (
+        <DrawnSection
+          key={part.section}
+          id={part.section}
+          art={"art" in part ? part.art : undefined}
+          heading={sections[part.section].heading}
+        >
+          <FullText section={sections[part.section]} />
         </DrawnSection>
       ))}
     </DocsLayout>
   );
 }
 
-/** /how/use: the short version, for someone who just wants to send something. */
-function UsePage() {
-  const { use } = technicalText(useI18n().lang).how;
+/**
+ * /how/send and /how/request: the short versions, for someone who just wants to send something
+ * or ask someone for a file. The request guide links its page and the Details page with the rest.
+ */
+function GuidePage({ page }: { page: "send" | "request" }) {
+  const how = technicalText(useI18n().lang).how;
+  const guide = how[page];
   return (
-    <DocsLayout href="/how/use" headings={use.sections}>
+    <DocsLayout href={`/how/${page}`} headings={guide.sections}>
       <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[3.4rem]`}>
-        {use.title}
+        {guide.title}
       </h1>
-      <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{use.lede}</p>
-      {use.sections.map(({ id, heading, body }) => (
+      <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{guide.lede}</p>
+      {"cta" in guide && (
+        <p class="mt-8">
+          <Link href="/a" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
+            {guide.cta}
+          </Link>
+        </p>
+      )}
+      {guide.sections.map(({ id, heading, body }) => (
         <DrawnSection key={id} id={id} heading={heading}>
           <Paragraphs body={body} />
         </DrawnSection>
       ))}
+      {page === "request" && (
+        <p class="mt-12 border-t border-border pt-8 text-[1.05rem]">
+          <Link href="/how/recipients#request" class={link}>
+            {how.readMoreIn(how.detailPages.recipients.title)}
+          </Link>
+        </p>
+      )}
     </DocsLayout>
   );
 }

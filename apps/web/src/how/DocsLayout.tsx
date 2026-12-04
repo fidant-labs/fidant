@@ -124,7 +124,8 @@ export function DocsLayout({
     }
     const names: Record<string, string> = {
       "/how": h.menu.intro,
-      "/how/use": h.menu.use,
+      "/how/send": h.menu.send,
+      "/how/request": h.menu.request,
       "/how/slack": h.menu.slack,
       "/how/cli": h.menu.cli,
       "/how/overview": h.overview,

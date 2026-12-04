@@ -444,7 +444,8 @@ export const en = {
         depth: "How it works",
         details: "Details",
         intro: "Introduction",
-        use: "How to use",
+        send: "Send a file or secret",
+        request: "Request a file or secret",
         slack: "Slack",
         cli: "CLI",
       },
@@ -516,9 +517,49 @@ export const en = {
           lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
         },
       },
-      /** /how/use: the short version, for someone who just wants to send something. */
-      use: {
-        title: "How to use Fidant",
+      /** /how/request: how to ask someone for a file on the Ask for a file page (/a). */
+      request: {
+        title: "Request a file or secret",
+        lede: "Make a link that asks someone to send you a file, for example from a CI job, and wait for it with the page open. Nothing we have released answers a request yet: the fidant command will.",
+        cta: "Ask for a file",
+        sections: [
+          {
+            id: "make",
+            heading: "Make a request link",
+            body: [
+              "Open Ask for a file. The page makes a request link and waits on it.",
+              "The part after the # sign holds only a public key, so the request link holds no secret.",
+            ],
+          },
+          {
+            id: "give",
+            heading: "Give it to the sender",
+            body: [
+              "Send the request link to whoever should send you the file.",
+              "Anyone who has the link can send you a file of their own, and the first sender to connect learns your IP addresses and that your page is open. Download and Show still need your click.",
+            ],
+          },
+          {
+            id: "open",
+            heading: "Keep the tab open",
+            body: [
+              "The request lives only in the tab. Closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
+              "Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
+            ],
+          },
+          {
+            id: "check",
+            heading: "Check who answered",
+            body: [
+              "A sending job can give you a fingerprint of its key. Paste it into the page: until it matches the sender the page is connected to, Download and Show stay off.",
+              "The name the sender gives itself isn't verified.",
+            ],
+          },
+        ],
+      },
+      /** /how/send: the short version, for someone who just wants to send something. */
+      send: {
+        title: "Send a file or secret",
         lede: "Send a file or a secret in three steps. No account, and nothing is uploaded.",
         sections: [
           {

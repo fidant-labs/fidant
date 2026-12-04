@@ -441,7 +441,8 @@ export const sv: { technical: Technical } = {
         depth: "Så fungerar det",
         details: "Detaljer",
         intro: "Introduktion",
-        use: "Så använder du det",
+        send: "Skicka en fil eller hemlighet",
+        request: "Be om en fil eller hemlighet",
         slack: "Slack",
         cli: "CLI",
       },
@@ -510,8 +511,48 @@ export const sv: { technical: Technical } = {
           lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
         },
       },
-      use: {
-        title: "Så använder du Fidant",
+      /** /how/request: how to ask someone for a file on the Ask for a file page (/a). */
+      request: {
+        title: "Be om en fil eller hemlighet",
+        lede: "Gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb, och vänta på den med sidan öppen. Inget vi har släppt svarar på en förfrågan ännu: kommandot fidant kommer att göra det.",
+        cta: "Be om en fil",
+        sections: [
+          {
+            id: "make",
+            heading: "Gör en förfrågningslänk",
+            body: [
+              "Öppna Be om en fil. Sidan gör en förfrågningslänk och väntar på den.",
+              "Delen efter tecknet # innehåller bara en publik nyckel, så förfrågningslänken innehåller ingen hemlighet.",
+            ],
+          },
+          {
+            id: "give",
+            heading: "Ge den till avsändaren",
+            body: [
+              "Skicka förfrågningslänken till den som ska skicka filen till dig.",
+              "Den som har länken kan skicka en egen fil till dig, och den första avsändaren som ansluter får veta dina IP-adresser och att din sida är öppen. Ladda ner och Visa kräver fortfarande ditt klick.",
+            ],
+          },
+          {
+            id: "open",
+            heading: "Håll fliken öppen",
+            body: [
+              "Förfrågan finns bara i fliken. Om du stänger eller laddar om den upphör förfrågan, och likaså om webbläsaren söver fliken i bakgrunden.",
+              "När filen eller hemligheten har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
+            ],
+          },
+          {
+            id: "check",
+            heading: "Kontrollera vem som svarade",
+            body: [
+              "Ett avsändarjobb kan ge dig ett fingeravtryck för sin nyckel. Klistra in det på sidan: tills det stämmer med avsändaren som sidan är ansluten till är Ladda ner och Visa avstängda.",
+              "Namnet som avsändaren ger sig själv är inte kontrollerat.",
+            ],
+          },
+        ],
+      },
+      send: {
+        title: "Skicka en fil eller hemlighet",
         lede: "Skicka en fil eller en hemlighet i tre steg. Inget konto, och inget laddas upp.",
         sections: [
           {

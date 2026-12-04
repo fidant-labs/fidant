@@ -55,7 +55,14 @@ test("pageUrl gives /send its file mode address and names the secret page in Swe
 });
 
 test("the /how pages preload the technical text, and no other page does", () => {
-  for (const path of ["/how", "/how/link", "/how/traces", "/how/cli", "/how/use"]) {
+  for (const path of [
+    "/how",
+    "/how/link",
+    "/how/traces",
+    "/how/cli",
+    "/how/send",
+    "/how/request",
+  ]) {
     assert.equal(usesTechnicalText(path), true, path);
   }
   for (const path of [
@@ -86,7 +93,8 @@ test("only the pages that need a part of the technical text name it", () => {
   for (const path of [
     "/how",
     "/how/encryption",
-    "/how/use",
+    "/how/send",
+    "/how/request",
     "/how/slack",
     "/how/clix",
     "/apps/cli",
