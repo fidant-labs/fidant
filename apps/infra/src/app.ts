@@ -23,6 +23,7 @@ import { DnssecStack } from "./dnssec.ts";
 import { OrgStack } from "./org.ts";
 import { PagesBucketStack, PagesStack } from "./pages.ts";
 import { SignalStack } from "./signal.ts";
+import { WatchStack } from "./watch.ts";
 
 export function addStacks(app: App, env: Record<string, string | undefined>): void {
   const account = env.CDK_DEFAULT_ACCOUNT;
@@ -86,6 +87,11 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
       orgId: env.FIDANT_ORG_ID,
       accounts: [dnsAccount, pocAccount],
     });
+    new WatchStack(app, "FidantWatch", {
+      env: { account, region: "eu-north-1" },
+      orgId: env.FIDANT_ORG_ID,
+      alertEmail,
+    });
   } else {
     throw new Error(
       `Account ${account} is neither FIDANT_DNS_ACCOUNT nor FIDANT_POC_ACCOUNT, nor FIDANT_MGMT_ACCOUNT with FIDANT_ORG_ID set.`,
@@ -93,7 +99,12 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
   }
 
   for (const stack of app.node.children) {
-    if (stack instanceof Stack && !(stack instanceof CiStack) && !(stack instanceof OrgStack)) {
+    if (
+      stack instanceof Stack &&
+      !(stack instanceof CiStack) &&
+      !(stack instanceof OrgStack) &&
+      !(stack instanceof WatchStack)
+    ) {
       iam.PermissionsBoundary.of(stack).apply(
         iam.ManagedPolicy.fromManagedPolicyArn(
           stack,
