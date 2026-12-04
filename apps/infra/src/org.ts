@@ -24,6 +24,19 @@ export class OrgStack extends Stack {
       Resource: "*",
       Condition: condition,
     });
+    const actions = [
+      "sts:AssumeRole",
+      "sts:DecodeAuthorizationMessage",
+      "sts:GetAccessKeyInfo",
+      "sts:GetFederationToken",
+      "sts:GetServiceBearerToken",
+      "sts:GetSessionToken",
+      "sts:SetContext",
+      "s3:*",
+      "kms:*",
+      "secretsmanager:*",
+      "ecr:*",
+    ];
     new CfnPolicy(this, "IdentityPerimeter", {
       name: "fidant-identity-perimeter",
       type: "RESOURCE_CONTROL_POLICY",
@@ -31,31 +44,29 @@ export class OrgStack extends Stack {
       content: {
         Version: "2012-10-17",
         Statement: [
-          deny(
-            "R1",
-            [
-              "sts:AssumeRole",
-              "sts:DecodeAuthorizationMessage",
-              "sts:GetAccessKeyInfo",
-              "sts:GetFederationToken",
-              "sts:GetServiceBearerToken",
-              "sts:GetSessionToken",
-              "sts:SetContext",
-              "s3:*",
-              "kms:*",
-              "secretsmanager:*",
-              "ecr:*",
-            ],
-            {
-              StringNotEqualsIfExists: { "aws:PrincipalOrgID": props.orgId },
-              BoolIfExists: { "aws:PrincipalIsAWSService": "false" },
-            },
-          ),
+          deny("R1", actions, {
+            StringNotEqualsIfExists: { "aws:PrincipalOrgID": props.orgId },
+            BoolIfExists: { "aws:PrincipalIsAWSService": "false" },
+          }),
           deny("R2", "sts:AssumeRoleWithWebIdentity", {
             StringNotEquals: { [sub]: [deploySubject, releaseSubject] },
             Null: { [sub]: "false" },
           }),
           deny("R3", "sts:AssumeRoleWithWebIdentity", { Null: { [sub]: "true" } }),
+          deny("R4", actions, {
+            StringNotEqualsIfExists: { "aws:SourceOrgID": props.orgId },
+            Null: { "aws:SourceAccount": "false" },
+            Bool: { "aws:PrincipalIsAWSService": "true" },
+          }),
+          deny("R5", "s3:*", {
+            Bool: { "aws:PrincipalIsAWSService": "true" },
+            ArnLike: { "aws:SourceArn": "arn:aws:cloudfront::*:distribution/*" },
+            ArnNotLike: {
+              "aws:SourceArn": props.accounts.map(
+                (account) => `arn:aws:cloudfront::${account}:distribution/*`,
+              ),
+            },
+          }),
         ],
       },
     });
