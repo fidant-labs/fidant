@@ -612,4 +612,5 @@ test("compacting drops indentation, blank lines and whole-line comments and keep
 test("compacting refuses a string or template literal that runs onto the next line", () => {
   assert.throws(() => compactEdge("const a = `x\n  y`;"), /line 1/);
   assert.throws(() => compactEdge('const a = "x\\\n  y";'), /line 1/);
+  assert.throws(() => compactEdge('const a = "x\\\r\n  y";'), /carriage return/);
 });
