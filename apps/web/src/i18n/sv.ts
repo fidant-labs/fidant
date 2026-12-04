@@ -105,7 +105,7 @@ export const sv: { technical: Technical } = {
         heading: "Länken",
         body: [
           "För varje mottagare skapar avsändarens webbläsare en länk av formen https://fidant.se/r/<länk-ID>#<hemlighet>. Länk-ID:t är 16 slumpmässiga byte och hemligheten 32 slumpmässiga byte, båda från webbläsarens kryptografiska slumptalsgenerator.",
-          'Länk-ID:t är bara ett namn på länken: vår server använder det för att koppla ihop avsändaren med mottagaren, och CDN:et ser det i adressen till mottagarens sida. Hemligheten står i fragmentet, delen efter #, som webbläsare inte skickar till servrar när de öppnar adressen. Webbplatsen säger också åt webbläsare att inte skicka sidans adress vidare till andra webbplatser. Appen skickar aldrig hemligheten någonstans, om du inte klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, som skickar länken till Slack. Annars tar den bara fram nycklar ur hemligheten och håller mottagarsidans första adress, med hemligheten, i minnet. Det gör att fältet "Gå tillbaka" kan föra dig tillbaka till en överföring som inte är klar. Länken i fältet har bara sökvägen; när du följer den hamnar hemligheten i adressfältet igen.',
+          'Länk-ID:t är bara ett namn på länken: vår server använder det för att koppla ihop avsändaren med mottagaren, och CDN:et ser det i adressen till mottagarens sida. Hemligheten står i fragmentet, delen efter #, som webbläsare inte skickar till servrar när de öppnar adressen. Webbplatsen säger också åt webbläsare att inte skicka sidans adress vidare till andra webbplatser. Appen skickar aldrig hemligheten någonstans, om du inte klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, som skickar länken till Slack, eller ”Posta i Mattermost” på en sida som öppnats från vårt Mattermost-tilläggs kommandon, som öppnar tilläggets sida på din Mattermost-server med länken efter #, så att den sidan postar den. Annars tar den bara fram nycklar ur hemligheten och håller mottagarsidans första adress, med hemligheten, i minnet. Det gör att fältet "Gå tillbaka" kan föra dig tillbaka till en överföring som inte är klar. Länken i fältet har bara sökvägen; när du följer den hamnar hemligheten i adressfältet igen.',
           "Varje mottagare får ett eget länk-ID och en egen hemlighet, så en mottagares länk säger ingenting om någon annans.",
         ],
       },
@@ -223,6 +223,13 @@ export const sv: { technical: Technical } = {
           "Slack skickar också användarens, kanalens och arbetsytans namn och id, och det som skrevs efter kommandot. En hemlighet, ett filnamn eller en länk som skrivs där av misstag når vår lastbalanserare och server i Slacks anrop. Servern använder, loggar eller skickar aldrig tillbaka den, men Slack sparar den, så svaret säger att man aldrig ska skriva något sådant där.",
           "När sidan öppnas från svaret kontrollerar den signaturen med vår servers publika nyckel, att länken är yngre än 30 minuter och att Slacks adress ligger på hooks.slack.com. Sedan skapar du en länk till kanalen för varje person som ska få den, och varje länks kort erbjuder ”Posta i #kanal”, med kanalens och arbetsytans namn, om inte kanalen heter directmessage, namnet som Slack ger ett direktmeddelande, eller privategroup, namnet som Slack enligt uppgift ger vissa privata kanaler, eftersom de namnen inte säger vart inlägget skulle gå. Då kopierar du länken i stället. Knappen skickar länken, efter en rad som nämner dig och en rad om att den fungerar en gång och bara medan din sida är öppen, från din webbläsare direkt till Slack, som postar den i konversationen för alla där. Inlägget går aldrig via våra servrar, men Slack sparar det, med nyckeln. Aldrig filen, dess namn eller hemligheten: de lämnar din webbläsare bara krypterade. Slack tar emot fem inlägg per kommando inom 30 minuter, så efter det, eller när ett inlägg misslyckas, erbjuder kortet bara kopiering.",
           "Vem som helst kan lägga till appen i en arbetsyta från fidant.se/sv/appar/slack. Appen finns inte i Slacks Marketplace, så Slack visar ”App not approved by Slack”. När du har tillåtit den skickar Slack din webbläsare till vår server med en engångskod, och webbläsarens historik kan spara den adressen. Vår server skickar tillbaka koden till Slack en gång, med appens egen hemlighet, för att göra klart installationen. Det är det enda anrop våra servrar gör till Slack. Slack svarar med en token för arbetsytan, arbetsytans namn och ID (och dess enterprises, i Enterprise Grid), Slack-användar-ID:t för den som lade till appen, bot-användarens ID och appens ID. Vår server läser inget av det utom om installationen lyckades, och kastar allt utan att använda, spara eller logga det, så vi sparar ingen Slack-token. Vår server loggar bara om appen lades till, och skickar sedan din webbläsare till en sida som säger det. Slack sparar vem som lade till appen i vilken arbetsyta, och när.",
+        ],
+      },
+      mattermost: {
+        heading: "Att börja i Mattermost",
+        body: [
+          "Vårt Mattermost-tillägg körs på din organisations egen Mattermost-server, där en administratör installerar det, och har samma tre kommandon som vår Slack-app. Det svarar inne i den servern och skickar inget till oss om vem som använde det, var eller när. Svaret, som bara du ser, länkar till sidan med serverns adress, en token, tiden och kanalens namn efter tecknet #. Inget signerar dem, så sidan visar serverns namn på knappen, och det är det du kontrollerar. Webbläsare skickar aldrig den delen till oss, men adressfältet och historiken sparar den.",
+          "När sidan öppnas från svaret kontrollerar den att serverns adress börjar med https:, att länken är yngre än 30 minuter och att den namnger en kanal. I ett direkt- eller gruppmeddelande namnger den ingen, så då kopierar du länken i stället. Varje länks kort erbjuder sedan ”Posta i Mattermost”, med kanalens och serverns namn, som öppnar tilläggets sida på den servern i en ny flik, med länken, nyckeln också, efter tecknet #. Den sidan, inloggad som du, låter tillägget posta länken, efter en rad om att den fungerar en gång och bara medan din sida är öppen, i konversationen som kommandot kom från, under ditt namn. Inlägget går aldrig via våra servrar, men din Mattermost-server sparar det, med nyckeln. Aldrig filen, dess namn eller hemligheten: de lämnar din webbläsare bara krypterade. Din sida kan inte se om inlägget lyckades: tilläggets flik säger det. Efter fem inlägg per kommando, eller 30 minuter, erbjuder kortet bara kopiering.",
         ],
       },
       command: {
@@ -459,6 +466,8 @@ export const sv: { technical: Technical } = {
           options: {
             self: "Jag skickar den själv",
             slack: "Jag postar den i Slack från sidan som vårt Slack-kommando öppnade",
+            mattermost:
+              "Jag postar den i Mattermost från sidan som vårt Mattermost-kommando öppnade",
           },
         },
         route: {
@@ -480,7 +489,7 @@ export const sv: { technical: Technical } = {
           name: "Din webbläsare",
           kept: "Mest tills du stänger fliken",
           never:
-            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över (se /sv/appar/cli).",
+            "Fidant själv sparar ingen hemlighet, länk eller nyckel på din enhet, och ingen fil, utom den kopia som en webbläsare kan spara av en stor fil som kommandot fidant lämnar över (se /sv/appar/cli). En flik som ”Posta i Mattermost” öppnar har länken i sin adress, som webbläsarens historik kan spara.",
           lines: [
             [
               "",
@@ -492,11 +501,15 @@ export const sv: { technical: Technical } = {
             ],
             [
               "",
-              "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet men kan innehålla kanalen, arbetsytan och ditt användar-id i Slack, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
+              "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet men kan innehålla kanalen, arbetsytan och ditt användar-id i Slack, eller din Mattermost-servers adress, en token som kan posta där som du och kanalens namn, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
             ],
             [
               "slack",
               "Varje inlägg med ”Posta i #kanal” skickar länken, nyckeln också, med en rad som nämner dig, från den här fliken direkt till Slack, aldrig till våra servrar, vilket ger Slack din IP-adress, dina webbläsaruppgifter och tiden. Fliken räknar inläggen i sitt minne tills du stänger den.",
+            ],
+            [
+              "mattermost",
+              "Varje ”Posta i Mattermost” öppnar vårt tilläggs sida på din Mattermost-server i en ny flik, med länken, nyckeln också, efter #, aldrig via våra servrar. Den nya flikens adress innehåller nyckeln tills tillägget har postat, och webbläsarens historik kan spara den. Den fliken ger din Mattermost-server din IP-adress, dina webbläsaruppgifter och tiden, och skickar din sessionscookie. Den här fliken räknar sidorna den har öppnat i sitt minne tills du stänger den.",
             ],
             [
               "",
@@ -562,6 +575,21 @@ export const sv: { technical: Technical } = {
             [
               "",
               "Om någon lade till vår Slack-app i arbetsytan från fidant.se: vem som lade till den, i vilken arbetsyta och när, och den token som Slack skapade för den. Slack ser också vår servers adress och tiden när den gör klart installationen.",
+            ],
+          ],
+        },
+        mattermost: {
+          name: "Din Mattermost-server",
+          kept: "Så länge den servern sparar det",
+          never: "Din fil, dess namn eller hemligheten: vårt tillägg får dem aldrig.",
+          lines: [
+            [
+              "",
+              "Om du började med ett av vårt Mattermost-tilläggs kommandon: vem som körde det, i vilken konversation och när, det som skrevs efter det, och svaret, som bara du ser, med länken till Skicka-sidan. Tillägget sparar svarets token i 30 minuter, med ditt användar-id, konversationens id:n och id:n för länkarna det har postat, aldrig en nyckel. Vi har inte testat än om servern hämtar en förhandsvisning av svarets länk från oss.",
+            ],
+            [
+              "mattermost",
+              "Tilläggssidans anrop, med länken, nyckeln också, och sedan inlägget: länken, nyckeln också, efter en rad om att den fungerar en gång och bara medan din sida är öppen, under ditt namn i konversationen för alla där, även efter leveransen, när länken inte längre fungerar.",
             ],
           ],
         },

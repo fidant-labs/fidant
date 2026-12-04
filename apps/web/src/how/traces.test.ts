@@ -53,12 +53,14 @@ test("each path shows exactly the places it uses", () => {
       assert.ok(used(id), `${path}: ${id}`);
     }
     assert.equal(used("channel"), choice.link === "self", `${path}: channel`);
-    const self = tracesFor(places.slack.lines, { ...choice, link: "self" }).length;
-    assert.equal(
-      tracesFor(places.slack.lines, choice).length > self,
-      choice.link === "slack",
-      `${path}: slack`,
-    );
+    for (const chat of ["slack", "mattermost"] as const) {
+      const self = tracesFor(places[chat].lines, { ...choice, link: "self" }).length;
+      assert.equal(
+        tracesFor(places[chat].lines, choice).length > self,
+        choice.link === chat,
+        `${path}: ${chat}`,
+      );
+    }
   }
 });
 
@@ -75,5 +77,23 @@ test("a posted path says the post mentions the sender, and the server's line tha
     }
     const server = tracesFor(at.server.lines, posted).filter((text) => text.includes(userId));
     assert.equal(server.length, 1, `server: ${userId}`);
+  }
+});
+
+test("a path posted into Mattermost says the key is in the plugin tab's address, and adds no Slack line", () => {
+  const posted: Choice = { what: "file", link: "mattermost", route: "relay" };
+  for (const [texts, address] of [
+    [en, "The new tab's address holds the key"],
+    [sv, "Den nya flikens adress innehåller nyckeln"],
+  ] as const) {
+    const { places: at } = texts.technical.explorer;
+    assert.equal(
+      tracesFor(at.sender.lines, posted).filter((text) => text.includes(address)).length,
+      1,
+    );
+    assert.equal(
+      tracesFor(at.slack.lines, posted).length,
+      tracesFor(at.slack.lines, { ...posted, link: "self" }).length,
+    );
   }
 });

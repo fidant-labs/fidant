@@ -108,7 +108,7 @@ export const en = {
         heading: "The link",
         body: [
           "For each recipient, the sender's browser creates a link of the form https://fidant.se/r/<link ID>#<secret>. The link ID is 16 random bytes and the secret 32 random bytes, both from the browser's cryptographic random number generator.",
-          "The link ID only names the link: our server uses it to pair the sender with the recipient, and the CDN sees it in the address of the recipient's page. The secret is in the fragment, the part after #, which browsers don't send to servers when they open the address. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere, unless you click “Post in #channel” on a page opened from one of our Slack commands, which sends the link to Slack. Otherwise it only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
+          "The link ID only names the link: our server uses it to pair the sender with the recipient, and the CDN sees it in the address of the recipient's page. The secret is in the fragment, the part after #, which browsers don't send to servers when they open the address. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere, unless you click “Post in #channel” on a page opened from one of our Slack commands, which sends the link to Slack, or “Post in Mattermost” on a page opened from our Mattermost plugin's commands, which opens the plugin's page on your Mattermost server with the link after the #, for that page to post it. Otherwise it only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
           "Every recipient gets their own link ID and secret, so one recipient's link says nothing about another's.",
         ],
       },
@@ -226,6 +226,13 @@ export const en = {
           "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
           "When the page opens from the reply, it checks the signature with our server's public key, that the link is less than 30 minutes old and that Slack's address is on hooks.slack.com. You then create a link for the channel for each person who should get it, and each link's card offers “Post in #channel”, naming the channel and the workspace, unless the channel's name is directmessage, the name Slack gives a direct message, or privategroup, the name Slack is reported to give some private channels, because those names don't tell you where the post would go. Then you copy the link instead. The button sends that link, after a line that mentions you and a line saying it works once and only while your page is open, from your browser straight to Slack, which posts it in the conversation for everyone there. The post never passes through our servers, but Slack keeps it, key included. Never the file, its name or the secret: they leave your browser only encrypted. Slack takes five posts per command within 30 minutes, so after that, or when a post fails, the card offers copying only.",
           "Anyone can add the app to a workspace from fidant.se/apps/slack. The app isn't listed in Slack's Marketplace, so Slack shows “App not approved by Slack”. After you allow it, Slack sends your browser to our server with a one-time code, and your browser's history can keep that address. Our server sends the code back to Slack once, with the app's own secret, to finish the install. This is the only call our servers make to Slack. Slack answers with a token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. Our server reads none of it except whether the install worked, and drops all of it without using, keeping or logging it, so we keep no Slack token. Our server logs only whether the app was added, and then sends your browser to a page that says so. Slack keeps who added the app to which workspace, and when.",
+        ],
+      },
+      mattermost: {
+        heading: "Starting from Mattermost",
+        body: [
+          "Our Mattermost plugin runs on your organisation's own Mattermost server, where an admin installs it, and has the same three commands as our Slack app. It answers inside that server and sends us nothing about who used it, where or when. Its reply, which only you see, links to the page with the server's address, a token, the time and the channel's name after the # sign. Nothing signs them, so the page shows the server's name on its button, which is what you check. Browsers never send that part to us, but the address bar and history keep it.",
+          "When the page opens from the reply, it checks that the server's address starts with https:, that the link is less than 30 minutes old and that it names a channel. In a direct or group message it names none, so you copy the link instead. Each link's card then offers “Post in Mattermost”, naming the channel and the server, which opens the plugin's page on that server in a new tab, with the link, key included, after the # sign. That page, signed in as you, has the plugin post the link, after a line saying it works once and only while your page is open, into the conversation the command came from, under your name. The post never passes through our servers, but your Mattermost server keeps it, key included. Never the file, its name or the secret: they leave your browser only encrypted. Your page can't see whether the post worked: the plugin's tab says so. After five posts per command, or 30 minutes, the card offers copying only.",
         ],
       },
       command: {
@@ -462,6 +469,7 @@ export const en = {
           options: {
             self: "I pass it on myself",
             slack: "I post it into Slack from the page our Slack command opened",
+            mattermost: "I post it into Mattermost from the page our Mattermost command opened",
           },
         },
         route: {
@@ -483,7 +491,7 @@ export const en = {
           name: "Your browser",
           kept: "Mostly until you close the tab",
           never:
-            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /apps/cli).",
+            "Fidant itself saves no secret, link or key on your device, and no file, except the copy a browser may keep of a large file the fidant command hands it (see /apps/cli). A tab that “Post in Mattermost” opens has the link in its address, which the browser's history can keep.",
           lines: [
             [
               "",
@@ -495,11 +503,15 @@ export const en = {
             ],
             [
               "",
-              "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key to your file or secret but can hold the channel, the workspace and your Slack user ID, in this tab's memory until you close it, and in the browser's history until you clear it.",
+              "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key to your file or secret but can hold the channel, the workspace and your Slack user ID, or your Mattermost server's address, a token that can post there as you and the channel's name, in this tab's memory until you close it, and in the browser's history until you clear it.",
             ],
             [
               "slack",
               "Each post with “Post in #channel” sends the link, key included, with a line that mentions you, from this tab straight to Slack, never to our servers, which gives Slack your IP address, browser details and the time. The tab counts the posts in its memory until you close it.",
+            ],
+            [
+              "mattermost",
+              "Each “Post in Mattermost” opens our plugin's page on your Mattermost server in a new tab, with the link, key included, after the #, never through our servers. The new tab's address holds the key until the plugin has posted, and the browser's history can keep it. That tab tells your Mattermost server your IP address, browser details and the time, and sends your session cookie. This tab counts the pages it opened in its memory until you close it.",
             ],
             [
               "",
@@ -568,6 +580,21 @@ export const en = {
             [
               "",
               "If someone added our Slack app to the workspace from fidant.se: who added it, to which workspace and when, and the token Slack made for it. Slack also sees our server's address and the time when it finishes the install.",
+            ],
+          ],
+        },
+        mattermost: {
+          name: "Your Mattermost server",
+          kept: "As long as that server keeps it",
+          never: "Your file, its name or the secret: our plugin never gets them.",
+          lines: [
+            [
+              "",
+              "If you started from one of our Mattermost plugin's commands: who ran it, in which conversation and when, whatever was typed after it, and the reply, which only you see, with the link to the send page. The plugin keeps the reply's token for 30 minutes, with your user ID, the conversation's IDs and the IDs of the links it posted, never a key. We haven't tested yet whether the server fetches a preview of the reply's link from us.",
+            ],
+            [
+              "mattermost",
+              "The plugin page's request, with the link, key included, and then the post: the link, key included, after a line saying it works once and only while your page is open, under your name in the conversation for everyone in it, also after delivery, when the link no longer works.",
             ],
           ],
         },
