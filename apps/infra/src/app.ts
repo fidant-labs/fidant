@@ -20,6 +20,7 @@ import {
 } from "./config.ts";
 import { DnsStack } from "./dns.ts";
 import { DnssecStack } from "./dnssec.ts";
+import { OrgStack } from "./org.ts";
 import { PagesBucketStack, PagesStack } from "./pages.ts";
 import { SignalStack } from "./signal.ts";
 
@@ -79,8 +80,16 @@ export function addStacks(app: App, env: Record<string, string | undefined>): vo
         relayMasterGeneration,
       });
     }
+  } else if (account === env.FIDANT_MGMT_ACCOUNT && env.FIDANT_ORG_ID) {
+    new OrgStack(app, "FidantOrg", {
+      env: { account, region: "eu-north-1" },
+      orgId: env.FIDANT_ORG_ID,
+      accounts: [dnsAccount, pocAccount],
+    });
   } else {
-    throw new Error(`Account ${account} is neither FIDANT_DNS_ACCOUNT nor FIDANT_POC_ACCOUNT.`);
+    throw new Error(
+      `Account ${account} is neither FIDANT_DNS_ACCOUNT nor FIDANT_POC_ACCOUNT, nor FIDANT_MGMT_ACCOUNT with FIDANT_ORG_ID set.`,
+    );
   }
 
   for (const stack of app.node.children) {
