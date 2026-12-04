@@ -23,6 +23,7 @@ import {
   hostedZoneIds,
   pageTargets,
   relayAddresses,
+  relayCapRoleName,
   relayMasterGeneration,
   relayName,
   relays,
@@ -2128,6 +2129,29 @@ test("the relay cap may only read instance metrics, set the relay box's ports, a
   assert.equal(statements[2].Effect, "Allow");
   const resource = statements[2].Resource["Fn::Join"];
   assert.match(resource[1].at(-1), /:parameter\/fidant\/relay-cap$/);
+});
+
+test("the relay cap runs as the role relayCapRoleName, which FidantWatch's box ports watch leaves out and which no name the boundary keeps deploy jobs from writing covers", () => {
+  const box = appBox();
+  const roles = Object.entries(box.findResources("AWS::IAM::Role")).filter(([id]) =>
+    id.startsWith("RelayCap"),
+  );
+  assert.deepEqual(
+    roles.map(([, role]) => role.Properties.RoleName),
+    [relayCapRoleName],
+  );
+  const boundary = Object.values(
+    ciTemplate(pocAccount).findResources("AWS::IAM::ManagedPolicy", {
+      Properties: { ManagedPolicyName: "fidant-deploy-boundary" },
+    }),
+  )[0]?.Properties.PolicyDocument;
+  const protectedRoles = [...JSON.stringify(boundary).matchAll(/:role\/([^"]+)/g)].map(
+    ([, name]) => new RegExp(`^${(name ?? "").replaceAll("*", ".*")}$`, "i"),
+  );
+  assert.ok(protectedRoles.length >= 2);
+  for (const name of protectedRoles) {
+    assert.doesNotMatch(relayCapRoleName, name);
+  }
 });
 
 function loggedMetric(line: string) {

@@ -317,6 +317,10 @@ export const traces: TracesText = {
           ],
           [
             "",
+            "AWS:s loggar över de anrop vi gör till dess tjänster registrerar varje gång summorna sparas och behåller det i 90 dagar. AWS säger inte om loggarna också innehåller själva summorna, så vi utgår från att de gör det.",
+          ],
+          [
+            "",
             "Månadens summa som den såg ut var 5:e minut, i 63 dagar, och varje timme, i 15 månader. Mätningens egen logg sparar den i 30 dagar.",
           ],
           [

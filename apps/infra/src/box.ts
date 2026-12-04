@@ -20,6 +20,7 @@ import {
   imageRepository,
   mailDomain,
   overageUsdPerGb,
+  relayCapRoleName,
   relayOverageBudgetUsd,
   relays,
   requestAddress,
@@ -81,6 +82,7 @@ export class BoxStack extends Stack {
         STATUS_URL: `https://${signalName(signals[0]?.id ?? "")}/relay-status`,
       },
     });
+    (fn.role?.node.defaultChild as iam.CfnRole).roleName = relayCapRoleName;
     fn.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["lightsail:GetInstanceMetricData"],
