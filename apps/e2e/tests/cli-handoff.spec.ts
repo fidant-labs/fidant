@@ -428,6 +428,7 @@ test.describe("in a Swedish browser", () => {
     canary,
     baseURL,
     loopback,
+    observed,
     browserName,
   }) => {
     test.skip(browserName === "webkit", "WebKit blocks the fetch (0048)");
@@ -452,6 +453,12 @@ test.describe("in a Swedish browser", () => {
       );
       // The page holds the file until it closes.
       await expect.poll(command.output).toContain(handedLine);
+      // The demo's checks need a signaling frame each way, which a page closed too soon never sends.
+      const framed = async () => {
+        const types = new Set((await observed("sender").records()).map((record) => record.type));
+        return types.has("frame-sent") && types.has("frame-received");
+      };
+      await expect.poll(framed, "the page's signaling frames").toBe(true);
       const closing = sender.close();
       const ended = await exitWithin(command.exited, 5_000);
       await closing;
