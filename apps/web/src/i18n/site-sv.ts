@@ -286,6 +286,19 @@ export const sv: Messages = {
       "Skicka en fil till dig själv, öppna länken på mobilen och se den komma fram. Det tar ungefär en minut.",
     tryCta: "Skicka en fil till dig själv",
     trySecret: "Eller dela en hemlighet",
+    appsHeading: "Även från Slack och terminalen",
+    apps: [
+      [
+        "Slack",
+        "Börja skicka eller dela en hemlighet från en konversation i Slack.",
+        "/apps/slack",
+      ],
+      [
+        "Kommandot fidant",
+        "Skicka en fil eller en hemlighet från en terminal på din egen dator.",
+        "/apps/cli",
+      ],
+    ],
   },
   how: {
     title: "Så fungerar det",

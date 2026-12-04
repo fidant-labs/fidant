@@ -133,26 +133,37 @@ export function logCaptures(file: string, slice: LogSlice): Capture[] {
 export const linkPlaceholder = "<link>";
 
 /**
+ * What replaces every copy of a `--to` name in a command's output (decision 0079), or of the
+ * file's name on the menu's screen.
+ */
+export const namePlaceholder = "<name>";
+
+/**
  * One capture per line of a command's output, at points such as `command stdout:1` and
  * `command stderr:3`, after `prefix`. The command prints each link on stdout once (decisions 0041
  * and 0070), so the first exact copy of each of `links` there is replaced with `linkPlaceholder`
  * before the scan. A second copy, or a link's secret on its own anywhere, is still found. stderr
- * is never masked.
+ * is never masked for links. The command writes its `--to` names to stdout and stderr, and only
+ * there (decisions 0070 and 0079), so every copy of each of `names` is replaced with
+ * `namePlaceholder` in both, after the links. A watched name then fails the check anywhere else.
  * A final newline ends the last line rather than starting an empty one.
  */
 export function commandOutputCaptures(
   prefix: string,
   output: { stdout: string; stderr: string },
   links?: string | readonly string[],
+  names: readonly string[] = [],
 ): Capture[] {
   const masked = typeof links === "string" ? [links] : (links ?? []);
-  const stdout = masked.reduce(
+  const linked = masked.reduce(
     (text, link) => (link ? text.replace(link, () => linkPlaceholder) : text),
     output.stdout,
   );
+  const unnamed = (text: string) =>
+    names.reduce((out, name) => (name ? out.replaceAll(name, () => namePlaceholder) : out), text);
   return [
-    ...outputLines(`${prefix} stdout`, stdout),
-    ...outputLines(`${prefix} stderr`, output.stderr),
+    ...outputLines(`${prefix} stdout`, unnamed(linked)),
+    ...outputLines(`${prefix} stderr`, unnamed(output.stderr)),
   ];
 }
 
@@ -165,9 +176,6 @@ function outputLines(point: string, text: string): Capture[] {
     .split("\n")
     .map((line, index) => ({ point: `${point}:${index + 1}`, bytes: Buffer.from(line) }));
 }
-
-/** What replaces each copy of the file's name on the menu's screen. */
-export const namePlaceholder = "<name>";
 
 const enterScreen = "\x1b[?1049h";
 const leaveScreen = "\x1b[?1049l";
@@ -182,7 +190,7 @@ const leaveScreen = "\x1b[?1049l";
  * shown link is still found. Outside it, the scrollback (the summary written after the menu) is
  * masked not at all: 0041 says it holds names and outcomes, never a link. The command's stderr is
  * not in `transcript`: the harness keeps it out of the terminal (src/terminal.ts), and a spec scans
- * it with nothing masked, as `commandOutputCaptures` scans it (decision 0049).
+ * it with no link masked, as `commandOutputCaptures` scans it (decisions 0049 and 0079).
  * A transcript whose last switch enters the alternate screen, as when the menu was killed, counts
  * the rest as the screen.
  *

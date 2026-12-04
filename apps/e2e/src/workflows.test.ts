@@ -204,8 +204,8 @@ test("every upload of the e2e observations leaves out saved mail, whose links ca
   }
   assert.equal(
     uploads,
-    3,
-    "ci.yml's e2e-group and e2e-networks matrix jobs and nightly.yml's legs, one step each",
+    4,
+    "ci.yml's e2e-group and e2e-networks matrix jobs, its command-compat job and nightly.yml's legs, one step each",
   );
 });
 
