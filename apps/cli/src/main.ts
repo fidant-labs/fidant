@@ -379,8 +379,7 @@ if (sending) {
   let sender: import("./sender.ts").SenderSeams | undefined;
   if (testHooks) {
     const { testSeams } = await import("./test-hooks.ts");
-    const { NodeRTC } = await import("./rtc.ts");
-    sender = testSeams(testHooks, NodeRTC);
+    sender = testSeams(testHooks);
   }
   if (menuOpen) {
     const { runMenu } = await import("./menu.ts");
