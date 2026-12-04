@@ -801,7 +801,7 @@ A `join` from the Ask for a file page, which waits for its sender, logs `parked`
 
 ## Asking for a file
 
-`apps/web/src/ask/AskPage.tsx`, `apps/web/src/receive/ReceivePage.tsx`, `apps/web/src/lib/request-pin.ts`, `apps/web/src/lib/receive-guards.ts`, `packages/transfer/src/request.ts`, `apps/cli/src/send.ts`, `apps/web/src/send/SendPage.tsx`, `docs/decisions/0063-send-from-ci.md`, `docs/decisions/0071-request-links-in-the-leak-model.md`, `docs/decisions/0074-held-join-for-request-pages.md`, `docs/decisions/0084-request-page.md`
+`apps/web/src/ask/AskPage.tsx`, `apps/web/src/receive/ReceivePage.tsx`, `apps/web/src/lib/request-pin.ts`, `apps/web/src/lib/receive-guards.ts`, `packages/transfer/src/request.ts`, `packages/transfer/src/sender-controller.ts`, `apps/cli/src/send.ts`, `apps/web/src/send/SendPage.tsx`, `docs/decisions/0063-send-from-ci.md`, `docs/decisions/0071-request-links-in-the-leak-model.md`, `docs/decisions/0074-held-join-for-request-pages.md`, `docs/decisions/0084-request-page.md`
 
 The Ask for a file page, at `/a` (`/sv/a` in Swedish), turns the link around: the recipient's page makes a request link and waits on it, and a sender that has the link, such as a CI job, sends a file or a shared secret to it. The request guide at `/how/request` links to it, and both are in the sitemap and `llms.txt`. A sender answers a request with `fidant --answer` or from the send page's "Answer a request link" field. `apps/e2e/tests/request.spec.ts` answers it with the command and the send page from this repository.
 
