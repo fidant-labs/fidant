@@ -104,6 +104,8 @@ export async function runBrowser(options: {
   const late = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), waitMs);
   });
+  // --wait counts only until the page opens the hold, which is when it took the file (0077).
+  void handoff.taken.then(() => clearTimeout(timer));
 
   if (options.open) {
     out(`Opening ${origin} in your browser with ${printable(basename(path))}…`);

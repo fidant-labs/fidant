@@ -44,6 +44,7 @@ function endingWith(end: HandoffEnd, failure?: HandoffFailure) {
   return async (options: HandoffOptions): Promise<Handoff> => ({
     port: 1234,
     token: "t".repeat(43),
+    taken: Promise.resolve(),
     done: Promise.resolve(end),
     failure,
     close: () => options.file.close(),
@@ -174,6 +175,7 @@ test("no page taking the file within --wait exits 124 and closes the handoff", a
       port: 1234,
       token: "t".repeat(43),
       // No page ever takes the file.
+      taken: new Promise<void>(() => {}),
       done: new Promise<HandoffEnd>(() => {}),
       failure: undefined,
       close: async () => {
@@ -189,4 +191,22 @@ test("no page taking the file within --wait exits 124 and closes the handoff", a
     "fidant: no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
   ]);
   assert.equal(closed, 1);
+});
+
+test("--wait stops counting once the page took the file", async () => {
+  const result = await run(
+    async (options) => ({
+      port: 1234,
+      token: "t".repeat(43),
+      taken: Promise.resolve(),
+      // The page holds the file well past --wait, then lets go of it.
+      done: new Promise<HandoffEnd>((resolve) => setTimeout(() => resolve("handed"), 100)),
+      failure: undefined,
+      close: () => options.file.close(),
+    }),
+    path,
+    20,
+  );
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.err, []);
 });
