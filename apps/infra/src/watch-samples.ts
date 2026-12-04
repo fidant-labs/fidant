@@ -161,8 +161,8 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         event("ssm.amazonaws.com", "PutParameter"),
       ],
     },
-    // sessionIssuer.userName per https://docs.aws.amazon.com/IAM/latest/UserGuide/cloudtrail-integration.html, checked on the relay cap's own calls by runbook step 8.
-    "Fidant AWS box ports changed": {
+    // sessionIssuer.userName per https://docs.aws.amazon.com/IAM/latest/UserGuide/cloudtrail-integration.html, checked on the relay cap's own calls by runbook step 8; roleName inferred, checked by step 8 too.
+    "Fidant AWS box ports or relay cap role changed": {
       match: [
         ...calls("lightsail.amazonaws.com", [
           "PutInstancePublicPorts",
@@ -177,14 +177,38 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         event("lightsail.amazonaws.com", "OpenInstancePublicPorts", {
           userIdentity: { type: "Root" },
         }),
+        ...[
+          "CreateRole",
+          "DeleteRole",
+          "UpdateRole",
+          "UpdateRoleDescription",
+          "UpdateAssumeRolePolicy",
+          "PutRolePolicy",
+          "DeleteRolePolicy",
+          "AttachRolePolicy",
+          "DetachRolePolicy",
+          "PutRolePermissionsBoundary",
+          "DeleteRolePermissionsBoundary",
+          "TagRole",
+          "UntagRole",
+          "AddRoleToInstanceProfile",
+        ].map((name) => iam(name, { roleName: relayCapRoleName })),
       ],
       miss: [
         event("lightsail.amazonaws.com", "PutInstancePublicPorts", session(relayCapRoleName)),
         event("lightsail.amazonaws.com", "CloseInstancePublicPorts", session(relayCapRoleName)),
         event("lightsail.amazonaws.com", "GetInstancePortStates", { readOnly: true }),
+        iam("GetRole", { roleName: relayCapRoleName }),
+        iam("GetRolePolicy", { roleName: relayCapRoleName }),
+        iam("ListRolePolicies", { roleName: relayCapRoleName }),
+        iam("ListAttachedRolePolicies", { roleName: relayCapRoleName }),
+        iam("PutRolePolicy", { roleName: "fidant-new" }),
+        event("lambda.amazonaws.com", "UpdateFunctionConfiguration20150331v2", {
+          requestParameters: { roleName: relayCapRoleName },
+        }),
       ],
     },
-    // API operation names of S3, SNS, SQS, CloudWatch Logs, EventBridge, Observability Access Manager, SES (v1 and v2), ECR and Secrets Manager.
+    // API operation names of S3, SNS, SQS, CloudWatch Logs, EventBridge, SES (v1 and v2), ECR and Secrets Manager.
     "Fidant AWS data shared out": {
       match: [
         ...calls("s3.amazonaws.com", [
@@ -193,21 +217,11 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
           "PutBucketInventoryConfiguration",
           "PutBucketNotification",
           "PutBucketNotificationConfiguration",
-          "PutBucketLogging",
         ]),
         ...calls("sns.amazonaws.com", ["Subscribe", "SetTopicAttributes"]),
         event("sqs.amazonaws.com", "SetQueueAttributes"),
-        ...calls("logs.amazonaws.com", [
-          "PutSubscriptionFilter",
-          "PutAccountPolicy",
-          "CreateDelivery",
-          "PutDestination",
-          "PutDestinationPolicy",
-          "CreateExportTask",
-          "PutResourcePolicy",
-        ]),
+        event("logs.amazonaws.com", "PutResourcePolicy"),
         ...calls("events.amazonaws.com", ["CreateApiDestination", "PutPermission"]),
-        ...calls("oam.amazonaws.com", ["CreateLink", "UpdateLink"]),
         ...calls("ses.amazonaws.com", [
           "CreateReceiptRule",
           "UpdateReceiptRule",
@@ -223,7 +237,76 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         event("s3.amazonaws.com", "PutBucketTagging"),
         event("sns.amazonaws.com", "Unsubscribe"),
         event("logs.amazonaws.com", "PutRetentionPolicy"),
+      ],
+    },
+    // API operation names of S3, CloudWatch Logs, Observability Access Manager, Elastic Load Balancing and EC2. A load balancer's access logs and a flow log may go to another account's bucket (https://docs.aws.amazon.com/elasticloadbalancing/latest/application/enable-access-logging.html, https://docs.aws.amazon.com/vpc/latest/userguide/flow-logs-s3-permissions.html), and so may a vended log delivery (https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/AWS-vended-logs-permissions-V2.html).
+    "Fidant AWS logs shared out": {
+      match: [
+        event("s3.amazonaws.com", "PutBucketLogging"),
+        ...calls("logs.amazonaws.com", [
+          "PutSubscriptionFilter",
+          "PutAccountPolicy",
+          "CreateDelivery",
+          "PutDeliverySource",
+          "PutDeliveryDestination",
+          "PutDeliveryDestinationPolicy",
+          "PutDestination",
+          "PutDestinationPolicy",
+          "CreateExportTask",
+        ]),
+        ...calls("oam.amazonaws.com", ["CreateLink", "UpdateLink"]),
+        event("elasticloadbalancing.amazonaws.com", "ModifyLoadBalancerAttributes"),
+        event("ec2.amazonaws.com", "CreateFlowLogs"),
+      ],
+      miss: [
+        event("s3.amazonaws.com", "GetBucketLogging", { readOnly: true }),
+        event("logs.amazonaws.com", "GetDeliverySource", { readOnly: true }),
+        event("logs.amazonaws.com", "PutRetentionPolicy"),
         event("oam.amazonaws.com", "DeleteLink"),
+        event("elasticloadbalancing.amazonaws.com", "ModifyTargetGroupAttributes"),
+        event("ec2.amazonaws.com", "DeleteFlowLogs"),
+      ],
+    },
+    // Route 53 logs every action in us-east-1 (https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/logging-using-cloudtrail.html), and CloudFront its calls there too, with UpdateDistribution undated (https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/logging_using_cloudtrail.html); the rest are API operation names.
+    "Fidant AWS site or name changed": {
+      match: [
+        ...[
+          "ChangeResourceRecordSets",
+          "CreateTrafficPolicyInstance",
+          "UpdateTrafficPolicyInstance",
+          "DisableHostedZoneDNSSEC",
+          "DeactivateKeySigningKey",
+          "DeleteKeySigningKey",
+        ].map((name) => event("route53.amazonaws.com", name, { awsRegion: "us-east-1" })),
+        ...[
+          "CreateDistribution",
+          "CreateDistributionWithTags",
+          "CreateDistributionTenant",
+          "CopyDistribution",
+          "UpdateDistribution",
+          "UpdateDistributionTenant",
+          "UpdateDistributionWithStagingConfig",
+          "UpdateDomainAssociation",
+          "AssociateAlias",
+          "AssociateDistributionWebACL",
+          "AssociateDistributionTenantWebACL",
+        ].map((name) => event("cloudfront.amazonaws.com", name, { awsRegion: "us-east-1" })),
+      ],
+      miss: [
+        event("cloudfront.amazonaws.com", "CreateInvalidation", { awsRegion: "us-east-1" }),
+        event("cloudfront.amazonaws.com", "GetDistribution", {
+          awsRegion: "us-east-1",
+          readOnly: true,
+        }),
+        event("route53.amazonaws.com", "ListResourceRecordSets", {
+          awsRegion: "us-east-1",
+          readOnly: true,
+        }),
+        event("route53.amazonaws.com", "GetTrafficPolicyInstance", {
+          awsRegion: "us-east-1",
+          readOnly: true,
+        }),
+        event("route53.amazonaws.com", "EnableHostedZoneDNSSEC", { awsRegion: "us-east-1" }),
       ],
     },
     // IAM logs every action in us-east-1 (https://docs.aws.amazon.com/IAM/latest/UserGuide/cloudtrail-integration.html); permissionsBoundary inferred, checked by runbook step 8.
@@ -307,7 +390,7 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         { eventVersion: "1.11", eventSource: "example.amazonaws.com", awsRegion: "eu-west-1" },
       ],
     },
-    // recipientAccountId and readOnly per the IAM page above; runbook step 6 sends a failed write to an unused service and reads it back.
+    // recipientAccountId and readOnly per the IAM page above; runbook step 9 sends a failed write to an unused service and reads it back; the event without eventSource checks, through step 7, that `!=` misses an absent field.
     "Fidant AWS write to an unused service": {
       match: [
         write("apigateway", poc),
@@ -324,6 +407,12 @@ export function samples(members: string[]): Record<string, { match: Event[]; mis
         write("apigateway", poc, { readOnly: true }),
         write("apigateway", "444444444444"),
         write("sts", poc, { eventName: "AssumeRole", readOnly: true }),
+        {
+          eventName: "CreateThing",
+          awsRegion: "eu-north-1",
+          readOnly: false,
+          recipientAccountId: poc,
+        },
         {
           eventVersion: "1.05",
           eventSource: "signin.amazonaws.com",

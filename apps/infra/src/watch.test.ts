@@ -234,6 +234,7 @@ function matches(node: Node, event: Record<string, unknown>): boolean {
   if (node.op === "IS") {
     return field === node.value;
   }
+  // CloudWatch's `!=` misses an absent field, as dev.classmethod.jp observed; step 7 of 0087's runbook checks it.
   if (typeof field !== "string") {
     return false;
   }
@@ -353,14 +354,31 @@ const eventSources: Record<string, string> = {
   "AWS::WAFv2": "wafv2",
 };
 
+const extraSources: Record<string, string> = {
+  cloudformation: "every deploy calls it",
+};
+
 const readOnlyActions = [
   "sts:AssumeRole",
   "sts:AssumeRoleWithWebIdentity",
   "sts:AssumeRoleWithSAML",
 ];
 
+function sdkServices(properties: string) {
+  return [...properties.matchAll(/\\"service\\":\\"(?:@aws-sdk\/client-)?([A-Za-z0-9-]+)\\"/g)].map(
+    ([, service]) => String(service).toLowerCase(),
+  );
+}
+
+test("a custom resource's service counts by its bare name and by CDK's @aws-sdk/client- name", () => {
+  const properties = (service: string) =>
+    JSON.stringify({ Create: JSON.stringify({ service, action: "PutInstancePublicPorts" }) });
+  assert.deepEqual(sdkServices(properties("Lightsail")), ["lightsail"]);
+  assert.deepEqual(sdkServices(properties("@aws-sdk/client-lightsail")), ["lightsail"]);
+});
+
 function memberServices() {
-  const found = new Set(["cloudformation"]);
+  const found = new Set(Object.keys(extraSources));
   for (const account of members) {
     const app = new App();
     addStacks(app, {
@@ -373,8 +391,10 @@ function memberServices() {
         const properties = resource.Properties ?? {};
         const text = JSON.stringify(properties);
         if (resource.Type === "Custom::AWS") {
-          for (const [, service] of text.matchAll(/\\"service\\":\\"([A-Za-z0-9-]+)\\"/g)) {
-            found.add(String(service).toLowerCase());
+          const services = sdkServices(text);
+          assert.ok(services.length > 0, `${stack.stackName}: a Custom::AWS names no service`);
+          for (const service of services) {
+            found.add(service);
           }
           continue;
         }
