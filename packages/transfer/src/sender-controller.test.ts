@@ -435,10 +435,16 @@ test("peer-closed carries the reason and the error's name, never its detail, bef
 
   const second = await h.join(linkId, A2);
   second.onClose?.("channel-closed");
-  assert.deepEqual(h.events().at(-1), { type: "peer-closed", linkId, reason: "channel-closed" });
+  assert.deepEqual(
+    h
+      .events()
+      .filter((e) => e.type === "peer-closed")
+      .at(-1),
+    { type: "peer-closed", linkId, reason: "channel-closed" },
+  );
 });
 
-test("path is sent and reported once, before the path action", async (t) => {
+test("path is sent once and reported on every read, before the path action", async (t) => {
   const h = start(t, { payload });
   h.open();
   const linkId = added(h);
@@ -458,11 +464,36 @@ test("path is sent and reported once, before the path action", async (t) => {
   assert.ok(action > index, "the path action after the event");
   assert.equal(h.recipient()?.path, "direct");
 
+  // A read after a recovery is reported, but not sent again.
+  peer.onPath?.("stun");
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "path"),
+    [
+      { type: "path", linkId, path: "direct" },
+      { type: "path", linkId, path: "stun" },
+    ],
+  );
   peer.onClose?.("connection-failed");
   assert.equal(
     h.sent.filter((m) => m.t === "path").length,
     1,
     "a later failure sends no second path",
+  );
+});
+
+test("a relay added and a connection the controller closes are reported", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onRelayAdded?.();
+  h.controller.remove(linkId);
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "relay-added" || e.type === "connection-closed"),
+    [
+      { type: "relay-added", linkId },
+      { type: "connection-closed", linkId },
+    ],
   );
 });
 

@@ -1,11 +1,11 @@
 // What the send page does that this command does not, yet. The two are senders
 // on the same core (packages/transfer), and they stay on par: a change to how
 // files are sent lands in both, or adds a gap here with the Linear issue that
-// closes it (AGENTS.md, "Feature parity"). parity.test.ts reads the send page,
-// maps each sender action and signaling message it uses to the capability it
-// needs (ACTION_CAPABILITY and MESSAGE_CAPABILITY in
-// packages/transfer/src/sender-controller.ts), and fails when the command's
-// COMMAND_CAPABILITIES (sender.ts) lacks one that no gap here names, and when a
+// closes it (AGENTS.md, "Feature parity"). Both run the sender controller
+// (packages/transfer/src/sender-controller.ts): the page with every capability
+// (ALL_CAPABILITIES), the command with COMMAND_CAPABILITIES (sender.ts).
+// parity.test.ts checks that neither sends or dispatches anything beside it, and
+// fails when the command lacks a capability that no gap here names, and when a
 // gap listed here is closed.
 
 export type Gap = {

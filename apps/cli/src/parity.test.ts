@@ -45,48 +45,45 @@ const MESSAGES = quoted(
 const sends = (source: string) =>
   [...quoted(source, /send\(\{\s*t: "([a-z-]+)"/g)].filter((m) => MESSAGES.has(m));
 
-// The send page isn't on the controller yet (FID-664), so its source is read: every sender
-// action named in it, and every message it sends.
-const pageSource = read("apps/web/src/send/SendPage.tsx");
-const pageActions = [...quoted(pageSource, /type: "([a-z-]+)"/g)].filter((a) => ACTIONS.has(a));
-const pageMessages = sends(pageSource);
-/** What the page does that no action or message shows. */
-const PAGE_SIGNS: readonly [RegExp, Capability][] = [
-  // The reducer's `restart` effect restarts ICE on the open connection.
-  [/\.rejoined\(/, "restarts"],
-  // The joiner of an attempt on another frame version is refused at its join deadline.
-  [/joinedAt \+ SETUP_TIMEOUT_MS/, "outdated-refusal"],
-];
-
 const actionCapability = ACTION_CAPABILITY as Readonly<Record<string, Capability | null>>;
 const messageCapability = MESSAGE_CAPABILITY as Readonly<Record<string, Capability | null>>;
 
-/** The capabilities the page's sending needs. */
-const pageNeeds = new Set<Capability>([
-  ...pageActions.flatMap((a) => actionCapability[a] ?? []),
-  ...pageMessages.flatMap((m) => messageCapability[m] ?? []),
-  ...PAGE_SIGNS.filter(([sign]) => sign.test(pageSource)).map(([, capability]) => capability),
-]);
+// The send page sends through the controller with every capability (checked below), so it needs them all.
+const pageSource = read("apps/web/src/send/SendPage.tsx");
+const pageNeeds = new Set<Capability>(ALL_CAPABILITIES);
 
-// What the controller dispatches and sends for every sender.
+// What the controller dispatches and sends for every sender, with the peer it starts, which sends `relay`.
 const controllerSource = read("packages/transfer/src/sender-controller.ts");
 const controllerActions = quoted(controllerSource, /dispatch\([^;]*?\{\s*type: "([a-z-]+)"/g);
-const controllerMessages = new Set(sends(controllerSource));
+const controllerMessages = new Set(sends(controllerSource + read("packages/transfer/src/peer.ts")));
 
 const command = new Set<Capability>(COMMAND_CAPABILITIES);
 const gapCapability = (key: string) => key.replace(/^capability:/, "");
 
-test("the reading finds what both senders do", () => {
+test("the reading finds what the controller does", () => {
   assert.ok(ACTIONS.size > 20 && MESSAGES.size > 5);
   for (const shared of ["joined", "receipt", "dropped", "stalled"]) {
-    assert.ok(pageActions.includes(shared), `the page dispatches ${shared}`);
     assert.ok(controllerActions.has(shared), `the controller dispatches ${shared}`);
   }
   for (const shared of ["host", "refuse", "path", "resume"]) {
-    assert.ok(pageMessages.includes(shared), `the page sends ${shared}`);
     assert.ok(controllerMessages.has(shared), `the controller sends ${shared}`);
   }
-  assert.ok(pageNeeds.size >= 3, "the page needs capabilities the command lists as gaps");
+});
+
+test("the send page sends through the controller with ALL_CAPABILITIES", () => {
+  // pageNeeds holds only while SendPage.tsx makes the controller with every capability and
+  // does nothing beside it.
+  assert.ok(
+    between(pageSource, "createSenderController({", "});").includes(
+      "capabilities: ALL_CAPABILITIES,",
+    ),
+    "apps/web/src/send/SendPage.tsx makes its controller with capabilities: ALL_CAPABILITIES.",
+  );
+  assert.doesNotMatch(
+    pageSource,
+    /\bupdate\(|\.send\(|\.subscribe\(|createSenderPeer|\bsendFile\(|deriveSignalKey/,
+    "apps/web/src/send/SendPage.tsx runs no reducer action, peer or transfer and sends no message itself: the controller does.",
+  );
 });
 
 test("the command sends through the controller with COMMAND_CAPABILITIES", () => {
@@ -104,13 +101,6 @@ test("the command sends through the controller with COMMAND_CAPABILITIES", () =>
     /\.send\(|\.subscribe\(/,
     "apps/cli/src/sender.ts sends no message and reads no server message itself.",
   );
-  for (const [sign, capability] of PAGE_SIGNS) {
-    assert.doesNotMatch(
-      commandSource,
-      sign,
-      `apps/cli/src/sender.ts does itself what the capability "${capability}" stands for.`,
-    );
-  }
   assert.doesNotMatch(
     commandSource,
     /\bupdate\(|dispatch\(/,
@@ -118,31 +108,19 @@ test("the command sends through the controller with COMMAND_CAPABILITIES", () =>
   );
 });
 
-test("every action and message the send page uses has its capability", () => {
-  const unmapped = [
-    ...pageActions.filter((a) => !(a in actionCapability)).map((a) => `action:${a}`),
-    ...pageMessages.filter((m) => !(m in messageCapability)).map((m) => `message:${m}`),
-  ];
-  assert.deepEqual(
-    unmapped,
-    [],
-    "Classify it in ACTION_CAPABILITY or MESSAGE_CAPABILITY in packages/transfer/src/sender-controller.ts.",
-  );
-});
-
 test("what every sender does, the controller does", () => {
   const unshared = [
-    ...pageActions
+    ...[...ACTIONS]
       .filter((a) => actionCapability[a] === null && !controllerActions.has(a))
       .map((a) => `action:${a}`),
-    ...pageMessages
+    ...[...MESSAGES]
       .filter((m) => messageCapability[m] === null && !controllerMessages.has(m))
       .map((m) => `message:${m}`),
   ];
   assert.deepEqual(
     unshared,
     [],
-    "The send page does this, and its capability is null, so the controller must do it for every sender: add it to packages/transfer/src/sender-controller.ts, or give it a capability.",
+    "Its capability is null, so the controller must do it for every sender: add it to packages/transfer/src/sender-controller.ts, or give it a capability.",
   );
 });
 

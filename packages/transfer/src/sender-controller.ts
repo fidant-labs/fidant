@@ -6,7 +6,7 @@
 // turns the server's messages and the socket's opening and closing into reducer actions, takes
 // a dropped socket's armed attempts back (0033), and hosts again after `already-hosted`.
 //
-// The caller owns everything else: it reads the payload (the File, its hash and the sender's
+// The caller owns everything else: it reads the payload (the file, its hash and the sender's
 // name) and hands it over through `payload()`, which is read once a channel opens; it connects
 // the signaling client and passes it in; it passes the peer connection class (`rtc`) and may
 // wrap `createPeer`; and it shows what happens, from `onChange` and `onEvent`. It owns its own
@@ -47,7 +47,7 @@ import type {
 import { deriveSignalKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
-import { sendFile } from "./send-file.ts";
+import { type FileSource, sendFile } from "./send-file.ts";
 import {
   armedLinks,
   CHECK_TIMEOUT_MS,
@@ -123,8 +123,8 @@ export const MESSAGE_CAPABILITY = {
 /** Whether our relay may carry a transfer: never, only once the direct route stalled, or from the start. */
 export type RelayPolicy = "refused" | "on-stall" | "allowed";
 
-/** What the recipients get: the File, a promise of its SHA-256, and the sender's own name for META. */
-export type SenderPayload = { file: File; sha256: Promise<Uint8Array>; from: string };
+/** What the recipients get: the file, a promise of its SHA-256, and the sender's own name for META. */
+export type SenderPayload = { file: FileSource; sha256: Promise<Uint8Array>; from: string };
 
 /**
  * What happened, for a caller that shows it. Never a key, a token, a file name or content. A
@@ -135,7 +135,12 @@ export type SenderEvent =
   | { type: "socket-closed"; code: number; byClient: boolean }
   /** `name` is the error's name; the peer's detail can quote SDP and is never passed on. */
   | { type: "peer-closed"; linkId: string; reason: PeerCloseReason; name?: string }
-  | { type: "path"; linkId: string; path: ConnectionPath }
+  /** Every read of an open connection's path, also after a recovery; never a relay path the sender refused. */
+  | { type: "path"; linkId: string; path: OpenPath }
+  /** The link's connection added our relay after a stall. */
+  | { type: "relay-added"; linkId: string }
+  /** The controller closed the link's connection itself, which then reports no `peer-closed`. */
+  | { type: "connection-closed"; linkId: string }
   | { type: "timeout"; linkId: string }
   | { type: "server-error"; code: string }
   /** The safety number of a check link's current connection, for both people to compare. */
@@ -285,7 +290,6 @@ export function createSenderController(options: SenderControllerOptions): Sender
     if (!connection.pathSent) {
       connection.pathSent = true;
       signaling.send({ t: "path", link: linkId, path });
-      emit({ type: "path", linkId, path });
     }
   };
 
@@ -297,7 +301,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
     connections.delete(linkId);
     clearTimeout(connection.deadline);
     connection.abort.abort(new Error("connection closed"));
-    connection.peer?.close();
+    if (connection.peer) {
+      connection.peer.close();
+      emit({ type: "connection-closed", linkId });
+    }
   };
 
   const closeConnections = () => {
@@ -350,7 +357,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
     const onPath = (path: OpenPath) => {
       const latest = findRecipient(state, linkId);
       if (latest) {
-        sendPath(linkId, connection, refusesRelay(latest, attempt, path) ? "failed" : path);
+        const refused = refusesRelay(latest, attempt, path);
+        sendPath(linkId, connection, refused ? "failed" : path);
+        if (!refused) {
+          emit({ type: "path", linkId, path });
+        }
         dispatch({ type: "path", linkId, attempt, path });
       }
     };
@@ -363,6 +374,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       check: recipient.check === true,
       ...(options.rtc && { rtc: options.rtc }),
       onPath,
+      onRelayAdded: () => emit({ type: "relay-added", linkId }),
       // Only for the link's current connection: a replaced one has nothing left to recover.
       onDisconnected: () => {
         if (connections.get(linkId) === connection) {
