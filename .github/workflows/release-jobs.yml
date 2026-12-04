@@ -196,7 +196,7 @@ jobs:
               if (tag "imageDigest=$previous" live); then
                 echo "live names $previous again"
               else
-                echo "::error::could not move live back to $previous: it still names $d, so a release with these inputs ends without deploying until live moves. Move it back as Releasing in AGENTS.md says, then re-run the newest release run, the one for production's tip."
+                echo "::error::could not move live back to $previous: it still names $d, so a release with these inputs ends without deploying until live moves. Move it back as docs/runbooks/release-failures.md says, then re-run the newest release run, the one for production's tip."
               fi
             fi
           }
@@ -220,7 +220,7 @@ jobs:
           fi
           f=$(digest "imageTag=v2-failed-$KEY")
           if [ "$f" != none ]; then
-            echo "::warning::the server image for these inputs failed before and is not deployed: $f is tagged v2-failed-$KEY. To try it again, delete that tag as Releasing in AGENTS.md says, then re-run the newest release run, the one for production's tip, or promote a later commit."
+            echo "::warning::the server image for these inputs failed before and is not deployed: $f is tagged v2-failed-$KEY. To try it again, delete that tag as docs/runbooks/release-failures.md says, then re-run the newest release run, the one for production's tip, or promote a later commit."
             exit 0
           fi
 
