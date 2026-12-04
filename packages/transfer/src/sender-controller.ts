@@ -35,6 +35,7 @@ import type { ClientMessage, ConnectionPath, IceServer, ServerMessage } from "@f
 import { deriveSignalKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
+import { type RequestAnswer, sendJobKey } from "./request.ts";
 import { sendFile } from "./send-file.ts";
 import {
   armedLinks,
@@ -146,8 +147,12 @@ export type SenderControllerOptions = {
 
 export type SenderController = {
   state(): SenderState;
-  /** Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. */
-  add(name: string): string | undefined;
+  /**
+   * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. With
+   * `request`, the recipient answers a request link (request.ts): it hosts the request's link and
+   * sends the job's key first on each new attempt.
+   */
+  add(name: string, request?: Pick<RequestAnswer, "link" | "jobKey">): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
@@ -273,6 +278,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
         dispatch({ type: "timeout", linkId });
       }
     }, setupTimeoutMs);
+    // A new attempt on a request link: the job's key goes first, before the peer sends anything.
+    if (recipient.jobKey !== undefined) {
+      sendJobKey(signaling, linkId, recipient.jobKey);
+    }
 
     let signalKey: CryptoKey;
     try {
@@ -621,10 +630,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
 
   return {
     state: () => state,
-    add(name) {
-      const link = createLink(origin);
+    add(name, request) {
+      const link = request?.link ?? createLink(origin);
       // Hosts the new link: dispatch hosts on any change to the hosted links.
-      dispatch({ type: "add", link, name });
+      dispatch({ type: "add", link, name, ...(request && { jobKey: request.jobKey }) });
       return findRecipient(state, link.linkId) ? link.linkId : undefined;
     },
     remove(linkId) {

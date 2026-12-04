@@ -1,7 +1,9 @@
 // `fidant <file>` without the menu (--print-links, 0061): one plain link, or one per `--to` name
 // (0070), each sent to the first browser that opens it, with the file or a secret text. A view
-// of the sender in sender.ts.
+// of the sender in sender.ts. With `answer` (--answer, 0063) it sends on a request link instead,
+// to the page that made the request, and hands out no link.
 
+import type { RequestAnswer } from "@fidant/transfer/request";
 import {
   CHECKSUM_MISMATCH,
   findRecipient,
@@ -10,6 +12,7 @@ import {
   SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
+import { REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
 
@@ -17,6 +20,9 @@ import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
  * `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent.
  * `outdated`: this command speaks an older frame version than the recipient's page;
  * `peer-outdated`: the recipient's page speaks an older one than this command.
+ * `taken`: answering a request, the wait ran out while the server still refused the link,
+ * because another connection holds it: most likely another sender, or this command's own old
+ * socket after a reconnect, which the server can't tell apart (0074).
  */
 export type SendOutcome =
   | "delivered"
@@ -26,7 +32,8 @@ export type SendOutcome =
   | "outdated"
   | "peer-outdated"
   | "failed"
-  | "timeout";
+  | "timeout"
+  | "taken";
 
 /** The file at `path`, or a secret `text` (checked by secretProblem), and how to send it. */
 export type SendOptions = SenderInput & {
@@ -42,8 +49,16 @@ export type SendOptions = SenderInput & {
    * process: they go only to `log`, `onLink` and the results, never to the network.
    */
   names: readonly string[];
-  /** Called once per link, in `names` order, with its name ("" when unnamed) and its URL, which carries its secret. */
-  onLink(name: string, url: string): void;
+  /**
+   * Called once per link, in `names` order, with its name ("" when unnamed) and its URL, which
+   * carries its secret. Never called with `answer`.
+   */
+  onLink?(name: string, url: string): void;
+  /**
+   * The job's side of a request link (request.ts's answerRequest): sends on the request's own
+   * link to the page that made it, as one unnamed recipient. `names` must be empty.
+   */
+  answer?: Pick<RequestAnswer, "link" | "jobKey">;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
   /** File bytes a recipient has taken so far, out of `size`. A secret text's size is its length: never show it. */
@@ -131,6 +146,11 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   const finished = new Promise<void>((r) => {
     resolve = r;
   });
+  // Answering, the last `already-hosted`. The server answers each re-host, every REHOST_AFTER_MS,
+  // with one while another connection holds the request's link, so one within two of them means it
+  // still does when the wait runs out (0063).
+  let refusedAt: number | undefined;
+  const taken = () => refusedAt !== undefined && Date.now() - refusedAt <= 2 * REHOST_AFTER_MS;
   // Set once the sender exists; nothing below calls it before then.
   let removeLink: (linkId: string) => void = () => {};
 
@@ -172,6 +192,17 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     relay: options.relay ?? false,
     ...(options.from && { from: options.from }),
     log: options.log,
+    ...(options.answer && {
+      onRefused() {
+        if (refusedAt === undefined) {
+          // One line, not one per refusal.
+          options.log(
+            "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…",
+          );
+        }
+        refusedAt = Date.now();
+      },
+    }),
     onChange(state) {
       for (const [linkId, t] of byLink) {
         if (t.outcome) {
@@ -229,7 +260,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     }
     // Hosts `t`'s link and hands it out. False when the sender could add no link.
     const host = (t: Tracked): boolean => {
-      const linkId = sender.add(t.name);
+      const linkId = sender.add(t.name, options.answer);
       const recipient = linkId ? findRecipient(sender.state(), linkId) : undefined;
       if (!linkId || !recipient) {
         return false;
@@ -239,9 +270,13 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       t.status = recipient.status;
       byLink.set(linkId, t);
       if (options.waitMs !== undefined) {
-        t.timer = idleTimer(options.waitMs, () => end(t, "timeout"));
+        t.timer = idleTimer(options.waitMs, () =>
+          end(t, options.answer && taken() ? "taken" : "timeout"),
+        );
       }
-      options.onLink(t.name, recipient.url);
+      if (!options.answer) {
+        options.onLink?.(t.name, recipient.url);
+      }
       return true;
     };
     for (const t of tracked) {

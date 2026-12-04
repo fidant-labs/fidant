@@ -1868,6 +1868,18 @@ test("an added recipient keeps its check choice", () => {
   assert.equal(Object.hasOwn(off.state.recipients[0] ?? {}, "check"), false);
 });
 
+test("an added request recipient keeps the job's key through its attempts", () => {
+  const link = createLink(ORIGIN);
+  const { state } = run(
+    initialSenderState,
+    { type: "add", link, name: "", jobKey: "key" },
+    joinedNoRestart(link.linkId, A),
+    { type: "dropped", linkId: link.linkId },
+  );
+  assert.equal(findRecipient(state, link.linkId)?.jobKey, "key");
+  assert.equal(Object.hasOwn(withRecipient().state.recipients[0] ?? {}, "jobKey"), false);
+});
+
 test("a checked recipient waits in checking until both confirmed", () => {
   const { state: s0, linkId } = withChecked();
   const open = run(s0, joined(linkId, A), { type: "channel-open", linkId });

@@ -3,8 +3,10 @@
 // and turns the outcomes into one exit code. For a secret text it prints no progress, since that
 // would show the secret's length, and never the secret itself. A frame version mismatch gets the
 // menu's words (menu-view.ts), as a sentence. With --to names on a terminal, + adds a recipient
-// while it runs (add-keys.ts, 0080).
+// while it runs (add-keys.ts, 0080). With --answer (0063) it prints nothing on stdout: it sends on
+// the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page.
 
+import type { RequestAnswer } from "@fidant/transfer/request";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
@@ -30,6 +32,14 @@ export const UNSENDABLE =
   "The secret wasn't sent, because its length would have shown on this connection.";
 
 /**
+ * What the command prints when the server still holds the request it answers for another
+ * connection: most likely another sender, but the server can't tell that from the command's own old
+ * socket after a reconnect (0074).
+ */
+export const TAKEN =
+  "The server still held this request for another connection, most likely another sender, so nothing was sent.";
+
+/**
  * Sends the file at `path`, or the secret `text` (checked by secretProblem), on one link, or one
  * per name (checked by namesProblem), and returns the exit code.
  */
@@ -44,6 +54,8 @@ export async function runSend(
     from?: string;
     /** The --to names, trimmed. Empty: one unnamed link, printed bare. */
     names?: readonly string[];
+    /** With --answer: the job's side of the request link (answerRequest). Then `names` is empty. */
+    answer?: RequestAnswer;
     /** How to upgrade this command (install.ts's upgradeHow); by default for how this copy was installed. */
     upgrade?: string;
     /** For tests: stdout and stderr, and the sender's seams. */
@@ -138,6 +150,12 @@ export async function runSend(
   for (const signal of Object.keys(SIGNAL_EXIT)) {
     events.once(signal, onSignal);
   }
+  const { answer } = options;
+  if (answer) {
+    // Once, before the link is hosted. A fingerprint comes from a public key only: not secret.
+    log(`Key fingerprint: ${answer.fingerprint}`);
+    log("Give it to whoever asked: their request page checks it. Waiting for the page to connect…");
+  }
   let results: Awaited<ReturnType<typeof send>>;
   try {
     results = await send({
@@ -150,6 +168,7 @@ export async function runSend(
       names,
       log,
       ...(options.sender && { sender: options.sender }),
+      ...(answer && { answer: { link: answer.link, jobKey: answer.jobKey } }),
       onLink(name, url) {
         // The link carries the recipient's key: it goes to stdout only, once, and only with
         // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
@@ -250,6 +269,8 @@ function messageFor(outcome: SendOutcome, what: string, upgrade: string): string
       return "The recipient's checksum did not match.";
     case "timeout":
       return `Nobody took the ${what} in time.`;
+    case "taken":
+      return TAKEN;
     case "unsendable":
       return UNSENDABLE;
     case "outdated":
@@ -272,6 +293,8 @@ function namedMessageFor(outcome: SendOutcome, what: string, upgrade: string): s
       return "the checksum did not match.";
     case "timeout":
       return `nobody took the ${what} in time.`;
+    case "taken":
+      return TAKEN;
     case "unsendable":
       return UNSENDABLE;
     case "outdated":
@@ -298,6 +321,8 @@ export function exitCodeFor(outcome: SendOutcome): number {
       return EXIT.failed;
     case "timeout":
       return EXIT.timeout;
+    case "taken":
+      return EXIT.error;
   }
 }
 
@@ -311,5 +336,10 @@ export function combinedExitCode(outcomes: readonly SendOutcome[]): number {
     // No recipient at all is not a delivery.
     return EXIT.failed;
   }
-  return SEVERITY.find((code) => codes.has(code)) ?? EXIT.delivered;
+  const ranked = SEVERITY.find((code) => codes.has(code));
+  if (ranked !== undefined) {
+    return ranked;
+  }
+  // `taken` (EXIT.error) comes only from --answer, which has one recipient: never a delivery.
+  return codes.has(EXIT.error) ? EXIT.error : EXIT.delivered;
 }

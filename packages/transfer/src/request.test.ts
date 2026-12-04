@@ -6,6 +6,7 @@ import { decodeBase64url, encodeBase64url } from "./base64url.ts";
 import { deriveSignalKey, openSignal, sealSignal } from "./keys.ts";
 import { createLinkId, isSecret } from "./link.ts";
 import {
+  answerRequest,
   createRequest,
   createRequestKeyPair,
   deriveRequestSecret,
@@ -15,8 +16,10 @@ import {
   normalizeFingerprint,
   PUBLIC_KEY_BYTES,
   parseJobKey,
+  parseRequestLink,
   parseRequestLocation,
   REQUEST_INFO,
+  sendJobKey,
 } from "./request.ts";
 
 const ORIGIN = "https://fidant.se";
@@ -301,4 +304,62 @@ test("normalizeFingerprint removes whitespace and nothing else", async () => {
   assert.equal(normalizeFingerprint(fingerprint.toLowerCase()), fingerprint.toLowerCase());
   assert.equal(normalizeFingerprint(`${fingerprint}.`), `${fingerprint}.`);
   assert.equal(normalizeFingerprint(`"${fingerprint}"`), `"${fingerprint}"`);
+});
+
+test("parseRequestLink reads a request link with its origin and refuses anything else", async () => {
+  const request = await createRequest(ORIGIN);
+  const expected = { origin: ORIGIN, linkId: request.linkId, publicKey: request.publicKey };
+  assert.deepEqual(parseRequestLink(request.url), { ...expected, url: request.url });
+  assert.deepEqual(parseRequestLink(`  ${request.url}\n`), { ...expected, url: request.url });
+  const local = await createRequest("https://127.0.0.1:8443");
+  assert.equal(parseRequestLink(local.url)?.origin, "https://127.0.0.1:8443");
+
+  const path = `/a/${request.linkId}#${request.publicKey}`;
+  for (const text of [
+    "",
+    "not a link",
+    path,
+    `${ORIGIN}/r/${request.linkId}#${request.publicKey}`,
+    `${ORIGIN}/a/${request.linkId}`,
+    `${ORIGIN}/a/${request.linkId}#${request.publicKey.slice(1)}`,
+    `${ORIGIN}/a/${request.linkId}?x=1#${request.publicKey}`,
+    `https://user@fidant.se${path}`,
+    `ftp://fidant.se${path}`,
+    `${ORIGIN}/a/${request.linkId} #${request.publicKey}`,
+  ]) {
+    assert.equal(parseRequestLink(text), undefined, text);
+  }
+});
+
+test("answerRequest derives the secret the page derives and fingerprints its own key", async () => {
+  const request = await createRequest(ORIGIN);
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const answer = await answerRequest(parsed);
+  assert.equal(answer.link.linkId, request.linkId);
+  assert.equal(answer.link.url, request.url);
+  assert.ok(isSecret(answer.link.secret));
+  assert.equal(parseJobKey(answer.jobKey), answer.jobKey);
+  assert.equal(answer.fingerprint, await keyFingerprint(answer.jobKey));
+  assert.equal(answer.fingerprint.length, FINGERPRINT_LENGTH);
+  assert.equal(
+    answer.link.secret,
+    await deriveRequestSecret(request.keys, "recipient", request.linkId, answer.jobKey),
+  );
+  // A new answer is a new key pair.
+  assert.notEqual((await answerRequest(parsed)).jobKey, answer.jobKey);
+});
+
+test("sendJobKey sends the raw job key, unsealed, as one relay for the link", async () => {
+  const request = await createRequest(ORIGIN);
+  const answer = await answerRequest({ ...request, origin: ORIGIN });
+  const sent: unknown[] = [];
+  const result = sendJobKey(
+    { send: (message) => sent.push(message) > 0 },
+    request.linkId,
+    answer.jobKey,
+  );
+  assert.equal(result, true);
+  assert.deepEqual(sent, [{ t: "relay", link: request.linkId, data: answer.jobKey }]);
+  assert.deepEqual(parseClientMessage(JSON.stringify(sent[0])), sent[0]);
 });

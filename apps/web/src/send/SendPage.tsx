@@ -106,6 +106,7 @@ import {
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { createLink } from "@fidant/transfer/link";
 import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
+import { answerRequest, parseRequestLink, sendJobKey } from "@fidant/transfer/request";
 import { type FileSource, hashFile, sendFile } from "@fidant/transfer/send-file";
 import {
   armedLinks,
@@ -202,6 +203,7 @@ type Connection = {
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
+type AnswerError = keyof Messages["send"]["answer"]["error"] | "";
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
@@ -325,6 +327,9 @@ export function SendPage({
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
   const [nameError, setNameError] = useState<ErrorOf<"nameError">>("");
+  const [answerError, setAnswerError] = useState<AnswerError>("");
+  // Each answered request's key fingerprint, by link ID: shown on its card for the requester to compare.
+  const [fingerprints, setFingerprints] = useState<Readonly<Record<string, string>>>({});
   const [mail, setMail] = useState(false);
   // Emailing a link is opt-in: until the sender ticks it, there is no email field.
   const [useEmail, setUseEmail] = useState(false);
@@ -456,6 +461,10 @@ export function SendPage({
         dispatch({ type: "timeout", linkId });
       }
     }, SETUP_TIMEOUT_MS);
+    // A new attempt on a request link: the job's key goes first, before the peer sends anything.
+    if (recipient.jobKey !== undefined) {
+      sendJobKey(signaling, linkId, recipient.jobKey);
+    }
 
     let signalKey: CryptoKey;
     try {
@@ -1083,6 +1092,23 @@ export function SendPage({
     };
   }, []);
 
+  /** Checks the sender's name as the first link locks it. False, with the field focused, if it can't go. */
+  const lockFrom = () => {
+    const typed = from.trim();
+    const problem = hasForbiddenCharacters(typed)
+      ? "unsafe"
+      : file && !metaFits(file, typed)
+        ? "tooLong"
+        : "";
+    setFromError(problem);
+    if (problem) {
+      document.getElementById(id("from"))?.focus();
+      return false;
+    }
+    fromRef.current = typed;
+    return true;
+  };
+
   const onAdd = (event: Event) => {
     event.preventDefault();
     dropHandoff();
@@ -1116,19 +1142,8 @@ export function SendPage({
       emailInput?.focus();
       return;
     }
-    if (listed.length === 0) {
-      const typed = from.trim();
-      const problem = hasForbiddenCharacters(typed)
-        ? "unsafe"
-        : file && !metaFits(file, typed)
-          ? "tooLong"
-          : "";
-      setFromError(problem);
-      if (problem) {
-        document.getElementById(id("from"))?.focus();
-        return;
-      }
-      fromRef.current = typed;
+    if (listed.length === 0 && !lockFrom()) {
+      return;
     }
     const first = listed.length === 0;
     const link = createLink(location.origin);
@@ -1155,6 +1170,68 @@ export function SendPage({
     input?.focus();
     if (first) {
       // Step 3 appears below the fold; the page stays where it is and focus stays for the next name.
+      setCue({ kind: "links" });
+    }
+  };
+
+  // Answers a request link (decision 0063): the request's own link, with this page's job key sent
+  // first on each new attempt. Its fingerprint is the check, so it has no safety number.
+  const onAnswer = async (event: Event) => {
+    event.preventDefault();
+    dropHandoff();
+    armSound();
+    const form = event.currentTarget as HTMLFormElement;
+    const input = form.elements.namedItem("request") as HTMLInputElement | null;
+    const request = parseRequestLink(input?.value ?? "");
+    const problem: AnswerError = !request
+      ? "invalid"
+      : request.origin !== location.origin
+        ? "origin"
+        : findRecipient(senderRef.current, request.linkId)
+          ? "taken"
+          : "";
+    setAnswerError(problem);
+    if (!request || problem) {
+      input?.focus();
+      return;
+    }
+    if (senderRef.current.recipients.length === 0 && !lockFrom()) {
+      return;
+    }
+    let answer: Awaited<ReturnType<typeof answerRequest>>;
+    try {
+      answer = await answerRequest(request);
+    } catch {
+      // The key isn't a point on the curve.
+      setAnswerError("invalid");
+      input?.focus();
+      return;
+    }
+    const listed = senderRef.current.recipients;
+    const names = new Set(listed.map((r) => r.name));
+    let n = 1;
+    while (names.has(t.send.answer.name(n))) {
+      n += 1;
+    }
+    const { linkId } = answer.link;
+    dispatchRef.current({
+      type: "add",
+      link: answer.link,
+      name: t.send.answer.name(n),
+      check: false,
+      jobKey: answer.jobKey,
+    });
+    // Refused if the list filled up, or took the same request, while the key pair was made. The
+    // recipient that holds this answer's key is the one the page sends, so only it gets a fingerprint.
+    if (findRecipient(senderRef.current, linkId)?.jobKey !== answer.jobKey) {
+      setAnswerError("taken");
+      input?.focus();
+      return;
+    }
+    setFingerprints((all) => ({ ...all, [linkId]: answer.fingerprint }));
+    form.reset();
+    input?.focus();
+    if (listed.length === 0) {
       setCue({ kind: "links" });
     }
   };
@@ -1834,6 +1911,41 @@ export function SendPage({
               {recipientHint}
             </p>
           )}
+          {!forChat && (
+            <form class={`mt-6 ${formRows}`} onSubmit={onAnswer} noValidate>
+              <div class={`basis-full ${field}`}>
+                <Label htmlFor={id("request-link")}>{t.send.answer.label}</Label>
+                <Input
+                  id={id("request-link")}
+                  name="request"
+                  type="url"
+                  autoComplete="off"
+                  spellcheck={false}
+                  disabled={!file || full}
+                  onInput={() => setAnswerError("")}
+                  aria-invalid={answerError ? "true" : "false"}
+                  aria-describedby={
+                    answerError
+                      ? `${id("request-error")} ${id("request-hint")}`
+                      : id("request-hint")
+                  }
+                />
+                {answerError && (
+                  <p id={id("request-error")} class={fieldError}>
+                    {t.send.answer.error[answerError]}
+                  </p>
+                )}
+                <p id={id("request-hint")} class={`m-0 ${hint}`}>
+                  {t.send.answer.hint(text ? "secret" : "file")}
+                </p>
+              </div>
+              <div class="flex basis-full flex-wrap gap-2">
+                <Button type="submit" variant="outline" disabled={!file || full}>
+                  {t.send.answer.submit}
+                </Button>
+              </div>
+            </form>
+          )}
           <details class="mt-6 text-[0.9rem]">
             <summary class="cursor-pointer text-muted-foreground">
               {t.send.connectionOptions}
@@ -1897,6 +2009,7 @@ export function SendPage({
             onRemove={onRemove}
             onAllow={onAllow}
             checks={checks}
+            fingerprints={fingerprints}
             onCheck={onCheck}
             onLater={onLater}
             visible={shown}
