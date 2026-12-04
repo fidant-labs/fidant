@@ -71,8 +71,11 @@ test("macOS uses pbcopy", async () => {
   assert.deepEqual(fake.runs, ["pbcopy"]);
 });
 
-/** A terminal, a process and an exit for runMenu, recording what the menu did to them. */
-function fakeIo(createSender: MenuIo["createSender"]) {
+/**
+ * A terminal, a process and an exit for runMenu, recording what the menu did to them. No share
+ * menu unless `extra` gives one, so no test opens the real one on macOS.
+ */
+function fakeIo(createSender: MenuIo["createSender"], extra: Partial<MenuIo> = {}) {
   const stdin = new EventEmitter() as EventEmitter & {
     raw: boolean;
     setRawMode(raw: boolean): void;
@@ -103,6 +106,9 @@ function fakeIo(createSender: MenuIo["createSender"]) {
       exits.push(code);
     },
     createSender,
+    share: false,
+    openShare: () => Promise.reject(new Error("no share menu in this test")),
+    ...extra,
   } as unknown as MenuIo;
   /** Whether the terminal is back as it was: cooked mode, cursor shown, main screen. */
   const restored = () => !stdin.raw && screen.at(-1)?.endsWith("\x1b[?25h\x1b[?1049l") === true;
@@ -759,4 +765,154 @@ test("without the test hooks the menu's sender gets no seams", { timeout: 5000 }
   for (const seam of ["connect", "createPeer", "rtc", "setupTimeoutMs", "closeWaitMs"]) {
     assert.equal(seam in (given[0] ?? {}), false, seam);
   }
+});
+
+/** A share menu for runMenu that opens as `opens` says, recording each link and close. */
+function fakeShare(opens: boolean[] = []) {
+  const urls: string[] = [];
+  const menus: { closes: number; end(code: number | null): void }[] = [];
+  const openShare: MenuIo["openShare"] = async (url) => {
+    urls.push(url);
+    let end: (code: number | null) => void = () => {};
+    const done = new Promise<number | null>((resolve) => {
+      end = resolve;
+    });
+    const menu = { closes: 0, end };
+    menus.push(menu);
+    return {
+      opened: opens.shift() ?? true,
+      done,
+      close() {
+        menu.closes++;
+        end(null);
+      },
+    };
+  };
+  return { openShare, urls, menus };
+}
+
+/** Waits until the screen shows `text` after the `from`th write. */
+async function shows(fake: ReturnType<typeof fakeIo>, text: string, from = 0) {
+  const deadline = Date.now() + 4000;
+  while (!fake.screen.slice(from).join("").includes(text)) {
+    assert.ok(Date.now() < deadline, `the screen shows ${text}`);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+}
+
+const SHARED =
+  "Pick where to send Anna's link. It holds the key to the file: send it only to them.";
+const SHARE_FAILED = "Couldn't open the share menu. Press c to copy the link or v to view it.";
+
+test("s opens the share menu with the selected recipient's link, one at a time", {
+  timeout: 5000,
+}, async () => {
+  const sender = heldSender();
+  const share = fakeShare();
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  const { ran } = await startedMenu(fake);
+  const screen = fake.screen.join("");
+  assert.ok(
+    screen.includes(
+      "Select a recipient and press c to copy their link, s to share it or v to view it.",
+    ),
+  );
+  assert.ok(screen.includes("c copy link · v view link · s share · a/+ add"));
+
+  let mark = fake.screen.length;
+  fake.stdin.emit("data", Buffer.from("s"));
+  await shows(fake, SHARED, mark);
+  // The link exactly as c copies it, with no newline.
+  assert.deepEqual(share.urls, ["https://fidant.test/r/id-Anna#key"]);
+
+  // A second s closes the open menu before it opens another.
+  mark = fake.screen.length;
+  fake.stdin.emit("data", Buffer.from("s"));
+  await shows(fake, SHARED, mark);
+  assert.equal(share.urls.length, 2);
+  assert.deepEqual(
+    share.menus.map((menu) => menu.closes),
+    [1, 0],
+  );
+
+  // The service the sender picked fails later: the menu says so.
+  mark = fake.screen.length;
+  share.menus[1]?.end(1);
+  await shows(fake, SHARE_FAILED, mark);
+
+  // s on the add row shares nothing.
+  fake.stdin.emit("data", Buffer.from("\x1b[Bs"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(share.urls.length, 2);
+
+  sender.release();
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+});
+
+test("a share menu that can't open says so and names c and v", { timeout: 5000 }, async () => {
+  const sender = heldSender();
+  const share = fakeShare([false]);
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  const { ran } = await startedMenu(fake);
+  const mark = fake.screen.length;
+  fake.stdin.emit("data", Buffer.from("s"));
+  await shows(fake, SHARE_FAILED, mark);
+  assert.ok(!fake.screen.slice(mark).join("").includes("Pick where"));
+  sender.release();
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+});
+
+test("without a share menu s does nothing and nothing names it", { timeout: 5000 }, async () => {
+  const sender = heldSender();
+  const share = fakeShare();
+  const fake = fakeIo(sender.createSender, { share: false, openShare: share.openShare });
+  const { ran } = await startedMenu(fake);
+  const mark = fake.screen.length;
+  fake.stdin.emit("data", Buffer.from("s"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(share.urls, []);
+  const screen = fake.screen.join("");
+  assert.ok(screen.includes("Select a recipient and press c to copy their link, or v to view it."));
+  assert.ok(screen.includes("c copy link · v view link · a/+ add"));
+  assert.ok(!screen.includes("share"));
+  assert.ok(!fake.screen.slice(mark).join("").includes("Couldn't"));
+  sender.release();
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+});
+
+test("quitting closes an open share menu", { timeout: 5000 }, async () => {
+  const sender = heldSender();
+  const share = fakeShare();
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  const { ran } = await startedMenu(fake);
+  const mark = fake.screen.length;
+  fake.stdin.emit("data", Buffer.from("s"));
+  await shows(fake, SHARED, mark);
+  sender.release();
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+  assert.deepEqual(
+    share.menus.map((menu) => menu.closes),
+    [1],
+  );
+});
+
+test("a signal closes an open share menu", { timeout: 5000 }, async () => {
+  const sender = heldSender();
+  const share = fakeShare();
+  const fake = fakeIo(sender.createSender, { share: true, openShare: share.openShare });
+  await startedMenu(fake);
+  const mark = fake.screen.length;
+  fake.stdin.emit("data", Buffer.from("s"));
+  await shows(fake, SHARED, mark);
+  fake.events.emit("SIGTERM", "SIGTERM");
+  assert.ok(fake.restored());
+  assert.deepEqual(
+    share.menus.map((menu) => menu.closes),
+    [1],
+  );
+  sender.release();
 });

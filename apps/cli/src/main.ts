@@ -31,9 +31,10 @@ const usage = `Usage: fidant [options] <file>
 
 Sends the file, or a secret text, straight from this machine to each
 recipient's browser.
-In a terminal it opens a menu: choose the relay, add recipients, copy each
-recipient's link and follow the transfers, and allow our relay for a link
-that can't connect directly. With --print-links it opens no menu: it prints
+In a terminal it opens a menu: choose the relay, add recipients, copy or
+view each recipient's link, or on macOS share it through the system's share
+menu, follow the transfers, and allow our relay for a link that can't
+connect directly. With --print-links it opens no menu: it prints
 one link on stdout, or one name<TAB>link line per --to, and sends each link
 to whoever opens it first.
 

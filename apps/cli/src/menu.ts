@@ -4,6 +4,8 @@
 // through sender.ts. It sends a file or a secret text, and never shows the text or its length.
 // With the relay refused, a link that can't connect directly asks the sender to allow our relay
 // for it (decision 0036): the menu rings the terminal's bell once and says so, and r answers.
+// On macOS, s opens the system's share menu with the selected recipient's link (FID-538,
+// share-menu.ts); one at a time, and one still open when the menu ends is closed.
 
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
@@ -21,6 +23,7 @@ import {
   type SenderInput,
   type SenderSeams,
 } from "./sender.ts";
+import { openShareMenu, type ShareMenu, shareOffered } from "./share-menu.ts";
 
 /**
  * The file at `path` with its size, from the stat that main.ts made, or a secret `text`
@@ -96,6 +99,10 @@ export type MenuIo = {
   events: Pick<NodeJS.Process, "on" | "once" | "off">;
   exit(code: number): void;
   createSender: typeof createSender;
+  /** Whether s opens the share menu; shareOffered() by default. */
+  share: boolean;
+  /** Opens the share menu with a link; openShareMenu by default. */
+  openShare(url: string): Promise<ShareMenu>;
 };
 
 /** Exit codes after a signal, as a shell reports them: 128 and the signal's number. */
@@ -113,6 +120,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     exit = (code: number) => process.exit(code),
   } = io;
   const makeSender = io.createSender ?? createSender;
+  const share = io.share ?? shareOffered();
+  const openShare = io.openShare ?? ((url: string) => openShareMenu(url));
   const input: SenderInput =
     options.text !== undefined ? { text: options.text } : { path: options.path };
   const what: What = options.text !== undefined ? "secret" : "file";
@@ -164,6 +173,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       upgrade,
       speeds,
       messages,
+      share,
       ...(senderState ? { sender: senderState } : {}),
     });
     // Home, then each line cleared to its end, then everything below.
@@ -258,7 +268,9 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         senderState = sender.state();
         menu = {
           ...menu,
-          notice: "Select a recipient and press c to copy their link, or s to show it.",
+          notice: share
+            ? "Select a recipient and press c to copy their link, s to share it or v to view it."
+            : "Select a recipient and press c to copy their link, or v to view it.",
         };
         redraw(true);
         break;
@@ -293,6 +305,10 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         await copy(command.linkId);
         redraw(true);
         break;
+      case "share":
+        await openShareFor(command.linkId);
+        redraw(true);
+        break;
       case "quit":
         finish(senderState && allDelivered(senderState) ? 0 : 1);
         break;
@@ -308,8 +324,54 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       ...menu,
       notice: (await copyToClipboard(recipient.url))
         ? `Copied ${recipient.name}'s link. It holds the key to the ${what}: send it only to them.`
-        : "No clipboard tool found. Press s to show the link instead.",
+        : "No clipboard tool found. Press v to view the link instead.",
     };
+  }
+
+  const SHARE_FAILED = "Couldn't open the share menu. Press c to copy the link or v to view it.";
+  /** The share menu that is open, if any: a new one closes it, and so does the menu's end. */
+  let shareMenu: ShareMenu | undefined;
+  const closeShare = () => {
+    const open = shareMenu;
+    shareMenu = undefined;
+    open?.close();
+  };
+
+  /**
+   * Opens the share menu with the recipient's link. Waits only until it shows or fails, not
+   * for the sender's pick; a service that fails later (exit 1) says so then.
+   */
+  async function openShareFor(linkId: string): Promise<void> {
+    const recipient = senderState && findRecipient(senderState, linkId);
+    if (!recipient) {
+      return;
+    }
+    closeShare();
+    const opened = await openShare(recipient.url);
+    if (restored) {
+      // The menu ended while it opened: nothing may stay open after it.
+      opened.close();
+      return;
+    }
+    if (!opened.opened) {
+      menu = { ...menu, notice: SHARE_FAILED };
+      return;
+    }
+    shareMenu = opened;
+    menu = {
+      ...menu,
+      notice: `Pick where to send ${recipient.name}'s link. It holds the key to the ${what}: send it only to them.`,
+    };
+    void opened.done.then((code) => {
+      if (shareMenu !== opened) {
+        return;
+      }
+      shareMenu = undefined;
+      if (code === 1) {
+        menu = { ...menu, notice: SHARE_FAILED };
+        redraw(true);
+      }
+    });
   }
 
   let queue = Promise.resolve();
@@ -321,6 +383,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
             names: senderState.recipients.map((r) => r.name),
             active: senderState.recipients.filter(isActive).map((r) => r.linkId),
             asking: senderState.recipients.filter((r) => r.ask !== undefined).map((r) => r.linkId),
+            share,
           }
         : undefined;
       const next = press(menu, key, view);
@@ -344,6 +407,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       return;
     }
     restored = true;
+    closeShare();
     clearInterval(sampler);
     clearTimeout(pending);
     stdin.off("data", onData);

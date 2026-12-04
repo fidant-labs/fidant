@@ -128,15 +128,15 @@ test("typing the sender's name drops control characters and stops at the page's 
   assert.equal(state.from, `${"x".repeat(MAX_FROM_LENGTH - 1)}y`);
 });
 
-test("while sending: copy, show, remove and add act on the selected recipient", () => {
+test("while sending: copy, view, remove and add act on the selected recipient", () => {
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
   const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: [] };
   assert.deepEqual(keys(sending, ["down", { char: "c" }], view).commands, [
     { type: "copy", linkId: "l2" },
   ]);
-  assert.equal(keys(sending, [{ char: "s" }], view).state.shown, "l1");
-  assert.equal(keys(sending, [{ char: "s" }, { char: "s" }], view).state.shown, undefined);
-  assert.equal(keys(sending, [{ char: "s" }, { char: "a" }], view).state.shown, undefined);
+  assert.equal(keys(sending, [{ char: "v" }], view).state.shown, "l1");
+  assert.equal(keys(sending, [{ char: "v" }, { char: "v" }], view).state.shown, undefined);
+  assert.equal(keys(sending, [{ char: "v" }, { char: "a" }], view).state.shown, undefined);
   assert.deepEqual(keys(sending, [{ char: "d" }], view).commands, [
     { type: "remove", linkId: "l1" },
   ]);
@@ -159,7 +159,7 @@ test("+ does what a does, in setup and while sending", () => {
   }
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
   const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: ["l1"] };
-  for (const before of [[], [{ char: "s" }], [{ char: "q" }], [{ char: "d" }]] as Key[][]) {
+  for (const before of [[], [{ char: "v" }], [{ char: "q" }], [{ char: "d" }]] as Key[][]) {
     const viaA = keys(sending, [...before, { char: "a" }, ...type("Zed"), "enter"], view);
     const viaPlus = keys(sending, [...before, plus, ...type("Zed"), "enter"], view);
     assert.deepEqual(viaPlus, viaA);
@@ -225,7 +225,7 @@ test("removing a recipient whose transfer is in progress asks first, naming them
 test("any other key drops the ask to remove an active recipient", () => {
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
   const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: ["l1", "l2"] };
-  for (const other of [{ char: "s" }, { char: "c" }, "escape", "down", { char: "x" }] as Key[]) {
+  for (const other of [{ char: "v" }, { char: "c" }, "escape", "down", { char: "x" }] as Key[]) {
     const { state } = keys(sending, [{ char: "d" }, other], view);
     assert.equal(state.removing, undefined);
     assert.doesNotMatch(state.notice ?? "", /in progress/);
@@ -286,7 +286,7 @@ test("Esc while sending cancels a pending quit, a pending remove and a shown lin
   const afterD = keys(sending, [{ char: "d" }, "escape", { char: "d" }], busy);
   assert.deepEqual(afterD.commands, []);
   assert.equal(afterD.state.removing, "l1");
-  assert.equal(keys(sending, [{ char: "s" }, "escape"], busy).state.shown, undefined);
+  assert.equal(keys(sending, [{ char: "v" }, "escape"], busy).state.shown, undefined);
   assert.deepEqual(keys(sending, ["escape", "escape"], busy).commands, []);
 });
 
@@ -323,5 +323,53 @@ test("r in a name being typed is part of the name", () => {
   const view = { linkIds: ["l1"], names: ["Anna"], active: [], asking: ["l1"] };
   assert.deepEqual(keys(sending, [{ char: "a" }, ...type("Rr r"), "enter"], view).commands, [
     { type: "add", name: "Rr r" },
+  ]);
+});
+
+test("s shares the selected recipient's link only where the share menu is offered", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: [], share: true };
+  assert.deepEqual(keys(sending, ["down", { char: "s" }], view).commands, [
+    { type: "share", linkId: "l2" },
+  ]);
+  // It neither shows nor hides the link.
+  assert.equal(keys(sending, [{ char: "v" }, { char: "s" }], view).state.shown, "l1");
+  // The add row has no link to share.
+  const onAdd = keys(sending, ["down", "down", { char: "s" }], view);
+  assert.deepEqual(onAdd.commands, []);
+  assert.equal(onAdd.state.notice, undefined);
+  // Without a share menu, s does nothing and says nothing.
+  for (const quiet of [
+    { ...view, share: false },
+    { linkIds: ["l1"], names: ["Anna"], active: [] },
+  ]) {
+    const { state, commands } = keys(sending, [{ char: "s" }], quiet);
+    assert.deepEqual(commands, []);
+    assert.equal(state.notice, undefined);
+    assert.equal(state.shown, undefined);
+  }
+});
+
+test("s drops a pending quit or remove, as other keys do", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: ["l1"], share: true };
+  const quit = keys(sending, [{ char: "q" }, { char: "s" }], view);
+  assert.equal(quit.state.quitting, undefined);
+  assert.equal(quit.state.notice, undefined);
+  assert.deepEqual(quit.commands, [{ type: "share", linkId: "l1" }]);
+  const remove = keys(sending, [{ char: "d" }, { char: "s" }], view);
+  assert.equal(remove.state.removing, undefined);
+  assert.deepEqual(remove.commands, [{ type: "share", linkId: "l1" }]);
+  // The second d after s asks again instead of removing.
+  assert.deepEqual(keys(sending, [{ char: "d" }, { char: "s" }, { char: "d" }], view).commands, [
+    { type: "share", linkId: "l1" },
+  ]);
+});
+
+test("s and v in a name being typed are part of the name", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1"], names: ["Anna"], active: [], share: true };
+  assert.deepEqual(keys(sending, [{ char: "a" }, ...type("Sven vs"), "enter"], view).commands, [
+    { type: "add", name: "Sven vs" },
   ]);
 });
