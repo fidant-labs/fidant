@@ -4,7 +4,8 @@
 // Setup:   the relay choice, the sender's own name ("From"), the recipients,
 //          "+ Add recipient", "Start sending".
 // Sending: one row per recipient, then "+ Add recipient". The selected row's
-//          link can be copied (c) or shown (s); d removes the recipient, after
+//          link can be copied (c), viewed (v) or, on macOS, shared through the
+//          system's share menu (s, FID-538); d removes the recipient, after
 //          asking once while their transfer is in progress; r allows our relay
 //          for that one link while it asks, having found no direct route. The
 //          name is shown but fixed: one name for the run, as on the send page,
@@ -61,6 +62,7 @@ export type MenuCommand =
   | { type: "add"; name: string }
   | { type: "remove"; linkId: string }
   | { type: "copy"; linkId: string }
+  | { type: "share"; linkId: string }
   | { type: "allow"; linkId: string }
   | { type: "quit" };
 
@@ -73,6 +75,8 @@ export type SendingView = {
   readonly active: readonly string[];
   /** The link IDs that ask to allow our relay, having found no direct route. */
   readonly asking?: readonly string[];
+  /** Whether s opens the share menu: only where there is one (share-menu.ts). */
+  readonly share?: boolean;
 };
 
 export type MenuUpdate = { state: MenuState; commands: MenuCommand[] };
@@ -244,7 +248,11 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
   if (isChar(key, "c")) {
     return { state: calm, commands: [{ type: "copy", linkId: selected }] };
   }
+  // Only where the share menu is offered; elsewhere s does nothing.
   if (isChar(key, "s")) {
+    return { state: calm, commands: view.share ? [{ type: "share", linkId: selected }] : [] };
+  }
+  if (isChar(key, "v")) {
     const { shown, ...rest } = calm;
     return { state: shown === selected ? rest : { ...rest, shown: selected }, commands: [] };
   }

@@ -34,4 +34,8 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     issue: "FID-564",
     why: "Only the command reserves a relay address, so a recipient that can reach the relay only over TCP or TLS can't connect.",
   },
+  {
+    issue: "FID-673",
+    why: "On macOS alone the menu shares a link through the system's share menu; the page's Share button works wherever the browser has one, as Chrome and Edge do on Windows.",
+  },
 ];

@@ -112,7 +112,7 @@ test("a link that asks for our relay says so, and only its row and the footer na
   assert.ok(lines.some((line) => /^ {2}Erik\s+waiting for them to open the link$/.test(line)));
   assert.ok(
     lines.includes(
-      "  ↑↓ move · c copy link · s show link · r allow relay · a/+ add · d remove · q quit",
+      "  ↑↓ move · c copy link · v view link · r allow relay · a/+ add · d remove · q quit",
     ),
   );
   assert.ok(lines.includes("  Our relay: asked per link"));
@@ -259,7 +259,7 @@ test("a secret's recipient shows no speed, and its link hint says the secret", (
   const text = render({ menu, file: secret, sender, speeds, style: plain, upgrade }).join("\n");
   assert.match(text, /Anna\s+█{10}░{10} 50%\s+\(direct\)/);
   assert.doesNotMatch(text, /\/s/);
-  assert.match(text, /This link holds the key to the secret\. s hides it\./);
+  assert.match(text, /This link holds the key to the secret\. v hides it\./);
   assert.match(
     render({ menu, file, sender, speeds, style: plain, upgrade }).join("\n"),
     /This link holds the key to the file\./,
@@ -302,4 +302,27 @@ test("a dropped secret says the secret was on its way", async () => {
     render({ menu, file: secret, sender, style: plain, upgrade }).join("\n"),
     /the connection ended while the secret was on its way; waiting for them to try again/,
   );
+});
+
+test("the footer names s only where the share menu is offered", () => {
+  const sender = { recipients: [recipient("Anna", { status: "waiting", ask: "attempt-1" })] };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const shared = render({ menu, file, sender, style: plain, upgrade, share: true });
+  assert.ok(
+    shared.includes(
+      "  ↑↓ move · c copy link · v view link · s share · r allow relay · a/+ add · d remove · q quit",
+    ),
+  );
+  for (const share of [false, undefined]) {
+    const text = render({
+      menu,
+      file,
+      sender,
+      style: plain,
+      upgrade,
+      ...(share === false && { share }),
+    }).join("\n");
+    assert.doesNotMatch(text, /\bs share/);
+    assert.match(text, /c copy link · v view link · r allow relay/);
+  }
 });
