@@ -16,7 +16,7 @@ export type SlackTarget = {
 export const POSTS_PER_TARGET = 5;
 export const TARGET_LIFE_MS = 30 * 60_000;
 // The sender's clock may run behind the container's; Slack allows its own timestamps five minutes.
-const SKEW_MS = 5 * 60_000;
+export const SKEW_MS = 5 * 60_000;
 const ORIGIN = "https://hooks.slack.com";
 // Names that tell the sender nothing: Slack's for a direct message, and one reported for some private channels.
 const NO_LABEL = new Set(["directmessage", "privategroup"]);
