@@ -151,7 +151,7 @@ jobs:
           retention-days: 7
 
   # Runs every published release of the fidant command at or above the version floor through the
-  # command's specs against this pull request's stack (docs/decisions/0074-run-released-commands-against-pull-requests.md,
+  # command's specs against this pull request's stack (docs/decisions/0076-run-released-commands-against-pull-requests.md,
   # read with 0055). The plan decides whether anything runs; with nothing to run, every later step
   # is skipped and the job still ends success, which the e2e job needs.
   command-compat:
@@ -255,7 +255,7 @@ jobs:
             echo "::group::fidant $v"
             if ! FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts; then
               echo "::endgroup::"
-              echo "::error::command-compat: fidant $v fails against this pull request. Raise the floor to a version this change releases (0055), or mark a test of something new with needsCommandAfter (0074)."
+              echo "::error::command-compat: fidant $v fails against this pull request. Raise the floor to a version this change releases (0055), or mark a test of something new with needsCommandAfter (0076)."
               exit 1
             fi
             echo "::endgroup::"

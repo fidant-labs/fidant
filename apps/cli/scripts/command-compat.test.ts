@@ -154,7 +154,7 @@ test("formulaShas throws on a formula whose url or sha256 the tap can't have mad
 const published = (...versions: string[]): Release[] =>
   versions.map((version) => ({ version, sha256: sha("a") }));
 
-test("compatPlan follows 0074's rules", () => {
+test("compatPlan follows 0076's rules", () => {
   assert.deepEqual(compatPlan({ releases: [], floor: "0.1.0", own: "0.1.0" }), {
     kind: "none-published",
   });

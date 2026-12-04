@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { load } from "js-yaml";
 import { commandCompatSpecs } from "./groups.ts";
 
-// ci.yml's command-compat job (docs/decisions/0074-run-released-commands-against-pull-requests.md):
+// ci.yml's command-compat job (docs/decisions/0076-run-released-commands-against-pull-requests.md):
 // these tests fail when the job loses a property that record gives it.
 
 const text = readFileSync(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8");
@@ -160,7 +160,7 @@ test("each installed release runs exactly commandCompatSpecs, named by the loop'
     "the loop checks each version again",
   );
   assert.match(run, /installed\.tsv/);
-  assert.match(run, /::error::.*\$v.*0055.*needsCommandAfter.*0074/);
+  assert.match(run, /::error::.*\$v.*0055.*needsCommandAfter.*0076/);
   assert.doesNotMatch(run, /FIDANT_E2E_GROUP/);
 });
 

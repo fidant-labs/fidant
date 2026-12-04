@@ -41,7 +41,7 @@ export type Group = keyof typeof groups;
 
 /**
  * The specs that ci.yml's command-compat job runs with each supported release of the `fidant`
- * command (decision 0074). All are in the `transfer` group, which src/groups.test.ts checks.
+ * command (decision 0076). All are in the `transfer` group, which src/groups.test.ts checks.
  * tests/cli-floor.spec.ts is left out: it answers `/command.json` itself and checks the
  * checkout's version.
  */

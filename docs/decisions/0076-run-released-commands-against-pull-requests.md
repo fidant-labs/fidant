@@ -1,16 +1,16 @@
-# 0074: CI runs every supported release of the command against each pull request
+# 0076: CI runs every supported release of the command against each pull request
 
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-608
 
-This record builds the compat job that 0055 (`0055-installed-command-version-skew.md`), under "How CI checks it", left to FID-608. Read it with 0055, 0068 (`0068-command-releases-in-the-tap.md`) and FID-530's record, `0072-release-the-command-from-ci.md` on this branch, which lands with FID-530 and may take another number when it merges.
+This record builds the compat job that 0055 (`0055-installed-command-version-skew.md`), under "How CI checks it", left to FID-608. Read it with 0055, 0068 (`0068-command-releases-in-the-tap.md`) and FID-530's record, 0075 (`0075-release-the-command-from-ci.md`), which lands with FID-530.
 
 ## Context
 
 - 0055 makes no compatibility promise while the command is 0.x. A pull request that breaks a form a released command uses bumps `apps/cli/package.json`'s version and raises the floor, `MINIMUM_COMMAND` in `packages/transfer/src/command-floor.ts`, which the pages publish at `/command.json`. Its unit tests catch a change of `FRAME_VERSION` without a floor raise, but not a change of a signaling message, the link format, the handoff or `/signals.json`. 0055 asks for a job that runs every published release at or above the floor through the command's e2e specs against the pull request's stack.
 - 0068 puts each version in a release `v<version>` of `fidant-labs/homebrew-tap`, with `fidant-<version>.tgz` as its one file and `Formula/fidant.rb` naming its URL and sha256, and says the formula's history is the record of what was offered. FID-608's text calls that record 0050; it means 0068.
-- FID-530's `.github/workflows/command-release.yml` publishes a release when `main` changes the version, signs build provenance for the file with `actions/attest`, and moves the formula in a commit `fidant V` by its GitHub App (0072).
+- FID-530's `.github/workflows/command-release.yml` publishes a release when `main` changes the version, signs build provenance for the file with `actions/attest`, and moves the formula in a commit `fidant V` by its GitHub App (0075).
 - On 2026-12-04 the tap had no release (`gh api repos/fidant-labs/homebrew-tap/releases --jq length` printed `0`) and release immutability on. Its formula had two commits, `f49d37be` and `c17d940b` on 2026-12-02, both made by hand by a maintainer and both naming `v0.1.0/fidant-0.1.0.tgz` with sha256 `bfe39a61…`. So 0.1.0, when CI publishes it, follows formula commits that no workflow made.
 - `apps/e2e/src/command.ts` runs the command that `FIDANT_E2E_CLI` names instead of `apps/cli/src/main.ts`. `cli-send.spec.ts`, `cli-relay.spec.ts` and `cli-floor.spec.ts` use it. `cli-handoff.spec.ts` starts `main.ts` itself. No CI workflow sets the variable.
 - `.github/workflows/ci.yml` runs on every pull request and push to `main`, cancels a pull request's older runs, and ends in the job `e2e`, which needs every job but `check` and is the one check a pull request needs from them.
