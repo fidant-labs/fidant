@@ -21,6 +21,14 @@ const installed = process.env.FIDANT_E2E_CLI;
 export const commandUpgradeHow = () =>
   upgradeHow(installKindOf(pathToFileURL(installed ? realpathSync(installed) : main).href));
 
+/**
+ * The file to run and its arguments for `fidant <argv>`: the checkout's `main.ts` under this
+ * Node, or the command that FIDANT_E2E_CLI names. Every spec that starts the command goes
+ * through this, so the knob reaches each one.
+ */
+export const commandLaunch = (argv: readonly string[]): [string, string[]] =>
+  installed ? [installed, [...argv]] : [process.execPath, [main, ...argv]];
+
 export interface CommandOptions {
   /** Flags placed before `-y --print-links --origin <origin> <path>`, such as `--wait`. */
   args?: string[];
@@ -74,8 +82,7 @@ export function startCommand(
     origin,
     path,
   ];
-  const [file, fileArgs] = installed ? [installed, argv] : [process.execPath, [main, ...argv]];
-  const child: ChildProcess = spawn(file, fileArgs, {
+  const child: ChildProcess = spawn(...commandLaunch(argv), {
     // `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the harness's own environment.
     // CI is cleared: the harness reads stdout itself through a pipe, which the command refuses to
     // print into when CI is set (decision 0061). `env` can still set it.
