@@ -7,6 +7,7 @@
 
 import { MAX_LINKS } from "@fidant/protocol";
 import { MAX_NAME } from "./menu-state.ts";
+import { hasUnprintable } from "./printable.ts";
 
 export interface LinkOutputInput {
   printLinks: boolean;
@@ -70,19 +71,16 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
   return { output: "print" };
 }
 
-// The menu's own rule for a typed name (menu-state.ts).
-const CONTROL = /[\p{Cc}\p{Cf}]/u;
-
 /** What is wrong with one name, checked the same way for `--to` and for the Name: line. */
 type NameFault = "control" | "blank" | "long" | "taken";
 
 /**
- * Checks one name for control and format characters as given, and trimmed for the rest:
+ * Checks one name for unprintable characters (printable.ts) as given, and trimmed for the rest:
  * blank, longer than MAX_NAME code points, or equal to a name in `taken`, which holds
  * trimmed names. Returns the trimmed name, or what is wrong with it.
  */
 function checkName(given: string, taken: ReadonlySet<string>): { name: string } | NameFault {
-  if (CONTROL.test(given)) {
+  if (hasUnprintable(given)) {
     return "control";
   }
   const name = given.trim();
