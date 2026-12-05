@@ -20,8 +20,8 @@
 //
 // Once the hold's answer has begun, `Handoff.fileStarted` stays true: its headers carry the file's
 // name and size, and every range comes after it. The command can then warn that whoever holds the
-// session token may have part of the file when the handoff ends as dropped or refused (decisions
-// 0078 and 0085).
+// session token may have part of the file when the handoff ends as dropped, refused, changed or
+// failed (decisions 0078, 0085 and 0095).
 //
 // The command opens the file once and measures it then. Each range is read from that open file,
 // and cut, ending the handoff as "changed", when the file changed in between.
