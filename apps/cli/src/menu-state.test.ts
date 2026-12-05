@@ -318,6 +318,31 @@ test("r drops a pending quit or remove, as other keys do", () => {
   assert.deepEqual(remove.commands, [{ type: "allow", linkId: "l2" }]);
 });
 
+test("y and n answer the selected row's safety number only while it shows one unanswered", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: [], checking: ["l2"] };
+  assert.deepEqual(keys(sending, ["down", { char: "y" }], view).commands, [
+    { type: "confirm", linkId: "l2", matches: true },
+  ]);
+  assert.deepEqual(keys(sending, ["down", { char: "n" }], view).commands, [
+    { type: "confirm", linkId: "l2", matches: false },
+  ]);
+  // Another row, the add row, or no number at all: y and n do nothing and say nothing.
+  for (const before of [[], ["down", "down"]] as Key[][]) {
+    for (const char of ["y", "n"]) {
+      const { state, commands } = keys(sending, [...before, { char }], view);
+      assert.deepEqual(commands, []);
+      assert.equal(state.notice, undefined);
+    }
+  }
+  const { checking: _, ...quiet } = view;
+  assert.deepEqual(keys(sending, ["down", { char: "y" }], quiet).commands, []);
+  // While a name is typed, y and n are part of it.
+  assert.deepEqual(keys(sending, [{ char: "a" }, ...type("ny"), "enter"], view).commands, [
+    { type: "add", name: "ny" },
+  ]);
+});
+
 test("r in a name being typed is part of the name", () => {
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
   const view = { linkIds: ["l1"], names: ["Anna"], active: [], asking: ["l1"] };

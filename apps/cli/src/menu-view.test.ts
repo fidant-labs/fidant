@@ -123,6 +123,40 @@ test("a link that asks for our relay says so, and only its row and the footer na
   );
 });
 
+test("a checking row shows its safety number with y and n, and the summary never does", () => {
+  const anna = recipient("Anna", { status: "checking", check: true });
+  const erik = recipient("Erik", { status: "checking", check: true });
+  const sender = { recipients: [anna, erik] };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const checks = new Map([
+    ["id-Anna", { number: "482 913", said: false }],
+    ["id-Erik", { number: "105 227", said: true }],
+  ]);
+  const lines = render({ menu, file, sender, style: plain, upgrade, check: true, checks });
+  assert.ok(lines.includes("  Safety number on every link"));
+  assert.ok(
+    lines.some((line) => /^› Anna\s+safety number 482 913 · y matches · n differs$/.test(line)),
+  );
+  // After y, the number goes and the row waits for the recipient.
+  assert.ok(lines.some((line) => /^ {2}Erik\s+waiting for them to confirm$/.test(line)));
+  assert.ok(
+    lines.includes(
+      "  ↑↓ move · c copy link · v view link · y/n safety number · a/+ add · d remove · q quit",
+    ),
+  );
+  // Answered everywhere, or a row no longer checking: no y/n, and a stale number never shows.
+  const answered = new Map([["id-Anna", { number: "482 913", said: true }]]);
+  const quiet = render({ menu, file, sender, style: plain, upgrade, checks: answered }).join("\n");
+  assert.doesNotMatch(quiet, /y\/n|Safety number on every link/);
+  const waiting = { recipients: [{ ...anna, status: "waiting" as const }] };
+  const stale = render({ menu, file, sender: waiting, style: plain, upgrade, checks }).join("\n");
+  assert.doesNotMatch(stale, /482|y\/n/);
+  assert.equal(
+    recipientStatus(anna, file.size, undefined, plain, false, "file", upgrade),
+    "checking…",
+  );
+});
+
 test("no row asks: the footer names no r", () => {
   const sender = { recipients: [recipient("Anna", { status: "waiting" })] };
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
