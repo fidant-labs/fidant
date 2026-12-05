@@ -11,7 +11,7 @@ import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { NO_MORE_LINKS, RUN_ENDED, typedNameProblem } from "./link-output.ts";
-import { printable } from "./printable.ts";
+import { errorReason, printable } from "./printable.ts";
 import { type AddRecipient, type SendOutcome, send } from "./send.ts";
 import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./send-words.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
@@ -228,6 +228,10 @@ export async function runSend(
       ...(reads && { onReady: startKeys }),
       signal: abort.signal,
     });
+  } catch (error) {
+    // As the menu says it: the sender never started, for example because the file went away.
+    log(`Could not start sending: ${errorReason(error)}`);
+    return EXIT.error;
   } finally {
     // Gives the terminal back before anything else, however the run ended.
     reader?.stop();
