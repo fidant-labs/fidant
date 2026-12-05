@@ -105,7 +105,7 @@ const TO_PROBLEMS: Record<NameFault, string> = {
 
 /**
  * Why the `--to` names, as given, can't be printed as `name<TAB>link` lines (0070), or undefined.
- * Each name is checked for control and format characters as given, and trimmed for the rest.
+ * Each name is checked for unprintable characters (printable.ts) as given, and trimmed for the rest.
  * The message names no name: one with a control character would act on the terminal.
  */
 export function namesProblem(names: readonly string[]): string | undefined {

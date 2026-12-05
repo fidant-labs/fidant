@@ -81,7 +81,7 @@ export async function runBrowser(options: {
   // The page refuses a handed file whose name it can't send, and a handed file has no type.
   // Refused here, before anything listens, so the command never says it handed it, in the
   // page's words, as `fidant <file>` refuses it (file-problem.ts). The name isn't printed:
-  // printable() leaves line and paragraph separators and runs of spaces, which the page refuses.
+  // printable() leaves runs of spaces, which the page refuses.
   const refusal = fileRefusal({ name: basename(path), type: "", size: measured.size });
   if (refusal) {
     await file.close();
