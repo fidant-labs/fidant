@@ -493,6 +493,11 @@ for (const row of scenarios) {
           ["recipient", recipient.page],
         ] as const) {
           const gathered = (await readPeerConnections(page)).flatMap((pc) => pc.gathered);
+          // After a grant the recipient reserves its relay address from the start (decision 0097),
+          // so the route can be up before the sender's fallback 3 s after the answer adds its own.
+          if (row.ask && name === "sender") {
+            continue;
+          }
           expect(gathered.includes("relay"), `${name} gathered ${gathered}`).toBe(
             path.source.includes("relay"),
           );
