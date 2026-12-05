@@ -133,10 +133,12 @@ export const CLOSE_WAIT_MS = 1000;
 
 /**
  * What the command asks the shared controller for beyond the plain transfer: the safety
- * number. Not "restarts": node-datachannel can't restart ICE (rtc.ts), so a drop is a new
- * attempt (0050). parity.test.ts checks the send page against it and the gaps in parity.ts.
+ * number, and the refusal of an outdated recipient's joiner at its join deadline, which
+ * unbinds it while the menu keeps the link hosted. No "restarts": node-datachannel can't
+ * restart ICE (rtc.ts), so a drop is a new attempt (0050).
+ * parity.test.ts checks the send page against it and the gaps in parity.ts.
  */
-export const COMMAND_CAPABILITIES: readonly Capability[] = ["check"];
+export const COMMAND_CAPABILITIES: readonly Capability[] = ["check", "outdated-refusal"];
 
 export type Sender = {
   readonly file: { name: string; size: number };

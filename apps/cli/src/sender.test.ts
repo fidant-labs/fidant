@@ -392,6 +392,22 @@ test("removing an active recipient closes its connection once and drops its link
   assert.equal(h.sender.state().recipients.length, 0);
 });
 
+test("an outdated recipient's joiner is refused with drop at its join deadline while its link stays hosted", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await start(false, 50);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const peer = await h.join(linkId, "a1");
+  const before = h.sent.length;
+  peer.onClose?.("peer-outdated");
+  assert.deepEqual(h.sent.slice(before), [], "no refusal before the deadline");
+  t.mock.timers.tick(50);
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "refuse", link: linkId, attempt: "a1", reason: "drop" },
+  ]);
+});
+
 test("allDelivered needs a recipient, and every one delivered", () => {
   const as = (...statuses: Recipient["status"][]): SenderState => ({
     recipients: statuses.map((status) => ({ status }) as Recipient),

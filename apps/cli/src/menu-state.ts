@@ -16,6 +16,7 @@
 // ask to quit or remove, and the notice.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
+import { hasUnprintable } from "./printable.ts";
 import { fromProblem } from "./sender-name.ts";
 
 export type Key =
@@ -114,13 +115,13 @@ const isChar = (key: Key, char: string) => typeof key === "object" && key.char =
 const isAdd = (key: Key) => isChar(key, "a") || isChar(key, "+");
 
 /**
- * The character a key types into a name, or "" for none: printable characters only, so
- * control and format characters (Cc, Cf: Tab, a line break, an escape, a bidi override)
- * never reach a name. Shared with the Name: line (name-line.ts).
+ * The character a key types into a name, or "" for none: printable characters only
+ * (printable.ts), so control and format characters, Tab, a line break, an escape, a bidi
+ * override, and U+2028 and U+2029 never reach a name. Shared with the Name: line (name-line.ts).
  */
 export function typedChar(key: Key): string {
   const char = key === "space" ? " " : typeof key === "object" ? key.char : "";
-  return /^[^\p{Cc}\p{Cf}]$/u.test(char) ? char : "";
+  return [...char].length === 1 && !hasUnprintable(char) ? char : "";
 }
 
 function clean(name: string): string {

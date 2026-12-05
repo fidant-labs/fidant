@@ -5,11 +5,20 @@
 
 import { getSystemErrorMessage, getSystemErrorName } from "node:util";
 
-const CONTROL = /[\p{Cc}\p{Cf}]/gu;
+// The one rule for characters the command won't write as given: control and format
+// characters (Cc, Cf: a tab, a line break, an escape, a bidi override) and U+2028 and
+// U+2029 (Zl, Zp), which some readers, such as Python's str.splitlines(), take as line ends.
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const EVERY_UNPRINTABLE = new RegExp(UNPRINTABLE.source, "gu");
 
-/** The text with every control and format character replaced by "?". */
+/** Whether the text holds a character that printable() would replace. */
+export function hasUnprintable(text: string): boolean {
+  return UNPRINTABLE.test(text);
+}
+
+/** The text with every control, format, line and paragraph separator replaced by "?". */
 export function printable(text: string): string {
-  return text.replace(CONTROL, "?");
+  return text.replace(EVERY_UNPRINTABLE, "?");
 }
 
 /**

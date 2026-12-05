@@ -57,6 +57,8 @@ test("a name keeps printable characters only, trims spaces and stops at the limi
     ...type("A"),
     { char: "\u0007" },
     { char: "‮" },
+    { char: "\u2028" },
+    { char: "\u2029" },
     ...type("x".repeat(MAX_NAME + 5)),
     "enter",
   ]);
