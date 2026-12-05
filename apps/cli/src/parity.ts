@@ -16,7 +16,6 @@ export type Gap = {
 
 /** Keyed "capability:<Capability>", a Capability from packages/transfer/src/sender-controller.ts. */
 export const GAPS: Readonly<Record<string, Gap>> = {
-  "capability:check": { issue: "FID-517", why: "No safety number." },
   "capability:email": {
     issue: "FID-380",
     why: "Email is off (0030); it returns with verified transfers.",

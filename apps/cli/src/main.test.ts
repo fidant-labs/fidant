@@ -604,3 +604,38 @@ test("--help documents --answer, its 2-minute wait and the exit for a taken requ
     /\n {2}1 {5}Any other error, as with --answer when --wait ran out while\n {8}the server held the request for another connection/,
   );
 });
+
+test("--check without the menu is refused before anything is read or sent", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  const NEEDS_MENU = "fidant: --check needs the menu: you confirm each safety number there.\n";
+  for (const [args, stdin, stderr] of [
+    [["--print-links", ...UNREACHABLE, main], undefined, NEEDS_MENU],
+    [["-y", ...UNREACHABLE, main], undefined, NEEDS_MENU],
+    // The file is not read: a missing one gets the same refusal.
+    [["-y", "--print-links", ...UNREACHABLE, "/nonexistent/fidant-file"], undefined, NEEDS_MENU],
+    // A piped secret gets no menu, and is refused before it is read.
+    [["--secret", "--print-links", ...UNREACHABLE], "hunter2\n", NEEDS_MENU],
+    [["--secret", ...UNREACHABLE], "hunter2\n", NEEDS_FLAG],
+    [
+      ["--answer", url, ...UNREACHABLE, main],
+      undefined,
+      "fidant: --check can't be used with --answer: it sends only to the page that made the request.\n",
+    ],
+    [
+      ["--browser", "--no-open", ...UNREACHABLE, main],
+      undefined,
+      "fidant: --check can't be used with --browser: choose that on the send page.\n",
+    ],
+  ] as const) {
+    const result = await run(["--check", ...args], stdin);
+    assert.equal(result.code, EXIT.usage, args.join(" "));
+    assert.equal(result.stderr, stderr, args.join(" "));
+    assert.equal(result.stdout, "", args.join(" "));
+  }
+});
+
+test("--help lists --check and no longer lists the safety number as a gap", async () => {
+  const { stdout } = await run(["--help"]);
+  assert.match(stdout, /--check {2,}Give every link a safety number/);
+  assert.doesNotMatch(stdout, /No safety number/);
+});
