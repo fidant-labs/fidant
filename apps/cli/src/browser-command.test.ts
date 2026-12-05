@@ -312,8 +312,8 @@ test("a handoff that ends after the file started to go out warns of a theft", as
 });
 
 test("a change or failure after the file started to go out warns of a theft too", async () => {
-  // A thief who reads the ranges slowly while the person's file is still being written ends the
-  // handoff as changed, and the line says so (decision 0095).
+  // A thief who reads the ranges slowly while the person's file is still being written is still
+  // reading when the change ends the handoff as changed, so the line warns (decision 0095).
   const lines: [HandoffEnd, HandoffFailure | undefined, string][] = [
     [
       "changed",

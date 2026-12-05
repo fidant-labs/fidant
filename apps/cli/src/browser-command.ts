@@ -2,9 +2,9 @@
 // sender's own browser (handoff.ts, decisions 0040, 0042, 0052 and 0085), runs while the page
 // holds it and turns how the handoff ended into an exit code (decision 0057). Ctrl-C ends the
 // process, and with it the server and the page's hold, with 130. When the file had started to go
-// out, which is when the hold opened, and the handoff then ended as dropped or refused, the line
-// also warns that someone else on this computer may have taken part of it (decisions 0078 and
-// 0085).
+// out, which is when the hold opened, and the handoff then ended as dropped, refused, changed or
+// failed, the line also warns that someone else on this computer may have taken part of it
+// (decisions 0078, 0085 and 0095).
 
 import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
@@ -136,12 +136,11 @@ export async function runBrowser(options: {
   clearTimeout(timer);
   await handoff.close();
   // Whoever opened the hold got the file's name and size, and perhaps some of its ranges, so the
-  // dropped, refused, changed and failed lines say so (decisions 0078, 0085 and 0095). The first sentence of each stays as
-  // it was without it. --wait stops counting when the hold opens, so the late line never follows
-  // a started file: whoever opened the hold gets the handed line, which warns already.
+  // dropped, refused, changed and failed lines say so (decisions 0078, 0085 and 0095). The first
+  // sentence of each stays as it was without it. --wait stops counting when the hold opens, so the
+  // late line never follows a started file: whoever opened the hold gets the handed line, which
+  // warns already.
   const started = handoff.fileStarted;
-  // Said after the first sentence of the refused, changed and failed lines once the file started
-  // to go out (decisions 0078 and 0095).
   const takenPart = started
     ? " The file had started to go out, so someone else on this computer may have taken part of it."
     : "";

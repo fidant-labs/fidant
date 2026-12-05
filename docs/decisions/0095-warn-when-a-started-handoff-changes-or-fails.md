@@ -4,7 +4,7 @@
 - Date: 2026-12-05
 - Linear: FID-674
 
-This record amends 0078 (`0078-warn-when-a-started-handoff-ends.md`), as 0085 (`0085-handoff-reads-the-file-in-ranges.md`) amends it, which stay Accepted. Read 0078's sentence "The lines for "handed", "reused", "changed" and "failed" don't change." as "The lines for "handed" and "reused" don't change.", and its Decision with the lines under "How the handoff ends, the lines that change" below. It changes nothing in what counts as a leak (0001 and the records that amend it): it sends nothing new anywhere and only adds a sentence to two of the command's lines on stderr.
+This record amends 0078 (`0078-warn-when-a-started-handoff-ends.md`), as 0085 (`0085-handoff-reads-the-file-in-ranges.md`) amends it, which stay Accepted. Read 0078's sentence "The lines for "handed", "reused", "changed" and "failed" don't change." as "The lines for "handed" and "reused" don't change.", and its Decision with the lines under "How the handoff ends, the lines that change" below. It changes nothing in what counts as a leak (0001 and the records that amend it): it sends nothing new anywhere and only adds a sentence to three of the command's lines on stderr.
 
 ## Context
 
