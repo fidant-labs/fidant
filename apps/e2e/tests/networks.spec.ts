@@ -820,7 +820,7 @@ test.describe("the fidant command", () => {
   // router-b letting out only TCP to port 443, b1 has no route but the relay over TLS: its first
   // attempt starts STUN only, so it gathers nothing that reaches a1, and stalls. The command grants
   // the link its relay, and the page joins again with every server the grant gave it (decision
-  // 0096), so b1 reserves its own relay address over TLS on 443 and the file goes through it.
+  // 0097), so b1 reserves its own relay address over TLS on 443 and the file goes through it.
   test("sends through its relay to a recipient that can use only TCP 443", async ({
     actor,
     observed,
@@ -929,7 +929,7 @@ test.describe("the fidant command", () => {
   // relay left at its default, asked per link, and router-b symmetric, so b1 gets a new public port
   // for every address it sends to and the command has no direct route to it. The stalled link asks
   // once, with a bell, and r allows the relay for it, which `pnpm e2e`'s loopback stack can't reach
-  // (FID-591); the page's granted attempt reserves its own relay address too (decision 0096).
+  // (FID-591); the page's granted attempt reserves its own relay address too (decision 0097).
   test("asks before its relay in the menu, and r sends through it", async ({
     actor,
     observed,
@@ -1013,7 +1013,7 @@ test.describe("the fidant command", () => {
       expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
 
       // A connection per attempt, and the granted one reserved the page's own relay address
-      // (decision 0096) and runs over a relay.
+      // (decision 0097) and runs over a relay.
       const connections = await readPeerConnections(recipient.page);
       expect(connections.length, "recipient peer connections").toBe(2);
       expect(connections.at(-1)?.gathered, "recipient gathered").toContain("relay");

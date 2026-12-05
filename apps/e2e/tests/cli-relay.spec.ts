@@ -9,10 +9,10 @@ import { allocations, peerList, relayOnly, relayUp, since, sizeOf } from "../src
 import { download, sha256Hex, test } from "../src/transfer.ts";
 
 // The `fidant <file> --relay` command as a sender to a recipient that can use only the relay
-// (decisions 0036, 0041 and 0096). The command's test-only hooks (apps/cli/src/test-hooks.ts)
+// (decisions 0036, 0041 and 0097). The command's test-only hooks (apps/cli/src/test-hooks.ts)
 // shorten its stall delay and setup timeout. The page may use only relay candidates, so its first
 // attempt, which starts STUN only, has none and stalls; the command grants the link its relay, and
-// the page joins again with the relay from the start (decision 0096), so the file goes through its
+// the page joins again with the relay from the start (decision 0097), so the file goes through its
 // own relay address. That the command's own side runs over its relay can't be pinned on this
 // loopback stack, where every direct route works; `pnpm e2e:networks` pins it ("the fidant
 // command" in tests/networks.spec.ts, FID-591).
