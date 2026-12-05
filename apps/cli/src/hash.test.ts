@@ -27,10 +27,24 @@ test("hashBlob rejects with the signal's reason when aborted before it starts", 
   await assert.rejects(hashBlob(new Blob([bytes(10)]), abort.signal), (e) => e === reason);
 });
 
-test("hashBlob rejects with the signal's reason when aborted while it reads", async () => {
+test("hashBlob rejects with the signal's reason at the next chunk and cancels the stream", async () => {
   const abort = new AbortController();
   const reason = new Error("stop");
-  const hashing = hashBlob(new Blob([bytes(8 * MiB)]), abort.signal);
-  abort.abort(reason);
-  await assert.rejects(hashing, (e) => e === reason);
+  let pulls = 0;
+  let cancelled = false;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulls += 1;
+      if (pulls === 2) {
+        abort.abort(reason);
+      }
+      controller.enqueue(bytes(10));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const blob = { stream: () => stream } as unknown as Blob;
+  await assert.rejects(hashBlob(blob, abort.signal), (e) => e === reason);
+  assert.ok(cancelled);
 });
