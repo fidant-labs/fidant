@@ -15,6 +15,8 @@ export interface LinkOutputInput {
   browser: boolean;
   /** --answer: sends on a request link, which needs no link handed out. */
   answer: boolean;
+  /** --wait was given. */
+  wait?: boolean;
   stdinTTY: boolean;
   stdoutTTY: boolean;
   /** Whether stdout is a regular file, as in `> links.tsv`. */
@@ -34,6 +36,8 @@ export const WITH_BROWSER =
   "--print-links can't be used with --browser: the send page hands links over itself.";
 export const ANSWER_PRINTS =
   "--print-links can't be used with --answer: the request page made the link, so there is none to print.";
+// The menu waits until the sender quits; taking --wait there would silently drop it.
+export const WAIT_WITH_MENU = "--wait only applies without the menu (--print-links).";
 export const TOO_MANY_NAMES = `--to names at most ${MAX_LINKS} recipients.`;
 export const NAME_CONTROL =
   "A --to name can't hold a tab, a line break or another control character.";
@@ -56,7 +60,7 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
   }
   // A piped secret holds stdin, so it never gets the menu.
   if (!input.printLinks && !input.noInteractive && input.stdinTTY && input.stdoutTTY) {
-    return { output: "menu" };
+    return input.wait ? { problem: WAIT_WITH_MENU } : { output: "menu" };
   }
   if (!input.printLinks) {
     return { problem: NEEDS_FLAG };

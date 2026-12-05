@@ -289,6 +289,7 @@ const output = linkOutput({
   noInteractive: values["no-interactive"] ?? false,
   browser: values.browser ?? false,
   answer: request !== undefined,
+  wait: values.wait !== undefined,
   stdinTTY: process.stdin.isTTY === true,
   stdoutTTY: process.stdout.isTTY === true,
   stdoutIsFile: stdoutIsFile(),
@@ -306,10 +307,6 @@ if (output.output === "print") {
   }
 }
 const menuOpen = output.output === "menu";
-if (sending && menuOpen && values.wait !== undefined) {
-  // The menu waits until the sender quits; taking --wait here would silently drop it.
-  usageError("--wait only applies without the menu (--print-links).");
-}
 
 /** The file to send, checked now; undefined with --secret. */
 async function chosenFile(): Promise<{ path: string; size: number } | undefined> {
