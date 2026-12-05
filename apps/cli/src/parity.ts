@@ -25,10 +25,6 @@ export const GAPS: Readonly<Record<string, Gap>> = {
     issue: null,
     why: "Nothing hands the command a file; only the page sends a file another program hands it.",
   },
-  "capability:outdated-refusal": {
-    issue: "FID-713",
-    why: "On another frame version the command, without the menu, removes the recipient's link, or exits with 21 and closes its socket, which unbinds the joiner. In the menu the link stays hosted and its joiner stays bound until it leaves.",
-  },
   "capability:reset": { issue: null, why: "The command sends one file per run." },
   "capability:restarts": {
     issue: "FID-564",
