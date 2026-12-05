@@ -440,6 +440,7 @@ function heldSender() {
     release = resolve;
   });
   let closes = 0;
+  const removed: string[] = [];
   const createSender: MenuIo["createSender"] = async () => ({
     file: { name: "file", size: 1 },
     state: () => ({ recipients }),
@@ -454,14 +455,20 @@ function heldSender() {
       });
       return `id-${name}`;
     },
-    remove() {},
+    remove(linkId) {
+      removed.push(linkId);
+      recipients.splice(
+        recipients.findIndex((r) => r.linkId === linkId),
+        1,
+      );
+    },
     allow() {},
     close() {
       closes++;
       return held;
     },
   });
-  return { createSender, release: () => release(), closes: () => closes, recipients };
+  return { createSender, release: () => release(), closes: () => closes, recipients, removed };
 }
 
 /** Starts the menu with Anna and waits until its sender has started. */
@@ -486,6 +493,29 @@ async function startedMenu(fake: ReturnType<typeof fakeIo>) {
   // Wrapped, so awaiting this doesn't await the menu's end.
   return { ran };
 }
+
+test("d on a recipient who is receiving asks first, and a second d removes them", {
+  timeout: 5000,
+}, async () => {
+  const held = heldSender();
+  const fake = fakeIo(held.createSender);
+  const { ran } = await startedMenu(fake);
+  // The menu reads the sender's state at each key, so Anna is receiving from here on.
+  Object.assign(held.recipients[0] as Recipient, { status: "receiving" });
+  fake.stdin.emit("data", Buffer.from("d"));
+  await shows(fake, "Anna's transfer is in progress. Press d or Backspace again");
+  assert.deepEqual(held.removed, [], "the first d only asks");
+  fake.stdin.emit("data", Buffer.from("d"));
+  const deadline = Date.now() + 4000;
+  while (held.removed.length === 0) {
+    assert.ok(Date.now() < deadline, "the second d removes Anna");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  assert.deepEqual(held.removed, ["id-Anna"]);
+  held.release();
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+});
 
 test("SIGINT restores the terminal at once and exits only after the socket closed", {
   timeout: 5000,

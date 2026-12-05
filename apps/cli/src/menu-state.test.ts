@@ -222,6 +222,17 @@ test("removing a recipient whose transfer is in progress asks first, naming them
   ]);
 });
 
+test("a recipient whose transfer ended after the ask is removed at the second d, without asking again", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const names = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"] };
+  const asked = press(sending, { char: "d" }, { ...names, active: ["l1"] });
+  assert.equal(asked.state.removing, "l1");
+  const removed = press(asked.state, { char: "d" }, { ...names, active: [] });
+  assert.deepEqual(removed.commands, [{ type: "remove", linkId: "l1" }]);
+  assert.equal(removed.state.removing, undefined);
+  assert.doesNotMatch(removed.state.notice ?? "", /in progress/);
+});
+
 test("any other key drops the ask to remove an active recipient", () => {
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
   const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: ["l1", "l2"] };
