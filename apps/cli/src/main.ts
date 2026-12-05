@@ -78,12 +78,14 @@ Options:
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal
                        (default: the one the origin's pages name). Links
                        connect only if the recipients' pages use it too
-  --wait <min>         Minutes to wait for a recipient to start the download
-                       without the menu, or for the page to take the file with
-                       --browser, after which the command keeps running until
-                       the send page is done with the file (default ${WAIT_MINUTES},
-                       with --answer ${ANSWER_WAIT_MINUTES}; at least 1 second, at most
-                       35791 minutes)
+  --wait <min>         Minutes to wait for each recipient to start the download
+                       without the menu: paused while they connect, started
+                       over once the file is offered to them, and never cutting
+                       off a download under way; or for the page to take the
+                       file with --browser, after which the command keeps
+                       running until the send page is done with the file
+                       (default ${WAIT_MINUTES}, with --answer ${ANSWER_WAIT_MINUTES}; at least 1 second, at
+                       most 35791 minutes)
   --no-open            With --browser: print the address instead of opening it
   -V, --version        Show the version
   -h, --help           Show this help

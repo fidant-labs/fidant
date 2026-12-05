@@ -11,7 +11,7 @@
 //          name is shown but fixed: one name for the run, as on the send page,
 //          which fixes it at the first recipient.
 // In both, a or + opens a new recipient's name (0061); while a name is typed, + is
-// part of it. Of the keys, only q and ctrl-c quit. Esc cancels the line being typed, a shown link, an
+// part of it. Of the keys, only q and ctrl-c quit, outside a name being typed. Esc cancels the line being typed, a shown link, an
 // ask to quit or remove, and the notice.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
@@ -268,7 +268,7 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
         state: {
           ...calm,
           removing: selected,
-          notice: `${name}'s transfer is in progress. Press d again to stop it and remove them.`,
+          notice: `${name}'s transfer is in progress. Press d or Backspace again to stop it and remove them.`,
         },
         commands: [],
       };

@@ -211,7 +211,7 @@ test("removing a recipient whose transfer is in progress asks first, naming them
   assert.equal(asked.state.removing, "l1");
   assert.equal(
     asked.state.notice,
-    "Anna's transfer is in progress. Press d again to stop it and remove them.",
+    "Anna's transfer is in progress. Press d or Backspace again to stop it and remove them.",
   );
   // A second d, or Backspace, on the same row removes them.
   assert.deepEqual(keys(sending, [{ char: "d" }, { char: "d" }], view).commands, [
