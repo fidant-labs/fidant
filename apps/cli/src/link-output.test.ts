@@ -18,6 +18,7 @@ import {
   TYPED_CONTROL,
   TYPED_TOO_LONG,
   typedNameProblem,
+  WAIT_WITH_MENU,
   WITH_BROWSER,
 } from "./link-output.ts";
 
@@ -38,6 +39,11 @@ const piped: LinkOutputInput = { ...terminal, printLinks: true, stdoutTTY: false
 test("a terminal without -y or --print-links gets the menu", () => {
   assert.deepEqual(linkOutput(terminal), { output: "menu" });
   assert.deepEqual(linkOutput({ ...terminal, env: { CI: "true" } }), { output: "menu" });
+});
+
+test("--wait with the menu is refused, and without it is left to the run", () => {
+  assert.deepEqual(linkOutput({ ...terminal, wait: true }), { problem: WAIT_WITH_MENU });
+  assert.deepEqual(linkOutput({ ...piped, wait: true }), { output: "print" });
 });
 
 test("without the menu and without --print-links, nothing is printed", () => {

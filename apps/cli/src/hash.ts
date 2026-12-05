@@ -4,23 +4,18 @@
 
 import { createHash } from "node:crypto";
 
-/** SHA-256 of `blob`. Rejects with `signal.reason` once `signal` aborts. */
+/**
+ * SHA-256 of `blob`. Rejects with `signal.reason` at the next chunk after `signal` aborts, and
+ * stops reading the file.
+ */
 export async function hashBlob(blob: Blob, signal?: AbortSignal): Promise<Uint8Array> {
   signal?.throwIfAborted();
   const hash = createHash("sha256");
-  const reader = blob.stream().getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      signal?.throwIfAborted();
-      if (done) {
-        break;
-      }
-      hash.update(value);
-    }
-  } finally {
-    // Stops reading the file; a no-op once the stream is done.
-    await reader.cancel().catch(() => {});
+  // A throw inside the loop cancels the stream, so the file stops being read.
+  for await (const chunk of blob.stream()) {
+    signal?.throwIfAborted();
+    hash.update(chunk);
   }
+  signal?.throwIfAborted();
   return new Uint8Array(hash.digest());
 }

@@ -19,6 +19,7 @@ import {
 } from "@fidant/transfer/sender-state";
 import { FROM_ROW, MAX_NAME, type MenuState, setupRows } from "./menu-state.ts";
 import { printable } from "./printable.ts";
+import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./send-words.ts";
 
 export type Style = {
   bold(text: string): string;
@@ -44,17 +45,6 @@ export const plain: Style = {
   inverse: (t) => t,
 };
 
-export function formatBytes(bytes: number): string {
-  const units = ["B", "kB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit += 1;
-  }
-  return unit === 0 ? `${bytes} B` : `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
-}
-
 function bar(fraction: number, width = 20): string {
   const full = Math.round(Math.min(1, Math.max(0, fraction)) * width);
   return `${"█".repeat(full)}${"░".repeat(width - full)}`;
@@ -69,15 +59,6 @@ const PATHS: Record<string, string> = { direct: "direct", stun: "direct", relay:
 
 /** What is sent: a file, or a secret text. */
 export type What = "file" | "secret";
-
-/**
- * The command's words for a frame version mismatch, which `fidant -y` (send-command.ts) also
- * prints. `upgrade` is install.ts's upgradeHow for how this copy was installed.
- */
-export function senderOutdatedWords(upgrade: string): string {
-  return `this command is older than the recipient's page; ${upgrade}`;
-}
-export const RECIPIENT_OUTDATED_WORDS = "the recipient's page is older; they should reload it";
 
 // The reducer words its errors for the send page; this is the command's wording. `upgrade`
 // is install.ts's upgradeHow for how this copy was installed.

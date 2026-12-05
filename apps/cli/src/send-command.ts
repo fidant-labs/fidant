@@ -2,7 +2,7 @@
 // or one name<TAB>link line per --to name (0070), on stdout and status and progress on stderr,
 // and turns the outcomes into one exit code. For a secret text it prints no progress, since that
 // would show the secret's length, and never the secret itself. A frame version mismatch gets the
-// menu's words (menu-view.ts), as a sentence. With --to names on a terminal, + adds a recipient
+// menu's words (send-words.ts), as a sentence. With --to names on a terminal, + adds a recipient
 // while it runs (add-keys.ts, 0080). With --answer (0063) it prints nothing on stdout: it sends on
 // the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page.
 
@@ -11,9 +11,9 @@ import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { NO_MORE_LINKS, RUN_ENDED, typedNameProblem } from "./link-output.ts";
-import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./menu-view.ts";
-import { printable } from "./printable.ts";
+import { errorReason, printable } from "./printable.ts";
 import { type AddRecipient, type SendOutcome, send } from "./send.ts";
+import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./send-words.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
 
 /** Where the command writes: the link to `out`, everything else to `err`. */
@@ -228,6 +228,10 @@ export async function runSend(
       ...(reads && { onReady: startKeys }),
       signal: abort.signal,
     });
+  } catch (error) {
+    // As the menu says it: the sender never started, for example because the file went away.
+    log(`Could not start sending: ${errorReason(error)}`);
+    return EXIT.error;
   } finally {
     // Gives the terminal back before anything else, however the run ended.
     reader?.stop();

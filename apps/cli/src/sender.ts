@@ -58,7 +58,7 @@
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
-import { createSenderPeer } from "@fidant/transfer/peer";
+import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestAnswer } from "@fidant/transfer/request";
 import {
   type Capability,
@@ -167,8 +167,6 @@ export function allDelivered(state: SenderState): boolean {
   return state.recipients.length > 0 && state.recipients.every((r) => r.status === "delivered");
 }
 
-const isTurn = (url: string) => url.startsWith("turn:") || url.startsWith("turns:");
-
 /**
  * The peer connection class for one connection. peer.ts makes every
  * connection with STUN only and adds TURN after a stall by restarting ICE,
@@ -180,7 +178,7 @@ function rtcFor(
   base: typeof RTCPeerConnection,
   iceServers: RTCIceServer[],
 ): typeof RTCPeerConnection {
-  if (!iceServers.some((server) => [server.urls].flat().some(isTurn))) {
+  if (!hasTurn(iceServers)) {
     return base;
   }
   const Base = base as unknown as new (config?: RTCConfiguration) => RTCPeerConnection;

@@ -482,6 +482,34 @@ test("a signal before the link is out exits 128+N with no link", async () => {
   assert.equal(s.listening(), 0);
 });
 
+test("a file that can't be opened exits 1 and says why, with nothing on stdout", async () => {
+  const s = signals();
+  const out: string[] = [];
+  let err = "";
+  const code = await runSend({
+    path: join(dir, "missing.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    waitMs: WAIT_MS,
+    sender: fakes().seams,
+    events: s.events,
+    io: {
+      out(line) {
+        out.push(line);
+      },
+      err: {
+        write(text) {
+          err += text;
+        },
+      },
+    },
+  });
+  assert.equal(code, EXIT.error);
+  assert.equal(err, "Could not start sending: no such file or directory (ENOENT)\n");
+  assert.deepEqual(out, []);
+  assert.equal(s.listening(), 0);
+});
+
 test("a run that ends on its own leaves no signal handler behind", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const s = signals();
