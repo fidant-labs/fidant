@@ -1,4 +1,4 @@
-# 0095: Line and paragraph separators in recipients' names
+# 0096: Line and paragraph separators in recipients' names
 
 - Status: Accepted
 - Date: 2026-12-05
@@ -24,8 +24,8 @@ The command keeps one rule for characters it won't take into a name or write as 
 
 ### What it amends
 
-- 0070, under Decision, the bullet on checking names with `--print-links`, the words "a name with a character of Unicode category `Cc` or `Cf` (the menu's own rule for typed names)": "a name with a character of Unicode category `Cc`, `Cf`, `Zl` or `Zp` (the menu's own rule for typed names, 0095)".
-- 0080, under "The `Name:` line", the words "Characters of Unicode category `Cc` or `Cf`, Tab and escape sequences such as arrow keys included, are dropped as typed": "Characters of Unicode category `Cc`, `Cf`, `Zl` or `Zp` (0095), Tab and escape sequences such as arrow keys included, are dropped as typed".
+- 0070, under Decision, the bullet on checking names with `--print-links`, the words "a name with a character of Unicode category `Cc` or `Cf` (the menu's own rule for typed names)": "a name with a character of Unicode category `Cc`, `Cf`, `Zl` or `Zp` (the menu's own rule for typed names, 0096)".
+- 0080, under "The `Name:` line", the words "Characters of Unicode category `Cc` or `Cf`, Tab and escape sequences such as arrow keys included, are dropped as typed": "Characters of Unicode category `Cc`, `Cf`, `Zl` or `Zp` (0096), Tab and escape sequences such as arrow keys included, are dropped as typed".
 
 ## Consequences
 
