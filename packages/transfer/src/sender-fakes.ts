@@ -1,7 +1,7 @@
 // For tests only: a fake signaling server, peer and peer connection class to hand a sender
 // (the command's createSender) as its seams, so a test can join, open and close attempts
-// without a network. Nothing a sender runs imports this file. Like the rest of the package it
-// imports no Node module.
+// without a network. Nothing a sender runs imports this file, which apps/cli/src/parity.test.ts
+// checks. Like the rest of the package it imports no Node module.
 
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
 import {
