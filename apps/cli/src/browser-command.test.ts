@@ -72,6 +72,9 @@ function neverEnding(onClose = () => {}) {
   });
 }
 
+const WARNING =
+  " The file had started to go out, so someone else on this computer may have taken part of it.";
+
 const LATE =
   "fidant: no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.";
 
@@ -94,7 +97,7 @@ test("a port it can't listen on is said in one line and closes the file", async 
 });
 
 test("a read error while handing the file over says so and stops", async () => {
-  const start = endingWith("failed", { during: "read", reason: "EIO" });
+  const start = endingWith("failed", { during: "read", reason: "EIO" }, false);
   const result = await run(start);
   assert.equal(result.code, 1);
   assert.deepEqual(result.err, [
@@ -103,7 +106,7 @@ test("a read error while handing the file over says so and stops", async () => {
 });
 
 test("a server error after listening says so and stops", async () => {
-  const start = endingWith("failed", { during: "server", reason: "ECONNRESET" });
+  const start = endingWith("failed", { during: "server", reason: "ECONNRESET" }, false);
   const result = await run(start);
   assert.equal(result.code, 1);
   assert.deepEqual(result.err, [
@@ -308,29 +311,39 @@ test("a handoff that ends after the file started to go out warns of a theft", as
   }
 });
 
-test("the other ends say the same after the file started to go out", async () => {
+test("a change or failure after the file started to go out warns of a theft too", async () => {
+  // A thief who reads the ranges slowly while the person's file is still being written ends the
+  // handoff as changed, and the line says so (decision 0095).
   const lines: [HandoffEnd, HandoffFailure | undefined, string][] = [
     [
       "changed",
       undefined,
-      "fidant: the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
-    ],
-    [
-      "reused",
-      undefined,
-      "fidant: the address was used twice, so someone else may have read it and taken the file; stopped.",
+      "fidant: the file changed while it was being handed over; stopped.WARN Run the command again once it has stopped changing.",
     ],
     [
       "failed",
       { during: "read", reason: "EIO" },
-      `fidant: could not read ${path} while handing it over: EIO; stopped. Run the command again.`,
+      `fidant: could not read ${path} while handing it over: EIO; stopped.WARN Run the command again.`,
+    ],
+    [
+      "failed",
+      { during: "server", reason: "ECONNRESET" },
+      "fidant: the handoff's server on 127.0.0.1 failed: ECONNRESET; stopped.WARN Run the command again.",
     ],
   ];
   for (const [end, failure, line] of lines) {
     const result = await run(endingWith(end, failure, true));
     assert.equal(result.code, 1, end);
-    assert.deepEqual(result.err, [line], end);
+    assert.deepEqual(result.err, [line.replace("WARN", WARNING)], end);
   }
+});
+
+test("the address used twice says the same after the file started to go out", async () => {
+  const reused = await run(endingWith("reused", undefined, true));
+  assert.equal(reused.code, 1);
+  assert.deepEqual(reused.err, [
+    "fidant: the address was used twice, so someone else may have read it and taken the file; stopped.",
+  ]);
   // Whoever opened the hold and let go of it gets the handed line, which warns already, and
   // --wait stopped counting when the hold opened, so no late line follows a started file.
   const handed = await run(endingWith("handed", undefined, true));

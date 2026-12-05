@@ -136,10 +136,15 @@ export async function runBrowser(options: {
   clearTimeout(timer);
   await handoff.close();
   // Whoever opened the hold got the file's name and size, and perhaps some of its ranges, so the
-  // dropped and refused lines say so (decisions 0078 and 0085). The first sentence of each stays as
+  // dropped, refused, changed and failed lines say so (decisions 0078, 0085 and 0095). The first sentence of each stays as
   // it was without it. --wait stops counting when the hold opens, so the late line never follows
   // a started file: whoever opened the hold gets the handed line, which warns already.
   const started = handoff.fileStarted;
+  // Said after the first sentence of the refused, changed and failed lines once the file started
+  // to go out (decisions 0078 and 0095).
+  const takenPart = started
+    ? " The file had started to go out, so someone else on this computer may have taken part of it."
+    : "";
   switch (end) {
     case "late":
       // --wait ran out with no page taking the file: the timeout code (decision 0057).
@@ -149,19 +154,17 @@ export async function runBrowser(options: {
       );
     case "refused":
       return fail(
-        started
-          ? "too many wrong or missing tokens; stopped. The file had started to go out, so someone else on this computer may have taken part of it. Run the command again for a new address."
-          : "too many wrong or missing tokens; stopped. Run the command again for a new address.",
+        `too many wrong or missing tokens; stopped.${takenPart} Run the command again for a new address.`,
       );
     case "changed":
       return fail(
-        "the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
+        `the file changed while it was being handed over; stopped.${takenPart} Run the command again once it has stopped changing.`,
       );
     case "failed":
       return fail(
         handoff.failure?.during === "server"
-          ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped. Run the command again.`
-          : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped. Run the command again.`,
+          ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped.${takenPart} Run the command again.`
+          : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped.${takenPart} Run the command again.`,
       );
     case "dropped":
       // The page drops the handoff when the person picks a file, adds a link or starts a new send,
