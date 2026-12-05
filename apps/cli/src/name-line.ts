@@ -4,8 +4,8 @@
 //
 // Closed: + opens the line, Ctrl-C quits, every other key does nothing.
 // Open:   printable characters are typed, up to MAX_NAME code points, + and space included;
-//         control and format characters (Tab, an arrow's escape sequence) are dropped as
-//         typed. Backspace removes one code point. Esc cancels. Enter submits the trimmed
+//         unprintable characters (printable.ts: Tab, an arrow's escape sequence, U+2028)
+//         are dropped as typed. Backspace removes one code point. Esc cancels. Enter submits the trimmed
 //         name, or cancels when it is blank. Ctrl-C quits, as when closed.
 
 import { type Key, MAX_NAME, typedChar } from "./menu-state.ts";
