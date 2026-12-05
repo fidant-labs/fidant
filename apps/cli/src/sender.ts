@@ -47,11 +47,12 @@
 // again once the channel opened, it ends the attempt with "turn", and the
 // recipient's page joins again as a new attempt (FID-564).
 //
-// A secret text goes as the page sends one with its check off (FID-536): this
-// file makes an in-memory File from textFile, whose size pads it to one chunk,
-// and the controller refuses a connection that can't carry the longest text in
-// one chunk with `unsendable` before anything is sent, and passes
-// `minChunkBytes` so sendFile refuses one too.
+// A secret text goes as the page sends one (FID-536): this file makes an
+// in-memory File from textFile, whose size pads it to one chunk, and the
+// controller refuses a connection that can't carry the longest text in one chunk
+// with `unsendable`: before anything is sent with the check off, and with
+// `check` only after both confirmed (`too-small` from sendFile, as on the page
+// with its check on). It passes `minChunkBytes` so sendFile refuses one too.
 //
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
