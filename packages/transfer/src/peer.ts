@@ -40,6 +40,9 @@
 // one; only its restart-answer ends that wait. Both still
 // refuse another fingerprint. A recovery uses the TURN URLs of the new servers
 // only if this connection had added the relay; otherwise only their STUN URLs.
+// A recipient given relayFromStart (an attempt after a grant) builds its
+// connection with the TURN servers already, so it counts as having added the
+// relay, and a later restart-offer adds nothing.
 // The first rejoined of a drop starts a deadline of RECOVERY_TIMEOUT_MS, which
 // "connected" ends. A deadline started while the connection was still
 // connected starts again in full when the connection next leaves "connected".
@@ -176,6 +179,13 @@ export type PeerOptions = {
    * the command's test hooks, to reach the relay sooner; the send page never does.
    */
   relayFallbackMs?: number;
+  /**
+   * Recipient only: build the connection with every server from `joined`,
+   * TURN included, instead of STUN only. Set it on an attempt that follows a
+   * grant, so the recipient reserves its own relay at once. Ignored without a
+   * TURN URL and on the sender.
+   */
+  relayFromStart?: boolean;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */
   onOpen(channel: RTCDataChannel, info: PeerOpenInfo): void;
   /**
@@ -211,8 +221,9 @@ export type PeerOptions = {
   onPath?(path: OpenPath): void;
   /**
    * This side added the relay's TURN servers to the connection: the sender's
-   * fallback, or the recipient taking its restart-offer. Called once per add
-   * that the browser accepted; a recovery never adds it.
+   * fallback, the recipient taking its restart-offer, or a recipient built with
+   * relayFromStart. Called once per add that the browser accepted, and at most
+   * once per connection on the recipient; a recovery never adds it.
    */
   onRelayAdded?(): void;
 };
@@ -805,7 +816,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           throw new PeerError("bad-signal", "the restart names another certificate");
         }
         // A recovery never adds the relay; rejoined set its servers.
-        if (hasTurn && !recovers) {
+        if (hasTurn && !recovers && !relayAdded) {
           try {
             addRelay();
           } catch {
@@ -986,8 +997,17 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       return;
     }
     // STUN only, so a direct route wins whenever there is one; see fallBackToRelay.
-    const next = new rtc({ iceServers: stunOnly, certificates: [cert] });
+    // A recipient after a grant starts with TURN too: the command can't add it later.
+    const withRelay = side === "r" && options.relayFromStart === true && hasTurn;
+    const next = new rtc({
+      iceServers: withRelay ? options.iceServers : stunOnly,
+      certificates: [cert],
+    });
     pc = next;
+    if (withRelay) {
+      relayAdded = true;
+      options.onRelayAdded?.();
+    }
 
     next.onicecandidate = (event) => {
       sendSignal(
