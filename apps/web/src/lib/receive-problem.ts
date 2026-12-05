@@ -68,6 +68,21 @@ export function turnRefused(
   return restarts < max ? "rejoin" : "fail";
 }
 
+/**
+ * Whether the recipient's peer starts with the relay's TURN servers (FID-564): only when `joined`
+ * gave them and the sender granted our relay, on this attempt (one started by a `turn`) or earlier
+ * on this page. A sender that allowed the relay up front also gives them on a first `joined`, and
+ * that stays STUN first, so a direct route wins (decision 0019). The command can't add the relay
+ * after a grant, so the recipient must reserve its own at once.
+ */
+export function relayFromStart(attempt: {
+  turn: boolean;
+  turnRestarts: number;
+  granted: boolean;
+}): boolean {
+  return attempt.turn && (attempt.turnRestarts > 0 || attempt.granted);
+}
+
 /** A busy refusal while a part is kept means the sender's page still holds the last connection, so Try again can continue it. */
 export function refusedProblem(
   reason: Exclude<RefuseReason, "drop" | "turn">,

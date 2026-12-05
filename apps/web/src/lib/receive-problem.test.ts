@@ -7,6 +7,7 @@ import {
   keepsPart,
   peerLostProblem,
   refusedProblem,
+  relayFromStart,
   turnRefused,
   waitsForRelay,
 } from "./receive-problem.ts";
@@ -133,4 +134,11 @@ test("keepsDeadPeer holds only while asking and the channel never opened", () =>
   assert.equal(keepsDeadPeer({ asking: true, channelOpen: false }), true);
   assert.equal(keepsDeadPeer({ asking: true, channelOpen: true }), false);
   assert.equal(keepsDeadPeer({ channelOpen: false }), false);
+});
+
+test("relayFromStart only after a grant, on this attempt or earlier on the page", () => {
+  assert.equal(relayFromStart({ turn: true, turnRestarts: 0, granted: false }), false);
+  assert.equal(relayFromStart({ turn: true, turnRestarts: 1, granted: false }), true);
+  assert.equal(relayFromStart({ turn: true, turnRestarts: 0, granted: true }), true);
+  assert.equal(relayFromStart({ turn: false, turnRestarts: 1, granted: true }), false);
 });
