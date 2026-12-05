@@ -453,6 +453,12 @@ function toCandidate(candidate: RTCIceCandidate): SignalCandidate {
 
 const urlsOf = (server: RTCIceServer) => [server.urls].flat();
 
+/** True when any of `servers` is a TURN server (`turn:` or `turns:`). */
+export const hasTurn = (servers: readonly RTCIceServer[] | undefined): boolean =>
+  (servers ?? []).some((server) =>
+    urlsOf(server).some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
+  );
+
 function stunOf(servers: RTCIceServer[]): RTCIceServer[] {
   return servers
     .map((server) => ({ urls: urlsOf(server).filter((url) => url.startsWith("stun:")) }))
@@ -506,9 +512,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   const { signaling, linkId, attempt, signalKey } = options;
   const other: Direction = side === "s" ? "r" : "s";
   const stunOnly = stunOf(options.iceServers);
-  const hasTurn = options.iceServers.some((server) =>
-    urlsOf(server).some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
-  );
+  const withTurn = hasTurn(options.iceServers);
   const relayFallbackMs = options.relayFallbackMs ?? RELAY_FALLBACK_MS;
 
   let pc: RTCPeerConnection | undefined;
@@ -772,7 +776,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         }
         sendSignal({ kind: "answer", sdp: answer.sdp }, true);
         answered = true;
-        if (!hasTurn && !closed) {
+        if (!withTurn && !closed) {
           relayTimer = setTimeout(stalled, relayFallbackMs);
         }
         theirFingerprint = theirs;
@@ -791,7 +795,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
         answerAccepted = true;
         theirFingerprint = theirs;
         if (!closed) {
-          relayTimer = setTimeout(hasTurn ? fallBackToRelay : stalled, relayFallbackMs);
+          relayTimer = setTimeout(withTurn ? fallBackToRelay : stalled, relayFallbackMs);
         }
         resolveNumber(await checkNumber(offerFingerprint, theirs));
         return;
@@ -816,7 +820,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
           throw new PeerError("bad-signal", "the restart names another certificate");
         }
         // A recovery never adds the relay; rejoined set its servers.
-        if (hasTurn && !recovers && !relayAdded) {
+        if (withTurn && !recovers && !relayAdded) {
           try {
             addRelay();
           } catch {
@@ -998,7 +1002,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     }
     // STUN only, so a direct route wins whenever there is one; see fallBackToRelay.
     // A recipient after a grant starts with TURN too: the command can't add it later.
-    const withRelay = side === "r" && options.relayFromStart === true && hasTurn;
+    const withRelay = side === "r" && options.relayFromStart === true && withTurn;
     const next = new rtc({
       iceServers: withRelay ? options.iceServers : stunOnly,
       certificates: [cert],

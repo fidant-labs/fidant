@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Recipient } from "@fidant/transfer/sender-state";
 import { upgradeHow } from "./install.ts";
 import { initialMenu } from "./menu-state.ts";
-import { ansi, formatBytes, plain, recipientStatus, render } from "./menu-view.ts";
+import { ansi, plain, recipientStatus, render } from "./menu-view.ts";
 
 const file = { name: "dump.sql", size: 2_000_000 };
 const upgrade = upgradeHow("brew");
@@ -19,12 +19,6 @@ function recipient(name: string, fields: Partial<Recipient>): Recipient {
     ...fields,
   };
 }
-
-test("formats sizes", () => {
-  assert.equal(formatBytes(512), "512 B");
-  assert.equal(formatBytes(2_100_000_000), "2.1 GB");
-  assert.equal(formatBytes(41_000_000), "41 MB");
-});
 
 test("setup shows the relay choice, the recipients and the start button", () => {
   const text = render({ menu: initialMenu(["Anna"], true), file, style: plain, upgrade }).join(

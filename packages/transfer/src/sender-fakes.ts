@@ -1,7 +1,7 @@
 // For tests only: a fake signaling server, peer and peer connection class to hand a sender
 // (the command's createSender) as its seams, so a test can join, open and close attempts
-// without a network. Nothing a sender runs imports this file. Like the rest of the package it
-// imports no Node module.
+// without a network. Nothing a sender runs imports this file, which apps/cli/src/parity.test.ts
+// checks. Like the rest of the package it imports no Node module.
 
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
 import {
@@ -30,10 +30,7 @@ const SERVERS: IceServer[] = [
   { urls: ["turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
 ];
 
-export const hasTurn = (servers: readonly RTCIceServer[] | undefined) =>
-  (servers ?? []).some((server) =>
-    [server.urls].flat().some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
-  );
+export { hasTurn } from "./peer.ts";
 
 /** `rejoins`: how often the sender called the peer's `rejoined`, which would try an ICE restart. */
 export type FakePeer = PeerOptions & { closed: boolean; rejoins: number };

@@ -78,12 +78,14 @@ Options:
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal
                        (default: the one the origin's pages name). Links
                        connect only if the recipients' pages use it too
-  --wait <min>         Minutes to wait for a recipient to start the download
-                       without the menu, or for the page to take the file with
-                       --browser, after which the command keeps running until
-                       the send page is done with the file (default ${WAIT_MINUTES},
-                       with --answer ${ANSWER_WAIT_MINUTES}; at least 1 second, at most
-                       35791 minutes)
+  --wait <min>         Minutes to wait for each recipient to start the download
+                       without the menu: paused while they connect, started
+                       over once the file is offered to them, and never cutting
+                       off a download under way; or for the page to take the
+                       file with --browser, after which the command keeps
+                       running until the send page is done with the file
+                       (default ${WAIT_MINUTES}, with --answer ${ANSWER_WAIT_MINUTES}; at least 1 second, at
+                       most 35791 minutes)
   --no-open            With --browser: print the address instead of opening it
   -V, --version        Show the version
   -h, --help           Show this help
@@ -289,6 +291,7 @@ const output = linkOutput({
   noInteractive: values["no-interactive"] ?? false,
   browser: values.browser ?? false,
   answer: request !== undefined,
+  wait: values.wait !== undefined,
   stdinTTY: process.stdin.isTTY === true,
   stdoutTTY: process.stdout.isTTY === true,
   stdoutIsFile: stdoutIsFile(),
@@ -306,10 +309,6 @@ if (output.output === "print") {
   }
 }
 const menuOpen = output.output === "menu";
-if (sending && menuOpen && values.wait !== undefined) {
-  // The menu waits until the sender quits; taking --wait here would silently drop it.
-  usageError("--wait only applies without the menu (--print-links).");
-}
 
 /** The file to send, checked now; undefined with --secret. */
 async function chosenFile(): Promise<{ path: string; size: number } | undefined> {
