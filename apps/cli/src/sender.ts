@@ -33,7 +33,10 @@
 //   so the file continues from there (send-file.ts). The controller never calls
 //   the peer's `rejoined`, which would try the restart, because this file passes
 //   it no "restarts" capability (COMMAND_CAPABILITIES).
-// - No safety number and no email: every link is a plain one.
+// - No email. With `check`, every link the run hosts (but an answered request's) has the
+//   safety number on, as the page's with its check ticked: the controller reports each number
+//   (`onCheckNumber`), the view shows it, and `confirm` gives the sender's verdict. The number
+//   is never logged.
 //
 // A dropped signaling socket is taken over as the page does (0033): the
 // controller keeps each link's resume token for its attempt in memory only, and
@@ -84,6 +87,13 @@ export type SenderOptions = SenderInput & {
    * stall with the relay refused asks nobody and runs into the setup timeout.
    */
   asks?: boolean;
+  /** Whether every link this run hosts, but an answered request's, has the safety number on. */
+  check?: boolean;
+  /**
+   * Called with a check link's safety number once its channel opens, for the view to show and
+   * the sender to compare. Never log it.
+   */
+  onCheckNumber?(linkId: string, number: string): void;
   /** The sender's own name, which META carries to every recipient; checked by fromProblem. */
   from?: string;
   /** Status lines for a person; never file content or keys. */
@@ -122,11 +132,11 @@ export type SenderSeams = Pick<
 export const CLOSE_WAIT_MS = 1000;
 
 /**
- * What the command asks the shared controller for beyond the plain transfer. None:
- * node-datachannel can't restart ICE (rtc.ts), so a drop is a new attempt (0050).
- * parity.test.ts checks the send page against it and the gaps in parity.ts.
+ * What the command asks the shared controller for beyond the plain transfer: the safety
+ * number. Not "restarts": node-datachannel can't restart ICE (rtc.ts), so a drop is a new
+ * attempt (0050). parity.test.ts checks the send page against it and the gaps in parity.ts.
  */
-export const COMMAND_CAPABILITIES: readonly Capability[] = [];
+export const COMMAND_CAPABILITIES: readonly Capability[] = ["check"];
 
 export type Sender = {
   readonly file: { name: string; size: number };
@@ -140,6 +150,8 @@ export type Sender = {
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
+  /** The sender's verdict on a link's safety number; does nothing without an open check. */
+  confirm(linkId: string, matches: boolean): void;
   /**
    * Ends every connection and closes the signaling socket. Resolves once the socket has closed,
    * or after CLOSE_WAIT_MS if it hasn't, so a caller can exit after it. Never rejects. A second
@@ -201,6 +213,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const { origin, log } = options;
   const relay = options.relay ?? false;
   const asks = options.asks ?? false;
+  const check = options.check ?? false;
   const text = options.text !== undefined;
   const file = text ? secretFile(options.text) : await fileAt(options.path);
   const hashing = new AbortController();
@@ -238,6 +251,10 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           break;
         }
         log(`The server reported an error: ${event.code}.`);
+        break;
+      case "check-number":
+        // Only forwarded: the number is never logged.
+        options.onCheckNumber?.(event.linkId, event.number);
         break;
       case "socket-open":
         if (lost) {
@@ -277,9 +294,10 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   return {
     file: { name: file.name, size: file.size },
     state: () => controller.state(),
-    add: (name, request) => controller.add(name, request && { request }),
+    add: (name, request) => controller.add(name, request ? { request } : { check }),
     remove: (linkId) => controller.remove(linkId),
     allow: (linkId) => controller.allow(linkId),
+    confirm: (linkId, matches) => controller.confirm(linkId, matches),
     close() {
       if (closing) {
         return closing;

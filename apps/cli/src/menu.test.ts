@@ -250,6 +250,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
       },
       remove() {},
       allow() {},
+      confirm() {},
       async close() {},
     };
   };
@@ -317,6 +318,7 @@ test("a secret every recipient has says the secret, never the text", {
       },
       remove() {},
       allow() {},
+      confirm() {},
       async close() {},
     };
   };
@@ -371,6 +373,7 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
       allow(linkId) {
         allowed.push(linkId);
       },
+      confirm() {},
       async close() {},
     };
   };
@@ -456,6 +459,7 @@ function heldSender() {
     },
     remove() {},
     allow() {},
+    confirm() {},
     close() {
       closes++;
       return held;
@@ -630,6 +634,7 @@ function throwingSender(): MenuIo["createSender"] {
     add: (name) => `id-${name}`,
     remove() {},
     allow() {},
+    confirm() {},
     close() {
       throw new Error("close failed");
     },
@@ -698,6 +703,7 @@ test("the test hooks' seams reach the sender the menu starts", { timeout: 5000 }
       add: () => undefined,
       remove() {},
       allow() {},
+      confirm() {},
       async close() {},
     };
   };
@@ -740,6 +746,7 @@ test("without the test hooks the menu's sender gets no seams", { timeout: 5000 }
       add: () => undefined,
       remove() {},
       allow() {},
+      confirm() {},
       async close() {},
     };
   };
