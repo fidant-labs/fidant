@@ -42,7 +42,7 @@
 // the answers. After the takeover the server may send `joined` for the same
 // attempt, which the page answers with an ICE restart. Here, as for any join
 // again once the channel opened, it ends the attempt with "turn", and the
-// recipient's page joins again as a new attempt (FID-564).
+// recipient's page joins again as a new attempt (FID-718).
 //
 // A secret text goes as the page sends one with its check off (FID-536): this
 // file makes an in-memory File from textFile, whose size pads it to one chunk,
