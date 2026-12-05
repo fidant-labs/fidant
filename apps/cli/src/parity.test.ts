@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   ACTION_CAPABILITY,
@@ -152,4 +152,16 @@ test("every gap names its issue or why the command never needs it", () => {
     assert.ok(gap.issue === null || /^FID-\d+$/.test(gap.issue));
     assert.ok(gap.why.length > 10);
   }
+});
+
+test("only tests import the sender fakes", () => {
+  const root = new URL("../../../", import.meta.url);
+  const importers = globSync("{apps,packages}/*/src/**/*.{ts,tsx}", { cwd: root })
+    .filter((path) => !/\.test\.tsx?$/.test(path) && !path.endsWith("/sender-fakes.ts"))
+    .filter((path) =>
+      /(?:from\s+|import\s*\(\s*)["'][^"']*sender-fakes/.test(
+        readFileSync(new URL(path, root), "utf8"),
+      ),
+    );
+  assert.deepEqual(importers, [], "Only *.test.ts files may import sender-fakes.");
 });
