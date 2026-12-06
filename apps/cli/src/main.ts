@@ -519,26 +519,33 @@ async function readFloor(): Promise<{ unreachable?: string; notice?: string }> {
   }
 }
 
-// The terminal's title names the command while it runs, instead of "node", once every usage
-// check has passed. It names no file: a title shows in the Dock, the window switcher and screen
-// shares. The old title goes on the terminal's title stack; on exit the title is cleared, so a
-// terminal without a stack falls back to its own, and then popped (FID-736).
+// The terminal's title names the command while it runs, instead of "node", once the usage
+// checks before the start have passed; a later refusal only shows it until the exit. It names
+// no file: a title shows in the Dock, the window switcher and screen shares. The old title goes
+// on the terminal's title stack; on exit the title is cleared, so a terminal without a stack
+// falls back to its own, and then popped (FID-736).
 if (process.stderr.isTTY) {
   const mode = values.answer !== undefined ? "answer" : values.browser ? "browser" : "send";
   process.stderr.write(`\x1b[22;0t\x1b]0;fidant ${mode}\x07`);
-  process.on("exit", () => {
+  const restoreTitle = () => {
     try {
       process.stderr.write("\x1b]0;\x07\x1b[23;0t");
     } catch {
       // A terminal that went away, as on SIGHUP, has no title left to restore.
     }
-  });
+  };
+  process.on("exit", restoreTitle);
   // A signal that nothing else handles would end Node without the exit event, leaving the
-  // title: while the menu or a send handles it, this one does nothing (0057's 128+N).
-  for (const [signal, code] of Object.entries(SIGNAL_EXIT)) {
+  // title. Here it puts the title back and then ends the CLI by that same signal again, as
+  // Node would have, so a shell sees a signal's end and stops a loop (0057's 128+N). While the
+  // menu or a send handles the signal, this one does nothing.
+  for (const signal of Object.keys(SIGNAL_EXIT)) {
     process.on(signal, () => {
       if (process.listenerCount(signal) === 1) {
-        process.exit(code);
+        process.off("exit", restoreTitle);
+        restoreTitle();
+        process.removeAllListeners(signal);
+        process.kill(process.pid, signal);
       }
     });
   }
