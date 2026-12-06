@@ -64,7 +64,7 @@ function joined(linkId: string, attempt: string, turn = true): SenderAction {
   return { type: "joined", linkId, attempt, iceServers: [], turn, allowRelay: true };
 }
 
-/** A join from a sender that can't restart ICE (the `fidant` command). */
+/** A join from a sender that can't restart ICE (the CLI). */
 function joinedNoRestart(linkId: string, attempt: string): SenderAction {
   return {
     type: "joined",
@@ -2287,4 +2287,16 @@ test("reset clears the file-lost flag, also with no recipients", () => {
   const empty = update(initialSenderState, { type: "file-lost" }).state;
   assert.equal(empty.fileLost, true);
   assert.equal(update(empty, { type: "reset" }).state.fileLost, undefined);
+});
+
+test("add after file-lost adds nobody, until a reset", () => {
+  const { state } = withOfferedAndReceiving();
+  const lost = update(state, { type: "file-lost" }).state;
+  const added = update(lost, { type: "add", link: createLink(ORIGIN), name: "Late" });
+  assert.equal(added.state, lost);
+  assert.deepEqual(added.effects, []);
+  const fresh = update(lost, { type: "reset" }).state;
+  const link = createLink(ORIGIN);
+  const again = update(fresh, { type: "add", link, name: "New" });
+  assert.equal(findRecipient(again.state, link.linkId)?.status, "waiting");
 });

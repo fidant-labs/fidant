@@ -49,7 +49,7 @@
 // (7) Under `turn` false. With `turn-up` the attempt ends and the sender is asked (effect: close),
 //     or with `allowRelay` is answered at once as by `allow` (close, host, refuse turn);
 //     without `turn-up` the attempt only notes the stall.
-// (8) With `restarts` false: the sender can't restart ICE (the `fidant` command). "turn" from
+// (8) With `restarts` false: the sender can't restart ICE (the CLI). "turn" from
 //     offered or receiving without `check`, else "drop". While connecting such a join restarts as above.
 // (9) "turn" with `rejoin`, from offered or receiving without `check`; "drop" otherwise.
 //
@@ -72,7 +72,7 @@
 //   only time out, and for a `check` recipient cost one of its CHECK_ATTEMPTS.
 //   The reducer remembers only the last ended attempt (`ended`); a new attempt
 //   always joins with a new random ID (see ReceivePage), so it starts as usual.
-// - A sender that can't restart ICE (the `fidant` command, whose WebRTC library
+// - A sender that can't restart ICE (the CLI, whose WebRTC library
 //   has no ICE restart) says so with `restarts: false` on `joined`. Such a join
 //   again once the channel opened ends the attempt as a drop would: back to
 //   "waiting", with INTERRUPTED from "receiving", the attempt refused and its
@@ -183,7 +183,7 @@
 //   failed check like any other end while connecting, and one that locks the
 //   link refuses and closes it with no ask. Without `turn-up` the attempt runs
 //   on and only notes `stalled`, and so does a stall with `noAsk` and the relay
-//   refused: a sender that can't answer an ask (the `fidant` command without its menu) lets the
+//   refused: a sender that can't answer an ask (the CLI without its menu) lets the
 //   attempt run into its setup timeout instead.
 // - `allow` answers the ask: the recipient gets `relay`, the grant, which
 //   lasts for the link and which no reset clears (`grants-refused` and a
@@ -255,7 +255,8 @@
 //   and while it is set every later update locks a recipient that has left
 //   offered and receiving without a delivery, so one that then ends is locked
 //   too, with FILE_LOST in place of any error it ended with, since its link no
-//   longer works and its card must offer no retry. `reset` clears it. Delivered recipients
+//   longer works and its card must offer no retry. While it is set, `add` adds nobody, since
+//   there is no file to send. `reset` clears it. Delivered recipients
 //   stay hosted, so a late join on them is still refused with "used".
 //
 // Effects carry only link IDs, attempt IDs, refusal reasons and the ICE servers from the
@@ -354,7 +355,7 @@ export type SenderAction =
       /** The sender's own relay checkbox when the join arrived. */
       allowRelay: boolean;
       /**
-       * `false`: the sender can't restart ICE (the `fidant` command), so a join again once the
+       * `false`: the sender can't restart ICE (the CLI), so a join again once the
        * channel opened ends the attempt and asks the recipient to join again as a new attempt.
        */
       restarts?: false;
@@ -366,7 +367,7 @@ export type SenderAction =
   | { type: "progress"; linkId: string; bytesSent: number }
   | { type: "receipt"; linkId: string; match: boolean }
   /**
-   * `rejoin`: the sender can't restart ICE (the `fidant` command), so a drop once the channel
+   * `rejoin`: the sender can't restart ICE (the CLI), so a drop once the channel
    * opened asks the recipient to join again as a new attempt ("turn") instead of refusing "drop".
    */
   | { type: "dropped"; linkId: string; rejoin?: true }
@@ -381,7 +382,7 @@ export type SenderAction =
   | { type: "turn-up"; linkId: string; attempt: string }
   /**
    * `allowRelay`: the sender's relay checkbox when the attempt stalled. Ticked, an ask is answered at once.
-   * `noAsk`: the sender can't answer an ask (the `fidant` command without its menu), so a refused relay only notes the stall.
+   * `noAsk`: the sender can't answer an ask (the CLI without its menu), so a refused relay only notes the stall.
    */
   | { type: "stalled"; linkId: string; allowRelay?: boolean; noAsk?: boolean }
   /** The sender allows our relay for the asking link, or without `linkId` for every asking link. */
@@ -557,7 +558,11 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
 
 function step(state: SenderState, action: SenderAction): SenderUpdate {
   if (action.type === "add") {
-    if (state.recipients.length >= MAX_LINKS || findRecipient(state, action.link.linkId)) {
+    if (
+      state.fileLost ||
+      state.recipients.length >= MAX_LINKS ||
+      findRecipient(state, action.link.linkId)
+    ) {
       return { state, effects: [] };
     }
     const { linkId, secret, url } = action.link;

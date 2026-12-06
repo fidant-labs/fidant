@@ -93,7 +93,7 @@ after(async () => {
 });
 
 async function proxied(): Promise<{ proxy: RecordingProxy; log: RecordLog; proxyCa: string }> {
-  const log = new RecordLog("command");
+  const log = new RecordLog("cli");
   const proxy = await startRecordingProxy({ upstream: upstreamOrigin, ca, log });
   return { proxy, log, proxyCa: await readFile(proxy.cert, "utf8") };
 }
@@ -341,13 +341,13 @@ test("forwards a HEAD request and records it and its response", async () => {
 });
 
 test("answers the paths in `answers` itself, records them and forwards the rest", async () => {
-  const log = new RecordLog("command");
+  const log = new RecordLog("cli");
   const body = '{"minimum":"9.0.0","current":"9.0.0"}';
   const proxy = await startRecordingProxy({
     upstream: upstreamOrigin,
     ca,
     log,
-    answers: { "/command.json": body },
+    answers: { "/cli.json": body },
   });
   const proxyCa = await readFile(proxy.cert, "utf8");
   const get = (path: string) =>
@@ -370,16 +370,16 @@ test("answers the paths in `answers` itself, records them and forwards the rest"
     );
   try {
     const upstreamSeen = seen.requests.length;
-    assert.deepEqual(await get("/command.json"), {
+    assert.deepEqual(await get("/cli.json"), {
       status: 200,
       type: "application/json",
       text: body,
     });
     assert.equal(seen.requests.length, upstreamSeen, "the upstream never saw it");
     // Only the exact path: with a query, the request goes on to the upstream.
-    assert.equal((await get("/command.json?x=1")).status, 204);
+    assert.equal((await get("/cli.json?x=1")).status, 204);
     assert.deepEqual(seen.requests.slice(upstreamSeen), [
-      { method: "GET", url: "/command.json?x=1", host: new URL(upstreamOrigin).host },
+      { method: "GET", url: "/cli.json?x=1", host: new URL(upstreamOrigin).host },
     ]);
     const records = await log.records();
     assert.deepEqual(
@@ -389,10 +389,10 @@ test("answers the paths in `answers` itself, records them and forwards the rest"
         record.type === "response" ? record.status : record.type === "request" && record.method,
       ]),
       [
-        ["request", `${proxy.origin}/command.json`, "GET"],
-        ["response", `${proxy.origin}/command.json`, 200],
-        ["request", `${proxy.origin}/command.json?x=1`, "GET"],
-        ["response", `${proxy.origin}/command.json?x=1`, 204],
+        ["request", `${proxy.origin}/cli.json`, "GET"],
+        ["response", `${proxy.origin}/cli.json`, 200],
+        ["request", `${proxy.origin}/cli.json?x=1`, "GET"],
+        ["response", `${proxy.origin}/cli.json?x=1`, 204],
       ],
     );
     const answered = records[1];

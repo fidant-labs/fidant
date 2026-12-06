@@ -1,35 +1,35 @@
-// The format of the handoff between the `fidant --browser <file>` command (apps/cli) and the send
+// The format of the handoff between the CLI (`fidant --browser <file>`, apps/cli) and the send
 // page (apps/web), in one place (decisions 0040 and 0042).
 //
-// The command serves one file on 127.0.0.1 and opens the send page with
+// The CLI serves one file on 127.0.0.1 and opens the send page with
 // `#local=<port>.<token>`. The page trades that token for a session token at GET /session, then
 // opens GET /hold with it, whose answer names the file and its size in headers and lasts as long
 // as the page holds the file. While it is open, the page reads the file range by range with
 // GET /file and one `Range: bytes=a-b` of at most HANDOFF_MAX_RANGE bytes (decision 0085). When
-// the person picks another file first, the page tells the command with GET /drop and the session
+// the person picks another file first, the page tells the CLI with GET /drop and the session
 // token (decision 0052). Both tokens are HANDOFF_TOKEN_BYTES random bytes as unpadded base64url.
 // Browser-neutral: no Node imports.
 
-/** The send page the command opens. */
+/** The send page the CLI opens. */
 export const HANDOFF_PAGE = "/send/file";
 /**
  * Its Swedish twin, which the page's own script sends a Swedish browser to, with the fragment, so
- * the command's address can end up here. Apps/web's `SWEDISH_PATHS` names it too, and a test
+ * the CLI's address can end up here. Apps/web's `SWEDISH_PATHS` names it too, and a test
  * checks the two agree.
  */
 export const HANDOFF_PAGE_SV = "/sv/skicka/fil";
-/** The pages whose answer may connect to the command on 127.0.0.1. */
+/** The pages whose answer may connect to the CLI on 127.0.0.1. */
 export const HANDOFF_PAGES: readonly string[] = [HANDOFF_PAGE, HANDOFF_PAGE_SV];
-/** The command's path that trades the address token for a session token. */
+/** The CLI's path that trades the address token for a session token. */
 export const HANDOFF_SESSION = "/session";
 /**
- * The command's path that the page holds open, with the session token, for as long as it holds
+ * The CLI's path that the page holds open, with the session token, for as long as it holds
  * the file. Its answer names the file and its size, and closing it lets go of the file.
  */
 export const HANDOFF_HOLD = "/hold";
-/** The command's path that answers one range of the file to the session token. */
+/** The CLI's path that answers one range of the file to the session token. */
 export const HANDOFF_FILE = "/file";
-/** The command's path that the page tells, with the session token, that it took another file. */
+/** The CLI's path that the page tells, with the session token, that it took another file. */
 export const HANDOFF_DROP = "/drop";
 /** The header that names the file, URI-encoded. */
 export const HANDOFF_NAME_HEADER = "x-fidant-name";

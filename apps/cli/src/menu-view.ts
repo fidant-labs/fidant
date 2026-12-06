@@ -1,6 +1,8 @@
 // Draws the menu as lines of text, with no terminal: menu.ts writes them out. For a secret
 // text it shows neither the text nor its length: no size in the header, no speed. A link that
 // asks to allow our relay reads "no direct route" and, on its row only, says that r allows it.
+// A link with its safety number open shows the number on its row only, with y and n until the
+// sender answers; the summary after the menu (recipientStatus) never shows it.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import {
@@ -8,6 +10,7 @@ import {
   CHECK_EXPIRED,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  FILE_LOST,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -58,7 +61,7 @@ const PATHS: Record<string, string> = { direct: "direct", stun: "direct", relay:
 /** What is sent: a file, or a secret text. */
 export type What = "file" | "secret";
 
-// The reducer words its errors for the send page; this is the command's wording. `upgrade`
+// The reducer words its errors for the send page; this is the CLI's wording. `upgrade`
 // is install.ts's upgradeHow for how this copy was installed.
 const errors = (what: What, upgrade: string): Record<string, string> => ({
   [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
@@ -69,10 +72,11 @@ const errors = (what: What, upgrade: string): Record<string, string> => ({
   [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
   [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
+  [FILE_LOST]: "the file can't be read any more, so this link no longer works",
 });
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how
- * to upgrade this command (install.ts's upgradeHow).
+ * to upgrade this CLI (install.ts's upgradeHow).
  */
 export function recipientStatus(
   recipient: Recipient,
@@ -153,10 +157,17 @@ export type ViewInput = {
   /** The latest status lines from the sender. */
   messages?: readonly string[];
   style: Style;
-  /** How to upgrade this command, from install.ts's upgradeHow. */
+  /** How to upgrade this CLI, from install.ts's upgradeHow. */
   upgrade: string;
   /** Whether s opens the share menu (share-menu.ts), which the footer then names. */
   share?: boolean;
+  /** Whether every link has the safety number on, which the header then says. */
+  check?: boolean;
+  /**
+   * The safety number per link ID while its check is open, and whether the sender said it
+   * matches. Shown only on a row that is "checking".
+   */
+  checks?: ReadonlyMap<string, { number: string; said: boolean }>;
 };
 
 function cursorLine(selected: boolean, text: string, style: Style): string {
@@ -213,18 +224,29 @@ export function render(input: ViewInput): string[] {
     lines.push(
       `  ${style.dim(menu.relay ? "Relay allowed if needed" : "Our relay: asked per link")}`,
     );
+    if (input.check) {
+      lines.push(`  ${style.dim("Safety number on every link")}`);
+    }
     lines.push(`  ${style.dim("From")}  ${from}`);
     lines.push("");
+    // A number shows only while its row is checking, so a stale one never does.
+    const checkOf = (r: Recipient) =>
+      r.status === "checking" ? input.checks?.get(r.linkId) : undefined;
     recipients.forEach((recipient, i) => {
-      const status = recipientStatus(
-        recipient,
-        file.size,
-        input.speeds?.get(recipient.linkId),
-        style,
-        menu.relay,
-        what,
-        input.upgrade,
-      );
+      const check = checkOf(recipient);
+      const status = check
+        ? check.said
+          ? "waiting for them to confirm"
+          : `safety number ${style.bold(check.number)}${style.dim(" · y matches · n differs")}`
+        : recipientStatus(
+            recipient,
+            file.size,
+            input.speeds?.get(recipient.linkId),
+            style,
+            menu.relay,
+            what,
+            input.upgrade,
+          );
       const ask = recipient.ask !== undefined ? style.dim(" · r allows our relay") : "";
       lines.push(
         cursorLine(
@@ -249,8 +271,11 @@ export function render(input: ViewInput): string[] {
     lines.push("");
     const allow = recipients.some((r) => r.ask !== undefined) ? " · r allow relay" : "";
     const share = input.share ? " · s share" : "";
+    const confirm = recipients.some((r) => checkOf(r)?.said === false)
+      ? " · y/n safety number"
+      : "";
     lines.push(
-      `  ${style.dim(`↑↓ move · c copy link · v view link${share}${allow} · a/+ add · d remove · q quit`)}`,
+      `  ${style.dim(`↑↓ move · c copy link · v view link${share}${allow}${confirm} · a/+ add · d remove · q quit`)}`,
     );
   }
   if (menu.notice) {

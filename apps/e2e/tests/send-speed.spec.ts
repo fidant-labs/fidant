@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseHandoffFragment } from "@fidant/protocol";
 import type { Page } from "@playwright/test";
-import { startHandoff } from "../src/command.ts";
+import { startHandoff } from "../src/cli.ts";
 import {
   chooseFile,
   continueToLinks,
@@ -17,7 +17,7 @@ import { writeLargeCanary } from "../src/leaks/canary.ts";
 import { addRecipient } from "../src/transfer.ts";
 
 // Measures how fast the send page sends a file handed over by `fidant --browser` (read from the
-// command range by range, decision 0085) next to the same file picked by hand, to 1 and to 3
+// CLI range by range, decision 0085) next to the same file picked by hand, to 1 and to 3
 // recipients at once (FID-698). It asserts no speed; it logs one line per test.
 
 test.skip(
@@ -42,7 +42,7 @@ for (const recipients of [1, 3]) {
       test.setTimeout(minutes * 60_000);
       const wait = { timeout: (minutes / 2) * 60_000 };
       const dir = await mkdtemp(join(tmpdir(), "fidant-e2e-speed-"));
-      let command: Awaited<ReturnType<typeof startHandoff>> | undefined;
+      let cli: Awaited<ReturnType<typeof startHandoff>> | undefined;
       try {
         const file = leaks.watch(
           await writeLargeCanary(canary.fork("file"), dir, { min: size, max: size + 1e6 }),
@@ -58,10 +58,10 @@ for (const recipients of [1, 3]) {
           await sender.goto("/send");
           await chooseFile(sender, file.path);
         } else {
-          command = await startHandoff(new URL(baseURL ?? "").origin, file.path);
-          const { port } = parseHandoffFragment(new URL(command.address).hash) ?? {};
+          cli = await startHandoff(new URL(baseURL ?? "").origin, file.path);
+          const { port } = parseHandoffFragment(new URL(cli.address).hash) ?? {};
           loopback(`http://127.0.0.1:${port}`);
-          await sender.goto(command.address);
+          await sender.goto(cli.address);
           await expect(
             sender.getByRole("status").filter({ hasText: "File chosen:" }),
           ).toContainText(file.name);
@@ -111,7 +111,7 @@ for (const recipients of [1, 3]) {
           await expect(delivered(sender, names[i] ?? "")).toBeAttached();
         }
       } finally {
-        command?.child.kill();
+        cli?.child.kill();
         await rm(dir, { recursive: true, force: true });
       }
     });

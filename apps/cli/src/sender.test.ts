@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -21,6 +21,8 @@ import {
   silentChannel,
 } from "@fidant/transfer/sender-fakes";
 import {
+  CHECK_DIFFERS,
+  FILE_LOST,
   hostedLinks,
   INTERRUPTED,
   type Recipient,
@@ -132,7 +134,7 @@ test("with the relay refused, a stall reports nothing and the deadline reports t
   const before = h.sent.length;
   first.onSetupStalled?.();
 
-  // No ask, which the command can't answer: the attempt runs on, marked stalled, and the
+  // No ask, which the CLI can't answer: the attempt runs on, marked stalled, and the
   // path stays unreported, because the direct route can still open before the deadline.
   assert.deepEqual(h.sent.slice(before), []);
   assert.equal(first.closed, false);
@@ -289,6 +291,50 @@ test("a channel that closes mid-transfer asks for a new attempt", async () => {
   );
 });
 
+const FILE_LOST_LINE =
+  "The file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.";
+
+test("a file that changes after the links are out stops hosting them, with one line", async () => {
+  const h = await start(false);
+  h.open();
+  const anna = h.sender.add("Anna");
+  const bo = h.sender.add("Bo");
+  assert.ok(anna && bo);
+  // Lets the checksum finish first, so the failed read is a chunk's.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await appendFile(join(dir, "file.txt"), " world");
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(anna, ATTEMPT);
+  // One credit, so the sender reads a chunk.
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 1), openInfo("direct"));
+  const deadline = performance.now() + 5000;
+  while (!h.sender.state().recipients.every((r) => r.locked)) {
+    assert.ok(performance.now() < deadline, "never locked");
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  for (const r of h.sender.state().recipients) {
+    assert.equal(r.status, "failed");
+    assert.equal(r.error, FILE_LOST);
+  }
+  const host = h.sent.findLast((m) => m.t === "host");
+  assert.deepEqual(host?.t === "host" && host.links, []);
+  assert.deepEqual(
+    h.logs.filter((line) => line === FILE_LOST_LINE),
+    [FILE_LOST_LINE],
+  );
+  assert.equal(h.sender.add("Cy"), undefined, "nobody can be added");
+});
+
+test("close aborts the checksum without calling the file lost", async () => {
+  const h = await start(false);
+  h.open();
+  assert.ok(h.sender.add("Anna"));
+  await h.sender.close();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(!h.logs.includes(FILE_LOST_LINE));
+  assert.ok(!h.sender.state().fileLost);
+});
+
 test("a join again while connecting changes nothing and tries no ICE restart", async () => {
   const h = await start(true);
   h.open();
@@ -304,7 +350,7 @@ test("a join again while connecting changes nothing and tries no ICE restart", a
   assert.equal(h.sender.state().recipients[0]?.status, "connecting");
 });
 
-test("the command's own connection failing after the channel opened asks for a new attempt", async () => {
+test("the CLI's own connection failing after the channel opened asks for a new attempt", async () => {
   const h = await start(false);
   h.open();
   const linkId = h.sender.add("Anna");
@@ -325,7 +371,7 @@ test("the command's own connection failing after the channel opened asks for a n
   assert.equal(second.attempt, ATTEMPT_2);
 });
 
-test("the command's own connection failing before the channel opened ends the attempt as a drop", async () => {
+test("the CLI's own connection failing before the channel opened ends the attempt as a drop", async () => {
   const h = await start(false);
   h.open();
   const linkId = h.sender.add("Anna");
@@ -1186,4 +1232,84 @@ test("a late close of the stalled connection keeps the ask", async () => {
   const recipient = h.sender.state().recipients[0];
   assert.equal(recipient?.status, "waiting");
   assert.equal(recipient?.ask, "a1");
+});
+
+/** A sender with the safety number on, whose numbers land in `numbers`. */
+async function startChecked(): Promise<Harness & { numbers: [string, string][] }> {
+  const f = fakes();
+  const logs: string[] = [];
+  const numbers: [string, string][] = [];
+  const sender = await createSender({
+    ...f.seams,
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    check: true,
+    onCheckNumber: (linkId, number) => numbers.push([linkId, number]),
+    log: (line) => logs.push(line),
+  });
+  harness = { ...f, sender, logs };
+  return { ...harness, numbers };
+}
+
+/** Counts the frames the sender sends on `channel`. */
+function counted(channel: RTCDataChannel): { channel: RTCDataChannel; sent: () => number } {
+  let sent = 0;
+  const send = channel.send.bind(channel);
+  channel.send = (data: never) => {
+    sent++;
+    send(data);
+  };
+  return { channel, sent: () => sent };
+}
+
+test("with check, the number goes to onCheckNumber, never to log, and nothing is offered before both confirm", async () => {
+  const h = await startChecked();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const recipient = h.sender.state().recipients[0];
+  assert.equal(recipient?.check, true, "every link of the run has the safety number on");
+  const peer = await h.join(linkId, ATTEMPT);
+  assert.equal(peer.check, true);
+  // The recipient confirms at once; the sender hasn't yet.
+  const { channel, sent } = counted(
+    acceptingChannel(recipient?.secret ?? "", ATTEMPT, 0, 0, "accept", true),
+  );
+  peer.onOpen?.(channel, openInfo("direct", 65536, "482 913"));
+  await statusOf(h, "checking");
+  const deadline = performance.now() + 5000;
+  while (h.numbers.length === 0 && performance.now() < deadline) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(h.numbers, [[linkId, "482 913"]]);
+  await wait(50);
+  assert.equal(h.sender.state().recipients[0]?.status, "checking");
+  assert.equal(sent(), 1, "only INIT before the sender confirms");
+
+  h.sender.confirm(linkId, true);
+  await statusOf(h, "receiving");
+  assert.ok(sent() > 2, "CHECK and META after both confirmed");
+  assert.equal(
+    h.logs.some((line) => line.includes("482") || line.includes("913")),
+    false,
+    "the number is never logged",
+  );
+});
+
+test("with check, the sender saying the numbers differ sends the link back to waiting", async () => {
+  const h = await startChecked();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT), openInfo("direct", 65536, "482 913"));
+  await statusOf(h, "checking");
+  h.sender.confirm(linkId, false);
+  // The recipient's page closes the channel on CHECK 0, which spares the linger.
+  await wait(10);
+  peer.onClose?.("channel-closed");
+  await statusOf(h, "waiting");
+  assert.equal(h.sender.state().recipients[0]?.error, CHECK_DIFFERS);
 });

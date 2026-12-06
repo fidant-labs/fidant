@@ -18,10 +18,10 @@ import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
 
 /**
  * `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent.
- * `outdated`: this command speaks an older frame version than the recipient's page;
- * `peer-outdated`: the recipient's page speaks an older one than this command.
+ * `outdated`: this CLI speaks an older frame version than the recipient's page;
+ * `peer-outdated`: the recipient's page speaks an older one than this CLI.
  * `taken`: answering a request, the wait ran out while the server still refused the link,
- * because another connection holds it: most likely another sender, or this command's own old
+ * because another connection holds it: most likely another sender, or this CLI's own old
  * socket after a reconnect, which the server can't tell apart (0074).
  */
 export type SendOutcome =

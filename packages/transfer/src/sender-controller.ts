@@ -20,15 +20,14 @@
 //   a stall with the relay refused asks nobody and runs into the setup timeout.
 // - `capabilities`: "restarts" says the sender's peer can restart ICE, so the reducer's
 //   `restart` effect calls the peer's `rejoined`, and a drop is a plain `dropped`. Without it
-//   (the `fidant` command, whose node-datachannel can't restart ICE) every join says
+//   (the CLI, whose node-datachannel can't restart ICE) every join says
 //   `restarts: false`, a drop the sender sees first asks the recipient's page to join again as
 //   a new attempt (`dropped` with `rejoin`), and `rejoined` is never called. "check" lets `add`
 //   ask for the safety number: the controller reports it (`check-number`) and the transfer
 //   waits for both people to confirm it. "email" lets `add` ask the server to email a link,
 //   and reports the server's `hello` (`hello`). "reset" lets `reset` clear the list.
 //   "outdated-refusal" refuses the joiner of an attempt that ended on another frame version
-//   with "drop" at its join deadline, while its link is still hosted. "handoff" lets `fileLost`
-//   stop every link that hasn't got a file another program handed the sender and then lost.
+//   with "drop" at its join deadline, while its link is still hosted.
 //
 // Seams: `createPeer`, `rtc`, `setupTimeoutMs` and `rehostAfterMs`. Browser-neutral: no Node
 // module and no DOM-only global.
@@ -74,7 +73,6 @@ export const ALL_CAPABILITIES = [
   "email",
   "reset",
   "outdated-refusal",
-  "handoff",
 ] as const;
 export type Capability = (typeof ALL_CAPABILITIES)[number];
 
@@ -98,7 +96,7 @@ export const ACTION_CAPABILITY = {
   timeout: null,
   left: null,
   "server-lost": null,
-  "file-lost": "handoff",
+  "file-lost": null,
   "resume-refused": null,
   "turn-up": null,
   stalled: null,
@@ -210,8 +208,8 @@ export type SenderController = {
    */
   reset(relay?: RelayPolicy): void;
   /**
-   * The file another program handed the sender can't be read any more: every link that hasn't got
-   * it fails and is no longer hosted. Needs "handoff".
+   * The sender's file can't be read any more: every link that hasn't got it fails and is no longer
+   * hosted.
    */
   fileLost(): void;
   /** Ends every connection but keeps the signaling client open, as the page does before the back-forward cache. */
@@ -577,7 +575,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       case "restart":
         // Without restarts only while connecting, where the peer would ignore it: with
         // `restarts: false` a join again after the channel opened ends the attempt instead.
-        // node-datachannel can't restart ICE (apps/cli/src/rtc.ts), so the command's peer's
+        // node-datachannel can't restart ICE (apps/cli/src/rtc.ts), so the CLI's peer's
         // `rejoined` is never called.
         if (restarts) {
           connections.get(effect.linkId)?.peer?.rejoined(effect.iceServers);
@@ -841,9 +839,6 @@ export function createSenderController(options: SenderControllerOptions): Sender
       }
     },
     fileLost() {
-      if (!options.capabilities.includes("handoff")) {
-        throw new Error("a lost handed file needs the handoff capability");
-      }
       dispatch({ type: "file-lost" });
     },
     reset(next = options.relay) {

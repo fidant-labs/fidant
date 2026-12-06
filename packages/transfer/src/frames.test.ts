@@ -531,7 +531,7 @@ test("META that does not fit throws MetaTooLargeError, and metaFits says so", ()
   assert.equal(metaFits(fits, "x".repeat(MAX_FROM_LENGTH + 1)), false);
 });
 
-test("fileProblem says why a file can't be offered, as the send page and the command refuse it", () => {
+test("fileProblem says why a file can't be offered, as the send page and the CLI refuse it", () => {
   const ok = { name: "Årsrapport 2026.pdf", type: "application/pdf", size: 2 ** 40 };
   assert.equal(fileProblem(ok), "");
   assert.equal(fileProblem({ ...ok, type: "" }), "");

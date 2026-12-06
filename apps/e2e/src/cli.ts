@@ -2,13 +2,13 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { HANDOFF_FRAGMENT } from "@fidant/protocol";
-import { compareVersions, isVersion } from "@fidant/transfer/command-floor";
+import { compareVersions, isVersion } from "@fidant/transfer/cli-floor";
 import { expect, test } from "@playwright/test";
 import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
 import type { ObservationRecord } from "./observations.ts";
 import { startTerminal, type Terminal } from "./terminal.ts";
 
-// The `fidant <file>` command (apps/cli) as a spec starts it: a Node process run straight from the
+// The CLI (`fidant <file>`, apps/cli) as a spec starts it: a Node process run straight from the
 // checkout, which sends the file itself and, with --print-links, prints one link on stdout, or one
 // `name<TAB>link` line per --to name (decisions 0041, 0061 and 0070). A spec runs
 // it through the `recordingProxy` fixture, so its floor check and signaling are recorded (0049).
@@ -19,11 +19,11 @@ const installed = process.env.FIDANT_E2E_CLI;
 
 /**
  * The release that FIDANT_E2E_CLI_RELEASE names, X.Y.Z, or undefined when it is unset or empty.
- * It names which published release the command that FIDANT_E2E_CLI names is, as ci.yml's
- * command-compat job sets the two (decision 0076), so it means nothing without FIDANT_E2E_CLI:
+ * It names which published release the CLI that FIDANT_E2E_CLI names is, as ci.yml's
+ * cli-compat job sets the two (decision 0076), so it means nothing without FIDANT_E2E_CLI:
  * throws then, and on a value that isn't X.Y.Z.
  */
-export function commandRelease(
+export function cliRelease(
   release: string | undefined,
   cli: string | undefined,
 ): string | undefined {
@@ -32,7 +32,7 @@ export function commandRelease(
   }
   if (!cli) {
     throw new Error(
-      "FIDANT_E2E_CLI_RELEASE names the release of the command that FIDANT_E2E_CLI names; set both or neither",
+      "FIDANT_E2E_CLI_RELEASE names the release of the CLI that FIDANT_E2E_CLI names; set both or neither",
     );
   }
   if (!isVersion(release)) {
@@ -41,45 +41,52 @@ export function commandRelease(
   return release;
 }
 
-const release = commandRelease(process.env.FIDANT_E2E_CLI_RELEASE, installed);
+const release = cliRelease(process.env.FIDANT_E2E_CLI_RELEASE, installed);
 
 /**
- * Whether a spec marked `needsCommandAfter(version)` skips for the released command `release`:
+ * Whether a spec marked `needsCliAfter(version)` skips for the released CLI `release`:
  * only when one is set and it is `version` or older. Throws when `version` isn't X.Y.Z.
  */
-export function lacksCommandAfter(release: string | undefined, version: string): boolean {
+export function lacksCliAfter(release: string | undefined, version: string): boolean {
   if (!isVersion(version)) {
-    throw new Error(`needsCommandAfter takes a version X.Y.Z, not ${JSON.stringify(version)}`);
+    throw new Error(`needsCliAfter takes a version X.Y.Z, not ${JSON.stringify(version)}`);
   }
   return release !== undefined && compareVersions(release, version) <= 0;
 }
 
 /**
- * Marks a test, or every test of a describe, as needing a command newer than `version`, the
+ * Marks a test, or every test of a describe, as needing a CLI newer than `version`, the
  * newest release that lacks what it checks. It skips when FIDANT_E2E_CLI_RELEASE names that
- * release or an older one, and runs against the checkout's command and every newer release
+ * release or an older one, and runs against the checkout's CLI and every newer release
  * (decision 0076).
  */
-export function needsCommandAfter(version: string): void {
+export function needsCliAfter(version: string): void {
   test.skip(
-    lacksCommandAfter(release, version),
+    lacksCliAfter(release, version),
     `fidant ${release} lacks what this checks, which came after ${version}`,
   );
 }
 
 /**
- * The upgrade the command names for how the copy a spec runs was installed: the checkout's, or
+ * Whether the CLI a spec runs is newer than `version`: the checkout's always is, a release
+ * that FIDANT_E2E_CLI_RELEASE names only when it comes after `version`. For one check in a test
+ * that otherwise runs on older releases too; a whole test uses needsCliAfter.
+ */
+export const hasCliAfter = (version: string): boolean => !lacksCliAfter(release, version);
+
+/**
+ * The upgrade the CLI names for how the copy a spec runs was installed: the checkout's, or
  * for FIDANT_E2E_CLI the one its own module's path gives, as Node resolves its symlinks.
  */
-export const commandUpgradeHow = () =>
+export const cliUpgradeHow = () =>
   upgradeHow(installKindOf(pathToFileURL(installed ? realpathSync(installed) : main).href));
 
 /**
  * The file to run and its arguments for `fidant <argv>`: the checkout's `main.ts` under this
- * Node, or the command that FIDANT_E2E_CLI names. Every spec that starts the command goes
+ * Node, or the CLI that FIDANT_E2E_CLI names. Every spec that starts the CLI goes
  * through this, so the knob reaches each one.
  */
-export const commandLaunch = (argv: readonly string[]): [string, string[]] =>
+export const cliLaunch = (argv: readonly string[]): [string, string[]] =>
   installed ? [installed, [...argv]] : [process.execPath, [main, ...argv]];
 
 /**
@@ -88,7 +95,7 @@ export const commandLaunch = (argv: readonly string[]): [string, string[]] =>
  */
 export async function startHandoff(origin: string, path: string) {
   const child: ChildProcess = spawn(
-    ...commandLaunch(["--browser", "--no-open", "--origin", origin, path]),
+    ...cliLaunch(["--browser", "--no-open", "--origin", origin, path]),
     { stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
@@ -107,19 +114,19 @@ export async function startHandoff(origin: string, path: string) {
     };
     child.stdout?.on("data", onData);
     child.stderr?.on("data", onData);
-    child.on("exit", (code) => reject(new Error(`the command exited with ${code}: ${output}`)));
+    child.on("exit", (code) => reject(new Error(`the CLI exited with ${code}: ${output}`)));
   });
   return { child, address, exited, output: () => output };
 }
 
-export interface CommandOptions {
+export interface CliOptions {
   /** Flags placed before `-y --print-links --origin <origin> <path>`, such as `--wait`. */
   args?: string[];
   /** False leaves out `-y` and `--print-links`, as `--browser` needs. */
   yes?: boolean;
-  /** Variables added to the command's environment, over the harness's own. */
+  /** Variables added to the CLI's environment, over the harness's own. */
   env?: Record<string, string>;
-  /** Piped to the command's stdin, which then ends; without it, stdin is closed. */
+  /** Piped to the CLI's stdin, which then ends; without it, stdin is closed. */
   stdin?: string;
   /** Names given as `--to`, in order, after `args`; `links` resolves with one link per name. */
   to?: readonly string[];
@@ -131,13 +138,13 @@ export interface Ended {
   stderr: string;
 }
 
-export interface Command {
+export interface Cli {
   child: ChildProcess;
-  /** Resolves with the link the command prints, or rejects if it exits first. */
+  /** Resolves with the link the CLI prints, or rejects if it exits first. */
   link: Promise<string>;
   /**
    * With `to`, resolves with each `name<TAB>link` line's link by its name once there is one line
-   * per name, or rejects if the command exits first.
+   * per name, or rejects if the CLI exits first.
    */
   links: Promise<Map<string, string>>;
   /** Resolves once the process has ended and its output is complete. */
@@ -147,24 +154,24 @@ export interface Command {
 /**
  * The file to run and its arguments for
  * `fidant <args> [--to <name>]… <flags> --origin <origin> <path>`: the checkout's main.ts under
- * this Node, or the command FIDANT_E2E_CLI names.
+ * this Node, or the CLI FIDANT_E2E_CLI names.
  */
-function commandArgv(
+function cliArgv(
   origin: string,
   path: string,
   { args, to, flags = [] }: { args: readonly string[]; to: readonly string[]; flags?: string[] },
 ): [string, string[]] {
   const named = to.flatMap((name) => ["--to", name]);
   const argv = [...args, ...named, ...flags, "--origin", origin, path];
-  return commandLaunch(argv);
+  return cliLaunch(argv);
 }
 
 /**
- * The command's environment. `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the
+ * The CLI's environment. `cert` always wins over a NODE_EXTRA_CA_CERTS in `env` or the
  * harness's own environment. CI is cleared: the harness reads stdout itself through a pipe, which
- * the command refuses to print into when CI is set (decision 0061). `env` can still set it.
+ * the CLI refuses to print into when CI is set (decision 0061). `env` can still set it.
  */
-const commandEnv = (cert: string, env: Record<string, string>): NodeJS.ProcessEnv => ({
+const cliEnv = (cert: string, env: Record<string, string>): NodeJS.ProcessEnv => ({
   ...process.env,
   CI: "",
   ...env,
@@ -172,24 +179,24 @@ const commandEnv = (cert: string, env: Record<string, string>): NodeJS.ProcessEn
 });
 
 /**
- * Starts `fidant -y --print-links --origin <origin> <path>`, or with `--secret` as `path` the secret command
+ * Starts `fidant -y --print-links --origin <origin> <path>`, or with `--secret` as `path` the secret CLI
  * that reads `stdin`, adding the PEM certificate `cert` to the roots it
- * trusts: the recording proxy's throwaway certificate, not the stack's, so the command reaches the
+ * trusts: the recording proxy's throwaway certificate, not the stack's, so the CLI reaches the
  * stack only through the proxy (decision 0049).
  */
-export function startCommand(
+export function startCli(
   origin: string,
   cert: string,
   path: string,
-  { args = [], yes = true, env = {}, stdin, to = [] }: CommandOptions = {},
-): Command {
-  const [file, fileArgs] = commandArgv(origin, path, {
+  { args = [], yes = true, env = {}, stdin, to = [] }: CliOptions = {},
+): Cli {
+  const [file, fileArgs] = cliArgv(origin, path, {
     args,
     to,
     flags: yes ? ["-y", "--print-links"] : [],
   });
   const child: ChildProcess = spawn(file, fileArgs, {
-    env: commandEnv(cert, env),
+    env: cliEnv(cert, env),
     stdio: [stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
   });
   child.stdin?.end(stdin);
@@ -214,7 +221,7 @@ export function startCommand(
       }
     });
     void exited.then((ended) =>
-      reject(new Error(`the command exited with ${ended.code}: ${ended.stdout}${ended.stderr}`)),
+      reject(new Error(`the CLI exited with ${ended.code}: ${ended.stdout}${ended.stderr}`)),
     );
   });
   const links = new Promise<Map<string, string>>((resolve, reject) => {
@@ -228,7 +235,7 @@ export function startCommand(
       }
     });
     void exited.then((ended) =>
-      reject(new Error(`the command exited with ${ended.code}: ${ended.stdout}${ended.stderr}`)),
+      reject(new Error(`the CLI exited with ${ended.code}: ${ended.stdout}${ended.stderr}`)),
     );
   });
   // A spec awaits only one of the two, so neither one's rejection on exit is unhandled.
@@ -240,12 +247,12 @@ export function startCommand(
 export interface MenuOptions {
   /** Flags placed before the `--to` names, such as `--wait`. */
   args?: string[];
-  /** Variables added to the command's environment, over the harness's own. */
+  /** Variables added to the CLI's environment, over the harness's own. */
   env?: Record<string, string>;
   /** Names given as `--to`, in order, after `args`. */
   to?: readonly string[];
   /**
-   * The `sh -c` line that runs the command in the terminal (`startTerminal`), such as
+   * The `sh -c` line that runs the CLI in the terminal (`startTerminal`), such as
    * `exec "$@" >out` to keep stderr on the terminal and write stdout to `out`.
    */
   wrap?: string;
@@ -253,8 +260,8 @@ export interface MenuOptions {
 
 /**
  * Starts `fidant --origin <origin> <path>` in a pseudo-terminal, with no `-y` and no
- * `--print-links`, so it opens its menu (decision 0041), in the environment `startCommand` gives
- * it and with TERM=xterm-256color. With `--print-links` in `args` it runs the command without the
+ * `--print-links`, so it opens its menu (decision 0041), in the environment `startCli` gives
+ * it and with TERM=xterm-256color. With `--print-links` in `args` it runs the CLI without the
  * menu. A spec waits for the menu's first draw, which comes after raw mode, before it presses a
  * key (see terminal.ts).
  */
@@ -264,14 +271,14 @@ export function startMenu(
   path: string,
   { args = [], env = {}, to = [], wrap }: MenuOptions = {},
 ): Terminal {
-  const [file, fileArgs] = commandArgv(origin, path, { args, to });
+  const [file, fileArgs] = cliArgv(origin, path, { args, to });
   return startTerminal(file, fileArgs, {
-    env: commandEnv(cert, { TERM: "xterm-256color", ...env }),
+    env: cliEnv(cert, { TERM: "xterm-256color", ...env }),
     ...(wrap && { wrap }),
   });
 }
 
-/** A signaling message the command sent or received, as the proxy recorded it. */
+/** A signaling message the CLI sent or received, as the proxy recorded it. */
 export interface Frame {
   t: string;
   link?: string;
@@ -283,7 +290,7 @@ export interface Frame {
 /** The `/signal` URL of the proxy at `origin`. */
 const signalOf = (origin: string) => `${origin.replace(/^https:/, "wss:")}/signal`;
 
-/** The text frames the command sent or received on the proxy's `/signal`, parsed. */
+/** The text frames the CLI sent or received on the proxy's `/signal`, parsed. */
 export function framesOf(
   records: readonly ObservationRecord[],
   origin: string,
@@ -298,8 +305,8 @@ export function framesOf(
 }
 
 /**
- * Guards that the proxy at `origin` saw the command's traffic, so the leak and shape checks had it
- * to scan: its floor check (`/command.json`) and `/signals.json` with their responses, and the
+ * Guards that the proxy at `origin` saw the CLI's traffic, so the leak and shape checks had it
+ * to scan: its floor check (`/cli.json`) and `/signals.json` with their responses, and the
  * `/signal` handshake.
  */
 export function expectRecorded(records: readonly ObservationRecord[], origin: string) {
@@ -312,7 +319,7 @@ export function expectRecorded(records: readonly ObservationRecord[], origin: st
     records.some(
       (record) => record.type === "response" && record.url === url && record.status === status,
     );
-  const floor = `${origin}/command.json`;
+  const floor = `${origin}/cli.json`;
   expect(requested("GET", floor), "the floor check was recorded").toBe(true);
   expect(answered(floor, 200), "the floor check's response was recorded").toBe(true);
   expect(
@@ -338,8 +345,8 @@ export function expectRecorded(records: readonly ObservationRecord[], origin: st
 }
 
 /**
- * Whether the proxy has seen every `/signal` socket the command opened close. A test that cuts
- * one (decision 0033) sees that socket end while the command goes on with the next.
+ * Whether the proxy has seen every `/signal` socket the CLI opened close. A test that cuts
+ * one (decision 0033) sees that socket end while the CLI goes on with the next.
  */
 export const closed = (records: readonly ObservationRecord[], origin: string) => {
   const count = (type: string) =>
@@ -349,11 +356,11 @@ export const closed = (records: readonly ObservationRecord[], origin: string) =>
 };
 
 /**
- * The codes of the close frames the command sent on the proxy's `/signal`. The proxy records a
+ * The codes of the close frames the CLI sent on the proxy's `/signal`. The proxy records a
  * close frame before it records the socket's end, so once `closed` holds, this list is complete.
- * A command that exits before its close frame goes out leaves none: the proxy records no 1006.
- * Nor does a socket the proxy cut, which the command saw drop and never closed itself, so a
- * command that sent the close frame on its last socket leaves exactly one.
+ * A CLI that exits before its close frame goes out leaves none: the proxy records no 1006.
+ * Nor does a socket the proxy cut, which the CLI saw drop and never closed itself, so a
+ * CLI that sent the close frame on its last socket leaves exactly one.
  */
 export const closeCodes = (records: readonly ObservationRecord[], origin: string) =>
   records.flatMap((record) =>

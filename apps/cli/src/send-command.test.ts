@@ -81,7 +81,7 @@ for (const isTTY of [false, true]) {
 const ATTEMPT = "A".repeat(22);
 const SECRET = "hunter2 🔑";
 
-/** Runs the command on the fakes until the link is out, then joins it once. */
+/** Runs the CLI on the fakes until the link is out, then joins it once. */
 async function joined(input: SenderInput, isTTY: boolean, upgrade?: string) {
   const f = fakes();
   const out: string[] = [];
@@ -196,14 +196,14 @@ test("a recipient page on an older frame version exits 21 and asks them to reloa
   assert.equal(run.out.length, 1, "stdout holds only the link");
 });
 
-test("a command older than the recipient's page exits 21 and names its upgrade", async (t) => {
+test("a CLI older than the recipient's page exits 21 and names its upgrade", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const run = await joined({ path: join(dir, "file.txt") }, false, upgradeHow("brew"));
   run.peer.onClose?.("outdated", "", undefined);
   assert.equal(await run.code, EXIT.failed);
   assert.ok(
     run.err.text.endsWith(
-      "This command is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
+      "This CLI is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
     ),
   );
   assert.equal(run.out.length, 1, "stdout holds only the link");
@@ -216,7 +216,7 @@ test("without an upgrade given, the hint is for how this copy was installed (a c
   assert.equal(await run.code, EXIT.failed);
   assert.ok(
     run.err.text.endsWith(
-      "This command is older than the recipient's page; update its checkout with git pull and pnpm install.\n",
+      "This CLI is older than the recipient's page; update its checkout with git pull and pnpm install.\n",
     ),
   );
   assert.equal(run.out.length, 1, "stdout holds only the link");
@@ -243,7 +243,7 @@ test("several recipients exit 0 only when all were delivered, else failed > decl
   }
 });
 
-/** Runs the command with --to names on the fakes until every link is out. */
+/** Runs the CLI with --to names on the fakes until every link is out. */
 async function named(input: SenderInput, names: string[], isTTY: boolean, upgrade?: string) {
   const f = fakes();
   const out: string[] = [];
@@ -349,7 +349,7 @@ test("a frame version mismatch ends a named recipient with the menu's words afte
   assert.equal(await run.code, EXIT.failed);
   assert.ok(
     run.err.text.includes(
-      "Anna: this command is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
+      "Anna: this CLI is older than the recipient's page; upgrade it with brew upgrade fidant.\n",
     ),
   );
   assert.ok(run.err.text.includes("Bo: the recipient's page is older; they should reload it.\n"));
@@ -395,7 +395,7 @@ function signals() {
   return { emitter, events, listening };
 }
 
-/** Runs the command on the fakes with `events` until the link is out. */
+/** Runs the CLI on the fakes with `events` until the link is out. */
 async function linkedWith(events: Pick<NodeJS.Process, "on" | "once" | "off">) {
   const f = fakes();
   const out: string[] = [];
@@ -588,7 +588,7 @@ function fakeKeys(rawFails = false) {
   return { stdin, type, untouched };
 }
 
-/** Runs the command with --to names and keys on a terminal, until every --to link is out. */
+/** Runs the CLI with --to names and keys on a terminal, until every --to link is out. */
 async function keyed(names: string[], rawFails = false) {
   const f = fakes();
   const keys = fakeKeys(rawFails);
@@ -898,7 +898,7 @@ test("--answer prints the key fingerprint once and no link, and sends the key fi
   const relays = () => run.f.sent.filter((m) => m.t === "relay" && m.link === run.linkId);
   const peer = await run.f.join(run.linkId, ATTEMPT);
   assert.deepEqual(relays(), [{ t: "relay", link: run.linkId, data: run.answer.jobKey }]);
-  // The derived secret is the request's: the page's decline reaches the command.
+  // The derived secret is the request's: the page's decline reaches the CLI.
   peer.onOpen?.(acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "decline"), openInfo());
   assert.equal(await run.code, EXIT.declined);
   assert.deepEqual(run.out, [], "nothing on stdout");
