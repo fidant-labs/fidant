@@ -6,6 +6,7 @@
 // first chunk.
 
 import { NodeRTC } from "../../../apps/cli/src/rtc.ts";
+import type { PageReport } from "./chromium.ts";
 import { WeriftRTC } from "./rtc.ts";
 
 export type Impl = "werift" | "ndc";
@@ -19,7 +20,7 @@ export type Signal =
   | { type: "sdp"; sdp: RTCSessionDescriptionInit }
   | { type: "candidate"; candidate: RTCIceCandidateInit }
   | { type: "mark" }
-  | { type: "done"; bytes: number; cpuSeconds?: number };
+  | { type: "done"; bytes: number; cpuSeconds?: number; page?: PageReport };
 
 /** Runs `handle` on each message in order, so a candidate never overtakes the description before it. */
 export function serial<T>(handle: (message: T) => Promise<void>): (message: T) => void {

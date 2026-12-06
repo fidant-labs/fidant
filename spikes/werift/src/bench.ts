@@ -17,19 +17,18 @@
 // connection, and a run that passes RUN_CAP_MS is stopped and recorded.
 // Offline: iceServers is empty, so only host candidates on this machine.
 
-import { type ChildProcess, execFile, fork } from "node:child_process";
+import { type ChildProcess, fork } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
-import { parseArgs, promisify } from "node:util";
+import { parseArgs } from "node:util";
 import { FRAME_OVERHEAD_BYTES, MAX_CHUNK_BYTES } from "@fidant/transfer/frames";
 import { BUFFER_HIGH_BYTES, BUFFER_LOW_BYTES } from "@fidant/transfer/send-file";
-import { type Browser, chromium, type Page } from "@playwright/test";
-import { browserProcesses, parsePs } from "../../split-key/src/runner/rss.ts";
+import { chromium } from "@playwright/test";
+import { chromiumRemote, type Remote } from "./chromium.ts";
 import { type Impl, rtcFor, type Signal, serial } from "./receiver.ts";
 
 const MiB = 1024 * 1024;
 const RUN_CAP_MS = 10 * 60 * 1000;
-const run = promisify(execFile);
 
 type Peer = "node" | "chromium";
 type Result = {
@@ -43,14 +42,6 @@ type Result = {
   failed?: string;
 };
 
-/** A receiver on the other end of the signaling: post a message to it, hear its messages. */
-type Remote = {
-  post: (signal: Signal) => Promise<void>;
-  onSignal: (handle: (signal: Signal) => void) => void;
-  cpuSeconds: () => Promise<number | undefined>;
-  close: () => Promise<void>;
-};
-
 function nodeRemote(impl: Impl): Remote {
   const child: ChildProcess = fork(new URL("./receiver.ts", import.meta.url), [impl]);
   return {
@@ -58,82 +49,6 @@ function nodeRemote(impl: Impl): Remote {
     onSignal: (handle) => child.on("message", (signal: Signal) => handle(signal)),
     cpuSeconds: async () => undefined, // The child reports its own in "done".
     close: async () => void child.kill(),
-  };
-}
-
-/** Summed CPU seconds of this process's Chromium processes, from ps. */
-async function chromiumCpuSeconds(): Promise<number> {
-  const { stdout } = await run("ps", ["-axo", "pid=,ppid=,rss=,comm="], { maxBuffer: 16 * MiB });
-  const pids = browserProcesses(parsePs(stdout), process.pid, [], "chromium").map((p) => p.pid);
-  const times = await run("ps", ["-o", "time=", "-p", pids.join(",")]);
-  let seconds = 0;
-  for (const line of times.stdout.trim().split("\n")) {
-    // [[dd-]hh:]mm:ss.ss
-    for (const [index, part] of line.trim().split(/[:-]/).reverse().entries()) {
-      seconds += Number(part) * ([1, 60, 3600, 86400][index] ?? 0);
-    }
-  }
-  return seconds;
-}
-
-/** The receiver in the page: the same as receiver.ts, without process.cpuUsage. */
-function pageReceiver(): void {
-  const w = window as unknown as {
-    __signal: (signal: unknown) => void;
-    __onSignal: (signal: { type: string; [key: string]: unknown }) => Promise<void>;
-  };
-  const pc = new RTCPeerConnection({ iceServers: [] });
-  let expected = Number.POSITIVE_INFINITY;
-  let received = 0;
-  pc.onicecandidate = (event) => {
-    if (event.candidate) {
-      w.__signal({ type: "candidate", candidate: event.candidate.toJSON() });
-    }
-  };
-  pc.ondatachannel = ({ channel }) => {
-    channel.binaryType = "arraybuffer";
-    channel.onmessage = ({ data }) => {
-      received += (data as ArrayBuffer).byteLength;
-      if (received >= expected) {
-        w.__signal({ type: "done", bytes: received });
-        expected = Number.POSITIVE_INFINITY;
-      }
-    };
-  };
-  let chain = Promise.resolve();
-  w.__onSignal = (signal) => {
-    chain = chain.then(async () => {
-      if (signal.type === "expect") {
-        expected = signal.bytes as number;
-      } else if (signal.type === "sdp") {
-        await pc.setRemoteDescription(signal.sdp as RTCSessionDescriptionInit);
-        await pc.setLocalDescription();
-        w.__signal({ type: "sdp", sdp: pc.localDescription?.toJSON() });
-      } else if (signal.type === "candidate") {
-        await pc.addIceCandidate(signal.candidate as RTCIceCandidateInit);
-      }
-    });
-    return chain;
-  };
-}
-
-async function chromiumRemote(browser: Browser): Promise<Remote> {
-  const page: Page = await browser.newPage();
-  let handler: (signal: Signal) => void = () => {};
-  await page.exposeFunction("__signal", (signal: Signal) => handler(signal));
-  await page.evaluate(pageReceiver);
-  return {
-    post: async (signal) => {
-      await page.evaluate(
-        (s) => (window as unknown as { __onSignal: (s: unknown) => Promise<void> }).__onSignal(s),
-        signal,
-      );
-    },
-    onSignal: (handle) => {
-      handler = handle;
-    },
-    cpuSeconds: chromiumCpuSeconds,
-    close: () => page.close(),
   };
 }
 

@@ -97,3 +97,58 @@ The Node receiver names the answer's type (`setLocalDescription({ type:
 "answer" })`): node-datachannel's polyfill keeps `signalingState` at `"stable"`
 after a remote offer, so `NodeRTC`'s no-argument form makes a new offer
 instead. The command only offers, so it never meets this.
+
+## Restart
+
+`src/restart.ts` restarts ICE in the middle of a transfer from werift to
+Chromium, the case the command would meet: the command is always the sender,
+so it always restarts, and werift offers while Chromium answers. It shares the
+page receiver with the bench (`src/chromium.ts`), which also reports the gaps
+between messages, its channel's `readyState` changes and its connection's
+state changes. Each run sends 1 GiB paced as the bench sends; at 30 % werift
+calls `restartIce`, makes a new offer with `setLocalDescription()`, and
+Chromium answers while the sending goes on. `--at 2` never restarts, the
+control.
+
+```sh
+pnpm --filter @fidant/spike-werift restart --mib 1024 --runs 3 --out results/<date>-restart.json
+pnpm --filter @fidant/spike-werift restart --mib 1024 --runs 2 --at 2 --out results/<date>-restart.json
+```
+
+`results/2026-12-06-restart.json`, same machine and versions as the
+throughput results, load average 18–23 on 12 cores throughout. Times in ms
+after `restartIce`:
+
+| Run     | Answer applied | Selected pair changed | werift connected again | Channel changes | Longest gap after restart | Bytes           |
+| ------- | -------------- | --------------------- | ---------------------- | --------------- | ------------------------- | --------------- |
+| 1       | 33             | 77                    | 88                     | none            | 206 (later 1040)          | 1 GiB, all      |
+| 2       | 36             | 88                    | 101                    | none            | 1414                      | 1 GiB, all      |
+| 3       | 32             | 87                    | 105                    | none            | 205                       | 1 GiB, all      |
+| control | —              | —                     | —                      | none            | 1485 (whole run)          | 1 GiB, all (×2) |
+
+- Both username fragments changed in every run (werift's from 4 characters to
+  8, Chromium's to a new 4), and werift gathered 5 new host candidates each
+  time.
+- The channel stayed `"open"` on both sides: no `closing`, `close` or `error`
+  in any run, and every byte arrived.
+- werift's `iceConnectionState` goes `new`, `completed`, `checking`, then
+  `connected`, and its `connectionState` `connecting`, then `connected`,
+  within about 100 ms. Chromium's states didn't change at all. peer.ts reads a
+  new path on `connected`, so on werift a restart reports its new path, where
+  a browser sender that never leaves `"connected"` reports none.
+- The new pair was another host pair, once on IPv4 instead of IPv6, and once
+  with Chromium's side as peer-reflexive (its checks arrived before its
+  candidates).
+- Gaps: up to 1.4 s right after the restart, but the control runs, with no
+  restart, had gaps of 1.2 and 1.5 s too. On this loaded machine the gaps
+  can't be told apart from the restart's; on a quiet one, rerun.
+
+Not done here:
+
+- The fallback form, `setConfiguration` adding a TURN server and then
+  `restartIce`, after which the selected candidate should be `relay`, needs a
+  local coturn; it is measured with the TURN runs (`src/turn.ts`).
+- A real loss of the path (an interface going down, or packets dropped)
+  before the restart. With host candidates on one machine there is no
+  interface to drop without root or a packet filter, so the restart here
+  replaces a route that still works.
