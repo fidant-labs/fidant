@@ -271,7 +271,7 @@ export const traces: TracesText = {
           ],
           [
             "direct",
-            "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen.",
+            "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen. Om du tillät reläet för en länk när din sida frågade reserverar mottagarens webbläsare en reläadress så fort den ansluter igen, så reläet kan få veta båda IP-adresserna även då.",
           ],
           [
             "relay",
@@ -434,7 +434,7 @@ export const traces: TracesText = {
         "Krypterade meddelanden för uppkopplingen och deras storlek. Den kan inte läsa dem.",
         "Ingenting. Den skickar dem vidare.",
         "Varje meddelandes storlek, med de 6 första tecknen i länk-ID:t.",
-        "Varje webbläsares IP-adress, när den frågar efter sin offentliga adress (STUN). Om du tillät reläet innan den här anslutningen började och det är tillgängligt, och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat, lägger de till reläet. Båda reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen, även om en direkt väg vinner till slut.",
+        "Varje webbläsares IP-adress, när den frågar efter sin offentliga adress (STUN). Om du tillät reläet innan den här anslutningen började och det är tillgängligt, och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat, lägger de till reläet. Båda reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen, även om en direkt väg vinner till slut. Om du tillät reläet för en länk när din sida frågade reserverar mottagarens webbläsare en reläadress så fort den ansluter igen, så reläet kan få veta båda IP-adresserna även då.",
       ],
       [
         "Filen eller hemligheten skickas",

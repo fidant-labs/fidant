@@ -493,6 +493,11 @@ for (const row of scenarios) {
           ["recipient", recipient.page],
         ] as const) {
           const gathered = (await readPeerConnections(page)).flatMap((pc) => pc.gathered);
+          // After a grant the recipient reserves its relay address from the start (decision 0097),
+          // so the route can be up before the sender's fallback 3 s after the answer adds its own.
+          if (row.ask && name === "sender") {
+            continue;
+          }
           expect(gathered.includes("relay"), `${name} gathered ${gathered}`).toBe(
             path.source.includes("relay"),
           );
@@ -817,13 +822,11 @@ test.describe("the CLI", () => {
   });
 
   // The CLI's relay route, which `pnpm e2e`'s loopback stack can't pin (FID-591). With
-  // router-b symmetric the CLI has no direct route to b1: both routers drop inbound packets
-  // nobody asked for, and b1 gets a new public port for every address it sends to, so the port the
-  // CLI learns from b1's STUN or checks is never the one b1 would accept it on. The first
-  // attempt stalls and the CLI grants the link its relay; on the next attempt b1's checks to
-  // the CLI's relay address get through, because coturn matches a permission by IP alone (RFC
-  // 8656). The page reserves no relay address of its own (FID-564), so only the CLI's carries.
-  test("sends through its relay when the recipient's NAT is symmetric", async ({
+  // router-b letting out only TCP to port 443, b1 has no route but the relay over TLS: its first
+  // attempt starts STUN only, so it gathers nothing that reaches a1, and stalls. The CLI grants
+  // the link its relay, and the page joins again with every server the grant gave it (decision
+  // 0097), so b1 reserves its own relay address over TLS on 443 and the file goes through it.
+  test("sends through its relay to a recipient that can use only TCP 443", async ({
     actor,
     observed,
     leaks,
@@ -841,7 +844,7 @@ test.describe("the CLI", () => {
     let secret = "";
     // The routers are shared across the run, so router-b goes back to its compose default.
     try {
-      await routerMode("router-b", "symmetric");
+      await routerMode("router-b", "tcp-443");
       cli = await startCli("a1", { origin, file, args: ["--relay"] });
       const printed = await cli.link;
       secret = new URL(printed).hash.slice(1);
@@ -886,11 +889,12 @@ test.describe("the CLI", () => {
       // coturn allocated the CLI's relay address: evidence apart from the CLI's own stats.
       expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
 
-      // A connection per attempt, and the page gathered no relay candidate (FID-564).
+      // A connection per attempt, and the granted one reserved the page's own relay address and
+      // runs over it, through TLS on 443.
       const connections = await readPeerConnections(recipient.page);
       expect(connections.length, "recipient peer connections").toBe(2);
-      const gathered = connections.flatMap((pc) => pc.gathered);
-      expect(gathered, "recipient gathered").not.toContain("relay");
+      expect(connections.at(-1)?.gathered, "recipient gathered").toContain("relay");
+      await expect.poll(() => pathOf(recipient.page)).toMatch(/^relay\+tls\/\S+$/);
       // Both attempts' passwords, the stalled one's too, which never connected.
       for (const pc of connections) {
         for (const pwd of new Set(pc.events.map((event) => event.pwd))) {
@@ -926,9 +930,11 @@ test.describe("the CLI", () => {
     }
   });
 
-  // The same route from the CLI's menu (decision 0041), run in a pseudo-terminal in cli-a1
-  // with the relay left at its default, asked per link. The stalled link asks once, with a bell,
-  // and r allows the relay for it, which `pnpm e2e`'s loopback stack can't reach (FID-591).
+  // The CLI's relay from its menu (decision 0041), run in a pseudo-terminal in cli-a1 with the
+  // relay left at its default, asked per link, and router-b symmetric, so b1 gets a new public port
+  // for every address it sends to and the CLI has no direct route to it. The stalled link asks
+  // once, with a bell, and r allows the relay for it, which `pnpm e2e`'s loopback stack can't reach
+  // (FID-591); the page's granted attempt reserves its own relay address too (decision 0097).
   test("asks before its relay in the menu, and r sends through it", async ({
     actor,
     observed,
@@ -1011,11 +1017,12 @@ test.describe("the CLI", () => {
       ]);
       expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
 
-      // A connection per attempt, and the page gathered no relay candidate (FID-564).
+      // A connection per attempt, and the granted one reserved the page's own relay address
+      // (decision 0097) and runs over a relay.
       const connections = await readPeerConnections(recipient.page);
       expect(connections.length, "recipient peer connections").toBe(2);
-      const gathered = connections.flatMap((pc) => pc.gathered);
-      expect(gathered, "recipient gathered").not.toContain("relay");
+      expect(connections.at(-1)?.gathered, "recipient gathered").toContain("relay");
+      await expect.poll(() => pathOf(recipient.page)).toMatch(/relay/);
       for (const pc of connections) {
         for (const pwd of new Set(pc.events.map((event) => event.pwd))) {
           if (pwd) {
