@@ -15,7 +15,7 @@ This record amends 0085 (`0085-handoff-reads-the-file-in-ranges.md`), which stay
 ### How it was measured
 
 - `apps/e2e/tests/send-speed.spec.ts`, which runs only with `FIDANT_E2E_SPEED=1` (`apps/e2e/README.md`, "Send speed"). It sends a 1 GB file to one and to three recipients, once picked on the send page and once handed over by `fidant --browser`, and times from the Download clicks to every recipient's confirmation. The checksum pass is not timed. The recipients count the bytes and keep none (`fakeSavePicker`), in Firefox too, so the numbers are the sender's.
-- The spec removes the harness's request route from the sender's page, which would otherwise cost a round trip to Playwright for every range request. Requests and answers are still recorded and scanned for leaks.
+- The spec removes the harness's request route from the sender's page, which would otherwise cost a round trip to Playwright for every range request. Requests and answers are still recorded and scanned for leaks. Without the route, a request from the sender's page to a host outside the stack is still recorded and scanned, but is no longer blocked and no longer fails the test, as 0001 has it for every other spec.
 - Sender and recipients run in one browser on one machine, which other work loaded too (load average 10 to 27), so the absolute MB/s say little. The ratio of handed to picked, run back to back, is the number that counts. The numbers leave out the Local Network Access prompt, which comes once per handoff from a public origin and not at all from the local stack.
 - Machine: Apple M2 Pro, 32 GB, macOS 26.7.3, Playwright's Chromium and Firefox, 2026-12-06. Each engine ran twice.
 
@@ -43,7 +43,7 @@ A handed file went at about half the speed of the same file picked by hand, in b
 
 ## Decision
 
-The page reads ahead. When a transfer reads a chunk of a handed file that no window holds, the page fetches one range from that chunk's start: as many whole chunks of that length as fit in 4 MiB (`HANDOFF_MAX_RANGE`), so the transfer's last read from it ends at its end, and no further than the file. It serves that chunk and the transfer's next ones from it. It drops a window once its last chunk has been read, and every window when the file is closed or lost. It keeps at most 8 windows, so 32 MiB, and drops the oldest past that, so a transfer that stopped mid-window leaves nothing for long. The hash pass reads 4 MiB slices as before, with no window.
+The page reads ahead. When a transfer reads a chunk of a handed file that no window holds, the page fetches one range from that chunk's start: as many whole chunks of that length as fit in 4 MiB (`HANDOFF_MAX_RANGE`), so the transfer's last read from it ends at its end, and no further than the file. It serves that chunk and the transfer's next ones from it. It drops a window once its last chunk has been read, and every window when the file is closed or lost, so the window of a transfer that stopped partway stays until then. It keeps at most 8 windows, so 32 MiB, and drops none early: while it holds 8, a further transfer reads chunk by chunk, one request each, as before this record. Only reads of at most 48 KiB (`MAX_CHUNK_BYTES`) use windows: a transfer's chunks, and the hash pass's last slice when it is that short, which is then read like a chunk. The hash pass reads its other slices as before, one request each, with no window.
 
 What 0085 says stays, except these replacements:
 

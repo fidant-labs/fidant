@@ -27,7 +27,7 @@ import {
   type LocalHandoff,
   parseHandoffContentRange,
 } from "@fidant/protocol";
-import { MAX_PADDABLE_SIZE } from "@fidant/transfer/frames";
+import { MAX_CHUNK_BYTES, MAX_PADDABLE_SIZE } from "@fidant/transfer/frames";
 import type { FileSource } from "@fidant/transfer/send-file";
 
 /** Bytes of a handed file, read from the CLI only when `arrayBuffer` is called. */
@@ -224,16 +224,16 @@ export function startLocalHandoff(
   const readChunk = async (start: number, end: number, size: number): Promise<ArrayBuffer> => {
     let win = windows.find((w) => w.start <= start && end <= w.end);
     if (!win) {
+      // ponytail: 8 windows (32 MiB) at most; a further transfer reads chunk by chunk, and the
+      // window of a transfer that stopped partway stays until the file is let go.
+      if (windows.length >= 8) {
+        return readRange(start, end, size);
+      }
       // As many whole chunks of this length as fit, so the transfer's last read ends at its end.
       const span = Math.floor(HANDOFF_MAX_RANGE / (end - start)) * (end - start);
       const to = Math.min(start + span, size);
       win = { start, end: to, bytes: readRange(start, to, size) };
       windows.push(win);
-      // ponytail: 8 windows (32 MiB) at most, the oldest dropped; a transfer that loses its window
-      // only fetches again.
-      if (windows.length > 8) {
-        windows.shift();
-      }
     }
     try {
       const bytes = await win.bytes;
@@ -256,10 +256,12 @@ export function startLocalHandoff(
     if (end <= start) {
       return new ArrayBuffer(0);
     }
-    if (end - start < HANDOFF_MAX_RANGE) {
+    // Only reads of at most a chunk use windows: a transfer's chunks, and a hash slice that short.
+    // Every longer read, the hash's 4 MiB slices included, is one request each.
+    if (end - start <= MAX_CHUNK_BYTES) {
       return readChunk(start, end, size);
     }
-    if (end - start === HANDOFF_MAX_RANGE) {
+    if (end - start <= HANDOFF_MAX_RANGE) {
       return readRange(start, end, size);
     }
     const whole = new Uint8Array(end - start);

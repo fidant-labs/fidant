@@ -12,6 +12,7 @@ import {
   HANDOFF_SIZE_HEADER,
   parseHandoffRange,
 } from "@fidant/protocol";
+import { MAX_CHUNK_BYTES } from "@fidant/transfer/frames";
 import { hashFile } from "@fidant/transfer/send-file";
 import { blocksLoopback, startLocalHandoff, takesHandoff, unreachable } from "./local-file.ts";
 
@@ -297,6 +298,72 @@ test("reads 48 KiB chunks from one request per window of up to 4 MiB", async () 
   file.close();
   await assert.rejects(file.slice(2 * chunk, 3 * chunk).arrayBuffer());
   assert.equal(rangeFetches(asked).length, 4, "nothing is read once the file is closed");
+});
+
+test("nine transfers at once: 8 windows, the 9th reads chunk by chunk, none evicts another", async () => {
+  const chunk = MAX_CHUNK_BYTES;
+  const size = 10 * HANDOFF_MAX_RANGE;
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    bytes[i] = (i * 31 + (i >> 10)) & 0xff;
+  }
+  const asked: Asked[] = [];
+  const file = await startLocalHandoff(HANDOFF, cli(asked, { bytes }).fetcher).file;
+  const origins = Array.from({ length: 9 }, (_, i) => i * HANDOFF_MAX_RANGE);
+  const rounds = 5;
+  for (let round = 0; round < rounds; round++) {
+    for (const origin of origins) {
+      const at = origin + round * chunk;
+      const part = await file.slice(at, at + chunk).arrayBuffer();
+      assert.deepEqual(new Uint8Array(part), bytes.subarray(at, at + chunk));
+    }
+  }
+  const span = Math.floor(HANDOFF_MAX_RANGE / chunk) * chunk;
+  const ranges = rangeFetches(asked).map(rangeOf);
+  // The first round: 8 windows, then the 9th reader's exact chunk. Nothing is fetched after that
+  // for the first 8; the 9th reads each chunk alone.
+  assert.deepEqual(
+    ranges.slice(0, 8),
+    origins.slice(0, 8).map((o) => `bytes=${o}-${o + span - 1}`),
+  );
+  const ninth = origins[8] ?? 0;
+  assert.deepEqual(
+    ranges.slice(8),
+    Array.from(
+      { length: rounds },
+      (_, round) => `bytes=${ninth + round * chunk}-${ninth + (round + 1) * chunk - 1}`,
+    ),
+  );
+  file.close();
+});
+
+test("a hash-like short last slice is one exact request and leaves a transfer's window", async () => {
+  const chunk = MAX_CHUNK_BYTES;
+  const size = HANDOFF_MAX_RANGE + 100 * 1024;
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    bytes[i] = (i * 17 + (i >> 8)) & 0xff;
+  }
+  const asked: Asked[] = [];
+  const file = await startLocalHandoff(HANDOFF, cli(asked, { bytes }).fetcher).file;
+  await file.slice(0, chunk).arrayBuffer();
+  const span = Math.floor(HANDOFF_MAX_RANGE / chunk) * chunk;
+  assert.deepEqual(rangeFetches(asked).map(rangeOf), [`bytes=0-${span - 1}`]);
+  const last = await file.slice(HANDOFF_MAX_RANGE, size).arrayBuffer();
+  assert.deepEqual(new Uint8Array(last), bytes.subarray(HANDOFF_MAX_RANGE));
+  assert.deepEqual(rangeFetches(asked).map(rangeOf), [
+    `bytes=0-${span - 1}`,
+    `bytes=${HANDOFF_MAX_RANGE}-${size - 1}`,
+  ]);
+  // A read longer than a chunk is its own request even inside a transfer's window.
+  const inside = await file.slice(2 * chunk, 2 * chunk + 100 * 1024).arrayBuffer();
+  assert.deepEqual(new Uint8Array(inside), bytes.subarray(2 * chunk, 2 * chunk + 100 * 1024));
+  assert.deepEqual(rangeFetches(asked).slice(2).map(rangeOf), [
+    `bytes=${2 * chunk}-${2 * chunk + 100 * 1024 - 1}`,
+  ]);
+  await file.slice(chunk, 2 * chunk).arrayBuffer();
+  assert.equal(rangeFetches(asked).length, 3, "the transfer's window is still there");
+  file.close();
 });
 
 test("a window whose request failed is fetched again on the next read", async () => {
