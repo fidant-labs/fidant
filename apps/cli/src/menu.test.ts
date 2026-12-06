@@ -250,6 +250,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
       },
       remove() {},
       allow() {},
+      confirm() {},
       async close() {},
     };
   };
@@ -317,6 +318,7 @@ test("a secret every recipient has says the secret, never the text", {
       },
       remove() {},
       allow() {},
+      confirm() {},
       async close() {},
     };
   };
@@ -371,6 +373,7 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
       allow(linkId) {
         allowed.push(linkId);
       },
+      confirm() {},
       async close() {},
     };
   };
@@ -429,6 +432,104 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
   );
 });
 
+test("with check, a new safety number rings once and shows on its row, and y or n answers it", {
+  timeout: 5000,
+}, async () => {
+  let recipients: Recipient[] = [];
+  const given: Parameters<MenuIo["createSender"]>[0][] = [];
+  const confirmed: [string, boolean][] = [];
+  const fakeSender: MenuIo["createSender"] = async (options) => {
+    given.push(options);
+    return {
+      file: { name: "file", size: 1 },
+      state: () => ({ recipients }),
+      add(name) {
+        recipients.push({
+          name,
+          linkId: `id-${name}`,
+          secret: "key",
+          url: `https://fidant.test/r/id-${name}#key`,
+          status: "waiting",
+          bytesSent: 0,
+          check: true,
+        });
+        return `id-${name}`;
+      },
+      remove() {},
+      allow() {},
+      confirm(linkId, matches) {
+        confirmed.push([linkId, matches]);
+      },
+      async close() {},
+    };
+  };
+  const fake = fakeIo(fakeSender);
+  const bells = () => fake.screen.filter((text) => text === "\x07").length;
+  const ran = runMenu(
+    {
+      path: file,
+      size: 1,
+      origin: "https://fidant.test",
+      signalingUrl: "wss://fidant.test/signal",
+      names: ["Anna", "Erik"],
+      check: true,
+    },
+    fake.io,
+  );
+  await fake.started();
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B\r"));
+  const deadline = Date.now() + 4000;
+  while (given.length === 0 || recipients.length < 2) {
+    assert.ok(Date.now() < deadline, "the menu started the sender");
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(given[0]?.check, true, "every link has the safety number on");
+
+  recipients = recipients.map((r) => ({ ...r, status: "checking" }));
+  given[0]?.onChange?.({ recipients });
+  // y before any number does nothing.
+  fake.stdin.emit("data", Buffer.from("y"));
+  assert.deepEqual(confirmed, []);
+  given[0]?.onCheckNumber?.("id-Anna", "482 913");
+  given[0]?.onCheckNumber?.("id-Erik", "105 227");
+  given[0]?.onChange?.({ recipients });
+  // Past the redraw's 100 ms delay, before a key clears the notice.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  let screen = fake.screen.join("");
+  assert.match(screen, /Anna\s+safety number 482 913 · y matches · n differs/);
+  assert.ok(
+    screen.includes(
+      "Erik's safety number is on their row. Compare it with the one they read aloud, then select their row and press y if it matches or n if it differs.",
+    ),
+  );
+  fake.stdin.emit("data", Buffer.from("\x1b[B\x1b[A"));
+  assert.equal(bells(), 2, "one bell per number, none on a redraw");
+
+  fake.stdin.emit("data", Buffer.from("y"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(confirmed, [["id-Anna", true]]);
+  assert.match(fake.screen.join(""), /Anna\s+waiting for them to confirm/);
+  // A second y on an answered row does nothing.
+  fake.stdin.emit("data", Buffer.from("y"));
+  fake.stdin.emit("data", Buffer.from("\x1b[Bn"));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(confirmed, [
+    ["id-Anna", true],
+    ["id-Erik", false],
+  ]);
+
+  // The attempts end: neither number shows again, and the summary holds no digits.
+  recipients = recipients.map((r) => ({ ...r, status: "waiting" }));
+  given[0]?.onChange?.({ recipients });
+  fake.stdin.emit("data", Buffer.from("q"));
+  assert.equal(await ran, 1);
+  screen = fake.screen.join("");
+  const after = screen.slice(screen.lastIndexOf("\x1b[?1049l"));
+  assert.doesNotMatch(after, /482|913|105|227/);
+  assert.match(after, /Anna: waiting for them to open the link/);
+});
+
 /**
  * A sender with Anna waiting, whose close resolves only once `release` runs, as a socket whose
  * close frame isn't out yet. `closes` counts the calls.
@@ -463,6 +564,7 @@ function heldSender() {
       );
     },
     allow() {},
+    confirm() {},
     close() {
       closes++;
       return held;
@@ -660,6 +762,7 @@ function throwingSender(): MenuIo["createSender"] {
     add: (name) => `id-${name}`,
     remove() {},
     allow() {},
+    confirm() {},
     close() {
       throw new Error("close failed");
     },
@@ -728,6 +831,7 @@ test("the test hooks' seams reach the sender the menu starts", { timeout: 5000 }
       add: () => undefined,
       remove() {},
       allow() {},
+      confirm() {},
       async close() {},
     };
   };
@@ -770,6 +874,7 @@ test("without the test hooks the menu's sender gets no seams", { timeout: 5000 }
       add: () => undefined,
       remove() {},
       allow() {},
+      confirm() {},
       async close() {},
     };
   };
