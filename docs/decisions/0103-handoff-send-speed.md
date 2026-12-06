@@ -1,4 +1,4 @@
-# 0097: The send speed of a handed file
+# 0103: The send speed of a handed file
 
 - Status: Accepted
 - Date: 2026-12-06
@@ -8,7 +8,7 @@ This record amends 0085 (`0085-handoff-reads-the-file-in-ranges.md`), which stay
 
 ## Context
 
-- Since 0085, the send page reads a file handed over by `fidant --browser` from the command one range at a time: one loopback `GET /file` per 48 KiB chunk while sending, one after another, and one per 4 MiB slice while hashing. 0085 estimated that this caps a send near 50 MB/s, above what a WebRTC data channel usually carries, and chose no read-ahead on that estimate. Nobody had measured it.
+- Since 0085, the send page reads a file handed over by `fidant --browser` from the CLI one range at a time: one loopback `GET /file` per 48 KiB chunk while sending, one after another, and one per 4 MiB slice while hashing. 0085 estimated that this caps a send near 50 MB/s, above what a WebRTC data channel usually carries, and chose no read-ahead on that estimate. Nobody had measured it.
 - `sendFile` (`packages/transfer/src/send-file.ts`) reads a chunk, encrypts it and sends it, in turn. So the time a range request takes adds to every chunk's time rather than overlapping it.
 - Each recipient's transfer reads its own ranges, so three recipients make three streams of requests, plus the hold, on the browser's six HTTP/1.1 connections to 127.0.0.1.
 
@@ -34,12 +34,12 @@ A handed file went at about half the speed of the same file picked by hand, in b
 
 ## Options considered
 
-| Option                                                                                                                    | For                                                                                                                                   | Against                                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keep one request per chunk                                                                                                | Nothing to build. The least memory                                                                                                    | Half the speed of a picked file                                                                                                                                           |
-| Read-ahead in the page: one request fetches a window of up to 4 MiB, and each recipient's chunks come from its own window | One request per 4 MiB instead of about 85. Changes only `apps/web/src/lib/local-file.ts`; the command and `sendFile` stay as they are | Up to 4 MiB of the file in the page's memory per transfer under way, instead of 48 KiB. A window still stalls its transfer once while it is fetched                       |
-| Read the next chunk while the current one is encrypted and sent, in `sendFile`                                            | Overlaps the request with the work                                                                                                    | Changes `packages/transfer`, which the command's own sender uses too. Still one request per chunk, and it helps only when a request is faster than encrypting and sending |
-| Bigger chunks                                                                                                             | Fewer requests                                                                                                                        | The chunk size is part of the frames both senders and every recipient share (`MAX_CHUNK_BYTES`), so it would break released commands                                      |
+| Option                                                                                                                    | For                                                                                                                               | Against                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keep one request per chunk                                                                                                | Nothing to build. The least memory                                                                                                | Half the speed of a picked file                                                                                                                                       |
+| Read-ahead in the page: one request fetches a window of up to 4 MiB, and each recipient's chunks come from its own window | One request per 4 MiB instead of about 85. Changes only `apps/web/src/lib/local-file.ts`; the CLI and `sendFile` stay as they are | Up to 4 MiB of the file in the page's memory per transfer under way, instead of 48 KiB. A window still stalls its transfer once while it is fetched                   |
+| Read the next chunk while the current one is encrypted and sent, in `sendFile`                                            | Overlaps the request with the work                                                                                                | Changes `packages/transfer`, which the CLI's own sender uses too. Still one request per chunk, and it helps only when a request is faster than encrypting and sending |
+| Bigger chunks                                                                                                             | Fewer requests                                                                                                                    | The chunk size is part of the frames both senders and every recipient share (`MAX_CHUNK_BYTES`), so it would break released CLIs                                      |
 
 ## Decision
 
@@ -47,13 +47,13 @@ The page reads ahead. When a transfer reads a chunk of a handed file that no win
 
 What 0085 says stays, except these replacements:
 
-- 0085's Decision, item 10, "There is no read-ahead: one request per slice that the send code asks for, 48 KiB while sending and 4 MiB while hashing.", reads: "One request per 4 MiB window of a transfer's chunks while sending (0097), and one per 4 MiB slice while hashing."
-- 0085's Decision, first paragraph, "keeps no reference to a range once it has used it", reads: "keeps no range past the read that used it, except a transfer's window, which it drops once its last chunk has been read (0097)".
+- 0085's Decision, item 10, "There is no read-ahead: one request per slice that the send code asks for, 48 KiB while sending and 4 MiB while hashing.", reads: "One request per 4 MiB window of a transfer's chunks while sending (0103), and one per 4 MiB slice while hashing."
+- 0085's Decision, first paragraph, "keeps no reference to a range once it has used it", reads: "keeps no range past the read that used it, except a transfer's window, which it drops once its last chunk has been read (0103)".
 
 ## Consequences
 
 - The page holds up to 4 MiB of a handed file in memory for each transfer under way, and at most 32 MiB in all, instead of one 48 KiB chunk. It is in the page's memory only, never in a `Blob` or the profile. `docs/how-fidant-works.md` counts it in its traces, and the `/how/cli` text says so.
-- The command, its ranges and `sendFile` don't change, so no released command needs an upgrade and the floor stays.
+- The CLI, its ranges and `sendFile` don't change, so no released CLI needs an upgrade and the floor stays.
 - A picked file reads as before.
 - Measured again with the windows, on the same machine and in the same way (load average 8 to 22), a handed file goes about as fast as a picked one:
 

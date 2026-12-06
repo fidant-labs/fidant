@@ -9,7 +9,7 @@
 // hash and each transfer ask for it, at most 4 MiB in memory for each read (so a file that small
 // can be in memory whole for a moment), and never builds a Blob from it or stores it in the browser's profile
 // (decision 0085). A transfer's chunks come from a window of up to 4 MiB, at most 8 windows at once
-// (decision 0097). The token in the address works once (decision 0042).
+// (decision 0103). The token in the address works once (decision 0042).
 // When the person picks another file, adds a link or starts a new send before the page took the
 // file, the page tells the CLI with the session token, so it stops at once instead of
 // waiting (decision 0052). Once the page took the file it lets go by aborting the hold.
@@ -38,7 +38,7 @@ export interface HandedSlice {
 
 /**
  * The file the CLI handed over, read range by range while the hold is open. It is no `Blob`
- * and keeps no bytes of the file between reads, except each transfer's window (decision 0097).
+ * and keeps no bytes of the file between reads, except each transfer's window (decision 0103).
  */
 export interface HandedFile extends FileSource {
   readonly name: string;
@@ -208,7 +208,7 @@ export function startLocalHandoff(
     return bytes;
   };
 
-  // The windows a transfer's chunks are read from (decision 0097): one range each, fetched on the
+  // The windows a transfer's chunks are read from (decision 0103): one range each, fetched on the
   // first chunk no window holds, dropped once its last chunk was read and all when the hold ends.
   // ponytail: fetched on a miss, no prefetch, so a transfer still waits once per window.
   const windows: { start: number; end: number; bytes: Promise<ArrayBuffer> }[] = [];

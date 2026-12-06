@@ -353,7 +353,7 @@ test("slices as Blob.slice does, and an empty slice asks the CLI nothing", async
       new Uint8Array(await expected.arrayBuffer()),
       `slice(${start}, ${end})`,
     );
-    // At most one request: a slice may come from the window an earlier one fetched (0097).
+    // At most one request: a slice may come from the window an earlier one fetched (0103).
     assert.ok(rangeFetches(asked).length - before <= (expected.size === 0 ? 0 : 1));
   }
   file.close();
@@ -361,7 +361,7 @@ test("slices as Blob.slice does, and an empty slice asks the CLI nothing", async
 
 test("rejects a read the CLI doesn't answer with exactly the range asked for", async () => {
   const bytes = new TextEncoder().encode("0123456789");
-  // slice(2, 6) fetches the window 2 to the end, bytes 2-9 (0097).
+  // slice(2, 6) fetches the window 2 to the end, bytes 2-9 (0103).
   const wrong: ((init: RequestInit | undefined) => Response | Promise<Response>)[] = [
     () => new Response(bytes.slice(2), { status: 200 }),
     () =>
