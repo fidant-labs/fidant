@@ -48,7 +48,7 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "How a shared secret is sent and shown, and what our servers and AWS can see.",
     "/how/tech": "What WebRTC, STUN, TURN and the other technical words on these pages mean.",
     "/how/slack": "How Fidant's Slack commands work, and what Slack and we see when you use them.",
-    "/how/cli": "How the fidant command sends from your terminal, and the traces it leaves.",
+    "/how/cli": "How the CLI sends from your terminal, and the traces it leaves.",
     "/apps": "Start a send from Slack, or send from a terminal on your own computer.",
     "/apps/cli":
       "Send a file or a secret from a terminal on your own computer, with the same code as the send page.",
@@ -106,7 +106,7 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/tech": "Vad WebRTC, STUN, TURN och de andra tekniska orden på de här sidorna betyder.",
     "/how/slack":
       "Hur Fidants Slack-kommandon fungerar, och vad Slack och vi ser när du använder dem.",
-    "/how/cli": "Hur kommandot fidant skickar från terminalen, och spåren det lämnar.",
+    "/how/cli": "Hur CLI:t skickar från terminalen, och spåren det lämnar.",
     "/apps": "Börja skicka från Slack, eller skicka från en terminal på din egen dator.",
     "/apps/cli":
       "Skicka en fil eller en hemlighet från en terminal på din egen dator, med samma kod som skicka-sidan.",

@@ -110,6 +110,6 @@ test("pathLanguage reads the language from the path", () => {
   }
 });
 
-test("the send-a-file page the `fidant` command opens has the Swedish address the protocol names", () => {
+test("the send-a-file page the CLI opens has the Swedish address the protocol names", () => {
   assert.equal(localizedPath(HANDOFF_PAGE, "sv"), HANDOFF_PAGE_SV);
 });

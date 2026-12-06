@@ -1,11 +1,11 @@
 // Test-only hooks for `fidant <file>`, read from FIDANT_TEST_* variables. They exist only for
-// apps/e2e's loopback stack, which needs the command's waits shorter to reach its relay path
-// quickly (as RELAY_CHECK_MS for the server). They are read when the command sends, with the
-// menu or without it, and --help leaves them out. Unset, the command behaves exactly as
+// apps/e2e's loopback stack, which needs the CLI's waits shorter to reach its relay path
+// quickly (as RELAY_CHECK_MS for the server). They are read when the CLI sends, with the
+// menu or without it, and --help leaves them out. Unset, the CLI behaves exactly as
 // without this file.
 //
 // None of them can make a key or file content leave the machine: they only shorten two timers.
-// What goes over the network stays what the command sends anyway.
+// What goes over the network stays what the CLI sends anyway.
 //
 // - FIDANT_TEST_STALL_MS: how long ICE gets without the relay before the attempt counts as
 //   stalled (peer.ts's relayFallbackMs, RELAY_FALLBACK_MS without it).
@@ -39,7 +39,7 @@ function milliseconds(name: string, value: string): number | string {
 /**
  * The hooks the environment sets, or the problem with them. An unknown FIDANT_TEST_* name is
  * refused only beside a known one, where it is likely a mistyped hook; alone it is ignored, so
- * an unrelated variable in someone's environment doesn't stop the command.
+ * an unrelated variable in someone's environment doesn't stop the CLI.
  */
 export function parseTestHooks(env: NodeJS.ProcessEnv): TestHooks | { problem: string } {
   const hooks: TestHooks = {};
@@ -67,7 +67,7 @@ export function parseTestHooks(env: NodeJS.ProcessEnv): TestHooks | { problem: s
     }
   }
   if (unknown.length > 0 && Object.keys(hooks).length > 0) {
-    return { problem: `${unknown[0]} is not a test setting this command knows.` };
+    return { problem: `${unknown[0]} is not a test setting this CLI knows.` };
   }
   return hooks;
 }

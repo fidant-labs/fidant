@@ -67,7 +67,7 @@ export class Recorder extends RecordLog {
 
   /**
    * `loopback` lists origins of servers the test itself runs on this machine for the sender's
-   * own browser, such as the `fidant` command's file handoff (decision 0040). The list may grow
+   * own browser, such as the CLI's file handoff (decision 0040). The list may grow
    * after `attach()`. Their requests go through, and their responses are marked `local`.
    */
   constructor(actor: string, stackOrigins: readonly string[], loopback: readonly string[] = []) {

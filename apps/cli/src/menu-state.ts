@@ -7,7 +7,8 @@
 //          link can be copied (c), viewed (v) or, on macOS, shared through the
 //          system's share menu (s, FID-538); d removes the recipient, after
 //          asking once while their transfer is in progress; r allows our relay
-//          for that one link while it asks, having found no direct route. The
+//          for that one link while it asks, having found no direct route; y or n
+//          says whether its safety number matches while it shows one unanswered. The
 //          name is shown but fixed: one name for the run, as on the send page,
 //          which fixes it at the first recipient.
 // In both, a or + opens a new recipient's name (0061); while a name is typed, + is
@@ -65,6 +66,7 @@ export type MenuCommand =
   | { type: "copy"; linkId: string }
   | { type: "share"; linkId: string }
   | { type: "allow"; linkId: string }
+  | { type: "confirm"; linkId: string; matches: boolean }
   | { type: "quit" };
 
 /** What the menu needs to know about the sender while sending. */
@@ -76,6 +78,8 @@ export type SendingView = {
   readonly active: readonly string[];
   /** The link IDs that ask to allow our relay, having found no direct route. */
   readonly asking?: readonly string[];
+  /** The link IDs that show a safety number the sender hasn't answered yet. */
+  readonly checking?: readonly string[];
   /** Whether s opens the share menu: only where there is one (share-menu.ts). */
   readonly share?: boolean;
 };
@@ -261,6 +265,14 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
   if (isChar(key, "r")) {
     const asks = view.asking?.includes(selected) ?? false;
     return { state: calm, commands: asks ? [{ type: "allow", linkId: selected }] : [] };
+  }
+  // Only a row with an unanswered safety number takes y or n; elsewhere they do nothing.
+  if (isChar(key, "y") || isChar(key, "n")) {
+    const asks = view.checking?.includes(selected) ?? false;
+    return {
+      state: calm,
+      commands: asks ? [{ type: "confirm", linkId: selected, matches: isChar(key, "y") }] : [],
+    };
   }
   if (isChar(key, "d") || key === "backspace") {
     if (view.active.includes(selected) && state.removing !== selected) {

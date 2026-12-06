@@ -77,7 +77,7 @@ function send(
   });
 }
 
-/** Opens and measures the file, as the command does, and starts a handoff of it. */
+/** Opens and measures the file, as the CLI does, and starts a handoff of it. */
 async function startFor(filePath: string, name: string, extra: Partial<HandoffOptions> = {}) {
   const file = await open(filePath);
   const { size, mtimeMs } = await file.stat();
@@ -1089,7 +1089,7 @@ test("a range that breaks off while its read is pending never sends that read", 
     assert.equal((await headers).statusCode, 206);
     await until(() => reads.length === 1);
     first.destroy();
-    // Let the command see the break-off.
+    // Let the CLI see the break-off.
     await delay(50);
 
     // The second range starts its own read.
@@ -1155,7 +1155,7 @@ test("a drop with the session token ends the handoff as dropped", async () => {
     assert.equal(reply.headers.vary, "origin");
     assert.equal(reply.headers["cache-control"], "no-store");
     assert.equal(await handoff.done, "dropped");
-    // No hold opened, so the command has nothing to warn of (decisions 0078 and 0085).
+    // No hold opened, so the CLI has nothing to warn of (decisions 0078 and 0085).
     assert.equal(handoff.fileStarted, false);
     // Ended: neither the hold, the file nor a second drop gets anything now.
     for (const path of [HANDOFF_HOLD, HANDOFF_FILE, HANDOFF_DROP]) {
@@ -1200,7 +1200,7 @@ test("a drop after the hold opened cuts it and a range on its way, and ends as d
     assert.equal(reply.body, "");
     // The hold closing on the drop doesn't make it "handed".
     assert.equal(await handoff.done, "dropped");
-    // The hold had opened, so the command warns of a theft (decisions 0078 and 0085).
+    // The hold had opened, so the CLI warns of a theft (decisions 0078 and 0085).
     assert.equal(handoff.fileStarted, true);
     await hold.closed;
     assert.equal(hold.res.complete, false);

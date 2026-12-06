@@ -3,29 +3,29 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import {
-  type Command,
+  type Cli,
   closeCodes,
   closed,
   expectRecorded,
   framesOf,
-  needsCommandAfter,
-  startCommand,
-} from "../src/command.ts";
+  needsCliAfter,
+  startCli,
+} from "../src/cli.ts";
 import { delivered, expect, makeName, type Observed, recipientRow } from "../src/fixtures.ts";
-import { commandOutputCaptures } from "../src/leaks/captures.ts";
+import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
 // The Ask for a file page at /a (decisions 0063, 0074 and 0084) and the senders that answer it:
-// the real `fidant --answer` command (FID-645) and the send page's "Answer a request link" field.
-// The command is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
+// the real CLI, `fidant --answer` (FID-645) and the send page's "Answer a request link" field.
+// The CLI is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
 // front of the stack (decision 0049): its floor check and every signaling frame both ways are
 // recorded, leak-checked and shape-checked, and its stdout and stderr are scanned in memory once
 // it has exited. The page shows its request link at the stack's origin, so the spec hands the
-// command the same path and key at the proxy's origin. The command prints its key fingerprint on
+// CLI the same path and key at the proxy's origin. The CLI prints its key fingerprint on
 // stderr, which the spec reads and types into the page's fingerprint field.
 //
 // No test here holds the job's private key or reads the request's derived secret or ECDH shared
-// bits, so neither is watched as class K: the command and the send page keep them in memory and
+// bits, so neither is watched as class K: the CLI and the send page keep them in memory and
 // say nothing of them. That is 0071's "Key capture" gap, which FID-645 accepts (decision 0063).
 // The file and the sender's typed name are watched as canaries, and the public keys and the
 // fingerprint are not secret (0071).
@@ -74,41 +74,41 @@ const wrong = (actual: string) => `${actual.slice(0, -1)}${actual.endsWith("A") 
 /** A raw public key, as the job sends it unsealed in its first relay of each attempt. */
 const RAW_KEY = /^[A-Za-z0-9_-]{87}$/;
 
-/** Resolves with the fingerprint the command prints on stderr, or rejects if it exits first. */
-function fingerprintOf(command: Command): Promise<string> {
+/** Resolves with the fingerprint the CLI prints on stderr, or rejects if it exits first. */
+function fingerprintOf(cli: Cli): Promise<string> {
   return new Promise((resolve, reject) => {
     let text = "";
     const read = (data: Buffer) => {
       text += data.toString();
       const found = /^Key fingerprint: ([A-Za-z0-9_-]{22})$/m.exec(text)?.[1];
       if (found) {
-        command.child.stderr?.off("data", read);
+        cli.child.stderr?.off("data", read);
         resolve(found);
       }
     };
-    command.child.stderr?.on("data", read);
-    void command.exited.then((ended) =>
-      reject(new Error(`the command exited with ${ended.code}: ${ended.stderr}`)),
+    cli.child.stderr?.on("data", read);
+    void cli.exited.then((ended) =>
+      reject(new Error(`the CLI exited with ${ended.code}: ${ended.stderr}`)),
     );
   });
 }
 
-test.describe("answering a request with the fidant command", () => {
+test.describe("answering a request with the CLI", () => {
   // --answer is new after 0.2.0, the newest release without it (decision 0076).
-  needsCommandAfter("0.2.0");
+  needsCliAfter("0.2.0");
 
-  /** The commands a test started and the names it passed, for the scan once each has exited. */
-  const started: { command: Command; names: string[] }[] = [];
+  /** The CLIs a test started and the names it passed, for the scan once each has exited. */
+  const started: { cli: Cli; names: string[] }[] = [];
   let dir = "";
   test.beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "fidant-request-"));
   });
   test.afterEach(async ({ leaks }) => {
-    for (const { command, names } of started.splice(0)) {
-      command.child.kill();
-      // In memory only, never written to observations/. The command prints no link; the typed
+    for (const { cli, names } of started.splice(0)) {
+      cli.child.kill();
+      // In memory only, never written to observations/. The CLI prints no link; the typed
       // name is the sender's own, allowed in its stdout and stderr (decision 0079).
-      leaks.capture(commandOutputCaptures("command", await command.exited, undefined, names));
+      leaks.capture(cliOutputCaptures("cli", await cli.exited, undefined, names));
     }
     await rm(dir, { recursive: true, force: true });
   });
@@ -119,16 +119,16 @@ test.describe("answering a request with the fidant command", () => {
     link: string,
     file: { name: string; bytes: Uint8Array },
     from: string,
-  ): Promise<{ command: Command; fingerprint: Promise<string> }> {
+  ): Promise<{ cli: Cli; fingerprint: Promise<string> }> {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
     const { pathname, hash } = new URL(link);
-    const command = startCommand(proxy.origin, proxy.cert, path, {
+    const cli = startCli(proxy.origin, proxy.cert, path, {
       yes: false,
       args: ["--answer", new URL(pathname + hash, proxy.origin).href, "--from", from],
     });
-    started.push({ command, names: [from] });
-    return { command, fingerprint: fingerprintOf(command) };
+    started.push({ cli, names: [from] });
+    return { cli, fingerprint: fingerprintOf(cli) };
   }
 
   test("fidant --answer sends a file to the Ask for a file page", async ({
@@ -146,17 +146,17 @@ test.describe("answering a request with the fidant command", () => {
     await fingerprint(page).fill("A".repeat(22));
     await expect(result(page, NO_SENDER)).toBeVisible();
 
-    const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
     const job = await answer(proxy, link, file, from);
     const shown = await job.fingerprint;
 
-    // The offer names the command's typed name, marked as not verified.
+    // The offer names the CLI's typed name, marked as not verified.
     await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
     await expect(page.getByText(file.name)).toBeVisible();
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
     await expect(page.getByText("not verified", { exact: true })).toBeVisible();
 
-    // A wrong fingerprint holds the file back; the one the command printed lets it through.
+    // A wrong fingerprint holds the file back; the one the CLI printed lets it through.
     await fingerprint(page).fill(wrong(shown));
     await expect(result(page, NO_MATCH)).toBeVisible();
     await expect(page.getByRole("button", { name: "Download" })).toBeDisabled();
@@ -167,7 +167,7 @@ test.describe("answering a request with the fidant command", () => {
     const bytes = await download(page, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
-    const ended = await job.command.exited;
+    const ended = await job.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
     expect(ended.stderr).toContain("Delivered");
     expect(ended.stdout, "nothing on stdout").toBe("");
@@ -176,10 +176,8 @@ test.describe("answering a request with the fidant command", () => {
     await expect(page.getByRole("button", { name: "Ask for another file" })).toBeVisible();
     await expect.poll(() => socketsClosed(observed)).toBe(true);
 
-    await expect
-      .poll(async () => closed(await observed("command").records(), proxy.origin))
-      .toBe(true);
-    const records = await observed("command").records();
+    await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
+    const records = await observed("cli").records();
     expect(closeCodes(records, proxy.origin)).toEqual([1000]);
     expectRecorded(records, proxy.origin);
     const received = framesOf(records, proxy.origin, "frame-received") as Message[];
@@ -187,7 +185,7 @@ test.describe("answering a request with the fidant command", () => {
       received.filter((message) => message.t === "joined"),
       "pairings",
     ).toHaveLength(1);
-    // The wire rule: the command's first relay is its raw public key, and no later one is.
+    // The wire rule: the CLI's first relay is its raw public key, and no later one is.
     const relays = (framesOf(records, proxy.origin, "frame-sent") as Message[]).filter(
       (message) => message.t === "relay",
     );
@@ -207,7 +205,7 @@ test.describe("answering a request with the fidant command", () => {
     ).toEqual([]);
   });
 
-  test("the page pairs only with the command it first connected to, until told to wait for a new one", async ({
+  test("the page pairs only with the CLI it first connected to, until told to wait for a new one", async ({
     demo,
     leaks,
     canary,
@@ -219,20 +217,20 @@ test.describe("answering a request with the fidant command", () => {
     const page = await demo.open("recipient");
     const link = await ask(page);
 
-    // Command A is offered; its fingerprint matching shows the page pinned its key.
-    const proxyA = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
+    // CLI A is offered; its fingerprint matching shows the page pinned its key.
+    const proxyA = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
     const a = await answer(proxyA, link, file, from);
     const fingerprintA = await a.fingerprint;
     await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
     await fingerprint(page).fill(fingerprintA);
     await expect(result(page, MATCH)).toBeVisible();
     // A stops before the file goes: the page waits for its sender again.
-    a.command.child.kill("SIGTERM");
-    expect((await a.command.exited).code, "SIGTERM's exit code").toBe(143);
+    a.cli.child.kill("SIGTERM");
+    expect((await a.cli.exited).code, "SIGTERM's exit code").toBe(143);
     await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
 
-    // Command B, with another key, is refused: the page leaves the pairing without answering.
-    const proxyB = await recordingProxy("command-b", {
+    // CLI B, with another key, is refused: the page leaves the pairing without answering.
+    const proxyB = await recordingProxy("cli-b", {
       sends: ["host", "relay", "refuse", "path"],
     });
     const b = await answer(proxyB, link, file, from);
@@ -242,7 +240,7 @@ test.describe("answering a request with the fidant command", () => {
       page.getByRole("heading", { name: "Another sender answered this request" }),
     ).toBeVisible();
     const receivedByB = async () =>
-      framesOf(await observed("command-b").records(), proxyB.origin, "frame-received") as Message[];
+      framesOf(await observed("cli-b").records(), proxyB.origin, "frame-received") as Message[];
     await expect.poll(async () => (await receivedByB()).some((m) => m.t === "left")).toBe(true);
     expect(
       (await receivedByB()).filter((message) => message.t === "relay"),
@@ -258,11 +256,11 @@ test.describe("answering a request with the fidant command", () => {
     await expect(result(page, MATCH)).toBeVisible();
     const bytes = await download(page, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
-    const ended = await b.command.exited;
+    const ended = await b.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
 
     // B sent its key first on each of its two attempts, and only then.
-    const records = await observed("command-b").records();
+    const records = await observed("cli-b").records();
     expectRecorded(records, proxyB.origin);
     const sentByB = framesOf(records, proxyB.origin, "frame-sent") as Message[];
     const keys = sentByB.filter((m) => m.t === "relay" && RAW_KEY.test(String(m.data)));

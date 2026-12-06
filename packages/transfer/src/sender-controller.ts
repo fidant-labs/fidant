@@ -20,7 +20,7 @@
 //   a stall with the relay refused asks nobody and runs into the setup timeout.
 // - `capabilities`: "restarts" says the sender's peer can restart ICE, so the reducer's
 //   `restart` effect calls the peer's `rejoined`, and a drop is a plain `dropped`. Without it
-//   (the `fidant` command, whose node-datachannel can't restart ICE) every join says
+//   (the CLI, whose node-datachannel can't restart ICE) every join says
 //   `restarts: false`, a drop the sender sees first asks the recipient's page to join again as
 //   a new attempt (`dropped` with `rejoin`), and `rejoined` is never called. "check" lets `add`
 //   ask for the safety number: the controller reports it (`check-number`) and the transfer
@@ -577,7 +577,7 @@ export function createSenderController(options: SenderControllerOptions): Sender
       case "restart":
         // Without restarts only while connecting, where the peer would ignore it: with
         // `restarts: false` a join again after the channel opened ends the attempt instead.
-        // node-datachannel can't restart ICE (apps/cli/src/rtc.ts), so the command's peer's
+        // node-datachannel can't restart ICE (apps/cli/src/rtc.ts), so the CLI's peer's
         // `rejoined` is never called.
         if (restarts) {
           connections.get(effect.linkId)?.peer?.rejoined(effect.iceServers);

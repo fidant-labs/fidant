@@ -142,7 +142,7 @@ loop.addTimerForMode(
 app.run;
 `;
 
-/** Whether this platform has a share menu the command can open. */
+/** Whether this platform has a share menu the CLI can open. */
 export function shareOffered(platform: NodeJS.Platform = process.platform): boolean {
   return platform === "darwin";
 }

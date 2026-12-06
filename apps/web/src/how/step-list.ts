@@ -156,7 +156,7 @@ export const DOCS = {
   details: DETAILS.map((page) => `/how/${page.slug}`),
 } as const;
 
-/** The docs pages under /how that are no step: the Send and Request guides, the Slack app's and the command's pages, the steps' overview and the Details pages. */
+/** The docs pages under /how that are no step: the Send and Request guides, the Slack app's and the CLI's pages, the steps' overview and the Details pages. */
 export const DOC_PAGE = new RegExp(
   `^/how/(send|request|slack|cli|overview|${DETAILS.map((page) => page.slug).join("|")})/?$`,
 );

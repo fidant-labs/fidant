@@ -2,7 +2,7 @@
 // one), add named recipients, share each one's link, and send it to every
 // recipient who opens their link.
 //
-// The sender controller (@fidant/transfer/sender-controller, shared with the `fidant` command)
+// The sender controller (@fidant/transfer/sender-controller, shared with the CLI)
 // hosts the links, answers the server, runs each connection and sends the file or text; the page
 // makes it with every capability. The page owns what a person sees and does: the file and its
 // hash, the forms, the relay box, the cards, the safety numbers on screen, the notifications and
@@ -228,9 +228,9 @@ export function SendPage({
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
   const [emailError, setEmailError] = useState(false);
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
-  // The page waits for the file from the fidant command, which may wait for the browser's
+  // The page waits for the file from the CLI, which may wait for the browser's
   // question about reaching this device (FID-671).
-  const [fromCommand, setFromCommand] = useState(false);
+  const [fromCli, setFromCli] = useState(false);
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(false);
@@ -465,8 +465,8 @@ export function SendPage({
     }
   }, [preview]);
 
-  // The file the `fidant` command handed over, while it is the page's file. Let go of, so the
-  // command stops, as soon as it no longer is: another file, a cleared file or a new send
+  // The file the CLI handed over, while it is the page's file. Let go of, so the
+  // CLI stops, as soon as it no longer is: another file, a cleared file or a new send
   // (decision 0085). The page closing lets go of it through the handoff's own close.
   const heldRef = useRef<HandedFile | undefined>(undefined);
   const prepare = (chosen: FileSource | undefined) => {
@@ -507,7 +507,7 @@ export function SendPage({
     );
   };
 
-  /** Takes a chosen file, from the picker or the `fidant` command. False when it can't be sent. */
+  /** Takes a chosen file, from the picker or the CLI. False when it can't be sent. */
   const choose = (chosen: FileSource | undefined): boolean => {
     const problem = chosen ? fileProblem(chosen) : "";
     const fits = !problem;
@@ -522,10 +522,10 @@ export function SendPage({
   };
 
   // The pending handoff. A file the person picks, a link they add or a new send wins, and the
-  // command is told so it stops (decision 0052). Cleared once the handoff ends either way.
+  // CLI is told so it stops (decision 0052). Cleared once the handoff ends either way.
   const handoffRef = useRef<LocalHandoffHandle | undefined>(undefined);
   const dropHandoff = () => {
-    setFromCommand(false);
+    setFromCli(false);
     handoffRef.current?.drop();
     handoffRef.current = undefined;
   };
@@ -539,7 +539,7 @@ export function SendPage({
     }
   };
 
-  // A file handed over by the `fidant <file>` command (lib/local-file.ts). The token is
+  // A file handed over by the CLI (`fidant --browser <file>`, lib/local-file.ts). The token is
   // single use, so it leaves the address at once.
   useEffect(() => {
     const handoff = text || preview ? undefined : parseHandoffFragment(location.hash);
@@ -551,13 +551,13 @@ export function SendPage({
     handoffRef.current = handed;
     let closed = false;
     const settled = () => {
-      setFromCommand(false);
+      setFromCli(false);
       if (handoffRef.current === handed) {
         handoffRef.current = undefined;
       }
     };
     setFileError("");
-    setFromCommand(true);
+    setFromCli(true);
     handed.file.then(
       (taken) => {
         settled();
@@ -570,7 +570,7 @@ export function SendPage({
         ) {
           if (choose(taken)) {
             heldRef.current = taken;
-            // The command stopped while the page held the file: reads fail from here on. The page
+            // The CLI stopped while the page held the file: reads fail from here on. The page
             // lets go of the file, so nobody can be added, and the controller's `fileLost` fails every link
             // that hasn't got it, so the next host leaves them out.
             taken.onLost(() => {
@@ -583,11 +583,11 @@ export function SendPage({
             });
           } else {
             // The page's file check refused it, so it never became the page's file: tell the
-            // command, which then stops (decision 0085's point 9).
+            // CLI, which then stops (decision 0085's point 9).
             handed.drop();
           }
         } else {
-          // Not taken: tell the command, which then stops (decision 0085's point 9).
+          // Not taken: tell the CLI, which then stops (decision 0085's point 9).
           handed.drop();
         }
       },
@@ -1170,7 +1170,7 @@ export function SendPage({
             {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
                 the browser's question about this device (FID-671). */}
             <p class="m-0" role="status">
-              {fromCommand && !file && !fileError && (
+              {fromCli && !file && !fileError && (
                 <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
               )}
             </p>

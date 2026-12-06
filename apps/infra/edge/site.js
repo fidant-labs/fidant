@@ -118,8 +118,8 @@ const SEND = [
   "/pages/sv/skicka/fil/index.html",
   "/pages/sv/skicka/hemlighet/index.html",
 ];
-// HANDOFF_PAGE and HANDOFF_PAGE_SV in @fidant/protocol: the two pages that may reach the `fidant`
-// command on 127.0.0.1 (a Swedish browser is sent from the first to the second with its fragment).
+// HANDOFF_PAGE and HANDOFF_PAGE_SV in @fidant/protocol: the two pages that may reach the
+// CLI on 127.0.0.1 (a Swedish browser is sent from the first to the second with its fragment).
 const SEND_PAGE = "/send/file";
 const SEND_PAGE_SV = "/sv/skicka/fil";
 const HANDOFF = [`/pages${SEND_PAGE}/index.html`, `/pages${SEND_PAGE_SV}/index.html`];

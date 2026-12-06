@@ -233,7 +233,7 @@ export const sv: Messages = {
     terms: "Användarvillkor – Fidant",
     security: "Säkerhet – Fidant",
     apps: "Appar – Fidant",
-    cli: "Kommandot fidant – Fidant",
+    cli: "CLI:t – Fidant",
     slack: "Slack-appen – Fidant",
     slackInstalled: "Tillagd i Slack – Fidant",
     slackNotInstalled: "Inte tillagd i Slack – Fidant",
@@ -304,7 +304,7 @@ export const sv: Messages = {
         "/apps/slack",
       ],
       [
-        "Kommandot fidant",
+        "CLI:t",
         "Skicka en fil eller en hemlighet från en terminal på din egen dator.",
         "/apps/cli",
       ],
@@ -413,19 +413,19 @@ export const sv: Messages = {
         "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
       tooBig: "Filen är för stor för att kunna skickas. Fidant skickar filer upp till 4 PiB.",
-      local: "Filen från kommandot fidant kom inte fram. Kör kommandot igen, eller välj filen här.",
+      local: "Filen från CLI:t kom inte fram. Kör CLI:t igen, eller välj filen här.",
       localBlocked:
-        "Sidan kunde inte nå kommandot fidant på den här datorn. Din webbläsare kan ha blockerat den: om den frågade om webbplatsen får komma åt andra appar och tjänster på den här enheten och du valde Blockera, hjälper det inte att köra kommandot igen förrän du tillåter det. I Chrome klickar du på ikonen till vänster om adressen och ställer in Åtkomst till lokalt nätverk på Tillåt. Firefox frågar igen nästa gång, om du inte bad den komma ihåg ditt val; ta då bort det valet från ikonen till vänster om adressen. Stoppa kommandot och kör det sedan igen, eller välj filen här.",
+        "Sidan kunde inte nå CLI:t på den här datorn. Din webbläsare kan ha blockerat den: om den frågade om webbplatsen får komma åt andra appar och tjänster på den här enheten och du valde Blockera, hjälper det inte att köra CLI:t igen förrän du tillåter det. I Chrome klickar du på ikonen till vänster om adressen och ställer in Åtkomst till lokalt nätverk på Tillåt. Firefox frågar igen nästa gång, om du inte bad den komma ihåg ditt val; ta då bort det valet från ikonen till vänster om adressen. Stoppa CLI:t och kör det sedan igen, eller välj filen här.",
       localLost:
-        "Kommandot fidant avslutades, så filen det lämnade över kan inte skickas längre. Kör kommandot igen, eller välj filen här.",
+        "CLI:t avslutades, så filen det lämnade över kan inte skickas längre. Kör CLI:t igen, eller välj filen här.",
       localLostLinks:
-        "Kommandot fidant avslutades, så filen det lämnade över kan inte skickas längre, och länkar som inte har fått den fungerar inte längre. Kör kommandot igen, eller ta bort alla mottagare och välj filen här.",
+        "CLI:t avslutades, så filen det lämnade över kan inte skickas längre, och länkar som inte har fått den fungerar inte längre. Kör CLI:t igen, eller ta bort alla mottagare och välj filen här.",
       localSafari:
-        "Safari kan inte ta emot en fil från kommandot fidant. Stoppa kommandot och välj sedan filen här, eller kör det igen utan --browser för att skicka filen från terminalen.",
+        "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör det igen utan --browser för att skicka filen från terminalen.",
     },
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
     fromCommand:
-      "Hämtar filen från kommandot fidant… Din webbläsare kan först fråga om webbplatsen får komma åt andra appar och tjänster på den här enheten. Välj Tillåt, annars kan filen inte komma fram.",
+      "Hämtar filen från CLI:t… Din webbläsare kan först fråga om webbplatsen får komma åt andra appar och tjänster på den här enheten. Välj Tillåt, annars kan filen inte komma fram.",
     preparing: "Gör i ordning filen…",
     readFailed: "Det gick inte att läsa filen. Välj den igen.",
     lostLink: "Filen kan inte skickas längre, så den här länken fungerar inte längre.",
@@ -741,7 +741,7 @@ export const sv: Messages = {
       },
       senderOutdated: {
         title: "Avsändarens Fidant är inaktuell",
-        body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera kommandot fidant (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
+        body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
       taken: {
         title: "En annan avsändare svarade på förfrågan",
@@ -946,16 +946,16 @@ export const sv: Messages = {
         link: ["Fidant i Slack", "/apps/slack"],
       },
       {
-        heading: "Kommandot fidant",
+        heading: "CLI:t",
         body: [
           "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, med samma kryptering som skicka-sidan. Mottagaren öppnar länken i sin webbläsare som vanligt.",
         ],
-        link: ["Kommandot fidant", "/apps/cli"],
+        link: ["CLI:t", "/apps/cli"],
       },
     ] as Sections,
   },
   cli: {
-    title: "Kommandot fidant",
+    title: "CLI:t",
     lede: "Skicka en fil eller en hemlighet direkt från terminalen, krypterad på din egen dator.",
     points: [
       [
@@ -964,7 +964,7 @@ export const sv: Messages = {
       ],
       [
         "Samma länkar som webbappen",
-        "Kommandot kör samma kod som Skicka en fil, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt.",
+        "CLI:t kör samma kod som Skicka en fil, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt.",
       ],
       [
         "Gjort för skript också",
@@ -973,7 +973,7 @@ export const sv: Messages = {
     ] as ReadonlyArray<readonly [string, string]>,
     installHeading: "Installera med Homebrew",
     install: "brew install fidant-labs/tap/fidant",
-    docsLink: ["Läs hur kommandot fungerar", "/how/cli"] as readonly [string, string],
+    docsLink: ["Läs hur CLI:t fungerar", "/how/cli"] as readonly [string, string],
   },
   security: {
     title: "Säkerhet",
@@ -985,7 +985,7 @@ export const sv: Messages = {
           "Din webbläsare krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server när de öppnar länken. En förfrågningslänk från sidan Be om en fil innehåller ingen nyckel: sidan och dess avsändare gör var sitt nyckelpar och räknar fram nyckeln ur dem, och bara de publika nycklarna passerar vår server.",
           "Filen går direkt mellan de två webbläsarna. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan de två webbläsarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
           "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
-          "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Sidan Skicka en fil får också ansluta till 127.0.0.1 på din egen dator, för en fil som kommandot fidant lämnar över och för att säga till kommandot när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta länken, med nyckeln, i konversationen efter en rad som nämner dig.",
+          "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Sidan Skicka en fil får också ansluta till 127.0.0.1 på din egen dator, för en fil som CLI:t lämnar över och för att säga till CLI:t när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta länken, med nyckeln, i konversationen efter en rad som nämner dig.",
         ],
         link: ["Så fungerar det, steg för steg", "/how/overview"],
       },
@@ -1007,11 +1007,11 @@ export const sv: Messages = {
         ],
       },
       {
-        heading: "Kommandot fidant",
+        heading: "CLI:t",
         body: [
-          "Den här sidan gäller webbappen. Kommandot fidant skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
+          "Den här sidan gäller webbappen. CLI:t skickar från en terminal med samma kryptering. Dess egen sida säger vad det gör annorlunda och vad det lämnar efter sig.",
         ],
-        link: ["Kommandot fidant", "/how/cli"],
+        link: ["CLI:t", "/how/cli"],
       },
       {
         heading: "Rapportera en sårbarhet",
@@ -1156,7 +1156,7 @@ export const sv: Messages = {
     sees: [
       [
         "Din IP-adress och uppgifter om din webbläsare",
-        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, texten till Så fungerar det, som dess sidor om kommandot fidant, spåren, ordlistan och vad som skyddar dig bygger på, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en sida som skickar, tar emot eller ber om en fil ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
+        "Amazon CloudFront, nätverket för innehållsleverans (CDN) som levererar våra sidor, ser dem och vilken sida du öppnar, som för alla webbplatser. Sidans adress visar vilket språk du har valt. Din webbläsare hämtar skripten till Skicka-sidan och Så fungerar det, texten till Så fungerar det, som dess sidor om CLI:t, spåren, ordlistan och vad som skyddar dig bygger på, och texten på det språk du använder, från CDN:et första gången den behöver dem, så CDN:et ser också när du första gången öppnar någon av de sidorna inne i appen, när du byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet. Vår server ser din IP-adress och uppgifterna om din webbläsare när en sida som skickar, tar emot eller ber om en fil ansluter till den, och det gör också AWS:s lastbalanserare framför vår server, som dekrypterar anslutningen och ser allt som vår server ser. Vi använder dem för att visa dig sidan, koppla ihop er och begränsa missbruk. CDN:et, dess brandvägg och lastbalanseraren har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, och vår server skriver aldrig in dem i sina loggar. Vårt relä loggar dem inte heller, utom medan vi åtgärdar ett fel eller stoppar missbruk (se nedan).",
       ],
       [
         "Ett länk-ID",

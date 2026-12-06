@@ -1,4 +1,4 @@
-// Puts the terminal in raw mode for the command's key readers (the menu, the secret prompt and
+// Puts the terminal in raw mode for the CLI's key readers (the menu, the secret prompt and
 // + under --print-links) and gives it back. Reads arrive as text, decoded across reads, so a
 // character split between two reads arrives whole. A crash would otherwise leave the terminal in
 // raw mode, so while the helper holds it, an uncaught exception or unhandled rejection restores

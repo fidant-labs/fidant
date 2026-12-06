@@ -8,7 +8,7 @@ import { namePlaceholder } from "./leaks/captures.ts";
 
 // Runs a program in a pseudo-terminal through script(1), which every macOS and Linux runner has,
 // so a spec can drive a program that only opens its full-screen interface when stdin and stdout
-// are terminals, such as the `fidant` command's menu, with no native dependency.
+// are terminals, such as the CLI's menu, with no native dependency.
 //
 // macOS's script needs a terminal, a file or a pipe on its stdin: from Node's stdin, a socket
 // pair, or from a FIFO, which macOS also builds on sockets, it fails with "tcgetattr/ioctl:

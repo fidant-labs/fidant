@@ -7,7 +7,7 @@ export const protect = {
   rows: [
     [
       "Our server or our host reads the file",
-      "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. On the Ask for a file page, the key comes instead from a key exchange between the page and its sender, and the request link holds only a public key. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the fidant command, see /how/cli).",
+      "The file is encrypted in your browser, with a key from the part of the link after #, which browsers never send to a server when they open the link. Only someone with the link can decrypt it. On the Ask for a file page, the key comes instead from a key exchange between the page and its sender, and the request link holds only a public key. All of this rests on the code we serve being the published code (see What it doesn't protect against; for the CLI, see /how/cli).",
     ],
     [
       "Our server puts itself between the two browsers",
