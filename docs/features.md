@@ -1,8 +1,8 @@
 # Features
 
-What Fidant can do, and where each feature's decisions, work and code are. Start here to find the decision records that hold for a feature, instead of reading every record in `docs/decisions/`. The index at the end of `docs/decisions/README.md` shows what each record amends and what amends it.
+What Fidant can do, and where each feature's decisions, work and code are. Start here to find the decision records that hold for a feature, instead of reading every record in `docs/decisions/`. A row lists a feature's whole chain of records, so read them together: an older record holds only as the newer ones in its row amend it. When a record says it amends one outside its row, read that one too.
 
-A pull request that adds a decision record or changes what a user or operator can do updates this list. `apps/e2e/src/decision-index.test.ts` fails when a record that is not superseded is missing from every row.
+A pull request that adds a decision record or changes what a user or operator can do updates this list. `apps/e2e/src/features.test.ts` fails when a record that is not superseded is missing from every row, and when a row names a record, path or spec that doesn't exist.
 
 Status: **shipped** (on fidant.se), **partial** (shipped in part, or on one sender only), **off** (built but turned off), **planned** (decided, not built).
 
