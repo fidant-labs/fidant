@@ -41,6 +41,7 @@ export const cli: CliText = {
         "Före varje förfrågan kontrollerar kommandot filens namn och storlek som skicka-sidan kontrollerar en fil du väljer, och avslutas med sidans meddelande när sidan skulle vägra den: tecken som sidan inte tillåter i ett namn, ett för långt namn eller en storlek över 4 PiB.",
         "En webbläsare talar om för sidan vilken typ en fil har. Kommandot har ingen webbläsare att fråga, så det gissar typen från namnets sista filändelse, ur en fast tabell som följer Chromiums. En filändelse det inte känner till ger en tom typ, som i en webbläsare. Typen följer med i den krypterade META, precis som namnet.",
         "Det läser filen där den ligger, i bitar, och skriver inget till disk. Det räknar ut filens kontrollsumma med Nodes egen SHA-256-kod, över samma byte som det skickar.",
+        "Ändras filen eller försvinner den medan kommandot körs går den inte längre att läsa. Då säger kommandot det i menyn eller på stderr, och länkarna som inte har fått filen slutar fungera: den som öppnar en av dem får veta att länken inte är aktiv. En nedladdning som redan pågår blir klar om den inte behöver mer av filen och misslyckas annars.",
       ],
     },
     {
