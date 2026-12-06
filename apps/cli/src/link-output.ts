@@ -1,7 +1,7 @@
 // Where the CLI hands its link over (decision 0061): to the menu, which copies it after `c`,
 // shows it after `v` or, on macOS, hands it to the system's share menu after `s` (FID-538), or
 // on stdout, which only --print-links allows, only into a pipe or a file, and in CI only into a
-// file. Decided before the file or a piped secret is read and before any request.
+// file that none of GitHub's STEP_FILES names (0063, FID-616). Decided before the file or a piped secret is read and before any request.
 // Several `--to` names print one `name<TAB>link` line each (0070), once namesProblem passes them.
 // --answer (0063) hands out no link: it sends on a request link, never with the menu.
 
@@ -22,6 +22,8 @@ export interface LinkOutputInput {
   stdoutTTY: boolean;
   /** Whether stdout is a regular file, as in `> links.tsv`. */
   stdoutIsFile: boolean;
+  /** Whether stdout is the same file, by device and inode, as a path in one of STEP_FILES. */
+  stdoutIsStepFile: boolean;
   env: Record<string, string | undefined>;
 }
 
@@ -33,6 +35,17 @@ export const ON_TERMINAL =
   "--print-links won't print on a terminal, where the link would stay in the scrollback. Pipe it to a program or a file, or leave out --print-links and -y for the menu.";
 export const IN_CI =
   "In CI, --print-links prints only into a file (> links.tsv): the job log keeps what stdout prints.";
+// The files GitHub Actions gives each step (0063): it shows the summary on the run's page, which
+// anyone who can read the run sees, and passes the others on to later steps, jobs and logs.
+export const STEP_FILES = [
+  "GITHUB_STEP_SUMMARY",
+  "GITHUB_OUTPUT",
+  "GITHUB_ENV",
+  "GITHUB_STATE",
+  "GITHUB_PATH",
+] as const;
+export const IN_STEP_FILE =
+  "In CI, --print-links won't print into GitHub's step summary, outputs, environment, state or path files: GitHub shows or passes on what they hold. Print into a file of your own (> links.tsv).";
 export const WITH_BROWSER =
   "--print-links can't be used with --browser: the send page hands links over itself.";
 export const ANSWER_PRINTS =
@@ -71,6 +84,9 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
   }
   if (inCI(input.env) && !input.stdoutIsFile) {
     return { problem: IN_CI };
+  }
+  if (inCI(input.env) && input.stdoutIsStepFile) {
+    return { problem: IN_STEP_FILE };
   }
   return { output: "print" };
 }

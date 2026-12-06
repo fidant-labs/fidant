@@ -99,19 +99,27 @@ async function allCaptures(
     if (format === undefined) {
       unknown.push(point);
     } else if (format === "lines") {
-      captures.push(...logCaptures(point, completeLog(await readFile(path))));
+      for (const item of logCaptures(point, completeLog(await readFile(path)))) {
+        captures.push(item);
+      }
     } else if (format === "binary") {
       captures.push({ point, bytes: await readFile(path) });
     } else if (format === "mail") {
-      captures.push(...mailCaptures(point, await readFile(path)));
+      for (const item of mailCaptures(point, await readFile(path))) {
+        captures.push(item);
+      }
     } else if (format === "records") {
       const records = (await readFile(path, "utf8"))
         .split("\n")
         .filter((line) => line !== "")
         .map((line) => JSON.parse(line) as ObservationRecord);
-      captures.push(...recordCaptures(point, records));
+      for (const item of recordCaptures(point, records)) {
+        captures.push(item);
+      }
       if (!exempt.has(test)) {
-        limits.push(...bodyLimits(point, records));
+        for (const item of bodyLimits(point, records)) {
+          limits.push(item);
+        }
       }
     } else if (format !== "ignored") {
       format satisfies never;

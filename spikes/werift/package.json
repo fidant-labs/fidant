@@ -1,0 +1,23 @@
+{
+  "name": "@fidant/spike-werift",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bench": "node src/bench.ts",
+    "restart": "node src/restart.ts",
+    "turn": "node src/turn.ts",
+    "supply": "node src/supply.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/node": "^26.6.11",
+    "esbuild": "0.28.2"
+  },
+  "dependencies": {
+    "@fidant/transfer": "workspace:*",
+    "node-datachannel": "0.33.6",
+    "werift": "0.29.3"
+  }
+}

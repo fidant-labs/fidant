@@ -12,6 +12,7 @@ import {
   HANDOFF_SIZE_HEADER,
   parseHandoffRange,
 } from "@fidant/protocol";
+import { MAX_CHUNK_BYTES } from "@fidant/transfer/frames";
 import { hashFile } from "@fidant/transfer/send-file";
 import { blocksLoopback, startLocalHandoff, takesHandoff, unreachable } from "./local-file.ts";
 
@@ -265,6 +266,120 @@ test("hashes a file of several ranges, one range per request, never as a Blob", 
   file.close();
 });
 
+test("reads 48 KiB chunks from one request per window of up to 4 MiB", async () => {
+  const chunk = 48 * 1024;
+  const size = 2 * HANDOFF_MAX_RANGE + 1000;
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    bytes[i] = (i * 13 + (i >> 9)) & 0xff;
+  }
+  const asked: Asked[] = [];
+  const file = await startLocalHandoff(HANDOFF, cli(asked, { bytes }).fetcher).file;
+  const read = new Uint8Array(size);
+  for (let at = 0; at < size; at += chunk) {
+    const part = await file.slice(at, at + chunk).arrayBuffer();
+    assert.equal(part.byteLength, Math.min(chunk, size - at), "a copy of the chunk alone");
+    read.set(new Uint8Array(part), at);
+  }
+  assert.deepEqual(read, bytes);
+  // As many whole chunks as fit in 4 MiB, so each window's last chunk ends it.
+  const span = Math.floor(HANDOFF_MAX_RANGE / chunk) * chunk;
+  const windows = [];
+  for (let at = 0; at < size; at += span) {
+    windows.push(`bytes=${at}-${Math.min(at + span, size) - 1}`);
+  }
+  assert.equal(windows.length, 3);
+  assert.deepEqual(rangeFetches(asked).map(rangeOf), windows);
+  // Every window was dropped after its last chunk: reading the start again fetches again.
+  await file.slice(0, chunk).arrayBuffer();
+  assert.equal(rangeFetches(asked).length, 4);
+  await file.slice(chunk, 2 * chunk).arrayBuffer();
+  assert.equal(rangeFetches(asked).length, 4, "the next chunk comes from the window");
+  file.close();
+  await assert.rejects(file.slice(2 * chunk, 3 * chunk).arrayBuffer());
+  assert.equal(rangeFetches(asked).length, 4, "nothing is read once the file is closed");
+});
+
+test("nine transfers at once: 8 windows, the 9th reads chunk by chunk, none evicts another", async () => {
+  const chunk = MAX_CHUNK_BYTES;
+  const size = 10 * HANDOFF_MAX_RANGE;
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    bytes[i] = (i * 31 + (i >> 10)) & 0xff;
+  }
+  const asked: Asked[] = [];
+  const file = await startLocalHandoff(HANDOFF, cli(asked, { bytes }).fetcher).file;
+  const origins = Array.from({ length: 9 }, (_, i) => i * HANDOFF_MAX_RANGE);
+  const rounds = 5;
+  for (let round = 0; round < rounds; round++) {
+    for (const origin of origins) {
+      const at = origin + round * chunk;
+      const part = await file.slice(at, at + chunk).arrayBuffer();
+      assert.deepEqual(new Uint8Array(part), bytes.subarray(at, at + chunk));
+    }
+  }
+  const span = Math.floor(HANDOFF_MAX_RANGE / chunk) * chunk;
+  const ranges = rangeFetches(asked).map(rangeOf);
+  // The first round: 8 windows, then the 9th reader's exact chunk. Nothing is fetched after that
+  // for the first 8; the 9th reads each chunk alone.
+  assert.deepEqual(
+    ranges.slice(0, 8),
+    origins.slice(0, 8).map((o) => `bytes=${o}-${o + span - 1}`),
+  );
+  const ninth = origins[8] ?? 0;
+  assert.deepEqual(
+    ranges.slice(8),
+    Array.from(
+      { length: rounds },
+      (_, round) => `bytes=${ninth + round * chunk}-${ninth + (round + 1) * chunk - 1}`,
+    ),
+  );
+  file.close();
+});
+
+test("a hash-like short last slice is one exact request and leaves a transfer's window", async () => {
+  const chunk = MAX_CHUNK_BYTES;
+  const size = HANDOFF_MAX_RANGE + 100 * 1024;
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    bytes[i] = (i * 17 + (i >> 8)) & 0xff;
+  }
+  const asked: Asked[] = [];
+  const file = await startLocalHandoff(HANDOFF, cli(asked, { bytes }).fetcher).file;
+  await file.slice(0, chunk).arrayBuffer();
+  const span = Math.floor(HANDOFF_MAX_RANGE / chunk) * chunk;
+  assert.deepEqual(rangeFetches(asked).map(rangeOf), [`bytes=0-${span - 1}`]);
+  const last = await file.slice(HANDOFF_MAX_RANGE, size).arrayBuffer();
+  assert.deepEqual(new Uint8Array(last), bytes.subarray(HANDOFF_MAX_RANGE));
+  assert.deepEqual(rangeFetches(asked).map(rangeOf), [
+    `bytes=0-${span - 1}`,
+    `bytes=${HANDOFF_MAX_RANGE}-${size - 1}`,
+  ]);
+  // A read longer than a chunk is its own request even inside a transfer's window.
+  const inside = await file.slice(2 * chunk, 2 * chunk + 100 * 1024).arrayBuffer();
+  assert.deepEqual(new Uint8Array(inside), bytes.subarray(2 * chunk, 2 * chunk + 100 * 1024));
+  assert.deepEqual(rangeFetches(asked).slice(2).map(rangeOf), [
+    `bytes=${2 * chunk}-${2 * chunk + 100 * 1024 - 1}`,
+  ]);
+  await file.slice(chunk, 2 * chunk).arrayBuffer();
+  assert.equal(rangeFetches(asked).length, 3, "the transfer's window is still there");
+  file.close();
+});
+
+test("a window whose request failed is fetched again on the next read", async () => {
+  const bytes = new TextEncoder().encode("0123456789");
+  let fails = 1;
+  const asked: Asked[] = [];
+  const range = (init: RequestInit | undefined) =>
+    fails-- > 0 ? Promise.reject(new TypeError("Failed to fetch")) : rangeAnswer(bytes, init);
+  const file = await startLocalHandoff(HANDOFF, cli(asked, { bytes, range }).fetcher).file;
+  await assert.rejects(file.slice(0, 2).arrayBuffer());
+  assert.equal(new TextDecoder().decode(await file.slice(0, 2).arrayBuffer()), "01");
+  assert.equal(new TextDecoder().decode(await file.slice(2, 4).arrayBuffer()), "23");
+  assert.deepEqual(rangeFetches(asked).map(rangeOf), ["bytes=0-9", "bytes=0-9"]);
+  file.close();
+});
+
 test("a page that gets no answer from 127.0.0.1 tells it from an answer the CLI refused", async () => {
   // Chrome and Firefox reject the fetch with a TypeError when the person chose Block (FID-671).
   const blocked = (async () => {
@@ -305,40 +420,42 @@ test("slices as Blob.slice does, and an empty slice asks the CLI nothing", async
       new Uint8Array(await expected.arrayBuffer()),
       `slice(${start}, ${end})`,
     );
-    assert.equal(rangeFetches(asked).length - before, expected.size === 0 ? 0 : 1);
+    // At most one request: a slice may come from the window an earlier one fetched (0103).
+    assert.ok(rangeFetches(asked).length - before <= (expected.size === 0 ? 0 : 1));
   }
   file.close();
 });
 
 test("rejects a read the CLI doesn't answer with exactly the range asked for", async () => {
   const bytes = new TextEncoder().encode("0123456789");
+  // slice(2, 6) fetches the window 2 to the end, bytes 2-9 (0103).
   const wrong: ((init: RequestInit | undefined) => Response | Promise<Response>)[] = [
-    () => new Response(bytes.slice(2, 6), { status: 200 }),
+    () => new Response(bytes.slice(2), { status: 200 }),
     () =>
-      new Response(bytes.slice(2, 6), {
+      new Response(bytes.slice(2), {
         status: 206,
-        headers: { "content-range": "bytes 1-4/10" },
+        headers: { "content-range": "bytes 1-8/10" },
       }),
     () =>
-      new Response(bytes.slice(2, 6), {
+      new Response(bytes.slice(2), {
         status: 206,
-        headers: { "content-range": "bytes 2-6/10" },
+        headers: { "content-range": "bytes 2-8/10" },
       }),
     () =>
-      new Response(bytes.slice(2, 6), {
+      new Response(bytes.slice(2), {
         status: 206,
-        headers: { "content-range": "bytes 2-5/11" },
+        headers: { "content-range": "bytes 2-9/11" },
       }),
-    () => new Response(bytes.slice(2, 6), { status: 206 }),
+    () => new Response(bytes.slice(2), { status: 206 }),
     () =>
-      new Response(bytes.slice(2, 5), {
+      new Response(bytes.slice(2, 9), {
         status: 206,
-        headers: { "content-range": "bytes 2-5/10" },
+        headers: { "content-range": "bytes 2-9/10" },
       }),
     () =>
-      new Response(bytes.slice(2, 7), {
+      new Response(new Uint8Array(9), {
         status: 206,
-        headers: { "content-range": "bytes 2-5/10" },
+        headers: { "content-range": "bytes 2-9/10" },
       }),
     () => new Response(null, { status: 416 }),
     () => Promise.reject(new TypeError("Failed to fetch")),

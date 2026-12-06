@@ -1,0 +1,238 @@
+[
+  {
+    "scenario": "restart mid-transfer, werift offers, Chromium answers",
+    "versions": {
+      "node": "v26.10.0",
+      "werift": "0.29.3",
+      "chromium": "159.0.8154.6"
+    },
+    "machine": {
+      "os": "Darwin 25.6.0 arm64",
+      "cpu": "Apple M2 Pro",
+      "cores": 12
+    },
+    "results": [
+      {
+        "run": 1,
+        "sizeMiB": 1024,
+        "restartAt": 0.3,
+        "loadBefore": [20, 17.3, 20.3],
+        "bytesSent": 1073741824,
+        "bytesReceived": 1073741824,
+        "intact": true,
+        "seconds": 45.8,
+        "mbPerSecond": 22.4,
+        "restart": {
+          "ufrag": {
+            "localBefore": "eef0",
+            "localAfter": "Mha_iyG6",
+            "remoteBefore": "TcfV",
+            "remoteAfter": "2xFU"
+          },
+          "pairBefore": "candidate-pair_cab55498-04b7-4c55-bd5d-9f750a442853 host IPv6 -> host IPv6",
+          "pairAfter": "candidate-pair_9cf1f827-5304-4759-b965-212e30d76bb6 host IPv6 -> prflx IPv6",
+          "answerAppliedMs": 33.2,
+          "pairChangedMs": 77.2,
+          "candidatesGathered": 5,
+          "senderChannelReadyState": "open",
+          "senderChannelChanges": [],
+          "pageChannelChanges": [],
+          "senderIceAfter": [
+            [18.4, "new"],
+            [19.7, "completed"],
+            [20.4, "checking"],
+            [87.8, "connected"]
+          ],
+          "senderConnectionAfter": [[20.4, "connecting"], [88.1, "connected"]],
+          "pageIceAfter": [],
+          "pageConnectionAfter": [],
+          "maxGapMs": 1482.9,
+          "maxGapFromRestartMs": 1040.1,
+          "gaps": [
+            [-13057.2, 762.8],
+            [-11540.9, 1482.9],
+            [-9240.8, 164.3],
+            [-768.4, 112.3],
+            [222.2, 206.3],
+            [13239.4, 102.9],
+            [13697.9, 248.8],
+            [13804.8, 106.9],
+            [13968.3, 117.4],
+            [14273.9, 131.6],
+            [23069.6, 389.1],
+            [23219.8, 136.8],
+            [23541.4, 280.6],
+            [23726.2, 184.8],
+            [24019.3, 279.5],
+            [24145, 122.3],
+            [24298, 114.2],
+            [24621.9, 260.5],
+            [24909.4, 250.9],
+            [25247.5, 301.4],
+            [25375, 123],
+            [25554.6, 160.1],
+            [26618.7, 1040.1]
+          ]
+        },
+        "loadAfter": [22.8, 18.3, 20.5]
+      },
+      {
+        "run": 2,
+        "sizeMiB": 1024,
+        "restartAt": 0.3,
+        "loadBefore": [22.8, 18.3, 20.5],
+        "bytesSent": 1073741824,
+        "bytesReceived": 1073741824,
+        "intact": true,
+        "seconds": 26.1,
+        "mbPerSecond": 39.2,
+        "restart": {
+          "ufrag": {
+            "localBefore": "c74d",
+            "localAfter": "jajAL98s",
+            "remoteBefore": "kS9w",
+            "remoteAfter": "2WjR"
+          },
+          "pairBefore": "candidate-pair_87a76dcc-582f-4018-a494-893e2a7cc5f0 host IPv6 -> host IPv6",
+          "pairAfter": "candidate-pair_cb6fbc45-445a-4232-b5ed-52e8997d0324 host IPv6 -> host IPv6",
+          "answerAppliedMs": 35.6,
+          "pairChangedMs": 87.6,
+          "candidatesGathered": 5,
+          "senderChannelReadyState": "open",
+          "senderChannelChanges": [],
+          "pageChannelChanges": [],
+          "senderIceAfter": [
+            [13.5, "new"],
+            [14.6, "completed"],
+            [15.4, "checking"],
+            [100.8, "connected"]
+          ],
+          "senderConnectionAfter": [[15.4, "connecting"], [101, "connected"]],
+          "pageIceAfter": [],
+          "pageConnectionAfter": [],
+          "maxGapMs": 1414,
+          "maxGapFromRestartMs": 1414,
+          "gaps": [[1425.5, 1414], [3138.1, 1011.5]]
+        },
+        "loadAfter": [18.3, 17.7, 20.2]
+      },
+      {
+        "run": 3,
+        "sizeMiB": 1024,
+        "restartAt": 0.3,
+        "loadBefore": [18.3, 17.7, 20.2],
+        "bytesSent": 1073741824,
+        "bytesReceived": 1073741824,
+        "intact": true,
+        "seconds": 33.2,
+        "mbPerSecond": 30.8,
+        "restart": {
+          "ufrag": {
+            "localBefore": "041c",
+            "localAfter": "w1dDFTvw",
+            "remoteBefore": "hd7a",
+            "remoteAfter": "6gg4"
+          },
+          "pairBefore": "candidate-pair_8a69f4f0-3507-4d71-8543-84beb1c7d4ea host IPv6 -> host IPv6",
+          "pairAfter": "candidate-pair_edaa3137-3b79-44c7-9e51-b0ca2c93163a host IPv6 -> host IPv6",
+          "answerAppliedMs": 31.6,
+          "pairChangedMs": 86.5,
+          "candidatesGathered": 5,
+          "senderChannelReadyState": "open",
+          "senderChannelChanges": [],
+          "pageChannelChanges": [],
+          "senderIceAfter": [
+            [19.5, "new"],
+            [21, "completed"],
+            [21.8, "checking"],
+            [104.6, "connected"]
+          ],
+          "senderConnectionAfter": [[21.8, "connecting"], [104.8, "connected"]],
+          "pageIceAfter": [],
+          "pageConnectionAfter": [],
+          "maxGapMs": 1069.1,
+          "maxGapFromRestartMs": 204.9,
+          "gaps": [
+            [-4592.6, 1069.1],
+            [-4391.9, 199.3],
+            [-1689.4, 632],
+            [-1437.2, 100.2],
+            [220.5, 204.9],
+            [18232.6, 113]
+          ]
+        },
+        "loadAfter": [20, 18, 20.2]
+      }
+    ]
+  },
+  {
+    "scenario": "control: the same transfer with no restart",
+    "versions": {
+      "node": "v26.10.0",
+      "werift": "0.29.3",
+      "chromium": "159.0.8154.6"
+    },
+    "machine": {
+      "os": "Darwin 25.6.0 arm64",
+      "cpu": "Apple M2 Pro",
+      "cores": 12
+    },
+    "results": [
+      {
+        "run": 1,
+        "sizeMiB": 1024,
+        "restartAt": 2,
+        "loadBefore": [21.4, 18.4, 20.3],
+        "bytesSent": 1073741824,
+        "bytesReceived": 1073741824,
+        "intact": true,
+        "seconds": 31.3,
+        "mbPerSecond": 32.7,
+        "restart": {
+          "senderChannelReadyState": "open",
+          "senderChannelChanges": [],
+          "pageChannelChanges": [],
+          "senderIceAfter": [],
+          "senderConnectionAfter": [],
+          "pageIceAfter": [],
+          "pageConnectionAfter": [],
+          "maxGapMs": 1485.2,
+          "maxGapFromRestartMs": 1485.2,
+          "gaps": [[3516.9, 855.7], [5021.1, 1485.2]]
+        },
+        "loadAfter": [22.3, 18.9, 20.4]
+      },
+      {
+        "run": 2,
+        "sizeMiB": 1024,
+        "restartAt": 2,
+        "loadBefore": [22.3, 18.9, 20.4],
+        "bytesSent": 1073741824,
+        "bytesReceived": 1073741824,
+        "intact": true,
+        "seconds": 33.9,
+        "mbPerSecond": 30.2,
+        "restart": {
+          "senderChannelReadyState": "open",
+          "senderChannelChanges": [],
+          "pageChannelChanges": [],
+          "senderIceAfter": [],
+          "senderConnectionAfter": [],
+          "pageIceAfter": [],
+          "pageConnectionAfter": [],
+          "maxGapMs": 1195.6,
+          "maxGapFromRestartMs": 1195.6,
+          "gaps": [
+            [9349.7, 790],
+            [10555.1, 1195.6],
+            [20308.3, 275.1],
+            [22895, 122.4],
+            [24880.3, 164.4],
+            [32239.8, 1071.6]
+          ]
+        },
+        "loadAfter": [22.8, 19.4, 20.6]
+      }
+    ]
+  }
+]
