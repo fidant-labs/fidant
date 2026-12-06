@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -384,6 +384,21 @@ test("a recipient who declines ends alone, and its link leaves the next host", a
   abort.abort();
   assert.deepEqual(await settledYet(r.results), [
     { name: "Anna", outcome: "declined" },
+    { name: "Bo", outcome: "failed" },
+  ]);
+});
+
+test("a file that changes after the links are out ends the run with every link failed", async () => {
+  const r = await run({ names: ["Anna", "Bo"] });
+  // Lets the checksum finish first, so the failed read is a chunk's.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await appendFile(join(dir, "file.txt"), " world");
+  // One credit, so the sender reads a chunk.
+  const peer = await r.f.join(r.linkIds[0] as string, ATTEMPT);
+  const secret = new URL(r.links[0] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 1), openInfo());
+  assert.deepEqual(await r.results, [
+    { name: "Anna", outcome: "failed" },
     { name: "Bo", outcome: "failed" },
   ]);
 });

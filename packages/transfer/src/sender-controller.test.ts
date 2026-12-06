@@ -1077,16 +1077,8 @@ test("a reset goes back to the relay the controller was made with", (t) => {
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
 });
 
-test("a lost handed file needs the handoff capability", (t) => {
+test("a lost file closes an unsent link's connection and hosts without it", async (t) => {
   const h = start(t);
-  h.open();
-  added(h);
-  assert.throws(() => h.controller.fileLost());
-  assert.equal(h.controller.state().recipients[0]?.locked, undefined);
-});
-
-test("a lost handed file closes an unsent link's connection and hosts without it", async (t) => {
-  const h = start(t, { capabilities: ["handoff"] });
   h.open();
   const linkId = added(h);
   const peer = await h.join(linkId, A1);
