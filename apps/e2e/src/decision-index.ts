@@ -25,6 +25,28 @@ const RELATION = new RegExp(
   "gi",
 );
 
+// Accepted records can't be reworded, so relations the parser can't read are listed here, by the
+// amending record. An empty list means the record was checked and amends nothing it can list.
+// decision-index.test.ts fails for a record that mentions amending and is in neither place.
+export const READ_BY_HAND: Record<string, string[]> = {
+  "0028": [], // "Superseded by 0029" is its own status, not a record it supersedes
+  "0043": ["0001", "0004", "0006", "0007", "0013", "0041"],
+  "0048": ["0040", "0042", "0047"],
+  "0055": ["0040", "0042", "0046"],
+  "0057": ["0041", "0047", "0052", "0054"],
+  "0060": ["0015", "0023", "0043"],
+  "0061": ["0041", "0049", "0054", "0057"],
+  "0063": ["0041", "0071", "0074", "0084"],
+  "0070": ["0057", "0061"],
+  "0080": ["0061"],
+  "0081": ["0041", "0061", "0069"],
+  "0084": [],
+  "0093": ["0054", "0057"],
+  "0096": ["0070", "0080"],
+  "0099": [],
+  "0100": [], // amends every earlier record's naming of the CLI, with no list of numbers
+};
+
 export function parseRecord(file: string, text: string): DecisionRecord {
   const number = file.slice(0, 4);
   const field = (name: string) =>
@@ -57,7 +79,9 @@ export function parseRecord(file: string, text: string): DecisionRecord {
     title: text.match(/^# \d{4}: (.*)$/m)?.[1]?.trim() ?? "",
     status: field("Status"),
     linear: field("Linear"),
-    amends: numbers("amends").sort(),
+    amends: [...new Set([...numbers("amends"), ...(READ_BY_HAND[number] ?? [])])]
+      .filter((n) => n !== number)
+      .sort(),
     supersedes: numbers("supersedes").sort(),
   };
 }

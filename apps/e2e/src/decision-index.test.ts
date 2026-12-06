@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   parseRecord,
+  READ_BY_HAND,
   readmeUrl,
   readRecords,
   renderIndex,
@@ -79,4 +80,21 @@ test("a record's amends and supersedes are read from its opening lines", () => {
     { amends: record.amends, supersedes: record.supersedes, status: record.status },
     { amends: ["0005", "0040", "0042"], supersedes: ["0067"], status: "Accepted" },
   );
+});
+
+test("a record that mentions amending, superseding or narrowing has relations the index can read", () => {
+  const unread = records
+    .filter((r) => {
+      const opening = readFileSync(new URL(`docs/decisions/${r.file}`, root), "utf8").split(
+        /\n## /,
+      )[0];
+      return (
+        /\b(amend|supersed|narrow)/i.test(opening ?? "") &&
+        r.amends.length === 0 &&
+        r.supersedes.length === 0 &&
+        !(r.number in READ_BY_HAND)
+      );
+    })
+    .map((r) => `${r.file}: add its relations to READ_BY_HAND in decision-index.ts`);
+  assert.deepEqual(unread, []);
 });
