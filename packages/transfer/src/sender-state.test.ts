@@ -2288,3 +2288,15 @@ test("reset clears the file-lost flag, also with no recipients", () => {
   assert.equal(empty.fileLost, true);
   assert.equal(update(empty, { type: "reset" }).state.fileLost, undefined);
 });
+
+test("add after file-lost adds nobody, until a reset", () => {
+  const { state } = withOfferedAndReceiving();
+  const lost = update(state, { type: "file-lost" }).state;
+  const added = update(lost, { type: "add", link: createLink(ORIGIN), name: "Late" });
+  assert.equal(added.state, lost);
+  assert.deepEqual(added.effects, []);
+  const fresh = update(lost, { type: "reset" }).state;
+  const link = createLink(ORIGIN);
+  const again = update(fresh, { type: "add", link, name: "New" });
+  assert.equal(findRecipient(again.state, link.linkId)?.status, "waiting");
+});
