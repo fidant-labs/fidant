@@ -57,7 +57,7 @@ test("--browser refuses the sender's own options instead of ignoring them", asyn
 test("a usage error prints the command's usage lines, not its options", async () => {
   for (const [args, problem, command] of [
     [["send", "a", "b"], /name one file/, "fidant send"],
-    [[], /name one file/, "fidant"],
+    [["send"], /name the file to send/, "fidant send"],
     [["--nonsense", main], /Unknown option '--nonsense'/, "fidant"],
     [["answer"], /name the request link/, "fidant answer"],
     [["browser", "a", "b"], /name one file/, "fidant browser"],
@@ -66,7 +66,11 @@ test("a usage error prints the command's usage lines, not its options", async ()
     assert.equal(result.code, 2, args.join(" "));
     assert.match(result.stderr, problem, args.join(" "));
     assert.match(result.stderr, /\nUsage: fidant /, args.join(" "));
-    assert.ok(result.stderr.endsWith(`\n\n${command} --help lists the options.\n`), args.join(" "));
+    const lists = command === "fidant" ? "commands" : "options";
+    assert.ok(
+      result.stderr.endsWith(`\n\n${command} --help lists the ${lists}.\n`),
+      args.join(" "),
+    );
     assert.doesNotMatch(result.stderr, /Options:/, args.join(" "));
   }
 });
@@ -81,6 +85,19 @@ test("each command refuses the other commands' flags", async () => {
     const result = await run([...args]);
     assert.equal(result.code, 2, args.join(" "));
     assert.match(result.stderr, problem, args.join(" "));
+  }
+});
+
+test("fidant with nothing to send prints the overview with the usage code", async () => {
+  for (const args of [[], UNREACHABLE]) {
+    const result = await run([...args]);
+    assert.equal(result.code, 2, args.join(" "));
+    assert.match(
+      result.stderr,
+      /^Usage: fidant <command> \[options\]\n[\s\S]*Commands:\n/,
+      args.join(" "),
+    );
+    assert.equal(result.stdout, "", args.join(" "));
   }
 });
 

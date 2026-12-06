@@ -92,7 +92,7 @@ const synopses: Record<Command | "fidant", string> = {
 
 function shortUsage(command: Command | undefined): string {
   const name = command ? `fidant ${command}` : "fidant";
-  return `${synopses[command ?? "fidant"]}\n\n${name} --help lists the options.`;
+  return `${synopses[command ?? "fidant"]}\n\n${name} --help lists the ${command ? "options" : "commands"}.`;
 }
 
 const ORIGIN_HELP = "  --origin <url>       Fidant to use (default https://fidant.se)";
@@ -253,7 +253,22 @@ if (secret && positionals.length > 0) {
 if (secret && values.browser) {
   usageError("--secret can't be used with fidant browser: type the secret on the send page.");
 }
-if (!secret && positionals.length !== 1) {
+// fidant with nothing to send, as when someone runs it to see what it does: the overview, on
+// stderr with the usage code, as for any call that sends nothing (0057, FID-736).
+if (
+  command === undefined &&
+  !secret &&
+  positionals.length === 0 &&
+  !values.answer &&
+  !values.browser
+) {
+  console.error(helps.fidant);
+  process.exit(EXIT.usage);
+}
+if (!secret && positionals.length === 0) {
+  usageError(`name the file to send.\n\n${shortUsage(command)}`);
+}
+if (!secret && positionals.length > 1) {
   usageError(`name one file.\n\n${shortUsage(command)}`);
 }
 if (!values.browser && values["no-open"]) {
