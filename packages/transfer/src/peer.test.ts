@@ -19,6 +19,7 @@ import {
   RECOVERY_TIMEOUT_MS,
   RELAY_FALLBACK_MS,
   recipientCertificate,
+  relayAddress,
   UNMARKED_VERSION,
   versionMarker,
   webRtcAvailable,
@@ -196,6 +197,36 @@ test("connectionPath reads the selected candidate pair's types", () => {
 test("connectionPath falls back to the nominated succeeded pair", () => {
   assert.equal(connectionPath(statsWith("relay", "host", false)), "relay");
   assert.equal(connectionPath(statsWith("host", "host", false)), "direct");
+});
+
+const RELAY_LINE = "candidate:2 1 udp 16777215 203.0.113.7 49152 typ relay raddr 0.0.0.0 rport 0";
+
+/** Stats whose selected remote candidate is peer-reflexive, at `at` ({ address } or { ip }). */
+function prflxAt(at: object): Map<string, object> {
+  const stats = statsWith("host", "prflx");
+  stats.set("R1", { type: "remote-candidate", candidateType: "prflx", port: 49152, ...at });
+  return stats;
+}
+
+test("relayAddress keeps the address and port of a relay candidate only", () => {
+  assert.equal(relayAddress(RELAY_LINE), "203.0.113.7 49152");
+  assert.equal(relayAddress(`a=${RELAY_LINE}`), "203.0.113.7 49152");
+  assert.equal(
+    relayAddress("candidate:3 1 udp 1 2001:DB8::1 3478 typ relay raddr :: rport 0"),
+    "2001:db8::1 3478",
+  );
+  assert.equal(relayAddress(candidate.candidate), undefined);
+  assert.equal(relayAddress("candidate:1 1 udp 1 1.2.3.4 5 typ srflx"), undefined);
+  assert.equal(relayAddress(""), undefined);
+});
+
+test("connectionPath says relay for a peer-reflexive remote at a signaled relay address", () => {
+  const relays = new Set(["203.0.113.7 49152"]);
+  assert.equal(connectionPath(prflxAt({ address: "203.0.113.7" }), relays), "relay");
+  assert.equal(connectionPath(prflxAt({ ip: "203.0.113.7" }), relays), "relay");
+  assert.equal(connectionPath(prflxAt({ address: "203.0.113.7" })), "stun");
+  assert.equal(connectionPath(prflxAt({ address: "203.0.113.8" }), relays), "stun");
+  assert.equal(connectionPath(prflxAt({}), relays), "stun");
 });
 
 test("connectionPath says direct when no pair is found", () => {
@@ -1725,6 +1756,30 @@ test("a path read that a newer one overtook reports nothing stale", async (t) =>
   await settle();
   assert.deepEqual(paths, ["relay"]);
   assert.equal(await h.opens[0]?.path, "relay");
+});
+
+test("a remote relay candidate, trickled or in the SDP, turns a peer-reflexive pair into relay", async () => {
+  for (const via of ["trickle", "sdp"] as const) {
+    resetFake(SENDER_FP);
+    const h = await harness("s", undefined, relayServers);
+    await h.relay({ kind: "commit", hash: await commitFingerprint(RECIPIENT_FP) });
+    const sdp = sdpWith(RECIPIENT_FP, "r1");
+    await h.relay({
+      kind: "answer",
+      sdp: via === "sdp" ? `${sdp}a=${RELAY_LINE}\r\n` : sdp,
+    });
+    if (via === "trickle") {
+      await h.relay({
+        kind: "ice",
+        candidate: { ...candidate, candidate: RELAY_LINE, usernameFragment: "r1" },
+      });
+    }
+    FakePeerConnection.stats = prflxAt({ address: "203.0.113.7" });
+    const pc = lastPc();
+    setState(pc, "connected");
+    openChannel(pc);
+    assert.equal(await h.opens[0]?.path, "relay", via);
+  }
 });
 
 test("both sides close with connection-failed 30 s after a rejoined that never connects", async (t) => {

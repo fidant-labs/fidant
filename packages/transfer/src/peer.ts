@@ -387,15 +387,32 @@ type StatsEntry = {
   localCandidateId?: string;
   remoteCandidateId?: string;
   candidateType?: string;
+  /** "ip" in older stats and in node-datachannel's. */
+  address?: string;
+  ip?: string;
+  port?: number;
 };
+
+/** "address port" of a candidate line of type relay, else undefined. Kept only in memory. */
+export function relayAddress(candidate: string): string | undefined {
+  // candidate:<foundation> <component> <protocol> <priority> <address> <port> typ <type> …
+  const f = candidate.replace(/^a=/, "").trim().split(/\s+/);
+  return f[6] === "typ" && f[7] === "relay" ? `${f[4]?.toLowerCase()} ${f[5]}` : undefined;
+}
 
 /**
  * How a connection runs, from an RTCStatsReport (or any Map of stats): "relay"
- * if either side of the selected candidate pair is a TURN relay candidate,
- * "stun" if either is server- or peer-reflexive, else "direct". Reads only
- * candidate types, never addresses or ports.
+ * if either side of the selected candidate pair is a TURN relay candidate, or
+ * the remote side is at one of `remoteRelays` (from relayAddress), "stun" if
+ * either is server- or peer-reflexive, else "direct". The remote check is for
+ * a relay address that ICE met as peer-reflexive before it was signaled:
+ * libdatachannel never corrects that type. Addresses are only compared, never
+ * kept, sent or logged.
  */
-export function connectionPath(stats: ReadonlyMap<string, StatsEntry>): OpenPath {
+export function connectionPath(
+  stats: ReadonlyMap<string, StatsEntry>,
+  remoteRelays: ReadonlySet<string> = new Set(),
+): OpenPath {
   const entries = [...stats.values()];
   const pairId = entries.find(
     (s) => s.type === "transport" && s.selectedCandidatePairId,
@@ -405,10 +422,12 @@ export function connectionPath(stats: ReadonlyMap<string, StatsEntry>): OpenPath
     entries.find((s) => s.type === "candidate-pair" && s.nominated && s.state === "succeeded");
   // ponytail: no pair found (an old browser's stats) counts as direct; the
   // data channel is open, so ICE did connect, and direct is the common case.
-  const types = [pair?.localCandidateId, pair?.remoteCandidateId].map((id) =>
-    id ? stats.get(id)?.candidateType : undefined,
+  const [local, remote] = [pair?.localCandidateId, pair?.remoteCandidateId].map((id) =>
+    id ? stats.get(id) : undefined,
   );
-  if (types.includes("relay")) {
+  const types = [local?.candidateType, remote?.candidateType];
+  const remoteAt = `${(remote?.address ?? remote?.ip)?.toLowerCase()} ${remote?.port}`;
+  if (types.includes("relay") || remoteRelays.has(remoteAt)) {
     return "relay";
   }
   if (types.includes("srflx") || types.includes("prflx")) {
@@ -552,6 +571,8 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
   /** Counts path reads, so that one a newer read overtook reports nothing stale. */
   let pathReads = 0;
   let newestPath: Promise<OpenPath> | undefined;
+  /** Signaled remote relay addresses, "address port", for connectionPath. Memory only. */
+  const remoteRelays = new Set<string>();
   const pendingCandidates: Array<SignalCandidate | null> = [];
   let outgoing: Promise<void> = Promise.resolve();
   let incoming: Promise<void> = Promise.resolve();
@@ -658,7 +679,10 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     const read = () =>
       connection()
         .getStats()
-        .then(connectionPath, () => "direct" as const);
+        .then(
+          (stats) => connectionPath(stats, remoteRelays),
+          () => "direct" as const,
+        );
     const first = await read();
     if (first !== "stun" || closed) {
       return first;
@@ -689,6 +713,14 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       return;
     }
     await connection().addIceCandidate(candidate);
+    noteRelay(candidate.candidate);
+  }
+
+  function noteRelay(line: string): void {
+    const at = relayAddress(line);
+    if (at) {
+      remoteRelays.add(at);
+    }
   }
 
   async function setRemote(type: "offer" | "answer", sdp: string, expected: string): Promise<void> {
@@ -696,6 +728,9 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
     const sdpRead = connection().remoteDescription?.sdp;
     if ((sdpRead === undefined ? undefined : sdpFingerprint(sdpRead)) !== expected) {
       throw new PeerError("bad-signal", "the browser read another fingerprint");
+    }
+    for (const line of sdp.match(/^a=candidate:.*$/gm) ?? []) {
+      noteRelay(line);
     }
     const queued = pendingCandidates.splice(0);
     for (const candidate of queued) {
