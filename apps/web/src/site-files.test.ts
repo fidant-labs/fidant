@@ -88,7 +88,7 @@ test("only the pages that need a part of the technical text name it", () => {
   assert.deepEqual(technicalParts("/how/traces"), ["traces"]);
   assert.deepEqual(technicalParts("/how/traces/"), ["traces"]);
   assert.deepEqual(technicalParts("/how/tech"), ["glossary"]);
-  assert.deepEqual(technicalParts("/how/protection"), ["protect"]);
+  assert.deepEqual(technicalParts("/how/risks"), ["protect"]);
   assert.deepEqual(technicalParts("/how/constructor"), []);
   for (const path of [
     "/how",

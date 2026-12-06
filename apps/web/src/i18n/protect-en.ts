@@ -1,4 +1,4 @@
-// The table /how/protection shows: the part of the technical text that only that page loads.
+// The table /how/risks shows: the part of the technical text that only that page loads.
 
 export const protect = {
   heading: "How Fidant protects you",

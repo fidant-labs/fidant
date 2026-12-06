@@ -440,6 +440,17 @@ const ART = {
       <path d="M138 112h84" class="text-muted-foreground" />
     </Art>
   ),
+  // What Fidant can't protect: a warning over a computer.
+  limits: (
+    <Art view="0 20 240 104">
+      <Computer x={120} y={84} />
+      <g class={`fill-background ${animate.arrive} [--art-from:0_-10px]`}>
+        <At x={168} y={44} s={2.2}>
+          {ICONS.alert}
+        </At>
+      </g>
+    </Art>
+  ),
   // The routes a connection can take.
   local: (
     <Art view="0 12 240 104">

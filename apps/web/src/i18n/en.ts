@@ -1,6 +1,6 @@
 // English text of /how's technical detail, which only those pages load, with the docs pages' own
 // text (how). The CLI's /how/cli text is in cli-en.ts, the /how/traces explorer's in
-// traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/protection table's in
+// traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/risks table's in
 // protect-en.ts, each loaded by its page alone. The rest is in site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
@@ -157,6 +157,45 @@ export const en = {
         items: [
           "Each browser keeps a few traces of the transfer, which the explorer below lists.",
           "The recipient keeps the file.",
+        ],
+        body: [],
+      },
+      protSafe: {
+        heading: "What keeps your file safe",
+        items: [
+          "Your browser encrypts the file with a key from the link. Our server, our host and our relay can't read it.",
+          "The setup messages are locked too, so our server can't put itself between the two browsers.",
+          "The file's name and exact size travel only encrypted.",
+          "Every piece is numbered and checked, and the whole file is checked at the end.",
+        ],
+        body: [],
+      },
+      protSite: {
+        heading: "The site itself",
+        items: [
+          "HTTPS only, no cookies, no trackers and no code from other sites.",
+          "No accounts, and no database of people or transfers, apart from mail you send to limit@relay.fidant.se.",
+          "The relay is off unless you allow it.",
+        ],
+        body: [],
+      },
+      protLimits: {
+        heading: "What it can't protect against",
+        items: [
+          "Anyone who gets a link can open what is behind it until it has been used.",
+          "Your browser runs the code we serve. Different code could read files, and browsers can't yet check that it matches the public code.",
+          "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
+          "The other browser, our server and our relay see IP addresses.",
+          "Fidant has not been independently audited yet.",
+        ],
+        body: [],
+      },
+      protPlanned: {
+        heading: "Coming: verified transfers",
+        items: [
+          "Not built yet.",
+          "The recipient will sign a receipt with BankID before they can open the file.",
+          "Events will go into an audit log that makes tampering visible.",
         ],
         body: [],
       },
@@ -595,6 +634,10 @@ export const en = {
       },
       /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
+        risks: {
+          title: "Risks and protections",
+          lede: "Each risk, what in Fidant stands against it, what it can't protect you from, and what is planned.",
+        },
         verification: {
           title: "Verification",
           lede: "How the recipient's browser checks every piece and the whole file, what it keeps after a lost connection, and how it saves the file.",

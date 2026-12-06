@@ -1260,7 +1260,7 @@ export const en = {
       "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page. So our server learns who sends to whom, though not what.",
       "Each browser asks our relay for its public address, so the relay sees each IP address and can usually tell which two belong together. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",
     ],
-    limitsLink: ["Every risk, and what Fidant does about it", "/how/protection"] as readonly [
+    limitsLink: ["Every risk, and what Fidant does about it", "/how/risks"] as readonly [
       string,
       string,
     ],

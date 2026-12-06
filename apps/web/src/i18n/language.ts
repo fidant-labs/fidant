@@ -53,6 +53,7 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/how/connecting": "/hur/uppkoppling",
   "/how/routes": "/hur/vagar",
   "/how/relaying": "/hur/anvanda-relaet",
+  "/how/risks": "/hur/risker",
   "/how/slack": "/hur/slack",
   "/how/cli": "/hur/cli",
   "/how/file": "/hur/filen",

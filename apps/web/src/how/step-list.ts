@@ -113,11 +113,12 @@ export const STEPS = [
     slug: "protection",
     art: "site",
     detail: [
-      { table: "protect" },
-      { section: "site" },
-      { section: "limits" },
-      { section: "planned" },
+      { section: "protSafe", art: "layers" },
+      { section: "protSite", art: "never" },
+      { section: "protLimits", art: "limits" },
+      { section: "protPlanned", art: "check" },
     ],
+    more: ["risks"],
   },
   { id: "tech", slug: "tech", art: "parts", detail: [{ glossary: true }] },
 ] as const satisfies ReadonlyArray<{
@@ -165,6 +166,15 @@ export const DETAILS = [
     detail: [
       { section: "travel", art: "direct" },
       { section: "routesDirect", art: "stun" },
+    ],
+  },
+  {
+    slug: "risks",
+    detail: [
+      { table: "protect" },
+      { section: "site", art: "site" },
+      { section: "limits" },
+      { section: "planned" },
     ],
   },
   { slug: "transfer", detail: [{ section: "frames", art: "frames" }] },

@@ -130,7 +130,7 @@ export function glossaryText(lang: Lang): GlossaryText {
   return partText("glossary", lang, "glossaryText");
 }
 
-/** The table /how/protection shows, once loadTechnical has loaded it with the "protect" part. */
+/** The table /how/risks shows, once loadTechnical has loaded it with the "protect" part. */
 export function protectText(lang: Lang): ProtectText {
   return partText("protect", lang, "protectText");
 }

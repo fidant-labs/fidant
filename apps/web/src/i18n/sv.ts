@@ -1,4 +1,4 @@
-// Swedish text of /how's technical detail, which only those pages load (cli-sv.ts, traces-sv.ts, glossary-sv.ts and protect-sv.ts hold the parts of /how/cli, /how/traces, /how/tech and /how/protection). The rest is in
+// Swedish text of /how's technical detail, which only those pages load (cli-sv.ts, traces-sv.ts, glossary-sv.ts and protect-sv.ts hold the parts of /how/cli, /how/traces, /how/tech and /how/risks). The rest is in
 // site-sv.ts.
 // Same keys as en.ts.
 
@@ -156,6 +156,45 @@ export const sv: { technical: Technical } = {
         items: [
           "Varje webbläsare har några spår kvar av överföringen, som utforskaren nedan listar.",
           "Mottagaren har filen.",
+        ],
+        body: [],
+      },
+      protSafe: {
+        heading: "Det som skyddar din fil",
+        items: [
+          "Din webbläsare krypterar filen med en nyckel från länken. Vår server, vår värd och vårt relä kan inte läsa den.",
+          "Meddelandena för uppkopplingen är också låsta, så vår server kan inte ställa sig mellan de två webbläsarna.",
+          "Filens namn och exakta storlek skickas bara krypterade.",
+          "Varje del är numrerad och kontrolleras, och hela filen kontrolleras i slutet.",
+        ],
+        body: [],
+      },
+      protSite: {
+        heading: "Själva webbplatsen",
+        items: [
+          "Bara HTTPS, inga kakor, inga spårare och ingen kod från andra webbplatser.",
+          "Inga konton och ingen databas över personer eller överföringar, förutom mejl du skickar till limit@relay.fidant.se.",
+          "Reläet är avstängt tills du tillåter det.",
+        ],
+        body: [],
+      },
+      protLimits: {
+        heading: "Det här kan den inte skydda mot",
+        items: [
+          "Den som får tag på en länk kan öppna det som finns bakom den tills den har använts.",
+          "Din webbläsare kör den kod vi levererar. Annan kod skulle kunna läsa filer, och webbläsare kan ännu inte kontrollera att den stämmer med den publika koden.",
+          "Skadlig kod på någon av datorerna kan läsa filen innan den krypteras eller efter att den dekrypterats.",
+          "Den andra webbläsaren, vår server och vårt relä ser IP-adresser.",
+          "Fidant har ännu inte granskats av någon oberoende part.",
+        ],
+        body: [],
+      },
+      protPlanned: {
+        heading: "Kommer: verifierade överföringar",
+        items: [
+          "Inte byggt ännu.",
+          "Mottagaren ska signera ett kvitto med BankID innan den kan öppna filen.",
+          "Händelser ska sparas i en granskningslogg som gör manipulation synlig.",
         ],
         body: [],
       },
@@ -590,6 +629,10 @@ export const sv: { technical: Technical } = {
         secret: "Dela en hemlighet",
       },
       detailPages: {
+        risks: {
+          title: "Risker och skydd",
+          lede: "Varje risk, vad i Fidant som står emot den, vad Fidant inte kan skydda dig mot, och vad som är planerat.",
+        },
         verification: {
           title: "Kontroll",
           lede: "Hur mottagarens webbläsare kontrollerar varje del och hela filen, vad den behåller efter en bruten anslutning, och hur den sparar filen.",

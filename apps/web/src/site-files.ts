@@ -30,7 +30,7 @@ const PART_OF_PAGE: Readonly<Record<string, TechnicalPart>> = {
   cli: "cli",
   traces: "traces",
   tech: "glossary",
-  protection: "protect",
+  risks: "protect",
 };
 
 /** The parts a page's own text needs besides the technical text every /how page loads, by English path. */
