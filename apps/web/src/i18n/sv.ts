@@ -183,6 +183,7 @@ export const sv: { technical: Technical } = {
           "Filen skickas i numrerade delar, och varje del kontrolleras när den kommer fram.",
           "En del som saknas, kastas om, upprepas eller ändras stoppar överföringen.",
           "Ingen del skickas förrän mottagaren har sagt ja till filen.",
+          "När den sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
         ],
         body: [],
       },
@@ -488,20 +489,6 @@ export const sv: { technical: Technical } = {
             "Anslutningen mellan de två webbläsarna är också låst, så filen är låst två gånger på vägen.",
           ],
         },
-        verification: {
-          heading: "Mottagarens webbläsare kontrollerar den",
-          body: [
-            "När sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
-            "Saknas eller ändras något kastas filen. Du ser att den kommit fram först när kontrollen har gått igenom.",
-          ],
-        },
-        masking: {
-          heading: "Storleken suddas ut",
-          body: [
-            "Den som ser trafiken ser ungefär hur mycket som skickas, men inte filens exakta storlek.",
-            "En delad hemlighet ser alltid lika stor ut, hur lång den än är.",
-          ],
-        },
         protection: {
           heading: "Det som skyddar dig, och det som inte gör det",
           body: [
@@ -574,6 +561,14 @@ export const sv: { technical: Technical } = {
         secret: "Dela en hemlighet",
       },
       detailPages: {
+        verification: {
+          title: "Kontroll",
+          lede: "Hur mottagarens webbläsare kontrollerar varje del och hela filen, vad den behåller efter en bruten anslutning, och hur den sparar filen.",
+        },
+        masking: {
+          title: "Maskering",
+          lede: "Hur Fidant döljer en fils exakta storlek och en hemlighets längd för alla som ser den krypterade trafiken.",
+        },
         transfer: {
           title: "Ramarna",
           lede: "Varje ram de två webbläsarna skickar, i ordning, från den första uppsättningen till kvittot.",

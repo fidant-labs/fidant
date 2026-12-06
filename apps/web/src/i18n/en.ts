@@ -184,6 +184,7 @@ export const en = {
           "The file travels in numbered pieces, and each one is checked when it arrives.",
           "A missing, reordered, repeated or changed piece stops the transfer.",
           "No piece is sent until the recipient has said yes to the file.",
+          "When the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
         ],
         body: [],
       },
@@ -489,20 +490,6 @@ export const en = {
             "The connection between the two browsers is locked as well, so the file is locked twice on its way.",
           ],
         },
-        verification: {
-          heading: "The recipient's browser checks it",
-          body: [
-            "When the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
-            "If anything is missing or changed, the recipient's browser throws the file away. You see that it arrived only when the check has passed.",
-          ],
-        },
-        masking: {
-          heading: "Its size is blurred",
-          body: [
-            "Anyone watching the traffic can see roughly how much is sent, but not the exact size of your file.",
-            "A shared secret always looks the same size, however long it is.",
-          ],
-        },
         protection: {
           heading: "What protects you, and what doesn't",
           body: [
@@ -579,6 +566,14 @@ export const en = {
       },
       /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
+        verification: {
+          title: "Verification",
+          lede: "How the recipient's browser checks every piece and the whole file, what it keeps after a lost connection, and how it saves the file.",
+        },
+        masking: {
+          title: "Masking",
+          lede: "How Fidant hides a file's exact size and a secret's length from anyone who sees the encrypted traffic.",
+        },
         transfer: {
           title: "Frames",
           lede: "Each frame the two browsers send, in order, from the first setup to the receipt.",

@@ -38,7 +38,7 @@ export const STEPS = [
       { section: "onComputerSecret", art: "keys" },
       { section: "sentSecret", art: "padding" },
     ],
-    more: ["sharing-secrets"],
+    more: ["sharing-secrets", "masking"],
   },
   {
     id: "encryption",
@@ -49,7 +49,7 @@ export const STEPS = [
       { section: "encKey", art: "keys" },
       { section: "encChanged", art: "frames" },
     ],
-    more: ["keys", "transfer"],
+    more: ["keys", "transfer", "verification"],
   },
   {
     id: "link",
@@ -95,10 +95,8 @@ export const STEPS = [
       { section: "relSees", art: "never" },
       { section: "relOff", art: "budget" },
     ],
-    more: ["relaying"],
+    more: ["relaying", "masking"],
   },
-  { id: "verification", slug: "verification", art: "check", detail: [{ section: "check" }] },
-  { id: "masking", slug: "masking", art: "padding", detail: [{ section: "padding" }] },
   {
     id: "never",
     slug: "traces",
@@ -165,6 +163,8 @@ export const DETAILS = [
     ],
   },
   { slug: "transfer", sections: [{ section: "frames", art: "frames" }] },
+  { slug: "verification", sections: [{ section: "check", art: "check" }] },
+  { slug: "masking", sections: [{ section: "padding", art: "padding" }] },
   {
     slug: "keys",
     sections: [
