@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   ANSWER_PRINTS,
   IN_CI,
+  IN_STEP_FILE,
   type LinkOutputInput,
   linkOutput,
   NAME_BLANK,
@@ -31,6 +32,7 @@ const terminal: LinkOutputInput = {
   stdinTTY: true,
   stdoutTTY: true,
   stdoutIsFile: false,
+  stdoutIsStepFile: false,
   env: {},
 };
 /** --print-links with stdout into a pipe. */
@@ -84,6 +86,13 @@ test("in CI, --print-links prints only into a file", () => {
       CI,
     );
   }
+});
+
+test("in CI, --print-links won't print into one of GitHub's step files", () => {
+  const stepFile = { ...piped, stdoutIsFile: true, stdoutIsStepFile: true };
+  assert.deepEqual(linkOutput({ ...stepFile, env: { CI: "true" } }), { problem: IN_STEP_FILE });
+  // Outside CI the file rule doesn't apply, as for any file.
+  assert.deepEqual(linkOutput(stepFile), { output: "print" });
 });
 
 test("CI set to the empty string, false or 0 is not CI", () => {
