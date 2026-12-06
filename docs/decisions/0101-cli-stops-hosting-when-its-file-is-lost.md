@@ -1,4 +1,4 @@
-# 0100: The CLI stops hosting the links when its file is lost
+# 0101: The CLI stops hosting the links when its file is lost
 
 - Status: Accepted
 - Date: 2026-12-06
@@ -27,7 +27,7 @@ This record amends 0094 (`0094-stop-hosting-a-lost-handed-files-links.md`), whic
 
 ### What it amends
 
-- 0094, under Decision, the last bullet, "The `fidant` command is never handed a file by another program, so the parity gap `capability:handoff` in `apps/cli/src/parity.ts` covers `file-lost`.": "The CLI's own file can't be read any more once it changes or goes away, and the CLI then does `file-lost` as the page does (0100)."
+- 0094, under Decision, the last bullet, "The `fidant` command is never handed a file by another program, so the parity gap `capability:handoff` in `apps/cli/src/parity.ts` covers `file-lost`.": "The CLI's own file can't be read any more once it changes or goes away, and the CLI then does `file-lost` as the page does (0101)."
 
 ## Consequences
 
