@@ -37,7 +37,7 @@ Where the parity gaps go:
 
 Option B, with the common exit codes and a link, and the gaps only in `parity.ts`.
 
-- The first argument picks the command: `fidant send <file>`, `fidant send --secret`, `fidant answer <request link> <file>` (or `--secret`) and `fidant browser <file>`. `fidant --help` lists the commands, and `fidant <command> --help` lists that command's options, each with its notes beside it.
+- The first argument that is no option or option value picks the command: `fidant send <file>`, `fidant send --secret`, `fidant answer <request link> <file>` (or `--secret`) and `fidant browser <file>`. Options may come before it, as with git, and a `send` after `--` or as an option's value is no command. `fidant --help` lists the commands, and `fidant <command> --help` lists that command's options, each with its notes beside it.
 - Anything else is `send`: `fidant <file>` and `fidant --secret` stay as its short form. A file named `send`, `answer` or `browser` is passed as `./send`.
 - The old forms, `--answer <link>` and `--browser` without a command, keep working and are in no help, because released CLIs and the e2e suite use them. They go once the floor (0055) reaches the first release with commands and the specs move to the commands.
 - Inside a command, `--answer` and `--browser` are refused with exit 2, and so is `--no-open` outside `fidant browser`.

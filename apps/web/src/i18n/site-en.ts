@@ -463,7 +463,7 @@ export const en = {
       localLostLinks:
         "The CLI stopped, so the file it handed over can't be sent any more, and links that haven't got it no longer work. Run the CLI again, or remove everyone and choose the file here.",
       localSafari:
-        "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run it again without --browser to send it from the terminal.",
+        "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
     },
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
     fromCommand:
@@ -810,7 +810,7 @@ export const en = {
   /** The Ask for a file page, which makes a request link and waits on it for a sender (decision 0063). */
   ask: {
     title: "Ask for a file",
-    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Whoever has the link answers it with fidant --answer, or by pasting it into the send page's Answer a request link field. When a sender answers the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
+    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Whoever has the link answers it with fidant answer, or by pasting it into the send page's Answer a request link field. When a sender answers the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
     linkLabel: "Your request link",
     copy: "Copy link",
     copyNote: {
@@ -1008,7 +1008,7 @@ export const en = {
     points: [
       [
         "Send from where you work",
-        "fidant <file> sends a file, and fidant --secret a secret. A menu lets you add recipients and copy each one's link.",
+        "fidant send <file> sends a file, and fidant send --secret a secret. A menu lets you add recipients and copy each one's link.",
       ],
       [
         "The same links as the web app",
