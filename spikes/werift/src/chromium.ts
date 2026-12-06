@@ -159,7 +159,9 @@ function pageReceiver(config: RTCConfiguration): void {
   };
   let chain = Promise.resolve();
   w.__onSignal = (signal) => {
-    chain = chain.then(async () => {
+    // The step rejects to its caller with the real cause; the chain itself
+    // swallows it so later signals still run.
+    const step = chain.then(async () => {
       if (signal.type === "expect") {
         expected = signal.bytes as number;
       } else if (signal.type === "sdp") {
@@ -170,7 +172,8 @@ function pageReceiver(config: RTCConfiguration): void {
         await pc.addIceCandidate(signal.candidate as RTCIceCandidateInit);
       }
     });
-    return chain;
+    chain = step.catch(() => {});
+    return step;
   };
 }
 

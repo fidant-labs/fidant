@@ -97,7 +97,7 @@ export async function sendOnce(
     if (event.candidate) {
       const candidate = event.candidate.toJSON?.() ?? event.candidate;
       if (offered) {
-        void remote.post({ type: "candidate", candidate });
+        remote.post({ type: "candidate", candidate }).catch(() => {});
       } else {
         early.push(candidate);
       }
@@ -115,7 +115,13 @@ export async function sendOnce(
     for (const candidate of early) {
       await remote.post({ type: "candidate", candidate });
     }
-    await answer;
+    // A receiver that never answers must not hang the run.
+    await Promise.race([
+      answer,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("no answer in 30 s")), 30_000).unref(),
+      ),
+    ]);
   };
   const open = new Promise<void>((resolve) => channel.addEventListener("open", () => resolve()));
   let stop = false;
@@ -144,6 +150,12 @@ export async function sendOnce(
       setTimeout(resolve, RUN_CAP_MS, "capped").unref(),
     );
 
+    // A failure of the sending ends the run at once, as an error the caller records.
+    let fail: (error: unknown) => void = () => {};
+    const broken = new Promise<never>((_, reject) => {
+      fail = reject;
+    });
+    broken.catch(() => {});
     const sending = (async () => {
       for (let sent = 0; sent < bytes && !stop; ) {
         if (channel.bufferedAmount > BUFFER_HIGH_BYTES) {
@@ -157,7 +169,8 @@ export async function sendOnce(
         sent += slice.byteLength;
       }
     })();
-    const outcome = await Promise.race([finished, cap]);
+    sending.catch(fail);
+    const outcome = await Promise.race([finished, cap, broken]);
     const seconds = (performance.now() - started) / 1000;
     const senderCpu = process.cpuUsage(cpu);
     if (outcome === "capped") {
@@ -214,6 +227,37 @@ async function main(): Promise<void> {
       : undefined;
   const chromiumVersion = browser?.version();
   const results: Result[] = [];
+  let existing: unknown[] = [];
+  if (values.out) {
+    try {
+      existing = JSON.parse(readFileSync(values.out, "utf8")) as unknown[];
+    } catch {
+      // A new file.
+    }
+  }
+  // Rewritten after every run, so a crash keeps the runs before it.
+  const save = () => {
+    if (!values.out) {
+      return;
+    }
+    const entry = {
+      impl,
+      peer,
+      versions: {
+        node: process.version,
+        werift: version("werift"),
+        nodeDatachannel: version("node-datachannel"),
+        chromium: chromiumVersion,
+      },
+      machine: {
+        os: `${os.type()} ${os.release()} ${os.arch()}`,
+        cpu: os.cpus()[0]?.model,
+        cores: os.cpus().length,
+      },
+      results,
+    };
+    writeFileSync(values.out, `${JSON.stringify([...existing, entry], null, 2)}\n`);
+  };
   try {
     for (const sizeMiB of sizes) {
       for (let index = 1; index <= runs; index++) {
@@ -228,35 +272,11 @@ async function main(): Promise<void> {
         }
         results.push(result);
         console.log(JSON.stringify({ impl, peer, ...result }));
+        save();
       }
     }
   } finally {
     await browser?.close();
-  }
-  const entry = {
-    impl,
-    peer,
-    versions: {
-      node: process.version,
-      werift: version("werift"),
-      nodeDatachannel: version("node-datachannel"),
-      chromium: chromiumVersion,
-    },
-    machine: {
-      os: `${os.type()} ${os.release()} ${os.arch()}`,
-      cpu: os.cpus()[0]?.model,
-      cores: os.cpus().length,
-    },
-    results,
-  };
-  if (values.out) {
-    let existing: unknown[] = [];
-    try {
-      existing = JSON.parse(readFileSync(values.out, "utf8")) as unknown[];
-    } catch {
-      // A new file.
-    }
-    writeFileSync(values.out, `${JSON.stringify([...existing, entry], null, 2)}\n`);
   }
 }
 

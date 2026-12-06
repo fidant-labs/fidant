@@ -90,7 +90,7 @@ async function restartOnce(remote: Remote, bytes: number, at: number) {
       gathered++;
       const candidate = event.candidate.toJSON?.() ?? event.candidate;
       if (offered) {
-        void remote.post({ type: "candidate", candidate });
+        remote.post({ type: "candidate", candidate }).catch(() => {});
       } else {
         early.push(candidate);
       }
@@ -108,7 +108,13 @@ async function restartOnce(remote: Remote, bytes: number, at: number) {
     for (const candidate of early) {
       await remote.post({ type: "candidate", candidate });
     }
-    await answer;
+    // A page that never answers must not hang the run past its own error.
+    await Promise.race([
+      answer,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("no answer in 30 s")), 30_000).unref(),
+      ),
+    ]);
   };
 
   const opened = new Promise<void>((resolve) => channel.addEventListener("open", () => resolve()));
@@ -167,10 +173,17 @@ async function restartOnce(remote: Remote, bytes: number, at: number) {
     channel.bufferedAmountLowThreshold = BUFFER_LOW_BYTES;
     const started = performance.now();
     let restarting: ReturnType<typeof restart> | undefined;
+    // A failure of the sending or the restart ends the run at once, as an error the caller records.
+    let fail: (error: unknown) => void = () => {};
+    const broken = new Promise<never>((_, reject) => {
+      fail = reject;
+    });
+    broken.catch(() => {});
     const sending = (async () => {
       for (let sent = 0; sent < bytes && !stop; ) {
         if (!restarting && sent >= bytes * at) {
           restarting = restart();
+          restarting.catch(fail);
         }
         if (channel.bufferedAmount > BUFFER_HIGH_BYTES) {
           await new Promise<void>((resolve) =>
@@ -183,14 +196,20 @@ async function restartOnce(remote: Remote, bytes: number, at: number) {
         sent += slice.byteLength;
       }
     })();
+    sending.catch(fail);
     const cap = new Promise<"capped">((resolve) =>
       setTimeout(resolve, RUN_CAP_MS, "capped").unref(),
     );
-    const outcome = await Promise.race([finished, cap]);
+    const outcome = await Promise.race([finished, cap, broken]);
     const seconds = (performance.now() - started) / 1000;
     if (outcome === "capped") {
       stop = true;
-      return { failed: `stopped after ${RUN_CAP_MS / 60000} min`, restart: await restarting };
+      // The restart may be stuck too, so it gets a few seconds, not an await.
+      const late = await Promise.race([
+        restarting?.catch(() => null) ?? null,
+        new Promise<null>((resolve) => setTimeout(resolve, 5_000, null).unref()),
+      ]);
+      return { failed: `stopped after ${RUN_CAP_MS / 60000} min`, restart: late };
     }
     await sending;
     const { started: restartedAt, candidatesAfter, ...restarted } = (await restarting) ?? {};
@@ -249,26 +268,19 @@ async function main(): Promise<void> {
     args: ["--disable-features=WebRtcHideLocalIpsWithMdns"],
   });
   const results: unknown[] = [];
-  try {
-    for (let index = 1; index <= Number(values.runs); index++) {
-      const remote = await chromiumRemote(browser);
-      const loadBefore = os.loadavg().map(round);
-      let result: object;
-      try {
-        result = await restartOnce(remote, sizeMiB * MiB, at);
-      } catch (error) {
-        result = { failed: String(error) };
-      } finally {
-        await remote.close();
-      }
-      const entry = { run: index, sizeMiB, restartAt: at, loadBefore, ...result };
-      results.push({ ...entry, loadAfter: os.loadavg().map(round) });
-      console.log(JSON.stringify(results.at(-1)));
-    }
-  } finally {
-    await browser.close();
-  }
+  let existing: unknown[] = [];
   if (values.out) {
+    try {
+      existing = JSON.parse(readFileSync(values.out, "utf8")) as unknown[];
+    } catch {
+      // A new file.
+    }
+  }
+  // Rewritten after every run, so a crash keeps the runs before it.
+  const save = () => {
+    if (!values.out) {
+      return;
+    }
     const entry = {
       scenario:
         at > 1
@@ -286,13 +298,27 @@ async function main(): Promise<void> {
       },
       results,
     };
-    let existing: unknown[] = [];
-    try {
-      existing = JSON.parse(readFileSync(values.out, "utf8")) as unknown[];
-    } catch {
-      // A new file.
-    }
     writeFileSync(values.out, `${JSON.stringify([...existing, entry], null, 2)}\n`);
+  };
+  try {
+    for (let index = 1; index <= Number(values.runs); index++) {
+      const remote = await chromiumRemote(browser);
+      const loadBefore = os.loadavg().map(round);
+      let result: object;
+      try {
+        result = await restartOnce(remote, sizeMiB * MiB, at);
+      } catch (error) {
+        result = { failed: String(error) };
+      } finally {
+        await remote.close();
+      }
+      const entry = { run: index, sizeMiB, restartAt: at, loadBefore, ...result };
+      results.push({ ...entry, loadAfter: os.loadavg().map(round) });
+      console.log(JSON.stringify(results.at(-1)));
+      save();
+    }
+  } finally {
+    await browser.close();
   }
 }
 

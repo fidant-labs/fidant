@@ -78,7 +78,7 @@ Yes. `results/2026-12-06-restart.json`: werift sends 1 GiB to Chromium. At 30 % 
 - The channel stayed `"open"` on both sides: no `closing`, `close` or `error` in any run, and all 1 GiB arrived each time.
 - werift's `connectionState` went `connecting`, then `connected` again, within about 100 ms. Chromium's didn't change. peer.ts reads a new path on `connected`, so on werift a restart reports its new path.
 - The new pair was another host pair. Once, Chromium's side was peer-reflexive: its checks arrived before its candidates.
-- Gaps of up to 1.4 s followed the restart, but the control had gaps of 1.2 and 1.5 s with no restart. On this machine the restart's gaps can't be told apart from the load's.
+- Delivery stalled right at the restart in 3 of 3 runs. In `restart.gaps` (ms after `restartIce` the gap ended, length), each run has a gap that starts 11 to 16 ms after `restartIce`: 206 ms, 1414 ms and 205 ms long. The control's gaps (122 ms to 1.5 s, with no restart) fall at unrelated times. So gaps of this size happen under this load anyway, and the size of these three may be inflated, but their timing ties them to the restart. Whether a stall at each restart (about 200 ms in 2 of 3 runs, 1.4 s in the third) matters is not measured (Blockers, D).
 - The fallback form, `setConfiguration` adding TURN and then `restartIce`, works too (Q5).
 - In `src/rtc.test.ts`, peer.ts's own restart (`rejoined`, `restart-offer`, `restart-answer`) runs between two werift peers, with the channel open throughout.
 
@@ -88,11 +88,11 @@ Not tested: a real loss of the path before the restart, such as an interface goi
 
 It checks what it must, and it builds on OpenSSL through `node:crypto`. But its DTLS is younger code, written in JavaScript by one maintainer, where node-datachannel uses libdatachannel's C++. That is the main cost of a swap, and why a decision record comes first (Follow-ups). `results/2026-12-06-supply.json`; paths below are under werift's `lib/`.
 
-The hard gate passed: werift refuses a peer whose DTLS certificate doesn't match the remote SDP's `a=fingerprint`. The test swaps the answer's fingerprint for another certificate's. ICE connects, then the connection fails with an `RTCError` whose `errorDetail` is `"fingerprint-failure"`, and no channel opens. The same pair with the real fingerprint opens.
+The hard gate passed: werift refuses a peer whose DTLS certificate doesn't match the remote SDP's `a=fingerprint`. The test swaps the answer's fingerprint for another certificate's. ICE connects, then the connection fails, and no channel opens. The `RTCError` with `errorDetail` `"fingerprint-failure"` was read by hand in werift's `lib/`, not measured. The same pair with the real fingerprint opens.
 
 - **DTLS versions:** 1.2 by default; 1.3 only when `dtls.protocolVersions` asks for it. Chromium 159 negotiated `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` on DTLS 1.2 with werift's default and with node-datachannel, and `TLS_AES_128_GCM_SHA256` on DTLS 1.3 when werift offered `["1.3", "1.2"]`.
 - **Cipher suites:** `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` and `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` (1.2), `TLS_AES_128_GCM_SHA256` (1.3), nothing else. Curves x25519 and secp256r1 (`dtls/src/cipher/const.js`).
-- **Primitives:** every one is `node:crypto`: AES-128-GCM, P-256 ECDH, X25519, ECDSA and RSA signatures, HMAC, SHA-256, `randomBytes` for handshakes and ICE credentials, and `timingSafeEqual` for Finished, cookies and STUN integrity. 44 files import it. No JavaScript crypto library is installed or vendored, and werift's own files have no AES, GHASH or curve arithmetic. `Math.random` serves only timer jitter and a test-only loss simulation.
+- **Primitives:** every one is `node:crypto`: AES-128-GCM, P-256 ECDH, X25519, ECDSA and RSA signatures, HMAC, SHA-256, `randomBytes` for handshakes and ICE credentials, and `timingSafeEqual` for Finished, cookies and STUN integrity. 44 files import it. No JavaScript crypto library is installed or vendored (read by hand in werift's `lib/` and its dependency list, not measured), and werift's own files have no AES, GHASH or curve arithmetic. `Math.random` serves only timer jitter and a test-only loss simulation.
 - **Written by hand in JavaScript** over those primitives: the DTLS state machine, record layer, replay window and handshake parsing (`dtls/src/`); the TLS 1.2 PRF and extended master secret (`dtls/src/cipher/prf.js`); HKDF-Extract and HKDF-Expand-Label for DTLS 1.3 over `createHmac`, not `hkdfSync` (`dtls/src/cipher/tls13/hkdf.js`); each record's AEAD nonce and additional data, so a nonce is unique only while the record layer never reuses a sequence number in an epoch; the DER encoding of its certificate; STUN MESSAGE-INTEGRITY and the SCTP cookie HMAC. libdatachannel does the same work in C++ over OpenSSL or GnuTLS.
 - **The peer's certificate:** it must match an `a=fingerprint` of the strongest algorithm the remote SDP lists, sha-512 down to sha-1 (`webrtc/src/transport/dtls-fingerprint.js`). The handshake's signatures are verified with that certificate's key. Its self-signature isn't checked, as in browsers: the fingerprint binds it.
 - **sha-1:** werift accepts a remote SDP whose only fingerprint is sha-1. Our pages always send sha-256, and anyone who can change the SDP in transit can replace the fingerprint anyway, so this opens nothing new today. A swap could refuse anything weaker than sha-256 in the wrapper.
@@ -111,12 +111,12 @@ Supply chain:
 - **werift loads twice:** `lib/index.mjs` (2.1 MB, for `RTCDtlsTransport.generateCertificate`) and `lib/polyfill/index.mjs` (2.1 MB), two separate bundles of the same sources. The polyfill bundle doesn't export `RTCDtlsTransport`.
 - multicast-dns and its three dependencies (65 KB) load for mDNS candidates.
 - **The bundle:** esbuild bundles `src/rtc.ts` for Node to 2.8 MB (650 KB gzipped), 1.3 MB minified (355 KB gzipped). Tree shaking keeps 3 KB of mediabunny. node-datachannel can't be bundled: 0.7 MB of JavaScript plus a native addon per platform.
-- Every dependency is plain JavaScript with no install script, so the install is the same on every platform. Licences: MIT, except mediabunny (MPL-2.0, as node-datachannel) and ieee754 (BSD-3-Clause). Parts of werift are ported from libwebrtc (BSD-style with a patent grant).
-- Both libraries have one maintainer. werift releases about five times as often, so pinning it exactly and reading each upgrade's diff costs more.
+- Every dependency is plain JavaScript with no install script (read by hand in each `package.json`, not measured), so the install is the same on every platform. Licences: MIT, except mediabunny (MPL-2.0, as node-datachannel) and ieee754 (BSD-3-Clause). Parts of werift are ported from libwebrtc (BSD-style with a patent grant).
+- Both libraries have one maintainer. werift released 25 versions in the last year against 13, about twice as many, with a median gap of 5.5 days against 28, so pinning it exactly and reading each upgrade's diff costs more.
 
 ### Q5. Does werift work through TURN, as fidant.se's relay serves it?
 
-Yes, over all three transports. `results/2026-12-06-turn.json`: a local coturn with the e2e stack's config, which is production's relay config (`coturnConfig` in `apps/e2e/src/stack/coturn.ts`), a secret made per run, credentials minted as the server mints them (`iceServersFor` in `apps/server/src/turn.ts`) and a self-signed certificate per run. 100 MiB per run, both sides with `iceTransportPolicy: "relay"` and one TURN URL. This user may not bind port 443, so TLS ran on a free port.
+Yes, over all three transports. `results/2026-12-06-turn.json`: a local coturn with the e2e stack's config (`coturnConfig` in `apps/e2e/src/stack/coturn.ts`), which differs from production's relay config: it drops the denials of loopback peers (127/8 and ::1) and adds `allow-loopback-peers`, so that loopback peers can use it, a secret made per run, credentials minted as the server mints them (`iceServersFor` in `apps/server/src/turn.ts`) and a self-signed certificate per run. 100 MiB per run, both sides with `iceTransportPolicy: "relay"` and one TURN URL. This user may not bind port 443, so TLS ran on a free port.
 
 | Sender → receiver | TURN URL              | MiB/s            | Sender CPU | Receiver CPU |
 | ----------------- | --------------------- | ---------------- | ---------: | -----------: |
@@ -137,7 +137,7 @@ Yes, over all three transports. `results/2026-12-06-turn.json`: a local coturn w
 
 ### A. An offer waits for every STUN and TURN server
 
-werift's `setLocalDescription()` resolves only when gathering ends, and peer.ts sends the offer when it resolves. With a dead TURN URL (a free port with nothing on it) before the live one, werift to werift through coturn connected through the live relay every time, but took 12.9 s, against 0.4 s with the live URL alone. The relay candidate came out through `onicecandidate` in 3 to 4 ms, but `setLocalDescription()` took 6.4 s on each side, until the dead UDP allocation gave up.
+werift's `setLocalDescription()` resolves only when gathering ends, and peer.ts sends the offer when it resolves. With a dead TURN URL (a free port with nothing on it) before the live one, werift to werift through coturn connected through the live relay every time, but took 12.9 s, against 0.4 s with the live URL alone. The relay candidate came out through `onicecandidate` in 3 to 4 ms, but `setLocalDescription()` took 6.4 s, measured on one connection (the 12.9 s connect is about twice that), until the dead UDP allocation gave up.
 
 fidant.se hands its relay as three URLs (`apps/server/relays.json`): `stun:` and `turn:` over UDP on 3478, and `turns:` on 443. On a network that drops UDP, every offer, and every restart's offer, would wait for both UDP servers to time out, about 5 to 6.4 s. That is the network the fallback to TURN over TLS exists for. A browser resolves at once and trickles.
 
@@ -158,6 +158,10 @@ Unbundled, the command would load 2.3 MB of a media library it never uses, from 
 
 5.8 to 8.7 MiB/s after the fallback, against 20 to 27 MiB/s relay to relay. It may be the load, a congestion window carried across the restart, or the mixed pair (werift's relay to Chromium's server-reflexive address through the same coturn). A fallback is where the command most needs speed, so this needs an explanation before a swap.
 
+### D. A restart stalls delivery for 200 ms to 1.4 s
+
+In all 3 runs of Q3, delivery stalled for 206, 1414 and 205 ms starting 11 to 16 ms after `restartIce`. The load may inflate the size. Whether this matters is unmeasured: the page's own restart presumably stalls too, but that was not measured. Measure it on a quiet machine and in the swap's e2e, beside the page.
+
 ## Recommendation
 
 Conditional go. werift does what FID-718 asks: it restarts ICE mid-transfer without dropping the channel, falls back to TURN by `setConfiguration` and `restartIce`, verifies the DTLS fingerprint and the TURN server's certificate, sends to Chromium at least as fast as node-datachannel, and removes the native addon per platform. All of it was measured on one loaded laptop over loopback, so the speeds are floors, and no real path was lost.
@@ -168,7 +172,8 @@ Swap only when all of these hold:
 2. Blocker A is fixed: neither an offer nor a restart's offer waits for a dead UDP server. Shown in `pnpm e2e:networks` on a network that drops UDP.
 3. Blocker B is handled: the tarball's bundle loads no mediabunny and no second werift beyond what tree shaking keeps, checked by a load trace of the bundle.
 4. Blocker C is explained, and the fallback runs near relay-to-relay speed.
-5. The throughput bench, re-run on a quiet machine, still shows werift to Chromium at least as fast as node-datachannel.
+5. Blocker D is measured: the restart's stall, on a quiet machine and in the e2e, next to the page's own.
+6. The throughput bench, re-run on a quiet machine, still shows werift to Chromium at least as fast as node-datachannel.
 
 If condition 2 can't be met upstream or with a small patch, the answer is no-go: a command that stalls 5 to 6 s on every offer on networks without UDP is worse than one that can't restart.
 
@@ -180,5 +185,6 @@ Issue titles, each with the line it carries. The ones about the command get the 
 - **Send from the command with werift.** After the record: the tarball bundles werift and drops the per-platform native addon; `restarts` joins `COMMAND_CAPABILITIES` and `capability:restarts` leaves `apps/cli/src/parity.ts`; `docs/how-fidant-works.md` and the `/how/cli` text say what changes; e2e covers a restart and a fallback from the command, including a lost path in `pnpm e2e:networks`.
 - **Stop werift's offer waiting for every STUN and TURN server.** Blocker A: an upstream trickle mode, a patch or lower timeouts, measured on a network that drops UDP.
 - **Keep mediabunny and a second werift out of the command.** Blocker B: a load trace of the bundled command, and upstream a polyfill without media.
-- **Re-run the werift throughput bench on a quiet machine.** Condition 5: the same four pairs at 100 MiB and 1 GiB, and the restart control, with the load average recorded per run.
+- **Re-run the werift throughput bench on a quiet machine.** Condition 6: the same four pairs at 100 MiB and 1 GiB, and the restart control, with the load average recorded per run.
+- **Measure the stall at a werift restart.** Blocker D: the restart run on a quiet machine, and in e2e next to the page's own restart.
 - **Find why werift sends slowly after falling back to TURN.** Blocker C: 5.8 to 8.7 MiB/s after the switch, against 20 to 27 relay to relay.

@@ -120,7 +120,12 @@ async function traceChild(impl: Impl): Promise<void> {
         .catch(() => {});
     }
   }, 10);
-  await open;
+  await Promise.race([
+    open,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("no channel in 30 s")), 30_000).unref(),
+    ),
+  ]);
   clearInterval(flush);
   const onChannel = take();
   a.close();
