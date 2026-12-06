@@ -113,9 +113,9 @@ test("a recipient that can use only the relay gets the file from the fidant comm
     expect(ended.stderr).toContain("Delivered");
 
     // The page's granted attempt ran over its own relay address, which coturn allocated. The
-    // command reported the stalled attempts as failed, then the one that connected: as `relay`, or
-    // as `stun` when the page's relay address reached it as a peer-reflexive candidate before the
-    // page signaled it (seen in Firefox), since the command reads only candidate types.
+    // command reported the stalled attempts as failed, then the one that connected as `relay`,
+    // also when the page's relay address reached it as a peer-reflexive candidate before the page
+    // signaled it (seen in Firefox, FID-720).
     // WebKit's stats name no protocol; relayOnly offers only the UDP TURN URLs.
     expect(await peerList(recipient, "relayPaths")).toEqual([
       browserName === "webkit" ? "relay/" : "relay/udp",
@@ -123,7 +123,7 @@ test("a recipient that can use only the relay gets the file from the fidant comm
     expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
     await expect
       .poll(async () => (await paths(stdoutStart)).at(-1))
-      .toMatch(/^\{"event":"path","path":"(relay|stun)"\}$/);
+      .toBe('{"event":"path","path":"relay"}');
     const reported = await paths(stdoutStart);
     expect(
       reported.slice(0, -1).every((line) => line === '{"event":"path","path":"failed"}'),
