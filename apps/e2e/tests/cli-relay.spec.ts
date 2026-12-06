@@ -150,3 +150,60 @@ test("a recipient that can use only the relay gets the file from the fidant comm
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+// FID-719: the page keeps the grant in the tab's session storage, so after a reload its first
+// attempt still starts with the relay. Without it the page would start STUN only, gather nothing,
+// and wait for a restart-offer the command can't send. Firefox can stop before the grant (above).
+test("a relay-only recipient that reloads after the grant still gets the file", async ({
+  actor,
+  leaks,
+  canary,
+  baseURL,
+  browserName,
+  recordingProxy,
+}) => {
+  test.skip(browserName === "firefox", "Firefox can stop before the command's stall (FID-609)");
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  let command: Command | undefined;
+  let printed: string | undefined;
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("command", { sends });
+    command = startCommand(proxy.origin, proxy.cert, path, {
+      args: ["--relay"],
+      env: { FIDANT_TEST_STALL_MS: "200", FIDANT_TEST_SETUP_TIMEOUT_MS: "1500" },
+    });
+    printed = await command.link;
+    const link = new URL(printed);
+    leaks.watchKey("link secret from the command", link.hash.slice(1));
+
+    const recipient = await relayOnly(actor, "recipient", "udp");
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
+    await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await recipient.reload();
+
+    const bytes = await download(recipient, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+    // The reloaded page had TURN and ran over its own relay; the command can't send a restart-offer,
+    // so the TURN URLs came from the start of the attempt.
+    expect((await peerList(recipient, "iceUrls"))?.some((url) => url.startsWith("turn:"))).toBe(
+      true,
+    );
+    expect(await peerList(recipient, "relayPaths")).toEqual([
+      browserName === "webkit" ? "relay/" : "relay/udp",
+    ]);
+    const ended = await command.exited;
+    expect(ended.code, "the command's exit code").toBe(0);
+  } finally {
+    if (command) {
+      command.child.kill();
+      const ended = await command.exited;
+      leaks.capture(commandOutputCaptures("command", ended, printed));
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
