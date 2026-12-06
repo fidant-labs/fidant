@@ -1,6 +1,6 @@
 # 0097: The send speed of a handed file
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Linear: FID-698
 
@@ -40,3 +40,18 @@ A handed file went at about half the speed of the same file picked by hand, in b
 | Read-ahead in the page: one request fetches a window of up to 4 MiB, and each recipient's chunks come from its own window | One request per 4 MiB instead of about 85. Changes only `apps/web/src/lib/local-file.ts`; the command and `sendFile` stay as they are | Up to 4 MiB of the file in the page's memory per transfer under way, instead of 48 KiB. A window still stalls its transfer once while it is fetched                       |
 | Read the next chunk while the current one is encrypted and sent, in `sendFile`                                            | Overlaps the request with the work                                                                                                    | Changes `packages/transfer`, which the command's own sender uses too. Still one request per chunk, and it helps only when a request is faster than encrypting and sending |
 | Bigger chunks                                                                                                             | Fewer requests                                                                                                                        | The chunk size is part of the frames both senders and every recipient share (`MAX_CHUNK_BYTES`), so it would break released commands                                      |
+
+## Decision
+
+The page reads ahead. When a transfer reads a chunk of a handed file that no window holds, the page fetches one range from that chunk's start to at most 4 MiB on (`HANDOFF_MAX_RANGE`), and serves that chunk and the transfer's next ones from it. It drops a window once its last chunk has been read, and every window when the file is closed or lost. It keeps at most 8 windows, so 32 MiB, and drops the oldest past that, so a transfer that stopped mid-window leaves nothing for long. The hash pass reads 4 MiB slices as before, with no window.
+
+What 0085 says stays, except these replacements:
+
+- 0085's Decision, item 10, "There is no read-ahead: one request per slice that the send code asks for, 48 KiB while sending and 4 MiB while hashing.", reads: "One request per 4 MiB window of a transfer's chunks while sending (0097), and one per 4 MiB slice while hashing."
+- 0085's Decision, first paragraph, "keeps no reference to a range once it has used it", reads: "keeps no range past the read that used it, except a transfer's window, which it drops once its last chunk has been read (0097)".
+
+## Consequences
+
+- The page holds up to 4 MiB of a handed file in memory for each transfer under way, and at most 32 MiB in all, instead of one 48 KiB chunk. It is in the page's memory only, never in a `Blob` or the profile. `docs/how-fidant-works.md` counts it in its traces, and the `/how/cli` text says so.
+- The command, its ranges and `sendFile` don't change, so no released command needs an upgrade and the floor stays.
+- A picked file reads as before.
