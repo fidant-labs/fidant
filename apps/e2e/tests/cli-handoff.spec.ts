@@ -1,11 +1,9 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   HANDOFF_DROP,
   HANDOFF_FILE,
-  HANDOFF_FRAGMENT,
   HANDOFF_HOLD,
   HANDOFF_MAX_RANGE,
   HANDOFF_PAGE,
@@ -17,7 +15,7 @@ import {
   parseHandoffFragment,
 } from "@fidant/protocol";
 import type { Route } from "@playwright/test";
-import { commandLaunch } from "../src/command.ts";
+import { startHandoff } from "../src/command.ts";
 import {
   canaryFile,
   continueToLinks,
@@ -34,36 +32,6 @@ import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 // and 0085). When the person picks another file first, the page tells the command with GET /drop
 // (0052). Here the command runs with --no-open, and the test opens the address it prints in a
 // recorded sender.
-
-/**
- * Starts the command and resolves with the address it prints, a promise of its exit and output,
- * and its output so far.
- */
-async function startCommand(origin: string, path: string) {
-  const child: ChildProcess = spawn(
-    ...commandLaunch(["--browser", "--no-open", "--origin", origin, path]),
-    { stdio: ["ignore", "pipe", "pipe"] },
-  );
-  let output = "";
-  const exited = new Promise<{ code: number | null; output: string }>((resolve) =>
-    child.on("exit", (code) => resolve({ code, output })),
-  );
-  const address = await new Promise<string>((resolve, reject) => {
-    const onData = (data: Buffer) => {
-      output += data.toString();
-      const found = output
-        .split(/\s+/)
-        .find((word) => word.startsWith("https:") && word.includes(HANDOFF_FRAGMENT));
-      if (found) {
-        resolve(found);
-      }
-    };
-    child.stdout?.on("data", onData);
-    child.stderr?.on("data", onData);
-    child.on("exit", (code) => reject(new Error(`the command exited with ${code}: ${output}`)));
-  });
-  return { child, address, exited, output: () => output };
-}
 
 /** The command's exit, or a failure when it hasn't exited within `ms` (0085: within 5 s). */
 async function exitWithin(exited: Promise<{ code: number | null; output: string }>, ms: number) {
@@ -207,7 +175,7 @@ test("the fidant command hands a file to the send page, which sends it", async (
   const path = join(dir, file.name);
   await writeFile(path, file.bytes);
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const command = await startHandoff(origin, path);
   try {
     const handoff = new URL(command.address);
     expect(handoff.origin).toBe(origin);
@@ -289,7 +257,7 @@ test("in WebKit the send page says Safari can't take the file, and the command k
   const path = join(dir, "report.txt");
   await writeFile(path, "not handed");
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const command = await startHandoff(origin, path);
   try {
     const [, port, token] = /#local=(\d+)\.(\S+)$/.exec(command.address) ?? [];
     loopback(`http://127.0.0.1:${port}`);
@@ -335,7 +303,7 @@ test("when the browser blocks the page from 127.0.0.1, the page says how to allo
   const path = join(dir, "report.txt");
   await writeFile(path, "not handed");
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const command = await startHandoff(origin, path);
   try {
     const [, port] = /#local=(\d+)\./.exec(command.address) ?? [];
     loopback(`http://127.0.0.1:${port}`);
@@ -381,7 +349,7 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
   const path = join(dir, handed.name);
   await writeFile(path, handed.bytes);
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const command = await startHandoff(origin, path);
   try {
     const { port, token } = parseHandoffFragment(new URL(command.address).hash) ?? {};
     expect(token, "the handoff token").toBeTruthy();
@@ -471,7 +439,7 @@ test("once the command stops, the page stops hosting the handed file's links", a
   const path = join(dir, file.name);
   await writeFile(path, file.bytes);
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const command = await startHandoff(origin, path);
   try {
     const { port } = parseHandoffFragment(new URL(command.address).hash) ?? {};
     loopback(`http://127.0.0.1:${port}`);
@@ -521,7 +489,7 @@ test.describe("in a Swedish browser", () => {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
     const origin = new URL(baseURL ?? "").origin;
-    const command = await startCommand(origin, path);
+    const command = await startHandoff(origin, path);
     try {
       const { port, token } = parseHandoffFragment(new URL(command.address).hash) ?? {};
       expect(token, "the handoff token").toBeTruthy();

@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { HANDOFF_FRAGMENT } from "@fidant/protocol";
 import { compareVersions, isVersion } from "@fidant/transfer/command-floor";
 import { expect, test } from "@playwright/test";
 import { installKindOf, upgradeHow } from "../../cli/src/install.ts";
@@ -80,6 +81,36 @@ export const commandUpgradeHow = () =>
  */
 export const commandLaunch = (argv: readonly string[]): [string, string[]] =>
   installed ? [installed, [...argv]] : [process.execPath, [main, ...argv]];
+
+/**
+ * Starts `fidant --browser --no-open --origin <origin> <path>` (decision 0040) and resolves with
+ * the address it prints, a promise of its exit and output, and its output so far.
+ */
+export async function startHandoff(origin: string, path: string) {
+  const child: ChildProcess = spawn(
+    ...commandLaunch(["--browser", "--no-open", "--origin", origin, path]),
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let output = "";
+  const exited = new Promise<{ code: number | null; output: string }>((resolve) =>
+    child.on("exit", (code) => resolve({ code, output })),
+  );
+  const address = await new Promise<string>((resolve, reject) => {
+    const onData = (data: Buffer) => {
+      output += data.toString();
+      const found = output
+        .split(/\s+/)
+        .find((word) => word.startsWith("https:") && word.includes(HANDOFF_FRAGMENT));
+      if (found) {
+        resolve(found);
+      }
+    };
+    child.stdout?.on("data", onData);
+    child.stderr?.on("data", onData);
+    child.on("exit", (code) => reject(new Error(`the command exited with ${code}: ${output}`)));
+  });
+  return { child, address, exited, output: () => output };
+}
 
 export interface CommandOptions {
   /** Flags placed before `-y --print-links --origin <origin> <path>`, such as `--wait`. */
