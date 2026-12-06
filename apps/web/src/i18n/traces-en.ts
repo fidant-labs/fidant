@@ -9,7 +9,7 @@ export const traces = {
     heading: "See what your transfer leaves behind",
     body: [
       "Pick how you send to see every place that keeps a trace of it: what it keeps, and for how long. Places your path doesn't use say so.",
-      "This covers the web app. The fidant command leaves other traces, on your computer and elsewhere, which its own page lists.",
+      "This covers the web app. The CLI leaves other traces, on your computer and elsewhere, which its own page lists.",
     ],
     questions: {
       what: { legend: "What do you send?", options: { file: "A file", secret: "A secret" } },
@@ -33,7 +33,7 @@ export const traces = {
     never: "Never",
     notUsed: "Not part of this path.",
     link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-    commandLink: ["The fidant command's traces", "/how/cli#part-9"] as readonly [string, string],
+    commandLink: ["The CLI's traces", "/how/cli#part-9"] as readonly [string, string],
     places: {
       sender: {
         name: "Your browser",
@@ -178,7 +178,7 @@ export const traces = {
           ],
           [
             "",
-            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, one of its pages about the fidant command, the traces, the word list or what protects you inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
+            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, one of its pages about the CLI, the traces, the word list or what protects you inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
           ],
           [
             "",
