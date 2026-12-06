@@ -1,10 +1,10 @@
-// How this copy of the command was installed, so that its texts name the upgrade that works
+// How this copy of the CLI was installed, so that its texts name the upgrade that works
 // for it. It reads the URL of its own module: in a checkout that is this .ts file, which Node
 // runs directly; in the release tarball, which esbuild bundles as ESM, it is the bundle's own
 // .mjs. Node resolves the main module's symlinks, so a Homebrew install shows its Cellar path,
 // not /opt/homebrew/bin/fidant. A wrong guess only changes the hint.
 
-/** How the command was installed. */
+/** How the CLI was installed. */
 export type InstallKind = "checkout" | "brew" | "release";
 
 /** The install kind for a module URL: see the comment at the top. */
@@ -24,12 +24,12 @@ export function installKindOf(url: string): InstallKind {
   return "release";
 }
 
-/** How this copy of the command was installed. */
+/** How this copy of the CLI was installed. */
 export function installKind(): InstallKind {
   return installKindOf(import.meta.url);
 }
 
-/** How to upgrade a command installed this way, as the end of a sentence. */
+/** How to upgrade a CLI installed this way, as the end of a sentence. */
 export function upgradeHow(kind: InstallKind): string {
   switch (kind) {
     case "brew":

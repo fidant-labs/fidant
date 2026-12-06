@@ -16,7 +16,7 @@ import { type AddRecipient, type SendOutcome, send } from "./send.ts";
 import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./send-words.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
 
-/** Where the command writes: the link to `out`, everything else to `err`. */
+/** Where the CLI writes: the link to `out`, everything else to `err`. */
 export type SendIO = {
   out(line: string): void;
   err: { write(text: string): void; isTTY?: boolean };
@@ -27,13 +27,13 @@ const processIO: SendIO = {
   err: process.stderr,
 };
 
-/** What the command prints when the connection can't carry the secret text in one chunk. */
+/** What the CLI prints when the connection can't carry the secret text in one chunk. */
 export const UNSENDABLE =
   "The secret wasn't sent, because its length would have shown on this connection.";
 
 /**
- * What the command prints when the server still holds the request it answers for another
- * connection: most likely another sender, but the server can't tell that from the command's own old
+ * What the CLI prints when the server still holds the request it answers for another
+ * connection: most likely another sender, but the server can't tell that from the CLI's own old
  * socket after a reconnect (0074).
  */
 export const TAKEN =
@@ -56,14 +56,14 @@ export async function runSend(
     names?: readonly string[];
     /** With --answer: the job's side of the request link (answerRequest). Then `names` is empty. */
     answer?: RequestAnswer;
-    /** How to upgrade this command (install.ts's upgradeHow); by default for how this copy was installed. */
+    /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
     upgrade?: string;
     /** For tests: stdout and stderr, and the sender's seams. */
     io?: SendIO;
     sender?: SenderSeams;
     /**
      * The terminal to read + from while the run goes on, with --to names only. main.ts passes it
-     * only when stdin and stderr are terminals and the command runs in the foreground; without
+     * only when stdin and stderr are terminals and the CLI runs in the foreground; without
      * it, stdin is never touched.
      */
     keys?: AddKeysIo["stdin"];
@@ -88,7 +88,7 @@ export async function runSend(
   const shown = new Map<string, number>();
   let linked = 0;
   // A signal ends the run through send()'s abort, so the sender closes its socket with 1000
-  // (capped at CLOSE_WAIT_MS) rather than leaving the server a 1006 (0033), and the command
+  // (capped at CLOSE_WAIT_MS) rather than leaving the server a 1006 (0033), and the CLI
   // exits 128 plus the signal's number, as the menu does, with no end line.
   const events = options.events ?? process;
   const abort = new AbortController();

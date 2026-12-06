@@ -64,7 +64,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   if (stack.env.SLACK_CLIENT_SECRET_FILE) {
     process.env.FIDANT_E2E_SLACK_CLIENT_SECRET_FILE = stack.env.SLACK_CLIENT_SECRET_FILE;
   }
-  // The server's self-signed certificate, which a spec that runs the `fidant` command trusts.
+  // The server's self-signed certificate, which a spec that runs the CLI trusts.
   if (stack.env.SERVER_CERT_FILE) {
     process.env.FIDANT_E2E_SERVER_CERT = stack.env.SERVER_CERT_FILE;
   }

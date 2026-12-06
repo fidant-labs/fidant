@@ -1,6 +1,6 @@
-// A file handed to the send page by the `fidant <file>` command (apps/cli).
+// A file handed to the send page by the CLI (`fidant --browser <file>`, apps/cli).
 //
-// The command serves the file on 127.0.0.1 and opens the send page with the handoff in its
+// The CLI serves the file on 127.0.0.1 and opens the send page with the handoff in its
 // fragment (the format is in @fidant/protocol's handoff.ts).
 // The fragment never reaches Fidant's server. The page trades the token for a
 // session token, which works only from then on and never goes in an address, and opens the hold
@@ -10,7 +10,7 @@
 // can be in memory whole for a moment), and never builds a Blob from it or stores it in the browser's profile
 // (decision 0085). The token in the address works once (decision 0042).
 // When the person picks another file, adds a link or starts a new send before the page took the
-// file, the page tells the command with the session token, so it stops at once instead of
+// file, the page tells the CLI with the session token, so it stops at once instead of
 // waiting (decision 0052). Once the page took the file it lets go by aborting the hold.
 
 import {
@@ -29,19 +29,19 @@ import {
 import { MAX_PADDABLE_SIZE } from "@fidant/transfer/frames";
 import type { FileSource } from "@fidant/transfer/send-file";
 
-/** Bytes of a handed file, read from the command only when `arrayBuffer` is called. */
+/** Bytes of a handed file, read from the CLI only when `arrayBuffer` is called. */
 export interface HandedSlice {
   readonly size: number;
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
 /**
- * The file the command handed over, read range by range while the hold is open. It is no `Blob`
+ * The file the CLI handed over, read range by range while the hold is open. It is no `Blob`
  * and keeps no bytes of the file between reads.
  */
 export interface HandedFile extends FileSource {
   readonly name: string;
-  /** Always "": the command sends no type. */
+  /** Always "": the CLI sends no type. */
   readonly type: string;
   readonly size: number;
   /** `Blob.slice`'s clamping: negative ends count from the end, and an empty span reads nothing. */
@@ -50,7 +50,7 @@ export interface HandedFile extends FileSource {
   close(): void;
   /**
    * Calls `callback` once when the hold ends without `close`, drop or the page closing, that is
-   * when the command stopped. Right away, after this call returns, when it already ended so.
+   * when the CLI stopped. Right away, after this call returns, when it already ended so.
    */
   onLost(callback: () => void): void;
 }
@@ -58,18 +58,18 @@ export interface HandedFile extends FileSource {
 /** A handoff on its way, from `startLocalHandoff`. */
 export interface LocalHandoffHandle {
   /**
-   * The handed-over file, once the hold is open. Rejects when the command isn't running or
+   * The handed-over file, once the hold is open. Rejects when the CLI isn't running or
    * refuses, when the hold can't be opened, or after `drop` or `close` first.
    */
   readonly file: Promise<HandedFile>;
   /**
    * The person acted first, or the page doesn't take the handed file: cancels the hold or closes
-   * the handed file, and tells the command, at most once, once the trade has answered a session
+   * the handed file, and tells the CLI, at most once, once the trade has answered a session
    * token. Never call it once the page took the file; let go with the file's `close` instead.
    * Does nothing after the file's `close`, after the hold was lost or its opening failed.
    */
   drop(): void;
-  /** The page closes: cancels the trade, the hold and every read, and tells the command nothing. */
+  /** The page closes: cancels the trade, the hold and every read, and tells the CLI nothing. */
   close(): void;
   /** Whether `drop` ended the handoff. */
   readonly dropped: boolean;
@@ -120,7 +120,7 @@ export function startLocalHandoff(
   let dropped = false;
   let closed = false;
   // The page let go of the file, the hold was lost, or the trade or the hold failed: nothing is
-  // left to tell the command.
+  // left to tell the CLI.
   let over = false;
   let lost = false;
   const lostCallbacks: (() => void)[] = [];
@@ -132,14 +132,14 @@ export function startLocalHandoff(
     const token = session;
     // Cleared here, so the drop request goes at most once.
     session = undefined;
-    // Settles whatever the answer: an older command answers 404 and a stopped one none (0052).
+    // Settles whatever the answer: an older CLI answers 404 and a stopped one none (0052).
     await (async () => fetcher(url(HANDOFF_DROP), init(token)))().catch(() => {});
   };
 
   const ask = async (path: string, token: string, signal: AbortSignal) => {
     const res = await fetcher(url(path), { ...init(token), signal });
     if (!res.ok) {
-      throw new Error(`the command answered ${res.status}`);
+      throw new Error(`the CLI answered ${res.status}`);
     }
     return res;
   };
@@ -152,14 +152,14 @@ export function startLocalHandoff(
   };
 
   const loseHold = () => {
-    // After a drop the command cuts the hold itself, before the page aborts it: no loss.
+    // After a drop the CLI cuts the hold itself, before the page aborts it: no loss.
     if (holding.signal.aborted || dropped) {
       return;
     }
     lost = true;
     over = true;
     session = undefined;
-    holding.abort(new Error("the fidant command stopped"));
+    holding.abort(new Error("the CLI stopped"));
     for (const callback of lostCallbacks.splice(0)) {
       callback();
     }
@@ -194,15 +194,15 @@ export function startLocalHandoff(
       signal: holding.signal,
     });
     if (res.status !== 206) {
-      throw new Error(`the command answered ${res.status}`);
+      throw new Error(`the CLI answered ${res.status}`);
     }
     const range = parseHandoffContentRange(res.headers.get("content-range"));
     if (!range || range.start !== start || range.end !== end - 1 || range.size !== size) {
-      throw new Error("the command answered another range");
+      throw new Error("the CLI answered another range");
     }
     const bytes = await res.arrayBuffer();
     if (bytes.byteLength !== end - start) {
-      throw new Error("the command answered the wrong number of bytes");
+      throw new Error("the CLI answered the wrong number of bytes");
     }
     return bytes;
   };
@@ -252,7 +252,7 @@ export function startLocalHandoff(
   const run = async () => {
     const traded = await (await trade()).text();
     if (!HANDOFF_TOKEN_PATTERN.test(traded)) {
-      throw new Error("the command sent no session token");
+      throw new Error("the CLI sent no session token");
     }
     session = traded;
     if (dropped) {
@@ -266,7 +266,7 @@ export function startLocalHandoff(
     }
     if (dropped) {
       // The hold opened while the drop is on its way. Its answer is cancelled only once drop()
-      // aborts the hold, after the drop settled: closing it sooner would make the command end
+      // aborts the hold, after the drop settled: closing it sooner would make the CLI end
       // "handed" and refuse the drop (decision 0085).
       const cancel = () => void res.body?.cancel().catch(() => {});
       holding.signal.addEventListener("abort", cancel, { once: true });
@@ -276,7 +276,7 @@ export function startLocalHandoff(
     const size = parseSize(res.headers.get(HANDOFF_SIZE_HEADER));
     if (!name || size === undefined) {
       void res.body?.cancel().catch(() => {});
-      throw new Error("the command sent no file name or size");
+      throw new Error("the CLI sent no file name or size");
     }
     void watch(res.body);
     return handed(name, size);
@@ -286,7 +286,7 @@ export function startLocalHandoff(
     over = true;
     session = undefined;
     // A hold whose answer was refused after it opened is let go of too. After a drop, drop() aborts
-    // it once the drop settled, so the command ends "dropped" rather than "handed".
+    // it once the drop settled, so the CLI ends "dropped" rather than "handed".
     if (!dropped) {
       holding.abort(error);
     }
@@ -300,9 +300,9 @@ export function startLocalHandoff(
         return;
       }
       dropped = true;
-      // The drop goes first and the hold is aborted once it settles: the command takes the hold's
+      // The drop goes first and the hold is aborted once it settles: the CLI takes the hold's
       // close for "the page let go" and would end "handed", and refuse the drop that follows
-      // (decision 0085). Still trading: run() tells the command once the trade answers. Aborted
+      // (decision 0085). Still trading: run() tells the CLI once the trade answers. Aborted
       // either way, whether the drop was answered, refused or failed.
       const abort = () => holding.abort(new Error("the person acted first"));
       if (session) {
@@ -325,9 +325,9 @@ export function startLocalHandoff(
 
 /**
  * Whether a handoff's `file` rejected because no answer came from 127.0.0.1, rather than an answer
- * the command refused: fetch rejects with a TypeError when the browser blocks the page from this
+ * the CLI refused: fetch rejects with a TypeError when the browser blocks the page from this
  * device (Chrome's and Firefox's question about other apps and services on this device, answered
- * Block), and when the command stopped (FID-671).
+ * Block), and when the CLI stopped (FID-671).
  */
 export const unreachable = (error: unknown): boolean => error instanceof TypeError;
 

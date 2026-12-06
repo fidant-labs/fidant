@@ -99,7 +99,7 @@ test("serves the front page with security headers", async () => {
   );
 });
 
-test("lets only the two send-a-file pages' answers reach 127.0.0.1, for the `fidant` command", async () => {
+test("lets only the two send-a-file pages' answers reach 127.0.0.1, for the CLI", async () => {
   const loopback = "connect-src 'self' https://hooks.slack.com http://127.0.0.1:*";
   const csp = (headers: IncomingHttpHeaders) => String(headers["content-security-policy"]);
   for (const path of [

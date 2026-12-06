@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  commandFile,
-  compareVersions,
-  isVersion,
-  MINIMUM_COMMAND,
-  parseCommandFile,
-} from "./command-floor.ts";
+import { cliFile, compareVersions, isVersion, MINIMUM_CLI, parseCliFile } from "./cli-floor.ts";
 
-test("MINIMUM_COMMAND is a version", () => {
-  assert.ok(isVersion(MINIMUM_COMMAND));
+test("MINIMUM_CLI is a version", () => {
+  assert.ok(isVersion(MINIMUM_CLI));
 });
 
 test("isVersion takes X.Y.Z with digits only and no leading zeros", () => {
@@ -52,35 +46,35 @@ test("compareVersions throws on a string that isn't a version", () => {
   assert.throws(() => compareVersions("1.2.3", "x"));
 });
 
-test("commandFile writes minimum and current", () => {
-  assert.equal(commandFile("0.2.0", "0.1.0"), '{"minimum":"0.1.0","current":"0.2.0"}\n');
-  assert.deepEqual(JSON.parse(commandFile("7.0.0")), {
-    minimum: MINIMUM_COMMAND,
+test("cliFile writes minimum and current", () => {
+  assert.equal(cliFile("0.2.0", "0.1.0"), '{"minimum":"0.1.0","current":"0.2.0"}\n');
+  assert.deepEqual(JSON.parse(cliFile("7.0.0")), {
+    minimum: MINIMUM_CLI,
     current: "7.0.0",
   });
 });
 
-test("commandFile throws on a bad version or a minimum above current", () => {
-  assert.throws(() => commandFile("0.1"));
-  assert.throws(() => commandFile("0.1.0", "x"));
-  assert.throws(() => commandFile("0.1.0", "0.2.0"));
+test("cliFile throws on a bad version or a minimum above current", () => {
+  assert.throws(() => cliFile("0.1"));
+  assert.throws(() => cliFile("0.1.0", "x"));
+  assert.throws(() => cliFile("0.1.0", "0.2.0"));
 });
 
-test("parseCommandFile reads what commandFile writes", () => {
-  assert.deepEqual(parseCommandFile(commandFile("0.3.0", "0.2.0")), {
+test("parseCliFile reads what cliFile writes", () => {
+  assert.deepEqual(parseCliFile(cliFile("0.3.0", "0.2.0")), {
     minimum: "0.2.0",
     current: "0.3.0",
   });
 });
 
-test("parseCommandFile ignores extra fields", () => {
-  assert.deepEqual(parseCommandFile('{"minimum":"0.1.0","current":"0.2.0","later":{"x":1}}'), {
+test("parseCliFile ignores extra fields", () => {
+  assert.deepEqual(parseCliFile('{"minimum":"0.1.0","current":"0.2.0","later":{"x":1}}'), {
     minimum: "0.1.0",
     current: "0.2.0",
   });
 });
 
-test("parseCommandFile gives undefined for anything else, without throwing", () => {
+test("parseCliFile gives undefined for anything else, without throwing", () => {
   for (const text of [
     "",
     "not json",
@@ -97,11 +91,11 @@ test("parseCommandFile gives undefined for anything else, without throwing", () 
     '{"minimum":"0.1.0","current":"0.1.0 "}',
     '["0.1.0","0.1.0"]',
   ]) {
-    assert.equal(parseCommandFile(text), undefined, text);
+    assert.equal(parseCliFile(text), undefined, text);
   }
 });
 
-test("parseCommandFile doesn't read inherited fields", () => {
+test("parseCliFile doesn't read inherited fields", () => {
   const text = '{"__proto__":{"minimum":"0.1.0","current":"0.2.0"}}';
-  assert.equal(parseCommandFile(text), undefined);
+  assert.equal(parseCliFile(text), undefined);
 });

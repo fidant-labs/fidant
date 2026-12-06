@@ -51,7 +51,7 @@ const sendPageHeaders = {
   ...securityHeaders,
   "content-security-policy": `${securityHeaders["content-security-policy"]} https://hooks.slack.com`,
 };
-/** The send-a-file page, in English and Swedish, alone may also reach 127.0.0.1, for a file the `fidant` command hands it (apps/cli). */
+/** The send-a-file page, in English and Swedish, alone may also reach 127.0.0.1, for a file the CLI hands it (apps/cli). */
 const handoffPageHeaders = {
   ...sendPageHeaders,
   "content-security-policy": `${sendPageHeaders["content-security-policy"]} http://127.0.0.1:*`,

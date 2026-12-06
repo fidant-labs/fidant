@@ -59,8 +59,8 @@ export interface Leaks {
   /** Watches text as content (C), such as a shared text: its UTF-8 bytes and their SHA-256. */
   watchContent(label: string, text: string): void;
   /**
-   * Adds captures that no recorder or log holds, such as a command's stdout and stderr
-   * (`commandOutputCaptures`). This test's `scan()` and `check()` include them. They stay in
+   * Adds captures that no recorder or log holds, such as a CLI's stdout and stderr
+   * (`cliOutputCaptures`). This test's `scan()` and `check()` include them. They stay in
    * memory and are never written to observations/, because stdout holds the link, so the
    * run-level sweep never sees them.
    */

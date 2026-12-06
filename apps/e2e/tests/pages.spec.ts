@@ -32,7 +32,7 @@ test.describe("without JavaScript", () => {
     }
   });
 
-  test("/apps and /sv/appar list Slack and the fidant command", async ({ page }) => {
+  test("/apps and /sv/appar list Slack and the CLI", async ({ page }) => {
     for (const [path, h1, title, links] of [
       [
         "/apps",
@@ -40,7 +40,7 @@ test.describe("without JavaScript", () => {
         "Apps – Fidant",
         [
           ["Fidant in Slack", "/apps/slack", "Stop leaving passwords in Slack."],
-          ["The fidant command", "/apps/cli", "The fidant command"],
+          ["The CLI", "/apps/cli", "The CLI"],
         ],
       ],
       [
@@ -49,7 +49,7 @@ test.describe("without JavaScript", () => {
         "Appar – Fidant",
         [
           ["Fidant i Slack", "/sv/appar/slack", "Sluta lämna lösenord i Slack."],
-          ["Kommandot fidant", "/sv/appar/cli", "Kommandot fidant"],
+          ["CLI:t", "/sv/appar/cli", "CLI:t"],
         ],
       ],
     ] as const) {
@@ -60,9 +60,9 @@ test.describe("without JavaScript", () => {
         page.locator("footer").getByRole("link", { name: h1, exact: true }),
         path,
       ).toHaveAttribute("href", path);
-      // The footer's one Apps link replaced the separate Slack and command links.
+      // The footer's one Apps link replaced the separate Slack and CLI links.
       await expect(
-        page.locator("footer").getByRole("link", { name: /Slack|fidant command|Kommandot fidant/ }),
+        page.locator("footer").getByRole("link", { name: /Slack|CLI/ }),
         path,
       ).toHaveCount(0);
       for (const [name, href] of links) {

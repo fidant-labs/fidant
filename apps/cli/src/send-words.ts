@@ -1,4 +1,4 @@
-// Words both senders of the command print: the menu (menu-view.ts) and `fidant <file>` without
+// Words both senders of the CLI print: the menu (menu-view.ts) and `fidant <file>` without
 // it (send-command.ts). A leaf module, so neither imports the other's view.
 
 export function formatBytes(bytes: number): string {
@@ -13,10 +13,10 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * The command's words for a frame version mismatch. `upgrade` is install.ts's upgradeHow for
+ * The CLI's words for a frame version mismatch. `upgrade` is install.ts's upgradeHow for
  * how this copy was installed.
  */
 export function senderOutdatedWords(upgrade: string): string {
-  return `this command is older than the recipient's page; ${upgrade}`;
+  return `this CLI is older than the recipient's page; ${upgrade}`;
 }
 export const RECIPIENT_OUTDATED_WORDS = "the recipient's page is older; they should reload it";

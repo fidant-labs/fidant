@@ -170,13 +170,13 @@ export type PeerOptions = {
   certificate?: RTCCertificate;
   /**
    * The RTCPeerConnection to build the connection with, for hosts without the
-   * browser's own (the command line). Defaults to the global one.
+   * browser's own (the CLI). Defaults to the global one.
    */
   rtc?: typeof RTCPeerConnection;
   /**
    * How long ICE gets without the relay before the fallback or onSetupStalled,
    * in milliseconds. Defaults to RELAY_FALLBACK_MS. Only apps/e2e sets it, through
-   * the command's test hooks, to reach the relay sooner; the send page never does.
+   * the CLI's test hooks, to reach the relay sooner; the send page never does.
    */
   relayFallbackMs?: number;
   /**
@@ -1036,7 +1036,7 @@ function startPeer(options: PeerOptions, side: Direction): Peer {
       return;
     }
     // STUN only, so a direct route wins whenever there is one; see fallBackToRelay.
-    // A recipient after a grant starts with TURN too: the command can't add it later.
+    // A recipient after a grant starts with TURN too: the CLI can't add it later.
     const withRelay = side === "r" && options.relayFromStart === true && withTurn;
     const next = new rtc({
       iceServers: withRelay ? options.iceServers : stunOnly,

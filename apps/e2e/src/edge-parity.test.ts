@@ -29,7 +29,7 @@ const files: Record<string, string> = {
   "robots.txt": "User-agent: *",
   "assets/app.css": "a{}",
   "data.json": "{}",
-  "command.json": '{"minimum":"0.1.0","current":"0.1.0"}\n',
+  "cli.json": '{"minimum":"0.1.0","current":"0.1.0"}\n',
   "preview.png": "png",
   "og/apps-slack-en.png": "png",
   "favicon.ico": "ico",
@@ -138,8 +138,8 @@ const cases: [string, Record<string, string>?][] = [
   ["/robots.txt"],
   ["/assets/app.css"],
   ["/data.json"],
-  ["/command.json"],
-  ["/command.json?x=1"],
+  ["/cli.json"],
+  ["/cli.json?x=1"],
   ["/preview.png"],
   ["/og/apps-slack-en.png"],
   ["/favicon.ico"],
@@ -186,7 +186,7 @@ const cases: [string, Record<string, string>?][] = [
   ...Object.keys(edgeMoved).flatMap((path): [string][] => [[path], [`${path}/?a=1`]]),
 ];
 
-// The send-a-file page, in both languages, alone may reach the `fidant` command on 127.0.0.1 (decision 0040).
+// The send-a-file page, in both languages, alone may reach the CLI on 127.0.0.1 (decision 0040).
 const loopback = " http://127.0.0.1:*";
 const sendPage = new Set([
   "/send/file",
@@ -197,7 +197,7 @@ const sendPage = new Set([
   "/sv/skicka/fil",
 ]);
 
-test("the function's send pages are the pages the `fidant` command's address can reach", () => {
+test("the function's send pages are the pages the CLI's address can reach", () => {
   assert.deepEqual(edgeSendPages, HANDOFF_PAGES);
 });
 

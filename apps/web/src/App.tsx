@@ -191,7 +191,7 @@ export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<vo
   } else if (route === "ask") {
     pages.ask ??= (await import("./ask/AskPage.tsx")).AskPage;
   } else if (route === "how") {
-    // The command's, the explorer's, the glossary's and the protection table's text come only with their own page. Without a path, with all.
+    // The CLI's, the explorer's, the glossary's and the protection table's text come only with their own page. Without a path, with all.
     const parts = path === "" ? undefined : technicalParts(path);
     const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang, parts)]);
     pages.how ??= how.HowPage;

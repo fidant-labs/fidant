@@ -5,7 +5,7 @@ export const traces: TracesText = {
     heading: "Se vad din överföring lämnar efter sig",
     body: [
       "Välj hur du skickar, så ser du varje plats som sparar ett spår av det: vad den sparar och hur länge. Platser som din väg inte använder säger det.",
-      "Det här gäller webbappen. Kommandot fidant lämnar andra spår, på din dator och på andra ställen, som dess egen sida räknar upp.",
+      "Det här gäller webbappen. CLI:t lämnar andra spår, på din dator och på andra ställen, som dess egen sida räknar upp.",
     ],
     questions: {
       what: { legend: "Vad skickar du?", options: { file: "En fil", secret: "En hemlighet" } },
@@ -29,7 +29,7 @@ export const traces: TracesText = {
     never: "Aldrig",
     notUsed: "Ingår inte i den här vägen.",
     link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
-    commandLink: ["Spåren från kommandot fidant", "/how/cli#part-9"] as readonly [string, string],
+    commandLink: ["Spåren från CLI:t", "/how/cli#part-9"] as readonly [string, string],
     places: {
       sender: {
         name: "Din webbläsare",
@@ -175,7 +175,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om kommandot fidant, spåren, ordlistan eller vad som skyddar dig inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
+            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
           ],
           [
             "",

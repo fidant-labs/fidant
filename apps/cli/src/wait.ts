@@ -1,6 +1,6 @@
 // Turns --wait minutes into a timer delay. setTimeout runs a delay above 2^31-1 ms
-// after 1 ms, so such a value is refused instead of ending the command at once. A
-// wait under a second would end the command before anyone could use the link, so
+// after 1 ms, so such a value is refused instead of ending the CLI at once. A
+// wait under a second would end the CLI before anyone could use the link, so
 // that is refused too.
 
 const MIN_WAIT_MS = 1_000;

@@ -186,7 +186,7 @@ test("the relay fallback reads as such", () => {
   assert.match(text({ status: "waiting", relay: true, noConnect: true }), /couldn't connect/);
 });
 
-test("a failed recipient reads in the command's words, not the page's", async () => {
+test("a failed recipient reads in the CLI's words, not the page's", async () => {
   const sst = await import("@fidant/transfer/sender-state");
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
   const errors = [
@@ -212,7 +212,7 @@ test("a failed recipient reads in the command's words, not the page's", async ()
   };
   assert.match(
     render({ menu, file, sender: outdated, style: plain, upgrade }).join("\n"),
-    /this command is older than the recipient's page; upgrade it with brew upgrade fidant$/m,
+    /this CLI is older than the recipient's page; upgrade it with brew upgrade fidant$/m,
   );
   const lost = { recipients: [recipient("Anna", { status: "failed", error: sst.FILE_LOST })] };
   assert.match(

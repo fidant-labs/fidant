@@ -1,5 +1,5 @@
-// Reads and rewrites the Homebrew formula for the fidant command in fidant-labs/homebrew-tap, for
-// the command release workflow (FID-530, docs/decisions/0068-command-releases-in-the-tap.md). A
+// Reads and rewrites the Homebrew formula for the CLI in fidant-labs/homebrew-tap, for
+// the CLI release workflow (FID-530, docs/decisions/0068-command-releases-in-the-tap.md). A
 // version counts as released when the tap has a published release v<version>, the formula's url
 // names that release's file and the formula's sha256 equals the digest of that file. `plan` decides
 // from the version, the tap's formula and the digest of the published release's file, if any;

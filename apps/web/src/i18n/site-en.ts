@@ -278,7 +278,7 @@ export const en = {
     terms: "Terms of use – Fidant",
     security: "Security – Fidant",
     apps: "Apps – Fidant",
-    cli: "The fidant command – Fidant",
+    cli: "The CLI – Fidant",
     slack: "Slack app – Fidant",
     slackInstalled: "Added to Slack – Fidant",
     slackNotInstalled: "Not added to Slack – Fidant",
@@ -347,11 +347,7 @@ export const en = {
         "Stop leaving passwords in Slack: share them from any conversation with a link that works once.",
         "/apps/slack",
       ],
-      [
-        "The fidant command",
-        "Send a file or a secret from a terminal on your own computer.",
-        "/apps/cli",
-      ],
+      ["The CLI", "Send a file or a secret from a terminal on your own computer.", "/apps/cli"],
     ] as ReadonlyArray<readonly [string, string, string]>,
   },
   insecure: {
@@ -459,20 +455,19 @@ export const en = {
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
       tooLong: "This file name is too long to send. Rename the file and try again.",
       tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
-      local:
-        "The file from the fidant command didn't arrive. Run the command again, or choose the file here.",
+      local: "The file from the CLI didn't arrive. Run the CLI again, or choose the file here.",
       localBlocked:
-        "This page couldn't reach the fidant command on this computer. Your browser may have blocked it: if it asked whether this site may access other apps and services on this device and you chose Block, running the command again doesn't help until you allow it. In Chrome, click the icon to the left of the address and set Local network access to Allow. Firefox asks again on the next try, unless you told it to remember your choice; then remove that choice from the icon to the left of the address. Stop the command, then run it again, or choose the file here.",
+        "This page couldn't reach the CLI on this computer. Your browser may have blocked it: if it asked whether this site may access other apps and services on this device and you chose Block, running the CLI again doesn't help until you allow it. In Chrome, click the icon to the left of the address and set Local network access to Allow. Firefox asks again on the next try, unless you told it to remember your choice; then remove that choice from the icon to the left of the address. Stop the CLI, then run it again, or choose the file here.",
       localLost:
-        "The fidant command stopped, so the file it handed over can't be sent any more. Run the command again, or choose the file here.",
+        "The CLI stopped, so the file it handed over can't be sent any more. Run the CLI again, or choose the file here.",
       localLostLinks:
-        "The fidant command stopped, so the file it handed over can't be sent any more, and links that haven't got it no longer work. Run the command again, or remove everyone and choose the file here.",
+        "The CLI stopped, so the file it handed over can't be sent any more, and links that haven't got it no longer work. Run the CLI again, or remove everyone and choose the file here.",
       localSafari:
-        "Safari can't take a file from the fidant command. Stop the command, then choose the file here, or run it again without --browser to send it from the terminal.",
+        "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run it again without --browser to send it from the terminal.",
     },
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
     fromCommand:
-      "Getting the file from the fidant command… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
+      "Getting the file from the CLI… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
     preparing: "Getting the file ready…",
     readFailed: "Couldn't read the file. Choose it again.",
     lostLink: "The file can't be sent any more, so this link no longer works.",
@@ -796,7 +791,7 @@ export const en = {
       },
       senderOutdated: {
         title: "The sender's Fidant is out of date",
-        body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the fidant command (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+        body: "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
       },
       taken: {
         title: "Another sender answered this request",
@@ -999,16 +994,16 @@ export const en = {
         link: ["Fidant in Slack", "/apps/slack"],
       },
       {
-        heading: "The fidant command",
+        heading: "The CLI",
         body: [
           "fidant sends a file or a secret from a terminal on your own computer, with the same encryption as the send page. The recipient opens the link in their browser as usual.",
         ],
-        link: ["The fidant command", "/apps/cli"],
+        link: ["The CLI", "/apps/cli"],
       },
     ] as Sections,
   },
   cli: {
-    title: "The fidant command",
+    title: "The CLI",
     lede: "Send a file or a secret straight from your terminal, encrypted on your own computer.",
     points: [
       [
@@ -1026,7 +1021,7 @@ export const en = {
     ] as ReadonlyArray<readonly [string, string]>,
     installHeading: "Install it with Homebrew",
     install: "brew install fidant-labs/tap/fidant",
-    docsLink: ["Read how the command works", "/how/cli"] as readonly [string, string],
+    docsLink: ["Read how the CLI works", "/how/cli"] as readonly [string, string],
   },
   security: {
     title: "Security",
@@ -1038,7 +1033,7 @@ export const en = {
           "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link. A request link from the Ask for a file page holds no key: the page and its sender each make a key pair and work out the key from them, and only the public keys pass through our server.",
           "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them, except the sender's public key on the Ask for a file page, which isn't secret.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
-          "The pages may connect only to our own site and our server's own address. The Send a file page may also connect to 127.0.0.1 on your own computer, for a file the fidant command hands it and to tell the command when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post the link, key included, into the conversation after a line that mentions you.",
+          "The pages may connect only to our own site and our server's own address. The Send a file page may also connect to 127.0.0.1 on your own computer, for a file the CLI hands it and to tell the CLI when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post the link, key included, into the conversation after a line that mentions you.",
         ],
         link: ["How it works, step by step", "/how/overview"],
       },
@@ -1060,11 +1055,11 @@ export const en = {
         ],
       },
       {
-        heading: "The fidant command",
+        heading: "The CLI",
         body: [
-          "This page covers the web app. The fidant command sends from a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
+          "This page covers the web app. The CLI sends from a terminal with the same encryption. Its own page says what it does differently and what it leaves behind.",
         ],
-        link: ["The fidant command", "/how/cli"],
+        link: ["The CLI", "/how/cli"],
       },
       {
         heading: "Report a vulnerability",
@@ -1211,7 +1206,7 @@ export const en = {
     sees: [
       [
         "Your IP address and browser details",
-        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, the text of How it works, which its pages about the fidant command, the traces, the word list and what protects you add to, and the text of the language you use, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. Its script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a page that sends, receives or asks for a file connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
+        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, the text of How it works, which its pages about the CLI, the traces, the word list and what protects you add to, and the text of the language you use, from the CDN the first time it needs them, so the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. Its script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a page that sends, receives or asks for a file connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
       ],
       [
         "A link ID",

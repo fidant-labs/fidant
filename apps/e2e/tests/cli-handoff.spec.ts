@@ -17,7 +17,7 @@ import {
   parseHandoffFragment,
 } from "@fidant/protocol";
 import type { Route } from "@playwright/test";
-import { commandLaunch } from "../src/command.ts";
+import { cliLaunch } from "../src/cli.ts";
 import {
   canaryFile,
   continueToLinks,
@@ -28,20 +28,20 @@ import {
 } from "../src/fixtures.ts";
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
-// The `fidant --browser <file>` command (apps/cli) serves one file on 127.0.0.1 and opens the
+// The CLI (`fidant --browser <file>`, apps/cli) serves one file on 127.0.0.1 and opens the
 // send page with `#local=<port>.<token>`, and the page trades the token for a session token, opens
 // GET /hold with that and reads the file range by range while it holds it (decisions 0040, 0042
-// and 0085). When the person picks another file first, the page tells the command with GET /drop
-// (0052). Here the command runs with --no-open, and the test opens the address it prints in a
+// and 0085). When the person picks another file first, the page tells the CLI with GET /drop
+// (0052). Here the CLI runs with --no-open, and the test opens the address it prints in a
 // recorded sender.
 
 /**
- * Starts the command and resolves with the address it prints, a promise of its exit and output,
+ * Starts the CLI and resolves with the address it prints, a promise of its exit and output,
  * and its output so far.
  */
-async function startCommand(origin: string, path: string) {
+async function startCli(origin: string, path: string) {
   const child: ChildProcess = spawn(
-    ...commandLaunch(["--browser", "--no-open", "--origin", origin, path]),
+    ...cliLaunch(["--browser", "--no-open", "--origin", origin, path]),
     { stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
@@ -60,16 +60,16 @@ async function startCommand(origin: string, path: string) {
     };
     child.stdout?.on("data", onData);
     child.stderr?.on("data", onData);
-    child.on("exit", (code) => reject(new Error(`the command exited with ${code}: ${output}`)));
+    child.on("exit", (code) => reject(new Error(`the CLI exited with ${code}: ${output}`)));
   });
   return { child, address, exited, output: () => output };
 }
 
-/** The command's exit, or a failure when it hasn't exited within `ms` (0085: within 5 s). */
+/** The CLI's exit, or a failure when it hasn't exited within `ms` (0085: within 5 s). */
 async function exitWithin(exited: Promise<{ code: number | null; output: string }>, ms: number) {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the command did not exit within ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(new Error(`the CLI did not exit within ${ms} ms`)), ms);
   });
   try {
     return await Promise.race([exited, late]);
@@ -82,10 +82,10 @@ const handedLine = "Handed the file to the page that asked for it.";
 const letGoLine = "The send page let go of the file; stopped.";
 
 /**
- * Checks that the address's token went only to the command, in the one trade's Authorization
- * header, and the session token only to the command, in the one hold, every range request and,
+ * Checks that the address's token went only to the CLI, in the one trade's Authorization
+ * header, and the session token only to the CLI, in the one hold, every range request and,
  * when `dropped`, in the one drop request instead of any range (0052, 0085), and returns the
- * requests to the command.
+ * requests to the CLI.
  */
 async function checkTokenScope(
   observed: (name: string) => Observed,
@@ -99,7 +99,7 @@ async function checkTokenScope(
     (await Promise.all(actors.map((actor) => observed(actor).records()))).flatMap((records, i) =>
       records.map((record) => ({ actor: actors[i], record })),
     );
-  // The token goes only to the command: in the trade's Authorization header, never elsewhere.
+  // The token goes only to the CLI: in the trade's Authorization header, never elsewhere.
   for (const { actor, record } of await all()) {
     if (!record.url.startsWith(local)) {
       expect(JSON.stringify(record), `${actor} ${record.type} ${record.url}`).not.toContain(token);
@@ -118,7 +118,7 @@ async function checkTokenScope(
   } else {
     expect(calls).toContain(`GET ${HANDOFF_FILE}`);
   }
-  // The page tells the command it took another file only when the person picked one first.
+  // The page tells the CLI it took another file only when the person picked one first.
   expect(calls.filter((call) => call === `GET ${HANDOFF_DROP}`)).toHaveLength(dropped ? 1 : 0);
   for (const record of asked) {
     const auth = record.headers.authorization ?? "";
@@ -131,14 +131,14 @@ async function checkTokenScope(
     expect(record.headers.referer).toBeFalsy();
     expect(record.headers.cookie).toBeFalsy();
   }
-  // The session token, too, goes only to the command.
+  // The session token, too, goes only to the CLI.
   const hold = asked.find(
     (record) => record.method === "GET" && new URL(record.url).pathname === HANDOFF_HOLD,
   );
   const session = hold?.headers.authorization?.replace(/^Bearer /, "") ?? "";
   expect(session).toMatch(HANDOFF_TOKEN_PATTERN);
   expect(session).not.toBe(token);
-  // Every other request to the command, each range and the drop, carries that same session
+  // Every other request to the CLI, each range and the drop, carries that same session
   // token, and none has a body the scan could miss.
   for (const record of asked) {
     const pathname = new URL(record.url).pathname;
@@ -160,7 +160,7 @@ async function checkTokenScope(
 }
 
 /**
- * Checks that every range request to the command asks for exactly one range of at most
+ * Checks that every range request to the CLI asks for exactly one range of at most
  * `HANDOFF_MAX_RANGE` bytes inside a file of `size` bytes, and returns the ranges asked for.
  */
 function checkRanges(asked: Awaited<ReturnType<typeof checkTokenScope>>["asked"], size: number) {
@@ -182,7 +182,7 @@ function checkRanges(asked: Awaited<ReturnType<typeof checkTokenScope>>["asked"]
   return ranges;
 }
 
-/** The sender's recorded responses from the command. */
+/** The sender's recorded responses from the CLI. */
 async function localAnswers(observed: (name: string) => Observed, port: number | undefined) {
   return (await observed("sender").records()).flatMap((record) =>
     record.type === "response" && record.url.startsWith(`http://127.0.0.1:${port}/`)
@@ -191,7 +191,7 @@ async function localAnswers(observed: (name: string) => Observed, port: number |
   );
 }
 
-test("the fidant command hands a file to the send page, which sends it", async ({
+test("the CLI hands a file to the send page, which sends it", async ({
   demo,
   leaks,
   canary,
@@ -201,15 +201,15 @@ test("the fidant command hands a file to the send page, which sends it", async (
   browserName,
 }) => {
   test.skip(browserName === "webkit", "WebKit blocks the fetch; the WebKit test covers it (0048)");
-  // The command names the file by its name on disk and gives it no type.
+  // The CLI names the file by its name on disk and gives it no type.
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   const path = join(dir, file.name);
   await writeFile(path, file.bytes);
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const cli = await startCli(origin, path);
   try {
-    const handoff = new URL(command.address);
+    const handoff = new URL(cli.address);
     expect(handoff.origin).toBe(origin);
     expect(handoff.pathname).toBe(HANDOFF_PAGE);
     const { port, token } = parseHandoffFragment(handoff.hash) ?? {};
@@ -217,15 +217,15 @@ test("the fidant command hands a file to the send page, which sends it", async (
     loopback(`http://127.0.0.1:${port}`);
 
     const sender = await demo.open("sender");
-    await sender.goto(command.address);
+    await sender.goto(cli.address);
     // The page takes the token out of the address at once.
     await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE}`);
     await expect(sender.getByRole("status").filter({ hasText: "File chosen:" })).toHaveText(
       `File chosen: ${file.name}, 300 KB`,
     );
     await expect(sender.getByLabel("Your name").filter({ visible: true })).toBeFocused();
-    // The page holds the file: the command says so at once and keeps serving it.
-    await expect.poll(command.output).toContain(handedLine);
+    // The page holds the file: the CLI says so at once and keeps serving it.
+    await expect.poll(cli.output).toContain(handedLine);
     await continueToLinks(sender);
 
     const name = makeName(leaks, canary, "Anna");
@@ -237,11 +237,11 @@ test("the fidant command hands a file to the send page, which sends it", async (
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeVisible();
 
-    // The command runs as long as the page holds the file, and stops once the page lets go.
-    expect(command.child.exitCode, command.output()).toBeNull();
-    expect(command.output()).not.toContain(letGoLine);
+    // The CLI runs as long as the page holds the file, and stops once the page lets go.
+    expect(cli.child.exitCode, cli.output()).toBeNull();
+    expect(cli.output()).not.toContain(letGoLine);
     const closing = sender.close();
-    const ended = await exitWithin(command.exited, 5_000);
+    const ended = await exitWithin(cli.exited, 5_000);
     await closing;
     expect(ended.code, ended.output).toBe(0);
     expect(ended.output.indexOf(handedLine), ended.output).toBeGreaterThanOrEqual(0);
@@ -251,7 +251,7 @@ test("the fidant command hands a file to the send page, which sends it", async (
 
     const { asked } = await checkTokenScope(observed, port, token ?? "", false);
     const ranges = checkRanges(asked, file.size);
-    // The command's answers, the session token, the hold with the file's name and size, and a
+    // The CLI's answers, the session token, the hold with the file's name and size, and a
     // 206 for each range, are the ones the scan skips.
     const answers = await localAnswers(observed, port);
     const answered = (path: string) =>
@@ -272,12 +272,12 @@ test("the fidant command hands a file to the send page, which sends it", async (
     // Each range asked for is the one answered.
     expect(served.toSorted()).toEqual(ranges.toSorted());
   } finally {
-    command.child.kill();
+    cli.child.kill();
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-test("in WebKit the send page says Safari can't take the file, and the command keeps it", async ({
+test("in WebKit the send page says Safari can't take the file, and the CLI keeps it", async ({
   actor,
   baseURL,
   loopback,
@@ -289,17 +289,17 @@ test("in WebKit the send page says Safari can't take the file, and the command k
   const path = join(dir, "report.txt");
   await writeFile(path, "not handed");
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const cli = await startCli(origin, path);
   try {
-    const [, port, token] = /#local=(\d+)\.(\S+)$/.exec(command.address) ?? [];
+    const [, port, token] = /#local=(\d+)\.(\S+)$/.exec(cli.address) ?? [];
     loopback(`http://127.0.0.1:${port}`);
     const { page } = await actor("sender");
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    await page.goto(command.address);
+    await page.goto(cli.address);
     await expect(page).toHaveURL(`${origin}/send/file`);
     await expect(page.locator("#file-error")).toHaveText(
-      "Safari can't take a file from the fidant command. Stop the command, then choose the file here, or run it again without --browser to send it from the terminal.",
+      "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run it again without --browser to send it from the terminal.",
     );
     // WebKit reports the blocked fetch as a console error, which its Playwright driver makes a page error.
     expect(
@@ -307,7 +307,7 @@ test("in WebKit the send page says Safari can't take the file, and the command k
         (error) => !error.endsWith(`127.0.0.1:${port}/session due to access control checks.`),
       ),
     ).toEqual([]);
-    // The token goes nowhere but the command, also when WebKit blocks the fetch.
+    // The token goes nowhere but the CLI, also when WebKit blocks the fetch.
     for (const record of await observed("sender").records()) {
       if (!record.url.startsWith(`http://127.0.0.1:${port}/`)) {
         expect(JSON.stringify(record), `${record.type} ${record.url}`).not.toContain(token);
@@ -319,7 +319,7 @@ test("in WebKit the send page says Safari can't take the file, and the command k
     });
     expect(trade.status).toBe(200);
   } finally {
-    command.child.kill();
+    cli.child.kill();
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -335,9 +335,9 @@ test("when the browser blocks the page from 127.0.0.1, the page says how to allo
   const path = join(dir, "report.txt");
   await writeFile(path, "not handed");
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const cli = await startCli(origin, path);
   try {
-    const [, port] = /#local=(\d+)\./.exec(command.address) ?? [];
+    const [, port] = /#local=(\d+)\./.exec(cli.address) ?? [];
     loopback(`http://127.0.0.1:${port}`);
     const { page } = await actor("sender");
     // A Block in Chrome or Firefox fails the page's fetch with no answer, as an aborted request
@@ -350,17 +350,17 @@ test("when the browser blocks the page from 127.0.0.1, the page says how to allo
       await asked;
       await route.abort("accessdenied");
     });
-    await page.goto(command.address);
-    await expect(page.getByRole("status").filter({ hasText: "fidant command" })).toHaveText(
-      "Getting the file from the fidant command… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
+    await page.goto(cli.address);
+    await expect(page.getByRole("status").filter({ hasText: "from the CLI" })).toHaveText(
+      "Getting the file from the CLI… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
     );
     answer();
     await expect(page.locator("#file-error")).toContainText(
       "In Chrome, click the icon to the left of the address and set Local network access to Allow.",
     );
-    await expect(page.getByRole("status").filter({ hasText: "fidant command" })).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "from the CLI" })).toHaveCount(0);
   } finally {
-    command.child.kill();
+    cli.child.kill();
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -381,9 +381,9 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
   const path = join(dir, handed.name);
   await writeFile(path, handed.bytes);
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const cli = await startCli(origin, path);
   try {
-    const { port, token } = parseHandoffFragment(new URL(command.address).hash) ?? {};
+    const { port, token } = parseHandoffFragment(new URL(cli.address).hash) ?? {};
     expect(token, "the handoff token").toBeTruthy();
     loopback(`http://127.0.0.1:${port}`);
 
@@ -397,7 +397,7 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     await sender.route(`http://127.0.0.1:${port}${HANDOFF_HOLD}`, (route) =>
       route.request().method() === "GET" ? held(route) : route.fallback(),
     );
-    await sender.goto(command.address);
+    await sender.goto(cli.address);
     const route = await holding;
 
     await sender.getByLabel("Choose a file").setInputFiles({
@@ -408,11 +408,11 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     const status = sender.getByRole("status").filter({ hasText: "File chosen:" });
     await expect(status).toHaveText(`File chosen: ${picked.name}, 100 KB`);
 
-    // The page told the command, which stopped while the hold was still held back.
-    const ended = await command.exited;
+    // The page told the CLI, which stopped while the hold was still held back.
+    const ended = await cli.exited;
     expect(ended.code, ended.output).toBe(1);
     expect(ended.output).toContain("fidant: the send page moved on without the file; stopped.");
-    // The held request never reached the command, so it warns of no theft (decision 0078).
+    // The held request never reached the CLI, so it warns of no theft (decision 0078).
     expect(ended.output).not.toContain("may have taken part");
 
     // The page dropped the handoff when the person picked, so the request may already be gone.
@@ -441,7 +441,7 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     await expect(sender.getByText(handed.name)).toHaveCount(0);
 
     await checkTokenScope(observed, port, token ?? "", true);
-    // The command answered the trade and the drop; the page never opened a hold or read a range.
+    // The CLI answered the trade and the drop; the page never opened a hold or read a range.
     const answers = await localAnswers(observed, port);
     const paths = answers.map((answer) => new URL(answer.url).pathname);
     expect(paths).not.toContain(HANDOFF_HOLD);
@@ -452,12 +452,12 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
       expect(answer).toEqual(expect.objectContaining({ status: drop ? 204 : 200, local: true }));
     }
   } finally {
-    command.child.kill();
+    cli.child.kill();
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-test("once the command stops, the page stops hosting the handed file's links", async ({
+test("once the CLI stops, the page stops hosting the handed file's links", async ({
   demo,
   leaks,
   canary,
@@ -471,22 +471,22 @@ test("once the command stops, the page stops hosting the handed file's links", a
   const path = join(dir, file.name);
   await writeFile(path, file.bytes);
   const origin = new URL(baseURL ?? "").origin;
-  const command = await startCommand(origin, path);
+  const cli = await startCli(origin, path);
   try {
-    const { port } = parseHandoffFragment(new URL(command.address).hash) ?? {};
+    const { port } = parseHandoffFragment(new URL(cli.address).hash) ?? {};
     loopback(`http://127.0.0.1:${port}`);
     const sender = await demo.open("sender");
-    await sender.goto(command.address);
-    await expect.poll(command.output).toContain(handedLine);
+    await sender.goto(cli.address);
+    await expect.poll(cli.output).toContain(handedLine);
     await continueToLinks(sender);
     const name = makeName(leaks, canary, "Anna");
     const link = await addRecipient(leaks, sender, name);
 
-    // The command stops while the page holds the file and before anyone has opened the link.
-    command.child.kill("SIGINT");
-    await exitWithin(command.exited, 5_000);
+    // The CLI stops while the page holds the file and before anyone has opened the link.
+    cli.child.kill("SIGINT");
+    await exitWithin(cli.exited, 5_000);
     await expect(sender.locator("#file-error")).toHaveText(
-      "The fidant command stopped, so the file it handed over can't be sent any more, and links that haven't got it no longer work. Run the command again, or remove everyone and choose the file here.",
+      "The CLI stopped, so the file it handed over can't be sent any more, and links that haven't got it no longer work. Run the CLI again, or remove everyone and choose the file here.",
     );
     await expect(
       sender.getByText("The file can't be sent any more, so this link no longer works."),
@@ -498,7 +498,7 @@ test("once the command stops, the page stops hosting the handed file's links", a
     await recipient.goto(link);
     await expect(recipient.getByRole("heading", { name: "This link isn't active" })).toBeVisible();
   } finally {
-    command.child.kill();
+    cli.child.kill();
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -521,22 +521,22 @@ test.describe("in a Swedish browser", () => {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
     const origin = new URL(baseURL ?? "").origin;
-    const command = await startCommand(origin, path);
+    const cli = await startCli(origin, path);
     try {
-      const { port, token } = parseHandoffFragment(new URL(command.address).hash) ?? {};
+      const { port, token } = parseHandoffFragment(new URL(cli.address).hash) ?? {};
       expect(token, "the handoff token").toBeTruthy();
       loopback(`http://127.0.0.1:${port}`);
 
       const sender = await demo.open("sender");
-      await sender.goto(command.address);
+      await sender.goto(cli.address);
       // prepaint.js moves the address, fragment and all, to the Swedish page, a full load whose
-      // answer must still let the page reach the command.
+      // answer must still let the page reach the CLI.
       await expect(sender).toHaveURL(`${origin}${HANDOFF_PAGE_SV}`);
       await expect(sender.getByRole("status").filter({ hasText: "Vald fil:" })).toHaveText(
         `Vald fil: ${file.name}, 100 KB`,
       );
       // The page holds the file until it closes.
-      await expect.poll(command.output).toContain(handedLine);
+      await expect.poll(cli.output).toContain(handedLine);
       // The demo's checks need a signaling frame each way, which a page closed too soon never sends.
       const framed = async () => {
         const types = new Set((await observed("sender").records()).map((record) => record.type));
@@ -544,12 +544,12 @@ test.describe("in a Swedish browser", () => {
       };
       await expect.poll(framed, "the page's signaling frames").toBe(true);
       const closing = sender.close();
-      const ended = await exitWithin(command.exited, 5_000);
+      const ended = await exitWithin(cli.exited, 5_000);
       await closing;
       expect(ended.code, ended.output).toBe(0);
       expect(ended.output).toContain(letGoLine);
     } finally {
-      command.child.kill();
+      cli.child.kill();
       await rm(dir, { recursive: true, force: true });
     }
   });
