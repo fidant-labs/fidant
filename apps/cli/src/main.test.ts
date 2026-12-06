@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createRequest } from "@fidant/transfer/request";
 import { EXIT } from "./exit-codes.ts";
 import { REFUSALS } from "./file-problem.ts";
+import { IN_STEP_FILE, STEP_FILES } from "./link-output.ts";
 
 const main = fileURLToPath(new URL("./main.ts", import.meta.url));
 
@@ -477,30 +478,60 @@ test("in CI, --print-links into a pipe is refused before the server is checked",
   assert.equal(result.stdout, "");
 });
 
+/** Runs the CLI with --print-links in CI, with stdout opened on `out`. */
+async function runIntoFile(
+  out: string,
+  env: NodeJS.ProcessEnv,
+): Promise<{ code: number | null; stderr: string }> {
+  const fd = openSync(out, "w");
+  try {
+    return await new Promise((resolve) => {
+      const child = spawn(process.execPath, [main, "--print-links", ...UNREACHABLE, main], {
+        env: { ...process.env, CI: "true", ...env },
+        stdio: ["ignore", fd, "pipe"],
+        timeout: 5000,
+      });
+      let stderr = "";
+      child.stderr?.on("data", (data: Buffer) => {
+        stderr += data.toString();
+      });
+      child.once("close", (code) => resolve({ code, stderr }));
+    });
+  } finally {
+    closeSync(fd);
+  }
+}
+
 test("in CI, --print-links into a file goes on to the server check", async () => {
   const dir = await mkdtemp(join(tmpdir(), "fidant-main-"));
   try {
     const out = join(dir, "links.tsv");
-    const fd = openSync(out, "w");
-    const { code, stderr } = await new Promise<{ code: number | null; stderr: string }>(
-      (resolve) => {
-        const child = spawn(process.execPath, [main, "--print-links", ...UNREACHABLE, main], {
-          env: { ...process.env, CI: "true" },
-          stdio: ["ignore", fd, "pipe"],
-          timeout: 5000,
-        });
-        let stderr = "";
-        child.stderr?.on("data", (data: Buffer) => {
-          stderr += data.toString();
-        });
-        child.once("close", (code) => resolve({ code, stderr }));
-      },
-    );
-    closeSync(fd);
+    // A step file that names another file doesn't stop it.
+    const { code, stderr } = await runIntoFile(out, { GITHUB_OUTPUT: join(dir, "output") });
     assert.equal(code, 1);
     assert.doesNotMatch(stderr, /In CI/);
     assert.match(stderr, /Can't reach/);
     assert.equal(await readFile(out, "utf8"), "");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("in CI, --print-links into one of GitHub's step files is refused", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-"));
+  try {
+    const out = join(dir, "step");
+    await writeFile(out, "");
+    // A hard link is the same file by device and inode under another name.
+    await link(out, join(dir, "other"));
+    for (const name of STEP_FILES) {
+      for (const path of [out, join(dir, "other")]) {
+        const { code, stderr } = await runIntoFile(out, { [name]: path });
+        assert.equal(code, 2, name);
+        assert.equal(stderr, `fidant: ${IN_STEP_FILE}\n`, name);
+        assert.equal(await readFile(out, "utf8"), "", name);
+      }
+    }
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
