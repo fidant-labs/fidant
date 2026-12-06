@@ -188,7 +188,8 @@ test("a relay-only recipient that reloads after the grant still gets the file", 
 
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
-    // The reloaded page's first connection had TURN from its start, and ran over its own relay.
+    // The reloaded page had TURN and ran over its own relay; the command can't send a restart-offer,
+    // so the TURN URLs came from the start of the attempt.
     expect((await peerList(recipient, "iceUrls"))?.some((url) => url.startsWith("turn:"))).toBe(
       true,
     );

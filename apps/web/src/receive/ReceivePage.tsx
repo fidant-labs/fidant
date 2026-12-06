@@ -89,8 +89,9 @@
 //   after a grant, Try again's and a reload's included, builds its peer with
 //   the relay's TURN servers from the start (relayFromStart), since the
 //   command can't add the relay later; a sender that allowed the relay up
-//   front still gets a STUN-first first attempt (decision 0019). `host-gone`, any other refusal and a dropped socket end
-//   the wait as they end an attempt.
+//   front still gets a STUN-first first attempt (decision 0019). `host-gone`,
+//   any other refusal and a dropped socket end the wait as they end an
+//   attempt.
 // - Once the channel is open, `refused` with `turn` means a sender that can't
 //   restart ICE (the `fidant` command) lost the connection and asks for a new
 //   join. Without the safety number, the page aborts the transfer, waits for
