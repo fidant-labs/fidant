@@ -198,10 +198,16 @@ importers:
       '@fidant/transfer':
         specifier: workspace:*
         version: link:../../packages/transfer
+      node-datachannel:
+        specifier: 0.33.6
+        version: 0.33.6
       werift:
         specifier: 0.29.3
         version: 0.29.3
     devDependencies:
+      '@playwright/test':
+        specifier: 'catalog:'
+        version: 1.65.1
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
