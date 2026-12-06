@@ -60,7 +60,7 @@ const bindable = (port: number) =>
     probe.listen(port, host, () => probe.close(() => resolve(true)));
   });
 
-async function startCoturn() {
+export async function startCoturn() {
   const dir = await mkdtemp(join(tmpdir(), "fidant-werift-turn-"));
   const cert = join(dir, "turn.crt");
   const pkey = join(dir, "turn.key");
@@ -112,10 +112,10 @@ async function startCoturn() {
   return { port, tlsPort, tlsOn443, secret, certPem, spki, version: stdout.trim(), stop };
 }
 
-type Coturn = Awaited<ReturnType<typeof startCoturn>>;
+export type Coturn = Awaited<ReturnType<typeof startCoturn>>;
 type Transport = "udp" | "tcp" | "tls";
 
-const urlFor = (turn: Coturn, transport: Transport) =>
+export const urlFor = (turn: Coturn, transport: Transport) =>
   transport === "tls"
     ? `turns:${host}:${turn.tlsPort}`
     : `turn:${host}:${turn.port}?transport=${transport}`;
@@ -307,6 +307,8 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
-// The forked receivers and Playwright keep handles; the runs are done.
-process.exit(0);
+if (import.meta.main) {
+  await main();
+  // The forked receivers and Playwright keep handles; the runs are done.
+  process.exit(0);
+}

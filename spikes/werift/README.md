@@ -13,11 +13,11 @@ open.
 (`createPolyfillRTCPeerConnection` from `werift/polyfill`) covers almost all of
 what peer.ts uses. The gaps, each filled in `src/rtc.ts`:
 
-| What peer.ts uses                             | werift 0.29.3                                                                                 | Here                               |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `RTCPeerConnection.generateCertificate`       | Only `RTCDtlsTransport.generateCertificate()` (ECDSA P-256, no arguments)                     | Added as a static                  |
-| `iceServers: []` gathers host candidates only | Falls back to `stun.l.google.com:19302` when no STUN URL is given (`iceUseDefaultStunServer`) | Turned off                         |
-| Every server in `iceServers`                  | Only the first STUN and the first TURN server are used                                        | Noted; fidant.se hands one of each |
+| What peer.ts uses                             | werift 0.29.3                                                                                                          | Here                                |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `RTCPeerConnection.generateCertificate`       | Only `RTCDtlsTransport.generateCertificate()` (ECDSA P-256, no arguments)                                              | Added as a static                   |
+| `iceServers: []` gathers host candidates only | Falls back to `stun.l.google.com:19302` when no STUN URL is given (`iceUseDefaultStunServer`)                          | Turned off                          |
+| `setLocalDescription()` resolves at once      | Resolves only once gathering ends, so an unreachable STUN or TURN URL holds it until it times out (6.4 s for UDP TURN) | Noted (see Crypto and supply chain) |
 
 Checked by `src/rtc.test.ts` and needing no change: `setLocalDescription()`
 with no argument, candidates as `candidate:…` with `usernameFragment` (werift's
@@ -217,3 +217,142 @@ through Chromium's loopback mapping on the same coturn.
   10–15 ms later. Chromium ended on server-reflexive to werift's relay.
 - The channel stayed open and carried all 100 MiB after the restart, in all 3
   runs, at 5.8–8.7 MiB/s, slower than relay to relay; not looked into.
+
+## Crypto and supply chain
+
+`src/supply.ts` checks what werift loads, bundles to, depends on and
+negotiates, next to node-datachannel. It records no addresses or credentials,
+and counts npm maintainers rather than naming them.
+
+```sh
+pnpm --filter @fidant/spike-werift supply --out results/<date>-supply.json
+```
+
+`--skip-npm` leaves out `npm view` (the only step that needs the registry),
+`--skip-chromium` the DTLS check and `--skip-turn` the coturn check.
+`results/2026-12-06-supply.json`, same machine and versions as above, esbuild
+0.28.2.
+
+What loads: a forked child registers a load hook (`module.registerHooks`),
+imports the wrapper and opens a channel between two connections.
+
+| Wrapper                     | Files | JavaScript | Native addon                                   |
+| --------------------------- | ----- | ---------- | ---------------------------------------------- |
+| werift (`src/rtc.ts`)       | 83    | 6.5 MB     | none                                           |
+| ndc (`apps/cli/src/rtc.ts`) | 22    | 71 KB      | `node_datachannel.node`, 8.7 MB (darwin-arm64) |
+
+- All of it loads on import; opening a channel loads nothing more.
+- mediabunny (a media muxing library, MPL-2.0) loads: 71 files, 2.3 MB.
+  `werift/polyfill`'s bundle imports it at the top for its media registers,
+  which a data channel never uses. multicast-dns loads too (with dns-packet,
+  `@leichtgewicht/ip-codec` and thunky, 65 KB together), for mDNS candidates.
+- werift itself loads twice: `lib/index.mjs` (2.1 MB, for
+  `RTCDtlsTransport.generateCertificate`) and `lib/polyfill/index.mjs`
+  (2.1 MB), two separate esbuild bundles of the same sources. The polyfill
+  bundle doesn't export `RTCDtlsTransport`, so a wrapper that needs the
+  static imports both.
+
+The bundle: esbuild bundles `src/rtc.ts` for Node to 2.8 MB (650 KB gzipped),
+1.3 MB minified (355 KB gzipped). Tree shaking keeps only 3 KB of mediabunny
+and drops the second werift copy's unused parts; dns-packet is the next
+largest at 61 KB. node-datachannel can't be bundled: it is 0.7 MB of
+JavaScript plus the 8.7 MB native addon for each platform.
+
+Dependencies, walked through pnpm's store:
+
+| Library          | Packages | Installed | Top package on npm                                                                          |
+| ---------------- | -------- | --------- | ------------------------------------------------------------------------------------------- |
+| werift           | 11       | 30.1 MB   | MIT, 1 maintainer, 248 versions since 2020-08; 25 in the last year, median 5.5 days apart   |
+| node-datachannel | 3        | 9.4 MB    | MPL 2.0, 1 maintainer, 96 versions since 2020-07; 13 in the last year, median 28 days apart |
+
+- werift is 17.9 MB of it (CommonJS output, source maps and three ESM
+  bundles) and mediabunny 11.9 MB; mediabunny has 1 maintainer and published
+  122 versions in the last year, a median of 2 days apart. The rest is
+  `buffer`, `base64-js`, `ieee754`, multicast-dns and its three, and two
+  `@types` packages mediabunny lists as dependencies.
+- Licenses: MIT, except mediabunny (MPL-2.0, as node-datachannel) and
+  ieee754 (BSD-3-Clause). werift ships `THIRD_PARTY_LICENSES_LIBWEBRTC.txt`:
+  parts are ported from libwebrtc (BSD-style with a patent grant).
+- Every dependency is plain JavaScript with no install script; the install
+  is the same on every platform.
+
+The crypto, read in werift 0.29.3's `lib/` (tsc's CommonJS output of the
+sources its `.mjs` bundles are built from; paths below are under `lib/`):
+
+- Every primitive is `node:crypto`, so OpenSSL: AES-128-GCM records
+  (`createCipheriv`, `dtls/src/cipher/suites/aead.js`,
+  `dtls/src/cipher/tls13/aead.js`), P-256 ECDH (`createECDH`,
+  `dtls/src/cipher/ec.js`), X25519 (`generateKeyPairSync`, `diffieHellman`,
+  `dtls/src/cipher/namedCurve.js`, `prf.js`), ECDSA and RSA signatures
+  (`sign`, `createSign`, `createVerify`), HMAC and SHA-256, `randomBytes`
+  (`dtls/src/handshake/random.js`, ICE credentials in `ice/src/helper.js`)
+  and `timingSafeEqual` for Finished, cookies and STUN integrity. The script
+  lists all 44 files that import `node:crypto`.
+- No JavaScript crypto library is installed or vendored: none of `@noble`,
+  `elliptic`, `aes-js`, `node-forge`, `@peculiar`, `asn1js`, `pkijs`,
+  `tweetnacl`, `@fidm`, `bn.js` or `jsrsasign` in the tree, and no AES, GHASH
+  or curve arithmetic in werift's own files. `Math.random` is used only for
+  timer jitter and a test-only loss simulation.
+- Written in werift's own JavaScript on top of those primitives: the whole
+  DTLS state machine, record layer, replay window and handshake parsing
+  (`dtls/src/`); the TLS 1.2 PRF and extended master secret over `createHmac`
+  (`dtls/src/cipher/prf.js`); HKDF-Extract and HKDF-Expand-Label for
+  DTLS 1.3, composed over `createHmac` rather than `hkdfSync`
+  (`dtls/src/cipher/tls13/hkdf.js`); each record's AEAD nonce (salt, then
+  epoch and sequence number) and additional data, so a nonce is unique only
+  while the record layer never reuses a sequence number in an epoch; the DER
+  encoding of its certificate (`dtls/src/context/certificate.js`,
+  `common/src/asn1.js`; parsing is `X509Certificate`); STUN
+  MESSAGE-INTEGRITY and the SCTP cookie HMAC (`ice-server/src/stun/message.js`,
+  `sctp/src/sctp.js`). That is the same work libdatachannel does in C++ on
+  OpenSSL or GnuTLS, now in a younger codebase with one maintainer.
+- DTLS versions: 1.2 and 1.3 (`dtls/src/version.js`). With no
+  `dtls.protocolVersions` (the default, `webrtc/src/api/peerConfig.js`) it
+  speaks 1.2 only.
+- Cipher suites: `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` and
+  `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` for 1.2, `TLS_AES_128_GCM_SHA256`
+  for 1.3, nothing else; curves x25519 and secp256r1
+  (`dtls/src/cipher/const.js`).
+- The certificate: a new ECDSA P-256 key, a v3 certificate with no
+  extensions, valid 10 years, subject `C=AU, ST=Some-State, O=Internet
+  Widgits Pty Ltd`, a random 8-byte serial, signed ecdsa-with-SHA256
+  (`dtls/src/context/cipher.js` `createSelfSignedCertificateWithKey`). The
+  polyfill makes one per connection (`webrtc/src/transport/dtls.js`).
+- The peer: its certificate must match an `a=fingerprint` of the strongest
+  algorithm the remote SDP lists, sha-512 down to sha-1
+  (`webrtc/src/transport/dtls-fingerprint.js`), checked in the handshake
+  through the socket's `verifyRemoteCertificate`
+  (`webrtc/src/transport/dtls.js`, `dtls/src/client.js`, `server.js`). The
+  handshake's ServerKeyExchange and CertificateVerify signatures are verified
+  with the certificate's key and Finished with `timingSafeEqual`
+  (`dtls/src/cipher/signature12.js`). The certificate's own self-signature
+  isn't checked, as in browsers: the fingerprint binds it. The wrong
+  fingerprint test in `src/rtc.test.ts` shows the check refusing.
+
+What Chromium negotiates, from its `getStats` transport, for a 1 MiB transfer
+from Node with host candidates:
+
+| Sender                                     | DTLS | Cipher                                    |
+| ------------------------------------------ | ---- | ----------------------------------------- |
+| werift (default)                           | 1.2  | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` |
+| werift, `protocolVersions: ["1.3", "1.2"]` | 1.3  | `TLS_AES_128_GCM_SHA256`                  |
+| node-datachannel                           | 1.2  | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` |
+
+werift reports the same version and cipher in its own stats;
+node-datachannel's stats have neither. Chromium 159 takes DTLS 1.3 when
+werift offers it.
+
+Several STUN and TURN servers: werift 0.29.3 uses every STUN and every TURN
+URL of every `iceServers` entry (`webrtc/src/utils.js` `parseIceServers`,
+`ice/src/candidateGatherer.js`), not only the first of each, as an earlier
+note here said. Checked with coturn: werift to werift, relay only, with a
+dead TURN URL (a free port with nothing on it) before the live one, as two
+entries or as two URLs of one entry, connected through the live relay every
+time. But it took 12.9 s, against 0.4 s with the live URL alone: the relay
+candidate comes out in a few milliseconds, but `setLocalDescription()` waits
+for the whole gathering (`webrtc/src/peerConnection.js`, `await
+this.gatherCandidates()`), 6.4 s for the dead UDP allocation to give up, on
+each side. A browser resolves it at once and trickles. fidant.se hands its
+relay as three URLs (`apps/server/relays.json`: STUN, TURN over UDP and TURN
+over TLS on 443), so on a network that drops UDP, werift's offer, and each
+restart's, would wait for the UDP ones to time out first.

@@ -20,6 +20,8 @@ export type Remote = {
   cpuSeconds: () => Promise<number | undefined>;
   /** The receiver's selected pair, where it can be read (the page). */
   selected?: () => Promise<Selected | undefined>;
+  /** The receiver's DTLS version and cipher, where they can be read (the page). */
+  transport?: () => Promise<Dtls | undefined>;
   close: () => Promise<void>;
 };
 
@@ -48,6 +50,28 @@ export async function selectedPair(pc: RTCPeerConnection): Promise<Selected | un
           relayProtocol: local?.relayProtocol,
         },
         remote: { type: remote?.candidateType, family: family(remote?.address) },
+      };
+    }
+  }
+  return undefined;
+}
+
+export type Dtls = {
+  tlsVersion?: string;
+  dtlsCipher?: string;
+  dtlsRole?: string;
+  dtlsState?: string;
+};
+
+/** The DTLS fields of `pc`'s transport stats. Self-contained, so the page runs it too. */
+export async function transportStats(pc: RTCPeerConnection): Promise<Dtls | undefined> {
+  for (const entry of (await pc.getStats()).values()) {
+    if (entry.type === "transport") {
+      return {
+        tlsVersion: entry.tlsVersion,
+        dtlsCipher: entry.dtlsCipher,
+        dtlsRole: entry.dtlsRole,
+        dtlsState: entry.dtlsState,
       };
     }
   }
@@ -171,6 +195,8 @@ export async function chromiumRemote(
     cpuSeconds: chromiumCpuSeconds,
     selected: () =>
       page.evaluate(`(${selectedPair.toString()})(window.__pc)`) as Promise<Selected | undefined>,
+    transport: () =>
+      page.evaluate(`(${transportStats.toString()})(window.__pc)`) as Promise<Dtls | undefined>,
     close: () => page.close(),
   };
 }

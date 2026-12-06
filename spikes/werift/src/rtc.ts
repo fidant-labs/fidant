@@ -15,8 +15,10 @@
 // - iceUseDefaultStunServer: werift falls back to stun.l.google.com when
 //   iceServers has no STUN URL. A browser doesn't, and the command must run
 //   offline and reach only the servers fidant.se hands it, so it is off.
-// - werift's ICE agent uses only the first STUN and the first TURN server of
-//   iceServers (see its setConfiguration). fidant.se hands one of each.
+// - Not filled: werift's setLocalDescription() resolves only once gathering
+//   ends (webrtc/src/peerConnection.js), so an unreachable STUN or TURN URL
+//   holds it until that server times out. werift uses every STUN and TURN URL
+//   of iceServers (webrtc/src/utils.js parseIceServers); supply.ts measures it.
 
 import { RTCDtlsTransport } from "werift";
 import { createPolyfillRTCPeerConnection } from "werift/polyfill";
