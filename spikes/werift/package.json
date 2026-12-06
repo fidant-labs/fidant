@@ -5,6 +5,7 @@
   "scripts": {
     "bench": "node src/bench.ts",
     "restart": "node src/restart.ts",
+    "turn": "node src/turn.ts",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test \"src/**/*.test.ts\""
   },

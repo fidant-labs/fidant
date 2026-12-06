@@ -18,8 +18,41 @@ export type Remote = {
   post: (signal: Signal) => Promise<void>;
   onSignal: (handle: (signal: Signal) => void) => void;
   cpuSeconds: () => Promise<number | undefined>;
+  /** The receiver's selected pair, where it can be read (the page). */
+  selected?: () => Promise<Selected | undefined>;
   close: () => Promise<void>;
 };
+
+export type Selected = {
+  local: { type?: string; family: string; relayProtocol?: string };
+  remote: { type?: string; family: string };
+};
+
+/**
+ * The selected candidate pair of `pc`: candidate types, address families and the local relay's
+ * protocol, never addresses, as they are this machine's and the results are committed.
+ * Self-contained, so the page runs it too.
+ */
+export async function selectedPair(pc: RTCPeerConnection): Promise<Selected | undefined> {
+  const stats = await pc.getStats();
+  for (const entry of stats.values()) {
+    if (entry.type === "transport" && entry.selectedCandidatePairId) {
+      const pair = stats.get(entry.selectedCandidatePairId);
+      const local = stats.get(pair?.localCandidateId);
+      const remote = stats.get(pair?.remoteCandidateId);
+      const family = (address?: string) => (address?.includes(":") ? "IPv6" : "IPv4");
+      return {
+        local: {
+          type: local?.candidateType,
+          family: family(local?.address),
+          relayProtocol: local?.relayProtocol,
+        },
+        remote: { type: remote?.candidateType, family: family(remote?.address) },
+      };
+    }
+  }
+  return undefined;
+}
 
 /** What the page saw, sent with "done". Times are epoch ms. */
 export type PageReport = {
@@ -50,14 +83,15 @@ async function chromiumCpuSeconds(): Promise<number> {
 }
 
 /** The receiver in the page: the same as receiver.ts, without process.cpuUsage. */
-function pageReceiver(): void {
+function pageReceiver(config: RTCConfiguration): void {
   const GAP_LOG_MS = 100;
   const w = window as unknown as {
     __signal: (signal: unknown) => void;
     __onSignal: (signal: { type: string; [key: string]: unknown }) => Promise<void>;
   };
   const now = () => performance.timeOrigin + performance.now();
-  const pc = new RTCPeerConnection({ iceServers: [] });
+  const pc = new RTCPeerConnection(config);
+  (window as unknown as { __pc: RTCPeerConnection }).__pc = pc;
   let expected = Number.POSITIVE_INFINITY;
   let received = 0;
   let last = 0;
@@ -116,11 +150,14 @@ function pageReceiver(): void {
   };
 }
 
-export async function chromiumRemote(browser: Browser): Promise<Remote> {
+export async function chromiumRemote(
+  browser: Browser,
+  config: RTCConfiguration = { iceServers: [] },
+): Promise<Remote> {
   const page: Page = await browser.newPage();
   let handler: (signal: Signal) => void = () => {};
   await page.exposeFunction("__signal", (signal: Signal) => handler(signal));
-  await page.evaluate(pageReceiver);
+  await page.evaluate(pageReceiver, config);
   return {
     post: async (signal) => {
       await page.evaluate(
@@ -132,6 +169,8 @@ export async function chromiumRemote(browser: Browser): Promise<Remote> {
       handler = handle;
     },
     cpuSeconds: chromiumCpuSeconds,
+    selected: () =>
+      page.evaluate(`(${selectedPair.toString()})(window.__pc)`) as Promise<Selected | undefined>,
     close: () => page.close(),
   };
 }

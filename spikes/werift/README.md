@@ -152,3 +152,68 @@ Not done here:
   before the restart. With host candidates on one machine there is no
   interface to drop without root or a packet filter, so the restart here
   replaces a route that still works.
+
+## TURN
+
+`src/turn.ts` starts a local coturn (`turnserver`, 4.19.2) on 127.0.0.1 with
+the e2e stack's config, which is production's relay config
+(`coturnConfig` in `apps/e2e/src/stack/coturn.ts`), a secret made per run,
+credentials minted as the server mints them (`iceServersFor` in
+`apps/server/src/turn.ts`) and a self-signed certificate made per run for
+TLS. This user may not bind port 443, so TLS ran on a free port. coturn's log
+goes to `.runs/`, which is not committed. Each case sends 100 MiB from werift,
+paced as the bench sends, to werift in a forked Node process or to headless
+Chromium, both sides with `iceTransportPolicy: "relay"` and the case's one
+TURN URL. Chromium trusts the certificate by its public key
+(`--ignore-certificate-errors-spki-list`, as `apps/e2e/playwright.config.ts`
+does), werift through its own `turnTlsOptions: { ca }`, which it hands to
+Node's `tls.connect`.
+
+```sh
+pnpm --filter @fidant/spike-werift turn --mib 100 --runs 3 --out results/<date>-turn.json
+```
+
+`results/2026-12-06-turn.json`, same machine and versions as above, load
+average 12–26 on 12 cores. Median of 3 runs, range in brackets; speed in
+MiB/s, CPU in seconds:
+
+| Sender → receiver | TURN URL              | MiB/s            | Sender CPU | Receiver CPU |
+| ----------------- | --------------------- | ---------------- | ---------- | ------------ |
+| werift → werift   | `turn:` (UDP)         | 22.5 (21.6–25.0) | 4.0        | 3.8          |
+| werift → Chromium | `turn:` (UDP)         | 23.2 (12.6–29.0) | 3.7        | 6.5          |
+| werift → werift   | `turn:?transport=tcp` | 10.5 (6.8–12.4)  | 3.6        | 3.6          |
+| werift → Chromium | `turn:?transport=tcp` | 18.0 (15.1–49.3) | 3.1        | 6.1          |
+| werift → werift   | `turns:` (TLS)        | 26.9 (25.4–27.3) | 3.3        | 3.2          |
+| werift → Chromium | `turns:` (TLS)        | 20.4 (18.7–23.4) | 3.8        | 7.4          |
+
+- Every case connected relay to relay on IPv4 on both sides, and every byte
+  arrived. Chromium's stats name the relay protocol it used (`udp`, `tcp`,
+  `tls`, matching the URL); werift's stats have no `relayProtocol`.
+- The TCP runs met the highest load of the run (17–25), so their spread says
+  more about the machine than about TCP.
+
+The certificate: werift to Chromium over `turns:` with no trust given to
+werift, while Chromium trusts the certificate, opened no channel in 30 s. The
+same case with `turnTlsOptions.ca` opened every time. werift's TLS transport
+calls `tls.connect({ ...turnTlsOptions, host, port })`, so Node's defaults
+apply: the chain is verified and the name is checked against the URL's host
+(the host name, not an address werift resolved; an alternate server from a
+300 redirect is checked against the configured name). So werift refuses a
+TURN server it can't verify, as a browser does.
+
+The fallback, the form a command would use when the direct path fails: werift
+and Chromium connect on host candidates, werift calls `setConfiguration` with
+the TURN server (`turn:`, UDP) and `iceTransportPolicy: "relay"`, then
+`restartIce` and a new offer, and then sends 100 MiB on the same channel.
+The page has the TURN server from the start with policy `"all"`, as a
+recipient the server handed it to would; coturn denies private peers
+(production's `denied-peer-ip`), so werift's relay reaches Chromium only
+through Chromium's loopback mapping on the same coturn.
+
+- werift accepted the changed policy (`getConfiguration()` reads `"relay"`
+  after it; no error).
+- werift's selected pair became relay (local) to server-reflexive (Chromium)
+  65–284 ms after `restartIce`, and its connection was `connected` again
+  10–15 ms later. Chromium ended on server-reflexive to werift's relay.
+- The channel stayed open and carried all 100 MiB after the restart, in all 3
+  runs, at 5.8–8.7 MiB/s, slower than relay to relay; not looked into.

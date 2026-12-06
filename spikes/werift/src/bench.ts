@@ -42,8 +42,11 @@ type Result = {
   failed?: string;
 };
 
-function nodeRemote(impl: Impl): Remote {
-  const child: ChildProcess = fork(new URL("./receiver.ts", import.meta.url), [impl]);
+export function nodeRemote(impl: Impl, config: RTCConfiguration = { iceServers: [] }): Remote {
+  const child: ChildProcess = fork(new URL("./receiver.ts", import.meta.url), [
+    impl,
+    JSON.stringify(config),
+  ]);
   return {
     post: async (signal) => void child.send(signal),
     onSignal: (handle) => child.on("message", (signal: Signal) => handle(signal)),
@@ -52,22 +55,34 @@ function nodeRemote(impl: Impl): Remote {
   };
 }
 
-async function sendOnce(
+/** What `opened` gets: the connection, and a new offer that resolves once its answer is applied. */
+export type Opened = { pc: RTCPeerConnection; offer: () => Promise<void> };
+
+/**
+ * One transfer of `bytes` on a new connection made with `config`. `opened`, if given, runs once
+ * the channel is open and before the first send (turn.ts reads the selected pair and restarts
+ * there); what it returns is merged into the result.
+ */
+export async function sendOnce(
   impl: Impl,
   remote: Remote,
   bytes: number,
+  config: RTCConfiguration = { iceServers: [] },
+  opened?: (connection: Opened) => Promise<object>,
 ): Promise<Omit<Result, "sizeMiB" | "run">> {
-  const pc = new (rtcFor(impl))({ iceServers: [] });
+  const pc = new (rtcFor(impl))(config);
   const channel = pc.createDataChannel("fidant", { ordered: true });
   channel.binaryType = "arraybuffer";
   let done: (signal: Extract<Signal, { type: "done" }>) => void = () => {};
   const finished = new Promise<Extract<Signal, { type: "done" }>>((resolve) => {
     done = resolve;
   });
+  let answered: () => void = () => {};
   remote.onSignal(
     serial(async (signal: Signal) => {
       if (signal.type === "sdp") {
         await pc.setRemoteDescription(signal.sdp);
+        answered();
       } else if (signal.type === "candidate") {
         await pc.addIceCandidate(signal.candidate);
       } else if (signal.type === "done") {
@@ -75,8 +90,8 @@ async function sendOnce(
       }
     }),
   );
-  // Candidates wait until the offer has gone, as the receiver needs it first.
-  const early: RTCIceCandidateInit[] = [];
+  // Candidates wait until their offer has gone, as the receiver needs it first.
+  let early: RTCIceCandidateInit[] = [];
   let offered = false;
   pc.onicecandidate = (event) => {
     if (event.candidate) {
@@ -88,22 +103,32 @@ async function sendOnce(
       }
     }
   };
-  const opened = new Promise<void>((resolve) => channel.addEventListener("open", () => resolve()));
-  let stop = false;
-  try {
-    await remote.post({ type: "expect", bytes });
+  const offer = async () => {
+    offered = false;
+    early = [];
+    const answer = new Promise<void>((resolve) => {
+      answered = resolve;
+    });
     await pc.setLocalDescription();
     await remote.post({ type: "sdp", sdp: { type: "offer", sdp: pc.localDescription?.sdp ?? "" } });
     offered = true;
     for (const candidate of early) {
       await remote.post({ type: "candidate", candidate });
     }
+    await answer;
+  };
+  const open = new Promise<void>((resolve) => channel.addEventListener("open", () => resolve()));
+  let stop = false;
+  try {
+    await remote.post({ type: "expect", bytes });
+    await offer();
     await Promise.race([
-      opened,
+      open,
       new Promise((_, reject) =>
         setTimeout(() => reject(new Error("no channel in 30 s")), 30_000).unref(),
       ),
     ]);
+    const extra = (await opened?.({ pc, offer })) ?? {};
 
     const chunkBytes = Math.min(
       MAX_CHUNK_BYTES,
@@ -137,11 +162,12 @@ async function sendOnce(
     const senderCpu = process.cpuUsage(cpu);
     if (outcome === "capped") {
       stop = true;
-      return { chunkBytes, failed: `stopped after ${RUN_CAP_MS / 60000} min` };
+      return { ...extra, chunkBytes, failed: `stopped after ${RUN_CAP_MS / 60000} min` };
     }
     await sending;
     const after = await remote.cpuSeconds();
     return {
+      ...extra,
       seconds: round(seconds),
       mbPerSecond: round(bytes / MiB / seconds),
       senderCpuSeconds: round((senderCpu.user + senderCpu.system) / 1e6),
@@ -234,6 +260,8 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
-// The forked receiver and Playwright keep handles; the bench is done.
-process.exit(0);
+if (import.meta.main) {
+  await main();
+  // The forked receiver and Playwright keep handles; the bench is done.
+  process.exit(0);
+}

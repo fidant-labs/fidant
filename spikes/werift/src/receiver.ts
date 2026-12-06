@@ -30,8 +30,12 @@ export function serial<T>(handle: (message: T) => Promise<void>): (message: T) =
   };
 }
 
-function receive(impl: Impl, send: (signal: Signal) => void): (signal: Signal) => void {
-  const pc = new (rtcFor(impl))({ iceServers: [] });
+function receive(
+  impl: Impl,
+  config: RTCConfiguration,
+  send: (signal: Signal) => void,
+): (signal: Signal) => void {
+  const pc = new (rtcFor(impl))(config);
   let expected = Number.POSITIVE_INFINITY;
   let received = 0;
   let cpuStart: NodeJS.CpuUsage | undefined;
@@ -83,6 +87,8 @@ function receive(impl: Impl, send: (signal: Signal) => void): (signal: Signal) =
 
 if (import.meta.main && process.send) {
   const impl = process.argv[2] as Impl;
-  const handle = receive(impl, (signal) => process.send?.(signal));
+  // The bench's {iceServers: []}, or turn.ts's TURN server and policy.
+  const config = JSON.parse(process.argv[3] ?? '{"iceServers":[]}') as RTCConfiguration;
+  const handle = receive(impl, config, (signal) => process.send?.(signal));
   process.on("message", (signal: Signal) => handle(signal));
 }
