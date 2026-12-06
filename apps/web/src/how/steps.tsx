@@ -9,7 +9,7 @@ import type { Lang } from "../i18n/language.ts";
 import type { Section } from "../i18n/site-en.ts";
 import { glossaryText, protectText, technicalText, tracesText } from "../i18n/texts.ts";
 import { SectionLink } from "../ui.tsx";
-import { type ArtId, Drawing, DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
+import { DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
 import type { Block } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";
 
@@ -89,7 +89,7 @@ function Frames({ body }: { body: readonly string[] }) {
   );
 }
 
-/** The id and heading of each section that Detail renders for a step, in page order, for the menu. */
+/** The id and heading of each section that Detail renders for a step or Details page, in page order, for the menu. */
 export function detailHeadings(
   blocks: ReadonlyArray<Block>,
   technical: Technical,
@@ -155,7 +155,7 @@ export function FullText({
   );
 }
 
-/** The technical sections that explain one /how step. */
+/** The blocks of one /how step or Details page. */
 export function Detail({ blocks }: { blocks: ReadonlyArray<Block> }) {
   const { lang } = useI18n();
   const technical = technicalText(lang);

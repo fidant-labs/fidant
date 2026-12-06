@@ -5,9 +5,9 @@ import type { Technical } from "../i18n/en.ts";
 import type { ArtId } from "./Drawing.tsx";
 
 /**
- * A piece of a step's detail: a text section, with a drawing unless the step's own drawing already
- * shows it; a group of mode cards (each drawn with the drawing of the same name); a table; or the
- * word list.
+ * A piece of a step's or a Details page's content: a text section with an optional drawing (every
+ * section on a step page has its own, which step-list.test.ts checks), the risk table, the word
+ * list, or the trace explorer.
  */
 export type Block =
   | {
@@ -139,7 +139,7 @@ export function howStep(path: string): Step | undefined {
 
 /**
  * The Details pages: the full technical text of the sections that the step pages only summarise
- * as lists. English URL slug (the Swedish one is in SWEDISH_PATHS), the sections in order, and a drawing for each.
+ * as lists. English URL slug (the Swedish one is in SWEDISH_PATHS), each page's blocks in order (a section may have a drawing).
  */
 export const DETAILS = [
   { slug: "tech", detail: [{ glossary: true }] },

@@ -8,7 +8,7 @@ import { display, Link, SECRET_HREF } from "../ui.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
 import { DETAILS, type DetailPage, DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
-import { Detail, detailHeadings, FullText } from "./steps.tsx";
+import { Detail, detailHeadings } from "./steps.tsx";
 
 const link = "rounded-sm font-medium underline underline-offset-4";
 
