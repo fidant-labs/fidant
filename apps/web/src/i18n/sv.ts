@@ -21,6 +21,43 @@ export const sv: { technical: Technical } = {
           "Namnet som avsändaren ger sig själv kontrolleras inte. När filen eller hemligheten har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
         ],
       },
+      connFind: {
+        heading: "Så hittar de varandra",
+        items: [
+          "Din sida berättar för vår server vilka länkar den väntar på.",
+          "När mottagaren öppnar sin länk frågar deras sida vår server efter den länken.",
+          "Vår server kopplar ihop en mottagarsida i taget med en länk och säger till båda sidorna.",
+        ],
+        body: [],
+      },
+      connMessages: {
+        heading: "Vad vår server skickar vidare",
+        items: [
+          "De två webbläsarna kommer överens om hur de ska ansluta genom några små meddelanden som vår server skickar vidare.",
+          "Meddelandena är låsta med en nyckel från länken, så vår server kan inte läsa eller ändra dem.",
+          "Det hindrar också vår server från att ställa sig mellan de två webbläsarna.",
+        ],
+        body: [],
+      },
+      connNumber: {
+        heading: "Kontrollnumret",
+        items: [
+          "Om du slår på det visar båda skärmarna sex siffror.",
+          "Mottagaren läser upp sina, och du kontrollerar att de stämmer med dina.",
+          "Om någon satt mellan de två webbläsarna skulle numren skilja sig.",
+          "Ingenting om filen skickas förrän ni båda har sagt att numren stämmer.",
+        ],
+        body: [],
+      },
+      connDrop: {
+        heading: "Om anslutningen bryts",
+        items: [
+          "Båda sidorna ansluter till vår server igen av sig själva.",
+          "Om vägen mellan webbläsarna bryts letar de efter en ny och fortsätter där de var.",
+          "Om ingen väg kommer tillbaka inom 30 sekunder fortsätter Försök igen nedladdningen av en fil.",
+        ],
+        body: [],
+      },
       linkParts: {
         heading: "Det här finns i länken",
         items: [
@@ -158,6 +195,16 @@ export const sv: { technical: Technical } = {
           "Om anslutningen till vår server bryts försöker båda sidorna ansluta igen av sig själva. Avsändarens sida anmäler sina länkar på nytt. En mottagare som ännu höll på att ansluta försöker igen några gånger innan den ger upp. Under den första minuten efter att vår server har startat ber den en mottagare vars länk den ännu inte känner till att vänta. Då fortsätter mottagaren försöka medan avsändarens sida anmäler länken igen. En överföring som redan har börjat behöver inte vår server och fortsätter, så länge vägen mellan webbläsarna håller.",
           "Om vägen mellan de två webbläsarna bryts medan deras anslutning är öppen försöker sidorna få tillbaka en väg utan att börja om. Mottagarens sida skickar sin anslutningsbegäran till vår server igen, och servern ger båda sidorna uppgifterna för uppkopplingen på nytt. Avsändarens webbläsare söker sedan en väg igen på samma anslutning, med ett nytt erbjudande och svar, krypterade precis som de första och kontrollerade mot samma två certifikat. Nycklarna och kontrollnumret är desamma, och överföringen fortsätter där den stannade, utan något klick. Det här lägger aldrig till reläet på en anslutning som inte redan använde det. Om ingen väg kommer tillbaka inom 30 sekunder slutar försöket som en bruten anslutning, och Försök igen fortsätter nedladdningen av en fil. Det kräver att båda sidorna är anslutna till vår server. Ett byte av nätverk kan också bryta en sidas anslutning till vår server. När webbläsarnas anslutning har öppnats ger vår server varje sida ett slumpmässigt värde, och en sida vars anslutning till vår server bryts ansluter igen och tar tillbaka sin plats i överföringen med det. Vår server håller kvar platsen i upp till 30 sekunder efter att en anslutning brutits utan att stängas, och en sida som stängs släpper den direkt. Om sidan inte kommer tillbaka i tid slutar överföringen som en bruten anslutning. Den upprepade anslutningsbegäran visar vår server att överföringens anslutning bröts, och när. En sida som tar tillbaka sin plats visar den att sidans nya IP-adress hör till samma överföring. Vi har bara testat återställningen i Chromium, med en väg som var bruten i ungefär 6 till 8 sekunder. Firefox och Safari är otestade. Att ta tillbaka en plats har vi testat med en anslutning som bröts inne i webbläsaren, och i Chromium med en sida vars offentliga IP-adress byttes bakom en simulerad hemrouter mitt i en överföring. Ett riktigt byte av nätverk, till exempel från wifi till mobildata, är otestat.",
           "Det första meddelandet som varje webbläsare skickar för uppkopplingen anger vilken version av överföringsformatet sidan använder. Om versionerna skiljer sig kopplas webbläsarna inte ihop och ingenting om filen skickas. Sidor som har den här kontrollen säger då vilken av dem som behöver laddas om. Alla sidor i samma utgåva skickar samma version, så versionen avslöjar ingenting om överföringen.",
+        ],
+        subheads: [
+          "Så kopplas sidorna ihop",
+          "Meddelandena för uppkopplingen",
+          "",
+          "Kontrollnumret",
+          "",
+          "Om anslutningen till vår server bryts",
+          "Om vägen bryts",
+          "Olika versioner",
         ],
       },
       layers: {
@@ -484,6 +531,10 @@ export const sv: { technical: Technical } = {
         secret: "Dela en hemlighet",
       },
       detailPages: {
+        connecting: {
+          title: "Så kopplas webbläsarna ihop",
+          lede: "Hur vår server kopplar ihop de två sidorna, varför den inte kan läsa eller ändra deras meddelanden, hur kontrollnumret fungerar och vad som händer när en anslutning bryts.",
+        },
         recipients: {
           title: "Länkar och mottagare",
           lede: "Vad en länk består av, vad som ser vilken del av den, och när en länk kan öppnas igen eller är förbrukad.",

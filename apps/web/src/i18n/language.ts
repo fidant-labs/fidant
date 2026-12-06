@@ -50,6 +50,7 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/how/sharing-secrets": "/hur/dela-hemligheter",
   "/how/keys": "/hur/nycklar",
   "/how/recipients": "/hur/mottagare",
+  "/how/connecting": "/hur/uppkoppling",
   "/how/slack": "/hur/slack",
   "/how/cli": "/hur/cli",
   "/how/file": "/hur/filen",

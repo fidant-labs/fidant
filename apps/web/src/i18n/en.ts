@@ -22,6 +22,43 @@ export const en = {
           "The name the sender gives itself isn't verified. Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
         ],
       },
+      connFind: {
+        heading: "Finding each other",
+        items: [
+          "Your page tells our server which links it is waiting on.",
+          "When the recipient opens their link, their page asks our server for that link.",
+          "Our server pairs one recipient page with a link at a time, and tells both pages.",
+        ],
+        body: [],
+      },
+      connMessages: {
+        heading: "What our server passes on",
+        items: [
+          "The two browsers agree how to connect through a few small messages that our server passes on.",
+          "Those messages are locked with a key from the link, so our server can't read or change them.",
+          "That also keeps our server from putting itself between the two browsers.",
+        ],
+        body: [],
+      },
+      connNumber: {
+        heading: "The safety number",
+        items: [
+          "If you turn it on, both screens show six digits.",
+          "The recipient reads theirs aloud, and you check that it matches yours.",
+          "If someone sat between the two browsers, the numbers would differ.",
+          "Nothing about the file is sent until both of you have said the numbers match.",
+        ],
+        body: [],
+      },
+      connDrop: {
+        heading: "If the connection drops",
+        items: [
+          "Both pages connect to our server again by themselves.",
+          "If the route between the browsers drops, they look for a new one and carry on where they stopped.",
+          "If no route comes back within 30 seconds, Try again continues a file's download.",
+        ],
+        body: [],
+      },
       linkParts: {
         heading: "What's in the link",
         items: [
@@ -159,6 +196,16 @@ export const en = {
           "If the connection to our server drops, both pages try to reconnect by themselves. The sender's page registers its links again. A recipient who was still connecting tries again a few times before giving up. For a minute after our server starts, it tells a recipient whose link it doesn't know yet to wait. So the recipient keeps trying while the sender's page registers the link again. A transfer that has already started doesn't need our server and carries on, as long as the route between the browsers holds.",
           "If the route between the two browsers drops while their connection is open, the pages try to get one back without starting over. The recipient's page sends its join to our server again, and the server gives both pages the connection details again. The sender's browser then looks for a route again on the same connection, with a new offer and answer, encrypted like the first and checked against the same two certificates. The keys and the safety number stay the same, and the transfer goes on where it stopped, with no click. This never adds the relay to a connection that didn't already use it. If no route comes back within 30 seconds, the attempt ends as a lost connection, and Try again continues a file's download. It needs both pages' connections to our server. A change of network can break a page's connection to our server too. Once the browsers' connection has opened, our server gives each page a random token, and a page whose connection to our server drops connects again and uses its token to take its place in the transfer back. Our server keeps that place for up to 30 seconds after a connection drops without closing, and a page that closes frees it at once. If the page doesn't come back in time, the transfer ends as a lost connection. The repeated join shows our server that this transfer's connection dropped, and when. A page that takes its place back shows it that its new IP address belongs to the same transfer. We have tested the recovery only in Chromium, with a route cut for about 6 to 8 seconds; Firefox and Safari are untested. We have tested taking a place back with a connection cut inside the browser, and in Chromium with a page whose public IP address changed behind a simulated home router in the middle of a transfer. A real change of network, such as from Wi-Fi to mobile data, is untested.",
           "The first setup message each browser sends says which version of the transfer format its page uses. If the versions differ, the browsers don't connect and nothing about the file is sent. Pages that have this check then say which of the two needs a reload. Every page of a release sends the same version, so the version reveals nothing about the transfer.",
+        ],
+        subheads: [
+          "Pairing the two pages",
+          "The setup messages",
+          "",
+          "The safety number",
+          "",
+          "If the connection to our server drops",
+          "If the route drops",
+          "Different versions",
         ],
       },
       layers: {
@@ -489,6 +536,10 @@ export const en = {
       },
       /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
+        connecting: {
+          title: "Connecting the browsers",
+          lede: "How our server pairs the two pages, why it can't read or change their setup messages, how the safety number works, and what happens when a connection drops.",
+        },
         recipients: {
           title: "Links and recipients",
           lede: "What a link is made of, what sees which part of it, and when a link can be opened again or is used up.",

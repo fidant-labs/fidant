@@ -39,7 +39,10 @@ export const STEPS = [
     id: "secret",
     slug: "secret",
     art: "secret",
-    detail: [{ section: "onComputerSecret", art: "keys" }, { section: "sentSecret" }],
+    detail: [
+      { section: "onComputerSecret", art: "keys" },
+      { section: "sentSecret", art: "padding" },
+    ],
     more: ["sharing-secrets"],
   },
   {
@@ -47,7 +50,7 @@ export const STEPS = [
     slug: "encryption",
     art: "layers",
     detail: [
-      { section: "encLocks" },
+      { section: "encLocks", art: "locks" },
       { section: "encKey", art: "keys" },
       { section: "encChanged", art: "frames" },
     ],
@@ -58,13 +61,24 @@ export const STEPS = [
     slug: "link",
     art: "link",
     detail: [
-      { section: "linkParts" },
+      { section: "linkParts", art: "linkParts" },
       { section: "linkPerPerson", art: "recipients" },
       { section: "linkWho", art: "keys" },
     ],
     more: ["recipients"],
   },
-  { id: "open", slug: "connect", art: "open", detail: [{ section: "signal", art: "signal" }] },
+  {
+    id: "open",
+    slug: "connect",
+    art: "open",
+    detail: [
+      { section: "connFind", art: "pair" },
+      { section: "connMessages", art: "signal" },
+      { section: "connNumber", art: "number" },
+      { section: "connDrop", art: "reconnect" },
+    ],
+    more: ["connecting"],
+  },
   {
     id: "direct",
     slug: "direct",
@@ -134,6 +148,7 @@ export const DETAILS = [
       { section: "request" },
     ],
   },
+  { slug: "connecting", sections: [{ section: "signal", art: "signal" }] },
   {
     slug: "keys",
     sections: [
