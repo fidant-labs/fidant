@@ -27,6 +27,7 @@ Where the exit codes go:
 - A table in `fidant --help` only, with a pointer from each command: short, but one more command to run.
 - A GNU-style paragraph of three lines in every help, as `grep --help` and `diff --help` end, with `/how/cli` explaining each code.
 - The common codes (0, 1 and 2) in two lines at the end of every help, with a link to `/how/cli`, which explains every code.
+- None in the help, as `git`, `curl` and `gh` do: the documentation, which every help links, lists them.
 
 Where the parity gaps go:
 
@@ -35,14 +36,14 @@ Where the parity gaps go:
 
 ## Decision
 
-Option B, with the common exit codes and a link, and the gaps only in `parity.ts`.
+Option B, with no exit codes in the help, and the gaps only in `parity.ts`.
 
 - The first argument that is no option or option value picks the command: `fidant send <file>`, `fidant send --secret`, `fidant answer <request link> <file>` (or `--secret`) and `fidant browser <file>`. Options may come before it, as with git, and a `send` after `--` or as an option's value is no command. `fidant --help` lists the commands, and `fidant <command> --help` lists that command's options, each with its notes beside it.
 - Anything else is `send`: `fidant <file>` and `fidant --secret` stay as its short form. A file named `send`, `answer` or `browser` is passed as `./send`.
-- The old forms, `--answer <link>` and `--browser` without a command, keep working and are in no help, because released CLIs and the e2e suite use them. They go once the floor (0055) reaches the first release with commands and the specs move to the commands.
+- The old forms, `--answer <link>` and `--browser` without a command, keep working and are in no help, because released CLIs and the e2e suite use them. They go once the floor (0055) reaches the first release with commands and the specs move to the commands (FID-742).
 - Inside a command, `--answer` and `--browser` are refused with exit 2, and so is `--no-open` outside `fidant browser`.
 - A usage error prints the message, the usage lines of the command it was in (or of `fidant`) and one line naming the help to read. It no longer prints the options.
-- Every help ends with the common exit codes, 0, 1 and 2, and a link to `/how/cli`, which explains every code. This amends 0057, which had `fidant --help` list every code.
+- Every help ends with a link to the documentation at `https://fidant.se/how`, whose `/how/cli` explains every exit code. No help lists the codes. This amends 0057, which had `fidant --help` list every code.
 - The parity gaps live only in `apps/cli/src/parity.ts`, each with its issue. `fidant --help` doesn't print them. Records that say `fidant --help` lists a gap (0050, 0054, 0069, 0097) are read as `parity.ts` listing it.
 - The CLI's version goes to 0.5.0 with this change, so that the release with the commands ships with the merge that puts them in the web text.
 - `fidant request`, a request link made by the CLI, is not part of this; FID-741 tracks it.

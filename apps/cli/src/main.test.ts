@@ -94,7 +94,7 @@ test("fidant with nothing to send prints the overview with the usage code", asyn
     assert.equal(result.code, 2, args.join(" "));
     assert.match(
       result.stderr,
-      /^Usage: fidant <command> \[options\]\n[\s\S]*Commands:\n/,
+      /^Sends a file[\s\S]*\nUsage: fidant <command> \[options\]\n[\s\S]*Commands:\n[\s\S]*Examples:\n {2}fidant report\.pdf +Same as fidant send report\.pdf\n/,
       args.join(" "),
     );
     assert.equal(result.stdout, "", args.join(" "));
@@ -155,13 +155,10 @@ test("--version prints the version in package.json and nothing else", async () =
     await readFile(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
   ) as { version: string };
   assert.match(version, /^\d+\.\d+\.\d+$/);
-  for (const flag of ["--version", "-V"]) {
-    const stdout = await new Promise<string>((resolve, reject) => {
-      execFile(process.execPath, [main, flag], { timeout: 5000 }, (error, out) =>
-        error ? reject(error) : resolve(out),
-      );
-    });
-    assert.equal(stdout, `${version}\n`, flag);
+  for (const args of [["--version"], ["-V"], ["send", "-V"], ["answer", "-V"], ["browser", "-V"]]) {
+    const { code, stdout } = await run(args);
+    assert.equal(code, 0, args.join(" "));
+    assert.equal(stdout, `${version}\n`, args.join(" "));
   }
 });
 
@@ -217,14 +214,16 @@ test("--signaling with --browser is refused", async () => {
   assert.match(result.stderr, /--signaling can't be used with fidant browser/);
 });
 
-test("--help lists --signaling", async () => {
-  const result = await new Promise<string>((resolve) => {
-    execFile(process.execPath, [main, "send", "--help"], { timeout: 5000 }, (_error, stdout) =>
-      resolve(stdout),
-    );
-  });
-  assert.match(result, /--signaling <url>/);
-  assert.doesNotMatch(result, /not the pages' list/);
+test("--help lists --signaling, with recipients for send and the requester for answer", async () => {
+  const { stdout: send } = await run(["send", "--help"]);
+  assert.match(
+    send,
+    /--signaling <url> .*\n\s+Links connect only if the recipients' pages use it too\n/,
+  );
+  assert.doesNotMatch(send, /requester|not the pages' list/);
+  const { stdout: answer } = await run(["answer", "--help"]);
+  assert.match(answer, /--signaling <url> .*\n\s+The requester's page must use the same server\n/);
+  assert.doesNotMatch(answer, /recipients' pages/);
 });
 
 test("a file name the send page would refuse is refused before the server is checked", async () => {
@@ -396,15 +395,11 @@ test("--help lists --secret and no longer lists the secret as a gap", async () =
   assert.doesNotMatch(stdout, /no secret text/);
 });
 
-test("every help gives the common exit codes, links the rest and fits in 80 columns", async () => {
+test("every help ends with the documentation link, lists no exit codes and fits in 80 columns", async () => {
   for (const command of [[], ["send"], ["answer"], ["browser"]]) {
     const { stdout } = await run([...command, "--help"]);
-    const status = stdout.slice(stdout.indexOf("Exit status:")).replace(/\s+/g, " ");
-    assert.match(
-      status,
-      /^Exit status: 0 when every recipient got the file, 1 on an error, 2 on a bad option\. Every code: https:\/\/fidant\.se\/how\/cli $/,
-      command.join(" "),
-    );
+    assert.ok(stdout.endsWith("\n\nDocumentation:\n  https://fidant.se/how\n"), command.join(" "));
+    assert.doesNotMatch(stdout, /Exit status/, command.join(" "));
     for (const line of stdout.split("\n")) {
       assert.ok(line.length <= 80, `${command.join(" ")}: ${line}`);
     }
@@ -458,7 +453,7 @@ test("FIDANT_TEST_* settings are ignored by --browser", async () => {
 test("--help names no test setting", async () => {
   for (const command of [[], ["send"], ["answer"], ["browser"]]) {
     const { stdout } = await run([...command, "--help"]);
-    assert.match(stdout, /^Usage: fidant /, command.join(" "));
+    assert.match(stdout, /^(Sends a file[\s\S]*\n)?Usage: fidant /, command.join(" "));
     assert.doesNotMatch(stdout, /FIDANT_TEST|STALL_MS|SETUP_TIMEOUT/i, command.join(" "));
   }
 });

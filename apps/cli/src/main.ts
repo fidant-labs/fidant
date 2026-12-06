@@ -34,9 +34,9 @@ import { waitMilliseconds } from "./wait.ts";
 const WAIT_MINUTES = "10";
 const ANSWER_WAIT_MINUTES = "2";
 
-// The common codes only; /how/cli explains every one (0057, 0104).
-const exitStatus = `Exit status: ${EXIT.delivered} when every recipient got the file, ${EXIT.error} on an error,
-${EXIT.usage} on a bad option. Every code: https://fidant.se/how/cli`;
+// No exit codes here, as with git, curl and gh: the documentation lists every one (0057, 0104).
+const documentation = `Documentation:
+  https://fidant.se/how`;
 
 const commands = ["send", "answer", "browser"] as const;
 type Command = (typeof commands)[number];
@@ -101,15 +101,19 @@ const SIGNALING_HELP = `  --signaling <url>    Signaling server to use, like wss
 const HELP_HELP = "  -h, --help           Show this help";
 
 const helps: Record<Command | "fidant", string> = {
-  fidant: `${synopses.fidant}
-
-Sends a file, or a secret text, straight from this machine to each
+  fidant: `Sends a file, or a secret text, straight from this machine to each
 recipient's browser.
+
+Usage: fidant <command> [options]
 
 Commands:
   send <file>             Send a file, or with --secret a secret text
   answer <link> <file>    Send to the page that made this request link
   browser <file>          Open Fidant's send page with the file chosen
+
+Examples:
+  fidant report.pdf                  Same as fidant send report.pdf
+  fidant send --to Anna report.pdf   Make a link for Anna
 
 fidant <command> --help lists the command's options.
 
@@ -117,7 +121,7 @@ Options:
   -V, --version        Show the version
 ${HELP_HELP}
 
-${exitStatus}`,
+${documentation}`,
   send: `${synopses.send}
 
 Sends the file, or a secret text, to each recipient's browser. In a
@@ -144,7 +148,7 @@ ${SIGNALING_HELP}
                        the menu (default ${WAIT_MINUTES}; at most 35791)
 ${HELP_HELP}
 
-${exitStatus}`,
+${documentation}`,
   answer: `${synopses.answer}
 
 Sends the file, or a secret text, to the page that made the request link
@@ -157,12 +161,13 @@ Options:
   --secret             Send a secret text, piped in or typed at a hidden
                        prompt, never from an argument
 ${ORIGIN_HELP}
-${SIGNALING_HELP}
+  --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
+                       The requester's page must use the same server
   --wait <min>         Minutes to wait for the requester's page (default
                        ${ANSWER_WAIT_MINUTES}; at most 35791)
 ${HELP_HELP}
 
-${exitStatus}`,
+${documentation}`,
   browser: `${synopses.browser}
 
 Opens Fidant's send page with the file chosen, where you pick the
@@ -176,7 +181,7 @@ ${ORIGIN_HELP}
                        (default ${WAIT_MINUTES}; at most 35791)
 ${HELP_HELP}
 
-${exitStatus}`,
+${documentation}`,
 };
 
 /** Stops on a problem that is not the way the CLI was called: a file, a secret, the network. */
@@ -232,7 +237,7 @@ if (command !== undefined && (values.browser || values.answer !== undefined)) {
 if (command === "browser") {
   values.browser = true;
 }
-if (command === "answer" && !values.help) {
+if (command === "answer" && !values.help && !values.version) {
   values.answer =
     positionals.shift() ?? usageError(`name the request link.\n\n${shortUsage(command)}`);
 }
