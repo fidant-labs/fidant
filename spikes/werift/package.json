@@ -1,0 +1,16 @@
+{
+  "name": "@fidant/spike-werift",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11"
+  },
+  "dependencies": {
+    "@fidant/transfer": "workspace:*",
+    "werift": "0.29.3"
+  }
+}
