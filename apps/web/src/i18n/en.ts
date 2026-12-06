@@ -94,6 +94,43 @@ export const en = {
         ],
         subheads: ["On the same network", "Through public addresses"],
       },
+      relWhen: {
+        heading: "When it is used",
+        items: [
+          "Some networks can't connect straight to each other. This is common on mobile data and office networks.",
+          "Then the traffic can go through our TURN relay instead.",
+          "The browsers add the relay when nothing has connected 3 seconds after the recipient answers. A direct route can still win after that.",
+        ],
+        body: [],
+      },
+      relAllow: {
+        heading: "You decide",
+        items: [
+          "The relay is off unless you allow it.",
+          "Tick “Use our relay if needed” before sending to allow it for the whole send.",
+          "Otherwise your page asks you, with a sound, when a link can't connect directly. You can allow it for that one link.",
+          "Your browser enforces the choice itself, whatever our server sends.",
+        ],
+        body: [],
+      },
+      relSees: {
+        heading: "What the relay sees",
+        items: [
+          "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
+          "It never gets the key.",
+          "It sees the IP address of each browser and roughly how much is sent.",
+        ],
+        body: [],
+      },
+      relOff: {
+        heading: "When the month's budget runs out",
+        items: [
+          "Once the estimated cost of the month's relay traffic reaches our budget, the relay and our STUN service switch off.",
+          "They stay off until the month ends, unless we switch them on again sooner.",
+          "Until then, a new transfer connects only where it can without them, for example on the same local network.",
+        ],
+        body: [],
+      },
       linkParts: {
         heading: "What's in the link",
         items: [
@@ -386,21 +423,6 @@ export const en = {
         ],
       },
     } satisfies Record<string, Section>,
-    modes: {
-      route: {
-        heading: "The route the traffic takes",
-        items: {
-          relay: {
-            heading: "Through our relay",
-            body: "When the sender allowed it, the relay is available and nothing has connected 3 seconds after the recipient answers, the browsers add our TURN relay in Stockholm. Unless a direct route still wins, the encrypted traffic then goes through the relay, over UDP or over TLS on port 443. The relay forwards packets it can't decrypt and doesn't store them.",
-          },
-          norelay: {
-            heading: "Relay not allowed",
-            body: "The relay is off unless the sender allows it, for the whole send or for one link when asked. Until then our server gives no relay credentials. A connection with no direct route then waits for the sender to allow the relay if it is available, and fails if not.",
-          },
-        },
-      },
-    },
     how: {
       title: "How it works",
       lede: "What happens to your file, step by step. In short: it is locked on your computer, and only someone with the link can unlock it.",
@@ -563,6 +585,10 @@ export const en = {
       },
       /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
+        relaying: {
+          title: "Using the relay",
+          lede: "When the browsers add our relay, how the sender allows it, what the relay can and can't do, and when it switches off.",
+        },
         routes: {
           title: "Routes",
           lede: "The routes a file can take straight between the two browsers, and what our STUN service learns from them.",

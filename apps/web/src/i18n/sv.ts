@@ -93,6 +93,43 @@ export const sv: { technical: Technical } = {
         ],
         subheads: ["På samma nätverk", "Via offentliga adresser"],
       },
+      relWhen: {
+        heading: "När det används",
+        items: [
+          "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och kontorsnätverk.",
+          "Då kan trafiken gå via vårt TURN-relä i stället.",
+          "Webbläsarna lägger till reläet när ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat. En direkt väg kan fortfarande vinna efter det.",
+        ],
+        body: [],
+      },
+      relAllow: {
+        heading: "Du bestämmer",
+        items: [
+          "Reläet är avstängt tills du tillåter det.",
+          "Bocka i ”Använd vårt relä vid behov” före sändningen för att tillåta det för hela sändningen.",
+          "Annars frågar din sida dig, med ett ljud, när en länk inte kan ansluta direkt. Du kan tillåta det för just den länken.",
+          "Din webbläsare upprätthåller valet själv, vad vår server än skickar.",
+        ],
+        body: [],
+      },
+      relSees: {
+        heading: "Vad reläet ser",
+        items: [
+          "Reläet skickar vidare krypterade paket. Det kan inte dekryptera dem och sparar dem inte.",
+          "Det får aldrig nyckeln.",
+          "Det ser varje webbläsares IP-adress och ungefär hur mycket som skickas.",
+        ],
+        body: [],
+      },
+      relOff: {
+        heading: "När månadens budget tar slut",
+        items: [
+          "När den uppskattade kostnaden för månadens trafik genom reläet når vår budget stängs reläet och vår STUN-tjänst av.",
+          "De förblir avstängda tills månaden är slut, om vi inte slår på dem igen tidigare.",
+          "Till dess ansluter en ny överföring bara där den kan utan dem, till exempel på samma lokala nätverk.",
+        ],
+        body: [],
+      },
       linkParts: {
         heading: "Det här finns i länken",
         items: [
@@ -385,21 +422,6 @@ export const sv: { technical: Technical } = {
         ],
       },
     } satisfies Record<string, Section>,
-    modes: {
-      route: {
-        heading: "Vägen trafiken tar",
-        items: {
-          relay: {
-            heading: "Via vårt relä",
-            body: "När avsändaren har tillåtit det, reläet är tillgängligt och ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat, lägger webbläsarna till vårt TURN-relä i Stockholm. Om inte en direkt väg ändå vinner går den krypterade trafiken sedan via reläet, över UDP eller över TLS på port 443. Reläet för vidare paket som det inte kan dekryptera och sparar dem inte.",
-          },
-          norelay: {
-            heading: "Reläet inte tillåtet",
-            body: "Reläet är avstängt tills avsändaren tillåter det, för hela sändningen eller för en länk när avsändaren tillfrågas. Till dess ger vår server inga inloggningsuppgifter till reläet. En anslutning utan direkt väg väntar då på att avsändaren tillåter reläet om det är tillgängligt, och misslyckas annars.",
-          },
-        },
-      },
-    },
     how: {
       title: "Så fungerar det",
       lede: "Vad som händer med din fil, steg för steg. Kort sagt: den låses på din dator. Bara den som har länken kan låsa upp den.",
@@ -558,6 +580,10 @@ export const sv: { technical: Technical } = {
         secret: "Dela en hemlighet",
       },
       detailPages: {
+        relaying: {
+          title: "Att använda reläet",
+          lede: "När webbläsarna lägger till vårt relä, hur avsändaren tillåter det, vad reläet kan och inte kan göra, och när det stängs av.",
+        },
         routes: {
           title: "Vägarna",
           lede: "Vägarna en fil kan ta direkt mellan de två webbläsarna, och vad vår STUN-tjänst får veta av dem.",

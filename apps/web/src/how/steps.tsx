@@ -13,8 +13,6 @@ import { type ArtId, Drawing, DrawnSection, Heading, Paragraphs, Terms } from ".
 import type { Block, Step } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";
 
-type Modes = Technical["modes"];
-
 /**
  * A table that never scrolls sideways: from md up its columns share the width, below md each row
  * becomes a card with the column's name above each value. The first column holds the row headers.
@@ -66,29 +64,6 @@ function Table({
   );
 }
 
-function ModeCards({ group, cards }: { group: keyof Modes; cards: ReadonlyArray<ArtId> }) {
-  const { heading, items } = technicalText(useI18n().lang).modes[group];
-  // STEPS checks that every card names an item of its group.
-  const text: Partial<Record<ArtId, { heading: string; body: string }>> = items;
-  return (
-    <DrawnSection id={`modes-${cards[0]}`} heading={heading}>
-      <div class="mt-6 grid gap-6 sm:grid-cols-2">
-        {cards.map((card) => (
-          <div key={card} class="rounded-lg border border-border p-5">
-            <div class="mb-4 flex h-40 items-center justify-center [&>svg]:mb-0">
-              <Drawing id={card} />
-            </div>
-            <h3 class="m-0 mb-2 text-[1.05rem] font-bold">{text[card]?.heading}</h3>
-            <p class="mb-0 text-[0.95rem]">
-              <Terms text={text[card]?.body ?? ""} />
-            </p>
-          </div>
-        ))}
-      </div>
-    </DrawnSection>
-  );
-}
-
 /** Paragraphs where a frame's name ("INIT: ...") becomes a bold term above its explanation. */
 function Frames({ body }: { body: readonly string[] }) {
   const terms = body.map((paragraph) => /^([A-Z]+(?: [a-z]+ [A-Z]+)?): (.+)$/.exec(paragraph));
@@ -121,9 +96,6 @@ export function detailHeadings(
   lang: Lang,
 ): ReadonlyArray<{ id: string; heading: string }> {
   return step.detail.flatMap((block: Block) => {
-    if ("modes" in block) {
-      return [{ id: `modes-${block.cards[0]}`, heading: technical.modes[block.modes].heading }];
-    }
     if ("explorer" in block) {
       return [{ id: "explorer", heading: tracesText(lang).explorer.heading }];
     }
@@ -189,9 +161,6 @@ export function Detail({ step }: { step: Step }) {
   const technical = technicalText(lang);
   const { sections } = technical;
   return step.detail.map((block: Block) => {
-    if ("modes" in block) {
-      return <ModeCards key={`modes-${block.cards[0]}`} group={block.modes} cards={block.cards} />;
-    }
     if ("explorer" in block) {
       return <TraceExplorer key="explorer" />;
     }

@@ -409,7 +409,20 @@ const ART = {
       </g>
     </Art>
   ),
-  // The connection modes, smaller in a grid of cards.
+  // A month's relay cost filling up to the budget line.
+  budget: (
+    <Art view="0 28 240 88">
+      <rect x="10" y="56" width="220" height="32" rx="6" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:-24px_0]`}>
+        <rect x="16" y="62" width="168" height="20" rx="3" class="fill-current" stroke="none" />
+      </g>
+      <path d="M190 40v64" stroke-dasharray="4 4" />
+      <At x={214} y={38} s={1}>
+        {ICONS.alert}
+      </At>
+    </Art>
+  ),
+  // The routes a connection can take.
   local: (
     <Art view="0 12 240 104">
       <rect

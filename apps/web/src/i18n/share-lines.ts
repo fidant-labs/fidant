@@ -44,6 +44,8 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "What a link is made of, what sees which part, and when it can be opened again or is used up.",
     "/how/routes":
       "The direct routes between the two browsers, and what our STUN service learns from them.",
+    "/how/relaying":
+      "When the browsers add our relay, how the sender allows it, and what the relay can and can't do.",
     "/how/connecting":
       "How the two browsers find each other, why our server can't read their setup, and the safety number.",
     "/how/keys":
@@ -105,6 +107,8 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "Vad en länk består av, vad som ser vilken del, och när den kan öppnas igen eller är förbrukad.",
     "/how/routes":
       "De direkta vägarna mellan de två webbläsarna, och vad vår STUN-tjänst får veta av dem.",
+    "/how/relaying":
+      "När webbläsarna lägger till vårt relä, hur avsändaren tillåter det, och vad reläet kan och inte kan göra.",
     "/how/connecting":
       "Hur de två webbläsarna hittar varandra, varför vår server inte kan läsa uppkopplingen, och kontrollnumret.",
     "/how/keys":

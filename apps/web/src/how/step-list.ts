@@ -4,8 +4,6 @@
 import type { Technical } from "../i18n/en.ts";
 import type { ArtId } from "./Drawing.tsx";
 
-type Modes = Technical["modes"];
-
 /**
  * A piece of a step's detail: a text section, with a drawing unless the step's own drawing already
  * shows it; a group of mode cards (each drawn with the drawing of the same name); a table; or the
@@ -16,9 +14,6 @@ export type Block =
       section: keyof Technical["sections"];
       art?: ArtId;
     }
-  | {
-      [G in keyof Modes]: { modes: G; cards: ReadonlyArray<keyof Modes[G]["items"] & ArtId> };
-    }[keyof Modes]
   | { table: "protect" | "data" }
   | { glossary: true }
   | { explorer: true };
@@ -95,10 +90,12 @@ export const STEPS = [
     slug: "relay",
     art: "relay",
     detail: [
-      { modes: "route", cards: ["relay", "norelay"] },
-      { section: "relaying" },
-      { section: "norelay" },
+      { section: "relWhen", art: "stun" },
+      { section: "relAllow", art: "norelay" },
+      { section: "relSees", art: "never" },
+      { section: "relOff", art: "budget" },
     ],
+    more: ["relaying"],
   },
   { id: "transfer", slug: "transfer", art: "frames", detail: [{ section: "frames" }] },
   { id: "verification", slug: "verification", art: "check", detail: [{ section: "check" }] },
@@ -154,6 +151,13 @@ export const DETAILS = [
     ],
   },
   { slug: "connecting", sections: [{ section: "signal", art: "signal" }] },
+  {
+    slug: "relaying",
+    sections: [
+      { section: "relaying", art: "relay" },
+      { section: "norelay", art: "norelay" },
+    ],
+  },
   {
     slug: "routes",
     sections: [
