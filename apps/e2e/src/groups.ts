@@ -14,6 +14,7 @@ export const groups = {
     "large-files.spec.ts",
     "relay.spec.ts",
     "request.spec.ts",
+    "send-speed.spec.ts",
     "server-restart.spec.ts",
     "takeover.spec.ts",
   ],
