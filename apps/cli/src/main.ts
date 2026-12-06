@@ -12,7 +12,7 @@
 // fidant --answer <request link> <file> (or --secret): sends to the page that made the request
 //   link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to stderr.
 
-import { fstatSync } from "node:fs";
+import { fstatSync, type Stats, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -22,7 +22,7 @@ import cli from "../package.json" with { type: "json" };
 import { EXIT } from "./exit-codes.ts";
 import { fileRefusal } from "./file-problem.ts";
 import { fileType } from "./file-type.ts";
-import { linkOutput, namesProblem } from "./link-output.ts";
+import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
 import { errorReason, printable } from "./printable.ts";
 import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./secret-input.ts";
@@ -63,7 +63,9 @@ Options:
   --print-links        Print each link on stdout, for a script to pass on.
                        Each link holds its key: whatever reads stdout can
                        open it. Only into a pipe or a file, never onto a
-                       terminal; in CI (CI set), only into a file
+                       terminal; in CI (CI set), only into a file, and
+                       not into GitHub's GITHUB_STEP_SUMMARY, GITHUB_OUTPUT,
+                       GITHUB_ENV, GITHUB_STATE or GITHUB_PATH
   -y, --no-interactive Don't open the menu (needs --print-links)
   --answer <link>      Send to the page that made this request link
                        (https://fidant.se/a/...), with no menu and no link
@@ -281,6 +283,32 @@ function stdoutIsFile(): boolean {
   }
 }
 
+/**
+ * Whether stdout is the same file, by device and inode, as a path that one of GitHub's
+ * STEP_FILES names (0063). A path that can't be read can't be stdout; fd 1 that can't be
+ * read is no file, which stdoutIsFile already refuses in CI.
+ */
+function stdoutIsStepFile(): boolean {
+  let out: Stats;
+  try {
+    out = fstatSync(1);
+  } catch {
+    return false;
+  }
+  return STEP_FILES.some((name) => {
+    const path = process.env[name];
+    if (!path) {
+      return false;
+    }
+    try {
+      const file = statSync(path);
+      return file.dev === out.dev && file.ino === out.ino;
+    } catch {
+      return false;
+    }
+  });
+}
+
 const relay = values.relay ?? false;
 const given = values.to ?? [];
 const names = given.map((name) => name.trim()).filter(Boolean);
@@ -295,6 +323,7 @@ const output = linkOutput({
   stdinTTY: process.stdin.isTTY === true,
   stdoutTTY: process.stdout.isTTY === true,
   stdoutIsFile: stdoutIsFile(),
+  stdoutIsStepFile: stdoutIsStepFile(),
   env: process.env,
 });
 if ("problem" in output) {
