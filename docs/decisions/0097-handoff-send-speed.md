@@ -43,7 +43,7 @@ A handed file went at about half the speed of the same file picked by hand, in b
 
 ## Decision
 
-The page reads ahead. When a transfer reads a chunk of a handed file that no window holds, the page fetches one range from that chunk's start to at most 4 MiB on (`HANDOFF_MAX_RANGE`), and serves that chunk and the transfer's next ones from it. It drops a window once its last chunk has been read, and every window when the file is closed or lost. It keeps at most 8 windows, so 32 MiB, and drops the oldest past that, so a transfer that stopped mid-window leaves nothing for long. The hash pass reads 4 MiB slices as before, with no window.
+The page reads ahead. When a transfer reads a chunk of a handed file that no window holds, the page fetches one range from that chunk's start: as many whole chunks of that length as fit in 4 MiB (`HANDOFF_MAX_RANGE`), so the transfer's last read from it ends at its end, and no further than the file. It serves that chunk and the transfer's next ones from it. It drops a window once its last chunk has been read, and every window when the file is closed or lost. It keeps at most 8 windows, so 32 MiB, and drops the oldest past that, so a transfer that stopped mid-window leaves nothing for long. The hash pass reads 4 MiB slices as before, with no window.
 
 What 0085 says stays, except these replacements:
 
@@ -55,3 +55,13 @@ What 0085 says stays, except these replacements:
 - The page holds up to 4 MiB of a handed file in memory for each transfer under way, and at most 32 MiB in all, instead of one 48 KiB chunk. It is in the page's memory only, never in a `Blob` or the profile. `docs/how-fidant-works.md` counts it in its traces, and the `/how/cli` text says so.
 - The command, its ranges and `sendFile` don't change, so no released command needs an upgrade and the floor stays.
 - A picked file reads as before.
+- Measured again with the windows, on the same machine and in the same way (load average 8 to 22), a handed file goes about as fast as a picked one:
+
+| Engine   | Recipients | Picked, run 1 | Handed, run 1 | Picked, run 2 | Handed, run 2 |
+| -------- | ---------- | ------------- | ------------- | ------------- | ------------- |
+| Chromium | 1          | 22.9          | 24.1 (1.05)   | 23.8          | 24.0 (1.01)   |
+| Chromium | 3          | 26.0          | 24.7 (0.95)   | 26.0          | 23.8 (0.92)   |
+| Firefox  | 1          | 23.5          | 18.7 (0.80)   | 17.4          | 19.8 (1.14)   |
+| Firefox  | 3          | 21.1          | 19.9 (0.94)   | 22.6          | 21.2 (0.94)   |
+
+- Two transfers that read the same part of the file at once can find a window the other one has just dropped and fetch it again. That costs a request, not memory or correctness.
