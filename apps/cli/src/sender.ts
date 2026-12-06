@@ -50,6 +50,12 @@
 // one chunk with `unsendable` before anything is sent, and passes
 // `minChunkBytes` so sendFile refuses one too.
 //
+// A file that changes or goes away while the command runs can't be read any
+// more: Node rejects every later read of it. The first failed read, a chunk
+// or the checksum, logs one line and calls the controller's `fileLost`, which
+// fails every link that hasn't got the file and hosts none of them again
+// (0094). The aborts of close() are not a lost file.
+//
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
 
@@ -57,6 +63,7 @@ import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestAnswer } from "@fidant/transfer/request";
+import type { FileSource } from "@fidant/transfer/send-file";
 import {
   type Capability,
   createSenderController,
@@ -203,25 +210,55 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const asks = options.asks ?? false;
   const text = options.text !== undefined;
   const file = text ? secretFile(options.text) : await fileAt(options.path);
+  let closing: Promise<void> | undefined;
+  let fileGone = false;
+  const lose = () => {
+    if (fileGone || closing) {
+      return;
+    }
+    fileGone = true;
+    log(
+      "The file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the command again.",
+    );
+    controller.fileLost();
+  };
   const hashing = new AbortController();
   // Hashes the same File that sendFile reads, so END carries the hash of the bytes sent.
   const sha256 = hashBlob(file, hashing.signal);
-  // Rejections surface through sendFile; this keeps an early one from being unhandled.
-  sha256.catch(() => {});
-  const payload = { file, sha256, from: options.from ?? "" };
+  // Rejections also surface through sendFile; this keeps an early one from being unhandled.
+  sha256.catch(() => {
+    if (!hashing.signal.aborted) {
+      lose();
+    }
+  });
+  const source: FileSource = {
+    name: file.name,
+    type: file.type,
+    size: file.size,
+    slice: (start, end) => ({
+      arrayBuffer: () =>
+        file
+          .slice(start, end)
+          .arrayBuffer()
+          .catch((error: unknown) => {
+            lose();
+            throw error;
+          }),
+    }),
+  };
+  const payload = { file: source, sha256, from: options.from ?? "" };
 
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createSenderPeer;
   const baseRtc = options.rtc ?? NodeRTC;
   const closeWaitMs = options.closeWaitMs ?? CLOSE_WAIT_MS;
   const signaling = connect({ url: options.signalingUrl });
-  let closing: Promise<void> | undefined;
 
   const nameOf = (linkId: string) =>
     findRecipient(controller.state(), linkId)?.name || "The recipient";
 
   // Said once per outage, not once per reconnect attempt.
-  let lost = false;
+  let serverLost = false;
   const onEvent = (event: SenderEvent) => {
     switch (event.type) {
       case "timeout":
@@ -240,14 +277,14 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         log(`The server reported an error: ${event.code}.`);
         break;
       case "socket-open":
-        if (lost) {
-          lost = false;
+        if (serverLost) {
+          serverLost = false;
           log("Reconnected to the server.");
         }
         break;
       case "socket-closed":
-        if (!event.byClient && !lost) {
-          lost = true;
+        if (!event.byClient && !serverLost) {
+          serverLost = true;
           log("Lost the server. Reconnecting…");
         }
         break;

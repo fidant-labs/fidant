@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -21,6 +21,7 @@ import {
   silentChannel,
 } from "@fidant/transfer/sender-fakes";
 import {
+  FILE_LOST,
   hostedLinks,
   INTERRUPTED,
   type Recipient,
@@ -287,6 +288,50 @@ test("a channel that closes mid-transfer asks for a new attempt", async () => {
     h.sent.slice(before).filter((m) => m.t === "refuse"),
     [{ t: "refuse", link: linkId, attempt: ATTEMPT, reason: "turn" }],
   );
+});
+
+const FILE_LOST_LINE =
+  "The file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the command again.";
+
+test("a file that changes after the links are out stops hosting them, with one line", async () => {
+  const h = await start(false);
+  h.open();
+  const anna = h.sender.add("Anna");
+  const bo = h.sender.add("Bo");
+  assert.ok(anna && bo);
+  // Lets the checksum finish first, so the failed read is a chunk's.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await appendFile(join(dir, "file.txt"), " world");
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(anna, ATTEMPT);
+  // One credit, so the sender reads a chunk.
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 1), openInfo("direct"));
+  const deadline = performance.now() + 5000;
+  while (!h.sender.state().recipients.every((r) => r.locked)) {
+    assert.ok(performance.now() < deadline, "never locked");
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  for (const r of h.sender.state().recipients) {
+    assert.equal(r.status, "failed");
+    assert.equal(r.error, FILE_LOST);
+  }
+  const host = h.sent.findLast((m) => m.t === "host");
+  assert.deepEqual(host?.t === "host" && host.links, []);
+  assert.deepEqual(
+    h.logs.filter((line) => line === FILE_LOST_LINE),
+    [FILE_LOST_LINE],
+  );
+  assert.equal(h.sender.add("Cy"), undefined, "nobody can be added");
+});
+
+test("close aborts the checksum without calling the file lost", async () => {
+  const h = await start(false);
+  h.open();
+  assert.ok(h.sender.add("Anna"));
+  await h.sender.close();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(!h.logs.includes(FILE_LOST_LINE));
+  assert.ok(!h.sender.state().fileLost);
 });
 
 test("a join again while connecting changes nothing and tries no ICE restart", async () => {

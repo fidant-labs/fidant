@@ -164,6 +164,7 @@ test("a failed recipient reads in the command's words, not the page's", async ()
     sst.CHECK_EXPIRED,
     sst.SENDER_OUTDATED,
     sst.RECIPIENT_OUTDATED,
+    sst.FILE_LOST,
   ] as const;
   for (const error of errors) {
     const sender = { recipients: [recipient("Anna", { status: "failed", error })] };
@@ -178,6 +179,11 @@ test("a failed recipient reads in the command's words, not the page's", async ()
   assert.match(
     render({ menu, file, sender: outdated, style: plain, upgrade }).join("\n"),
     /this command is older than the recipient's page; upgrade it with brew upgrade fidant$/m,
+  );
+  const lost = { recipients: [recipient("Anna", { status: "failed", error: sst.FILE_LOST })] };
+  assert.match(
+    render({ menu, file, sender: lost, style: plain, upgrade }).join("\n"),
+    /the file can't be read any more, so this link no longer works$/m,
   );
 });
 
