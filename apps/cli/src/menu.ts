@@ -414,7 +414,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       const next = press(menu, key, view);
       menu = next.state;
       for (const command of next.commands) {
-        // In order, so a CLI never races the next key.
+        // In order, so a command never races the next key.
         queue = queue
           .then(() => run(command))
           .catch((error: unknown) => {
