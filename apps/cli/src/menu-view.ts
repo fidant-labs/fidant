@@ -1,6 +1,8 @@
 // Draws the menu as lines of text, with no terminal: menu.ts writes them out. For a secret
 // text it shows neither the text nor its length: no size in the header, no speed. A link that
 // asks to allow our relay reads "no direct route" and, on its row only, says that r allows it.
+// A link with its safety number open shows the number on its row only, with y and n until the
+// sender answers; the summary after the menu (recipientStatus) never shows it.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import {
@@ -159,6 +161,13 @@ export type ViewInput = {
   upgrade: string;
   /** Whether s opens the share menu (share-menu.ts), which the footer then names. */
   share?: boolean;
+  /** Whether every link has the safety number on, which the header then says. */
+  check?: boolean;
+  /**
+   * The safety number per link ID while its check is open, and whether the sender said it
+   * matches. Shown only on a row that is "checking".
+   */
+  checks?: ReadonlyMap<string, { number: string; said: boolean }>;
 };
 
 function cursorLine(selected: boolean, text: string, style: Style): string {
@@ -215,18 +224,29 @@ export function render(input: ViewInput): string[] {
     lines.push(
       `  ${style.dim(menu.relay ? "Relay allowed if needed" : "Our relay: asked per link")}`,
     );
+    if (input.check) {
+      lines.push(`  ${style.dim("Safety number on every link")}`);
+    }
     lines.push(`  ${style.dim("From")}  ${from}`);
     lines.push("");
+    // A number shows only while its row is checking, so a stale one never does.
+    const checkOf = (r: Recipient) =>
+      r.status === "checking" ? input.checks?.get(r.linkId) : undefined;
     recipients.forEach((recipient, i) => {
-      const status = recipientStatus(
-        recipient,
-        file.size,
-        input.speeds?.get(recipient.linkId),
-        style,
-        menu.relay,
-        what,
-        input.upgrade,
-      );
+      const check = checkOf(recipient);
+      const status = check
+        ? check.said
+          ? "waiting for them to confirm"
+          : `safety number ${style.bold(check.number)}${style.dim(" · y matches · n differs")}`
+        : recipientStatus(
+            recipient,
+            file.size,
+            input.speeds?.get(recipient.linkId),
+            style,
+            menu.relay,
+            what,
+            input.upgrade,
+          );
       const ask = recipient.ask !== undefined ? style.dim(" · r allows our relay") : "";
       lines.push(
         cursorLine(
@@ -251,8 +271,11 @@ export function render(input: ViewInput): string[] {
     lines.push("");
     const allow = recipients.some((r) => r.ask !== undefined) ? " · r allow relay" : "";
     const share = input.share ? " · s share" : "";
+    const confirm = recipients.some((r) => checkOf(r)?.said === false)
+      ? " · y/n safety number"
+      : "";
     lines.push(
-      `  ${style.dim(`↑↓ move · c copy link · v view link${share}${allow} · a/+ add · d remove · q quit`)}`,
+      `  ${style.dim(`↑↓ move · c copy link · v view link${share}${allow}${confirm} · a/+ add · d remove · q quit`)}`,
     );
   }
   if (menu.notice) {

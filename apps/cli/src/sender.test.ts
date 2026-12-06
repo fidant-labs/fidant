@@ -21,6 +21,7 @@ import {
   silentChannel,
 } from "@fidant/transfer/sender-fakes";
 import {
+  CHECK_DIFFERS,
   FILE_LOST,
   hostedLinks,
   INTERRUPTED,
@@ -1231,4 +1232,84 @@ test("a late close of the stalled connection keeps the ask", async () => {
   const recipient = h.sender.state().recipients[0];
   assert.equal(recipient?.status, "waiting");
   assert.equal(recipient?.ask, "a1");
+});
+
+/** A sender with the safety number on, whose numbers land in `numbers`. */
+async function startChecked(): Promise<Harness & { numbers: [string, string][] }> {
+  const f = fakes();
+  const logs: string[] = [];
+  const numbers: [string, string][] = [];
+  const sender = await createSender({
+    ...f.seams,
+    path: join(dir, "file.txt"),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    check: true,
+    onCheckNumber: (linkId, number) => numbers.push([linkId, number]),
+    log: (line) => logs.push(line),
+  });
+  harness = { ...f, sender, logs };
+  return { ...harness, numbers };
+}
+
+/** Counts the frames the sender sends on `channel`. */
+function counted(channel: RTCDataChannel): { channel: RTCDataChannel; sent: () => number } {
+  let sent = 0;
+  const send = channel.send.bind(channel);
+  channel.send = (data: never) => {
+    sent++;
+    send(data);
+  };
+  return { channel, sent: () => sent };
+}
+
+test("with check, the number goes to onCheckNumber, never to log, and nothing is offered before both confirm", async () => {
+  const h = await startChecked();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const recipient = h.sender.state().recipients[0];
+  assert.equal(recipient?.check, true, "every link of the run has the safety number on");
+  const peer = await h.join(linkId, ATTEMPT);
+  assert.equal(peer.check, true);
+  // The recipient confirms at once; the sender hasn't yet.
+  const { channel, sent } = counted(
+    acceptingChannel(recipient?.secret ?? "", ATTEMPT, 0, 0, "accept", true),
+  );
+  peer.onOpen?.(channel, openInfo("direct", 65536, "482 913"));
+  await statusOf(h, "checking");
+  const deadline = performance.now() + 5000;
+  while (h.numbers.length === 0 && performance.now() < deadline) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(h.numbers, [[linkId, "482 913"]]);
+  await wait(50);
+  assert.equal(h.sender.state().recipients[0]?.status, "checking");
+  assert.equal(sent(), 1, "only INIT before the sender confirms");
+
+  h.sender.confirm(linkId, true);
+  await statusOf(h, "receiving");
+  assert.ok(sent() > 2, "CHECK and META after both confirmed");
+  assert.equal(
+    h.logs.some((line) => line.includes("482") || line.includes("913")),
+    false,
+    "the number is never logged",
+  );
+});
+
+test("with check, the sender saying the numbers differ sends the link back to waiting", async () => {
+  const h = await startChecked();
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT), openInfo("direct", 65536, "482 913"));
+  await statusOf(h, "checking");
+  h.sender.confirm(linkId, false);
+  // The recipient's page closes the channel on CHECK 0, which spares the linger.
+  await wait(10);
+  peer.onClose?.("channel-closed");
+  await statusOf(h, "waiting");
+  assert.equal(h.sender.state().recipients[0]?.error, CHECK_DIFFERS);
 });
