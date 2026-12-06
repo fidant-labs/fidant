@@ -1,4 +1,4 @@
-# 0101: Refusing GitHub's step files for --print-links
+# 0102: Refusing GitHub's step files for --print-links
 
 - Status: Accepted
 - Date: 2026-12-06
