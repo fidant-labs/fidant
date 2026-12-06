@@ -383,11 +383,20 @@ jobs:
             echo "gh attestation verify $name --repo fidant-labs/fidant --signer-workflow fidant-labs/fidant/.github/workflows/cli-release.yml --source-ref refs/heads/main --deny-self-hosted-runners"
             echo '```'
           } >"$RUNNER_TEMP/notes.md"
-          gh release create "$tag" "$file" --repo "$repo" --draft --target main --title "fidant $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
-          id=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id")
-          [[ $id =~ ^[0-9]+$ ]] || { echo "::error::expected one draft $tag, found: $id"; exit 1; }
-          have=$(gh api "repos/$repo/releases/$id" --jq '.assets[] | [.name, .digest] | @tsv')
-          [ "$have" = "$want" ] || { echo "::error::draft $tag holds $have, not $want"; exit 1; }
+          # The list of releases lags behind a create and missed the new draft (FID-717), so the
+          # draft is known by the id its create answers with, and nothing lists releases after it.
+          id=$(gh api -X POST "repos/$repo/releases" -f tag_name="$tag" -f target_commitish=main \
+            -f name="fidant $VERSION" -F body=@"$RUNNER_TEMP/notes.md" -F draft=true --jq .id)
+          [[ $id =~ ^[0-9]+$ ]] || { echo "::error::could not create draft $tag: $id"; exit 1; }
+          gh api -X POST "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$name" \
+            -H "Content-Type: application/gzip" --input "$file" >/dev/null
+          # ponytail: five tries for the asset's digest to show, a longer wait if it ever needs one.
+          for try in 1 2 3 4 5; do
+            have=$(gh api "repos/$repo/releases/$id" --jq '.assets[] | [.name, .digest] | @tsv')
+            [ "$have" = "$want" ] && break
+            [ "$try" = 5 ] && { echo "::error::draft $tag holds $have, not $want"; exit 1; }
+            sleep 3
+          done
           [ "$(gh api -X PATCH "repos/$repo/releases/$id" -F draft=false --jq .draft)" = false ] ||
             { echo "::error::could not publish $tag"; exit 1; }
           echo "published $tag"

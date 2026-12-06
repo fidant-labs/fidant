@@ -225,7 +225,12 @@ test("every gh call in publish names fidant-labs/homebrew-tap", () => {
     assert.match(script, /\nrepo=fidant-labs\/homebrew-tap\n/);
   }
   for (const call of calls) {
-    assert.match(call, /^gh (api [^\n]*"repos\/\$repo\/|release [^\n]* --repo "\$repo")/, call);
+    // An asset upload goes to the uploads host, the one other host the API has.
+    assert.match(
+      call,
+      /^gh (api [^\n]*"(https:\/\/uploads\.github\.com\/)?repos\/\$repo\/|release [^\n]* --repo "\$repo")/,
+      call,
+    );
   }
   assert.match(step("publish", "Point the formula at the release"), /-f sha="\$FORMULA_SHA"/);
 });
@@ -266,6 +271,10 @@ case "$*" in
   *) cat "$STUB_RELEASE" ;;
   esac ;;
 *"releases?per_page=100"*) ;;
+*"-X POST"*"/assets?"*) echo '{}' ;;
+*"-X POST"*"/releases"*) echo 42 ;;
+*"-X PATCH"*"releases/42"*) echo false ;;
+*"releases/42"*) printf 'fidant-%s.tgz\\tsha256:%s\\n' "$VERSION" "$DIGEST" ;;
 *) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
 `;
@@ -476,6 +485,36 @@ test("publish accepts a published release only when its one file is this build",
     ]);
     assert.equal(two.status, 1);
     assert.doesNotMatch(readFileSync(join(dir, "gh.log"), "utf8"), /release create|PATCH|DELETE/);
+  });
+});
+
+// The stub's list of releases never shows a draft, as the real one didn't right after a create (FID-717).
+test("publish finds the draft it made by the id its create answers, not by listing releases", () => {
+  withStub("0.1.0", (run, dir) => {
+    const tarball = Buffer.from("tarball");
+    const digest = createHash("sha256").update(tarball).digest("hex");
+    mkdirSync(join(dir, "temp/cli"));
+    writeFileSync(join(dir, "temp/cli/fidant-0.1.0.tgz"), tarball);
+    const result = run("publish", "Publish the release", {
+      STUB_RELEASE: "404",
+      VERSION: "0.1.0",
+      DIGEST: digest,
+      SHA: "f".repeat(40),
+      GH_TOKEN: "stub",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /published v0\.1\.0/);
+    const calls = readFileSync(join(dir, "gh.log"), "utf8").trim().split("\n");
+    const create = calls.findIndex((c) =>
+      /-X POST repos\/fidant-labs\/homebrew-tap\/releases /.test(c),
+    );
+    assert.ok(create >= 0, "creates the draft");
+    assert.match(calls[create] ?? "", /draft=true/);
+    assert.ok(!calls.slice(create).some((c) => c.includes("releases?per_page")));
+    assert.ok(calls.some((c) => c.includes("releases/42/assets?name=fidant-0.1.0.tgz")));
+    assert.ok(
+      calls.some((c) => /-X PATCH repos\/fidant-labs\/homebrew-tap\/releases\/42 /.test(c)),
+    );
   });
 });
 
