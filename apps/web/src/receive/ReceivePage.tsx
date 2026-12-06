@@ -84,8 +84,13 @@
 //   open channel, the page stops that timeout, keeps its peer and socket and
 //   says it waits for the sender to allow our relay, with no deadline and no
 //   Try again. `refused` with `turn` means the sender allowed it: before the
-//   channel opens, a new attempt starts by itself. `host-gone`, any other
-//   refusal and a dropped socket end the wait as they end an attempt.
+//   channel opens, a new attempt starts by itself, and the page remembers the
+//   grant until it reloads. An attempt after a grant, Try again's included,
+//   builds its peer with the relay's TURN servers from the start
+//   (relayFromStart), since the command can't add the relay later; a sender
+//   that allowed the relay up front still gets a STUN-first first attempt
+//   (decision 0019). `host-gone`, any other refusal and a dropped socket end
+//   the wait as they end an attempt.
 // - Once the channel is open, `refused` with `turn` means a sender that can't
 //   restart ICE (the `fidant` command) lost the connection and asks for a new
 //   join. Without the safety number, the page aborts the transfer, waits for
@@ -191,6 +196,7 @@ import {
   keepsPart,
   peerLostProblem,
   refusedProblem,
+  relayFromStart,
   turnRefused,
   waitsForRelay,
 } from "../lib/receive-problem.ts";
@@ -492,6 +498,8 @@ export function ReceivePage({
   const attemptRef = useRef<Attempt | undefined>(undefined);
   const codeAsked = useRef<string | undefined>(undefined);
   const keptRef = useRef<Resumable | undefined>(undefined);
+  // The sender granted our relay for this page's one link: kept through Try again, not a reload.
+  const grantedRef = useRef(false);
   const discardKept = () => {
     const kept = keptRef.current;
     keptRef.current = undefined;
@@ -789,6 +797,13 @@ export function ReceivePage({
       without(resumeToken !== undefined);
     });
     const pair = (joined: JoinedMessage, key: CryptoKey, made: RTCCertificate) => {
+      const withRelay = relayFromStart({
+        turn: joined.turn,
+        turnRestarts,
+        granted: grantedRef.current,
+      });
+      // TURN on an attempt a `turn` started can only come from a grant.
+      grantedRef.current ||= withRelay;
       attempt.peer = createRecipientPeer({
         signaling,
         linkId,
@@ -796,6 +811,7 @@ export function ReceivePage({
         signalKey: key,
         certificate: made,
         iceServers: joined.iceServers,
+        relayFromStart: withRelay,
         onSetupStalled: () => {
           attempt.stalled = true;
           if (current() && waitsForRelay(attempt)) {
@@ -1034,6 +1050,7 @@ export function ReceivePage({
               ? turnRefused(attempt, turnRestarts, MAX_TURN_RESTARTS)
               : "ignore";
             if (next === "restart") {
+              grantedRef.current = true;
               start(rejoins, turnRestarts + 1);
             } else if (next === "rejoin") {
               attempt.rejoining = true;
