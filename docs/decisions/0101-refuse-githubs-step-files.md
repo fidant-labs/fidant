@@ -1,4 +1,4 @@
-# 0097: Refusing GitHub's step files for --print-links
+# 0101: Refusing GitHub's step files for --print-links
 
 - Status: Accepted
 - Date: 2026-12-06
@@ -10,7 +10,7 @@
 - 0057 (`0057-command-exit-codes.md`), under Decision, the table's row for code 2 (Usage). Read it with the addition under "The refusal" below, next to the one 0061 made.
 - 0063, in its opening lines, "its CI section stays as it is until FID-616 builds the tightened file rule below, and that pull request names the replacement": read it as built by this record. And under Decision, "The tightened file is FID-616's, still to come.": read it as built by this record.
 
-It changes nothing else in 0063 and adds no exception to `docs/invariant-exceptions.md`: it narrows what the command prints, and adds none.
+It changes nothing else in 0063 and adds no exception to `docs/invariant-exceptions.md`: it narrows what the CLI prints, and adds none.
 
 ## Context
 
@@ -36,7 +36,7 @@ This adds the refusal to the list in 0057's row for code 2 (Usage), next to 0061
 
 ### What it doesn't see
 
-The command can't see what a job does with its own file next: printing it into the log, uploading it as an artifact, or GitLab's `artifacts:reports:dotenv`. Nor can it tell a runner that itself writes a step's stdout to a file and shows that file as the log, as Jenkins's `sh` step does: there stdout is a regular file, so the check passes and the link lands in the log. `docs/how-fidant-works.md` says so.
+The CLI can't see what a job does with its own file next: printing it into the log, uploading it as an artifact, or GitLab's `artifacts:reports:dotenv`. Nor can it tell a runner that itself writes a step's stdout to a file and shows that file as the log, as Jenkins's `sh` step does: there stdout is a regular file, so the check passes and the link lands in the log. `docs/how-fidant-works.md` says so.
 
 ### The replacement to 0061
 
@@ -47,5 +47,5 @@ The command can't see what a job does with its own file next: printing it into t
 ## Consequences
 
 - The code is in `apps/cli/src/link-output.ts` and `apps/cli/src/main.ts`. `docs/how-fidant-works.md` and the `/how/cli` text say what the refusal covers and what it can't see.
-- No version bump and no new floor: it refuses a use of the command's own flag, and no released form breaks (0061, Consequences).
+- No version bump and no new floor: it refuses a use of the CLI's own flag, and no released form breaks (0061, Consequences).
 - Refusing these files outside CI is left open; build it only if a run that sets these variables without `CI` turns up.
