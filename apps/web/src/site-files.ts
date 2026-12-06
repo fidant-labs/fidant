@@ -30,12 +30,12 @@ const PART_OF_PAGE: Readonly<Record<string, TechnicalPart>> = {
   cli: "cli",
   traces: "traces",
   tech: "glossary",
-  protection: "protect",
+  risks: "protect",
 };
 
 /** The parts a page's own text needs besides the technical text every /how page loads, by English path. */
 export function technicalParts(path: string): TechnicalPart[] {
-  const slug = /^\/how\/([a-z]+)\/?$/.exec(path)?.[1] ?? "";
+  const slug = /^\/how\/([a-z-]+)\/?$/.exec(path)?.[1] ?? "";
   const part = Object.hasOwn(PART_OF_PAGE, slug) ? PART_OF_PAGE[slug] : undefined;
   return part ? [part] : [];
 }

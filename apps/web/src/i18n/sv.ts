@@ -1,4 +1,4 @@
-// Swedish text of /how's technical detail, which only those pages load (cli-sv.ts, traces-sv.ts, glossary-sv.ts and protect-sv.ts hold the parts of /how/cli, /how/traces, /how/tech and /how/protection). The rest is in
+// Swedish text of /how's technical detail, which only those pages load (cli-sv.ts, traces-sv.ts, glossary-sv.ts and protect-sv.ts hold the parts of /how/cli, /how/traces, /how/tech and /how/risks). The rest is in
 // site-sv.ts.
 // Same keys as en.ts.
 
@@ -20,6 +20,183 @@ export const sv: { technical: Technical } = {
           "En avsändare visar ett fingeravtryck av sin nyckel, 22 tecken långt: fidant --answer skriver ut det, och skicka-sidan visar det på förfrågans kort. Klistra in det på sidan, så säger sidan om avsändaren den är ansluten till är just det jobbet. Så länge det inte stämmer, eller bara en del av det finns där, är Ladda ner och Visa avstängda. Utan fingeravtrycket skulle en fientlig server, eller någon som läst förfrågningslänken, kunna ta jobbets plats utan att det syns. Inte ens då skulle de kunna läsa jobbets fil, eftersom jobbets hemlighet beror på båda publika nycklarna.",
           "Namnet som avsändaren ger sig själv kontrolleras inte. När filen eller hemligheten har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
         ],
+      },
+      connFind: {
+        heading: "Så hittar de varandra",
+        items: [
+          "Din sida berättar för vår server vilka länkar den väntar på.",
+          "När mottagaren öppnar sin länk frågar deras sida vår server efter den länken.",
+          "Vår server kopplar ihop en mottagarsida i taget med en länk och säger till båda sidorna.",
+        ],
+        body: [],
+      },
+      connMessages: {
+        heading: "Vad vår server skickar vidare",
+        items: [
+          "De två webbläsarna kommer överens om hur de ska ansluta genom några små meddelanden som vår server skickar vidare.",
+          "Meddelandena är låsta med en nyckel från länken, så vår server kan inte läsa eller ändra dem, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+          "Det hindrar också vår server från att ställa sig mellan de två webbläsarna, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+        ],
+        body: [],
+      },
+      connNumber: {
+        heading: "Kontrollnumret",
+        items: [
+          "Om du slår på det visar båda skärmarna sex siffror.",
+          "Mottagaren läser upp sina, och du kontrollerar att de stämmer med dina.",
+          "Om någon satt mellan de två webbläsarna skulle numren skilja sig.",
+          "Ingenting om filen skickas förrän ni båda har sagt att numren stämmer.",
+        ],
+        body: [],
+      },
+      connDrop: {
+        heading: "Om anslutningen bryts",
+        items: [
+          "Båda sidorna ansluter till vår server igen av sig själva.",
+          "Om vägen mellan webbläsarna bryts letar de efter en ny och fortsätter där de var.",
+          "Om ingen väg kommer tillbaka inom 30 sekunder fortsätter Försök igen nedladdningen av en fil.",
+        ],
+        body: [],
+      },
+      dirLocal: {
+        heading: "På samma nätverk",
+        items: [
+          "När båda webbläsarna är på samma lokala nätverk ansluter de över sina lokala adresser.",
+          "Filen går direkt mellan dem. Vår server och vårt relä ser ingenting av den.",
+          "Varje webbläsare frågar ändå vår STUN-tjänst om sin offentliga adress.",
+        ],
+        body: [],
+      },
+      dirPublic: {
+        heading: "Via offentliga adresser",
+        items: [
+          "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress.",
+          "Filen går sedan direkt mellan webbläsarna över internet.",
+          "Din sida visar vilken väg varje anslutning tog.",
+        ],
+        body: [],
+      },
+      dirSees: {
+        heading: "Vad varje sida ser",
+        items: [
+          "Varje webbläsare ser den andras IP-adress, precis som i ett videosamtal.",
+          "Vår STUN-tjänst ser varje webbläsares offentliga IP-adress och kan oftast se vilka två som hör ihop.",
+          "Om ingen direkt väg ansluter inom 3 sekunder efter att mottagaren har svarat lägger webbläsarna till reläet, om du har tillåtit det.",
+        ],
+        body: [],
+      },
+      routesDirect: {
+        heading: "De direkta vägarna",
+        body: [
+          "När båda webbläsarna är på samma lokala nätverk ansluter de över sina lokala adresser. Filen går direkt mellan dem, och vår server och vårt relä ser ingenting av den. Varje webbläsare frågar ändå vår STUN-tjänst om sin offentliga adress. Ett test i vår testsvit sätter båda webbläsarna på ett simulerat nätverk och kontrollerar att de ansluter över sina lokala adresser och att inget lämnar det nätverket utom webbläsarnas anslutningar till vår server och deras STUN-frågor.",
+          "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress. Filen går sedan direkt mellan webbläsarna över internet.",
+        ],
+        subheads: ["På samma nätverk", "Via offentliga adresser"],
+      },
+      relWhen: {
+        heading: "När det används",
+        items: [
+          "Vissa nätverk kan inte ansluta direkt till varandra. Det är vanligt på mobildata och kontorsnätverk.",
+          "Då kan trafiken gå via vårt TURN-relä i stället.",
+          "Webbläsarna lägger till reläet när ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat. En direkt väg kan fortfarande vinna efter det.",
+        ],
+        body: [],
+      },
+      relAllow: {
+        heading: "Du bestämmer",
+        items: [
+          "Reläet är avstängt tills du tillåter det.",
+          "Bocka i ”Använd vårt relä vid behov” före sändningen för att tillåta det för hela sändningen.",
+          "Annars frågar din sida dig, med ett ljud, när en länk inte kan ansluta direkt. Du kan tillåta det för just den länken.",
+          "Din webbläsare upprätthåller också valet själv, så långt den kan. En modifierad mottagare kan fortfarande skicka sin egen sida via ett relä.",
+        ],
+        body: [],
+      },
+      relSees: {
+        heading: "Vad reläet ser",
+        items: [
+          "Reläet skickar vidare krypterade paket. Det kan inte dekryptera dem och sparar dem inte.",
+          "Det får aldrig nyckeln.",
+          "Det ser varje webbläsares IP-adress och ungefär hur mycket som skickas.",
+        ],
+        body: [],
+      },
+      relOff: {
+        heading: "När månadens budget tar slut",
+        items: [
+          "När den uppskattade kostnaden för månadens trafik genom reläet når vår budget stängs reläet och vår STUN-tjänst av.",
+          "De förblir avstängda tills månaden är slut, om vi inte slår på dem igen tidigare.",
+          "Till dess ansluter en ny överföring bara där den kan utan dem, till exempel på samma lokala nätverk.",
+        ],
+        body: [],
+      },
+      trServer: {
+        heading: "Vår server och vårt relä",
+        items: [
+          "De har det de ser i minnet eller i korta loggar.",
+          "Bara månatliga trafiksummor sparas längre.",
+          "Vad de ser beror på hur du skickar. Utforskaren nedan visar varje spår och hur länge det sparas.",
+        ],
+        body: [],
+      },
+      trAws: {
+        heading: "AWS",
+        items: [
+          "CDN:et som levererar våra sidor och lastbalanseraren framför vår server har sina loggar över förfrågningar avstängda.",
+          "CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd. AWS slår på den som standard, och den sparar fullständiga loggar över förfrågningar.",
+          "Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i säkerhetsanalysens loggar tills AWS raderar dem efter 30 dagar.",
+          "AWS sparar hur många förfrågningar CDN:et och lastbalanseraren har haft.",
+          "CDN:ets egna rapporter sparar sammanfattningar av sidladdningar i 60 dagar, till exempel de mest hämtade sidadresserna, utan IP-adresser.",
+          "CDN:ets abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
+        ],
+        body: [],
+      },
+      trBrowsers: {
+        heading: "De två webbläsarna",
+        items: [
+          "Varje webbläsare har några spår kvar av överföringen, som utforskaren nedan listar.",
+          "Mottagaren har filen.",
+        ],
+        body: [],
+      },
+      protSafe: {
+        heading: "Det som skyddar din fil",
+        items: [
+          "Din webbläsare krypterar filen med en nyckel från länken. Vår server, vår värd och vårt relä kan inte läsa den, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+          "Meddelandena för uppkopplingen är också låsta, så vår server kan inte ställa sig mellan de två webbläsarna, om du inte klistrar in länken efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se.",
+          "Filens namn och exakta storlek skickas bara krypterade.",
+          "Varje del är numrerad och kontrolleras, och hela filen kontrolleras i slutet.",
+        ],
+        body: [],
+      },
+      protSite: {
+        heading: "Själva webbplatsen",
+        items: [
+          "Bara HTTPS, inga kakor, inga spårare och ingen kod från andra webbplatser.",
+          "Inga konton och ingen databas över personer eller överföringar, förutom mejl du skickar till limit@relay.fidant.se.",
+          "Reläet är avstängt tills du tillåter det.",
+        ],
+        body: [],
+      },
+      protLimits: {
+        heading: "Det här kan den inte skydda mot",
+        items: [
+          "Den som får tag på en länk kan öppna det som finns bakom den tills den har använts.",
+          "Din webbläsare kör den kod vi levererar. Annan kod skulle kunna läsa filer, och webbläsare kan ännu inte kontrollera att den stämmer med den publika koden.",
+          "Skadlig kod på någon av datorerna kan läsa filen innan den krypteras eller efter att den dekrypterats.",
+          "Den andra webbläsaren, vår server, vårt relä samt AWS:s CDN och lastbalanserare ser IP-adresser.",
+          "Fidant har ännu inte granskats av någon oberoende part.",
+        ],
+        body: [],
+      },
+      protPlanned: {
+        heading: "Kommer: verifierade överföringar",
+        items: [
+          "Inte byggt ännu.",
+          "Mottagaren ska signera ett kvitto med BankID innan den kan öppna filen.",
+          "Händelser ska sparas i en granskningslogg som gör manipulation synlig.",
+        ],
+        body: [],
       },
       linkParts: {
         heading: "Det här finns i länken",
@@ -73,6 +250,8 @@ export const sv: { technical: Technical } = {
         items: [
           "Filen skickas i numrerade delar, och varje del kontrolleras när den kommer fram.",
           "En del som saknas, kastas om, upprepas eller ändras stoppar överföringen.",
+          "Ingen del skickas förrän mottagaren har sagt ja till filen.",
+          "När den sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
         ],
         body: [],
       },
@@ -158,6 +337,16 @@ export const sv: { technical: Technical } = {
           "Om anslutningen till vår server bryts försöker båda sidorna ansluta igen av sig själva. Avsändarens sida anmäler sina länkar på nytt. En mottagare som ännu höll på att ansluta försöker igen några gånger innan den ger upp. Under den första minuten efter att vår server har startat ber den en mottagare vars länk den ännu inte känner till att vänta. Då fortsätter mottagaren försöka medan avsändarens sida anmäler länken igen. En överföring som redan har börjat behöver inte vår server och fortsätter, så länge vägen mellan webbläsarna håller.",
           "Om vägen mellan de två webbläsarna bryts medan deras anslutning är öppen försöker sidorna få tillbaka en väg utan att börja om. Mottagarens sida skickar sin anslutningsbegäran till vår server igen, och servern ger båda sidorna uppgifterna för uppkopplingen på nytt. Avsändarens webbläsare söker sedan en väg igen på samma anslutning, med ett nytt erbjudande och svar, krypterade precis som de första och kontrollerade mot samma två certifikat. Nycklarna och kontrollnumret är desamma, och överföringen fortsätter där den stannade, utan något klick. Det här lägger aldrig till reläet på en anslutning som inte redan använde det. Om ingen väg kommer tillbaka inom 30 sekunder slutar försöket som en bruten anslutning, och Försök igen fortsätter nedladdningen av en fil. Det kräver att båda sidorna är anslutna till vår server. Ett byte av nätverk kan också bryta en sidas anslutning till vår server. När webbläsarnas anslutning har öppnats ger vår server varje sida ett slumpmässigt värde, och en sida vars anslutning till vår server bryts ansluter igen och tar tillbaka sin plats i överföringen med det. Vår server håller kvar platsen i upp till 30 sekunder efter att en anslutning brutits utan att stängas, och en sida som stängs släpper den direkt. Om sidan inte kommer tillbaka i tid slutar överföringen som en bruten anslutning. Den upprepade anslutningsbegäran visar vår server att överföringens anslutning bröts, och när. En sida som tar tillbaka sin plats visar den att sidans nya IP-adress hör till samma överföring. Vi har bara testat återställningen i Chromium, med en väg som var bruten i ungefär 6 till 8 sekunder. Firefox och Safari är otestade. Att ta tillbaka en plats har vi testat med en anslutning som bröts inne i webbläsaren, och i Chromium med en sida vars offentliga IP-adress byttes bakom en simulerad hemrouter mitt i en överföring. Ett riktigt byte av nätverk, till exempel från wifi till mobildata, är otestat.",
           "Det första meddelandet som varje webbläsare skickar för uppkopplingen anger vilken version av överföringsformatet sidan använder. Om versionerna skiljer sig kopplas webbläsarna inte ihop och ingenting om filen skickas. Sidor som har den här kontrollen säger då vilken av dem som behöver laddas om. Alla sidor i samma utgåva skickar samma version, så versionen avslöjar ingenting om överföringen.",
+        ],
+        subheads: [
+          "Så kopplas sidorna ihop",
+          "Meddelandena för uppkopplingen",
+          "",
+          "Kontrollnumret",
+          "",
+          "Om anslutningen till vår server bryts",
+          "Om vägen bryts",
+          "Olika versioner",
         ],
       },
       layers: {
@@ -303,29 +492,6 @@ export const sv: { technical: Technical } = {
         ],
       },
     } satisfies Record<string, Section>,
-    modes: {
-      route: {
-        heading: "Vägen trafiken tar",
-        items: {
-          local: {
-            heading: "Direkt, på samma nätverk",
-            body: "När båda webbläsarna är på samma lokala nätverk ansluter de över sina lokala adresser. Filen går direkt mellan dem, och vår server och vårt relä ser ingenting av den. Varje webbläsare frågar ändå vår STUN-tjänst om sin offentliga adress. Ett test i vår testsvit sätter båda webbläsarna på ett simulerat nätverk och kontrollerar att de ansluter över sina lokala adresser och att inget lämnar det nätverket utom webbläsarnas anslutningar till vår server och deras STUN-frågor.",
-          },
-          stun: {
-            heading: "Direkt, via offentliga adresser",
-            body: "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress. Filen går sedan direkt mellan webbläsarna över internet.",
-          },
-          relay: {
-            heading: "Via vårt relä",
-            body: "När avsändaren har tillåtit det, reläet är tillgängligt och ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat, lägger webbläsarna till vårt TURN-relä i Stockholm. Om inte en direkt väg ändå vinner går den krypterade trafiken sedan via reläet, över UDP eller över TLS på port 443. Reläet för vidare paket som det inte kan dekryptera och sparar dem inte.",
-          },
-          norelay: {
-            heading: "Reläet inte tillåtet",
-            body: "Reläet är avstängt tills avsändaren tillåter det, för hela sändningen eller för en länk när avsändaren tillfrågas. Till dess ger vår server inga inloggningsuppgifter till reläet. En anslutning utan direkt väg väntar då på att avsändaren tillåter reläet om det är tillgängligt, och misslyckas annars.",
-          },
-        },
-      },
-    },
     how: {
       title: "Så fungerar det",
       lede: "Vad som händer med din fil, steg för steg. Kort sagt: den låses på din dator. Bara den som har länken kan låsa upp den.",
@@ -381,7 +547,7 @@ export const sv: { technical: Technical } = {
           heading: "Det här lämnas kvar",
           body: [
             "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. Vårt relä ser aldrig nyckeln alls.",
-            "Vår server och vårt relä har det de ser i minnet eller i korta loggar, förutom månatliga trafiksummor. CDN:et som levererar våra sidor och lastbalanseraren framför vår server har sina loggar över förfrågningar avstängda, och CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd, som AWS slår på som standard och som sparar fullständiga loggar över förfrågningar. Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i säkerhetsanalysens loggar tills AWS raderar dem efter 30 dagar. AWS sparar hur många förfrågningar CDN:et och lastbalanseraren har haft. CDN:ets egna rapporter sparar sammanfattningar av sidladdningar i 60 dagar, till exempel de mest hämtade sidadresserna, utan IP-adresser. CDN:ets abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter. Några spår finns också kvar i de två webbläsarna, och mottagaren har filen.",
+            "Vår server, vårt relä, AWS och de två webbläsarna har några spår kvar, och mottagaren har filen.",
           ],
         },
         encryption: {
@@ -391,38 +557,11 @@ export const sv: { technical: Technical } = {
             "Anslutningen mellan de två webbläsarna är också låst, så filen är låst två gånger på vägen.",
           ],
         },
-        transfer: {
-          heading: "Den skickas i små numrerade delar",
-          body: [
-            "Din webbläsare skickar filen i lika stora delar, var och en låst och numrerad.",
-            "Ingen del skickas förrän mottagaren har tackat ja till filen.",
-          ],
-        },
-        verification: {
-          heading: "Mottagarens webbläsare kontrollerar den",
-          body: [
-            "När sista delen har kommit fram kontrollerar mottagarens webbläsare att filen är exakt den du skickade.",
-            "Saknas eller ändras något kastas filen. Du ser att den kommit fram först när kontrollen har gått igenom.",
-          ],
-        },
-        masking: {
-          heading: "Storleken suddas ut",
-          body: [
-            "Den som ser trafiken ser ungefär hur mycket som skickas, men inte filens exakta storlek.",
-            "En delad hemlighet ser alltid lika stor ut, hur lång den än är.",
-          ],
-        },
         protection: {
           heading: "Det som skyddar dig, och det som inte gör det",
           body: [
             "Varje risk, och vad i Fidant som står emot den.",
             "Och riskerna Fidant inte kan skydda dig mot, till exempel att någon annan får tag på länken.",
-          ],
-        },
-        tech: {
-          heading: "Orden förklarade",
-          body: [
-            "Fidant bygger på WebRTC, tekniken webbläsare använder för videosamtal. Den här sidan förklarar den och de andra tekniska orden på de här sidorna, till exempel STUN och TURN.",
           ],
         },
       },
@@ -484,6 +623,38 @@ export const sv: { technical: Technical } = {
         secret: "Dela en hemlighet",
       },
       detailPages: {
+        tech: {
+          title: "Orden förklarade",
+          lede: "Fidant bygger på WebRTC, tekniken webbläsare använder för videosamtal. Den här sidan förklarar den och de andra tekniska orden på de här sidorna, till exempel STUN och TURN.",
+        },
+        risks: {
+          title: "Risker och skydd",
+          lede: "Varje risk, vad i Fidant som står emot den, vad Fidant inte kan skydda dig mot, och vad som är planerat.",
+        },
+        verification: {
+          title: "Kontroll",
+          lede: "Hur mottagarens webbläsare kontrollerar varje del och hela filen, vad den behåller efter en bruten anslutning, och hur den sparar filen.",
+        },
+        masking: {
+          title: "Maskering",
+          lede: "Hur Fidant döljer en fils exakta storlek och en hemlighets längd för alla som ser den krypterade trafiken.",
+        },
+        transfer: {
+          title: "Ramarna",
+          lede: "Varje ram de två webbläsarna skickar, i ordning, från den första uppsättningen till kvittot.",
+        },
+        relaying: {
+          title: "Att använda reläet",
+          lede: "När webbläsarna lägger till vårt relä, hur avsändaren tillåter det, vad reläet kan och inte kan göra, och när det stängs av.",
+        },
+        routes: {
+          title: "Vägarna",
+          lede: "Vägarna en fil kan ta direkt mellan de två webbläsarna, och vad vår STUN-tjänst får veta av dem.",
+        },
+        connecting: {
+          title: "Så kopplas webbläsarna ihop",
+          lede: "Hur vår server kopplar ihop de två sidorna, varför den inte kan läsa eller ändra deras meddelanden, hur kontrollnumret fungerar och vad som händer när en anslutning bryts.",
+        },
         recipients: {
           title: "Länkar och mottagare",
           lede: "Vad en länk består av, vad som ser vilken del av den, och när en länk kan öppnas igen eller är förbrukad.",
@@ -597,12 +768,8 @@ export const sv: { technical: Technical } = {
         open: "Uppkoppling",
         direct: "Direkt",
         relay: "Relä",
-        transfer: "Överföring",
-        verification: "Kontroll",
-        masking: "Maskering",
         never: "Spår",
         protection: "Skydd",
-        tech: "Ordlista",
       },
     },
   },

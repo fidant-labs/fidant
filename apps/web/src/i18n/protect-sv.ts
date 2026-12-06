@@ -1,4 +1,4 @@
-// Tabellen som /how/protection visar: den del av den tekniska texten som bara den sidan laddar.
+// Tabellen som /how/risks visar: den del av den tekniska texten som bara den sidan laddar.
 
 export const protect = {
   heading: "Så skyddar Fidant dig",

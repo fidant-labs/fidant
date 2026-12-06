@@ -1,4 +1,4 @@
-// The /how/traces explorer and its table: the part of the technical text that only that page loads.
+// The /how/traces explorer: the part of the technical text that only that page loads.
 import type { Line } from "../how/traces.ts";
 
 /** A place on the /how/traces explorer and the traces it keeps. */
@@ -66,7 +66,7 @@ export const traces = {
           ],
           [
             "file",
-            "A file you pick stays where it is. The page reads it to encrypt it and copies it nowhere.",
+            "A file you pick stays where it is. The page reads it to encrypt it and work out its checksum, and copies it nowhere.",
           ],
           [
             "secret",
@@ -136,14 +136,17 @@ export const traces = {
         never:
           "Your file, its name, size or type, or the secret or its length, unless someone types them after one of our Slack commands.",
         lines: [
-          ["", "Both IP addresses, the link ID and which page is paired with which link."],
+          [
+            "",
+            "Both IP addresses and browser details, the link ID and which page is paired with which link. Each recipient's page also sends a random attempt ID.",
+          ],
           [
             "",
             "Whether the sender allows our relay, and the links the sender allowed it for one at a time. It never writes them to its log.",
           ],
           [
             "",
-            "Encrypted setup messages pass through it and aren't kept. It can't read them, except, on the Ask for a file page, the sender's public key, which passes through unencrypted and isn't secret.",
+            "Encrypted setup messages pass through it and aren't kept. It can't read them, except, on the Ask for a file page, the sender's public key, which passes through unencrypted and isn't secret. The recipient's confirmation of delivery goes between the browsers, and our server sees nothing of it.",
           ],
           [
             "direct,relay",
@@ -151,7 +154,7 @@ export const traces = {
           ],
           [
             "",
-            "Once the browsers' connection opens: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. The tokens are never logged.",
+            "Once the browsers' connection opens: a random token for each page, so a page whose connection to our server drops can take its place in the transfer back. If a page's connection drops without closing, its place, for up to 30 seconds. When a page takes its place back, our server sees the IP address it comes back from. The tokens are never logged.",
           ],
           [
             "",
@@ -229,9 +232,13 @@ export const traces = {
         lines: [
           [
             "",
-            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A link shows only by its first 6 characters.",
+            "Short lines with a fixed list of fields: that a sender registered and how many links, that a recipient joined or was refused and why, the size of each setup message, and the route taken. A refusal's reason is one of: the link was already used, another page is connected to it, your page doesn't have that link, or your page ended the attempt. A link opened again after delivery is refused as used. Your page reports the route once, as it first opened: direct, STUN, relay or failed. A link shows only by its first 6 characters.",
           ],
           ["", "That a recipient left, and that your page closed, with how many links it had."],
+          [
+            "",
+            "If you choose Send a new file or secret: a line that your page now offers no links. If an old link is opened after that, our server refuses it as unknown, and logs that.",
+          ],
           [
             "direct,relay",
             "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers, they add the relay. That adds lines for about a dozen more setup messages, which hint that you allowed the relay.",
@@ -393,85 +400,6 @@ export const traces = {
         ],
       },
     } satisfies Record<string, Place>,
-  },
-  data: {
-    heading: "Step by step",
-    body: [
-      "The same facts in the order a transfer happens: what our server sees, keeps and logs at each step, and what our relay sees. A shared secret goes through the same steps as a file. The CDN delivers every page and sees each page load, with the IP address, browser details and the page's address, which on a recipient's page holds the link ID. AWS's load balancer in front of our server sees, in memory only, what our server sees.",
-    ],
-    columns: ["Step", "Our server sees", "Our server keeps", "Our server logs", "Our relay"],
-    rows: [
-      [
-        "You open the site",
-        "Not the page load, which the CDN sees. A send page then connects to our server, which sees your IP address and browser details.",
-        "A send page's connection, in memory, while the page is open.",
-        "Nothing.",
-        "Nothing.",
-      ],
-      [
-        "You choose the file or type the secret, and add recipients",
-        "Nothing. Your browser reads the file, computes its checksum and makes the links on its own.",
-        "Nothing.",
-        "Nothing.",
-        "Nothing.",
-      ],
-      [
-        "Your page registers its links",
-        "The link IDs, your relay choice, the links you allowed the relay for and your IP address.",
-        "The link IDs, your relay choice and the links you allowed the relay for, in memory, while your page is open.",
-        "That a sender registered, and how many links.",
-        "Nothing.",
-      ],
-      [
-        "A recipient opens their link",
-        "The link ID, a random attempt ID, and the recipient's IP address and browser details. If your page turns the recipient away, why: the link was already used, another page is connected to it, your page doesn't have that link, or your page ended the attempt. Or that you allowed the relay for that link, so the recipient's page connects again.",
-        "Which recipient page is paired with which link, in memory.",
-        "That a recipient joined or was refused and why, with the first 6 characters of the link ID.",
-        "Nothing yet. If you allowed the relay before the recipient opened the link, and it is available, our server gives the two pages credentials for it, with which a relay connection can start for 5 minutes.",
-      ],
-      [
-        "The browsers set up the connection",
-        "Encrypted setup messages and their sizes. It can't read them.",
-        "Nothing. It passes them on.",
-        "Each message's size, with the first 6 characters of the link ID.",
-        "Each browser's IP address, when it asks for its public address (STUN). If you allowed the relay before this connection started and it is available, and the browsers still haven't connected 3 seconds after the recipient answers, they add the relay. Both then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses, even if a direct route wins after all. If you allowed the relay for one link when your page asked, the recipient's browser reserves a relay address as soon as it connects again, so the relay can learn both IP addresses then too.",
-      ],
-      [
-        "The file or secret travels",
-        "Nothing of it. Your page reports the route once, as it first opened: direct, STUN, relay or failed. If the route drops and the recipient's page asks again, that it asked, which shows that the connection dropped. If a page's connection to our server drops and the page takes its place back, that it came back, and from which IP address.",
-        "A random token for each page, so a page whose connection to our server drops can take its place back. If a page's connection drops without closing, its place, for up to 30 seconds.",
-        "The route. If the recipient's page asked again after a dropped route: that a recipient joined or was refused as busy, or, if the sender had just given up, joined and was then refused by the sender, and the size of each new setup message. If a page tried to take its place back: that it did, or was refused.",
-        "On the relay route, the encrypted packets, which it forwards and doesn't store. Both IP addresses whenever the browsers have added the relay. If the route drops, each browser can ask for its public address again, and browsers that had added the relay may reserve relay addresses again.",
-      ],
-      [
-        "The recipient confirms delivery",
-        "Nothing from the receipt, which goes between the browsers. If the link is opened again, your page refuses it as used. After you choose Send a new file or secret, which clears both the file page and the secret page and opens the file page, your page sends its list of links again, now empty, so our server refuses the link as unknown.",
-        "Nothing.",
-        'A later refusal, with the reason "used", or "unknown" after you choose Send a new file or secret. That choice itself: that your page now offers no links.',
-        "Nothing.",
-      ],
-      [
-        "Someone waits on the Ask for a file page",
-        "The link ID, a random attempt ID, and that page's IP address and browser details. When a sender connects to the link, the sender's public key, unencrypted.",
-        "The waiting page's link ID, attempt ID and connection, and how many pages wait from its address, in memory, while its connection is open.",
-        "That a page waits, with the first 6 characters of the link ID.",
-        "Nothing.",
-      ],
-      [
-        "A page closes",
-        "That the page disconnected.",
-        "Nothing about that page, within a minute.",
-        "That a sender left and how many links it had, or that a recipient left, with the first 6 characters of the link ID.",
-        "Nothing.",
-      ],
-      [
-        "Afterwards",
-        "Nothing.",
-        "Nothing.",
-        "Log lines are kept for 14 days, and then AWS deletes them, usually within 72 hours.",
-        "No log of the traffic. We turn one on only to fix a fault or stop abuse, for at most 7 days, with connection times, IP addresses and data volumes. While it renews its certificate, it also logs the addresses that reach it on port 80, never those of the browsers in a transfer, for about five weeks.",
-      ],
-    ],
   },
 };
 export type TracesText = typeof traces;

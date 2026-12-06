@@ -120,7 +120,7 @@ export function cliTextOf(lang: Lang): CliText {
   return partText("cli", lang, "cliTextOf");
 }
 
-/** The text of the /how/traces explorer and its table, once loadTechnical has loaded it with the "traces" part. */
+/** The text of the /how/traces explorer, once loadTechnical has loaded it with the "traces" part. */
 export function tracesText(lang: Lang): TracesText {
   return partText("traces", lang, "tracesText");
 }
@@ -130,7 +130,7 @@ export function glossaryText(lang: Lang): GlossaryText {
   return partText("glossary", lang, "glossaryText");
 }
 
-/** The table /how/protection shows, once loadTechnical has loaded it with the "protect" part. */
+/** The table /how/risks shows, once loadTechnical has loaded it with the "protect" part. */
 export function protectText(lang: Lang): ProtectText {
   return partText("protect", lang, "protectText");
 }

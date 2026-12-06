@@ -12,12 +12,8 @@ const SECTIONS = [
   "open",
   "direct",
   "relay",
-  "transfer",
-  "verification",
-  "masking",
   "never",
   "protection",
-  "tech",
 ];
 
 let errors: string[] = [];
@@ -151,12 +147,8 @@ test("each step has a Read more page with the docs menu and the previous and nex
     "connect",
     "direct",
     "relay",
-    "transfer",
-    "verification",
-    "masking",
     "traces",
     "protection",
-    "tech",
   ];
   await page.goto("/how/overview");
   const menu = page.getByRole("navigation", { name: "Documentation" });

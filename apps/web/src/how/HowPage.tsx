@@ -8,7 +8,7 @@ import { display, Link, SECRET_HREF } from "../ui.tsx";
 import { DocsLayout } from "./DocsLayout.tsx";
 import { Drawing, DrawnSection, Paragraphs, Terms, useRevealDrawings } from "./Drawing.tsx";
 import { DETAILS, type DetailPage, DOC_PAGE, howStep, STEPS, type Step } from "./step-list.ts";
-import { Detail, detailHeadings, FullText } from "./steps.tsx";
+import { Detail, detailHeadings } from "./steps.tsx";
 
 const link = "rounded-sm font-medium underline underline-offset-4";
 
@@ -67,30 +67,18 @@ function IntroPage() {
 /** A Details page: the full technical text of sections whose step pages give only a short answer. */
 function DetailsPage({ page }: { page: DetailPage }) {
   const { lang } = useI18n();
-  const { sections, how } = technicalText(lang);
-  const { title, lede } = how.detailPages[page.slug];
+  const technical = technicalText(lang);
+  const { title, lede } = technical.how.detailPages[page.slug];
   const content = useRevealDrawings();
   return (
     <DocsLayout
       href={`/how/${page.slug}`}
-      headings={page.sections.map(({ section }) => ({
-        id: section,
-        heading: sections[section].heading,
-      }))}
+      headings={detailHeadings(page.detail, technical, lang)}
       contentRef={content}
     >
       <h1 class={`${display} max-w-3xl text-[2.4rem] leading-[1.05] sm:text-[3.2rem]`}>{title}</h1>
       <p class="mt-6 max-w-2xl text-[1.1rem] text-muted-foreground">{lede}</p>
-      {page.sections.map((part) => (
-        <DrawnSection
-          key={part.section}
-          id={part.section}
-          art={"art" in part ? part.art : undefined}
-          heading={sections[part.section].heading}
-        >
-          <FullText section={sections[part.section]} />
-        </DrawnSection>
-      ))}
+      <Detail blocks={page.detail} />
     </DocsLayout>
   );
 }
@@ -179,7 +167,7 @@ function StepPage({ step }: { step: Step }) {
   return (
     <DocsLayout
       href={`/how/${step.slug}`}
-      headings={detailHeadings(step, technicalText(lang), lang)}
+      headings={detailHeadings(step.detail, technicalText(lang), lang)}
       contentRef={content}
     >
       <section
@@ -201,7 +189,7 @@ function StepPage({ step }: { step: Step }) {
           ))}
         </div>
       </section>
-      <Detail step={step} />
+      <Detail blocks={step.detail} />
       {"more" in step && (
         <p class="mt-12 border-t border-border pt-8 text-[1.05rem]">
           {step.more.map((slug) => (

@@ -1,6 +1,6 @@
 // English text of /how's technical detail, which only those pages load, with the docs pages' own
 // text (how). The CLI's /how/cli text is in cli-en.ts, the /how/traces explorer's in
-// traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/protection table's in
+// traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/risks table's in
 // protect-en.ts, each loaded by its page alone. The rest is in site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
@@ -21,6 +21,183 @@ export const en = {
           "A sender shows a fingerprint of its key, 22 characters long: fidant --answer prints it, and the send page shows it on the request's card. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download and Show stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
           "The name the sender gives itself isn't verified. Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
         ],
+      },
+      connFind: {
+        heading: "Finding each other",
+        items: [
+          "Your page tells our server which links it is waiting on.",
+          "When the recipient opens their link, their page asks our server for that link.",
+          "Our server pairs one recipient page with a link at a time, and tells both pages.",
+        ],
+        body: [],
+      },
+      connMessages: {
+        heading: "What our server passes on",
+        items: [
+          "The two browsers agree how to connect through a few small messages that our server passes on.",
+          "Those messages are locked with a key from the link, so our server can't read or change them, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+          "That also keeps our server from putting itself between the two browsers, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+        ],
+        body: [],
+      },
+      connNumber: {
+        heading: "The safety number",
+        items: [
+          "If you turn it on, both screens show six digits.",
+          "The recipient reads theirs aloud, and you check that it matches yours.",
+          "If someone sat between the two browsers, the numbers would differ.",
+          "Nothing about the file is sent until both of you have said the numbers match.",
+        ],
+        body: [],
+      },
+      connDrop: {
+        heading: "If the connection drops",
+        items: [
+          "Both pages connect to our server again by themselves.",
+          "If the route between the browsers drops, they look for a new one and carry on where they stopped.",
+          "If no route comes back within 30 seconds, Try again continues a file's download.",
+        ],
+        body: [],
+      },
+      dirLocal: {
+        heading: "On the same network",
+        items: [
+          "When both browsers are on the same local network, they connect over their local addresses.",
+          "The file goes straight between them. Our server and relay see none of it.",
+          "Each browser still asks our STUN service for its public address.",
+        ],
+        body: [],
+      },
+      dirPublic: {
+        heading: "Through public addresses",
+        items: [
+          "Each browser asks our STUN service for its public address.",
+          "The file then goes straight between the browsers over the internet.",
+          "Your page shows which route each connection took.",
+        ],
+        body: [],
+      },
+      dirSees: {
+        heading: "What each side sees",
+        items: [
+          "Each browser sees the other's IP address, like on a video call.",
+          "Our STUN service sees each browser's public IP address, and can usually tell which two belong together.",
+          "If no direct route connects within 3 seconds of the recipient answering, the browsers add the relay, if you allowed it.",
+        ],
+        body: [],
+      },
+      routesDirect: {
+        heading: "The direct routes",
+        body: [
+          "When both browsers are on the same local network, they connect over their local addresses. The file goes straight between them, and our server and relay see none of it. Each browser still asks our STUN service for its public address. A test in our suite puts both browsers on one simulated network and checks that they connect over their local addresses and that nothing leaves that network but the browsers' connections to our server and their STUN requests.",
+          "Each browser asks our STUN service for its public address. The file then goes straight between the browsers over the internet.",
+        ],
+        subheads: ["On the same network", "Through public addresses"],
+      },
+      relWhen: {
+        heading: "When it is used",
+        items: [
+          "Some networks can't connect straight to each other. This is common on mobile data and office networks.",
+          "Then the traffic can go through our TURN relay instead.",
+          "The browsers add the relay when nothing has connected 3 seconds after the recipient answers. A direct route can still win after that.",
+        ],
+        body: [],
+      },
+      relAllow: {
+        heading: "You decide",
+        items: [
+          "The relay is off unless you allow it.",
+          "Tick “Use our relay if needed” before sending to allow it for the whole send.",
+          "Otherwise your page asks you, with a sound, when a link can't connect directly. You can allow it for that one link.",
+          "Your browser also enforces the choice itself, as far as it can. A modified recipient can still send its own side through a relay.",
+        ],
+        body: [],
+      },
+      relSees: {
+        heading: "What the relay sees",
+        items: [
+          "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
+          "It never gets the key.",
+          "It sees the IP address of each browser and roughly how much is sent.",
+        ],
+        body: [],
+      },
+      relOff: {
+        heading: "When the month's budget runs out",
+        items: [
+          "Once the estimated cost of the month's relay traffic reaches our budget, the relay and our STUN service switch off.",
+          "They stay off until the month ends, unless we switch them on again sooner.",
+          "Until then, a new transfer connects only where it can without them, for example on the same local network.",
+        ],
+        body: [],
+      },
+      trServer: {
+        heading: "Our server and relay",
+        items: [
+          "They keep what they see in memory or in short logs.",
+          "Only monthly traffic totals are kept longer.",
+          "What they see depends on how you send. The explorer below shows each trace, and for how long it is kept.",
+        ],
+        body: [],
+      },
+      trAws: {
+        heading: "AWS",
+        items: [
+          "The CDN that delivers our pages and the load balancer in front of our server have their request logs off.",
+          "The CDN's firewall has AWS's security analytics off. AWS turns it on by default, and it keeps full request logs.",
+          "Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days.",
+          "AWS keeps counts of the CDN's and the load balancer's requests.",
+          "The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses.",
+          "The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
+        ],
+        body: [],
+      },
+      trBrowsers: {
+        heading: "The two browsers",
+        items: [
+          "Each browser keeps a few traces of the transfer, which the explorer below lists.",
+          "The recipient keeps the file.",
+        ],
+        body: [],
+      },
+      protSafe: {
+        heading: "What keeps your file safe",
+        items: [
+          "Your browser encrypts the file with a key from the link. Our server, our host and our relay can't read it, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+          "The setup messages are locked too, so our server can't put itself between the two browsers, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+          "The file's name and exact size travel only encrypted.",
+          "Every piece is numbered and checked, and the whole file is checked at the end.",
+        ],
+        body: [],
+      },
+      protSite: {
+        heading: "The site itself",
+        items: [
+          "HTTPS only, no cookies, no trackers and no code from other sites.",
+          "No accounts, and no database of people or transfers, apart from mail you send to limit@relay.fidant.se.",
+          "The relay is off unless you allow it.",
+        ],
+        body: [],
+      },
+      protLimits: {
+        heading: "What it can't protect against",
+        items: [
+          "Anyone who gets a link can open what is behind it until it has been used.",
+          "Your browser runs the code we serve. Different code could read files, and browsers can't yet check that it matches the public code.",
+          "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
+          "The other browser, our server, our relay, and AWS's CDN and load balancer see IP addresses.",
+          "Fidant has not been independently audited yet.",
+        ],
+        body: [],
+      },
+      protPlanned: {
+        heading: "Coming: verified transfers",
+        items: [
+          "Not built yet.",
+          "The recipient will sign a receipt with BankID before they can open the file.",
+          "Events will go into an audit log that makes tampering visible.",
+        ],
+        body: [],
       },
       linkParts: {
         heading: "What's in the link",
@@ -74,6 +251,8 @@ export const en = {
         items: [
           "The file travels in numbered pieces, and each one is checked when it arrives.",
           "A missing, reordered, repeated or changed piece stops the transfer.",
+          "No piece is sent until the recipient has said yes to the file.",
+          "When the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
         ],
         body: [],
       },
@@ -159,6 +338,16 @@ export const en = {
           "If the connection to our server drops, both pages try to reconnect by themselves. The sender's page registers its links again. A recipient who was still connecting tries again a few times before giving up. For a minute after our server starts, it tells a recipient whose link it doesn't know yet to wait. So the recipient keeps trying while the sender's page registers the link again. A transfer that has already started doesn't need our server and carries on, as long as the route between the browsers holds.",
           "If the route between the two browsers drops while their connection is open, the pages try to get one back without starting over. The recipient's page sends its join to our server again, and the server gives both pages the connection details again. The sender's browser then looks for a route again on the same connection, with a new offer and answer, encrypted like the first and checked against the same two certificates. The keys and the safety number stay the same, and the transfer goes on where it stopped, with no click. This never adds the relay to a connection that didn't already use it. If no route comes back within 30 seconds, the attempt ends as a lost connection, and Try again continues a file's download. It needs both pages' connections to our server. A change of network can break a page's connection to our server too. Once the browsers' connection has opened, our server gives each page a random token, and a page whose connection to our server drops connects again and uses its token to take its place in the transfer back. Our server keeps that place for up to 30 seconds after a connection drops without closing, and a page that closes frees it at once. If the page doesn't come back in time, the transfer ends as a lost connection. The repeated join shows our server that this transfer's connection dropped, and when. A page that takes its place back shows it that its new IP address belongs to the same transfer. We have tested the recovery only in Chromium, with a route cut for about 6 to 8 seconds; Firefox and Safari are untested. We have tested taking a place back with a connection cut inside the browser, and in Chromium with a page whose public IP address changed behind a simulated home router in the middle of a transfer. A real change of network, such as from Wi-Fi to mobile data, is untested.",
           "The first setup message each browser sends says which version of the transfer format its page uses. If the versions differ, the browsers don't connect and nothing about the file is sent. Pages that have this check then say which of the two needs a reload. Every page of a release sends the same version, so the version reveals nothing about the transfer.",
+        ],
+        subheads: [
+          "Pairing the two pages",
+          "The setup messages",
+          "",
+          "The safety number",
+          "",
+          "If the connection to our server drops",
+          "If the route drops",
+          "Different versions",
         ],
       },
       layers: {
@@ -304,29 +493,6 @@ export const en = {
         ],
       },
     } satisfies Record<string, Section>,
-    modes: {
-      route: {
-        heading: "The route the traffic takes",
-        items: {
-          local: {
-            heading: "Direct, on the same network",
-            body: "When both browsers are on the same local network, they connect over their local addresses. The file goes straight between them, and our server and relay see none of it. Each browser still asks our STUN service for its public address. A test in our suite puts both browsers on one simulated network and checks that they connect over their local addresses and that nothing leaves that network but the browsers' connections to our server and their STUN requests.",
-          },
-          stun: {
-            heading: "Direct, through public addresses",
-            body: "Each browser asks our STUN service for its public address. The file then goes straight between the browsers over the internet.",
-          },
-          relay: {
-            heading: "Through our relay",
-            body: "When the sender allowed it, the relay is available and nothing has connected 3 seconds after the recipient answers, the browsers add our TURN relay in Stockholm. Unless a direct route still wins, the encrypted traffic then goes through the relay, over UDP or over TLS on port 443. The relay forwards packets it can't decrypt and doesn't store them.",
-          },
-          norelay: {
-            heading: "Relay not allowed",
-            body: "The relay is off unless the sender allows it, for the whole send or for one link when asked. Until then our server gives no relay credentials. A connection with no direct route then waits for the sender to allow the relay if it is available, and fails if not.",
-          },
-        },
-      },
-    },
     how: {
       title: "How it works",
       lede: "What happens to your file, step by step. In short: it is locked on your computer, and only someone with the link can unlock it.",
@@ -382,7 +548,7 @@ export const en = {
           heading: "What is left behind",
           body: [
             "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
-            "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The CDN that delivers our pages and the load balancer in front of our server have their request logs off, and the CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days. AWS keeps counts of the CDN's and the load balancer's requests. The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses. The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. The two browsers keep a few traces too, and the recipient keeps the file.",
+            "Our server, our relay, AWS and the two browsers keep a few traces, and the recipient keeps the file.",
           ],
         },
         encryption: {
@@ -392,38 +558,11 @@ export const en = {
             "The connection between the two browsers is locked as well, so the file is locked twice on its way.",
           ],
         },
-        transfer: {
-          heading: "It goes in small numbered pieces",
-          body: [
-            "Your browser sends the file in pieces of the same size, each locked and numbered.",
-            "No piece is sent until the recipient has said yes to the file.",
-          ],
-        },
-        verification: {
-          heading: "The recipient's browser checks it",
-          body: [
-            "When the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
-            "If anything is missing or changed, the recipient's browser throws the file away. You see that it arrived only when the check has passed.",
-          ],
-        },
-        masking: {
-          heading: "Its size is blurred",
-          body: [
-            "Anyone watching the traffic can see roughly how much is sent, but not the exact size of your file.",
-            "A shared secret always looks the same size, however long it is.",
-          ],
-        },
         protection: {
           heading: "What protects you, and what doesn't",
           body: [
             "Each risk, and what in Fidant stands against it.",
             "And the risks Fidant can't protect you from, such as someone else getting hold of the link.",
-          ],
-        },
-        tech: {
-          heading: "The words, explained",
-          body: [
-            "Fidant is built on WebRTC, the technology browsers use for video calls. This page explains it and the other technical words on these pages, such as STUN and TURN.",
           ],
         },
       },
@@ -489,6 +628,38 @@ export const en = {
       },
       /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
+        tech: {
+          title: "The words, explained",
+          lede: "Fidant is built on WebRTC, the technology browsers use for video calls. This page explains it and the other technical words on these pages, such as STUN and TURN.",
+        },
+        risks: {
+          title: "Risks and protections",
+          lede: "Each risk, what in Fidant stands against it, what it can't protect you from, and what is planned.",
+        },
+        verification: {
+          title: "Verification",
+          lede: "How the recipient's browser checks every piece and the whole file, what it keeps after a lost connection, and how it saves the file.",
+        },
+        masking: {
+          title: "Masking",
+          lede: "How Fidant hides a file's exact size and a secret's length from anyone who sees the encrypted traffic.",
+        },
+        transfer: {
+          title: "Frames",
+          lede: "Each frame the two browsers send, in order, from the first setup to the receipt.",
+        },
+        relaying: {
+          title: "Using the relay",
+          lede: "When the browsers add our relay, how the sender allows it, what the relay can and can't do, and when it switches off.",
+        },
+        routes: {
+          title: "Routes",
+          lede: "The routes a file can take straight between the two browsers, and what our STUN service learns from them.",
+        },
+        connecting: {
+          title: "Connecting the browsers",
+          lede: "How our server pairs the two pages, why it can't read or change their setup messages, how the safety number works, and what happens when a connection drops.",
+        },
         recipients: {
           title: "Links and recipients",
           lede: "What a link is made of, what sees which part of it, and when a link can be opened again or is used up.",
@@ -605,12 +776,8 @@ export const en = {
         open: "Connecting",
         direct: "Direct",
         relay: "Relay",
-        transfer: "Transfer",
-        verification: "Verification",
-        masking: "Masking",
         never: "Traces",
         protection: "Protection",
-        tech: "Words",
       },
     },
   },

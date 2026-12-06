@@ -312,7 +312,146 @@ const ART = {
       </g>
     </Art>
   ),
-  // The connection modes, smaller in a grid of cards.
+  // Fidant's lock on the file, inside the connection's own lock.
+  locks: (
+    <Art view="0 20 240 104">
+      <rect
+        x="40"
+        y="34"
+        width="160"
+        height="76"
+        rx="16"
+        stroke-dasharray="4 5"
+        class="text-muted-foreground"
+      />
+      <g class="fill-background">
+        <At x={120} y={34} s={1.4}>
+          {ICONS.lock}
+        </At>
+      </g>
+      <g class={`${animate.arrive} [--art-from:0_8px]`}>
+        <LockedFile x={120} y={74} />
+      </g>
+    </Art>
+  ),
+  // The link's three parts: the page, the link ID and, after #, the key.
+  linkParts: (
+    <Art view="0 36 240 80">
+      <rect x="6" y="44" width="72" height="32" rx="8" class="text-muted-foreground" />
+      <rect x="86" y="44" width="60" height="32" rx="8" class="text-muted-foreground" />
+      <path d="m162 50-3 20m10-20-3 20m-9-14h14m-15 8h14" />
+      <rect x="178" y="44" width="56" height="32" rx="8" />
+      <path d="M18 60h48" class="text-muted-foreground" />
+      <path d="M98 60h36" stroke-dasharray="2 4" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:0_10px]`}>
+        <At x={206} y={98} s={1.6}>
+          {ICONS.key}
+        </At>
+      </g>
+      <path d="M206 78v6" />
+    </Art>
+  ),
+  // The two pages paired by their link.
+  pair: (
+    <Art view="0 38 240 68">
+      <Computer x={44} y={72} />
+      <Computer x={196} y={72} />
+      <path d="M82 64h22m32 0h22" stroke-dasharray="3 5" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:0_-10px]`}>
+        <At x={120} y={64} s={1.4}>
+          {ICONS.link}
+        </At>
+      </g>
+    </Art>
+  ),
+  // The same six digits on both screens.
+  number: (
+    <Art view="0 28 240 88">
+      {[8, 140].map((x) => (
+        <g key={x}>
+          <rect x={x} y="40" width="92" height="56" rx="8" />
+          <text
+            x={x + 46}
+            y="74"
+            text-anchor="middle"
+            stroke="none"
+            class="fill-current text-[15px] font-bold tracking-wider"
+          >
+            381 507
+          </text>
+        </g>
+      ))}
+      <Drawn d="M110 64h20m-20 10h20" class="text-muted-foreground" />
+    </Art>
+  ),
+  // A dropped route that the two browsers find again.
+  reconnect: (
+    <Art view="0 26 240 92">
+      <Computer x={44} y={72} />
+      <Computer x={196} y={72} />
+      <path d="M82 64h20m36 0h20" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:0_8px]`}>
+        <Drawn d="M108 46a16 16 0 1 1 -2 22" />
+        <path d="m108 46-1 8 8-2" />
+      </g>
+    </Art>
+  ),
+  // Each browser sees the other's address.
+  seen: (
+    <Art view="0 38 240 68">
+      <Computer x={44} y={72} />
+      <Computer x={196} y={72} />
+      <path d="M84 64h14m44 0h14m-6-6 6 6-6 6M90 58l-6 6 6 6" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:0_8px]`}>
+        <At x={120} y={64} s={1.6}>
+          {ICONS.eye}
+        </At>
+      </g>
+    </Art>
+  ),
+  // A month's relay cost filling up to the budget line.
+  budget: (
+    <Art view="0 28 240 88">
+      <rect x="10" y="56" width="220" height="32" rx="6" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:-24px_0]`}>
+        <rect x="16" y="62" width="168" height="20" rx="3" class="fill-current" stroke="none" />
+      </g>
+      <path d="M190 40v64" stroke-dasharray="4 4" />
+      <At x={214} y={38} s={1}>
+        {ICONS.alert}
+      </At>
+    </Art>
+  ),
+  // The cloud keeps only counts.
+  counts: (
+    <Art view="0 20 240 104">
+      <At x={70} y={64} s={3.5} class="text-muted-foreground">
+        {ICONS.cloud}
+      </At>
+      <g class={`${animate.arrive} [--art-from:0_12px]`}>
+        {[
+          [146, 40],
+          [172, 24],
+          [198, 52],
+        ].map(([x = 0, h = 0]) => (
+          <rect key={x} x={x} y={108 - h} width="16" height={h} rx="2" />
+        ))}
+      </g>
+      <path d="M138 112h84" class="text-muted-foreground" />
+    </Art>
+  ),
+  // What Fidant can't protect: a warning over a computer.
+  limits: (
+    <Art view="0 20 240 104">
+      <Computer x={120} y={84} />
+      <g class={`fill-background ${animate.arrive} [--art-from:0_-10px]`}>
+        <At x={168} y={44} s={2.2}>
+          {ICONS.alert}
+        </At>
+      </g>
+    </Art>
+  ),
+  // The routes a connection can take.
   local: (
     <Art view="0 12 240 104">
       <rect
