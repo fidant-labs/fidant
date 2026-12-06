@@ -375,6 +375,7 @@ async function harness(
     | "certificate"
     | "rtc"
     | "relayFallbackMs"
+    | "relayFromStart"
   > = {},
 ) {
   const { linkId, secret } = createLink("https://localhost");
@@ -895,6 +896,42 @@ test("both sides start with the STUN URLs only", async () => {
     await h.relay(ice(null));
     assert.deepEqual(lastPc().config.iceServers, [{ urls: [stun] }], side);
   }
+});
+
+test("a recipient after a grant starts with the relay, and only there", async () => {
+  for (const [label, side, servers, relayFromStart, expected] of [
+    ["granted recipient", "r", relayServers, true, relayServers],
+    ["recipient", "r", relayServers, false, stunServers],
+    ["granted recipient without TURN", "r", stunServers, true, stunServers],
+    ["sender", "s", relayServers, true, stunServers],
+  ] as const) {
+    resetFake();
+    let adds = 0;
+    const h = await harness(side, undefined, servers, true, true, {
+      relayFromStart,
+      onRelayAdded: () => adds++,
+    });
+    await h.relay(ice(null));
+    assert.deepEqual(lastPc().config.iceServers, expected, label);
+    assert.equal(adds, expected === relayServers ? 1 : 0, label);
+  }
+});
+
+test("a recipient that started with the relay answers a restart-offer without adding it again", async () => {
+  resetFake(RECIPIENT_FP);
+  let adds = 0;
+  const h = await harness("r", undefined, relayServers, true, true, {
+    relayFromStart: true,
+    onRelayAdded: () => adds++,
+  });
+  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  await h.relay({ kind: "restart-offer", sdp: sdpWith(SENDER_FP, "s2") });
+  assert.deepEqual(await kinds(h, 3), ["commit", "answer", "restart-answer"]);
+  assert.equal(lastPc().remoteDescription?.sdp, sdpWith(SENDER_FP, "s2"));
+  assert.deepEqual(lastPc().configured, []);
+  assert.equal(adds, 1);
+  assert.deepEqual(h.stalls, []);
+  assert.deepEqual(h.closes, []);
 });
 
 test("the sender adds the relay and restarts ICE once ICE has tried 3 s without it", async (t) => {
@@ -1653,6 +1690,24 @@ test("a recipient that took the fallback's restart-offer still answers a recover
   assert.equal(next.remoteDescription?.sdp, sdpWith(SENDER_FP, "s3"));
   assert.deepEqual(next.configured, [relayServers, freshServers]);
   assert.deepEqual(again.closes, []);
+});
+
+test("a recovery on a recipient that started with the relay keeps TURN", async (t) => {
+  // A rejoined starts the deadline.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  resetFake(RECIPIENT_FP);
+  const h = await harness("r", undefined, relayServers, true, true, {
+    relayFromStart: true,
+    onStalled: () => true,
+  });
+  await h.relay({ kind: "offer", sdp: sdpWith(SENDER_FP, "s1"), check: false });
+  const pc = lastPc();
+  setState(pc, "connected");
+  openChannel(pc);
+  setState(pc, "disconnected");
+  await rejoin(h);
+  assert.deepEqual(pc.configured, [freshServers]);
+  assert.deepEqual(h.closes, []);
 });
 
 test("a second rejoined before the answer makes no second offer, and the answer is applied", async (t) => {
