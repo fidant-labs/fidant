@@ -120,7 +120,6 @@ export const STEPS = [
     ],
     more: ["risks"],
   },
-  { id: "tech", slug: "tech", art: "parts", detail: [{ glossary: true }] },
 ] as const satisfies ReadonlyArray<{
   id: keyof Technical["how"]["sections"];
   slug: string;
@@ -143,6 +142,7 @@ export function howStep(path: string): Step | undefined {
  * as lists. English URL slug (the Swedish one is in SWEDISH_PATHS), the sections in order, and a drawing for each.
  */
 export const DETAILS = [
+  { slug: "tech", detail: [{ glossary: true }] },
   { slug: "architecture", detail: [{ section: "parts", art: "parts" }] },
   { slug: "sharing-secrets", detail: [{ section: "secret", art: "secret" }] },
   {

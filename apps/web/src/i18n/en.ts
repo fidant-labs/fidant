@@ -565,12 +565,6 @@ export const en = {
             "And the risks Fidant can't protect you from, such as someone else getting hold of the link.",
           ],
         },
-        tech: {
-          heading: "The words, explained",
-          body: [
-            "Fidant is built on WebRTC, the technology browsers use for video calls. This page explains it and the other technical words on these pages, such as STUN and TURN.",
-          ],
-        },
       },
       more: "Want the details? The privacy page says what our server and the CDN see, and what is logged and kept.",
       moreLink: "Read the privacy page",
@@ -634,6 +628,10 @@ export const en = {
       },
       /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
+        tech: {
+          title: "The words, explained",
+          lede: "Fidant is built on WebRTC, the technology browsers use for video calls. This page explains it and the other technical words on these pages, such as STUN and TURN.",
+        },
         risks: {
           title: "Risks and protections",
           lede: "Each risk, what in Fidant stands against it, what it can't protect you from, and what is planned.",

@@ -564,12 +564,6 @@ export const sv: { technical: Technical } = {
             "Och riskerna Fidant inte kan skydda dig mot, till exempel att någon annan får tag på länken.",
           ],
         },
-        tech: {
-          heading: "Orden förklarade",
-          body: [
-            "Fidant bygger på WebRTC, tekniken webbläsare använder för videosamtal. Den här sidan förklarar den och de andra tekniska orden på de här sidorna, till exempel STUN och TURN.",
-          ],
-        },
       },
       more: "Vill du veta mer? På integritetssidan står vad vår server och CDN:et ser, och vad som loggas och sparas.",
       moreLink: "Läs integritetssidan",
@@ -629,6 +623,10 @@ export const sv: { technical: Technical } = {
         secret: "Dela en hemlighet",
       },
       detailPages: {
+        tech: {
+          title: "Orden förklarade",
+          lede: "Fidant bygger på WebRTC, tekniken webbläsare använder för videosamtal. Den här sidan förklarar den och de andra tekniska orden på de här sidorna, till exempel STUN och TURN.",
+        },
         risks: {
           title: "Risker och skydd",
           lede: "Varje risk, vad i Fidant som står emot den, vad Fidant inte kan skydda dig mot, och vad som är planerat.",

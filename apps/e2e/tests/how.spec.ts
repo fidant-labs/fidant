@@ -14,7 +14,6 @@ const SECTIONS = [
   "relay",
   "never",
   "protection",
-  "tech",
 ];
 
 let errors: string[] = [];
@@ -150,7 +149,6 @@ test("each step has a Read more page with the docs menu and the previous and nex
     "relay",
     "traces",
     "protection",
-    "tech",
   ];
   await page.goto("/how/overview");
   const menu = page.getByRole("navigation", { name: "Documentation" });
