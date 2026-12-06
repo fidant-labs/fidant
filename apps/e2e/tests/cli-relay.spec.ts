@@ -1,7 +1,13 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Command, expectRecorded, framesOf, startCommand } from "../src/command.ts";
+import {
+  type Command,
+  expectRecorded,
+  framesOf,
+  hasCommandAfter,
+  startCommand,
+} from "../src/command.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { coturnLog, serverStdoutLog } from "../src/paths.ts";
@@ -113,9 +119,10 @@ test("a recipient that can use only the relay gets the file from the fidant comm
     expect(ended.stderr).toContain("Delivered");
 
     // The page's granted attempt ran over its own relay address, which coturn allocated. The
-    // command reported the stalled attempts as failed, then the one that connected: as `relay`, or
-    // as `stun` when the page's relay address reached it as a peer-reflexive candidate before the
-    // page signaled it (seen in Firefox), since the command reads only candidate types.
+    // command reported the stalled attempts as failed, then the one that connected as `relay`,
+    // also when the page's relay address reached it as a peer-reflexive candidate before the page
+    // signaled it (seen in Firefox, FID-720). A release up to 0.3.0 reads only candidate types,
+    // so it may report `stun` then.
     // WebKit's stats name no protocol; relayOnly offers only the UDP TURN URLs.
     expect(await peerList(recipient, "relayPaths")).toEqual([
       browserName === "webkit" ? "relay/" : "relay/udp",
@@ -123,7 +130,11 @@ test("a recipient that can use only the relay gets the file from the fidant comm
     expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
     await expect
       .poll(async () => (await paths(stdoutStart)).at(-1))
-      .toMatch(/^\{"event":"path","path":"(relay|stun)"\}$/);
+      .toMatch(
+        hasCommandAfter("0.3.0")
+          ? /^\{"event":"path","path":"relay"\}$/
+          : /^\{"event":"path","path":"(relay|stun)"\}$/,
+      );
     const reported = await paths(stdoutStart);
     expect(
       reported.slice(0, -1).every((line) => line === '{"event":"path","path":"failed"}'),
