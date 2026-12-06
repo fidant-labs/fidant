@@ -1,4 +1,4 @@
-// The command's sender: hosts any number of links on the signaling server and
+// The CLI's sender: hosts any number of links on the signaling server and
 // sends the file, or a secret text, over WebRTC to each browser that opens one, with the send page's
 // own modules: the link, signal sealing and the peer (peer.ts), the frame
 // protocol with its backpressure (send-file.ts) and the sender reducer
@@ -9,7 +9,7 @@
 // without it (send.ts) are views of this one controller.
 //
 // What the page does that this does not, yet (FID-519):
-// - Relay: the command hosts as the page does with its relay box unticked, so
+// - Relay: the CLI hosts as the page does with its relay box unticked, so
 //   every attempt on a link without a grant starts direct, with STUN only and no
 //   allocation. When one stalls (decision 0036) with a relay up, it reports the
 //   path `failed`. If the run allows the relay, the reducer answers the ask at
@@ -27,12 +27,12 @@
 //   node-datachannel can't do either. Every join says so (`restarts: false`),
 //   so a recipient that joins again once the channel opened has its attempt
 //   ended and refused with "turn", and its page joins again as a new attempt.
-//   A drop the command sees first, its own connection failing or closing after
+//   A drop the CLI sees first, its own connection failing or closing after
 //   the channel opened, does the same (`dropped` with `rejoin`). The new attempt
 //   gets a new connection, and the recipient's ACCEPT names the offset it kept,
 //   so the file continues from there (send-file.ts). The controller never calls
 //   the peer's `rejoined`, which would try the restart, because this file passes
-//   it no "restarts" capability (COMMAND_CAPABILITIES).
+//   it no "restarts" capability (CLI_CAPABILITIES).
 // - No email. With `check`, every link the run hosts (but an answered request's) has the
 //   safety number on, as the page's with its check ticked: the controller reports each number
 //   (`onCheckNumber`), the view shows it, and `confirm` gives the sender's verdict. The number
@@ -125,7 +125,7 @@ export type SenderSeams = Pick<
 >;
 
 /**
- * How long close waits for the signaling socket to close. A command that exits before the
+ * How long close waits for the signaling socket to close. A CLI that exits before the
  * socket's 1000 close frame is out leaves the server a 1006, which keeps an armed attempt's
  * sender side held (0033). Node's WebSocket fires no close while the server never answers the
  * close frame, so the wait has this cap.
@@ -133,13 +133,13 @@ export type SenderSeams = Pick<
 export const CLOSE_WAIT_MS = 1000;
 
 /**
- * What the command asks the shared controller for beyond the plain transfer: the safety
+ * What the CLI asks the shared controller for beyond the plain transfer: the safety
  * number, and the refusal of an outdated recipient's joiner at its join deadline, which
  * unbinds it while the menu keeps the link hosted. No "restarts": node-datachannel can't
  * restart ICE (rtc.ts), so a drop is a new attempt (0050).
  * parity.test.ts checks the send page against it and the gaps in parity.ts.
  */
-export const COMMAND_CAPABILITIES: readonly Capability[] = ["check", "outdated-refusal"];
+export const CLI_CAPABILITIES: readonly Capability[] = ["check", "outdated-refusal"];
 
 export type Sender = {
   readonly file: { name: string; size: number };
@@ -282,7 +282,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     // As the page with its relay box unticked; the run's choice answers the ask at a stall.
     relay: relay ? "on-stall" : "refused",
     asks,
-    capabilities: COMMAND_CAPABILITIES,
+    capabilities: CLI_CAPABILITIES,
     // A granted link's connection gets the TURN servers from the start.
     createPeer: (peerOptions) =>
       createPeer({ ...peerOptions, rtc: rtcFor(baseRtc, peerOptions.iceServers) }),

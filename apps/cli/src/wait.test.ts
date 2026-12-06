@@ -39,13 +39,13 @@ function run(args: string[]): Promise<{ code: number | null; stderr: string }> {
 
 const BOUNDS = /--wait must be at least 1 second and at most 35791 minutes/;
 
-test("the command rejects a --wait the timer would overflow", async () => {
+test("the CLI rejects a --wait the timer would overflow", async () => {
   const result = await run(["--browser", "--no-open", "--wait", "40000", main]);
   assert.equal(result.code, 2);
   assert.match(result.stderr, BOUNDS);
 });
 
-test("the command rejects a --wait under a second, with --browser and when sending", async () => {
+test("the CLI rejects a --wait under a second, with --browser and when sending", async () => {
   for (const args of [
     ["--browser", "--no-open", "--wait", "0.001", main],
     ["-y", "--print-links", "--wait", "0.016", main],

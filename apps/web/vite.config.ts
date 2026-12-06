@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { commandFile } from "@fidant/transfer/command-floor";
+import { cliFile } from "@fidant/transfer/cli-floor";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
 import { writeGeist } from "./scripts/geist.ts";
@@ -29,8 +29,8 @@ function readSignals(file: string): string {
 
 const signals = buildSignals(signalsFile ? readSignals(signalsFile) : undefined);
 
-// The `fidant` command reads /command.json to learn the oldest version these pages still work with.
-const command = commandFile(
+// The CLI reads /cli.json to learn the oldest version these pages still work with.
+const cliJson = cliFile(
   JSON.parse(readFileSync(new URL("../cli/package.json", import.meta.url), "utf8")).version,
 );
 
@@ -199,11 +199,11 @@ export default defineConfig({
           }
           emit("sitemap.xml", sitemap(sections.flatMap((s) => s.pages.map((p) => p.url))));
           emit("llms.txt", llmsTxt(MESSAGES.en.footer.tagline, sections));
-          // The `fidant` command reads it to open its WebSocket where these pages open theirs.
+          // The CLI reads it to open its WebSocket where these pages open theirs.
           if (signals.file !== undefined) {
             emit("signals.json", signals.file);
           }
-          emit("command.json", command);
+          emit("cli.json", cliJson);
         } finally {
           await server.close();
         }

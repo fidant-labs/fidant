@@ -7,11 +7,11 @@ import {
   closed,
   expectRecorded,
   framesOf,
-  needsCommandAfter,
+  needsCliAfter,
   startMenu,
-} from "../src/command.ts";
+} from "../src/cli.ts";
 import { canaryFile, expect, makeName } from "../src/fixtures.ts";
-import { commandOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
+import { cliOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
 import { serverStdoutLog } from "../src/paths.ts";
 import { reportedPaths, sizeOf } from "../src/relay.ts";
 import {
@@ -23,13 +23,13 @@ import {
 } from "../src/terminal.ts";
 import { download, recipientNumber, sha256Hex, test } from "../src/transfer.ts";
 
-// The `fidant <file>` command's menu, run in a pseudo-terminal (src/terminal.ts), over the direct
+// The CLI's menu (`fidant <file>`), run in a pseudo-terminal (src/terminal.ts), over the direct
 // route on this loopback stack, with no test hooks (decision 0041). The spec starts sending from
 // the setup screen, shows bob's link with `v`, and the recipient's page gets the file. The relay
 // is left at "ask per link", but the direct route connects, so the menu never asks: no bell, no
 // grant and no refusal.
 //
-// The command's `--origin` is a recording proxy in front of the stack (decision 0049), so its
+// The CLI's `--origin` is a recording proxy in front of the stack (decision 0049), so its
 // signaling is recorded and checked as in cli-send.spec.ts. Its terminal output is scanned in
 // memory with `menuScreenCaptures`: on the menu's screen the link it showed and the file's name
 // are the sender's own and masked, and the summary it leaves in the scrollback is scanned as is.
@@ -39,16 +39,16 @@ import { download, recipientNumber, sha256Hex, test } from "../src/transfer.ts";
 //
 // The last test runs `fidant <file> --to <name> --print-links` with no menu: stdin and stderr on
 // the terminal and stdout in a file, so + adds a recipient on a Name: line (decision 0080). Its
-// transcript is then the command's stderr, names and status lines but never a link, and is
+// transcript is then the CLI's stderr, names and status lines but never a link, and is
 // scanned with only the names masked. A last one checks that + is off with stderr in a file or
-// the command in the background, and scans the stderr and transcript of each the same way.
+// the CLI in the background, and scans the stderr and transcript of each the same way.
 
-/** The types the command may send, for the shape check of the recording proxy. */
+/** The types the CLI may send, for the shape check of the recording proxy. */
 const sends = ["host", "relay", "refuse", "path"] as const;
 
 const down = "\x1b[B";
 const enter = "\r";
-/** What the command writes to erase the Name: line (apps/cli/src/name-line.ts). */
+/** What the CLI writes to erase the Name: line (apps/cli/src/name-line.ts). */
 const eraseLine = "\r\x1b[K";
 
 test("the fidant menu sends a file over the direct route", async ({
@@ -68,7 +68,7 @@ test("the fidant menu sends a file over the direct route", async ({
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    const proxy = await recordingProxy("command", { sends });
+    const proxy = await recordingProxy("cli", { sends });
     menu = startMenu(proxy.origin, proxy.cert, path, { to: ["bob"] });
 
     // Setup, drawn after raw mode, so keys typed now arrive as keys. The relay row is first, then
@@ -87,11 +87,11 @@ test("the fidant menu sends a file over the direct route", async ({
     shown = printed;
     const link = new URL(printed);
     secret = link.hash.slice(1);
-    leaks.watchKey("link secret from the command", secret);
+    leaks.watchKey("link secret from the CLI", secret);
     const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1];
     expect(id, "the link's ID").toBeTruthy();
 
-    // The recipient opens the link at the stack itself, not through the command's proxy.
+    // The recipient opens the link at the stack itself, not through the CLI's proxy.
     const recipient = await demo.open("recipient");
     await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
     const bytes = await download(recipient, file);
@@ -111,7 +111,7 @@ test("the fidant menu sends a file over the direct route", async ({
     expect(scrollback).toMatch(/^bob: delivered ✓/m);
     expect(ended.transcript.split("\x07").length - 1, "the menu never rang").toBe(0);
 
-    // One attempt, which connected without the relay. On loopback the command often learns the
+    // One attempt, which connected without the relay. On loopback the CLI often learns the
     // page's address from the page's checks (peer-reflexive) rather than from a candidate, and then
     // reports `stun`; which of the two it reports varies from run to run.
     await expect.poll(async () => (await reportedPaths(stdoutStart)).length).toBe(1);
@@ -119,11 +119,9 @@ test("the fidant menu sends a file over the direct route", async ({
       /^\{"event":"path","path":"(direct|stun)"\}$/,
     );
 
-    await expect
-      .poll(async () => closed(await observed("command").records(), proxy.origin))
-      .toBe(true);
-    const records = await observed("command").records();
-    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
+    await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
+    const records = await observed("cli").records();
+    // One close frame, 1000: the CLI exited only after it went out, so the server holds nothing.
     expect(closeCodes(records, proxy.origin)).toEqual([1000]);
     expectRecorded(records, proxy.origin);
     const sent = framesOf(records, proxy.origin, "frame-sent");
@@ -155,8 +153,8 @@ test("the fidant menu sends a file over the direct route", async ({
           names: [file.name],
         }),
       );
-      // The command's stderr, never masked (decision 0049).
-      leaks.capture(commandOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
+      // The CLI's stderr, never masked (decision 0049).
+      leaks.capture(cliOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
     }
     await rm(dir, { recursive: true, force: true });
   }
@@ -173,7 +171,7 @@ test("the fidant menu with --check shows the page's safety number and sends once
   baseURL,
   recordingProxy,
 }) => {
-  needsCommandAfter("0.3.0");
+  needsCliAfter("0.3.0");
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 28 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   let menu: Terminal | undefined;
@@ -182,7 +180,7 @@ test("the fidant menu with --check shows the page's safety number and sends once
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    const proxy = await recordingProxy("command", { sends });
+    const proxy = await recordingProxy("cli", { sends });
     menu = startMenu(proxy.origin, proxy.cert, path, { args: ["--check"], to: ["bob"] });
 
     await menu.waitFor(/\( \) Ask when a link can't connect directly/);
@@ -195,7 +193,7 @@ test("the fidant menu with --check shows the page's safety number and sends once
     shown = printed;
     const link = new URL(printed);
     secret = link.hash.slice(1);
-    leaks.watchKey("link secret from the command", secret);
+    leaks.watchKey("link secret from the CLI", secret);
 
     const recipient = await demo.open("recipient");
     await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
@@ -231,7 +229,7 @@ test("the fidant menu with --check shows the page's safety number and sends once
           names: [file.name],
         }),
       );
-      leaks.capture(commandOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
+      leaks.capture(cliOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
     }
     await rm(dir, { recursive: true, force: true });
   }
@@ -266,14 +264,14 @@ test("+ adds a recipient while --print-links runs in a terminal", async ({
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    const proxy = await recordingProxy("command", { sends });
+    const proxy = await recordingProxy("cli", { sends });
     keys = startMenu(proxy.origin, proxy.cert, path, {
       args: ["--print-links"],
       to: [anna],
       wrap: `exec "$@" >${shellQuote(out)}`,
     });
     const terminal = keys;
-    // What the command wrote to its terminal since `mark`, as sent.
+    // What the CLI wrote to its terminal since `mark`, as sent.
     const since = (mark: number) => () => terminal.output().slice(mark);
 
     // Logged in the turn that switches the terminal to raw mode, after Anna's line is out, so
@@ -304,8 +302,8 @@ test("+ adds a recipient while --print-links runs in a terminal", async ({
     expect(await names(), "one line per name, Anna's first").toEqual([anna, bo]);
     const [annaLink, boLink] = (await lines()).map(([, printed]) => {
       const link = new URL(printed);
-      expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
-      leaks.watchKey("link secret from the command", link.hash.slice(1));
+      expect(link.origin, "the link names the origin the CLI was given").toBe(proxy.origin);
+      leaks.watchKey("link secret from the CLI", link.hash.slice(1));
       return link;
     }) as [URL, URL];
     expect(boLink.pathname, "each name has its own link").not.toBe(annaLink.pathname);
@@ -324,11 +322,9 @@ test("+ adds a recipient while --print-links runs in a terminal", async ({
     await keys.press("\x03");
     expect((await keys.exited).code).toBe(130);
 
-    await expect
-      .poll(async () => closed(await observed("command").records(), proxy.origin))
-      .toBe(true);
-    const records = await observed("command").records();
-    // One close frame, 1000: the command closed its socket before it exited.
+    await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
+    const records = await observed("cli").records();
+    // One close frame, 1000: the CLI closed its socket before it exited.
     expect(closeCodes(records, proxy.origin)).toEqual([1000]);
     expectRecorded(records, proxy.origin);
   } catch (error) {
@@ -340,11 +336,11 @@ test("+ adds a recipient while --print-links runs in a terminal", async ({
       const ended = await keys.kill();
       const stdout = await readFile(out, "utf8").catch(() => "");
       const printed = (await lines()).map(([, link]) => link);
-      // In memory only, never written to observations/. The transcript is the command's stderr:
+      // In memory only, never written to observations/. The transcript is the CLI's stderr:
       // the names are masked, a link never is. Each redraw of the Name: line echoes the name typed
       // so far, so a whole name appears only once it is typed whole, and is masked there too.
       leaks.capture(
-        commandOutputCaptures(
+        cliOutputCaptures(
           "keys",
           { stdout, stderr: stripVTControlCharacters(ended.transcript) },
           printed,
@@ -356,8 +352,8 @@ test("+ adds a recipient while --print-links runs in a terminal", async ({
   }
 });
 
-// + is off unless stderr is on the terminal and the command is in its foreground. With stderr in a
-// file, or started in the background, the command reads no key, and its hint doesn't offer +.
+// + is off unless stderr is on the terminal and the CLI is in its foreground. With stderr in a
+// file, or started in the background, the CLI reads no key, and its hint doesn't offer +.
 // --wait 0.02 ends each run after 1.2 s with 124. The two runs go at once, one per terminal.
 test("+ is off with stderr in a file or in the background", async ({
   leaks,
@@ -378,7 +374,7 @@ test("+ is off with stderr in a file or in the background", async ({
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    const proxy = await recordingProxy("command", { sends });
+    const proxy = await recordingProxy("cli", { sends });
     await Promise.all(
       Object.entries(runs).map(async ([label, wrap], index) => {
         const out = join(dir, `links-${index}.tsv`);
@@ -395,7 +391,7 @@ test("+ is off with stderr in a file or in the background", async ({
           const ended = await terminal.exited;
           const stdout = await readFile(out, "utf8");
           link = stdout.split("\t")[1]?.trimEnd() ?? "";
-          leaks.watchKey("link secret from the command", new URL(link).hash.slice(1));
+          leaks.watchKey("link secret from the CLI", new URL(link).hash.slice(1));
           expect(ended.code, `${label}: --wait ran out`).toBe(124);
           expect(said(ended), label).toContain("Send this link to the recipient. Waiting");
           expect(said(ended), label).not.toContain("press +");
@@ -405,9 +401,7 @@ test("+ is off with stderr in a file or in the background", async ({
           const ended = await terminal.kill();
           const stdout = await readFile(out, "utf8").catch(() => "");
           leaks.capture(
-            commandOutputCaptures(label, { stdout, stderr: said(ended) }, link ? [link] : [], [
-              anna,
-            ]),
+            cliOutputCaptures(label, { stdout, stderr: said(ended) }, link ? [link] : [], [anna]),
           );
         }
       }),

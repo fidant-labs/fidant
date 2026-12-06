@@ -31,7 +31,7 @@ import {
 } from "../src/fixtures.ts";
 import { readPeerConnections, recordPeerConnections, selectedPair } from "../src/ice.ts";
 import { base32Token } from "../src/leaks/canary.ts";
-import { commandOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
+import { cliOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
 import { checkServerLog, serverLogAllowlist } from "../src/leaks/server-log.ts";
 import { coturnLog, serverStdoutLog, signalLog } from "../src/paths.ts";
 import { allocations, reportedPaths } from "../src/relay.ts";
@@ -62,7 +62,7 @@ import {
   signalClients,
   signalHost,
   signalLogs,
-  startCommand,
+  startCli,
   startMenu,
   turnIp,
   winningJournald,
@@ -759,25 +759,25 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
   });
 });
 
-// The `fidant` command (apps/cli, decision 0041) as the sender, in cli-a1 at a1's address, and a
-// recipient's browser in site B. The command is a Node process, not a browser, so the harness
+// The CLI (apps/cli, decision 0041) as the sender, in cli-a1 at a1's address, and a
+// recipient's browser in site B. The CLI is a Node process, not a browser, so the harness
 // records neither its sockets nor its connection: the leak checks see what reaches the server, its
 // logs and coturn, and the recipient's recorded traffic, with the file and the link's key watched.
-test.describe("the fidant command", () => {
+test.describe("the CLI", () => {
   test.use({ remoteBrowsers: { recipient: remoteBrowsers.b1 } });
 
   test("sends across home routers", async ({ actor, observed, leaks, canary, baseURL }) => {
     await routerMode("router-b", "cone");
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
     const origin = new URL(baseURL ?? "").origin;
-    const command = await startCommand("a1", { origin, file });
+    const cli = await startCli("a1", { origin, file });
     try {
-      const printed = await command.link;
+      const printed = await cli.link;
       const link = new URL(printed);
       expect(link.origin).toBe(origin);
       const secret = link.hash.slice(1);
       expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
-      leaks.watchKey("link secret from the command", secret);
+      leaks.watchKey("link secret from the CLI", secret);
 
       const recipient = await actor("recipient");
       await recordPeerConnections(recipient.context);
@@ -794,16 +794,16 @@ test.describe("the fidant command", () => {
         sha256Hex(file.bytes),
       );
 
-      const ended = await command.exited;
+      const ended = await cli.exited;
       expect(ended.code, ended.stderr).toBe(0);
       expect(ended.stderr).toContain("Delivered");
-      // The link goes to stdout once, and nowhere else the command writes.
+      // The link goes to stdout once, and nowhere else the CLI writes.
       // Compared as booleans, so a failure message never prints the key.
       expect(ended.stdout.trim() === printed, "stdout is the printed link alone").toBe(true);
       expect(ended.stderr.includes(secret), "the secret on stderr").toBe(false);
 
       // Through both routers' public addresses, with no relay: both sides add TURN only as a
-      // fallback (peer.ts), and the command without --relay offers none.
+      // fallback (peer.ts), and the CLI without --relay offers none.
       await expect.poll(() => pathOf(recipient.page)).toMatch(/^srflx\/(srflx|prflx)$/);
       const gathered = (await readPeerConnections(recipient.page)).flatMap((pc) => pc.gathered);
       expect(gathered, "recipient gathered").not.toContain("relay");
@@ -817,13 +817,13 @@ test.describe("the fidant command", () => {
       expect(records.some((r) => r.type === "frame-sent")).toBe(true);
       expect(records.some((r) => r.type === "frame-received")).toBe(true);
     } finally {
-      await command.stop();
+      await cli.stop();
     }
   });
 
-  // The command's relay route, which `pnpm e2e`'s loopback stack can't pin (FID-591). With
+  // The CLI's relay route, which `pnpm e2e`'s loopback stack can't pin (FID-591). With
   // router-b letting out only TCP to port 443, b1 has no route but the relay over TLS: its first
-  // attempt starts STUN only, so it gathers nothing that reaches a1, and stalls. The command grants
+  // attempt starts STUN only, so it gathers nothing that reaches a1, and stalls. The CLI grants
   // the link its relay, and the page joins again with every server the grant gave it (decision
   // 0097), so b1 reserves its own relay address over TLS on 443 and the file goes through it.
   test("sends through its relay to a recipient that can use only TCP 443", async ({
@@ -840,15 +840,15 @@ test.describe("the fidant command", () => {
     const coturnStart = await sizeOf(coturnLog);
     const file = leaks.watch(canaryFile(canary.fork("file"), { size: 300_001 }));
     const origin = new URL(baseURL ?? "").origin;
-    let command: Awaited<ReturnType<typeof startCommand>> | undefined;
+    let cli: Awaited<ReturnType<typeof startCli>> | undefined;
     let secret = "";
     // The routers are shared across the run, so router-b goes back to its compose default.
     try {
       await routerMode("router-b", "tcp-443");
-      command = await startCommand("a1", { origin, file, args: ["--relay"] });
-      const printed = await command.link;
+      cli = await startCli("a1", { origin, file, args: ["--relay"] });
+      const printed = await cli.link;
       secret = new URL(printed).hash.slice(1);
-      leaks.watchKey("link secret from the command", secret);
+      leaks.watchKey("link secret from the CLI", secret);
 
       const recipient = await actor("recipient");
       await recordPeerConnections(recipient.context);
@@ -864,7 +864,7 @@ test.describe("the fidant command", () => {
         sha256Hex(file.bytes),
       );
 
-      const ended = await command.exited;
+      const ended = await cli.exited;
       // Compared as booleans, so a failure message never prints the key, and first, so the checks
       // below that print stderr only run once stderr is known to hold no key.
       expect(ended.stderr.includes(secret), "the secret on stderr").toBe(false);
@@ -874,7 +874,7 @@ test.describe("the fidant command", () => {
       expect(ended.stderr).not.toMatch(/Connected \((direct|stun)\)/);
       expect(ended.stderr).toContain("Delivered");
 
-      // The command reported the stalled attempt, then the one through its relay.
+      // The CLI reported the stalled attempt, then the one through its relay.
       const paths = async () =>
         (await readFile(serverStdoutLog))
           .subarray(stdoutStart)
@@ -886,7 +886,7 @@ test.describe("the fidant command", () => {
         '{"event":"path","path":"failed"}',
         '{"event":"path","path":"relay"}',
       ]);
-      // coturn allocated the command's relay address: evidence apart from the command's own stats.
+      // coturn allocated the CLI's relay address: evidence apart from the CLI's own stats.
       expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
 
       // A connection per attempt, and the granted one reserved the page's own relay address and
@@ -912,27 +912,27 @@ test.describe("the fidant command", () => {
       expect(records.some((r) => r.type === "frame-sent")).toBe(true);
       expect(records.some((r) => r.type === "frame-received")).toBe(true);
     } catch (error) {
-      const ended = await command?.stop();
+      const ended = await cli?.stop();
       if (ended) {
         // stdout is the link with its key, and stderr may hold the key too (the check above): print
         // both with the fragment and the key masked.
         const mask = (text: string) =>
           (secret ? text.replaceAll(secret, "…") : text).replace(/#\S+/g, "#…");
-        console.error(`The command's output:\n${mask(ended.stdout)}${mask(ended.stderr)}`);
+        console.error(`The CLI's output:\n${mask(ended.stdout)}${mask(ended.stderr)}`);
       }
       throw error;
     } finally {
       try {
-        await command?.stop();
+        await cli?.stop();
       } finally {
         await routerMode("router-b", "cone");
       }
     }
   });
 
-  // The command's relay from its menu (decision 0041), run in a pseudo-terminal in cli-a1 with the
+  // The CLI's relay from its menu (decision 0041), run in a pseudo-terminal in cli-a1 with the
   // relay left at its default, asked per link, and router-b symmetric, so b1 gets a new public port
-  // for every address it sends to and the command has no direct route to it. The stalled link asks
+  // for every address it sends to and the CLI has no direct route to it. The stalled link asks
   // once, with a bell, and r allows the relay for it, which `pnpm e2e`'s loopback stack can't reach
   // (FID-591); the page's granted attempt reserves its own relay address too (decision 0097).
   test("asks before its relay in the menu, and r sends through it", async ({
@@ -969,7 +969,7 @@ test.describe("the fidant command", () => {
       const link = new URL(shown);
       expect(link.origin).toBe(origin);
       secret = link.hash.slice(1);
-      leaks.watchKey("link secret from the command", secret);
+      leaks.watchKey("link secret from the CLI", secret);
 
       const recipient = await actor("recipient");
       await recordPeerConnections(recipient.context);
@@ -1047,7 +1047,7 @@ test.describe("the fidant command", () => {
       if (ended) {
         const masked = (text: string) => withoutKey(text, secret, [file.name]);
         console.error(`The menu's screen:\n${masked(stripVTControlCharacters(ended.transcript))}`);
-        console.error(`The command's stderr:\n${masked(ended.stderr)}`);
+        console.error(`The CLI's stderr:\n${masked(ended.stderr)}`);
       }
       throw error;
     } finally {
@@ -1061,8 +1061,8 @@ test.describe("the fidant command", () => {
               names: [file.name],
             }),
           );
-          // The command's stderr, never masked (decision 0049).
-          leaks.capture(commandOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
+          // The CLI's stderr, never masked (decision 0049).
+          leaks.capture(cliOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
         }
       } finally {
         await routerMode("router-b", "cone");
@@ -1070,7 +1070,7 @@ test.describe("the fidant command", () => {
     }
   });
 
-  // The command can't restart ICE (node-datachannel has no restartIce), so a drop ends its attempt
+  // The CLI can't restart ICE (node-datachannel has no restartIce), so a drop ends its attempt
   // and the recipient's page joins again as a new one, which resumes from what it has (FID-533).
   // A recovery test, left untagged so CI's recovery job stays near 4 minutes.
   test("recovers from a route cut on a new attempt, without starting over", async ({
@@ -1085,11 +1085,11 @@ test.describe("the fidant command", () => {
     const size = 1024 * 1024 + 1;
     const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
     const origin = new URL(baseURL ?? "").origin;
-    // No --relay: the command refuses the relay, so only the direct route can carry the file.
-    const command = await startCommand("a1", { origin, file });
+    // No --relay: the CLI refuses the relay, so only the direct route can carry the file.
+    const cli = await startCli("a1", { origin, file });
     try {
-      const printed = await command.link;
-      leaks.watchKey("link secret from the command", new URL(printed).hash.slice(1));
+      const printed = await cli.link;
+      leaks.watchKey("link secret from the CLI", new URL(printed).hash.slice(1));
 
       const recipient = await actor("recipient");
       await recordPeerConnections(recipient.context);
@@ -1144,7 +1144,7 @@ test.describe("the fidant command", () => {
       let stalled = 0;
       try {
         await cutRoute();
-        // The recipient's browser reports the drop and its page joins again; the command refuses
+        // The recipient's browser reports the drop and its page joins again; the CLI refuses
         // that join with `turn`, and the page joins once more as a new attempt.
         await expect
           .poll(async () => (await joins()).length, { timeout: 45_000 })
@@ -1164,12 +1164,12 @@ test.describe("the fidant command", () => {
       // Nothing here presses it: the page recovered by itself.
       await expect(tryAgain).toHaveCount(0);
 
-      const ended = await command.exited;
+      const ended = await cli.exited;
       expect(ended.code, ended.stderr).toBe(0);
       expect(ended.stderr).toContain("Delivered");
 
       // The first attempt, its repeated join when the page saw the drop first, then one new
-      // attempt. When the command sees the drop first it refuses `turn` before the page joins
+      // attempt. When the CLI sees the drop first it refuses `turn` before the page joins
       // again, so the repeated join is missing; both orders are the recovery working.
       const sentJoins = await joins();
       expect(sentJoins.length, "join attempts").toBeGreaterThanOrEqual(2);
@@ -1193,12 +1193,12 @@ test.describe("the fidant command", () => {
       }
       await expect.poll(() => pathOf(recipient.page)).toMatch(/^srflx\/(srflx|prflx)$/);
     } catch (error) {
-      const ended = await command.stop();
+      const ended = await cli.stop();
       // stdout is the link with its key: print it with the fragment masked.
-      console.error(`The command's output:\n${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`);
+      console.error(`The CLI's output:\n${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`);
       throw error;
     } finally {
-      await command.stop();
+      await cli.stop();
     }
   });
 });

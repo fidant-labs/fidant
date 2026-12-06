@@ -1,32 +1,25 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  type Command,
-  closeCodes,
-  closed,
-  expectRecorded,
-  framesOf,
-  startCommand,
-} from "../src/command.ts";
+import { type Cli, closeCodes, closed, expectRecorded, framesOf, startCli } from "../src/cli.ts";
 import { canaryFile, expect, makeName, type Observed } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
-import { commandOutputCaptures } from "../src/leaks/captures.ts";
+import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { serverStderrLog, serverStdoutLog } from "../src/paths.ts";
 import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
 
-// The `fidant <file>` command (apps/cli) is a sender itself: with -y --print-links it prints one
+// The CLI (`fidant <file>`, apps/cli) is a sender itself: with -y --print-links it prints one
 // link on stdout, or one `name<TAB>link` line per --to name (decisions 0061 and 0070), and sends
-// the file over WebRTC to the receive page that opens it (decision 0041). The command is a Node
+// the file over WebRTC to the receive page that opens it (decision 0041). The CLI is a Node
 // process, not a browser, so its `--origin` is a recording proxy in front of the stack
 // (0001's "Signaling frames" point, decision 0049): its floor check and every signaling frame
-// both ways are recorded as the actor "command", scanned by the leak check and checked against
+// both ways are recorded as the actor "cli", scanned by the leak check and checked against
 // the protocol. Its stdout and stderr are scanned too, in memory, with each link allowed once on
 // stdout. The recipient opens the same link at the stack itself, in a recorded browser. With
-// `--secret`, the command sends a secret text it reads from a pipe instead of a file.
+// `--secret`, the CLI sends a secret text it reads from a pipe instead of a file.
 //
-// In "a file", the proxy cuts the command's socket once the recipient is offered the file, while
-// the server still holds the old one open (decision 0033): the command connects again, takes its
+// In "a file", the proxy cuts the CLI's socket once the recipient is offered the file, while
+// the server still holds the old one open (decision 0033): the CLI connects again, takes its
 // attempt back with its resume token, and the transfer goes on over the same connection.
 
 type Message = Record<string, unknown> & { t: string };
@@ -46,7 +39,7 @@ async function browserFrames(
 }
 
 // A file of a few bytes, one of several chunks, and one larger than the recipient's credit window
-// (128 chunks of 48 KiB, 6 MiB), which the command can send only after a CREDIT past the first.
+// (128 chunks of 48 KiB, 6 MiB), which the CLI can send only after a CREDIT past the first.
 const cases = [
   { what: "a tiny file", size: 28 },
   { what: "a file", size: 300_001, cut: true },
@@ -54,7 +47,7 @@ const cases = [
 ];
 
 for (const { what, size, cut = false } of cases) {
-  test(`the fidant command sends ${what} to the receive page`, async ({
+  test(`the CLI sends ${what} to the receive page`, async ({
     demo,
     leaks,
     canary,
@@ -62,42 +55,42 @@ for (const { what, size, cut = false } of cases) {
     observed,
     recordingProxy,
   }) => {
-    // The command names the file by its name on disk and guesses its type from the extension.
+    // The CLI names the file by its name on disk and guesses its type from the extension.
     const file = leaks.watch(canaryFile(canary.fork("file"), { size }));
     const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
-    let command: Command | undefined;
+    let cli: Cli | undefined;
     let printed: string | undefined;
     try {
       const path = join(dir, file.name);
       await writeFile(path, file.bytes);
-      const proxy = await recordingProxy("command", {
+      const proxy = await recordingProxy("cli", {
         sends: ["host", "relay", "refuse", "path", "resume"],
       });
-      command = startCommand(proxy.origin, proxy.cert, path);
-      /** What the command sent or received, parsed with every field. */
+      cli = startCli(proxy.origin, proxy.cert, path);
+      /** What the CLI sent or received, parsed with every field. */
       const frames = async (type: "frame-sent" | "frame-received") =>
-        framesOf(await observed("command").records(), proxy.origin, type) as Message[];
+        framesOf(await observed("cli").records(), proxy.origin, type) as Message[];
       const tokens = async () =>
         (await frames("frame-received")).filter(
           (message) => message.t === "resume" && typeof message.token === "string",
         );
-      printed = await command.link;
+      printed = await cli.link;
       const link = new URL(printed);
-      expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
+      expect(link.origin, "the link names the origin the CLI was given").toBe(proxy.origin);
       const secret = link.hash.slice(1);
       expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
-      leaks.watchKey("link secret from the command", secret);
+      leaks.watchKey("link secret from the CLI", secret);
       const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1];
       expect(id, "the link's ID").toBeTruthy();
 
-      // The recipient opens the link at the stack itself, not through the command's proxy.
+      // The recipient opens the link at the stack itself, not through the CLI's proxy.
       const recipient = await demo.open("recipient");
       const recipientFrames = (direction: "frame-sent" | "frame-received", until?: number) =>
         browserFrames(observed, "recipient", direction, until);
       await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
       await expect(recipient.getByText(file.name)).toBeVisible();
       if (cut) {
-        // The channel opened and the command reported its path, so the server gave it a token.
+        // The channel opened and the CLI reported its path, so the server gave it a token.
         await expect.poll(async () => (await tokens()).length).toBe(1);
         await proxy.cut();
         const cutAt = Date.now();
@@ -109,26 +102,26 @@ for (const { what, size, cut = false } of cases) {
           5_000,
         );
       }
-      // The command can't end before the recipient presses Download.
+      // The CLI can't end before the recipient presses Download.
       const downloadAt = Date.now();
       const bytes = await download(recipient, file);
       expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 
-      const ended = await command.exited;
+      const ended = await cli.exited;
       expect(ended.code, ended.stderr).toBe(0);
       expect(ended.stderr).toContain("Delivered");
-      // The link goes to stdout once, and nowhere else the command writes.
+      // The link goes to stdout once, and nowhere else the CLI writes.
       expect(ended.stdout.trim()).toBe(printed);
       expect(ended.stderr).not.toContain(secret);
 
-      // The proxy sees the socket close a moment after the command has exited.
+      // The proxy sees the socket close a moment after the CLI has exited.
       await expect
-        .poll(async () => closed(await observed("command").records(), proxy.origin))
+        .poll(async () => closed(await observed("cli").records(), proxy.origin))
         .toBe(true);
-      // One close frame, 1000: the command exited only after it went out, so the server holds
+      // One close frame, 1000: the CLI exited only after it went out, so the server holds
       // nothing. A cut socket dropped with none, so the one frame is the last socket's.
-      expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
-      const records = await observed("command").records();
+      expect(closeCodes(await observed("cli").records(), proxy.origin)).toEqual([1000]);
+      const records = await observed("cli").records();
       expectRecorded(records, proxy.origin);
       const sent = framesOf(records, proxy.origin, "frame-sent");
       const received = framesOf(records, proxy.origin, "frame-received");
@@ -139,18 +132,18 @@ for (const { what, size, cut = false } of cases) {
       const sentTypes = new Set(sent.map((message) => message.t));
       const receivedTypes = new Set(received.map((message) => message.t));
       for (const type of ["path", "relay"]) {
-        expect(sentTypes, `the command sent ${type}`).toContain(type);
+        expect(sentTypes, `the CLI sent ${type}`).toContain(type);
       }
       for (const type of ["hello", "joined", "relay"]) {
-        expect(receivedTypes, `the command received ${type}`).toContain(type);
+        expect(receivedTypes, `the CLI received ${type}`).toContain(type);
       }
       if (cut) {
         // One `resume`, sent on the new socket, and its answer is the second token. Frames the
-        // server sent on the old socket after the cut are recorded though the command never got
+        // server sent on the old socket after the cut are recorded though the CLI never got
         // them, so only the order says which socket a token came on: one before the `resume`,
         // one after.
         const resumes = sent.filter((message) => message.t === "resume") as Message[];
-        expect(resumes, "the command's resume frames").toHaveLength(1);
+        expect(resumes, "the CLI's resume frames").toHaveLength(1);
         // Both ways, in the order the proxy recorded them.
         const order = records.flatMap((record) =>
           (record.type === "frame-sent" || record.type === "frame-received") && !record.base64
@@ -163,7 +156,7 @@ for (const { what, size, cut = false } of cases) {
           ({ type, message }) => type === "frame-sent" && message.t === "resume",
         );
         const tokenAt = order.flatMap((frame, index) => (isToken(frame) ? [index] : []));
-        expect(tokenAt.length, "the command's tokens").toBe(2);
+        expect(tokenAt.length, "the CLI's tokens").toBe(2);
         expect(tokenAt[0], "the first token came before the resume").toBeLessThan(resumedAt);
         expect(tokenAt[1], "the second token answered the resume").toBeGreaterThan(resumedAt);
         const all = received as Message[];
@@ -177,8 +170,8 @@ for (const { what, size, cut = false } of cases) {
           ].map((message) => message.attempt),
         );
         expect([...attempts], "attempt IDs").toHaveLength(1);
-        // The recipient never saw the sender go while the command was sending. Once the file is
-        // delivered the command closes its socket, and the server may tell the recipient so.
+        // The recipient never saw the sender go while the CLI was sending. Once the file is
+        // delivered the CLI closes its socket, and the server may tell the recipient so.
         expect(
           (await recipientFrames("frame-received", downloadAt)).filter(
             (message) => message.t === "host-gone",
@@ -213,11 +206,11 @@ for (const { what, size, cut = false } of cases) {
         }
       }
     } finally {
-      if (command) {
-        command.child.kill();
-        const ended = await command.exited;
+      if (cli) {
+        cli.child.kill();
+        const ended = await cli.exited;
         // In memory only, never written to observations/; the link may appear once, on stdout.
-        leaks.capture(commandOutputCaptures("command", ended, printed));
+        leaks.capture(cliOutputCaptures("cli", ended, printed));
       }
       await rm(dir, { recursive: true, force: true });
     }
@@ -226,9 +219,9 @@ for (const { what, size, cut = false } of cases) {
 
 // --wait counts the minutes the link may sit idle, and the window starts again when the recipient
 // is offered the file. A recipient who sees Download and never presses it is dropped when it runs
-// out: the command ends with an error and the page says the sender is gone, not that the file was
+// out: the CLI ends with an error and the page says the sender is gone, not that the file was
 // damaged.
-test("the fidant command drops an offer nobody takes within --wait", async ({
+test("the CLI drops an offer nobody takes within --wait", async ({
   demo,
   leaks,
   canary,
@@ -238,24 +231,24 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
 }) => {
   const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
-  let command: Command | undefined;
+  let cli: Cli | undefined;
   let printed: string | undefined;
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
     // 0.05 minutes: 3 s.
-    command = startCommand(proxy.origin, proxy.cert, path, { args: ["--wait", "0.05"] });
-    printed = await command.link;
+    cli = startCli(proxy.origin, proxy.cert, path, { args: ["--wait", "0.05"] });
+    printed = await cli.link;
     const link = new URL(printed);
     const secret = link.hash.slice(1);
-    leaks.watchKey("link secret from the command", secret);
+    leaks.watchKey("link secret from the CLI", secret);
 
     const recipient = await demo.open("recipient");
     await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
     await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
 
-    const ended = await command.exited;
+    const ended = await cli.exited;
     // 124: --wait ran out (docs/decisions/0057-command-exit-codes.md).
     expect(ended.code, ended.stderr).toBe(124);
     expect(ended.stderr).toContain("Nobody took the file in time.");
@@ -267,34 +260,32 @@ test("the fidant command drops an offer nobody takes within --wait", async ({
     await expect(recipient.getByText("Something went wrong with the transfer")).toHaveCount(0);
     await expect(recipient.getByText("The file didn't arrive intact")).toHaveCount(0);
 
-    await expect
-      .poll(async () => closed(await observed("command").records(), proxy.origin))
-      .toBe(true);
-    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
-    expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
-    const records = await observed("command").records();
+    await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
+    // One close frame, 1000: the CLI exited only after it went out, so the server holds nothing.
+    expect(closeCodes(await observed("cli").records(), proxy.origin)).toEqual([1000]);
+    const records = await observed("cli").records();
     expectRecorded(records, proxy.origin);
     // The offer went out over the relayed signaling before --wait ran out.
     expect(new Set(framesOf(records, proxy.origin, "frame-sent").map((m) => m.t))).toContain(
       "relay",
     );
   } finally {
-    if (command) {
-      command.child.kill();
-      const ended = await command.exited;
-      leaks.capture(commandOutputCaptures("command", ended, printed));
+    if (cli) {
+      cli.child.kill();
+      const ended = await cli.exited;
+      leaks.capture(cliOutputCaptures("cli", ended, printed));
     }
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-// With several --to names (decision 0070) the command makes one link per name and prints them as
+// With several --to names (decision 0070) the CLI makes one link per name and prints them as
 // `name<TAB>link` lines in --to order. Each recipient ends on its own: a declined link leaves the
 // next `host` while the other recipient goes on, and the run ends once both have ended, with the
 // declined code (20) since one was declined and the other delivered. The names stay in the
-// command (decision 0070): they are watched, so the leak check fails if one reaches a request, a
-// signaling frame or a server log line, and are allowed only in the command's stdout and stderr.
-test("the fidant command sends to two named recipients and combines how they end", async ({
+// CLI (decision 0070): they are watched, so the leak check fails if one reaches a request, a
+// signaling frame or a server log line, and are allowed only in the CLI's stdout and stderr.
+test("the CLI sends to two named recipients and combines how they end", async ({
   demo,
   leaks,
   canary,
@@ -306,22 +297,22 @@ test("the fidant command sends to two named recipients and combines how they end
   const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
   const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Build box")];
   const [annaName, boxName] = names as [string, string];
-  let command: Command | undefined;
+  let cli: Cli | undefined;
   let printed: string[] = [];
   try {
     const path = join(dir, file.name);
     await writeFile(path, file.bytes);
-    const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
-    command = startCommand(proxy.origin, proxy.cert, path, { to: names });
-    const links = await command.links;
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    cli = startCli(proxy.origin, proxy.cert, path, { to: names });
+    const links = await cli.links;
     expect([...links.keys()], "one line per name, in --to order").toEqual(names);
     printed = names.map((name) => links.get(name) ?? "");
     const [anna, box] = printed.map((printedLink) => {
       const link = new URL(printedLink);
-      expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
+      expect(link.origin, "the link names the origin the CLI was given").toBe(proxy.origin);
       const secret = link.hash.slice(1);
       expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
-      leaks.watchKey("link secret from the command", secret);
+      leaks.watchKey("link secret from the CLI", secret);
       const id = /^\/r\/([^/]+)$/.exec(link.pathname)?.[1] ?? "";
       expect(id, "the link's ID").toBeTruthy();
       return { link, secret, id };
@@ -335,7 +326,7 @@ test("the fidant command sends to two named recipients and combines how they end
     await declining.getByRole("button", { name: "Decline" }).click();
     await expect
       .poll(async () =>
-        framesOf(await observed("command").records(), proxy.origin, "frame-sent").some(
+        framesOf(await observed("cli").records(), proxy.origin, "frame-sent").some(
           (message) =>
             message.t === "host" &&
             message.links?.includes(anna.id) &&
@@ -351,10 +342,10 @@ test("the fidant command sends to two named recipients and combines how they end
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 
-    const ended = await command.exited;
+    const ended = await cli.exited;
     // 20: one declined, the other delivered (docs/decisions/0070-several-recipients-without-the-menu.md).
     expect(ended.code, ended.stderr).toBe(20);
-    // Each link goes to stdout once, on its name's line, and nowhere else the command writes.
+    // Each link goes to stdout once, on its name's line, and nowhere else the CLI writes.
     expect(ended.stdout).toBe(`${annaName}\t${printed[0]}\n${boxName}\t${printed[1]}\n`);
     expect(ended.stderr).toContain(`${annaName}: delivered`);
     expect(ended.stderr).toContain(`${boxName}: declined the file.`);
@@ -362,10 +353,8 @@ test("the fidant command sends to two named recipients and combines how they end
       expect(ended.stderr).not.toContain(secret);
     }
 
-    await expect
-      .poll(async () => closed(await observed("command").records(), proxy.origin))
-      .toBe(true);
-    const records = await observed("command").records();
+    await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
+    const records = await observed("cli").records();
     // One close frame, 1000, after the last recipient ended, though a link was removed before it.
     expect(closeCodes(records, proxy.origin)).toEqual([1000]);
     expectRecorded(records, proxy.origin);
@@ -386,25 +375,25 @@ test("the fidant command sends to two named recipients and combines how they end
       }
     }
   } finally {
-    if (command) {
-      command.child.kill();
-      const ended = await command.exited;
+    if (cli) {
+      cli.child.kill();
+      const ended = await cli.exited;
       // In memory only, never written to observations/; each link may appear once, on stdout, and
       // the names anywhere in stdout and stderr.
-      leaks.capture(commandOutputCaptures("command", ended, printed, names));
+      leaks.capture(cliOutputCaptures("cli", ended, printed, names));
     }
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-/** A link the command printed, with its secret and ID. */
+/** A link the CLI printed, with its secret and ID. */
 interface Linked {
   link: URL;
   secret: string;
   id: string;
 }
 
-test("the fidant command sends a secret text from stdin to the receive page", async ({
+test("the CLI sends a secret text from stdin to the receive page", async ({
   actor,
   leaks,
   canary,
@@ -416,20 +405,20 @@ test("the fidant command sends a secret text from stdin to the receive page", as
   const random = canary.fork("text");
   const text = `${base32Token(random, 40)}\n${base32Token(random, 40)} åäö €`;
   leaks.watchContent("text", text);
-  let command: Command | undefined;
+  let cli: Cli | undefined;
   let printed: string | undefined;
   try {
-    const proxy = await recordingProxy("command", { sends: ["host", "relay", "refuse", "path"] });
-    // The command drops the one line break that ends the piped text.
-    command = startCommand(proxy.origin, proxy.cert, "--secret", { stdin: `${text}\n` });
-    printed = await command.link;
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    // The CLI drops the one line break that ends the piped text.
+    cli = startCli(proxy.origin, proxy.cert, "--secret", { stdin: `${text}\n` });
+    printed = await cli.link;
     const link = new URL(printed);
-    expect(link.origin, "the link names the origin the command was given").toBe(proxy.origin);
+    expect(link.origin, "the link names the origin the CLI was given").toBe(proxy.origin);
     const secret = link.hash.slice(1);
     expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
-    leaks.watchKey("link secret from the command", secret);
+    leaks.watchKey("link secret from the CLI", secret);
 
-    // The recipient opens the link at the stack itself, not through the command's proxy.
+    // The recipient opens the link at the stack itself, not through the CLI's proxy.
     const { page } = await actor("recipient");
     await page.goto(new URL(link.pathname + link.hash, baseURL).href);
     await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeVisible();
@@ -437,7 +426,7 @@ test("the fidant command sends a secret text from stdin to the receive page", as
     const shown = page.getByRole("region", { name: "The secret", exact: true });
     await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
 
-    const ended = await command.exited;
+    const ended = await cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
     expect(ended.stderr).toContain("Delivered");
     // The link goes to stdout once, and nothing else does; the text goes nowhere on screen.
@@ -446,19 +435,17 @@ test("the fidant command sends a secret text from stdin to the receive page", as
     expect(ended.stdout).not.toContain(text);
     expect(ended.stderr).not.toContain(text);
 
-    // The proxy sees the socket close a moment after the command has exited.
-    await expect
-      .poll(async () => closed(await observed("command").records(), proxy.origin))
-      .toBe(true);
-    // One close frame, 1000: the command exited only after it went out, so the server holds nothing.
-    expect(closeCodes(await observed("command").records(), proxy.origin)).toEqual([1000]);
-    expectRecorded(await observed("command").records(), proxy.origin);
+    // The proxy sees the socket close a moment after the CLI has exited.
+    await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
+    // One close frame, 1000: the CLI exited only after it went out, so the server holds nothing.
+    expect(closeCodes(await observed("cli").records(), proxy.origin)).toEqual([1000]);
+    expectRecorded(await observed("cli").records(), proxy.origin);
   } finally {
-    if (command) {
-      command.child.kill();
-      const ended = await command.exited;
+    if (cli) {
+      cli.child.kill();
+      const ended = await cli.exited;
       // In memory only, never written to observations/; the link may appear once, on stdout.
-      leaks.capture(commandOutputCaptures("command", ended, printed));
+      leaks.capture(cliOutputCaptures("cli", ended, printed));
     }
   }
 });

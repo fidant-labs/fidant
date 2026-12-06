@@ -1,5 +1,5 @@
 // English text of /how's technical detail, which only those pages load, with the docs pages' own
-// text (how). The fidant command's /how/cli text is in cli-en.ts, the /how/traces explorer's in
+// text (how). The CLI's /how/cli text is in cli-en.ts, the /how/traces explorer's in
 // traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/protection table's in
 // protect-en.ts, each loaded by its page alone. The rest is in site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
@@ -275,7 +275,7 @@ export const en = {
         heading: "The site itself",
         body: [
           "The site is served only over HTTPS, and browsers are told never to use plain HTTP for it. Sending and receiving refuse to run without a secure connection.",
-          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The Send a file page, in English or Swedish, when it is opened by loading the page (the address the fidant command opens, or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to read a file the command hands it and to tell the command when you chose something else instead, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
+          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The Send a file page, in English or Swedish, when it is opened by loading the page (the address the CLI opens, or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to read a file the CLI hands it and to tell the CLI when you chose something else instead, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
           "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender and the size of each setup message.",
         ],
       },
@@ -513,7 +513,7 @@ export const en = {
           lede: "How the Slack app's commands work, and what Slack and we see when you use them.",
         },
         cli: {
-          title: "The fidant command",
+          title: "The CLI",
           lede: "fidant sends a file or a secret from a terminal on your own computer, or from a CI job you run, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
         },
       },
