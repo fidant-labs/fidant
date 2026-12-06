@@ -47,9 +47,9 @@ export const STEP_FILES = [
 export const IN_STEP_FILE =
   "In CI, --print-links won't print into GitHub's step summary, outputs, environment, state or path files: GitHub shows or passes on what they hold. Print into a file of your own (> links.tsv).";
 export const WITH_BROWSER =
-  "--print-links can't be used with --browser: the send page hands links over itself.";
+  "--print-links can't be used with fidant browser: the send page hands links over itself.";
 export const ANSWER_PRINTS =
-  "--print-links can't be used with --answer: the request page made the link, so there is none to print.";
+  "--print-links can't be used with fidant answer: the request page made the link, so there is none to print.";
 // The menu waits until the sender quits; taking --wait there would silently drop it.
 export const WAIT_WITH_MENU = "--wait only applies without the menu (--print-links).";
 export const TOO_MANY_NAMES = `--to names at most ${MAX_LINKS} recipients.`;

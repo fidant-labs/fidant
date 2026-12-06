@@ -50,14 +50,63 @@ test("--browser refuses the sender's own options instead of ignoring them", asyn
   ] as const) {
     const result = await run(["--browser", "--no-open", flag, ...UNREACHABLE, main]);
     assert.equal(result.code, 2, flag);
-    assert.match(result.stderr, new RegExp(`${name} can't be used with --browser`), flag);
+    assert.match(result.stderr, new RegExp(`${name} can't be used with fidant browser`), flag);
   }
 });
 
-test("send is not a subcommand: it counts as a second file", async () => {
-  const result = await run(["send", ...UNREACHABLE, main]);
-  assert.equal(result.code, 2);
-  assert.match(result.stderr, /name one file/);
+test("a usage error prints the command's usage lines, not its options", async () => {
+  for (const [args, problem, command] of [
+    [["send", "a", "b"], /name one file/, "fidant send"],
+    [[], /name one file/, "fidant"],
+    [["--nonsense", main], /Unknown option '--nonsense'/, "fidant"],
+    [["answer"], /name the request link/, "fidant answer"],
+    [["browser", "a", "b"], /name one file/, "fidant browser"],
+  ] as const) {
+    const result = await run([...args]);
+    assert.equal(result.code, 2, args.join(" "));
+    assert.match(result.stderr, problem, args.join(" "));
+    assert.match(result.stderr, /\nUsage: fidant /, args.join(" "));
+    assert.ok(result.stderr.endsWith(`\n\n${command} --help lists the options.\n`), args.join(" "));
+    assert.doesNotMatch(result.stderr, /Options:/, args.join(" "));
+  }
+});
+
+test("each command refuses the other commands' flags", async () => {
+  for (const [args, problem] of [
+    [["send", "--no-open", main], /--no-open is an option of fidant browser/],
+    [["send", "--browser", main], /--browser is not an option of fidant send/],
+    [["answer", "--answer=x", main], /--answer is not an option of fidant answer/],
+    [["browser", "--browser", main], /--browser is not an option of fidant browser/],
+  ] as const) {
+    const result = await run([...args]);
+    assert.equal(result.code, 2, args.join(" "));
+    assert.match(result.stderr, problem, args.join(" "));
+  }
+});
+
+test("options may come before the command, and an option's value is no command", async () => {
+  const help = await run(["--origin", "https://127.0.0.1:9", "send", "--help"]);
+  assert.match(help.stdout, /^Usage: fidant send /);
+  const browser = await run([...UNREACHABLE, "browser", "--to", "Anna", main]);
+  assert.match(browser.stderr, /--to can't be used with fidant browser/);
+  const value = await run(["-y", "--print-links", "--from", "send", ...UNREACHABLE, main]);
+  assert.doesNotMatch(value.stderr, /fidant send|name one file/);
+  const ended = await run(["-y", "--print-links", ...UNREACHABLE, "--", "send"]);
+  assert.match(ended.stderr, /send: no such file/);
+});
+
+test("after --, fidant send takes --browser as a file name", async () => {
+  const result = await run(["send", "-y", "--print-links", ...UNREACHABLE, "--", "--browser"]);
+  assert.doesNotMatch(result.stderr, /not an option/);
+});
+
+test("fidant send and fidant browser run as the bare and --browser forms do", async () => {
+  const send = await run(["send", "--to", "Anna", ...UNREACHABLE, main]);
+  assert.equal(send.code, 2);
+  assert.equal(send.stderr, NEEDS_FLAG);
+  const browser = await run(["browser", "--to", "Anna", ...UNREACHABLE, main]);
+  assert.equal(browser.code, 2);
+  assert.match(browser.stderr, /--to can't be used with fidant browser/);
 });
 
 test("--to without the menu needs --print-links, refused before the server is checked", async () => {
@@ -70,7 +119,7 @@ test("--to without the menu needs --print-links, refused before the server is ch
 test("--no-open without --browser is refused before the server is checked", async () => {
   const result = await run(["--no-open", ...UNREACHABLE, main]);
   assert.equal(result.code, 2);
-  assert.match(result.stderr, /--no-open only applies with --browser/);
+  assert.match(result.stderr, /--no-open is an option of fidant browser/);
 });
 
 test("an unknown option or a bad --origin exits with the usage code", async () => {
@@ -148,12 +197,12 @@ test("--signaling with --browser is refused", async () => {
     main,
   ]);
   assert.equal(result.code, 2);
-  assert.match(result.stderr, /--signaling can't be used with --browser/);
+  assert.match(result.stderr, /--signaling can't be used with fidant browser/);
 });
 
 test("--help lists --signaling", async () => {
   const result = await new Promise<string>((resolve) => {
-    execFile(process.execPath, [main, "--help"], { timeout: 5000 }, (_error, stdout) =>
+    execFile(process.execPath, [main, "send", "--help"], { timeout: 5000 }, (_error, stdout) =>
       resolve(stdout),
     );
   });
@@ -200,12 +249,12 @@ test("--from is trimmed before it is checked", async () => {
 test("--from with --browser is refused", async () => {
   const result = await run(["--browser", "--no-open", "--from", "Anna", ...UNREACHABLE, main]);
   assert.equal(result.code, 2);
-  assert.match(result.stderr, /--from can't be used with --browser/);
+  assert.match(result.stderr, /--from can't be used with fidant browser/);
 });
 
 test("--help lists --from", async () => {
   const result = await new Promise<string>((resolve) => {
-    execFile(process.execPath, [main, "--help"], { timeout: 5000 }, (_error, stdout) =>
+    execFile(process.execPath, [main, "send", "--help"], { timeout: 5000 }, (_error, stdout) =>
       resolve(stdout),
     );
   });
@@ -260,7 +309,7 @@ test("without --secret, an unknown option is still named", async () => {
 test("--secret with --browser is refused", async () => {
   const result = await run(["--secret", "--browser", "--no-open", ...UNREACHABLE], "hunter2\n");
   assert.equal(result.code, 2);
-  assert.match(result.stderr, /--secret can't be used with --browser/);
+  assert.match(result.stderr, /--secret can't be used with fidant browser/);
   assert.doesNotMatch(result.stderr, /hunter2/);
 });
 
@@ -323,21 +372,26 @@ test("--to with a piped secret needs --print-links, since a pipe gets no menu", 
 });
 
 test("--help lists --secret and no longer lists the secret as a gap", async () => {
-  const { stdout } = await run(["--help"]);
-  assert.match(stdout, /fidant \[options\] --secret/);
+  const { stdout } = await run(["send", "--help"]);
+  assert.match(stdout, /fidant send \[options\] --secret/);
   assert.match(stdout, /--secret {2,}Send a secret text/);
   assert.match(stdout, /never from an argument/);
   assert.doesNotMatch(stdout, /no secret text/);
 });
 
-test("--help lists every exit code", async () => {
-  const { stdout } = await run(["--help"]);
-  const status = stdout.slice(stdout.indexOf("Exit status:"));
-  assert.ok(stdout.includes("Exit status:"));
-  for (const code of Object.values(EXIT)) {
-    assert.match(status, new RegExp(`^  ${code} +\\S`, "m"), String(code));
+test("every help gives the common exit codes, links the rest and fits in 80 columns", async () => {
+  for (const command of [[], ["send"], ["answer"], ["browser"]]) {
+    const { stdout } = await run([...command, "--help"]);
+    const status = stdout.slice(stdout.indexOf("Exit status:")).replace(/\s+/g, " ");
+    assert.match(
+      status,
+      /^Exit status: 0 when every recipient got the file, 1 on an error, 2 on a bad option\. Every code: https:\/\/fidant\.se\/how\/cli $/,
+      command.join(" "),
+    );
+    for (const line of stdout.split("\n")) {
+      assert.ok(line.length <= 80, `${command.join(" ")}: ${line}`);
+    }
   }
-  assert.match(status, /^ {2}128\+N +Ended by signal N/m);
 });
 
 test("a bad FIDANT_TEST_* setting is refused before the server is checked", async () => {
@@ -385,12 +439,11 @@ test("FIDANT_TEST_* settings are ignored by --browser", async () => {
 });
 
 test("--help names no test setting", async () => {
-  const result = await new Promise<string>((resolve) => {
-    execFile(process.execPath, [main, "--help"], { timeout: 5000 }, (_error, stdout) =>
-      resolve(stdout),
-    );
-  });
-  assert.doesNotMatch(result, /FIDANT_TEST|STALL_MS|SETUP_TIMEOUT/i);
+  for (const command of [[], ["send"], ["answer"], ["browser"]]) {
+    const { stdout } = await run([...command, "--help"]);
+    assert.match(stdout, /^Usage: fidant /, command.join(" "));
+    assert.doesNotMatch(stdout, /FIDANT_TEST|STALL_MS|SETUP_TIMEOUT/i, command.join(" "));
+  }
 });
 
 const NEEDS_FLAG =
@@ -465,7 +518,7 @@ test("--to names with --print-links into a pipe go on to the server check", asyn
 test("--print-links with --browser is refused", async () => {
   const result = await run(["--browser", "--no-open", "--print-links", ...UNREACHABLE, main]);
   assert.equal(result.code, 2);
-  assert.match(result.stderr, /--print-links can't be used with --browser/);
+  assert.match(result.stderr, /--print-links can't be used with fidant browser/);
 });
 
 test("in CI, --print-links into a pipe is refused before the server is checked", async () => {
@@ -538,33 +591,25 @@ test("in CI, --print-links into one of GitHub's step files is refused", async ()
 });
 
 test("--help lists --print-links and says -y needs it", async () => {
-  const { stdout } = await run(["--help"]);
-  assert.match(stdout, /--print-links {8}Print each link on stdout, for a script to pass on\./);
+  const { stdout } = await run(["send", "--help"]);
+  assert.match(stdout, /--print-links {8}Print each link on stdout instead of opening the menu,\n/);
   assert.match(stdout, /-y, --no-interactive Don't open the menu \(needs --print-links\)/);
-  assert.match(stdout, /pass show db \| fidant --secret\n\s+--print-links\)/);
+  assert.match(stdout, /several lines:\n\s+pass show db \| fidant send --secret --print-links\n/);
   assert.match(stdout, /one name<TAB>link line per --to/);
 });
 
-test("--help says --to repeats and needs --print-links without the menu, and how codes combine", async () => {
-  const { stdout } = await run(["--help"]);
+test("--help says --to repeats and needs --print-links without the menu", async () => {
+  const { stdout } = await run(["send", "--help"]);
   assert.match(
     stdout,
-    /--to <name> {10}Add a recipient \(repeat for more\); without the menu,\n\s+needs --print-links\./,
+    /--to <name> {10}Add a recipient \(repeat for more\)\. Without the menu,\n\s+needs --print-links/,
   );
   assert.doesNotMatch(stdout, /menu only/);
-  const status = stdout.slice(stdout.indexOf("Exit status:"));
-  assert.match(
-    status,
-    /Several recipients without the menu: it waits for every one, then exits\n\s+with 21 if any transfer failed, else 20 if any declined, else 124, and\n\s+with 0 only when every recipient's checksum matched\./,
-  );
 });
 
 test("--help says + adds a recipient while --print-links runs on a terminal", async () => {
-  const { stdout } = await run(["--help"]);
-  assert.match(
-    stdout,
-    /needs --print-links\. With --print-links and a\n\s+terminal, \+ adds one while it runs\n/,
-  );
+  const { stdout } = await run(["send", "--help"]);
+  assert.match(stdout, /needs --print-links; on a terminal, \+ adds one\n/);
 });
 
 test("--browser goes on when the floor check can't reach the origin", async () => {
@@ -582,7 +627,7 @@ test("--answer refuses --to, --print-links and --browser before anything is read
   ] as const) {
     const result = await run(["--answer", url, flag, ...UNREACHABLE, main]);
     assert.equal(result.code, EXIT.usage, flag);
-    assert.match(result.stderr, new RegExp(`${name} can't be used with --answer`), flag);
+    assert.match(result.stderr, new RegExp(`${name} can't be used with fidant answer`), flag);
     assert.doesNotMatch(result.stderr, /Can't reach/, flag);
     assert.equal(result.stdout, "", flag);
   }
@@ -591,13 +636,16 @@ test("--answer refuses --to, --print-links and --browser before anything is read
 test("--answer refuses a link that isn't a request link for --origin, before the server is checked", async () => {
   const { url, linkId, publicKey } = await createRequest("https://127.0.0.1:9");
   for (const [link, problem] of [
-    ["", /--answer takes a request link/],
-    [`https://127.0.0.1:9/r/${linkId}#${publicKey}`, /--answer takes a request link/],
-    [`https://127.0.0.1:9/a/${linkId}#${publicKey.slice(1)}`, /--answer takes a request link/],
+    ["", /fidant answer takes a request link/],
+    [`https://127.0.0.1:9/r/${linkId}#${publicKey}`, /fidant answer takes a request link/],
+    [`https://127.0.0.1:9/a/${linkId}#${publicKey.slice(1)}`, /fidant answer takes a request link/],
     // Not an uncompressed point: its first byte isn't 0x04.
-    [`https://127.0.0.1:9/a/${linkId}#A${publicKey.slice(1)}`, /--answer takes a request link/],
+    [
+      `https://127.0.0.1:9/a/${linkId}#A${publicKey.slice(1)}`,
+      /fidant answer takes a request link/,
+    ],
     // 65 bytes with a leading 0x04, but no point on P-256.
-    [`https://127.0.0.1:9/a/${linkId}#BA${"A".repeat(85)}`, /--answer takes a request link/],
+    [`https://127.0.0.1:9/a/${linkId}#BA${"A".repeat(85)}`, /fidant answer takes a request link/],
     [
       url.replace("127.0.0.1:9", "fidant.se"),
       /for https:\/\/fidant\.se, not https:\/\/127\.0\.0\.1:9: pass --origin https:\/\/fidant\.se/,
@@ -626,14 +674,10 @@ test("--answer takes a file or a piped secret, opens no menu, and goes on to the
   }
 });
 
-test("--help documents --answer, its 2-minute wait and the exit for a taken request", async () => {
-  const result = await run(["--help"]);
-  assert.match(result.stdout, /--answer <link>/);
-  assert.match(result.stdout, /with --answer 2;/);
-  assert.match(
-    result.stdout,
-    /\n {2}1 {5}Any other error, as with --answer when --wait ran out while\n {8}the server held the request for another connection/,
-  );
+test("fidant answer --help documents its link and its 2-minute wait", async () => {
+  const result = await run(["answer", "--help"]);
+  assert.match(result.stdout, /Usage: fidant answer \[options\] <request link> <file>/);
+  assert.match(result.stdout, /\(default\n\s+2;/);
 });
 
 test("--check without the menu is refused before anything is read or sent", async () => {
@@ -650,12 +694,12 @@ test("--check without the menu is refused before anything is read or sent", asyn
     [
       ["--answer", url, ...UNREACHABLE, main],
       undefined,
-      "fidant: --check can't be used with --answer: it sends only to the page that made the request.\n",
+      "fidant: --check can't be used with fidant answer: it sends only to the page that made the request.\n",
     ],
     [
       ["--browser", "--no-open", ...UNREACHABLE, main],
       undefined,
-      "fidant: --check can't be used with --browser: choose that on the send page.\n",
+      "fidant: --check can't be used with fidant browser: choose that on the send page.\n",
     ],
   ] as const) {
     const result = await run(["--check", ...args], stdin);
@@ -666,7 +710,7 @@ test("--check without the menu is refused before anything is read or sent", asyn
 });
 
 test("--help lists --check and no longer lists the safety number as a gap", async () => {
-  const { stdout } = await run(["--help"]);
-  assert.match(stdout, /--check {2,}Give every link a safety number/);
+  const { stdout } = await run(["send", "--help"]);
+  assert.match(stdout, /--check {2,}Give each link a safety number/);
   assert.doesNotMatch(stdout, /No safety number/);
 });
