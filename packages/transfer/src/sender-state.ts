@@ -255,7 +255,8 @@
 //   and while it is set every later update locks a recipient that has left
 //   offered and receiving without a delivery, so one that then ends is locked
 //   too, with FILE_LOST in place of any error it ended with, since its link no
-//   longer works and its card must offer no retry. `reset` clears it. Delivered recipients
+//   longer works and its card must offer no retry. While it is set, `add` adds nobody, since
+//   there is no file to send. `reset` clears it. Delivered recipients
 //   stay hosted, so a late join on them is still refused with "used".
 //
 // Effects carry only link IDs, attempt IDs, refusal reasons and the ICE servers from the
@@ -557,7 +558,11 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
 
 function step(state: SenderState, action: SenderAction): SenderUpdate {
   if (action.type === "add") {
-    if (state.recipients.length >= MAX_LINKS || findRecipient(state, action.link.linkId)) {
+    if (
+      state.fileLost ||
+      state.recipients.length >= MAX_LINKS ||
+      findRecipient(state, action.link.linkId)
+    ) {
       return { state, effects: [] };
     }
     const { linkId, secret, url } = action.link;
