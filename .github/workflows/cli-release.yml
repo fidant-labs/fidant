@@ -1,6 +1,6 @@
-name: Command release
+name: CLI release
 
-# Releases the fidant command to fidant-labs/homebrew-tap when apps/cli/package.json's version is not
+# Releases the CLI to fidant-labs/homebrew-tap when apps/cli/package.json's version is not
 # released yet (docs/decisions/0075-release-the-command-from-ci.md, read with 0077, 0068 and 0056).
 # A pull request runs build, brew and x64 as a dry run: it attests and publishes nothing.
 on:
@@ -8,18 +8,18 @@ on:
     branches: [main]
     paths:
       - apps/cli/package.json
-      - .github/workflows/command-release.yml
+      - .github/workflows/cli-release.yml
   pull_request:
     paths:
       - apps/cli/package.json
-      - .github/workflows/command-release.yml
+      - .github/workflows/cli-release.yml
 
 permissions: {}
 
 # Push runs on main wait for each other. A pull request's runs have their own group, so they can
 # never replace a push run that is waiting.
 concurrency:
-  group: command-release-${{ github.ref }}
+  group: cli-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -141,16 +141,16 @@ jobs:
           file="apps/cli/dist/fidant-$VERSION.tgz"
           node apps/cli/scripts/install-check.ts "$file"
           digest=$(sha256sum "$file" | cut -c1-64)
-          mkdir -p "$RUNNER_TEMP/command"
-          cp "$file" "$RUNNER_TEMP/command/"
-          node apps/cli/scripts/formula.ts point "$RUNNER_TEMP/tap.rb" "$VERSION" "$digest" "$RUNNER_TEMP/command/fidant.rb"
+          mkdir -p "$RUNNER_TEMP/cli"
+          cp "$file" "$RUNNER_TEMP/cli/"
+          node apps/cli/scripts/formula.ts point "$RUNNER_TEMP/tap.rb" "$VERSION" "$digest" "$RUNNER_TEMP/cli/fidant.rb"
           echo "fidant-$VERSION.tgz sha256 $digest"
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
       # This repository's artifacts are public; the tarball holds only public code.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: command
-          path: ${{ runner.temp }}/command
+          name: cli
+          path: ${{ runner.temp }}/cli
           retention-days: 7
           if-no-files-found: error
 
@@ -169,8 +169,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: command
-          path: ${{ runner.temp }}/command
+          name: cli
+          path: ${{ runner.temp }}/cli
       - name: Put the formula and the tarball in place
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -178,14 +178,14 @@ jobs:
           PUBLISHED: ${{ needs.plan.outputs.published }}
         run: |
           set -euo pipefail
-          file="$RUNNER_TEMP/command/fidant-$VERSION.tgz"
+          file="$RUNNER_TEMP/cli/fidant-$VERSION.tgz"
           [ "$(shasum -a 256 "$file" | cut -c1-64)" = "$DIGEST" ] || { echo "::error::the artifact is not the build"; exit 1; }
           brew update
           brew tap fidant-labs/tap
           # Homebrew loads a formula from a tap outside its own only once it is trusted. `brew install` with the
           # full name trusts it, but reading the cache path below loads it first.
           brew trust --formula fidant-labs/tap/fidant
-          cp "$RUNNER_TEMP/command/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
+          cp "$RUNNER_TEMP/cli/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
           if [ "$PUBLISHED" = true ]; then
             # The release already has a file, so Homebrew would fetch it, find its size differs from the cached build's,
             # drop the cache and fail the new build's sha256. A url that answers 404 keeps the cache, so brew checks
@@ -206,7 +206,7 @@ jobs:
           brew install --build-from-source fidant-labs/tap/fidant
           brew test fidant-labs/tap/fidant
           brew audit --strict fidant-labs/tap/fidant
-      - name: Check the installed command
+      - name: Check the installed CLI
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
@@ -241,22 +241,22 @@ jobs:
           node-version-file: .node-version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: command
-          path: ${{ runner.temp }}/command
+          name: cli
+          path: ${{ runner.temp }}/cli
       - name: Install with npm and audit the formula
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           DIGEST: ${{ needs.build.outputs.digest }}
         run: |
           set -euo pipefail
-          file="$RUNNER_TEMP/command/fidant-$VERSION.tgz"
+          file="$RUNNER_TEMP/cli/fidant-$VERSION.tgz"
           [ "$(shasum -a 256 "$file" | cut -c1-64)" = "$DIGEST" ] || { echo "::error::the artifact is not the build"; exit 1; }
           [ "$(node -p process.arch)" = x64 ] || { echo "::error::Node runs as $(node -p process.arch), not x64"; exit 1; }
           node apps/cli/scripts/install-check.ts "$file"
           brew update
           brew tap fidant-labs/tap
           brew trust --formula fidant-labs/tap/fidant
-          cp "$RUNNER_TEMP/command/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
+          cp "$RUNNER_TEMP/cli/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"
           brew audit --strict fidant-labs/tap/fidant
 
   # Runs no repository code.
@@ -272,19 +272,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: command
-          path: ${{ runner.temp }}/command
+          name: cli
+          path: ${{ runner.temp }}/cli
       - name: Check the artifact is the build
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           DIGEST: ${{ needs.build.outputs.digest }}
         run: |
           set -euo pipefail
-          [ "$(sha256sum "$RUNNER_TEMP/command/fidant-$VERSION.tgz" | cut -c1-64)" = "$DIGEST" ] ||
+          [ "$(sha256sum "$RUNNER_TEMP/cli/fidant-$VERSION.tgz" | cut -c1-64)" = "$DIGEST" ] ||
             { echo "::error::the artifact is not the build"; exit 1; }
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/command/fidant-${{ needs.plan.outputs.version }}.tgz
+          subject-path: ${{ runner.temp }}/cli/fidant-${{ needs.plan.outputs.version }}.tgz
 
   # The only job that can write to the tap: it checks out nothing and runs no Node or pnpm.
   publish:
@@ -306,8 +306,8 @@ jobs:
           permission-contents: write
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: command
-          path: ${{ runner.temp }}/command
+          name: cli
+          path: ${{ runner.temp }}/cli
       - name: Make the formula
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -337,7 +337,7 @@ jobs:
             "$RUNNER_TEMP/tap.rb" >"$formula"
           # brew installed (apart from the url when V is already published) and x64 audited the artifact's formula,
           # so publish commits only that same text, and checks it before it creates the release.
-          cmp -s "$formula" "$RUNNER_TEMP/command/fidant.rb" ||
+          cmp -s "$formula" "$RUNNER_TEMP/cli/fidant.rb" ||
             { echo "::error::the build's formula is not the tap's with this url and sha256"; exit 1; }
       - name: Publish the release
         env:
@@ -350,7 +350,7 @@ jobs:
           repo=fidant-labs/homebrew-tap
           tag="v$VERSION"
           name="fidant-$VERSION.tgz"
-          file="$RUNNER_TEMP/command/$name"
+          file="$RUNNER_TEMP/cli/$name"
           want=$(printf '%s\tsha256:%s' "$name" "$DIGEST")
           [ "$(sha256sum "$file" | cut -c1-64)" = "$DIGEST" ] || { echo "::error::the artifact is not the build"; exit 1; }
           # A draft left by a failed run holds no tag, so deleting it frees the name.
@@ -380,7 +380,7 @@ jobs:
             echo "Check that the file came from that workflow on main:"
             echo
             echo '```sh'
-            echo "gh attestation verify $name --repo fidant-labs/fidant --signer-workflow fidant-labs/fidant/.github/workflows/command-release.yml --source-ref refs/heads/main --deny-self-hosted-runners"
+            echo "gh attestation verify $name --repo fidant-labs/fidant --signer-workflow fidant-labs/fidant/.github/workflows/cli-release.yml --source-ref refs/heads/main --deny-self-hosted-runners"
             echo '```'
           } >"$RUNNER_TEMP/notes.md"
           gh release create "$tag" "$file" --repo "$repo" --draft --target main --title "fidant $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
@@ -453,5 +453,5 @@ jobs:
           name="fidant-$VERSION.tgz"
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 5 --retry-all-errors -o "$name" "https://github.com/fidant-labs/homebrew-tap/releases/download/v$VERSION/$name"
-          gh attestation verify "$name" --repo fidant-labs/fidant --signer-workflow fidant-labs/fidant/.github/workflows/command-release.yml --source-ref refs/heads/main --deny-self-hosted-runners
+          gh attestation verify "$name" --repo fidant-labs/fidant --signer-workflow fidant-labs/fidant/.github/workflows/cli-release.yml --source-ref refs/heads/main --deny-self-hosted-runners
           gh release verify-asset "v$VERSION" "$name" --repo fidant-labs/homebrew-tap

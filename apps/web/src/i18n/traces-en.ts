@@ -9,7 +9,7 @@ export const traces = {
     heading: "See what your transfer leaves behind",
     body: [
       "Pick how you send to see every place that keeps a trace of it: what it keeps, and for how long. Places your path doesn't use say so.",
-      "This covers the web app. The fidant command leaves other traces, on your computer and elsewhere, which its own page lists.",
+      "This covers the web app. The CLI leaves other traces, on your computer and elsewhere, which its own page lists.",
     ],
     questions: {
       what: { legend: "What do you send?", options: { file: "A file", secret: "A secret" } },
@@ -33,7 +33,7 @@ export const traces = {
     never: "Never",
     notUsed: "Not part of this path.",
     link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-    commandLink: ["The fidant command's traces", "/how/cli#part-9"] as readonly [string, string],
+    commandLink: ["The CLI's traces", "/how/cli#part-9"] as readonly [string, string],
     places: {
       sender: {
         name: "Your browser",
@@ -178,7 +178,7 @@ export const traces = {
           ],
           [
             "",
-            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, one of its pages about the fidant command, the traces, the word list or what protects you inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
+            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, one of its pages about the CLI, the traces, the word list or what protects you inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
           ],
           [
             "",
@@ -270,7 +270,7 @@ export const traces = {
           ],
           [
             "direct",
-            "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses.",
+            "If our relay is available and the browsers still haven't connected 3 seconds after the recipient answers: both IP addresses together, even if a direct route wins after all. Both browsers then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses. If you allowed the relay for one link when your page asked, the recipient's browser reserves a relay address as soon as it connects again, so the relay can learn both IP addresses then too.",
           ],
           [
             "relay",
@@ -352,6 +352,10 @@ export const traces = {
             "While the sender allows our relay and it is available: credentials for it, made for this pair of browsers, in memory while the page is open. A relay connection can start with them for 5 minutes.",
           ],
           [
+            "relay",
+            "If the sender allowed our relay for their link after the browsers couldn't connect directly: that it did, beside the link ID, in the tab's session storage until the tab closes, so the page uses the relay again after a reload.",
+          ],
+          [
             "",
             "Once the connection opens: a random token from our server, in the page's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back; it is gone when the transfer ends or the tab closes.",
           ],
@@ -430,7 +434,7 @@ export const traces = {
         "Encrypted setup messages and their sizes. It can't read them.",
         "Nothing. It passes them on.",
         "Each message's size, with the first 6 characters of the link ID.",
-        "Each browser's IP address, when it asks for its public address (STUN). If you allowed the relay before this connection started and it is available, and the browsers still haven't connected 3 seconds after the recipient answers, they add the relay. Both then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses, even if a direct route wins after all.",
+        "Each browser's IP address, when it asks for its public address (STUN). If you allowed the relay before this connection started and it is available, and the browsers still haven't connected 3 seconds after the recipient answers, they add the relay. Both then reserve a relay address. Only yours does if the recipient's browser had already connected when your page's request to add the relay reached it. Either way the relay can learn both IP addresses, even if a direct route wins after all. If you allowed the relay for one link when your page asked, the recipient's browser reserves a relay address as soon as it connects again, so the relay can learn both IP addresses then too.",
       ],
       [
         "The file or secret travels",

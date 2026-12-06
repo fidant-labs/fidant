@@ -1,4 +1,4 @@
-// Bundles the fidant command into one release tarball, dist/fidant-<version>.tgz (FID-527).
+// Bundles the CLI into one release tarball, dist/fidant-<version>.tgz (FID-527).
 // The bundle holds main.ts and everything it imports (@fidant/protocol, @fidant/transfer), so the
 // tarball installs with no checkout. node-datachannel stays outside it: it ships a native binary per
 // platform, which npm picks when it installs the tarball.

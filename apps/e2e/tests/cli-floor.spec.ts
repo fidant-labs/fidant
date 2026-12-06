@@ -1,21 +1,21 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Command, commandUpgradeHow, startCommand } from "../src/command.ts";
+import { type Cli, cliUpgradeHow, startCli } from "../src/cli.ts";
 import { expect, type Leaks, test } from "../src/fixtures.ts";
 import type { SeededRandom } from "../src/leaks/canary.ts";
-import { commandOutputCaptures } from "../src/leaks/captures.ts";
+import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import type { ObservationRecord } from "../src/observations.ts";
 import { makeFile } from "../src/transfer.ts";
 
-// The `fidant` command reads its version floor from the origin's /command.json before it opens a
+// The CLI reads its version floor from the origin's /cli.json before it opens a
 // socket, listens or prompts for a secret (decision 0055). The stack serves the floor that its
-// own build publishes, so here the recording proxy answers /command.json itself. With a floor
-// above every version the command stops with the fixed text and asks for nothing else; with a
+// own build publishes, so here the recording proxy answers /cli.json itself. With a floor
+// above every version the CLI stops with the fixed text and asks for nothing else; with a
 // newer `current` it prints one notice line and goes on; with a body it can't use it goes on
 // silently and prints nothing of the body.
 
-const cli = JSON.parse(
+const cliPackage = JSON.parse(
   await readFile(new URL("../../cli/package.json", import.meta.url), "utf8"),
 ) as { version: string };
 const sends = ["host", "relay", "refuse", "path"] as const;
@@ -43,38 +43,38 @@ const stops = [
 ];
 
 for (const { what, args, yes, secret } of stops) {
-  test(`the fidant command below the floor stops before it connects: ${what}`, async ({
+  test(`the CLI below the floor stops before it connects: ${what}`, async ({
     leaks,
     canary,
     observed,
     recordingProxy,
   }) => {
     const disk = secret ? undefined : await fileOnDisk(leaks, canary);
-    let command: Command | undefined;
+    let cli: Cli | undefined;
     try {
-      const proxy = await recordingProxy("command", { sends, answers: { "/command.json": above } });
-      command = startCommand(proxy.origin, proxy.cert, disk?.path ?? "--secret", {
+      const proxy = await recordingProxy("cli", { sends, answers: { "/cli.json": above } });
+      cli = startCli(proxy.origin, proxy.cert, disk?.path ?? "--secret", {
         args,
         yes,
         ...(secret && { stdin: "a secret that never leaves\n" }),
       });
       // It exits before it prints any link or address.
-      command.link.catch(() => {});
-      const ended = await command.exited;
+      cli.link.catch(() => {});
+      const ended = await cli.exited;
       expect(ended.code, ended.stderr).toBe(1);
       expect(ended.stdout).toBe("");
       expect(ended.stderr).toBe(
-        `fidant: this is fidant ${cli.version}, and ${proxy.origin} needs 999.0.0 or later. To keep using it, ${commandUpgradeHow()}.\n`,
+        `fidant: this is fidant ${cliPackage.version}, and ${proxy.origin} needs 999.0.0 or later. To keep using it, ${cliUpgradeHow()}.\n`,
       );
       // The floor check is all it asked for: no /signals.json, no /signal, nothing else.
-      const floor = `${proxy.origin}/command.json`;
-      const records = await observed("command").records();
+      const floor = `${proxy.origin}/cli.json`;
+      const records = await observed("cli").records();
       expect(urlsOf(records)).toEqual([floor]);
       expect(records.map((record) => record.type)).toEqual(["request", "response"]);
     } finally {
-      if (command) {
-        command.child.kill();
-        leaks.capture(commandOutputCaptures("command", await command.exited));
+      if (cli) {
+        cli.child.kill();
+        leaks.capture(cliOutputCaptures("cli", await cli.exited));
       }
       await disk?.done();
     }
@@ -92,24 +92,24 @@ interface SendFixtures {
 }
 
 /**
- * Runs `fidant -y` on a watched file through a proxy that answers /command.json with `body`, until
- * it prints its link, then ends it. Gives the proxy's origin, the link and the command's output.
+ * Runs `fidant -y` on a watched file through a proxy that answers /cli.json with `body`, until
+ * it prints its link, then ends it. Gives the proxy's origin, the link and the CLI's output.
  */
 async function sendWith(body: string, { leaks, canary, recordingProxy }: SendFixtures) {
   const disk = await fileOnDisk(leaks, canary);
-  let command: Command | undefined;
+  let cli: Cli | undefined;
   let printed: string | undefined;
   try {
-    const proxy = await recordingProxy("command", { sends, answers: { "/command.json": body } });
-    command = startCommand(proxy.origin, proxy.cert, disk.path);
-    printed = await command.link;
-    leaks.watchKey("link secret from the command", new URL(printed).hash.slice(1));
-    command.child.kill();
-    return { origin: proxy.origin, printed, ended: await command.exited };
+    const proxy = await recordingProxy("cli", { sends, answers: { "/cli.json": body } });
+    cli = startCli(proxy.origin, proxy.cert, disk.path);
+    printed = await cli.link;
+    leaks.watchKey("link secret from the CLI", new URL(printed).hash.slice(1));
+    cli.child.kill();
+    return { origin: proxy.origin, printed, ended: await cli.exited };
   } finally {
-    if (command) {
-      command.child.kill();
-      leaks.capture(commandOutputCaptures("command", await command.exited, printed));
+    if (cli) {
+      cli.child.kill();
+      leaks.capture(cliOutputCaptures("cli", await cli.exited, printed));
     }
     await disk.done();
   }
@@ -127,15 +127,15 @@ const unusable = [
 ];
 
 for (const { what, body } of unusable) {
-  test(`the fidant command goes on silently past a floor of ${what}`, async ({
+  test(`the CLI goes on silently past a floor of ${what}`, async ({
     leaks,
     canary,
     observed,
     recordingProxy,
   }) => {
     const { origin, ended } = await sendWith(body, { leaks, canary, recordingProxy });
-    const urls = urlsOf(await observed("command").records());
-    expect(urls).toContain(`${origin}/command.json`);
+    const urls = urlsOf(await observed("cli").records());
+    expect(urls).toContain(`${origin}/cli.json`);
     expect(urls).toContain(`${origin}/signals.json`);
     // Nothing of the body, and no notice or stop.
     expect(ended.stderr).not.toContain("\x1b");
@@ -144,7 +144,7 @@ for (const { what, body } of unusable) {
   });
 }
 
-test("the fidant command behind the newest prints one notice, then its link", async ({
+test("the CLI behind the newest prints one notice, then its link", async ({
   leaks,
   canary,
   recordingProxy,
@@ -155,7 +155,7 @@ test("the fidant command behind the newest prints one notice, then its link", as
     recordingProxy,
   });
   expect(ended.stdout.trim()).toBe(printed);
-  const notice = `fidant: a newer fidant is available: 999.0.0 (this is ${cli.version}). To get it, ${commandUpgradeHow()}.`;
+  const notice = `fidant: a newer fidant is available: 999.0.0 (this is ${cliPackage.version}). To get it, ${cliUpgradeHow()}.`;
   const lines = ended.stderr.split("\n");
   expect(lines[0]).toBe(notice);
   expect(lines.filter((line) => line === notice)).toHaveLength(1);

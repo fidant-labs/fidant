@@ -1,5 +1,5 @@
 // English text of /how's technical detail, which only those pages load, with the docs pages' own
-// text (how). The fidant command's /how/cli text is in cli-en.ts, the /how/traces explorer's in
+// text (how). The CLI's /how/cli text is in cli-en.ts, the /how/traces explorer's in
 // traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/protection table's in
 // protect-en.ts, each loaded by its page alone. The rest is in site-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
@@ -211,7 +211,7 @@ export const en = {
       relaying: {
         heading: "When the relay is used",
         body: [
-          "When no direct route works, which is common on mobile data and office networks, the traffic can go through our TURN relay in Stockholm. The relay is off unless the sender allows it. The browsers add the relay only if the sender allowed it before that connection started, the relay is available and nothing has connected 3 seconds after the recipient answers. A page opened before we began adding the relay this way still reserves relay addresses from the start, until it is reloaded.",
+          "When no direct route works, which is common on mobile data and office networks, the traffic can go through our TURN relay in Stockholm. The relay is off unless the sender allows it. The browsers add the relay only if the sender allowed it before that connection started, the relay is available and nothing has connected 3 seconds after the recipient answers. The one exception: when the sender allows the relay for one link after it couldn't connect directly, the recipient's browser adds the relay from the start of the new connection. A page opened before we began adding the relay this way still reserves relay addresses from the start, until it is reloaded.",
           "To add the relay, the browsers start the connection setup again, with a new offer and answer, encrypted just like the first. A direct route can still win after that. So a connection that needs the relay starts about 3 seconds later. A direct route that is still connecting 3 seconds after the recipient answers, for example on a network that loses many packets, may end up on the relay when the sender allowed it.",
           "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
           "To use the relay a browser needs credentials, which our server creates only while the sender allows the relay: each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, through the CDN and the load balancer, sealed so that only the relay can open it.",
@@ -275,7 +275,7 @@ export const en = {
         heading: "The site itself",
         body: [
           "The site is served only over HTTPS, and browsers are told never to use plain HTTP for it. Sending and receiving refuse to run without a secure connection.",
-          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The Send a file page, in English or Swedish, when it is opened by loading the page (the address the fidant command opens, or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to read a file the command hands it and to tell the command when you chose something else instead, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
+          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The Send a file page, in English or Swedish, when it is opened by loading the page (the address the CLI opens, or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to read a file the CLI hands it and to tell the CLI when you chose something else instead, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
           "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender and the size of each setup message.",
         ],
       },
@@ -513,7 +513,7 @@ export const en = {
           lede: "How the Slack app's commands work, and what Slack and we see when you use them.",
         },
         cli: {
-          title: "The fidant command",
+          title: "The CLI",
           lede: "fidant sends a file or a secret from a terminal on your own computer, or from a CI job you run, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
         },
       },

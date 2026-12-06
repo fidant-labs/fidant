@@ -1,13 +1,13 @@
 /**
- * The `fidant` command's version floor, which the pages publish at `/command.json`
+ * The CLI's version floor, which the pages publish at `/cli.json`
  * (docs/decisions/0055-installed-command-version-skew.md). A pull request that breaks
- * a form a released command uses bumps `version` in apps/cli/package.json and raises
+ * a form a released CLI uses bumps `version` in apps/cli/package.json and raises
  * this to it.
  */
-export const MINIMUM_COMMAND = "0.3.0";
+export const MINIMUM_CLI = "0.4.0";
 
-/** What `/command.json` holds: the lowest command the pages support, and the newest. */
-export interface CommandFile {
+/** What `/cli.json` holds: the lowest CLI the pages support, and the newest. */
+export interface CliFile {
   minimum: string;
   current: string;
 }
@@ -35,26 +35,26 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/** The text of `/command.json` for a build whose command is `current`. Throws on a bad version or a floor above it. */
-export function commandFile(current: string, minimum: string = MINIMUM_COMMAND): string {
+/** The text of `/cli.json` for a build whose CLI is `current`. Throws on a bad version or a floor above it. */
+export function cliFile(current: string, minimum: string = MINIMUM_CLI): string {
   if (!isVersion(current) || !isVersion(minimum)) {
-    throw new Error("command.json needs X.Y.Z versions");
+    throw new Error("cli.json needs X.Y.Z versions");
   }
   if (compareVersions(minimum, current) > 0) {
-    throw new Error("command.json's minimum is above its current version");
+    throw new Error("cli.json's minimum is above its current version");
   }
-  const file: CommandFile = { minimum, current };
+  const file: CliFile = { minimum, current };
   return `${JSON.stringify(file)}\n`;
 }
 
 /**
- * Reads `/command.json`'s text, or gives undefined when it isn't a plain object whose
+ * Reads `/cli.json`'s text, or gives undefined when it isn't a plain object whose
  * `minimum` and `current` pass isVersion. Never throws.
  *
  * Extra fields are ignored on purpose: a strict parser would make every released
- * command fail open forever once a later release adds a field to the file.
+ * CLI fail open forever once a later release adds a field to the file.
  */
-export function parseCommandFile(text: string): CommandFile | undefined {
+export function parseCliFile(text: string): CliFile | undefined {
   let value: unknown;
   try {
     value = JSON.parse(text);

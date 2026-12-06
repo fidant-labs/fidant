@@ -5,7 +5,7 @@ export const traces: TracesText = {
     heading: "Se vad din överföring lämnar efter sig",
     body: [
       "Välj hur du skickar, så ser du varje plats som sparar ett spår av det: vad den sparar och hur länge. Platser som din väg inte använder säger det.",
-      "Det här gäller webbappen. Kommandot fidant lämnar andra spår, på din dator och på andra ställen, som dess egen sida räknar upp.",
+      "Det här gäller webbappen. CLI:t lämnar andra spår, på din dator och på andra ställen, som dess egen sida räknar upp.",
     ],
     questions: {
       what: { legend: "Vad skickar du?", options: { file: "En fil", secret: "En hemlighet" } },
@@ -29,7 +29,7 @@ export const traces: TracesText = {
     never: "Aldrig",
     notUsed: "Ingår inte i den här vägen.",
     link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
-    commandLink: ["Spåren från kommandot fidant", "/how/cli#part-9"] as readonly [string, string],
+    commandLink: ["Spåren från CLI:t", "/how/cli#part-9"] as readonly [string, string],
     places: {
       sender: {
         name: "Din webbläsare",
@@ -175,7 +175,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om kommandot fidant, spåren, ordlistan eller vad som skyddar dig inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
+            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
           ],
           [
             "",
@@ -271,7 +271,7 @@ export const traces: TracesText = {
           ],
           [
             "direct",
-            "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen.",
+            "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen. Om du tillät reläet för en länk när din sida frågade reserverar mottagarens webbläsare en reläadress så fort den ansluter igen, så reläet kan få veta båda IP-adresserna även då.",
           ],
           [
             "relay",
@@ -356,6 +356,10 @@ export const traces: TracesText = {
             "Så länge avsändaren tillåter vårt relä och det är tillgängligt: inloggningsuppgifter till reläet, gjorda för det här paret av webbläsare, i minnet medan sidan är öppen. Med dem kan en reläanslutning starta i 5 minuter.",
           ],
           [
+            "relay",
+            "Om avsändaren tillät vårt relä för deras länk efter att webbläsarna inte kunde ansluta direkt: att den gjorde det, bredvid länkens id, i flikens sessionslagring tills fliken stängs, så att sidan använder reläet igen efter en omladdning.",
+          ],
+          [
             "",
             "När anslutningen öppnas: ett slumpmässigt värde från vår server, bara i sidans minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats, och det försvinner när överföringen slutar eller fliken stängs.",
           ],
@@ -434,7 +438,7 @@ export const traces: TracesText = {
         "Krypterade meddelanden för uppkopplingen och deras storlek. Den kan inte läsa dem.",
         "Ingenting. Den skickar dem vidare.",
         "Varje meddelandes storlek, med de 6 första tecknen i länk-ID:t.",
-        "Varje webbläsares IP-adress, när den frågar efter sin offentliga adress (STUN). Om du tillät reläet innan den här anslutningen började och det är tillgängligt, och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat, lägger de till reläet. Båda reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen, även om en direkt väg vinner till slut.",
+        "Varje webbläsares IP-adress, när den frågar efter sin offentliga adress (STUN). Om du tillät reläet innan den här anslutningen började och det är tillgängligt, och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat, lägger de till reläet. Båda reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen, även om en direkt väg vinner till slut. Om du tillät reläet för en länk när din sida frågade reserverar mottagarens webbläsare en reläadress så fort den ansluter igen, så reläet kan få veta båda IP-adresserna även då.",
       ],
       [
         "Filen eller hemligheten skickas",
