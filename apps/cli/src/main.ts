@@ -21,7 +21,7 @@ import { parseArgs } from "node:util";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
 import { MAX_TEXT_LENGTH, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import cli from "../package.json" with { type: "json" };
-import { EXIT } from "./exit-codes.ts";
+import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
 import { fileRefusal } from "./file-problem.ts";
 import { fileType } from "./file-type.ts";
 import { linkOutput, namesProblem, STEP_FILES } from "./link-output.ts";
@@ -370,16 +370,6 @@ if (waitMs === undefined) {
   usageError("--wait must be at least 1 second and at most 35791 minutes");
 }
 
-// The terminal's title names the command while it runs, instead of "node". It names no file:
-// a title shows in the Dock, the window switcher and screen shares. The old title goes on the
-// terminal's title stack and comes back on exit; where there is no stack, the shell's prompt
-// usually sets its own (FID-736).
-if (process.stderr.isTTY) {
-  const mode = values.answer !== undefined ? "answer" : values.browser ? "browser" : "send";
-  process.stderr.write(`\x1b[22;0t\x1b]0;fidant ${mode}\x07`);
-  process.on("exit", () => process.stderr.write("\x1b[23;0t"));
-}
-
 /** Whether stdout is a regular file, as in `> links.tsv`; false when fd 1 can't be read. */
 function stdoutIsFile(): boolean {
   try {
@@ -526,6 +516,31 @@ async function readFloor(): Promise<{ unreachable?: string; notice?: string }> {
       return { notice: `fidant: ${behindText(cli.version, floor.current)}` };
     case "ok":
       return {};
+  }
+}
+
+// The terminal's title names the command while it runs, instead of "node", once every usage
+// check has passed. It names no file: a title shows in the Dock, the window switcher and screen
+// shares. The old title goes on the terminal's title stack; on exit the title is cleared, so a
+// terminal without a stack falls back to its own, and then popped (FID-736).
+if (process.stderr.isTTY) {
+  const mode = values.answer !== undefined ? "answer" : values.browser ? "browser" : "send";
+  process.stderr.write(`\x1b[22;0t\x1b]0;fidant ${mode}\x07`);
+  process.on("exit", () => {
+    try {
+      process.stderr.write("\x1b]0;\x07\x1b[23;0t");
+    } catch {
+      // A terminal that went away, as on SIGHUP, has no title left to restore.
+    }
+  });
+  // A signal that nothing else handles would end Node without the exit event, leaving the
+  // title: while the menu or a send handles it, this one does nothing (0057's 128+N).
+  for (const [signal, code] of Object.entries(SIGNAL_EXIT)) {
+    process.on(signal, () => {
+      if (process.listenerCount(signal) === 1) {
+        process.exit(code);
+      }
+    });
   }
 }
 

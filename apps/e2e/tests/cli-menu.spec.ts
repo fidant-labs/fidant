@@ -7,6 +7,7 @@ import {
   closed,
   expectRecorded,
   framesOf,
+  hasCliAfter,
   needsCliAfter,
   startMenu,
 } from "../src/cli.ts";
@@ -321,6 +322,14 @@ test("+ adds a recipient while --print-links runs in a terminal", async ({
     // Ctrl-C ends the run as SIGINT does: 128 + 2.
     await keys.press("\x03");
     expect((await keys.exited).code).toBe(130);
+    if (hasCliAfter("0.4.0")) {
+      // The terminal's title names the command, never the file, and is cleared and popped on
+      // exit (FID-736).
+      const titled = keys.output();
+      expect(titled).toContain("\x1b[22;0t\x1b]0;fidant send\x07");
+      expect(titled).toContain("\x1b]0;\x07\x1b[23;0t");
+      expect(titled.split("\x1b]0;").length - 1, "no other title").toBe(2);
+    }
 
     await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
     const records = await observed("cli").records();
