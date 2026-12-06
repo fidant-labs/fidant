@@ -54,6 +54,10 @@ Options:
   --from <name>        Your name, shown to each recipient (not verified)
   --relay              Allow our relay whenever a direct connection fails
                        (without it, the menu asks per link)
+  --check              Give every link a safety number to compare with each
+                       recipient before anything is sent; confirm it in the
+                       menu (y/n). Not with --print-links, -y, --answer or
+                       --browser
   --secret             Send a secret text instead of a file. It is read from
                        stdin when piped (pass show db | fidant --secret
                        --print-links), or else typed at a hidden prompt;
@@ -69,7 +73,7 @@ Options:
                        (https://fidant.se/a/...), with no menu and no link
                        printed. Prints the key fingerprint on stderr, for
                        the requester to paste into their request page. Not
-                       with --to, --print-links or --browser
+                       with --to, --check, --print-links or --browser
   --browser            Open Fidant's send page with the file chosen instead
                        (not in Safari, which can't take it). The page reads
                        the file from the CLI: keep the CLI running
@@ -150,6 +154,7 @@ function parse() {
         to: { type: "string", multiple: true },
         from: { type: "string" },
         relay: { type: "boolean" },
+        check: { type: "boolean" },
         secret: { type: "boolean" },
         "no-interactive": { type: "boolean", short: "y" },
         "print-links": { type: "boolean" },
@@ -196,7 +201,11 @@ if (!values.browser && values["no-open"]) {
 if (values.answer !== undefined) {
   // The request page made the link and opens no other: these would have nothing to act on.
   // linkOutput refuses --print-links.
-  const conflicts = [values.to && "--to", values.browser && "--browser"].filter(Boolean);
+  const conflicts = [
+    values.to && "--to",
+    values.check && "--check",
+    values.browser && "--browser",
+  ].filter(Boolean);
   if (conflicts.length > 0) {
     usageError(
       `${conflicts.join(", ")} can't be used with --answer: it sends only to the page that made the request.`,
@@ -209,6 +218,7 @@ if (values.browser) {
   const ignored = [
     values.to && "--to",
     values.relay && "--relay",
+    values.check && "--check",
     values["no-interactive"] && "--no-interactive",
   ].filter(Boolean);
   if (ignored.length > 0) {
@@ -222,6 +232,11 @@ if (values.browser) {
   if (values.from !== undefined) {
     usageError("--from can't be used with --browser: type your name on the send page.");
   }
+}
+
+// The sender confirms each safety number in the menu, so without it nobody could.
+if (values.check && (values["print-links"] || values["no-interactive"])) {
+  usageError("--check needs the menu: you confirm each safety number there.");
 }
 
 let origin: string;
@@ -451,6 +466,7 @@ if (sending) {
       relay,
       names,
       from,
+      check: values.check ?? false,
       ...(sender && { sender }),
     });
     // After the menu has given the terminal back; a menu ended by a signal or a crash exits

@@ -2,7 +2,14 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { closeCodes, closed, expectRecorded, framesOf, startMenu } from "../src/cli.ts";
+import {
+  closeCodes,
+  closed,
+  expectRecorded,
+  framesOf,
+  needsCliAfter,
+  startMenu,
+} from "../src/cli.ts";
 import { canaryFile, expect, makeName } from "../src/fixtures.ts";
 import { cliOutputCaptures, menuScreenCaptures } from "../src/leaks/captures.ts";
 import { serverStdoutLog } from "../src/paths.ts";
@@ -14,7 +21,7 @@ import {
   type TerminalEnded,
   withoutKey,
 } from "../src/terminal.ts";
-import { download, sha256Hex, test } from "../src/transfer.ts";
+import { download, recipientNumber, sha256Hex, test } from "../src/transfer.ts";
 
 // The CLI's menu (`fidant <file>`), run in a pseudo-terminal (src/terminal.ts), over the direct
 // route on this loopback stack, with no test hooks (decision 0041). The spec starts sending from
@@ -147,6 +154,81 @@ test("the fidant menu sends a file over the direct route", async ({
         }),
       );
       // The CLI's stderr, never masked (decision 0049).
+      leaks.capture(cliOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// With --check the menu shows bob's safety number on his row, the same digits as his page, and the
+// file goes only once both say it matches: bob on his page, the sender with y on his row, which
+// the cursor is on as the only recipient. The digits stay on the menu's screen: the summary in
+// the scrollback holds neither them nor the link's secret.
+test("the fidant menu with --check shows the page's safety number and sends once both confirm", async ({
+  demo,
+  leaks,
+  canary,
+  baseURL,
+  recordingProxy,
+}) => {
+  needsCliAfter("0.3.0");
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 28 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  let menu: Terminal | undefined;
+  let shown: string | undefined;
+  let secret = "";
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("cli", { sends });
+    menu = startMenu(proxy.origin, proxy.cert, path, { args: ["--check"], to: ["bob"] });
+
+    await menu.waitFor(/\( \) Ask when a link can't connect directly/);
+    await menu.press(`${down.repeat(4)}${enter}`);
+    await menu.waitFor(/Safety number on every link/);
+    await menu.waitFor(/Select a recipient and press c to copy/);
+
+    await menu.press("v");
+    const [, printed = ""] = await menu.waitFor(/(https:\/\/\S+\/r\/\S+#\S+)\s/);
+    shown = printed;
+    const link = new URL(printed);
+    secret = link.hash.slice(1);
+    leaks.watchKey("link secret from the CLI", secret);
+
+    const recipient = await demo.open("recipient");
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
+    const theirs = await recipientNumber(recipient);
+    const [, ours = ""] = await menu.waitFor(/safety number (\d{3} \d{3}) · y matches · n differs/);
+    expect(ours, "the menu's number is the page's").toBe(theirs);
+
+    await recipient.getByRole("button", { name: "They said it matches" }).click();
+    await menu.press("y");
+    const bytes = await download(recipient, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+    await menu.waitFor(/delivered ✓/);
+
+    await menu.press("q");
+    const ended = await menu.exited;
+    const scrollback = stripVTControlCharacters(
+      ended.transcript.slice(ended.transcript.lastIndexOf("\x1b[?1049l")),
+    );
+    expect(scrollback.includes(secret), "the summary holds the link's secret").toBe(false);
+    expect(ended.code, `${scrollback}\n${withoutKey(ended.stderr, secret, [file.name])}`).toBe(0);
+    expect(scrollback).toMatch(/^bob: delivered ✓/m);
+    expect(scrollback.includes(ours), "the summary holds the safety number").toBe(false);
+    expect(ended.transcript.split("\x07").length - 1, "the menu rang once, for the number").toBe(1);
+  } catch (error) {
+    maskError(error, secret, [file.name]);
+    throw error;
+  } finally {
+    if (menu) {
+      const ended = await menu.kill();
+      leaks.capture(
+        menuScreenCaptures("menu", ended.transcript, {
+          links: shown ? [shown] : [],
+          names: [file.name],
+        }),
+      );
       leaks.capture(cliOutputCaptures("menu", { stdout: "", stderr: ended.stderr }));
     }
     await rm(dir, { recursive: true, force: true });
