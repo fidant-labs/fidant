@@ -370,6 +370,16 @@ if (waitMs === undefined) {
   usageError("--wait must be at least 1 second and at most 35791 minutes");
 }
 
+// The terminal's title names the command while it runs, instead of "node". It names no file:
+// a title shows in the Dock, the window switcher and screen shares. The old title goes on the
+// terminal's title stack and comes back on exit; where there is no stack, the shell's prompt
+// usually sets its own (FID-736).
+if (process.stderr.isTTY) {
+  const mode = values.answer !== undefined ? "answer" : values.browser ? "browser" : "send";
+  process.stderr.write(`\x1b[22;0t\x1b]0;fidant ${mode}\x07`);
+  process.on("exit", () => process.stderr.write("\x1b[23;0t"));
+}
+
 /** Whether stdout is a regular file, as in `> links.tsv`; false when fd 1 can't be read. */
 function stdoutIsFile(): boolean {
   try {

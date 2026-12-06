@@ -281,7 +281,10 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
   assert.equal(given[0]?.path, undefined);
   assert.equal(given[0]?.from, "Erik");
   const screen = fake.screen.join("");
-  assert.ok(screen.includes("\x1b[H\x1b[K\r\n  Secret\x1b[K\r\n"), "the header reads Secret alone");
+  assert.ok(
+    screen.includes("\x1b[H  fidant\x1b[K\r\n  Secret\x1b[K\r\n"),
+    "the wordmark, then a header that reads Secret alone",
+  );
   assert.ok(!screen.includes("hunter2"), "the secret never reaches the screen");
   assert.ok(!screen.includes(TEXT_NAME));
   assert.ok(!screen.includes(`${Buffer.byteLength(text)} B`), "nor its length");

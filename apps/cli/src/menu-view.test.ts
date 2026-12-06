@@ -275,6 +275,7 @@ const secret = { name: "secret.txt", size: 1234, secret: true };
 
 test("a secret's header reads Secret, with no name or size, in both phases", () => {
   const setup = render({ menu: initialMenu(["Anna"], false), file: secret, style: plain, upgrade });
+  assert.equal(setup[0], "  fidant", "the wordmark tops the menu");
   assert.equal(setup[1], "  Secret");
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
   const sending = render({ menu, file: secret, sender: { recipients: [] }, style: plain, upgrade });

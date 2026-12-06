@@ -178,7 +178,7 @@ export function render(input: ViewInput): string[] {
   const { menu, file, style } = input;
   const what: What = file.secret ? "secret" : "file";
   const lines = [
-    "",
+    `  ${style.bold("fidant")}`,
     file.secret
       ? `  ${style.bold("Secret")}`
       : `  ${style.bold(printable(file.name))}  ${style.dim(formatBytes(file.size))}`,
