@@ -21,10 +21,6 @@ export const GAPS: Readonly<Record<string, Gap>> = {
     issue: "FID-380",
     why: "Email is off (0030); it returns with verified transfers.",
   },
-  "capability:handoff": {
-    issue: null,
-    why: "Nothing hands the command a file; only the page sends a file another program hands it.",
-  },
   "capability:reset": { issue: null, why: "The command sends one file per run." },
   "capability:restarts": {
     issue: "FID-718",
