@@ -49,7 +49,7 @@ export const STEPS = [
       { section: "encKey", art: "keys" },
       { section: "encChanged", art: "frames" },
     ],
-    more: ["keys"],
+    more: ["keys", "transfer"],
   },
   {
     id: "link",
@@ -97,7 +97,6 @@ export const STEPS = [
     ],
     more: ["relaying"],
   },
-  { id: "transfer", slug: "transfer", art: "frames", detail: [{ section: "frames" }] },
   { id: "verification", slug: "verification", art: "check", detail: [{ section: "check" }] },
   { id: "masking", slug: "masking", art: "padding", detail: [{ section: "padding" }] },
   {
@@ -165,6 +164,7 @@ export const DETAILS = [
       { section: "routesDirect", art: "stun" },
     ],
   },
+  { slug: "transfer", sections: [{ section: "frames", art: "frames" }] },
   {
     slug: "keys",
     sections: [

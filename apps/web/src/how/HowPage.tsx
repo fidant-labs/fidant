@@ -88,7 +88,7 @@ function DetailsPage({ page }: { page: DetailPage }) {
           art={"art" in part ? part.art : undefined}
           heading={sections[part.section].heading}
         >
-          <FullText section={sections[part.section]} />
+          <FullText section={sections[part.section]} frames={part.section === "frames"} />
         </DrawnSection>
       ))}
     </DocsLayout>

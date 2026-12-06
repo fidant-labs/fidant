@@ -182,6 +182,7 @@ export const sv: { technical: Technical } = {
         items: [
           "Filen skickas i numrerade delar, och varje del kontrolleras när den kommer fram.",
           "En del som saknas, kastas om, upprepas eller ändras stoppar överföringen.",
+          "Ingen del skickas förrän mottagaren har sagt ja till filen.",
         ],
         body: [],
       },
@@ -487,13 +488,6 @@ export const sv: { technical: Technical } = {
             "Anslutningen mellan de två webbläsarna är också låst, så filen är låst två gånger på vägen.",
           ],
         },
-        transfer: {
-          heading: "Den skickas i små numrerade delar",
-          body: [
-            "Din webbläsare skickar filen i lika stora delar, var och en låst och numrerad.",
-            "Ingen del skickas förrän mottagaren har tackat ja till filen.",
-          ],
-        },
         verification: {
           heading: "Mottagarens webbläsare kontrollerar den",
           body: [
@@ -580,6 +574,10 @@ export const sv: { technical: Technical } = {
         secret: "Dela en hemlighet",
       },
       detailPages: {
+        transfer: {
+          title: "Ramarna",
+          lede: "Varje ram de två webbläsarna skickar, i ordning, från den första uppsättningen till kvittot.",
+        },
         relaying: {
           title: "Att använda reläet",
           lede: "När webbläsarna lägger till vårt relä, hur avsändaren tillåter det, vad reläet kan och inte kan göra, och när det stängs av.",

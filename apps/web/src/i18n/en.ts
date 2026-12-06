@@ -183,6 +183,7 @@ export const en = {
         items: [
           "The file travels in numbered pieces, and each one is checked when it arrives.",
           "A missing, reordered, repeated or changed piece stops the transfer.",
+          "No piece is sent until the recipient has said yes to the file.",
         ],
         body: [],
       },
@@ -488,13 +489,6 @@ export const en = {
             "The connection between the two browsers is locked as well, so the file is locked twice on its way.",
           ],
         },
-        transfer: {
-          heading: "It goes in small numbered pieces",
-          body: [
-            "Your browser sends the file in pieces of the same size, each locked and numbered.",
-            "No piece is sent until the recipient has said yes to the file.",
-          ],
-        },
         verification: {
           heading: "The recipient's browser checks it",
           body: [
@@ -585,6 +579,10 @@ export const en = {
       },
       /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
+        transfer: {
+          title: "Frames",
+          lede: "Each frame the two browsers send, in order, from the first setup to the receipt.",
+        },
         relaying: {
           title: "Using the relay",
           lede: "When the browsers add our relay, how the sender allows it, what the relay can and can't do, and when it switches off.",
