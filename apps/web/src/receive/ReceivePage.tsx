@@ -85,12 +85,13 @@
 //   says it waits for the sender to allow our relay, with no deadline and no
 //   Try again. `refused` with `turn` means the sender allowed it: before the
 //   channel opens, a new attempt starts by itself, and the page remembers the
-//   grant until it reloads. An attempt after a grant, Try again's included,
-//   builds its peer with the relay's TURN servers from the start
-//   (relayFromStart), since the CLI can't add the relay later; a sender
-//   that allowed the relay up front still gets a STUN-first first attempt
-//   (decision 0019). `host-gone`, any other refusal and a dropped socket end
-//   the wait as they end an attempt.
+//   grant in the tab's session storage, so a reload keeps it. An attempt
+//   after a grant, Try again's and a reload's included, builds its peer with
+//   the relay's TURN servers from the start (relayFromStart), since the
+//   CLI can't add the relay later; a sender that allowed the relay up
+//   front still gets a STUN-first first attempt (decision 0019). `host-gone`,
+//   any other refusal and a dropped socket end the wait as they end an
+//   attempt.
 // - Once the channel is open, `refused` with `turn` means a sender that can't
 //   restart ICE (the CLI) lost the connection and asks for a new
 //   join. Without the safety number, the page aborts the transfer, waits for
@@ -498,7 +499,8 @@ export function ReceivePage({
   const attemptRef = useRef<Attempt | undefined>(undefined);
   const codeAsked = useRef<string | undefined>(undefined);
   const keptRef = useRef<Resumable | undefined>(undefined);
-  // The sender granted our relay for this page's one link: kept through Try again, not a reload.
+  // The sender granted our relay for this page's one link: kept through Try again, and in the
+  // tab's session storage through a reload (FID-719).
   const grantedRef = useRef(false);
   const discardKept = () => {
     const kept = keptRef.current;
@@ -800,10 +802,13 @@ export function ReceivePage({
       const withRelay = relayFromStart({
         turn: joined.turn,
         turnRestarts,
-        granted: grantedRef.current,
+        granted: grantedRef.current || readGrant(linkId),
       });
       // TURN on an attempt a `turn` started can only come from a grant.
-      grantedRef.current ||= withRelay;
+      if (withRelay) {
+        grantedRef.current = true;
+        storeGrant(linkId);
+      }
       attempt.peer = createRecipientPeer({
         signaling,
         linkId,
@@ -1051,6 +1056,7 @@ export function ReceivePage({
               : "ignore";
             if (next === "restart") {
               grantedRef.current = true;
+              storeGrant(linkId);
               start(rejoins, turnRestarts + 1);
             } else if (next === "rejoin") {
               attempt.rejoining = true;
@@ -1963,6 +1969,23 @@ function focusHeading(root: HTMLElement | null, level: "h1" | "h2"): void {
   }
   heading.tabIndex = -1;
   heading.focus();
+}
+
+/** Whether the sender granted our relay for this link earlier in this tab. Storage that is blocked acts as empty. */
+function readGrant(linkId: string): boolean {
+  try {
+    return sessionStorage.getItem(`grant:${linkId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function storeGrant(linkId: string): void {
+  try {
+    sessionStorage.setItem(`grant:${linkId}`, "1");
+  } catch {
+    // Blocked storage keeps the grant only until a reload, as before FID-719.
+  }
 }
 
 /** This tab's token for an emailed link. Storage that is blocked acts as empty. */

@@ -356,6 +356,10 @@ export const traces: TracesText = {
             "Så länge avsändaren tillåter vårt relä och det är tillgängligt: inloggningsuppgifter till reläet, gjorda för det här paret av webbläsare, i minnet medan sidan är öppen. Med dem kan en reläanslutning starta i 5 minuter.",
           ],
           [
+            "relay",
+            "Om avsändaren tillät vårt relä för deras länk efter att webbläsarna inte kunde ansluta direkt: att den gjorde det, bredvid länkens id, i flikens sessionslagring tills fliken stängs, så att sidan använder reläet igen efter en omladdning.",
+          ],
+          [
             "",
             "När anslutningen öppnas: ett slumpmässigt värde från vår server, bara i sidans minne, så att sidan kan ta tillbaka sin plats om dess anslutning till vår server bryts. Ett nytt ersätter det varje gång sidan tar tillbaka sin plats, och det försvinner när överföringen slutar eller fliken stängs.",
           ],

@@ -67,6 +67,13 @@ export function needsCliAfter(version: string): void {
 }
 
 /**
+ * Whether the CLI a spec runs is newer than `version`: the checkout's always is, a release
+ * that FIDANT_E2E_CLI_RELEASE names only when it comes after `version`. For one check in a test
+ * that otherwise runs on older releases too; a whole test uses needsCliAfter.
+ */
+export const hasCliAfter = (version: string): boolean => !lacksCliAfter(release, version);
+
+/**
  * The upgrade the CLI names for how the copy a spec runs was installed: the checkout's, or
  * for FIDANT_E2E_CLI the one its own module's path gives, as Node resolves its symlinks.
  */
