@@ -23,7 +23,7 @@ This record amends 0094 (`0094-stop-hosting-a-lost-handed-files-links.md`), whic
 - From there the links follow 0094: every link that hasn't got the file and has no attempt whose file is already offered or arriving fails, is locked and left out of the next `host`; an attempt whose file is offered or arriving is delivered if it needs no more reads, and otherwise fails at its next read and ends as a drop. A later open of such a link gets `refused` with `unknown`.
 - Once the file is lost, the sender state adds nobody, in the page or the command, since there is no file to send. The menu and `+` say "No more links can be added." Without the menu the run ends once every link has ended, and a link that failed this way makes it exit 21.
 - The capability `handoff` is gone from `ALL_CAPABILITIES`, and `file-lost` needs no capability, so the gap `capability:handoff` is gone from `apps/cli/src/parity.ts`.
-- No message, field or frame changes, so the floor stays as it is. The command's version goes to 0.3.1 so the fix is released.
+- No message, field or frame changes, so the floor stays as it is. The command keeps its version, 0.3.0, which isn't published yet (FID-717), so the fix ships with the next published version.
 
 ### What it amends
 
