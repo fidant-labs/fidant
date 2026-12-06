@@ -1,12 +1,12 @@
-// Plans ci.yml's command-compat job, which runs every published fidant release at or above the
-// version floor through the command's e2e specs against a pull request's stack
+// Plans ci.yml's cli-compat job, which runs every published fidant release at or above the
+// version floor through the CLI's e2e specs against a pull request's stack
 // (docs/decisions/0076-run-released-commands-against-pull-requests.md, read with 0055, 0068 and
 // 0092).
 // It reads the releases of fidant-labs/homebrew-tap and the history of its Formula/fidant.rb
-// through GitHub's REST API, the floor from MINIMUM_COMMAND through commandFile, exactly what the
-// pages publish at /command.json, and the pull request's own version from apps/cli/package.json.
+// through GitHub's REST API, the floor from MINIMUM_CLI through cliFile, exactly what the
+// pages publish at /cli.json, and the pull request's own version from apps/cli/package.json.
 // The tap's name lives here and not in a workflow, because the workflow test of FID-530 lets no
-// workflow but command-release.yml name it.
+// workflow but cli-release.yml name it.
 //
 // Every published release (not a draft) must be no prerelease, have a tag vX.Y.Z and exactly one
 // asset, fidant-X.Y.Z.tgz, with a digest sha256:<64 hex>; anything else fails, naming the release,
@@ -19,7 +19,7 @@
 // The formula's history is read only then, newest first, and only until every such release is
 // found, to keep API calls low.
 //
-//   node apps/cli/scripts/command-compat.ts plan <dir> [--output <file>]
+//   node apps/cli/scripts/cli-compat.ts plan <dir> [--output <file>]
 //     Appends `run=true|false` and `floor=<X.Y.Z>` to <file> (the workflow passes "$GITHUB_OUTPUT"),
 //     or prints them on stdout without --output. On a run it writes <dir>/releases.json,
 //     [{"version": "X.Y.Z", "sha256": "<64 hex>"}] oldest first. Annotations (`::notice::`,
@@ -27,17 +27,17 @@
 //     escaped. Exits 0 with a notice when nothing runs, 1 with an error on a bad floor or any other
 //     failure, 2 on wrong usage.
 //
-//   node apps/cli/scripts/command-compat.ts install <dir>
+//   node apps/cli/scripts/cli-compat.ts install <dir>
 //     Reads <dir>/releases.json and, for each release in order, downloads its file without a
 //     sign-in to <dir>/<V>/fidant-<V>.tgz and runs 0076's checks: (a) and (b), its sha256 is the
 //     one in releases.json, which the plan matched to the release's digest and the formula;
-//     (d) `gh attestation verify` from command-release.yml on main, with every result's
+//     (d) `gh attestation verify` from cli-release.yml on main, with every result's
 //     certificate and subject checked exactly (checkAttestation); (c) `gh release verify-asset`
 //     on the tap. Then it unpacks the file into <dir>/<V>/install, runs `npm ci --omit=dev
 //     --ignore-scripts` there (0056) and checks that `node <dir>/<V>/install/dist/fidant.mjs
 //     --version` prints exactly V. It rewrites <dir>/installed.tsv with one line per installed
 //     release, `V<TAB><absolute path to fidant.mjs>`, oldest first. The first failure prints
-//     `::error::command-compat: fidant <V>: <check>: <detail>` on stdout and exits 1; wrong usage
+//     `::error::cli-compat: fidant <V>: <check>: <detail>` on stdout and exits 1; wrong usage
 //     exits 2. gh reads GH_TOKEN from the environment, which needs `attestations: read`.
 //
 // GH_TOKEN, when set, is sent as a bearer token on the plan's GETs, which go to
@@ -51,12 +51,12 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  commandFile,
+  cliFile,
   compareVersions,
   isVersion,
-  MINIMUM_COMMAND,
-  parseCommandFile,
-} from "@fidant/transfer/command-floor";
+  MINIMUM_CLI,
+  parseCliFile,
+} from "@fidant/transfer/cli-floor";
 import { formulaSha256, formulaVersion, releaseUrl } from "./formula.ts";
 import { npmCi, unpack } from "./install-check.ts";
 
@@ -85,7 +85,7 @@ const quote = (value: unknown) => JSON.stringify(value) ?? String(value);
 
 /**
  * The published releases in a list-releases answer (all pages joined), oldest first. Drafts are
- * left out; any other release that isn't exactly what the command release publishes throws.
+ * left out; any other release that isn't exactly what the CLI release publishes throws.
  */
 export function publishedReleases(json: unknown): Release[] {
   if (!Array.isArray(json)) {
@@ -293,7 +293,7 @@ export async function planCompat(input: {
   const plan = compatPlan({ releases: await tapReleases(get), floor, own });
   if (plan.kind === "bad-floor") {
     throw new Error(
-      `the floor ${floor} (MINIMUM_COMMAND) names neither a published release of ${TAP} nor apps/cli/package.json's version ${own}`,
+      `the floor ${floor} (MINIMUM_CLI) names neither a published release of ${TAP} nor apps/cli/package.json's version ${own}`,
     );
   }
   if (plan.kind !== "run") {
@@ -328,7 +328,7 @@ const fetchGet: Get = async (url) => {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "fidant-command-compat",
+    "User-Agent": "fidant-cli-compat",
   };
   const token = process.env.GH_TOKEN;
   if (token) {
@@ -351,7 +351,7 @@ const fetchGet: Get = async (url) => {
 
 /** The repository, workflow and branch whose build provenance each release file must carry (0076's (d)). */
 const SOURCE_REPO = "fidant-labs/fidant";
-export const SIGNER_WORKFLOW = `${SOURCE_REPO}/.github/workflows/command-release.yml`;
+export const SIGNER_WORKFLOW = `${SOURCE_REPO}/.github/workflows/cli-release.yml`;
 const SOURCE_REF = "refs/heads/main";
 /** What the signing certificate must say, compared exactly: --signer-workflow is a regex. */
 const EXPECTED_CERTIFICATE = {
@@ -360,7 +360,7 @@ const EXPECTED_CERTIFICATE = {
   sourceRepositoryRef: SOURCE_REF,
   runnerEnvironment: "github-hosted",
 } as const;
-/** A release file bigger than this is no build of the command. */
+/** A release file bigger than this is no build of the CLI. */
 const MAX_FILE = 50 * 1024 * 1024;
 
 /**
@@ -420,7 +420,7 @@ export function parseReleases(json: unknown): Release[] {
   return releases;
 }
 
-/** Where one release's file, install and command go under the compat directory. */
+/** Where one release's file, install and CLI go under the compat directory. */
 export function releasePaths(dir: string, version: string) {
   if (!isVersion(version)) {
     throw new Error(`version ${quote(version)} is not X.Y.Z`);
@@ -443,7 +443,7 @@ export function installedLine(version: string, binary: string) {
   return `${version}\t${binary}\n`;
 }
 
-/** `gh attestation verify`'s arguments, with the identity command-release.yml's verify job uses. */
+/** `gh attestation verify`'s arguments, with the identity cli-release.yml's verify job uses. */
 export const attestationArgs = (file: string) => [
   "attestation",
   "verify",
@@ -546,7 +546,7 @@ export async function installRelease(
   if (attested.status !== 0 || attested.error) {
     throw fail(
       "build provenance (d)",
-      `no build provenance from command-release.yml on main (${failure(attested)})`,
+      `no build provenance from cli-release.yml on main (${failure(attested)})`,
     );
   }
   try {
@@ -600,7 +600,7 @@ export async function installAll(dir: string, deps: InstallDeps) {
 async function fetchFile(url: string): Promise<Buffer> {
   const response = await fetch(url, {
     redirect: "follow",
-    headers: { "User-Agent": "fidant-command-compat" },
+    headers: { "User-Agent": "fidant-cli-compat" },
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok || !response.body) {
@@ -650,7 +650,7 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The floor the pages publish for this checkout's command, and that command's version. */
+/** The floor the pages publish for this checkout's CLI, and that CLI's version. */
 function floorAndOwn() {
   const pkg: unknown = JSON.parse(
     readFileSync(new URL("../package.json", import.meta.url), "utf8"),
@@ -661,13 +661,13 @@ function floorAndOwn() {
   }
   let floor: string | undefined;
   try {
-    floor = parseCommandFile(commandFile(own))?.minimum;
+    floor = parseCliFile(cliFile(own))?.minimum;
   } catch {
     floor = undefined;
   }
   if (floor === undefined) {
     throw new Error(
-      `the floor ${quote(MINIMUM_COMMAND)} (MINIMUM_COMMAND) is not a version at or below apps/cli/package.json's ${own}`,
+      `the floor ${quote(MINIMUM_CLI)} (MINIMUM_CLI) is not a version at or below apps/cli/package.json's ${own}`,
     );
   }
   return { floor, own };
@@ -675,8 +675,8 @@ function floorAndOwn() {
 
 function usage(): never {
   console.error(
-    "usage: node apps/cli/scripts/command-compat.ts plan <dir> [--output <file>]\n" +
-      "       node apps/cli/scripts/command-compat.ts install <dir>",
+    "usage: node apps/cli/scripts/cli-compat.ts plan <dir> [--output <file>]\n" +
+      "       node apps/cli/scripts/cli-compat.ts install <dir>",
   );
   process.exit(2);
 }
@@ -696,7 +696,7 @@ async function plan(dir: string, output: string | undefined) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "releases.json"), `${JSON.stringify(outcome.releases)}\n`);
     const versions = outcome.releases.map((release) => release.version).join(", ");
-    console.log(`::notice::command-compat runs fidant ${versions} (floor ${floor})`);
+    console.log(`::notice::cli-compat runs fidant ${versions} (floor ${floor})`);
   } else if (outcome.kind === "none-published") {
     console.log(`::notice::${escapeData(`${TAP} has no published release yet; nothing to run`)}`);
   } else {
@@ -723,10 +723,10 @@ if (import.meta.main) {
     } else {
       const releases = await installAll(dir, realInstallDeps);
       const versions = releases.map((release) => release.version).join(", ");
-      console.log(`::notice::command-compat installed fidant ${versions}`);
+      console.log(`::notice::cli-compat installed fidant ${versions}`);
     }
   } catch (error) {
-    console.log(`::error::${escapeData(`command-compat: ${message(error)}`)}`);
+    console.log(`::error::${escapeData(`cli-compat: ${message(error)}`)}`);
     process.exit(1);
   }
 }

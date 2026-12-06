@@ -13,7 +13,7 @@ import { REFUSALS } from "./file-problem.ts";
 const main = fileURLToPath(new URL("./main.ts", import.meta.url));
 
 /**
- * Runs the command without a terminal, so the menu stays closed. With `stdin`, the command
+ * Runs the CLI without a terminal, so the menu stays closed. With `stdin`, the CLI
  * reads it from a pipe that then closes. `env` adds to the environment, which clears `CI` unless
  * `env` sets it: GitHub Actions sets `CI=true`, which refuses --print-links into a pipe.
  */
@@ -31,7 +31,7 @@ function run(
         resolve({ code: error ? ((error as { code?: number }).code ?? null) : 0, stdout, stderr }),
     );
     if (stdin !== undefined) {
-      // The command may exit before it reads it all, as it does past its read cap.
+      // The CLI may exit before it reads it all, as it does past its read cap.
       child.stdin?.on("error", () => {});
       child.stdin?.end(stdin);
     }
@@ -360,7 +360,7 @@ test("an unknown FIDANT_TEST_* name alone is ignored", async () => {
   assert.doesNotMatch(result.stderr, /FIDANT_TEST_/);
 });
 
-test("good FIDANT_TEST_* settings let the command go on to the server check", async () => {
+test("good FIDANT_TEST_* settings let the CLI go on to the server check", async () => {
   const result = await run(["-y", "--print-links", ...UNREACHABLE, main], undefined, {
     FIDANT_TEST_STALL_MS: "100",
     FIDANT_TEST_SETUP_TIMEOUT_MS: "5000",

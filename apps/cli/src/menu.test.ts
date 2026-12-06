@@ -1108,7 +1108,7 @@ test("q while the share menu starts kills the helper before the menu is given ba
     assert.ok(Date.now() < deadline, "q quit while the share menu was starting");
     await new Promise((resolve) => setTimeout(resolve, 1));
   }
-  // Killed during restore, with nothing settled: no helper outlives the command.
+  // Killed during restore, with nothing settled: no helper outlives the CLI.
   assert.equal(share.starts[0]?.closes, 1);
   assert.ok(!fake.screen.join("").includes("Pick where"));
   sender.release();

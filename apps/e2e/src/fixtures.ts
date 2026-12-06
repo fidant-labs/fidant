@@ -48,11 +48,11 @@ interface Fixtures {
   observed: (name: string) => Observed;
   /**
    * Starts a recording proxy in front of the stack server for a client outside the browser, such
-   * as the `fidant` command, whose records are the actor `name`: saved as `<name>.jsonl`, scanned
+   * as the CLI, whose records are the actor `name`: saved as `<name>.jsonl`, scanned
    * by the leak check, and with every signaling frame checked against the protocol, the sent ones
    * only of the types in `sends`. The client opens `origin` and adds the PEM file `cert` to the
    * certificates it trusts. The proxy answers the paths in `answers` itself, with that body as
-   * JSON, such as a `/command.json` the stack doesn't serve. `cut()` cuts the client's open
+   * JSON, such as a `/cli.json` the stack doesn't serve. `cut()` cuts the client's open
    * sockets as a lost network does: the client sees 1006, the server's sides stay open and
    * nothing more passes. `serverClosedAt()` says when the server had ended them, in
    * `Date.now()` milliseconds. Sockets opened after a cut pass as before.
@@ -78,7 +78,7 @@ interface Fixtures {
   remoteBrowsers: Record<string, string>;
   /**
    * Lets every actor of this test reach `origin`, a server the test runs on this machine for the
-   * sender's own browser, such as the `fidant` command's file handoff, and marks its responses
+   * sender's own browser, such as the CLI's file handoff, and marks its responses
    * `local`, whose headers the leak scan skips (decision 0040). Requests to it are still scanned.
    */
   loopback: (origin: string) => void;

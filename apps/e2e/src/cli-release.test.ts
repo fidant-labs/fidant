@@ -16,12 +16,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 
-// The command release (docs/decisions/0075-release-the-command-from-ci.md, read with
+// The CLI release (docs/decisions/0075-release-the-command-from-ci.md, read with
 // docs/decisions/0077-publish-makes-the-tap-formula.md): these tests fail when the workflow loses a
 // property those records give it.
 
 const text = readFileSync(
-  new URL("../../../.github/workflows/command-release.yml", import.meta.url),
+  new URL("../../../.github/workflows/cli-release.yml", import.meta.url),
   "utf8",
 );
 
@@ -61,19 +61,19 @@ function step(job: string, name: string): string {
   return script;
 }
 
-test("the command release runs on a push to main and on a pull request that change the version file or the workflow", () => {
-  const paths = ["apps/cli/package.json", ".github/workflows/command-release.yml"];
+test("the CLI release runs on a push to main and on a pull request that change the version file or the workflow", () => {
+  const paths = ["apps/cli/package.json", ".github/workflows/cli-release.yml"];
   assert.deepEqual(workflow.on, { push: { branches: ["main"], paths }, pull_request: { paths } });
 });
 
 test("push runs on main wait for each other, and a pull request's runs never share their group", () => {
   assert.deepEqual(workflow.concurrency, {
-    group: `command-release-\${{ github.ref }}`,
+    group: `cli-release-\${{ github.ref }}`,
     "cancel-in-progress": false,
   });
 });
 
-test("the command release has the jobs, order and permissions of 0075", () => {
+test("the CLI release has the jobs, order and permissions of 0075", () => {
   assert.deepEqual(workflow.permissions, {});
   assert.deepEqual(Object.keys(jobs), [
     "plan",
@@ -130,7 +130,7 @@ test("Apple silicon installs, tests and audits, and Intel installs with npm and 
   ]) {
     assert.ok(install.includes(`\n${command}\n`), command);
   }
-  assert.match(step("brew", "Check the installed command"), /\[ "\$found" = darwin-arm64 \]/);
+  assert.match(step("brew", "Check the installed CLI"), /\[ "\$found" = darwin-arm64 \]/);
   // Intel gets no bottle of Node or much of its toolchain, so brew install there compiles for hours (0075).
   const x64 = jobs.x64;
   assert.equal(x64?.["runs-on"], "macos-26-intel");
@@ -144,7 +144,7 @@ test("Apple silicon installs, tests and audits, and Intel installs with npm and 
     '\nnode apps/cli/scripts/install-check.ts "$file"\n',
     "\nbrew tap fidant-labs/tap\n",
     "\nbrew trust --formula fidant-labs/tap/fidant\n",
-    '\ncp "$RUNNER_TEMP/command/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"\n',
+    '\ncp "$RUNNER_TEMP/cli/fidant.rb" "$(brew --repository fidant-labs/tap)/Formula/fidant.rb"\n',
     "\nbrew audit --strict fidant-labs/tap/fidant\n",
   ].map((line) => intel.indexOf(line));
   assert.ok(
@@ -161,7 +161,7 @@ test("Apple silicon installs, tests and audits, and Intel installs with npm and 
   );
 });
 
-test("the command release pins its actions and passes values to scripts only through env", () => {
+test("the CLI release pins its actions and passes values to scripts only through env", () => {
   const uses = Object.values(jobs).flatMap((job) =>
     job.steps.flatMap((s) => (s.uses ? [s.uses] : [])),
   );
@@ -281,7 +281,7 @@ function withStub(
     dir: string,
   ) => void,
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "command-release-"));
+  const dir = mkdtempSync(join(tmpdir(), "cli-release-"));
   try {
     const bin = join(dir, "bin");
     const work = join(dir, "work");
@@ -430,7 +430,7 @@ test("only a run of a published version points the local formula at a missing ur
     put.slice(sed, put.indexOf("\n", sed)),
     /brew --repository fidant-labs\/tap\)\/Formula\/fidant\.rb"$/,
   );
-  assert.doesNotMatch(put, /sed[^\n]*command\/fidant\.rb/);
+  assert.doesNotMatch(put, /sed[^\n]*cli\/fidant\.rb/);
   // ...and the cache path depends on the url, so it comes after.
   assert.ok(put.indexOf("brew --cache") > put.indexOf("\nfi\n", sed));
   // Homebrew loads a third-party tap's formula only once it is trusted, and reading the cache path loads it.
@@ -454,8 +454,8 @@ test("publish accepts a published release only when its one file is this build",
   withStub("0.1.0", (run, dir) => {
     const tarball = Buffer.from("tarball");
     const digest = createHash("sha256").update(tarball).digest("hex");
-    mkdirSync(join(dir, "temp/command"));
-    writeFileSync(join(dir, "temp/command/fidant-0.1.0.tgz"), tarball);
+    mkdirSync(join(dir, "temp/cli"));
+    writeFileSync(join(dir, "temp/cli/fidant-0.1.0.tgz"), tarball);
     const publish = (assets: { name: string; digest: string }[]) =>
       run("publish", "Publish the release", {
         STUB_RELEASE: release(dir, assets),
@@ -486,7 +486,7 @@ test("publish makes the formula from the tap's blob before it creates the releas
   withStub("0.2.0", (run, dir) => {
     const digest = "d".repeat(64);
     const temp = join(dir, "temp");
-    mkdirSync(join(temp, "command"));
+    mkdirSync(join(temp, "cli"));
     const hash = (formula: string) =>
       createHash("sha1")
         .update(`blob ${Buffer.byteLength(formula)}\0${formula}`)
@@ -519,7 +519,7 @@ test("publish makes the formula from the tap's blob before it creates the releas
     const puts = () => calls().filter((l) => l.includes("-X PUT"));
     // The build's formula, made by formula.ts point as the build job makes it.
     const tap = join(dir, "tap.rb");
-    const artifact = join(temp, "command/fidant.rb");
+    const artifact = join(temp, "cli/fidant.rb");
     writeFileSync(tap, tapFormula);
     const built = spawnSync(
       process.execPath,

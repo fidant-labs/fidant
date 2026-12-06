@@ -1,4 +1,4 @@
-# The `fidant` command at a site address (cli-a1 in compose.yaml). It runs apps/cli from the
+# The CLI at a site address (cli-a1 in compose.yaml). It runs apps/cli from the
 # repository, mounted read-only, so the only thing built here is node-datachannel's native prebuild
 # for Linux, which the host's install lacks on macOS. node-datachannel's loader finds it by walking
 # up from the repository's copy to /node_modules.

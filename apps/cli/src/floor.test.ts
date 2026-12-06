@@ -20,12 +20,12 @@ function fake(answer: () => Response | Promise<Response>) {
 
 const json = (minimum: unknown, current: unknown) => JSON.stringify({ minimum, current });
 
-/** The floor for a command of `version` when the origin answers `body` with 200. */
+/** The floor for a CLI of `version` when the origin answers `body` with 200. */
 async function floorFor(body: string, version = "0.2.0"): Promise<Floor> {
   return checkFloor(ORIGIN, version, fake(() => new Response(body)).fetcher);
 }
 
-/** Every text the command could print for this floor. */
+/** Every text the CLI could print for this floor. */
 function printed(floor: Floor, version = "0.2.0"): string {
   switch (floor.kind) {
     case "unreachable":
@@ -39,11 +39,11 @@ function printed(floor: Floor, version = "0.2.0"): string {
   }
 }
 
-test("one GET of /command.json, with no query, that follows no redirect and times out", async () => {
+test("one GET of /cli.json, with no query, that follows no redirect and times out", async () => {
   const { fetcher, calls } = fake(() => new Response(json("0.1.0", "0.2.0")));
   await checkFloor(ORIGIN, "0.2.0", fetcher);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0]?.url, "https://fidant.test/command.json");
+  assert.equal(calls[0]?.url, "https://fidant.test/cli.json");
   assert.doesNotMatch(calls[0]?.url ?? "", /\?/);
   const init = calls[0]?.init ?? {};
   assert.deepEqual(Object.keys(init).sort(), ["redirect", "signal"]);
@@ -164,7 +164,7 @@ test("an own version that fails the check fails open", async () => {
   assert.deepEqual(await floorFor(json("9.0.0", "9.0.0"), "dev"), { kind: "ok" });
 });
 
-test("text from the body never reaches what the command prints", async () => {
+test("text from the body never reaches what the CLI prints", async () => {
   for (const body of [
     `{"minimum":"${ESCAPE}"`,
     `${ESCAPE}`,

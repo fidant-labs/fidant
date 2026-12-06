@@ -28,7 +28,7 @@ import {
   SIGNER_WORKFLOW,
   TAP,
   verifyAssetArgs,
-} from "./command-compat.ts";
+} from "./cli-compat.ts";
 
 const sha = (digit: string) => digit.repeat(64);
 
@@ -239,7 +239,7 @@ test("planCompat names the floor when it is bad", async () => {
   const { get } = fakeApi({ [releasesUrl]: ok([release("0.1.0")]) });
   await assert.rejects(
     planCompat({ get, floor: "0.0.5", own: "0.2.0" }),
-    /the floor 0\.0\.5 \(MINIMUM_COMMAND\) names neither a published release/,
+    /the floor 0\.0\.5 \(MINIMUM_CLI\) names neither a published release/,
   );
 });
 
@@ -318,7 +318,7 @@ test("escapeData keeps a tap value on one annotation line", () => {
 });
 
 test("the command refuses wrong usage without reading the tap", () => {
-  const script = fileURLToPath(new URL("./command-compat.ts", import.meta.url));
+  const script = fileURLToPath(new URL("./cli-compat.ts", import.meta.url));
   for (const args of [
     [],
     ["verify", "x"],
@@ -370,7 +370,7 @@ function attestation(certificate: Record<string, unknown> = {}, subject?: unknow
   };
 }
 
-test("checkAttestation accepts results that name command-release.yml on main and the file", () => {
+test("checkAttestation accepts results that name cli-release.yml on main and the file", () => {
   checkAttestation([attestation()], fileSha);
   checkAttestation([attestation(), attestation()], fileSha);
 });
@@ -387,17 +387,17 @@ test("checkAttestation refuses any result that isn't exactly the expected identi
     ],
     [
       "workflow name extended",
-      [attestation({ buildSignerURI: `${base}/command-release.yml-evil@refs/heads/main` })],
+      [attestation({ buildSignerURI: `${base}/cli-release.yml-evil@refs/heads/main` })],
       /buildSignerURI/,
     ],
     [
       "workflow prefix",
-      [attestation({ buildSignerURI: `${base}/command-releases.yml@refs/heads/main` })],
+      [attestation({ buildSignerURI: `${base}/cli-releases.yml@refs/heads/main` })],
       /buildSignerURI/,
     ],
     [
       "signer on another ref",
-      [attestation({ buildSignerURI: `${base}/command-release.yml@refs/heads/dev` })],
+      [attestation({ buildSignerURI: `${base}/cli-release.yml@refs/heads/dev` })],
       /buildSignerURI/,
     ],
     [
@@ -436,7 +436,7 @@ test("checkAttestation refuses any result that isn't exactly the expected identi
   }
 });
 
-test("the gh calls use command-release.yml's verify identity, as an args array", () => {
+test("the gh calls use cli-release.yml's verify identity, as an args array", () => {
   assert.deepEqual(attestationArgs("/d/f.tgz"), [
     "attestation",
     "verify",
@@ -444,7 +444,7 @@ test("the gh calls use command-release.yml's verify identity, as an args array",
     "--repo",
     "fidant-labs/fidant",
     "--signer-workflow",
-    "fidant-labs/fidant/.github/workflows/command-release.yml",
+    "fidant-labs/fidant/.github/workflows/cli-release.yml",
     "--source-ref",
     "refs/heads/main",
     "--deny-self-hosted-runners",
@@ -498,7 +498,7 @@ test("parseReleases takes only what the plan writes", () => {
   }
 });
 
-test("releasePaths puts each release under its version and the command at dist/fidant.mjs", () => {
+test("releasePaths puts each release under its version and the CLI at dist/fidant.mjs", () => {
   assert.deepEqual(releasePaths("/c", "0.1.0"), {
     root: "/c/0.1.0",
     file: "/c/0.1.0/fidant-0.1.0.tgz",
@@ -565,7 +565,7 @@ function fakeDeps(
 
 function withDir(run: (dir: string) => Promise<void>) {
   return async () => {
-    const dir = mkdtempSync(join(tmpdir(), "command-compat-"));
+    const dir = mkdtempSync(join(tmpdir(), "cli-compat-"));
     try {
       await run(dir);
     } finally {
@@ -657,7 +657,7 @@ test(
       [
         "unattested",
         { attest: { status: 1, stdout: "", stderr: "Error: no attestations found\n" } },
-        /Error: fidant 0\.1\.0: build provenance \(d\): no build provenance from command-release\.yml on main \(exited 1: Error: no attestations found\)$/,
+        /Error: fidant 0\.1\.0: build provenance \(d\): no build provenance from cli-release\.yml on main \(exited 1: Error: no attestations found\)$/,
         1,
       ],
       [

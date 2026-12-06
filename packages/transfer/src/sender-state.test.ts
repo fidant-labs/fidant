@@ -64,7 +64,7 @@ function joined(linkId: string, attempt: string, turn = true): SenderAction {
   return { type: "joined", linkId, attempt, iceServers: [], turn, allowRelay: true };
 }
 
-/** A join from a sender that can't restart ICE (the `fidant` command). */
+/** A join from a sender that can't restart ICE (the CLI). */
 function joinedNoRestart(linkId: string, attempt: string): SenderAction {
   return {
     type: "joined",
