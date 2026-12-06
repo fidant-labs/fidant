@@ -422,6 +422,24 @@ const ART = {
       </At>
     </Art>
   ),
+  // The cloud keeps only counts.
+  counts: (
+    <Art view="0 20 240 104">
+      <At x={70} y={64} s={3.5} class="text-muted-foreground">
+        {ICONS.cloud}
+      </At>
+      <g class={`${animate.arrive} [--art-from:0_12px]`}>
+        {[
+          [146, 40],
+          [172, 24],
+          [198, 52],
+        ].map(([x = 0, h = 0]) => (
+          <rect key={x} x={x} y={108 - h} width="16" height={h} rx="2" />
+        ))}
+      </g>
+      <path d="M138 112h84" class="text-muted-foreground" />
+    </Art>
+  ),
   // The routes a connection can take.
   local: (
     <Art view="0 12 240 104">

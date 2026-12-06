@@ -130,6 +130,35 @@ export const sv: { technical: Technical } = {
         ],
         body: [],
       },
+      trServer: {
+        heading: "Vår server och vårt relä",
+        items: [
+          "De har det de ser i minnet eller i korta loggar.",
+          "Bara månatliga trafiksummor sparas längre.",
+          "Vad de ser beror på hur du skickar. Utforskaren nedan visar varje spår och hur länge det sparas.",
+        ],
+        body: [],
+      },
+      trAws: {
+        heading: "AWS",
+        items: [
+          "CDN:et som levererar våra sidor och lastbalanseraren framför vår server har sina loggar över förfrågningar avstängda.",
+          "CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd. AWS slår på den som standard, och den sparar fullständiga loggar över förfrågningar.",
+          "Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i säkerhetsanalysens loggar tills AWS raderar dem efter 30 dagar.",
+          "AWS sparar hur många förfrågningar CDN:et och lastbalanseraren har haft.",
+          "CDN:ets egna rapporter sparar sammanfattningar av sidladdningar i 60 dagar, till exempel de mest hämtade sidadresserna, utan IP-adresser.",
+          "CDN:ets abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
+        ],
+        body: [],
+      },
+      trBrowsers: {
+        heading: "De två webbläsarna",
+        items: [
+          "Varje webbläsare har några spår kvar av överföringen, som utforskaren nedan listar.",
+          "Mottagaren har filen.",
+        ],
+        body: [],
+      },
       linkParts: {
         heading: "Det här finns i länken",
         items: [
@@ -479,7 +508,7 @@ export const sv: { technical: Technical } = {
           heading: "Det här lämnas kvar",
           body: [
             "Vi ser aldrig din fil, dess namn eller nyckeln som låser upp den, om du inte skriver dem efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se. Vårt relä ser aldrig nyckeln alls.",
-            "Vår server och vårt relä har det de ser i minnet eller i korta loggar, förutom månatliga trafiksummor. CDN:et som levererar våra sidor och lastbalanseraren framför vår server har sina loggar över förfrågningar avstängda, och CDN:ets brandvägg har AWS:s säkerhetsanalys avstängd, som AWS slår på som standard och som sparar fullständiga loggar över förfrågningar. Förfrågningar till våra sidor under minuterna då vi flyttade till CDN:et, den 1 december 2026, kan finnas kvar i säkerhetsanalysens loggar tills AWS raderar dem efter 30 dagar. AWS sparar hur många förfrågningar CDN:et och lastbalanseraren har haft. CDN:ets egna rapporter sparar sammanfattningar av sidladdningar i 60 dagar, till exempel de mest hämtade sidadresserna, utan IP-adresser. CDN:ets abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter. Några spår finns också kvar i de två webbläsarna, och mottagaren har filen.",
+            "Vår server, vårt relä, AWS och de två webbläsarna har några spår kvar, och mottagaren har filen.",
           ],
         },
         encryption: {

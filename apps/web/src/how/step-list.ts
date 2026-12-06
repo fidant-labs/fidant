@@ -14,7 +14,7 @@ export type Block =
       section: keyof Technical["sections"];
       art?: ArtId;
     }
-  | { table: "protect" | "data" }
+  | { table: "protect" }
   | { glossary: true }
   | { explorer: true };
 
@@ -101,7 +101,12 @@ export const STEPS = [
     id: "never",
     slug: "traces",
     art: "never",
-    detail: [{ explorer: true }, { table: "data" }],
+    detail: [
+      { section: "trServer", art: "parts" },
+      { section: "trAws", art: "counts" },
+      { section: "trBrowsers", art: "stays" },
+      { explorer: true },
+    ],
   },
   {
     id: "protection",
@@ -128,7 +133,7 @@ export type Step = (typeof STEPS)[number];
 
 /** The step a /how/<slug> path names, or undefined for /how itself and unknown slugs. */
 export function howStep(path: string): Step | undefined {
-  const slug = /^\/how\/([a-z]+)\/?$/.exec(path)?.[1];
+  const slug = /^\/how\/([a-z-]+)\/?$/.exec(path)?.[1];
   return STEPS.find((step) => step.slug === slug);
 }
 
@@ -137,44 +142,44 @@ export function howStep(path: string): Step | undefined {
  * as lists. English URL slug (the Swedish one is in SWEDISH_PATHS), the sections in order, and a drawing for each.
  */
 export const DETAILS = [
-  { slug: "architecture", sections: [{ section: "parts", art: "parts" }] },
-  { slug: "sharing-secrets", sections: [{ section: "secret", art: "secret" }] },
+  { slug: "architecture", detail: [{ section: "parts", art: "parts" }] },
+  { slug: "sharing-secrets", detail: [{ section: "secret", art: "secret" }] },
   {
     slug: "recipients",
-    sections: [
+    detail: [
       { section: "link", art: "link" },
       { section: "recipients", art: "recipients" },
       { section: "request" },
     ],
   },
-  { slug: "connecting", sections: [{ section: "signal", art: "signal" }] },
+  { slug: "connecting", detail: [{ section: "signal", art: "signal" }] },
   {
     slug: "relaying",
-    sections: [
+    detail: [
       { section: "relaying", art: "relay" },
       { section: "norelay", art: "norelay" },
     ],
   },
   {
     slug: "routes",
-    sections: [
+    detail: [
       { section: "travel", art: "direct" },
       { section: "routesDirect", art: "stun" },
     ],
   },
-  { slug: "transfer", sections: [{ section: "frames", art: "frames" }] },
-  { slug: "verification", sections: [{ section: "check", art: "check" }] },
-  { slug: "masking", sections: [{ section: "padding", art: "padding" }] },
+  { slug: "transfer", detail: [{ section: "frames", art: "frames" }] },
+  { slug: "verification", detail: [{ section: "check", art: "check" }] },
+  { slug: "masking", detail: [{ section: "padding", art: "padding" }] },
   {
     slug: "keys",
-    sections: [
+    detail: [
       { section: "keys", art: "keys" },
       { section: "layers", art: "layers" },
     ],
   },
 ] as const satisfies ReadonlyArray<{
   slug: string;
-  sections: ReadonlyArray<{ section: keyof Technical["sections"]; art?: ArtId }>;
+  detail: ReadonlyArray<Block>;
 }>;
 
 export type DetailPage = (typeof DETAILS)[number];

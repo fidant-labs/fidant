@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { STEPS } from "./step-list.ts";
+import { howStep, STEPS } from "./step-list.ts";
 
 test("every section of a rewritten step page has a drawing, and no drawing repeats on the page", () => {
   for (const step of STEPS.filter((s) => "more" in s)) {
@@ -13,5 +13,11 @@ test("every section of a rewritten step page has a drawing, and no drawing repea
       arts.push(block.art);
     }
     assert.equal(new Set(arts).size, arts.length, `/how/${step.slug} repeats a drawing: ${arts}`);
+  }
+});
+
+test("every step's address finds its step", () => {
+  for (const step of STEPS) {
+    assert.equal(howStep(`/how/${step.slug}`)?.id, step.id);
   }
 });

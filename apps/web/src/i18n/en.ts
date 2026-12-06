@@ -131,6 +131,35 @@ export const en = {
         ],
         body: [],
       },
+      trServer: {
+        heading: "Our server and relay",
+        items: [
+          "They keep what they see in memory or in short logs.",
+          "Only monthly traffic totals are kept longer.",
+          "What they see depends on how you send. The explorer below shows each trace, and for how long it is kept.",
+        ],
+        body: [],
+      },
+      trAws: {
+        heading: "AWS",
+        items: [
+          "The CDN that delivers our pages and the load balancer in front of our server have their request logs off.",
+          "The CDN's firewall has AWS's security analytics off. AWS turns it on by default, and it keeps full request logs.",
+          "Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days.",
+          "AWS keeps counts of the CDN's and the load balancer's requests.",
+          "The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses.",
+          "The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
+        ],
+        body: [],
+      },
+      trBrowsers: {
+        heading: "The two browsers",
+        items: [
+          "Each browser keeps a few traces of the transfer, which the explorer below lists.",
+          "The recipient keeps the file.",
+        ],
+        body: [],
+      },
       linkParts: {
         heading: "What's in the link",
         items: [
@@ -480,7 +509,7 @@ export const en = {
           heading: "What is left behind",
           body: [
             "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
-            "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The CDN that delivers our pages and the load balancer in front of our server have their request logs off, and the CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days. AWS keeps counts of the CDN's and the load balancer's requests. The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses. The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. The two browsers keep a few traces too, and the recipient keeps the file.",
+            "Our server, our relay, AWS and the two browsers keep a few traces, and the recipient keeps the file.",
           ],
         },
         encryption: {

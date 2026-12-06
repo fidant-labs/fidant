@@ -10,7 +10,7 @@ import type { Section } from "../i18n/site-en.ts";
 import { glossaryText, protectText, technicalText, tracesText } from "../i18n/texts.ts";
 import { SectionLink } from "../ui.tsx";
 import { type ArtId, Drawing, DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
-import type { Block, Step } from "./step-list.ts";
+import type { Block } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";
 
 /**
@@ -91,11 +91,11 @@ function Frames({ body }: { body: readonly string[] }) {
 
 /** The id and heading of each section that Detail renders for a step, in page order, for the menu. */
 export function detailHeadings(
-  step: Step,
+  blocks: ReadonlyArray<Block>,
   technical: Technical,
   lang: Lang,
 ): ReadonlyArray<{ id: string; heading: string }> {
-  return step.detail.flatMap((block: Block) => {
+  return blocks.flatMap((block) => {
     if ("explorer" in block) {
       return [{ id: "explorer", heading: tracesText(lang).explorer.heading }];
     }
@@ -109,7 +109,7 @@ export function detailHeadings(
       return [
         {
           id: block.table,
-          heading: (block.table === "data" ? tracesText(lang).data : protectText(lang)).heading,
+          heading: protectText(lang).heading,
         },
       ];
     }
@@ -156,11 +156,11 @@ export function FullText({
 }
 
 /** The technical sections that explain one /how step. */
-export function Detail({ step }: { step: Step }) {
+export function Detail({ blocks }: { blocks: ReadonlyArray<Block> }) {
   const { lang } = useI18n();
   const technical = technicalText(lang);
   const { sections } = technical;
-  return step.detail.map((block: Block) => {
+  return blocks.map((block) => {
     if ("explorer" in block) {
       return <TraceExplorer key="explorer" />;
     }
@@ -177,7 +177,7 @@ export function Detail({ step }: { step: Step }) {
       ));
     }
     if ("table" in block) {
-      const table = block.table === "data" ? tracesText(lang).data : protectText(lang);
+      const table = protectText(lang);
       return (
         <DrawnSection key={block.table} id={block.table} heading={table.heading}>
           <Paragraphs body={table.body} />
