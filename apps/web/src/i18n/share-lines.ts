@@ -42,6 +42,8 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/architecture": "The parts Fidant is made of, where each runs, and what each one stores.",
     "/how/recipients":
       "What a link is made of, what sees which part, and when it can be opened again or is used up.",
+    "/how/routes":
+      "The direct routes between the two browsers, and what our STUN service learns from them.",
     "/how/connecting":
       "How the two browsers find each other, why our server can't read their setup, and the safety number.",
     "/how/keys":
@@ -101,6 +103,8 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/architecture": "Delarna Fidant består av, var var och en körs och vad var och en sparar.",
     "/how/recipients":
       "Vad en länk består av, vad som ser vilken del, och när den kan öppnas igen eller är förbrukad.",
+    "/how/routes":
+      "De direkta vägarna mellan de två webbläsarna, och vad vår STUN-tjänst får veta av dem.",
     "/how/connecting":
       "Hur de två webbläsarna hittar varandra, varför vår server inte kan läsa uppkopplingen, och kontrollnumret.",
     "/how/keys":

@@ -59,6 +59,41 @@ export const en = {
         ],
         body: [],
       },
+      dirLocal: {
+        heading: "On the same network",
+        items: [
+          "When both browsers are on the same local network, they connect over their local addresses.",
+          "The file goes straight between them. Our server and relay see none of it.",
+          "Each browser still asks our STUN service for its public address.",
+        ],
+        body: [],
+      },
+      dirPublic: {
+        heading: "Through public addresses",
+        items: [
+          "Each browser asks our STUN service for its public address.",
+          "The file then goes straight between the browsers over the internet.",
+          "Your page shows which route each connection took.",
+        ],
+        body: [],
+      },
+      dirSees: {
+        heading: "What each side sees",
+        items: [
+          "Each browser sees the other's IP address, like on a video call.",
+          "Our STUN service sees each browser's public IP address, and can usually tell which two belong together.",
+          "If no direct route connects within 3 seconds of the recipient answering, the browsers add the relay, if you allowed it.",
+        ],
+        body: [],
+      },
+      routesDirect: {
+        heading: "The direct routes",
+        body: [
+          "When both browsers are on the same local network, they connect over their local addresses. The file goes straight between them, and our server and relay see none of it. Each browser still asks our STUN service for its public address. A test in our suite puts both browsers on one simulated network and checks that they connect over their local addresses and that nothing leaves that network but the browsers' connections to our server and their STUN requests.",
+          "Each browser asks our STUN service for its public address. The file then goes straight between the browsers over the internet.",
+        ],
+        subheads: ["On the same network", "Through public addresses"],
+      },
       linkParts: {
         heading: "What's in the link",
         items: [
@@ -355,14 +390,6 @@ export const en = {
       route: {
         heading: "The route the traffic takes",
         items: {
-          local: {
-            heading: "Direct, on the same network",
-            body: "When both browsers are on the same local network, they connect over their local addresses. The file goes straight between them, and our server and relay see none of it. Each browser still asks our STUN service for its public address. A test in our suite puts both browsers on one simulated network and checks that they connect over their local addresses and that nothing leaves that network but the browsers' connections to our server and their STUN requests.",
-          },
-          stun: {
-            heading: "Direct, through public addresses",
-            body: "Each browser asks our STUN service for its public address. The file then goes straight between the browsers over the internet.",
-          },
           relay: {
             heading: "Through our relay",
             body: "When the sender allowed it, the relay is available and nothing has connected 3 seconds after the recipient answers, the browsers add our TURN relay in Stockholm. Unless a direct route still wins, the encrypted traffic then goes through the relay, over UDP or over TLS on port 443. The relay forwards packets it can't decrypt and doesn't store them.",
@@ -536,6 +563,10 @@ export const en = {
       },
       /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
+        routes: {
+          title: "Routes",
+          lede: "The routes a file can take straight between the two browsers, and what our STUN service learns from them.",
+        },
         connecting: {
           title: "Connecting the browsers",
           lede: "How our server pairs the two pages, why it can't read or change their setup messages, how the safety number works, and what happens when a connection drops.",

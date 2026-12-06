@@ -83,7 +83,12 @@ export const STEPS = [
     id: "direct",
     slug: "direct",
     art: "direct",
-    detail: [{ modes: "route", cards: ["local", "stun"] }, { section: "travel" }],
+    detail: [
+      { section: "dirLocal", art: "local" },
+      { section: "dirPublic", art: "stun" },
+      { section: "dirSees", art: "seen" },
+    ],
+    more: ["routes"],
   },
   {
     id: "relay",
@@ -149,6 +154,13 @@ export const DETAILS = [
     ],
   },
   { slug: "connecting", sections: [{ section: "signal", art: "signal" }] },
+  {
+    slug: "routes",
+    sections: [
+      { section: "travel", art: "direct" },
+      { section: "routesDirect", art: "stun" },
+    ],
+  },
   {
     slug: "keys",
     sections: [

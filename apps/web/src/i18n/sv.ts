@@ -58,6 +58,41 @@ export const sv: { technical: Technical } = {
         ],
         body: [],
       },
+      dirLocal: {
+        heading: "På samma nätverk",
+        items: [
+          "När båda webbläsarna är på samma lokala nätverk ansluter de över sina lokala adresser.",
+          "Filen går direkt mellan dem. Vår server och vårt relä ser ingenting av den.",
+          "Varje webbläsare frågar ändå vår STUN-tjänst om sin offentliga adress.",
+        ],
+        body: [],
+      },
+      dirPublic: {
+        heading: "Via offentliga adresser",
+        items: [
+          "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress.",
+          "Filen går sedan direkt mellan webbläsarna över internet.",
+          "Din sida visar vilken väg varje anslutning tog.",
+        ],
+        body: [],
+      },
+      dirSees: {
+        heading: "Vad varje sida ser",
+        items: [
+          "Varje webbläsare ser den andras IP-adress, precis som i ett videosamtal.",
+          "Vår STUN-tjänst ser varje webbläsares offentliga IP-adress och kan oftast se vilka två som hör ihop.",
+          "Om ingen direkt väg ansluter inom 3 sekunder efter att mottagaren har svarat lägger webbläsarna till reläet, om du har tillåtit det.",
+        ],
+        body: [],
+      },
+      routesDirect: {
+        heading: "De direkta vägarna",
+        body: [
+          "När båda webbläsarna är på samma lokala nätverk ansluter de över sina lokala adresser. Filen går direkt mellan dem, och vår server och vårt relä ser ingenting av den. Varje webbläsare frågar ändå vår STUN-tjänst om sin offentliga adress. Ett test i vår testsvit sätter båda webbläsarna på ett simulerat nätverk och kontrollerar att de ansluter över sina lokala adresser och att inget lämnar det nätverket utom webbläsarnas anslutningar till vår server och deras STUN-frågor.",
+          "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress. Filen går sedan direkt mellan webbläsarna över internet.",
+        ],
+        subheads: ["På samma nätverk", "Via offentliga adresser"],
+      },
       linkParts: {
         heading: "Det här finns i länken",
         items: [
@@ -354,14 +389,6 @@ export const sv: { technical: Technical } = {
       route: {
         heading: "Vägen trafiken tar",
         items: {
-          local: {
-            heading: "Direkt, på samma nätverk",
-            body: "När båda webbläsarna är på samma lokala nätverk ansluter de över sina lokala adresser. Filen går direkt mellan dem, och vår server och vårt relä ser ingenting av den. Varje webbläsare frågar ändå vår STUN-tjänst om sin offentliga adress. Ett test i vår testsvit sätter båda webbläsarna på ett simulerat nätverk och kontrollerar att de ansluter över sina lokala adresser och att inget lämnar det nätverket utom webbläsarnas anslutningar till vår server och deras STUN-frågor.",
-          },
-          stun: {
-            heading: "Direkt, via offentliga adresser",
-            body: "Varje webbläsare frågar vår STUN-tjänst om sin offentliga adress. Filen går sedan direkt mellan webbläsarna över internet.",
-          },
           relay: {
             heading: "Via vårt relä",
             body: "När avsändaren har tillåtit det, reläet är tillgängligt och ingen anslutning har kommit till stånd 3 sekunder efter att mottagaren har svarat, lägger webbläsarna till vårt TURN-relä i Stockholm. Om inte en direkt väg ändå vinner går den krypterade trafiken sedan via reläet, över UDP eller över TLS på port 443. Reläet för vidare paket som det inte kan dekryptera och sparar dem inte.",
@@ -531,6 +558,10 @@ export const sv: { technical: Technical } = {
         secret: "Dela en hemlighet",
       },
       detailPages: {
+        routes: {
+          title: "Vägarna",
+          lede: "Vägarna en fil kan ta direkt mellan de två webbläsarna, och vad vår STUN-tjänst får veta av dem.",
+        },
         connecting: {
           title: "Så kopplas webbläsarna ihop",
           lede: "Hur vår server kopplar ihop de två sidorna, varför den inte kan läsa eller ändra deras meddelanden, hur kontrollnumret fungerar och vad som händer när en anslutning bryts.",

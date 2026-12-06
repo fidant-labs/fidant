@@ -396,6 +396,19 @@ const ART = {
       </g>
     </Art>
   ),
+  // Each browser sees the other's address.
+  seen: (
+    <Art view="0 38 240 68">
+      <Computer x={44} y={72} />
+      <Computer x={196} y={72} />
+      <path d="M84 64h14m44 0h14m-6-6 6 6-6 6M90 58l-6 6 6 6" class="text-muted-foreground" />
+      <g class={`${animate.arrive} [--art-from:0_8px]`}>
+        <At x={120} y={64} s={1.6}>
+          {ICONS.eye}
+        </At>
+      </g>
+    </Art>
+  ),
   // The connection modes, smaller in a grid of cards.
   local: (
     <Art view="0 12 240 104">

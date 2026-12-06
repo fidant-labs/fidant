@@ -51,6 +51,7 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/how/keys": "/hur/nycklar",
   "/how/recipients": "/hur/mottagare",
   "/how/connecting": "/hur/uppkoppling",
+  "/how/routes": "/hur/vagar",
   "/how/slack": "/hur/slack",
   "/how/cli": "/hur/cli",
   "/how/file": "/hur/filen",
