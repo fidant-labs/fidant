@@ -62,19 +62,19 @@ test("docs/features.md names only records, paths and specs that exist", () => {
 
 test("a record's amends and supersedes are read from its opening lines", () => {
   const text = [
-    "# 0090: Example",
+    "# 0059: Example",
     "",
     "- Status: Accepted",
     "- Date: 2026-12-06",
     "- Linear: FID-1",
     "",
-    "This record supersedes 0067 (`0067-x.md`) and amends 0005, 0040 and 0042's mentions of x.",
+    "This record supersedes 0067 (`0067-non-modal-sheet-passes-the-csp.md`) and amends 0005, 0040 and 0042's mentions of x.",
     "",
     "## Context",
     "",
     "0019 amends 0007, which this record does not.",
   ].join("\n");
-  const record = parseRecord("0090-example.md", text);
+  const record = parseRecord("0059-native-menu-and-traces-panel.md", text);
   assert.deepEqual(
     { amends: record.amends, supersedes: record.supersedes, status: record.status },
     { amends: ["0005", "0040", "0042"], supersedes: ["0067"], status: "Accepted" },
