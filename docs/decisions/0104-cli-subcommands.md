@@ -1,6 +1,6 @@
 # 0104: The CLI's commands: send, answer and browser
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-06
 - Linear: FID-736
 
@@ -32,3 +32,23 @@ Where the parity gaps go:
 
 - In `--help`, as before: a list of what the send page does and the CLI doesn't, in the middle of the options a user reads to run the CLI.
 - In `apps/cli/src/parity.ts` only, each with its issue, as `apps/cli/src/parity.test.ts` already checks.
+
+## Decision
+
+Option B, with the common exit codes and a link, and the gaps only in `parity.ts`.
+
+- The first argument picks the command: `fidant send <file>`, `fidant send --secret`, `fidant answer <request link> <file>` (or `--secret`) and `fidant browser <file>`. `fidant --help` lists the commands, and `fidant <command> --help` lists that command's options, each with its notes beside it.
+- Anything else is `send`: `fidant <file>` and `fidant --secret` stay as its short form. A file named `send`, `answer` or `browser` is passed as `./send`.
+- The old forms, `--answer <link>` and `--browser` without a command, keep working and are in no help, because released CLIs and the e2e suite use them. They go once the floor (0055) reaches the first release with commands and the specs move to the commands.
+- Inside a command, `--answer` and `--browser` are refused with exit 2, and so is `--no-open` outside `fidant browser`.
+- A usage error prints the message, the usage lines of the command it was in (or of `fidant`) and one line naming the help to read. It no longer prints the options.
+- Every help ends with the common exit codes, 0, 1 and 2, and a link to `/how/cli`, which explains every code. This amends 0057, which had `fidant --help` list every code.
+- The parity gaps live only in `apps/cli/src/parity.ts`, each with its issue. `fidant --help` doesn't print them. Records that say `fidant --help` lists a gap (0050, 0054, 0069, 0097) are read as `parity.ts` listing it.
+- The CLI's version goes to 0.5.0 with this change, so that the release with the commands ships with the merge that puts them in the web text.
+- `fidant request`, a request link made by the CLI, is not part of this; FID-741 tracks it.
+
+## Consequences
+
+- Records before this one write `fidant --answer <link>` and `fidant --browser`. Read them as `fidant answer <link>` and `fidant browser`; both forms do the same.
+- The web text and `docs/how-fidant-works.md` show the commands. A CLI older than 0.5.0 doesn't know them: `fidant answer <link> <file>` there stops with "name one file." until it is upgraded. The floor stays at 0.4.0, because no form a released CLI uses breaks.
+- Until the old forms go, `apps/cli/src/main.ts` reads two forms of each mode, and its tests cover both.
