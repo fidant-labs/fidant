@@ -8,7 +8,8 @@
 // file. While the hold is open, the page reads the file from that port range by range, as the
 // hash and each transfer ask for it, at most 4 MiB in memory for each read (so a file that small
 // can be in memory whole for a moment), and never builds a Blob from it or stores it in the browser's profile
-// (decision 0085). The token in the address works once (decision 0042).
+// (decision 0085). A transfer's chunks come from a window of up to 4 MiB, at most 8 windows at once
+// (decision 0097). The token in the address works once (decision 0042).
 // When the person picks another file, adds a link or starts a new send before the page took the
 // file, the page tells the command with the session token, so it stops at once instead of
 // waiting (decision 0052). Once the page took the file it lets go by aborting the hold.
@@ -37,7 +38,7 @@ export interface HandedSlice {
 
 /**
  * The file the command handed over, read range by range while the hold is open. It is no `Blob`
- * and keeps no bytes of the file between reads.
+ * and keeps no bytes of the file between reads, except each transfer's window (decision 0097).
  */
 export interface HandedFile extends FileSource {
   readonly name: string;
@@ -207,6 +208,46 @@ export function startLocalHandoff(
     return bytes;
   };
 
+  // The windows a transfer's chunks are read from (decision 0097): one range each, fetched on the
+  // first chunk no window holds, dropped once its last chunk was read and all when the hold ends.
+  // ponytail: fetched on a miss, no prefetch, so a transfer still waits once per window.
+  const windows: { start: number; end: number; bytes: Promise<ArrayBuffer> }[] = [];
+  const unwindow = (win: (typeof windows)[number]) => {
+    const at = windows.indexOf(win);
+    if (at >= 0) {
+      windows.splice(at, 1);
+    }
+  };
+  holding.signal.addEventListener("abort", () => windows.splice(0), { once: true });
+
+  /** A chunk, from the window that holds it, or from a new one: a copy, never the window's buffer. */
+  const readChunk = async (start: number, end: number, size: number): Promise<ArrayBuffer> => {
+    let win = windows.find((w) => w.start <= start && end <= w.end);
+    if (!win) {
+      // As many whole chunks of this length as fit, so the transfer's last read ends at its end.
+      const span = Math.floor(HANDOFF_MAX_RANGE / (end - start)) * (end - start);
+      const to = Math.min(start + span, size);
+      win = { start, end: to, bytes: readRange(start, to, size) };
+      windows.push(win);
+      // ponytail: 8 windows (32 MiB) at most, the oldest dropped; a transfer that loses its window
+      // only fetches again.
+      if (windows.length > 8) {
+        windows.shift();
+      }
+    }
+    try {
+      const bytes = await win.bytes;
+      if (end === win.end) {
+        unwindow(win);
+      }
+      return bytes.slice(start - win.start, end - win.start);
+    } catch (error) {
+      // Gone, so the next read fetches again.
+      unwindow(win);
+      throw error;
+    }
+  };
+
   /** Bytes `start` to `end` exclusive, in ranges of at most HANDOFF_MAX_RANGE, one after another. */
   const read = async (start: number, end: number, size: number): Promise<ArrayBuffer> => {
     if (holding.signal.aborted) {
@@ -215,7 +256,10 @@ export function startLocalHandoff(
     if (end <= start) {
       return new ArrayBuffer(0);
     }
-    if (end - start <= HANDOFF_MAX_RANGE) {
+    if (end - start < HANDOFF_MAX_RANGE) {
+      return readChunk(start, end, size);
+    }
+    if (end - start === HANDOFF_MAX_RANGE) {
       return readRange(start, end, size);
     }
     const whole = new Uint8Array(end - start);

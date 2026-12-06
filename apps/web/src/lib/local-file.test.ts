@@ -269,6 +269,54 @@ test("hashes a file of several ranges, one range per request, never as a Blob", 
   file.close();
 });
 
+test("reads 48 KiB chunks from one request per window of up to 4 MiB", async () => {
+  const chunk = 48 * 1024;
+  const size = 2 * HANDOFF_MAX_RANGE + 1000;
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    bytes[i] = (i * 13 + (i >> 9)) & 0xff;
+  }
+  const asked: Asked[] = [];
+  const file = await startLocalHandoff(HANDOFF, command(asked, { bytes }).fetcher).file;
+  const read = new Uint8Array(size);
+  for (let at = 0; at < size; at += chunk) {
+    const part = await file.slice(at, at + chunk).arrayBuffer();
+    assert.equal(part.byteLength, Math.min(chunk, size - at), "a copy of the chunk alone");
+    read.set(new Uint8Array(part), at);
+  }
+  assert.deepEqual(read, bytes);
+  // As many whole chunks as fit in 4 MiB, so each window's last chunk ends it.
+  const span = Math.floor(HANDOFF_MAX_RANGE / chunk) * chunk;
+  const windows = [];
+  for (let at = 0; at < size; at += span) {
+    windows.push(`bytes=${at}-${Math.min(at + span, size) - 1}`);
+  }
+  assert.equal(windows.length, 3);
+  assert.deepEqual(rangeFetches(asked).map(rangeOf), windows);
+  // Every window was dropped after its last chunk: reading the start again fetches again.
+  await file.slice(0, chunk).arrayBuffer();
+  assert.equal(rangeFetches(asked).length, 4);
+  await file.slice(chunk, 2 * chunk).arrayBuffer();
+  assert.equal(rangeFetches(asked).length, 4, "the next chunk comes from the window");
+  file.close();
+  await assert.rejects(file.slice(2 * chunk, 3 * chunk).arrayBuffer());
+  assert.equal(rangeFetches(asked).length, 4, "nothing is read once the file is closed");
+});
+
+test("a window whose request failed is fetched again on the next read", async () => {
+  const bytes = new TextEncoder().encode("0123456789");
+  let fails = 1;
+  const asked: Asked[] = [];
+  const range = (init: RequestInit | undefined) =>
+    fails-- > 0 ? Promise.reject(new TypeError("Failed to fetch")) : rangeAnswer(bytes, init);
+  const file = await startLocalHandoff(HANDOFF, command(asked, { bytes, range }).fetcher).file;
+  await assert.rejects(file.slice(0, 2).arrayBuffer());
+  assert.equal(new TextDecoder().decode(await file.slice(0, 2).arrayBuffer()), "01");
+  assert.equal(new TextDecoder().decode(await file.slice(2, 4).arrayBuffer()), "23");
+  assert.deepEqual(rangeFetches(asked).map(rangeOf), ["bytes=0-9", "bytes=0-9"]);
+  file.close();
+});
+
 test("a page that gets no answer from 127.0.0.1 tells it from an answer the command refused", async () => {
   // Chrome and Firefox reject the fetch with a TypeError when the person chose Block (FID-671).
   const blocked = (async () => {
@@ -309,40 +357,42 @@ test("slices as Blob.slice does, and an empty slice asks the command nothing", a
       new Uint8Array(await expected.arrayBuffer()),
       `slice(${start}, ${end})`,
     );
-    assert.equal(rangeFetches(asked).length - before, expected.size === 0 ? 0 : 1);
+    // At most one request: a slice may come from the window an earlier one fetched (0097).
+    assert.ok(rangeFetches(asked).length - before <= (expected.size === 0 ? 0 : 1));
   }
   file.close();
 });
 
 test("rejects a read the command doesn't answer with exactly the range asked for", async () => {
   const bytes = new TextEncoder().encode("0123456789");
+  // slice(2, 6) fetches the window 2 to the end, bytes 2-9 (0097).
   const wrong: ((init: RequestInit | undefined) => Response | Promise<Response>)[] = [
-    () => new Response(bytes.slice(2, 6), { status: 200 }),
+    () => new Response(bytes.slice(2), { status: 200 }),
     () =>
-      new Response(bytes.slice(2, 6), {
+      new Response(bytes.slice(2), {
         status: 206,
-        headers: { "content-range": "bytes 1-4/10" },
+        headers: { "content-range": "bytes 1-8/10" },
       }),
     () =>
-      new Response(bytes.slice(2, 6), {
+      new Response(bytes.slice(2), {
         status: 206,
-        headers: { "content-range": "bytes 2-6/10" },
+        headers: { "content-range": "bytes 2-8/10" },
       }),
     () =>
-      new Response(bytes.slice(2, 6), {
+      new Response(bytes.slice(2), {
         status: 206,
-        headers: { "content-range": "bytes 2-5/11" },
+        headers: { "content-range": "bytes 2-9/11" },
       }),
-    () => new Response(bytes.slice(2, 6), { status: 206 }),
+    () => new Response(bytes.slice(2), { status: 206 }),
     () =>
-      new Response(bytes.slice(2, 5), {
+      new Response(bytes.slice(2, 9), {
         status: 206,
-        headers: { "content-range": "bytes 2-5/10" },
+        headers: { "content-range": "bytes 2-9/10" },
       }),
     () =>
-      new Response(bytes.slice(2, 7), {
+      new Response(new Uint8Array(9), {
         status: 206,
-        headers: { "content-range": "bytes 2-5/10" },
+        headers: { "content-range": "bytes 2-9/10" },
       }),
     () => new Response(null, { status: 416 }),
     () => Promise.reject(new TypeError("Failed to fetch")),
