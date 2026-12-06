@@ -65,7 +65,8 @@ Options:
                        open it. Only into a pipe or a file, never onto a
                        terminal; in CI (CI set), only into a file, and
                        not into GitHub's GITHUB_STEP_SUMMARY, GITHUB_OUTPUT,
-                       GITHUB_ENV, GITHUB_STATE or GITHUB_PATH
+                       GITHUB_ENV, GITHUB_STATE or GITHUB_PATH.
+                       It can't see what the job does with that file next.
   -y, --no-interactive Don't open the menu (needs --print-links)
   --answer <link>      Send to the page that made this request link
                        (https://fidant.se/a/...), with no menu and no link

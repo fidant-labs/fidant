@@ -11,7 +11,7 @@ FID-518 decided this record and merged it as Proposed. FID-645 built the command
 - 0074 (`0074-held-join-for-request-pages.md`) point 9 and 0084 (`0084-request-page.md`) points 11 and 14, and the Consequences of both, which leave the job's side, one key pair per run, the `already-hosted` limit, listing the request page and the key-capture gap to FID-645: read them as settled by "What FID-645 built" and "The key-capture gap" below.
 - "Where keys live" in `docs/invariant-exceptions.md`, which now lists the memory of the command on a CI runner that the sender runs it on as an exception to the key invariant in `AGENTS.md` (see "The sender's machine").
 
-It changes nothing in 0061 (`0061-print-links-for-scripts.md`): its CI section is read with the replacement in "What FID-616 built", from FID-616's merge. With 0041 and 0071 amended, it joins the records that "What counts as a leak" in `docs/invariant-exceptions.md` lists.
+It changes nothing in 0061 (`0061-print-links-for-scripts.md`): its CI section stays as it is until FID-616 builds the tightened file rule below, and that pull request names the replacement. With 0041 and 0071 amended, it joins the records that "What counts as a leak" in `docs/invariant-exceptions.md` lists.
 
 ## Context
 
@@ -91,7 +91,7 @@ In a and b the page is open before the job runs, and today's server refuses a `j
 
 ## Decision
 
-Request links (option b) for a job that a person waits for, a held `join` (the first way under "How a request page waits for the job") to let the page wait, and the tightened file (option e) for a job nobody waits for. Not the webhook (c), and not masking (f). The follow-up pull requests in Consequences build it: FID-642 the held `join` (0074), FID-643 the core (0071), FID-644 the request page (0084) and FID-645 the command's and the send page's side ("What FID-645 built"). FID-616 built the tightened file ("What FID-616 built").
+Request links (option b) for a job that a person waits for, a held `join` (the first way under "How a request page waits for the job") to let the page wait, and the tightened file (option e) for a job nobody waits for. Not the webhook (c), and not masking (f). The follow-up pull requests in Consequences build it: FID-642 the held `join` (0074), FID-643 the core (0071), FID-644 the request page (0084) and FID-645 the command's and the send page's side ("What FID-645 built"). The tightened file is FID-616's, still to come.
 
 ### Request links
 
@@ -153,19 +153,6 @@ A CI runner that the sender runs the command on is an exception to the key invar
 - **One key pair per run, and the key first.** The run makes one key pair, so every attempt sends the same public key, which the page has pinned. On each new attempt, before any sealed signal, the sender's first `relay` for the link is its raw 87-character public key, unsealed; a repeated `joined` for an attempt already seen sends none. The rule lives once, in `sendJobKey` in `@fidant/transfer/request`, which the sender controller (`packages/transfer/src/sender-controller.ts`, the command's) and the send page's own `startConnection` both call.
 - **The send page.** Step 2 of Send a file and Share a secret has an "Answer a request link" field (`apps/web/src/send/SendPage.tsx`), not on a page opened from a Slack command. A valid request link for the page's own origin adds a recipient named "Request 1", "Request 2" and so on, each with its own key pair, that shows the key fingerprint on its card in place of a link and has no copy, share or post controls. Its safety number is off, since the fingerprint is its check. Anything else shows an error under the field. So the send page and the command stay on par, and `apps/cli/src/parity.ts` gains no gap.
 - **The tests.** `apps/e2e/tests/request.spec.ts` answers the request page with the real command, through the recording proxy (0049), and with the send page. `apps/e2e/src/request-job.ts`, the test code that answered it before, is gone.
-
-### What FID-616 built
-
-- **The refusal.** In CI, `--print-links` is refused with exit 2, before the file or a piped secret is read and before any request, when stdout is the same file, by device and inode, as a path that `GITHUB_STEP_SUMMARY`, `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_STATE` or `GITHUB_PATH` names (`STEP_FILES` in `apps/cli/src/link-output.ts`, `stdoutIsStepFile()` in `apps/cli/src/main.ts`). A hard link to one of them is the same file, so it is refused too. A variable that is unset, empty or names a path that can't be read counts as no match. Its message: "In CI, --print-links won't print into GitHub's step summary, outputs, environment, state or path files: GitHub shows or passes on what they hold. Print into a file of your own (> links.tsv)." This adds it to the list in 0057's row for code 2 (Usage), next to 0061's.
-- **What it doesn't see.** The command still can't see what a job does with its own file next: printing it into the log, uploading it as an artifact, or GitLab's `artifacts:reports:dotenv`. Nor can it tell a runner that itself writes a step's stdout to a file and shows that file as the log, as Jenkins's `sh` step does: there stdout is a regular file, so the check passes and the link lands in the log. `docs/how-fidant-works.md` says so.
-
-#### Replacement to 0061
-
-0061 is amended, not superseded, and stays Accepted. Read the first bullet of its "CI" section under Decision with this replacement from FID-616's merge:
-
-| Where 0061 says                                                                                                                                                                                                                                                  | Read                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "When the environment variable `CI` is set to anything but the empty string, `false` or `0`, `--print-links` is refused unless stdout is a regular file (`> links.tsv`), so the link stays out of the job's log. The job reads the file and passes the link on." | When the environment variable `CI` is set to anything but the empty string, `false` or `0`, `--print-links` is refused unless stdout is a regular file (`> links.tsv`), so the link stays out of the job's log, and refused when stdout is the same file, by device and inode, as a path that `GITHUB_STEP_SUMMARY`, `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_STATE` or `GITHUB_PATH` names. The job reads the file and passes the link on. |
 
 ### The key-capture gap
 
