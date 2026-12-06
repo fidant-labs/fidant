@@ -352,6 +352,10 @@ export const traces = {
             "While the sender allows our relay and it is available: credentials for it, made for this pair of browsers, in memory while the page is open. A relay connection can start with them for 5 minutes.",
           ],
           [
+            "relay",
+            "If the sender allowed our relay for their link after the browsers couldn't connect directly: that it did, beside the link ID, in the tab's session storage until the tab closes, so the page uses the relay again after a reload.",
+          ],
+          [
             "",
             "Once the connection opens: a random token from our server, in the page's memory only, so the page can take its place back if its connection to our server drops. A new one replaces it each time the page takes its place back; it is gone when the transfer ends or the tab closes.",
           ],

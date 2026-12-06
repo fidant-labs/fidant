@@ -1,7 +1,13 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Command, expectRecorded, framesOf, startCommand } from "../src/command.ts";
+import {
+  type Command,
+  expectRecorded,
+  framesOf,
+  hasCommandAfter,
+  startCommand,
+} from "../src/command.ts";
 import { canaryFile, expect } from "../src/fixtures.ts";
 import { commandOutputCaptures } from "../src/leaks/captures.ts";
 import { coturnLog, serverStdoutLog } from "../src/paths.ts";
@@ -113,9 +119,10 @@ test("a recipient that can use only the relay gets the file from the fidant comm
     expect(ended.stderr).toContain("Delivered");
 
     // The page's granted attempt ran over its own relay address, which coturn allocated. The
-    // command reported the stalled attempts as failed, then the one that connected: as `relay`, or
-    // as `stun` when the page's relay address reached it as a peer-reflexive candidate before the
-    // page signaled it (seen in Firefox), since the command reads only candidate types.
+    // command reported the stalled attempts as failed, then the one that connected as `relay`,
+    // also when the page's relay address reached it as a peer-reflexive candidate before the page
+    // signaled it (seen in Firefox, FID-720). A release up to 0.3.0 reads only candidate types,
+    // so it may report `stun` then.
     // WebKit's stats name no protocol; relayOnly offers only the UDP TURN URLs.
     expect(await peerList(recipient, "relayPaths")).toEqual([
       browserName === "webkit" ? "relay/" : "relay/udp",
@@ -123,7 +130,11 @@ test("a recipient that can use only the relay gets the file from the fidant comm
     expect((await allocations(coturnStart)).length, "coturn allocations").toBeGreaterThan(0);
     await expect
       .poll(async () => (await paths(stdoutStart)).at(-1))
-      .toMatch(/^\{"event":"path","path":"(relay|stun)"\}$/);
+      .toMatch(
+        hasCommandAfter("0.3.0")
+          ? /^\{"event":"path","path":"relay"\}$/
+          : /^\{"event":"path","path":"(relay|stun)"\}$/,
+      );
     const reported = await paths(stdoutStart);
     expect(
       reported.slice(0, -1).every((line) => line === '{"event":"path","path":"failed"}'),
@@ -145,6 +156,63 @@ test("a recipient that can use only the relay gets the file from the fidant comm
       command.child.kill();
       const ended = await command.exited;
       // In memory only, never written to observations/; the link may appear once, on stdout.
+      leaks.capture(commandOutputCaptures("command", ended, printed));
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// FID-719: the page keeps the grant in the tab's session storage, so after a reload its first
+// attempt still starts with the relay. Without it the page would start STUN only, gather nothing,
+// and wait for a restart-offer the command can't send. Firefox can stop before the grant (above).
+test("a relay-only recipient that reloads after the grant still gets the file", async ({
+  actor,
+  leaks,
+  canary,
+  baseURL,
+  browserName,
+  recordingProxy,
+}) => {
+  test.skip(browserName === "firefox", "Firefox can stop before the command's stall (FID-609)");
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 10_001 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  let command: Command | undefined;
+  let printed: string | undefined;
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const proxy = await recordingProxy("command", { sends });
+    command = startCommand(proxy.origin, proxy.cert, path, {
+      args: ["--relay"],
+      env: { FIDANT_TEST_STALL_MS: "200", FIDANT_TEST_SETUP_TIMEOUT_MS: "1500" },
+    });
+    printed = await command.link;
+    const link = new URL(printed);
+    leaks.watchKey("link secret from the command", link.hash.slice(1));
+
+    const recipient = await relayOnly(actor, "recipient", "udp");
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
+    await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+      timeout: 15_000,
+    });
+    await recipient.reload();
+
+    const bytes = await download(recipient, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+    // The reloaded page had TURN and ran over its own relay; the command can't send a restart-offer,
+    // so the TURN URLs came from the start of the attempt.
+    expect((await peerList(recipient, "iceUrls"))?.some((url) => url.startsWith("turn:"))).toBe(
+      true,
+    );
+    expect(await peerList(recipient, "relayPaths")).toEqual([
+      browserName === "webkit" ? "relay/" : "relay/udp",
+    ]);
+    const ended = await command.exited;
+    expect(ended.code, "the command's exit code").toBe(0);
+  } finally {
+    if (command) {
+      command.child.kill();
+      const ended = await command.exited;
       leaks.capture(commandOutputCaptures("command", ended, printed));
     }
     await rm(dir, { recursive: true, force: true });
