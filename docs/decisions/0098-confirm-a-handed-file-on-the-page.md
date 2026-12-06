@@ -30,7 +30,7 @@ The page asks the person to confirm a handed file before it takes it.
 
 - When the hold opens and the page has the file's name and size, the file doesn't become the page's file at once. The page says that the fidant command on this computer handed over this file, with its name and size, and to take it only if the person just ran `fidant --browser` for it. It offers two choices: take the file, or choose another.
 - Take the file: the file becomes the page's file, as it does now. The page reads no range of it before this.
-- Choose another: the page sends the drop, as it does when its check refuses the file's name or size (0052), and shows the picker.
+- Choose another: the page sends the drop, as it does when its check refuses the file's name or size (0085's point 9), and shows the picker.
 - The command doesn't change. Nothing new is sent, kept or logged, so what counts as a leak (0001 and the records that amend it) stays the same, and the command's version and floor stay.
 - Parity: the confirmation is on the page only. `fidant <file>` sends the file itself and has no handoff to plant into, so `apps/cli/src/parity.ts` gets no gap.
 - FID-724 builds it. This record stays Proposed until that pull request sets it to Accepted. Until then 0047's row "Another user who plants a file" holds as written.
@@ -40,6 +40,6 @@ The page asks the person to confirm a handed file before it takes it.
 - A planted file no longer shows as chosen without a word: the person meets a question about a command they didn't run, and the page takes nothing until they answer.
 - It proves nothing about the listener. A person who just ran `fidant --browser` and then opens a planted address, or who takes the file without reading, still sends the other user's file. The other user picks the name, so it can match the file the person expects. Only pairing the command with the browser would close that, and this record doesn't choose it.
 - Every handoff gets one more click.
-- A drop after the hold opened makes the command's last line warn that the file had started to go out (0078, 0085). After "Choose another" the page read no range; FID-724 decides whether that line needs other words.
+- A drop after the hold opened makes the command's last line warn that the file had started to go out (0078, 0085). After "Choose another" the page read no range, but the line already says "if you didn't choose something else on the page", which covers it, so it stays as it is.
 - In WebKit browsers such as Safari the page gets no handed file (0048), so it shows no confirmation.
-- Once FID-724 merges, `docs/how-fidant-works.md` ("Handing a file from the command", "What Fidant doesn't protect against") and the `/how/cli` text describe the confirmation instead of the accepted risk. Until then they say that the risk is accepted and that this record decided the confirmation.
+- Once FID-724 merges, `docs/how-fidant-works.md` ("Handing a file from the command", "What Fidant doesn't protect against") and the `/how/cli` text describe the confirmation instead of the accepted risk. Until then `docs/how-fidant-works.md` says that the risk is accepted and that this record decided the confirmation, and the `/how/cli` text says that the risk is accepted.
