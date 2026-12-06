@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { load } from "js-yaml";
-import { commandCompatSpecs } from "./groups.ts";
+import { cliCompatSpecs } from "./groups.ts";
 
-// ci.yml's command-compat job (docs/decisions/0076-run-released-commands-against-pull-requests.md):
+// ci.yml's cli-compat job (docs/decisions/0076-run-released-commands-against-pull-requests.md):
 // these tests fail when the job loses a property that record gives it.
 
 const text = readFileSync(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8");
@@ -30,11 +30,11 @@ type Job = {
 };
 
 const jobs = (load(text) as { jobs: Record<string, Job> }).jobs;
-const job = jobs["command-compat"];
+const job = jobs["cli-compat"];
 const planned = "steps.plan.outputs.run == 'true'";
 
 const steps = (): Step[] => {
-  assert.ok(job, "no command-compat job");
+  assert.ok(job, "no cli-compat job");
   return job.steps;
 };
 const label = (s: Step): string => s.name ?? s.id ?? s.uses ?? s.run ?? "?";
@@ -50,23 +50,23 @@ const named = (name: string): Step => {
 };
 const isUpload = (s: Step): boolean => /^actions\/upload-artifact@/.test(s.uses ?? "");
 
-test("the e2e check needs command-compat, which has no job-level if, so a skipped run still counts", () => {
-  assert.ok(job, "no command-compat job");
+test("the e2e check needs cli-compat, which has no job-level if, so a skipped run still counts", () => {
+  assert.ok(job, "no cli-compat job");
   const needs = jobs.e2e?.needs;
-  assert.ok(Array.isArray(needs) && needs.includes("command-compat"), "e2e doesn't need it");
+  assert.ok(Array.isArray(needs) && needs.includes("cli-compat"), "e2e doesn't need it");
   assert.equal(job.if, undefined);
   assert.equal(job["runs-on"], "ubuntu-latest");
   assert.equal(job["timeout-minutes"], 25);
 });
 
-test("command-compat may only read the contents and attestations, and names no environment or secret", () => {
-  assert.ok(job, "no command-compat job");
+test("cli-compat may only read the contents and attestations, and names no environment or secret", () => {
+  assert.ok(job, "no cli-compat job");
   assert.deepEqual(job.permissions, { contents: "read", attestations: "read" });
   assert.equal(job.environment, undefined);
   assert.doesNotMatch(JSON.stringify(job), /secrets\./);
 });
 
-test("command-compat's checkout keeps no credentials", () => {
+test("cli-compat's checkout keeps no credentials", () => {
   const checkouts = steps().filter((s) => /^actions\/checkout@/.test(s.uses ?? ""));
   assert.equal(checkouts.length, 1);
   assert.equal(checkouts[0]?.with?.["persist-credentials"], false);
@@ -94,7 +94,7 @@ test("the plan runs right after installing dependencies, and every later step bu
 test("the failure upload leaves out saved mail under its own artifact name", () => {
   const uploads = steps().filter(isUpload);
   assert.equal(uploads.length, 1);
-  assert.equal(uploads[0]?.with?.name, "e2e-observations-command-compat");
+  assert.equal(uploads[0]?.with?.name, "e2e-observations-cli-compat");
   assert.deepEqual(String(uploads[0]?.with?.path).trim().split("\n"), [
     "apps/e2e/observations",
     "!apps/e2e/observations/**/mail/**",
@@ -113,19 +113,19 @@ test("only the plan and install steps get the run's token", () => {
   assert.equal(job?.env, undefined, "no job-level env");
 });
 
-test("the plan and install steps run command-compat.ts's plan and install", () => {
+test("the plan and install steps run cli-compat.ts's plan and install", () => {
   const plan = steps()[planIndex()]?.run ?? "";
   assert.match(
     plan,
-    /\nnode apps\/cli\/scripts\/command-compat\.ts plan "\$RUNNER_TEMP\/compat" --output "\$GITHUB_OUTPUT"\n/,
+    /\nnode apps\/cli\/scripts\/cli-compat\.ts plan "\$RUNNER_TEMP\/compat" --output "\$GITHUB_OUTPUT"\n/,
   );
   assert.match(
     named("Install releases").run ?? "",
-    /\nnode apps\/cli\/scripts\/command-compat\.ts install "\$RUNNER_TEMP\/compat"\n/,
+    /\nnode apps\/cli\/scripts\/cli-compat\.ts install "\$RUNNER_TEMP\/compat"\n/,
   );
 });
 
-test("every run of command-compat starts with set -euo pipefail and holds no expression", () => {
+test("every run of cli-compat starts with set -euo pipefail and holds no expression", () => {
   const runs = steps().filter((s) => s.run !== undefined);
   assert.ok(runs.length > 0);
   for (const s of runs) {
@@ -137,13 +137,13 @@ test("every run of command-compat starts with set -euo pipefail and holds no exp
 test("the build's floor is checked against the plan's", () => {
   const check = named("Check the floor");
   assert.equal(check.env?.FLOOR, `\${{ steps.plan.outputs.floor }}`);
-  assert.match(check.run ?? "", /jq -r \.minimum apps\/web\/dist\/command\.json/);
+  assert.match(check.run ?? "", /jq -r \.minimum apps\/web\/dist\/cli\.json/);
   assert.match(check.run ?? "", /"\$minimum" != "\$FLOOR"/);
   const all = steps();
   assert.ok(all.indexOf(check) === all.indexOf(named("Build")) + 1);
 });
 
-test("each installed release runs exactly commandCompatSpecs, named by the loop's version and path", () => {
+test("each installed release runs exactly cliCompatSpecs, named by the loop's version and path", () => {
   const run = named("Run the releases").run ?? "";
   const lines = run.split("\n").filter((line) => /\bpnpm --filter @fidant\/e2e e2e\b/.test(line));
   assert.equal(lines.length, 1);
@@ -152,7 +152,7 @@ test("each installed release runs exactly commandCompatSpecs, named by the loop'
       lines[0] ?? "",
     );
   assert.ok(match, lines[0]);
-  assert.deepEqual(match[1]?.split(" "), [...commandCompatSpecs]);
+  assert.deepEqual(match[1]?.split(" "), [...cliCompatSpecs]);
   assert.match(run, /read -r v path\b/);
   assert.match(
     run,
@@ -160,7 +160,7 @@ test("each installed release runs exactly commandCompatSpecs, named by the loop'
     "the loop checks each version again",
   );
   assert.match(run, /installed\.tsv/);
-  assert.match(run, /::error::.*\$v.*0055.*needsCommandAfter.*0076/);
+  assert.match(run, /::error::.*\$v.*0055.*needsCliAfter.*0076/);
   assert.doesNotMatch(run, /FIDANT_E2E_GROUP/);
 });
 

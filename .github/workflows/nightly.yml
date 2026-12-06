@@ -200,7 +200,7 @@ jobs:
             !apps/e2e/observations/**/mail/**
           retention-days: 7
 
-  # The command's tarball, installed the documented way, must hold exactly what its npm-shrinkwrap.json
+  # The CLI's tarball, installed the documented way, must hold exactly what its npm-shrinkwrap.json
   # pins, and npm must still refuse a wrong hash (FID-595). npm ci needs the registry, so not pnpm check.
   install:
     name: install (${{ matrix.os }})

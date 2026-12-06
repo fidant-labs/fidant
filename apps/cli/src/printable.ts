@@ -1,11 +1,11 @@
-// Text that came from outside the command (a file's name on disk, a recipient's
+// Text that came from outside the CLI (a file's name on disk, a recipient's
 // name from --to, an error's message, a server's error code) can hold escape
-// sequences that the terminal would act on. Everything the command writes to the
+// sequences that the terminal would act on. Everything the CLI writes to the
 // terminal passes such text through here first.
 
 import { getSystemErrorMessage, getSystemErrorName } from "node:util";
 
-// The one rule for characters the command won't write as given: control and format
+// The one rule for characters the CLI won't write as given: control and format
 // characters (Cc, Cf: a tab, a line break, an escape, a bidi override) and U+2028 and
 // U+2029 (Zl, Zp), which some readers, such as Python's str.splitlines(), take as line ends.
 const UNPRINTABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;

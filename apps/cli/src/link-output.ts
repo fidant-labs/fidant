@@ -1,4 +1,4 @@
-// Where the command hands its link over (decision 0061): to the menu, which copies it after `c`,
+// Where the CLI hands its link over (decision 0061): to the menu, which copies it after `c`,
 // shows it after `v` or, on macOS, hands it to the system's share menu after `s` (FID-538), or
 // on stdout, which only --print-links allows, only into a pipe or a file, and in CI only into a
 // file. Decided before the file or a piped secret is read and before any request.
@@ -46,7 +46,7 @@ export const NAME_BLANK = "A --to name can't be blank.";
 export const NAME_TOO_LONG = `A --to name can be at most ${MAX_NAME} characters.`;
 export const NAME_TWICE = "Two --to names are the same: give each recipient its own name.";
 
-/** Whether `CI` says the command runs in CI: set to anything but "", "false" or "0". */
+/** Whether `CI` says the CLI runs in CI: set to anything but "", "false" or "0". */
 export function inCI(env: Record<string, string | undefined>): boolean {
   const value = env.CI;
   return value !== undefined && value !== "" && value !== "false" && value !== "0";

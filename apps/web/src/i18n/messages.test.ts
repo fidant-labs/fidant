@@ -86,23 +86,23 @@ test("the public pages don't mention emailed links", () => {
   }
 });
 
-// /how/cli is where the command's requests and options are described (docs/how-fidant-works.md,
-// "Sending from the command"), in both languages.
-test("the /how/cli text names the command's requests and options", () => {
+// /how/cli is where the CLI's requests and options are described (docs/how-fidant-works.md,
+// "Sending from the CLI"), in both languages.
+test("the /how/cli text names the CLI's requests and options", () => {
   for (const cli of [enCli, svCli]) {
     const text = JSON.stringify(cli);
-    for (const needle of ["/command.json", "/signals.json", "--signaling", "--from"]) {
+    for (const needle of ["/cli.json", "/signals.json", "--signaling", "--from"]) {
       assert.ok(text.includes(needle), needle);
     }
   }
 });
 
-// The web text describes the web app and only links to the command's pages for the command
-// (AGENTS.md, Invariants), so the command's options, requests and terminal traces stay in
+// The web text describes the web app and only links to the CLI's pages for the CLI
+// (AGENTS.md, Invariants), so the CLI's options, requests and terminal traces stay in
 // cli-en.ts and cli-sv.ts (/how/cli) and `cli` (its short page, /apps/cli).
-test("the web text describes the web app, not the fidant command", () => {
+test("the web text describes the web app, not the CLI", () => {
   const banned =
-    /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/command\.json|\/signals\.json/i;
+    /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/cli\.json|\/signals\.json/i;
   for (const [messages, { technical }, traces, glossary] of [
     [en, enHow, enTraces, { enGlossary, enProtect }],
     [sv, svHow, svTraces, { svGlossary, svProtect }],

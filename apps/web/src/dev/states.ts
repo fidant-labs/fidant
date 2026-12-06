@@ -212,8 +212,8 @@ export const STATES: readonly DevState[] = [
   send("File name not allowed", () => ({ fileError: "unsafe" })),
   send("File name too long", () => ({ fileError: "tooLong" })),
   send("File too big", () => ({ fileError: "tooBig" })),
-  send("File from the fidant command lost", () => ({ fileError: "localLost" })),
-  send("File from the fidant command lost after links", () => ({
+  send("File from the CLI lost", () => ({ fileError: "localLost" })),
+  send("File from the CLI lost after links", () => ({
     sender: build([
       { name: "Anna", steps: DELIVERED },
       { name: "Erik", steps: [fileLost] },

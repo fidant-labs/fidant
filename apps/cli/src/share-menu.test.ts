@@ -49,7 +49,7 @@ function fakeSpawn(behaviour: Behaviour) {
     };
     setImmediate(() => {
       if (behaviour === "missing") {
-        // A missing command can emit both `error` and `close`.
+        // A missing CLI can emit both `error` and `close`.
         child.emit(
           "error",
           Object.assign(new Error(`spawn ${command} ENOENT`), { code: "ENOENT" }),

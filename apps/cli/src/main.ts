@@ -72,7 +72,7 @@ Options:
                        with --to, --print-links or --browser
   --browser            Open Fidant's send page with the file chosen instead
                        (not in Safari, which can't take it). The page reads
-                       the file from the command: keep the command running
+                       the file from the CLI: keep the CLI running
                        until the send page is done with the file
   --origin <url>       Fidant to use (default https://fidant.se)
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal
@@ -82,7 +82,7 @@ Options:
                        without the menu: paused while they connect, started
                        over once the file is offered to them, and never cutting
                        off a download under way; or for the page to take the
-                       file with --browser, after which the command keeps
+                       file with --browser, after which the CLI keeps
                        running until the send page is done with the file
                        (default ${WAIT_MINUTES}, with --answer ${ANSWER_WAIT_MINUTES}; at least 1 second, at
                        most 35791 minutes)
@@ -107,10 +107,10 @@ Exit status:
   with ${EXIT.failed} if any transfer failed, else ${EXIT.declined} if any declined, else ${EXIT.timeout}, and
   with ${EXIT.delivered} only when every recipient's checksum matched.
 
-Not in the command yet, but on the send page:
+Not in the CLI yet, but on the send page:
 ${[...new Set([...Object.values(GAPS), ...OTHER_GAPS].filter((gap) => gap.issue).map((gap) => `  - ${gap.why}`))].join("\n")}`;
 
-/** Stops on a problem that is not the way the command was called: a file, a secret, the network. */
+/** Stops on a problem that is not the way the CLI was called: a file, a secret, the network. */
 function fail(message: string): never {
   console.error(`fidant: ${message}`);
   process.exit(EXIT.error);
@@ -375,9 +375,9 @@ if (sending && Object.keys(process.env).some((name) => name.startsWith("FIDANT_T
 }
 
 /**
- * Reads the origin's floor for this command (floor.ts). Below it, the command stops here, before
+ * Reads the origin's floor for this CLI (floor.ts). Below it, the CLI stops here, before
  * any socket, listen, prompt or handoff. Gives reachProblem's text when the origin gave no answer,
- * and the line to print when a newer command is available.
+ * and the line to print when a newer CLI is available.
  */
 async function readFloor(): Promise<{ unreachable?: string; notice?: string }> {
   const { behindText, belowText, checkFloor } = await import("./floor.ts");
@@ -494,7 +494,7 @@ if (!file) {
   // --secret with --browser was refused above.
   usageError("--secret can't be used with --browser: type the secret on the send page.");
 }
-// The send page needs the origin, not the command, so an origin that can't be reached here
+// The send page needs the origin, not the CLI, so an origin that can't be reached here
 // is left for the browser to report.
 const { notice } = await readFloor();
 if (notice) {

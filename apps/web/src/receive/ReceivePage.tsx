@@ -87,7 +87,7 @@
 //   channel opens, a new attempt starts by itself. `host-gone`, any other
 //   refusal and a dropped socket end the wait as they end an attempt.
 // - Once the channel is open, `refused` with `turn` means a sender that can't
-//   restart ICE (the `fidant` command) lost the connection and asks for a new
+//   restart ICE (the CLI) lost the connection and asks for a new
 //   join. Without the safety number, the page aborts the transfer, waits for
 //   receiveFile to hand back the part it kept, and only then starts a new
 //   attempt, which continues the file from that part. Starting it earlier would

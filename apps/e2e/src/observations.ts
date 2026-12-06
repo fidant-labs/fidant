@@ -27,7 +27,7 @@ export type ObservationRecord =
       headers: Headers;
       /**
        * Set on a response from a server the test runs on this machine for the sender's own
-       * browser, such as the `fidant` command's handoff, which hands the browser the file and its
+       * browser, such as the CLI's handoff, which hands the browser the file and its
        * name and size in its headers. Like a response body, that is data coming into the browser,
        * so the scan skips its headers (decision 0040).
        */

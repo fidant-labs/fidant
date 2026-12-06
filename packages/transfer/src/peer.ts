@@ -167,13 +167,13 @@ export type PeerOptions = {
   certificate?: RTCCertificate;
   /**
    * The RTCPeerConnection to build the connection with, for hosts without the
-   * browser's own (the command line). Defaults to the global one.
+   * browser's own (the CLI). Defaults to the global one.
    */
   rtc?: typeof RTCPeerConnection;
   /**
    * How long ICE gets without the relay before the fallback or onSetupStalled,
    * in milliseconds. Defaults to RELAY_FALLBACK_MS. Only apps/e2e sets it, through
-   * the command's test hooks, to reach the relay sooner; the send page never does.
+   * the CLI's test hooks, to reach the relay sooner; the send page never does.
    */
   relayFallbackMs?: number;
   /** The channel is open, ordered, reliable, binaryType "arraybuffer". Called at most once. */

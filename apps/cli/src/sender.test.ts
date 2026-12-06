@@ -132,7 +132,7 @@ test("with the relay refused, a stall reports nothing and the deadline reports t
   const before = h.sent.length;
   first.onSetupStalled?.();
 
-  // No ask, which the command can't answer: the attempt runs on, marked stalled, and the
+  // No ask, which the CLI can't answer: the attempt runs on, marked stalled, and the
   // path stays unreported, because the direct route can still open before the deadline.
   assert.deepEqual(h.sent.slice(before), []);
   assert.equal(first.closed, false);
@@ -304,7 +304,7 @@ test("a join again while connecting changes nothing and tries no ICE restart", a
   assert.equal(h.sender.state().recipients[0]?.status, "connecting");
 });
 
-test("the command's own connection failing after the channel opened asks for a new attempt", async () => {
+test("the CLI's own connection failing after the channel opened asks for a new attempt", async () => {
   const h = await start(false);
   h.open();
   const linkId = h.sender.add("Anna");
@@ -325,7 +325,7 @@ test("the command's own connection failing after the channel opened asks for a n
   assert.equal(second.attempt, ATTEMPT_2);
 });
 
-test("the command's own connection failing before the channel opened ends the attempt as a drop", async () => {
+test("the CLI's own connection failing before the channel opened ends the attempt as a drop", async () => {
   const h = await start(false);
   h.open();
   const linkId = h.sender.add("Anna");

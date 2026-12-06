@@ -46,8 +46,8 @@ export function keepsDeadPeer(attempt: {
 
 /**
  * What `refused` with `turn` does. Before the channel opens it means the sender allowed our relay:
- * a new attempt. Once it is open it means the sender can't restart ICE after a drop (the `fidant`
- * command) and asks for a new join: the page ends the attempt, keeping its part, and joins again
+ * a new attempt. Once it is open it means the sender can't restart ICE after a drop (the
+ * CLI) and asks for a new join: the page ends the attempt, keeping its part, and joins again
  * as a new attempt that continues the file. With the safety number on it changes nothing once the
  * channel is open, since a new connection needs a new number, which only the recipient starts;
  * nor does a second one while the page is already joining again. Either kind counts towards `max`,

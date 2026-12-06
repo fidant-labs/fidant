@@ -2,7 +2,7 @@
 //
 // The recipient's page makes a non-extractable ECDH P-256 key pair and a link
 // ID, and shows the request link. Its fragment holds only the page's public
-// key, so the link holds no secret. The job (the `fidant` command) makes its
+// key, so the link holds no secret. The job (the CLI) makes its
 // own throwaway pair, sends its public key to the page, and both derive the
 // link secret:
 //

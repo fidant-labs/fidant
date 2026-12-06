@@ -5,7 +5,7 @@ import type { ObservationRecord } from "../observations.ts";
 import { frameRecord } from "../recorder.ts";
 import { minSealedBytes, shapeViolations } from "./shape.ts";
 
-const file = "observations/t/command.jsonl";
+const file = "observations/t/cli.jsonl";
 const signal = "wss://127.0.0.1:8443/signal";
 const link = "AAAAAAAAAAAAAAAAAAAAAA";
 const attempt = "BBBBBBBBBBBBBBBBBBBBBB";
