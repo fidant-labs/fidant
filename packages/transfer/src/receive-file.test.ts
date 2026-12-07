@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
-import { encodeBase64url } from "@fidant/transfer/base64url";
-import type { Field } from "@fidant/transfer/form";
+import { encodeBase64url } from "./base64url.ts";
+import type { Field } from "./form.ts";
 import {
   encodeEnd,
   encodeInit,
@@ -17,16 +17,9 @@ import {
   paddedLength,
   RecipientKind,
   SenderKind,
-} from "@fidant/transfer/frames";
-import { createTransferId, deriveFileKey } from "@fidant/transfer/keys";
-import { createLink } from "@fidant/transfer/link";
-import {
-  type FileSource,
-  type FrameChannel,
-  type SendResult,
-  sendFile,
-} from "@fidant/transfer/send-file";
-import { textFile } from "@fidant/transfer/text-secret";
+} from "./frames.ts";
+import { createTransferId, deriveFileKey } from "./keys.ts";
+import { createLink } from "./link.ts";
 import {
   CREDIT_WINDOW_CHUNKS,
   type FileOffer,
@@ -35,8 +28,10 @@ import {
   type ReceiveFileOptions,
   type Resumable,
   receiveFile,
+  type Sink,
 } from "./receive-file.ts";
-import { BlobSink, type Sink } from "./sink.ts";
+import { type FileSource, type FrameChannel, type SendResult, sendFile } from "./send-file.ts";
+import { textFile } from "./text-secret.ts";
 
 type Transit = {
   /** Called for each sender → recipient frame. Return undefined to drop it, several to deliver them in order. */
@@ -131,8 +126,23 @@ function newAttempt(): string {
   return encodeBase64url(crypto.getRandomValues(new Uint8Array(16)));
 }
 
+/** A sink that holds the file in memory, as the page's BlobSink does. */
+class MemorySink implements Sink {
+  private parts: Uint8Array<ArrayBuffer>[] = [];
+
+  async write(chunk: Uint8Array): Promise<void> {
+    this.parts.push(chunk.slice());
+  }
+  async close(): Promise<Blob> {
+    return new Blob(this.parts);
+  }
+  async abort(): Promise<void> {
+    this.parts = [];
+  }
+}
+
 /** A sink that records what happened to it. */
-class RecordingSink extends BlobSink {
+class RecordingSink extends MemorySink {
   aborts = 0;
   closed = false;
   writes = 0;
@@ -1224,7 +1234,7 @@ test("a replayed INIT does not make the recipient use one key and nonce twice (F
       secret,
       attempt,
       signal: abort.signal,
-      onOffer: async () => (accept ? new BlobSink() : undefined),
+      onOffer: async () => (accept ? new MemorySink() : undefined),
       onProgress: () => {},
     });
     pair.sender.send(init);

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequest } from "@fidant/transfer/request";
@@ -321,6 +321,105 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.stdout, "nothing on stdout").toBe("");
     // The page never got an offer.
     await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
+  });
+
+  test.describe("requesting with the CLI", () => {
+    // fidant request is new after 0.6.0, the newest release without it (decision 0106).
+    needsCliAfter("0.6.0");
+
+    /**
+     * Starts `fidant request --origin <proxy> <folder>` into a new folder, which the CLI names by
+     * its real path. Its output holds the file's name and the sender's `from`, as the page shows
+     * them (0106 point 9), so both are masked in the scan.
+     */
+    async function request(
+      proxy: { origin: string; cert: string },
+      names: string[],
+    ): Promise<{ cli: Cli; folder: string }> {
+      const folder = await realpath(await mkdtemp(join(dir, "in-")));
+      const cli = startCli(proxy.origin, proxy.cert, folder, { yes: false, args: ["request"] });
+      started.push({ cli, names });
+      return { cli, folder };
+    }
+
+    /** Checks a run that saved `file` in `folder`, and returns the fingerprint it printed. */
+    async function expectSaved(
+      ended: { code: number | null; stdout: string; stderr: string },
+      folder: string,
+      file: { name: string; bytes: Uint8Array },
+    ): Promise<string> {
+      expect(ended.code, ended.stderr).toBe(0);
+      const [link, path, ...rest] = ended.stdout.split("\n");
+      expect(link).toMatch(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
+      expect(path).toBe(join(folder, file.name));
+      expect(rest, "stdout holds the link and the path only").toEqual([""]);
+      expect(sha256Hex(await readFile(path ?? ""))).toBe(sha256Hex(file.bytes));
+      expect(await readdir(folder), "no partial or other file").toEqual([file.name]);
+      return /^Sender's key fingerprint: ([A-Za-z0-9_-]{22})$/m.exec(ended.stderr)?.[1] ?? "";
+    }
+
+    test("fidant request saves a file submitted on the request link's page", async ({
+      demo,
+      leaks,
+      canary,
+      observed,
+      recordingProxy,
+    }) => {
+      const file = makeFile(leaks, canary, 300_001);
+      const from = makeName(leaks, canary, "Anna");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [file.name, from]);
+      const sender = await openSubmit(demo, await cli.link, "sender");
+      await sender.getByLabel("Choose a file").setInputFiles({
+        name: file.name,
+        mimeType: file.mime,
+        buffer: file.bytes,
+      });
+      await sender.getByLabel("Your name").fill(from);
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      const shown = await submittedFingerprint(sender);
+      await expect(delivered(sender, "Request")).toBeVisible();
+
+      const ended = await cli.exited;
+      expect(await expectSaved(ended, folder, file), "the fingerprints match").toBe(shown);
+      expect(ended.stderr).toContain(`File: ${file.name}`);
+      expect(ended.stderr).toContain(`From ${from} (not verified)`);
+
+      await expect
+        .poll(async () => closed(await observed("cli").records(), proxy.origin))
+        .toBe(true);
+      const records = await observed("cli").records();
+      expectRecorded(records, proxy.origin);
+      expect(closeCodes(records, proxy.origin)).toEqual([1000]);
+      const joins = (framesOf(records, proxy.origin, "frame-sent") as Message[]).filter(
+        (message) => message.t === "join",
+      );
+      expect(joins.length, "the CLI's joins").toBeGreaterThan(0);
+      expect(
+        joins.filter((message) => message.wait !== true),
+        "every join waits for a sender",
+      ).toEqual([]);
+    });
+
+    test("fidant request saves a file from fidant submit", async ({
+      leaks,
+      canary,
+      recordingProxy,
+    }) => {
+      const file = makeFile(leaks, canary, 300_001);
+      const from = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(proxy, [file.name, from]);
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, await cli.link, file, from);
+      const shown = await job.fingerprint;
+
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+      expect(await expectSaved(await cli.exited, folder, file), "the fingerprints match").toBe(
+        shown,
+      );
+    });
   });
 });
 

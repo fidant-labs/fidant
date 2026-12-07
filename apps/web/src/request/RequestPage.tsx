@@ -9,7 +9,7 @@
 //   the request is unused.
 // - The link shows as text with a Copy button, not as a link: following it would leave this page
 //   and lose the request.
-// - The page owns the pin (lib/request-pin.ts, decision 0107): the sender key of the pairing in
+// - The page owns the pin (@fidant/transfer/request-pin, decision 0107): the sender key of the pairing in
 //   which the recipient first presses Download, Show or Receive is the only one it pairs with from
 //   then on, across rejoins and takeovers; any other is refused unanswered, until the recipient asks
 //   to wait for a new sender, which clears it. Before that, every pairing's key is taken. The pin
@@ -27,13 +27,13 @@
 import type { Field } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
+import { fingerprintResult, holdsFile, takesSender } from "@fidant/transfer/request-pin";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
-import { fingerprintResult, holdsFile, takesSender } from "../lib/request-pin.ts";
 import { ReceivePage, type ReceivePreview, type ReceiveRequest } from "../receive/ReceivePage.tsx";
 import { field, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
 import { FormBuilder } from "./FormBuilder.tsx";

@@ -3,7 +3,7 @@
 // - FileSystemSink: where the browser has showSaveFilePicker (Chromium), the
 //   user picks the destination when they click Download and the file streams
 //   straight to disk. A transfer that loses its connection keeps the writable
-//   open for the next attempt (see receive-file.ts). On any other failure, or
+//   open for the next attempt (see @fidant/transfer/receive-file). On any other failure, or
 //   when that kept part is discarded, the writable is aborted and the file the
 //   picker created (empty at that point) is removed where the browser can.
 // - BlobSink: everywhere else. Chunks are collected in memory and folded into
@@ -11,13 +11,7 @@
 //
 // No Preact here, so tests can run it in Node.
 
-export type Sink = {
-  write(chunk: Uint8Array): Promise<void>;
-  /** Finishes the file. Resolves with the Blob for BlobSink, undefined for FileSystemSink. */
-  close(): Promise<Blob | undefined>;
-  /** Discards everything written so far. Safe to call more than once; after close() the finished file stays. */
-  abort(): Promise<void>;
-};
+import type { Sink } from "@fidant/transfer/receive-file";
 
 /** Parts are folded into the Blob every this many bytes, so the part list stays short. */
 export const BLOB_FOLD_BYTES = 16 * 1024 * 1024;

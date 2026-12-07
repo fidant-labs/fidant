@@ -5,7 +5,7 @@ import {
   encodePublicKey,
   FINGERPRINT_LENGTH,
   keyFingerprint,
-} from "@fidant/transfer/request";
+} from "./request.ts";
 import { fingerprintResult, holdsFile, takesSender } from "./request-pin.ts";
 
 async function newKey(): Promise<string> {

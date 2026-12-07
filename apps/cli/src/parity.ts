@@ -27,7 +27,10 @@ export const GAPS: Readonly<Record<string, Gap>> = {
   },
 };
 
-/** Gaps the reading of the code can't see. Listed for people; each names its issue. */
+/**
+ * Gaps the reading of the code can't see. Listed for people; each names its issue. With them, what
+ * the Request a file page does as a recipient that fidant request doesn't yet (0106).
+ */
 export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   {
     issue: "FID-673",
@@ -36,5 +39,17 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   {
     issue: "FID-760",
     why: "fidant submit fills a request form of one field only, a file or a text; once FID-758 lets a form have several, the submit page fills them all (0107).",
+  },
+  {
+    issue: "FID-753",
+    why: "fidant request ends the run on a lost connection; the request page continues the transfer by an ICE restart, which node-datachannel can't take.",
+  },
+  {
+    issue: "FID-754",
+    why: "fidant request saves the file without asking; the request page shows the offer and waits for the requester's Download click.",
+  },
+  {
+    issue: "FID-755",
+    why: "fidant request declines a shared secret; the request page receives and shows it.",
   },
 ];
