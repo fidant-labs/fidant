@@ -5,7 +5,9 @@
 // JSON's byte length as a u16 big-endian, the UTF-8 JSON [[kind, label], ...],
 // then zeros, so frame sizes show nothing of the labels or their number.
 
-import { hasForbiddenCharacters, padJson, unpadJson } from "./frames.ts";
+import { FORM_PADDED_BYTES, hasForbiddenCharacters, padJson, unpadJson } from "./frames.ts";
+
+export { FORM_PADDED_BYTES };
 
 export const FIELD_KINDS = ["file", "text"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
@@ -14,8 +16,6 @@ export type Field = { kind: FieldKind; label: string };
 /** FID-758 raises it; the code already takes a list. */
 export const MAX_FIELDS = 1;
 export const MAX_LABEL_LENGTH = 60;
-/** Every FORM body is padded to exactly this many bytes. */
-export const FORM_PADDED_BYTES = 2048;
 
 /** A form with a field kind this release doesn't know: the page needs a reload, the CLI an upgrade. */
 export class UnknownFieldKindError extends Error {

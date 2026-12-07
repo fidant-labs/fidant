@@ -30,7 +30,7 @@ function markerVersion(payload: Payload): number | undefined {
 }
 
 /** FRAME_VERSION in packages/transfer/src/frames.ts. */
-const FRAME_VERSION = 4;
+const FRAME_VERSION = 5;
 
 /** SETUP_TIMEOUT_MS in packages/transfer/src/sender-state.ts: the sender unbinds a joiner whose connection hasn't opened by then. */
 const SETUP_TIMEOUT_MS = 20_000;
