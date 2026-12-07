@@ -8,7 +8,7 @@ import type { Sections } from "./site-en.ts";
 
 // Every field a server log line can carry (plus `event`, which names the log line), with what it is
 // and why we keep it. Keyed by LogFields, so a new field fails the typecheck until it is described
-// here and in site-sv.ts. Event names are typed by LogEvent in @fidant/protocol.
+// here and in site-info-sv.ts. Event names are typed by LogEvent in @fidant/protocol.
 const logFields: Record<"event" | keyof LogFields, readonly [string, string]> = {
   event: [
     "what happened, like a link being opened or a connection being refused",

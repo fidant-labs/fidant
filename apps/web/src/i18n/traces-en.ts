@@ -185,7 +185,7 @@ export const traces = {
           ],
           [
             "",
-            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, one of its pages about the CLI, the traces, the word list or what protects you inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
+            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, one of its pages about the CLI, the traces, the word list or what protects you inside the app, when either of you switches language, and which language the recipient's page shows. The send, request and receive pages share one text, so its request doesn't show which of them you opened. Its script requests don't show whether you send a file or a secret: both modes use one script.",
           ],
           [
             "",

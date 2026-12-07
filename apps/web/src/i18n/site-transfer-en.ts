@@ -16,7 +16,7 @@ export type TraceContext = { role: Role; size: (bytes: number) => string };
 
 /**
  * The trace log's text (lib/trace-log.ts). Keyed by its kinds, so a new kind fails the typecheck
- * until it is worded here and in site-sv.ts. Lines get only the fields the model carries: 6-character
+ * until it is worded here and in site-transfer-sv.ts. Lines get only the fields the model carries: 6-character
  * link IDs, counts, sizes, routes and reason codes.
  */
 export type TraceTexts = {
