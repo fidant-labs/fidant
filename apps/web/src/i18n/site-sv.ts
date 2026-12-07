@@ -260,6 +260,7 @@ export const sv: Messages = {
     themes: { system: "System", light: "Ljust", dark: "Mörkt" },
     label: "Huvudmeny",
     send: "Skicka",
+    request: "Be om",
     secret: "Dela en hemlighet",
     how: "Så fungerar det",
     privacy: "Integritet",

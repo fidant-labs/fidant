@@ -305,6 +305,7 @@ export const en = {
     themes: { system: "System", light: "Light", dark: "Dark" },
     label: "Main",
     send: "Send",
+    request: "Request",
     secret: "Share a secret",
     how: "How it works",
     privacy: "Privacy",

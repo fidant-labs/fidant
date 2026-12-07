@@ -225,8 +225,9 @@ export function Link({
   );
 }
 
-const MENU: ReadonlyArray<readonly ["send" | "how" | "privacy", string]> = [
+const MENU: ReadonlyArray<readonly ["send" | "request" | "how" | "privacy", string]> = [
   ["send", "/send"],
+  ["request", "/a"],
   ["how", "/how"],
   ["privacy", "/privacy"],
 ];
@@ -453,9 +454,13 @@ export function Header({
           <ul class="flex items-center gap-0.5 sm:gap-1">
             {MENU.map(([section, href]) => {
               // Send covers both modes of the send page.
-              const here = section === current || (section === "send" && current === "secret");
+              const here =
+                section === current ||
+                (section === "send" && current === "secret") ||
+                (section === "request" && current === "ask");
               return (
-                <li key={section}>
+                // Below 26rem Privacy is only in the footer: all four fit at the phone size from 396 px in Swedish.
+                <li key={section} class={section === "privacy" ? "max-[26rem]:hidden" : undefined}>
                   <Link
                     href={
                       section === "send" && sendRoute("send", lock) === "secret"
@@ -463,7 +468,7 @@ export function Header({
                         : href
                     }
                     aria-current={here ? "page" : undefined}
-                    class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:px-1 max-sm:text-[0.8125rem]`}
+                    class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:h-11 max-sm:px-1.5 max-sm:text-[0.9375rem]`}
                   >
                     {t.menu[section]}
                     {section === "send" && live && <LiveDot />}
