@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@fidant/transfer": "workspace:*",
-    "node-datachannel": "0.33.6",
+    "node-datachannel": "0.33.7",
     "werift": "0.29.3"
   }
 }
