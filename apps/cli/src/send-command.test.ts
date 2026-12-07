@@ -979,6 +979,15 @@ test("fidant submit --secret fills a one-text form", async (t) => {
   assertNoSecret(run.err.text);
 });
 
+test("fidant submit --secret fills a group form of one text field like any other", async (t) => {
+  const run = await submitting(t, { text: SECRET }, true);
+  await offerForm(run, encodeFields([{ kind: "text", label: "Lunch order" }], true));
+  assert.equal(await run.code, EXIT.declined);
+  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Lunch order\n"));
+  assert.doesNotMatch(run.err.text, /Nothing was sent/);
+  assertNoSecret(run.err.text);
+});
+
 for (const [input, field, said] of [
   [
     undefined,

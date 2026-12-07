@@ -20,9 +20,7 @@ function body(value: unknown): Uint8Array {
 
 /** A FORM body whose fields are `fields`, as encodeFields lays them out, unchecked. */
 function fieldsBody(fields: unknown, group = false): Uint8Array {
-  const out = padJson({ group, fields }, FORM_PADDED_BYTES);
-  assert.ok(out);
-  return out;
+  return body({ group, fields });
 }
 
 test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {

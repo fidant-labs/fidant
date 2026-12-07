@@ -960,6 +960,29 @@ test("a request link waits for the requester's form and sends what onForm answer
   assert.equal(read, 0);
 });
 
+test("a group's form reaches onForm as a group, and a one-to-one form as not", async (t) => {
+  const groups: boolean[] = [];
+  // One controller per form, so each pairing's FORM is the first its link gets.
+  for (const group of [true, false]) {
+    const h = start(t, {
+      onForm: async (_linkId, _fields, _signal, isGroup) => {
+        groups.push(isGroup);
+        return payload();
+      },
+    });
+    h.open();
+    const linkId = await requested(h);
+    const peer = await h.join(linkId, A1);
+    const fields = [{ kind: "text", label: "Lunch" }] as const;
+    peer.onOpen?.(
+      acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, encodeFields(fields, group)),
+      openInfo(),
+    );
+    await dispatched(h, "accepted");
+  }
+  assert.deepEqual(groups, [true, false]);
+});
+
 test("a plain link is sent payload() even with onForm", async (t) => {
   let asked = 0;
   const h = start(t, {
