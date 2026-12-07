@@ -383,7 +383,18 @@ test("scrolling over the traces drawer leaves the page behind it where it was", 
 }) => {
   // Wide enough for the side drawer, short enough that both the page and the drawer scroll.
   await page.setViewportSize({ width: 1000, height: 400 });
+  // The send page grows once the server's hello says whether it sends mail. Scroll only after
+  // that has rendered, or scroll anchoring moves the page as it grows and the checks below fail.
+  const hello = page
+    .waitForEvent("websocket")
+    .then((socket) =>
+      socket.waitForEvent("framereceived", (frame) => String(frame.payload).includes('"hello"')),
+    );
   await page.goto("/send");
+  await hello;
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
   const button = page.getByRole("button", { name: "Traces" });
   // The button is on the bar fixed to the screen's bottom, so scroll the page itself.
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
