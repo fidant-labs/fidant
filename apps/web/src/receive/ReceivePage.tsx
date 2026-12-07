@@ -330,6 +330,8 @@ type Attempt = {
   peer?: Peer;
   /** A request's sender offered something its form doesn't ask for, so the offer was declined. */
   mismatch?: boolean;
+  /** A request's sender key for this attempt, which the recipient's first Download, Show or Receive pins. */
+  senderKey?: string;
   /** Set once the data channel opened; signaling problems no longer matter then. */
   channelOpen: boolean;
   /** Set once a signal from the sender arrived, so the sender took this join. */
@@ -407,11 +409,13 @@ export type ReceiveRequest = {
   fields: readonly Field[];
   /**
    * Called with each pairing's sender key, once it is a valid key other than the page's own.
-   * True pairs with it, which pins the first; false refuses it, and the pairing ends unanswered.
+   * True pairs with it; false refuses it, and the pairing ends unanswered (decision 0107).
    */
   accept(key: string): boolean;
   /** Called with a key once `accept` took it, for the fingerprint check. */
   onSenderKey(key: string): void;
+  /** Called with the sender key each time the recipient takes an offer; the first one is pinned. */
+  pin(key: string): void;
   /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
   unpin(): void;
 };
@@ -897,6 +901,7 @@ export function ReceivePage({
         return;
       }
       own.onSenderKey(key);
+      attempt.senderKey = key;
       secret = derived.secret;
       signalKey = derived.signalKey;
       pair(joined, derived.signalKey, certificate);
@@ -1220,6 +1225,10 @@ export function ReceivePage({
             attempt.decide = (sink) => {
               attempt.decide = undefined;
               if (sink) {
+                // The first Download, Show or Receive pins this sender (decision 0107).
+                if (attempt.senderKey !== undefined) {
+                  request?.pin(attempt.senderKey);
+                }
                 startReceiving(offer, 0);
               }
               resolve(sink);

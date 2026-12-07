@@ -9,11 +9,14 @@
 //   the request is unused.
 // - The link shows as text with a Copy button, not as a link: following it would leave this page
 //   and lose the request.
-// - The page owns the pin (lib/request-pin.ts): the first sender key the receive page accepts is
-//   the only one it pairs with, across rejoins and takeovers; any other is refused unanswered, until
-//   the recipient asks to wait for a new sender, which clears it. The pin lives only in memory.
+// - The page owns the pin (lib/request-pin.ts, decision 0107): the sender key of the pairing in
+//   which the recipient first presses Download, Show or Receive is the only one it pairs with from
+//   then on, across rejoins and takeovers; any other is refused unanswered, until the recipient asks
+//   to wait for a new sender, which clears it. Before that, every pairing's key is taken. The pin
+//   lives only in memory.
 // - The optional fingerprint field compares what the recipient pastes with the fingerprint of the
-//   pinned key, and while it is typed but isn't the whole right one, Download and Show stay off.
+//   current sender's key, the pinned one once there is a pin, and while it is typed but isn't the
+//   whole right one, Download and Show stay off.
 // - Once the file or text has arrived, the request is used: the receive page closes its socket and
 //   never joins again, and this page offers a new request, with new keys, a new link and a new
 //   receive page.
@@ -30,7 +33,7 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
-import { fingerprintResult, holdsFile, pinDecision } from "../lib/request-pin.ts";
+import { fingerprintResult, holdsFile, takesSender } from "../lib/request-pin.ts";
 import { ReceivePage, type ReceivePreview, type ReceiveRequest } from "../receive/ReceivePage.tsx";
 import { field, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
 import { FormBuilder } from "./FormBuilder.tsx";
@@ -116,14 +119,11 @@ export function RequestPage({
         linkId: made.linkId,
         keys: made.keys,
         fields: made.fields,
-        accept(key) {
-          const decision = pinDecision(pinned.current, key);
-          if (decision === "pin") {
-            pinned.current = key;
-          }
-          return decision !== "refuse";
-        },
+        accept: (key) => takesSender(pinned.current, key),
         onSenderKey: setSenderKey,
+        pin(key) {
+          pinned.current ??= key;
+        },
         unpin() {
           pinned.current = undefined;
           setSenderKey(undefined);

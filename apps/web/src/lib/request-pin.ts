@@ -2,24 +2,21 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "@fidant/transfer/reque
 
 // The request page's two checks on its sender's public key (decisions 0063 and 0074).
 //
-// The pin: the first sender key the page accepts is the only one it pairs with for that request,
+// The pin (decision 0107, amending 0084): the sender key of the pairing in which the recipient
+// first presses Download, Show or Receive is the only one the page pairs with for that request,
 // across rejoins (0031) and takeovers (0033), so a key swapped at a later pairing, by a racing
-// sender or a hostile server, gets no answer. The page keeps the pin in memory only, and clears
+// sender or a hostile server, gets no answer. Before that every pairing's key is taken, so a submit
+// page opened and closed by mistake pins nothing. The page keeps the pin in memory only, and clears
 // it only when the recipient asks to wait for a new sender, for example after a CI re-run.
 //
 // The fingerprint: the recipient may paste the fingerprint the job printed, which the page
-// compares with the fingerprint of the key it pinned. Only the full fingerprint matches: it is
-// long because nothing else stops a hostile server from grinding keys (0063), so a prefix of it,
-// however long, is never a match.
+// compares with the fingerprint of the current sender's key, which is the pinned one once there is
+// a pin. Only the full fingerprint matches: it is long because nothing else stops a hostile server
+// from grinding keys (0063), so a prefix of it, however long, is never a match.
 
-/** What the page does with a sender's public key: pin the first, accept it again, refuse any other. */
-export type PinDecision = "pin" | "accept" | "refuse";
-
-export function pinDecision(pinned: string | undefined, offered: string): PinDecision {
-  if (pinned === undefined) {
-    return "pin";
-  }
-  return offered === pinned ? "accept" : "refuse";
+/** Whether the page pairs with a sender's public key: any before the pin, only the pinned one after. */
+export function takesSender(pinned: string | undefined, offered: string): boolean {
+  return pinned === undefined || offered === pinned;
 }
 
 /**
@@ -30,7 +27,7 @@ export function pinDecision(pinned: string | undefined, offered: string): PinDec
  */
 export type FingerprintResult = "empty" | "no-sender" | "incomplete" | "match" | "no-match";
 
-/** `actual` is `keyFingerprint` of the pinned sender key, or undefined before there is one. */
+/** `actual` is `keyFingerprint` of the current sender's key, or undefined before any sender paired. */
 export function fingerprintResult(typed: string, actual: string | undefined): FingerprintResult {
   const normalized = normalizeFingerprint(typed);
   if (normalized === "") {

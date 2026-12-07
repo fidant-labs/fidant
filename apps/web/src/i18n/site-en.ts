@@ -802,7 +802,7 @@ export const en = {
       },
       taken: {
         title: "Another sender connected to this request",
-        body: "It wasn't the sender this page first connected to, so the page turned it away. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
+        body: "It wasn't the sender you took a file or text from, so the page turned it away. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
       },
       oldServer: {
         title: "The server can't hold requests yet",
