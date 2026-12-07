@@ -1,7 +1,7 @@
 {
   "name": "@fidant/cli",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "license": "MIT",
   "type": "module",
   "bin": {
