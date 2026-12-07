@@ -133,6 +133,12 @@
 // and only then makes its peer, so the signals after it wait. A key that isn't valid, is the
 // page's own or `accept` refuses (the pin) ends the attempt with no answer and no candidates.
 //
+// A group request's page (decision 0108) passes `onSubmission`. It takes each text submission at
+// its offer without a click (takesGroupOffer), hands it to `onSubmission` and parks again at once
+// on a new attempt; it never keeps or resumes a part. Any other ending parks it again after
+// BUSY_RETRY_MS, `host-gone` and `refused` `used` included, unless every later pairing would end
+// the same way (endsGroup). Its view changes never move focus.
+//
 // The secret stays in this tab (it is never stripped from the address bar in
 // this demo). The file name and size, or the text, are shown, never logged or
 // sent anywhere.
@@ -196,11 +202,13 @@ import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
 import {
   answersForm,
   certificateProblem,
+  endsGroup,
   keepsDeadPeer,
   keepsPart,
   peerLostProblem,
   refusedProblem,
   relayFromStart,
+  takesGroupOffer,
   turnRefused,
   waitsForRelay,
 } from "../lib/receive-problem.ts";
@@ -438,7 +446,15 @@ export type ReceiveRequest = {
   pin(key: string): void;
   /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
   unpin(): void;
+  /**
+   * Only a group request's page passes it (decision 0108): called with each submission once it
+   * has arrived, after which the page waits for the next sender.
+   */
+  onSubmission?(submission: Submission): void;
 };
+
+/** A group request's submission: the sender's typed name, unverified, and each text under its field's label. */
+export type Submission = { from: string; texts: { label: string; text: string }[] };
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,
@@ -474,6 +490,7 @@ export function ReceivePage({
   // A form of several fields is answered by a bundle, held in memory and listed item by item (decision 0109).
   const bundle = request !== undefined && request.fields.length > 1;
   const headingClass = request ? subHeading : "";
+  const group = request?.onSubmission !== undefined;
   const problemFor = (view: { problem: ProblemKey; text?: boolean }): ProblemText => {
     const problems: Record<ProblemKey, ProblemText> = view.text
       ? { ...t.receive.problems, ...t.secret.problems }
@@ -623,6 +640,19 @@ export function ReceivePage({
       }
       release(attempt, linger);
       attempt.ending = next;
+      // A group request waits for its next sender: at once after a submission, otherwise after
+      // BUSY_RETRY_MS, so a sender that keeps failing gets no loop without a pause.
+      if (group && !("problem" in next && endsGroup(next.problem))) {
+        discardKept();
+        setView({ s: "connecting", waiting: true });
+        const again = () => attemptRef.current === attempt && start();
+        if (next.s === "done") {
+          again();
+        } else {
+          attempt.timers.push(setTimeout(again, BUSY_RETRY_MS));
+        }
+        return;
+      }
       if (!keepsPart(attempt)) {
         discardKept();
       }
@@ -1152,7 +1182,8 @@ export function ReceivePage({
             hostGoneAction({
               receiving: attempt.receiving,
               aborted: attempt.abort.signal.aborted,
-              request: request !== undefined,
+              // A group's page ends the attempt, and finish() parks it again after BUSY_RETRY_MS.
+              request: request !== undefined && !group,
             })
           ) {
             case "remember":
@@ -1232,7 +1263,7 @@ export function ReceivePage({
         signal: attempt.abort.signal,
         ...(confirm && { confirm }),
         ...(resumable && { resumable }),
-        ...(request && { fields: request.fields }),
+        ...(request && { fields: request.fields, group }),
         // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses.
         ...(request &&
           bundle && {
@@ -1245,6 +1276,17 @@ export function ReceivePage({
           attempt.resuming = false;
           return new Promise((resolve) => {
             if (!current()) {
+              return;
+            }
+            // A group's text submission arrives without a click (decision 0108 point 2).
+            if (request && group) {
+              if (!takesGroupOffer(request.fields, received)) {
+                attempt.mismatch = true;
+                resolve(undefined);
+                return;
+              }
+              startReceiving(offerOf(received), 0);
+              resolve(new BlobSink());
               return;
             }
             if (request && !answersForm(request.fields, received)) {
@@ -1287,6 +1329,23 @@ export function ReceivePage({
             finish({ s: "failed", problem: "mismatch" });
           } else if (result.type === "declined") {
             finish({ s: "declined", text: attempt.text }, true);
+          } else if (result.type === "received" && offered && request?.onSubmission) {
+            const { onSubmission } = request;
+            const submitted = offered;
+            const label = singleField(request.fields)?.label ?? "";
+            const blobs = items ?? (result.blob ? [{ label, blob: result.blob }] : []);
+            void Promise.all(
+              blobs.map(async (item) => ({ label: item.label, text: await decodeText(item.blob) })),
+            ).then(
+              (texts) => {
+                // RECEIPT went out, so it counts even if the peer dropped meanwhile, but not once the page stopped.
+                if (attemptRef.current === attempt) {
+                  onSubmission({ from: submitted.from, texts });
+                }
+                finish({ s: "done", offer: submitted, blob: undefined, sha256: "" }, true);
+              },
+              () => finish({ s: "failed", problem: "save" }),
+            );
           } else if (result.type === "received" && offered) {
             const sha256 = toHex(result.sha256);
             finish(
@@ -1298,7 +1357,8 @@ export function ReceivePage({
         (error: unknown) => {
           const kept = error instanceof ReceiveError ? error.resumable : undefined;
           // Not current(): a refusal or the grace timer can end the attempt as failed before this lands.
-          if (kept && attemptRef.current === attempt && keepsPart(attempt)) {
+          // A group's submission is never resumed (decision 0108 point 3).
+          if (kept && attemptRef.current === attempt && keepsPart(attempt) && !group) {
             keptRef.current = kept;
           } else {
             void kept?.sink.abort();
@@ -1389,7 +1449,8 @@ export function ReceivePage({
   const firstView = useRef(true);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (firstView.current) {
+    // A group's views change by themselves, so focus stays where its user left it.
+    if (firstView.current || group) {
       firstView.current = false;
       return;
     }

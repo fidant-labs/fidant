@@ -2,15 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BUNDLE_NAME, BUNDLE_TYPE } from "@fidant/transfer/bundle";
 import { PeerError } from "@fidant/transfer/peer";
-import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
+import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import {
   answersForm,
   certificateProblem,
+  endsGroup,
   keepsDeadPeer,
   keepsPart,
   peerLostProblem,
   refusedProblem,
   relayFromStart,
+  takesGroupOffer,
   turnRefused,
   waitsForRelay,
 } from "./receive-problem.ts";
@@ -172,4 +174,23 @@ test("answersForm takes only a bundle for a form of several fields", () => {
     false,
   );
   assert.equal(answersForm(fields, { name: TEXT_NAME, type: TEXT_TYPE, size: 10 }), false);
+});
+
+test("takesGroupOffer takes a text, or a bundle no larger than its texts can be", () => {
+  const one = [{ kind: "text" as const, label: "Dish" }];
+  const two = [...one, { kind: "text" as const, label: "Drink" }];
+  assert.equal(takesGroupOffer(one, { name: TEXT_NAME, type: TEXT_TYPE, size: 10 }), true);
+  assert.equal(takesGroupOffer(one, { name: "a.pdf", type: "application/pdf", size: 10 }), false);
+  const bundle = { name: BUNDLE_NAME, type: BUNDLE_TYPE };
+  assert.equal(takesGroupOffer(two, { ...bundle, size: 2 * MAX_TEXT_BYTES }), true);
+  assert.equal(takesGroupOffer(two, { ...bundle, size: 2 ** 30 }), false);
+});
+
+test("endsGroup ends collecting only on a problem every later pairing would meet", () => {
+  for (const problem of ["oldServer", "browser", "outdated"] as const) {
+    assert.equal(endsGroup(problem), true);
+  }
+  for (const problem of ["used", "busy", "offline", "lost", "mismatch", "server"] as const) {
+    assert.equal(endsGroup(problem), false);
+  }
 });

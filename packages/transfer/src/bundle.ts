@@ -12,7 +12,7 @@ import { isTextOffer } from "./text-secret.ts";
 
 export const BUNDLE_NAME = "bundle";
 export const BUNDLE_TYPE = "application/x-fidant-bundle";
-const MAX_MANIFEST_BYTES = 16 * 1024;
+export const MAX_MANIFEST_BYTES = 16 * 1024;
 
 export type BundleItem = {
   label: string;

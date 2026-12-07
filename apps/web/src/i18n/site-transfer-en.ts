@@ -683,6 +683,18 @@ export const transfer = {
     },
     used: "This request link has been used. To get another file, make a new link.",
     askAgain: "Request another file",
+    /** A group request's collecting (decision 0108). */
+    group: {
+      keepOpen:
+        "Keep this tab open while you collect. The link works only while it is: closing or reloading the tab makes it stop working, and so does the browser putting the tab to sleep to save memory while it's in the background. The submissions are kept only in this tab.",
+      heading: "Submissions",
+      count: (n: number, max: number) => `${n} of up to ${max} submissions`,
+      stop: "Stop collecting",
+      stopped:
+        "You stopped collecting, so this link no longer works. The submissions stay on this page until you close the tab.",
+      full: "This request has 100 submissions, the most it takes, so this link no longer works. The submissions stay on this page until you close the tab.",
+      again: "Make a new request",
+    },
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
@@ -709,6 +721,13 @@ export const transfer = {
       create: "Create link",
       needField: "Add a field to create the link.",
       needLabel: "Give the field a label to create the link.",
+      /** Who submits (decision 0108). */
+      who: "Who submits",
+      whoOne: "One person",
+      whoGroup: "A group",
+      groupNote:
+        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request asks for texts only, and has no key fingerprint to check.",
+      groupFile: "A group request asks for texts only. Remove the file fields to create the link.",
     },
   },
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */

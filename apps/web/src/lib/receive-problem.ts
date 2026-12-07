@@ -1,8 +1,8 @@
 import type { RefuseReason } from "@fidant/protocol";
-import { BUNDLE_NAME, BUNDLE_TYPE } from "@fidant/transfer/bundle";
+import { BUNDLE_NAME, BUNDLE_TYPE, MAX_MANIFEST_BYTES } from "@fidant/transfer/bundle";
 import { type Field, singleField } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
-import { isTextOffer } from "@fidant/transfer/text-secret";
+import { isTextOffer, MAX_TEXT_BYTES } from "@fidant/transfer/text-secret";
 import type { Messages } from "../i18n/site-en.ts";
 
 /**
@@ -140,4 +140,28 @@ export function answersForm(
     offer.type !== BUNDLE_TYPE &&
     (field.kind === "text") === isTextOffer(offer)
   );
+}
+
+/**
+ * Whether a group request's page takes an offer without a click (decision 0108 point 2): one that
+ * answers its form of text fields, and no larger than that many texts can be, since it arrives in
+ * memory unasked.
+ */
+export function takesGroupOffer(
+  fields: readonly Field[],
+  offer: { name: string; type: string; size: number },
+): boolean {
+  return (
+    answersForm(fields, offer) &&
+    offer.size <= 4 + MAX_MANIFEST_BYTES + fields.length * MAX_TEXT_BYTES
+  );
+}
+
+/**
+ * Whether a problem ends a group request's collecting (decision 0108 point 3): only one that every
+ * later pairing would meet too, a server from before 0074, a browser that can't connect or a page
+ * that needs a reload. Any other parks the page again after BUSY_RETRY_MS.
+ */
+export function endsGroup(problem: keyof Messages["receive"]["problems"]): boolean {
+  return problem === "oldServer" || problem === "browser" || problem === "outdated";
 }
