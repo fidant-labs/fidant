@@ -30,7 +30,7 @@ import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/ca
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
-// The Request a file page at /request (decisions 0063, 0074, 0084, 0107 and 0108) and the senders that submit to it:
+// The Request a file page at /request (decisions 0063, 0074, 0084, 0107 and 0109) and the senders that submit to it:
 // the real CLI, `fidant submit` (FID-645), the send page's "Submit to a request link" field and
 // the request link's own page, /s/<link ID>, which is the send page in request mode.
 // The CLI is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
@@ -832,6 +832,8 @@ test("a request of several fields is filled, submitted and received under each l
   await expect(sender.getByLabel(planLabel)).toBeVisible();
   expect(inOrder(await sender.locator("label").allTextContents(), order)).toEqual(order);
   await expect(sender.getByText(spareLabel)).toHaveCount(0);
+  // fidant submit refuses a form of several fields, so the page doesn't point to it (0109).
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveCount(0);
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await sender.getByLabel(codeLabel).fill(text);
   await chooseFor(sender, contractLabel, contract);
