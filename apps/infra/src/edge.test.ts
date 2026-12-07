@@ -391,7 +391,7 @@ test("a visitor's x-fidant-page cannot give another page the send page's connect
       );
     }
   }
-  // Only the two send-a-file pages' own files can widen their own 404 to 127.0.0.1.
+  // Only the two handoff pages' own files can widen their own 404 to 127.0.0.1.
   for (const target of ["/pages/send/file/index.html", "/pages/sv/skicka/fil/index.html"]) {
     const page = onResponse(viewer(target, { "x-fidant-page": "page" }), 200, {});
     assert.equal(page.headers["content-security-policy"]?.value, slack, target);
@@ -523,7 +523,7 @@ test("a cache-control with s-maxage leaves as exactly no-cache, and any other as
   }
 });
 
-test("only the two send-a-file pages' answers may reach 127.0.0.1, whichever request the event carries", () => {
+test("only the two handoff pages' answers may reach 127.0.0.1, whichever request the event carries", () => {
   for (const target of [
     "/send/file",
     "/send/fil%65",

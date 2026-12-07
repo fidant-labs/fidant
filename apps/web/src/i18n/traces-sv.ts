@@ -55,7 +55,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet men kan innehålla kanalen, arbetsytan och ditt användar-id i Slack, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
+            "Om du öppnade sidan från en länk i svaret på ett chattkommando: delen efter sökvägen, #file eller #secret och sedan #chat-delen, som inte innehåller någon nyckel till din fil eller hemlighet men kan innehålla kanalen, arbetsytan och ditt användar-id i Slack, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
           ],
           [
             "slack",
@@ -179,7 +179,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig, eller någon av sidorna Integritet, Om Fidant, Villkor, Säkerhet och Appar eller sidan om Slack inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Sidorna Integritet, Om Fidant, Villkor, Säkerhet, Appar och Slack delar en text, så den ser att du öppnade någon av dem, inte vilken. Sidorna som skickar, ber om och tar emot en fil delar också en text, så den texten visar inte vilken av dem du öppnade, men varje sidas eget skript gör det. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
+            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig, eller någon av sidorna Integritet, Om Fidant, Villkor, Säkerhet och Appar eller sidan om Slack inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Sidorna Integritet, Om Fidant, Villkor, Säkerhet, Appar och Slack delar en text, så den ser att du öppnade någon av dem, inte vilken. Sidorna som skickar, ber om och tar emot en fil delar också en text, så den texten visar inte vilken av dem du öppnade, men varje sidas eget skript gör det. Varken skriptförfrågningarna eller Skicka-sidans adress visar om du skickar en fil eller en hemlighet: en sida med ett skript skickar båda.",
           ],
           [
             "",

@@ -105,7 +105,7 @@ export const info: InfoText = {
       {
         heading: "Slack",
         body: [
-          "Dela en hemlighet eller skicka en fil från en konversation i Slack, utan att klistra in den i Slack. Tre kommandon öppnar Dela en hemlighet eller Skicka en fil, och svaret som bara du ser länkar till sidan. Lägg till appen i din arbetsyta från dess sida.",
+          "Dela en hemlighet eller skicka en fil från en konversation i Slack, utan att klistra in den i Slack. Tre kommandon öppnar Skicka-sidan, redo för en hemlighet eller en fil, och svaret som bara du ser länkar till sidan. Lägg till appen i din arbetsyta från dess sida.",
         ],
         link: ["Fidant i Slack", "/apps/slack"],
       },
@@ -128,7 +128,7 @@ export const info: InfoText = {
       ],
       [
         "Samma länkar som webbappen",
-        "CLI:t kör samma kod som Skicka en fil, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt.",
+        "CLI:t kör samma kod som Skicka-sidan, med samma länkar, nycklar och kryptering. Mottagarna öppnar sin länk i webbläsaren som vanligt.",
       ],
       [
         "Gjort för skript också",
@@ -153,7 +153,7 @@ export const info: InfoText = {
           "Din webbläsare krypterar filen med AES-256-GCM innan den lämnar din dator. Nyckeln finns i den del av länken som står efter #. Den delen skickar webbläsare aldrig till någon server när de öppnar länken. En förfrågningslänk från sidan Be om en fil innehåller ingen nyckel: sidan och dess avsändare gör var sitt nyckelpar och räknar fram nyckeln ur dem, och bara de publika nycklarna passerar vår server.",
           "Filen går direkt mellan de två webbläsarna. Om ett nätverk stoppar det kan avsändaren tillåta vårt relä. Om reläet är tillgängligt går filen då i stället krypterad via det. Mellan de två webbläsarna skickar vår server vidare några små meddelanden. De som kopplar upp anslutningen är krypterade så att servern inte kan läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som inte är hemlig.",
           "Mottagarens webbläsare kontrollerar filens SHA-256-kontrollsumma, så en fil som ändrats eller skadats på vägen sparas inte.",
-          "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Sidan Skicka en fil får också ansluta till 127.0.0.1 på din egen dator, för en fil som CLI:t lämnar över och för att säga till CLI:t när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta länken, med nyckeln, i konversationen efter en rad som nämner dig.",
+          "Sidorna får bara ansluta till vår egen webbplats och vår servers egen adress. Skicka-sidan får också, öppnad på adressen som CLI:t öppnar, ansluta till 127.0.0.1 på din egen dator, för en fil som CLI:t lämnar över och för att säga till CLI:t när du har valt något annat. Skicka-sidan får också ansluta till Slacks hooks.slack.com, vilket den bara gör när du klickar på ”Posta i #kanal” på en sida som öppnats från ett av våra Slack-kommandon, för att posta länken, med nyckeln, i konversationen efter en rad som nämner dig.",
         ],
         link: ["Så fungerar det, steg för steg", "/how/overview"],
       },
@@ -253,10 +253,10 @@ export const info: InfoText = {
     commands: [
       [
         "/fidant",
-        "öppnar Dela en hemlighet, för ett lösenord, en nyckel eller någon annan hemlighet",
+        "öppnar Skicka-sidan för en hemlighet: ett lösenord, en nyckel eller någon annan hemlighet",
       ],
       ["/fidant-secret", "gör samma sak"],
-      ["/fidant-file", "öppnar Skicka en fil"],
+      ["/fidant-file", "öppnar Skicka-sidan för en fil"],
     ],
     warning:
       "Skriv aldrig en hemlighet, ett filnamn eller en länk efter kommandot: Slack skickar det till oss.",
