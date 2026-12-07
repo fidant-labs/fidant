@@ -644,6 +644,11 @@ export const transfer: TransferText = {
           "Etiketten innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem.",
       },
       remove: "Ta bort",
+      up: "Flytta upp",
+      down: "Flytta ner",
+      /** The accessible names, which start with the visible text and add the field's place. */
+      moveUp: (n: number) => `Flytta upp, fält ${n}`,
+      moveDown: (n: number) => `Flytta ner, fält ${n}`,
       full: "En förfrågan kan be om högst 10 fält.",
       create: "Skapa länk",
       needField: "Lägg till ett fält för att skapa länken.",

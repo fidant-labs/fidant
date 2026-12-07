@@ -700,6 +700,11 @@ export const transfer = {
           "The label contains characters that can't be sent, or three or more spaces in a row. Remove them.",
       },
       remove: "Remove",
+      up: "Move up",
+      down: "Move down",
+      /** The accessible names, which start with the visible text and add the field's place. */
+      moveUp: (n: number) => `Move up, field ${n}`,
+      moveDown: (n: number) => `Move down, field ${n}`,
       full: "A request asks for up to 10 fields.",
       create: "Create link",
       needField: "Add a field to create the link.",
