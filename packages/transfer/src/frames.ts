@@ -86,8 +86,8 @@ export const MAX_PADDABLE_SIZE = 2 ** 52;
 
 /** Every META body is padded to exactly this many bytes. */
 export const META_PADDED_BYTES = 1024;
-/** META's length prefix. */
-const META_LENGTH_BYTES = 2;
+/** The length prefix of a padded JSON body (META, FORM). */
+const PADDED_LENGTH_BYTES = 2;
 /** Bytes of each message that chunkSize leaves for the frame around a CHUNK body: the 10-byte header and 16-byte tag (HEADER_BYTES + TAG_BYTES), with room to spare. */
 export const FRAME_OVERHEAD_BYTES = 64;
 /**
@@ -320,14 +320,47 @@ export function encodeMeta(meta: FileMeta): Uint8Array<ArrayBuffer> {
   if (!checked) {
     throw new Error("invalid file metadata");
   }
-  const json = encoder.encode(JSON.stringify(checked));
-  if (json.length > META_PADDED_BYTES - META_LENGTH_BYTES) {
+  const body = padJson(checked, META_PADDED_BYTES);
+  if (!body) {
     throw new MetaTooLargeError();
   }
-  const body = new Uint8Array(META_PADDED_BYTES);
-  new DataView(body.buffer).setUint16(0, json.length);
-  body.set(json, META_LENGTH_BYTES);
   return body;
+}
+
+/**
+ * Encodes `value` as exactly `size` bytes: the JSON's byte length as a u16
+ * big-endian, the UTF-8 JSON, then zeros. Undefined if the JSON doesn't fit.
+ * META and FORM share this layout.
+ */
+export function padJson(value: unknown, size: number): Uint8Array<ArrayBuffer> | undefined {
+  const json = encoder.encode(JSON.stringify(value));
+  if (json.length > size - PADDED_LENGTH_BYTES) {
+    return undefined;
+  }
+  const body = new Uint8Array(size);
+  new DataView(body.buffer).setUint16(0, json.length);
+  body.set(json, PADDED_LENGTH_BYTES);
+  return body;
+}
+
+/**
+ * Reads padJson's layout back. Throws, naming the frame `name`, unless `body` is
+ * exactly `size` long, the length prefix fits, the bytes after the JSON are all
+ * zeros and the JSON parses.
+ */
+export function unpadJson(body: Uint8Array, size: number, name: string): unknown {
+  if (body.length !== size) {
+    throw new Error(`${name} body has the wrong length`);
+  }
+  const length = new DataView(body.buffer, body.byteOffset, PADDED_LENGTH_BYTES).getUint16(0);
+  if (length > size - PADDED_LENGTH_BYTES) {
+    throw new Error(`${name} length out of range`);
+  }
+  const end = PADDED_LENGTH_BYTES + length;
+  if (!isZero(body.subarray(end))) {
+    throw new Error(`${name} padding is not zeros`);
+  }
+  return JSON.parse(decoder.decode(body.subarray(PADDED_LENGTH_BYTES, end)));
 }
 
 /**
@@ -371,18 +404,7 @@ export function fileProblem(file: { name: string; type: string; size: number }):
  * JSON is valid metadata.
  */
 export function decodeMeta(body: Uint8Array): FileMeta {
-  if (body.length !== META_PADDED_BYTES) {
-    throw new Error("META body has the wrong length");
-  }
-  const length = new DataView(body.buffer, body.byteOffset, META_LENGTH_BYTES).getUint16(0);
-  if (length > META_PADDED_BYTES - META_LENGTH_BYTES) {
-    throw new Error("META length out of range");
-  }
-  const end = META_LENGTH_BYTES + length;
-  if (!isZero(body.subarray(end))) {
-    throw new Error("META padding is not zeros");
-  }
-  const meta = parseMeta(JSON.parse(decoder.decode(body.subarray(META_LENGTH_BYTES, end))));
+  const meta = parseMeta(unpadJson(body, META_PADDED_BYTES, "META"));
   if (!meta) {
     throw new Error("invalid file metadata");
   }
