@@ -26,7 +26,7 @@ import {
 } from "../src/fixtures.ts";
 import { addRecipient, download, sha256Hex, test } from "../src/transfer.ts";
 
-// The CLI (`fidant --browser <file>`, apps/cli) serves one file on 127.0.0.1 and opens the
+// The CLI (`fidant browser <file>`, apps/cli) serves one file on 127.0.0.1 and opens the
 // send page with `#local=<port>.<token>`, and the page trades the token for a session token, opens
 // GET /hold with that and reads the file range by range while it holds it (decisions 0040, 0042
 // and 0085). When the person picks another file first, the page tells the CLI with GET /drop

@@ -182,7 +182,7 @@ export type SenderController = {
    * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit.
    * `check` asks for the safety number, and needs the "check" capability. `email` asks the
    * server to email the link to `to`, and needs the "email" capability. With `request`, the
-   * recipient answers a request link (request.ts): it hosts the request's link and sends the
+   * sender submits to a request link (request.ts): it hosts the request's link and sends the
    * job's key first on each new attempt.
    */
   add(

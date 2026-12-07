@@ -441,7 +441,7 @@ test("a signal nothing handles still gives the terminal its title back", async (
     const pidFile = join(dir, "pid");
     const proxy = await recordingProxy("cli", { sends });
     const terminal = startMenu(proxy.origin, proxy.cert, path, {
-      args: ["--browser", "--no-open"],
+      args: ["browser", "--no-open"],
       wrap: `echo $$ >${shellQuote(pidFile)}; exec "$@" >/dev/null`,
     });
     try {

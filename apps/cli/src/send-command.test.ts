@@ -847,8 +847,8 @@ test("keys without --to names leave stdin untouched, and so does a run without k
   assert.equal(await run.code, EXIT.timeout);
 });
 
-/** Runs --answer on the fakes until the request's link is hosted. */
-async function answering(t: import("node:test").TestContext) {
+/** Runs fidant submit on the fakes until the request's link is hosted. */
+async function submitting(t: import("node:test").TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const f = fakes();
   const request = parseRequestLink((await createRequest("https://fidant.test")).url);
@@ -865,7 +865,7 @@ async function answering(t: import("node:test").TestContext) {
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
-    answer,
+    target: answer,
     sender: {
       ...f.seams,
       connect(options) {
@@ -892,8 +892,8 @@ async function answering(t: import("node:test").TestContext) {
   return { f, code, out, err, answer, linkId };
 }
 
-test("--answer prints the key fingerprint once and no link, and sends the key first on each new attempt", async (t) => {
-  const run = await answering(t);
+test("fidant submit prints the key fingerprint once and no link, and sends the key first on each new attempt", async (t) => {
+  const run = await submitting(t);
   assert.equal(run.err.text.split("\n")[0], `Key fingerprint: ${run.answer.fingerprint}`);
   const relays = () => run.f.sent.filter((m) => m.t === "relay" && m.link === run.linkId);
   const peer = await run.f.join(run.linkId, ATTEMPT);
@@ -907,8 +907,8 @@ test("--answer prints the key fingerprint once and no link, and sends the key fi
   assert.ok(!run.err.text.includes(run.answer.link.url), "no request link on stderr");
 });
 
-test("--answer ends as taken, exit 1, when the wait runs out while the server still refuses the link", async (t) => {
-  const run = await answering(t);
+test("fidant submit ends as taken, exit 1, when the wait runs out while the server still refuses the link", async (t) => {
+  const run = await submitting(t);
   run.f.receive({ t: "error", code: "already-hosted" });
   t.mock.timers.tick(WAIT_MS - 1000);
   run.f.receive({ t: "error", code: "already-hosted" });
@@ -923,8 +923,8 @@ test("--answer ends as taken, exit 1, when the wait runs out while the server st
   assert.doesNotMatch(run.err.text, /reported an error/);
 });
 
-test("--answer times out with 124 when the last refusal is long past", async (t) => {
-  const run = await answering(t);
+test("fidant submit times out with 124 when the last refusal is long past", async (t) => {
+  const run = await submitting(t);
   run.f.receive({ t: "error", code: "already-hosted" });
   t.mock.timers.tick(WAIT_MS);
   assert.equal(await run.code, EXIT.timeout);

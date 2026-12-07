@@ -153,7 +153,7 @@ export type Sender = {
   state(): SenderState;
   /**
    * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. With
-   * `request`, it answers a request link (--answer, 0063) and hosts the request's own link.
+   * `request`, it submits to a request link (fidant submit, 0063) and hosts the request's own link.
    */
   add(name: string, request?: Pick<RequestTarget, "link" | "jobKey">): string | undefined;
   /** Stops a recipient's transfer and drops its link. */

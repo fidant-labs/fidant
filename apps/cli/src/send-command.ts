@@ -3,7 +3,7 @@
 // and turns the outcomes into one exit code. For a secret text it prints no progress, since that
 // would show the secret's length, and never the secret itself. A frame version mismatch gets the
 // menu's words (send-words.ts), as a sentence. With --to names on a terminal, + adds a recipient
-// while it runs (add-keys.ts, 0080). With --answer (0063) it prints nothing on stdout: it sends on
+// while it runs (add-keys.ts, 0080). With fidant submit (0063) it prints nothing on stdout: it sends on
 // the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page.
 
 import type { RequestTarget } from "@fidant/transfer/request";
@@ -32,7 +32,7 @@ export const UNSENDABLE =
   "The secret wasn't sent, because its length would have shown on this connection.";
 
 /**
- * What the CLI prints when the server still holds the request it answers for another
+ * What the CLI prints when the server still holds the request it submits to for another
  * connection: most likely another sender, but the server can't tell that from the CLI's own old
  * socket after a reconnect (0074).
  */
@@ -54,8 +54,8 @@ export async function runSend(
     from?: string;
     /** The --to names, trimmed. Empty: one unnamed link, printed bare. */
     names?: readonly string[];
-    /** With --answer: the job's side of the request link (joinRequest). Then `names` is empty. */
-    answer?: RequestTarget;
+    /** With fidant submit: the job's side of the request link (joinRequest). Then `names` is empty. */
+    target?: RequestTarget;
     /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
     upgrade?: string;
     /** For tests: stdout and stderr, and the sender's seams. */
@@ -150,10 +150,10 @@ export async function runSend(
   for (const signal of Object.keys(SIGNAL_EXIT)) {
     events.once(signal, onSignal);
   }
-  const { answer } = options;
-  if (answer) {
+  const { target } = options;
+  if (target) {
     // Once, before the link is hosted. A fingerprint comes from a public key only: not secret.
-    log(`Key fingerprint: ${answer.fingerprint}`);
+    log(`Key fingerprint: ${target.fingerprint}`);
     log("Give it to whoever asked: their request page checks it. Waiting for the page to connect…");
   }
   let results: Awaited<ReturnType<typeof send>>;
@@ -168,7 +168,7 @@ export async function runSend(
       names,
       log,
       ...(options.sender && { sender: options.sender }),
-      ...(answer && { answer: { link: answer.link, jobKey: answer.jobKey } }),
+      ...(target && { target: { link: target.link, jobKey: target.jobKey } }),
       onLink(name, url) {
         // The link carries the recipient's key: it goes to stdout only, once, and only with
         // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
@@ -344,6 +344,6 @@ export function combinedExitCode(outcomes: readonly SendOutcome[]): number {
   if (ranked !== undefined) {
     return ranked;
   }
-  // `taken` (EXIT.error) comes only from --answer, which has one recipient: never a delivery.
+  // `taken` (EXIT.error) comes only from fidant submit, which has one recipient: never a delivery.
   return codes.has(EXIT.error) ? EXIT.error : EXIT.delivered;
 }

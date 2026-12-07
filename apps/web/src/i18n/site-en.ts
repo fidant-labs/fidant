@@ -816,7 +816,7 @@ export const en = {
   /** The Request a file page, which makes a request link and waits on it for a sender (decision 0063). */
   request: {
     title: "Request a file",
-    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Whoever has the link answers it with fidant answer, or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
+    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Whoever has the link submits to it with fidant submit, or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
     linkLabel: "Your request link",
     copy: "Copy link",
     copyNote: {

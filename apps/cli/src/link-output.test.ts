@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ANSWER_PRINTS,
   IN_CI,
   IN_STEP_FILE,
   type LinkOutputInput,
@@ -14,6 +13,7 @@ import {
   NEEDS_FLAG,
   namesProblem,
   ON_TERMINAL,
+  SUBMIT_PRINTS,
   TOO_MANY_NAMES,
   TYPED_BLANK,
   TYPED_CONTROL,
@@ -28,7 +28,7 @@ const terminal: LinkOutputInput = {
   printLinks: false,
   noInteractive: false,
   browser: false,
-  answer: false,
+  submit: false,
   stdinTTY: true,
   stdoutTTY: true,
   stdoutIsFile: false,
@@ -101,7 +101,7 @@ test("CI set to the empty string, false or 0 is not CI", () => {
   }
 });
 
-test("--print-links with --browser is refused; --browser alone hands over to the page", () => {
+test("--print-links with fidant browser is refused; fidant browser alone hands over to the page", () => {
   assert.deepEqual(linkOutput({ ...piped, browser: true }), { problem: WITH_BROWSER });
   assert.deepEqual(linkOutput({ ...terminal, browser: true, printLinks: true }), {
     problem: WITH_BROWSER,
@@ -109,15 +109,15 @@ test("--print-links with --browser is refused; --browser alone hands over to the
   assert.deepEqual(linkOutput({ ...terminal, browser: true }), { output: "browser" });
 });
 
-test("--answer never opens the menu, prints no link and refuses --print-links", () => {
+test("fidant submit never opens the menu, prints no link and refuses --print-links", () => {
   for (const input of [
     terminal,
     { ...terminal, stdoutTTY: false },
     { ...terminal, env: { CI: "1" } },
   ]) {
-    assert.deepEqual(linkOutput({ ...input, answer: true }), { output: "answer" });
+    assert.deepEqual(linkOutput({ ...input, submit: true }), { output: "submit" });
   }
-  assert.deepEqual(linkOutput({ ...piped, answer: true }), { problem: ANSWER_PRINTS });
+  assert.deepEqual(linkOutput({ ...piped, submit: true }), { problem: SUBMIT_PRINTS });
 });
 
 test("--print-links takes the names it can print as name<TAB>link lines", () => {

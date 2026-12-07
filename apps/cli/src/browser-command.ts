@@ -1,4 +1,4 @@
-// The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
+// The terminal side of `fidant browser`: hands one file to Fidant's send page in the
 // sender's own browser (handoff.ts, decisions 0040, 0042, 0052 and 0085), runs while the page
 // holds it and turns how the handoff ended into an exit code (decision 0057). Ctrl-C ends the
 // process, and with it the server and the page's hold, with 130. When the file had started to go

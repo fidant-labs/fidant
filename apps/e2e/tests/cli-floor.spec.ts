@@ -39,7 +39,7 @@ async function fileOnDisk(leaks: Leaks, canary: SeededRandom) {
 const stops = [
   { what: "a file with -y", args: [] as string[], yes: true, secret: false },
   { what: "a piped secret", args: [] as string[], yes: true, secret: true },
-  { what: "--browser", args: ["--browser", "--no-open"], yes: false, secret: false },
+  { what: "fidant browser", args: ["browser", "--no-open"], yes: false, secret: false },
 ];
 
 for (const { what, args, yes, secret } of stops) {

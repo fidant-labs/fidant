@@ -562,7 +562,7 @@ export function SendPage({
     }
   };
 
-  // A file handed over by the CLI (`fidant --browser <file>`, lib/local-file.ts). The token is
+  // A file handed over by the CLI (`fidant browser <file>`, lib/local-file.ts). The token is
   // single use, so it leaves the address at once.
   useEffect(() => {
     const handoff = text || preview || submitting ? undefined : parseHandoffFragment(location.hash);

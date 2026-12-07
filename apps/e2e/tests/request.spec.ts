@@ -26,7 +26,7 @@ import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
 // The Request a file page at /request (decisions 0063, 0074 and 0084) and the senders that submit to it:
-// the real CLI, `fidant --answer` (FID-645), the send page's "Submit to a request link" field and
+// the real CLI, `fidant submit` (FID-645), the send page's "Submit to a request link" field and
 // the request link's own page, /s/<link ID>, which is the send page in request mode.
 // The CLI is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
 // front of the stack (decision 0049): its floor check and every signaling frame both ways are
@@ -104,9 +104,9 @@ function fingerprintOf(cli: Cli): Promise<string> {
   });
 }
 
-test.describe("answering a request with the CLI", () => {
-  // --answer is new after 0.2.0, the newest release without it (decision 0076).
-  needsCliAfter("0.2.0");
+test.describe("submitting to a request with the CLI", () => {
+  // fidant submit is new after 0.5.0, the newest release without it (decision 0076).
+  needsCliAfter("0.5.0");
 
   /** The CLIs a test started and the names it passed, for the scan once each has exited. */
   const started: { cli: Cli; names: string[] }[] = [];
@@ -124,8 +124,8 @@ test.describe("answering a request with the CLI", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  /** Starts `fidant --answer <link at origin> --from <from> <file>` through the proxy at `origin`. */
-  async function answer(
+  /** Starts `fidant submit <link at origin> --from <from> <file>` through the proxy at `origin`. */
+  async function submit(
     proxy: { origin: string; cert: string },
     link: string,
     file: { name: string; bytes: Uint8Array },
@@ -136,13 +136,13 @@ test.describe("answering a request with the CLI", () => {
     const { pathname, hash } = new URL(link);
     const cli = startCli(proxy.origin, proxy.cert, path, {
       yes: false,
-      args: ["--answer", new URL(pathname + hash, proxy.origin).href, "--from", from],
+      args: ["submit", new URL(pathname + hash, proxy.origin).href, "--from", from],
     });
     started.push({ cli, names: [from] });
     return { cli, fingerprint: fingerprintOf(cli) };
   }
 
-  test("fidant --answer sends a file to the Request a file page", async ({
+  test("fidant submit sends a file to the Request a file page", async ({
     demo,
     leaks,
     canary,
@@ -158,7 +158,7 @@ test.describe("answering a request with the CLI", () => {
     await expect(result(page, NO_SENDER)).toBeVisible();
 
     const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
-    const job = await answer(proxy, link, file, from);
+    const job = await submit(proxy, link, file, from);
     const shown = await job.fingerprint;
 
     // The offer names the CLI's typed name, marked as not verified.
@@ -230,7 +230,7 @@ test.describe("answering a request with the CLI", () => {
 
     // CLI A is offered; its fingerprint matching shows the page pinned its key.
     const proxyA = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
-    const a = await answer(proxyA, link, file, from);
+    const a = await submit(proxyA, link, file, from);
     const fingerprintA = await a.fingerprint;
     await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
     await fingerprint(page).fill(fingerprintA);
@@ -244,7 +244,7 @@ test.describe("answering a request with the CLI", () => {
     const proxyB = await recordingProxy("cli-b", {
       sends: ["host", "relay", "refuse", "path"],
     });
-    const b = await answer(proxyB, link, file, from);
+    const b = await submit(proxyB, link, file, from);
     const fingerprintB = await b.fingerprint;
     expect(fingerprintB).not.toBe(fingerprintA);
     await expect(
@@ -301,7 +301,7 @@ test("the send page submits to the Request a file page", async ({
   const line = row.getByText("Key fingerprint:");
   await expect(line).toHaveText(/Key fingerprint: [A-Za-z0-9_-]{22}/);
   const shown = /Key fingerprint: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1];
-  // An answered request's link is the requester's own: nothing to copy, share or post.
+  // A submitted request's link is the requester's own: nothing to copy, share or post.
   await expect(sender.getByLabel("Link for Request 1", { exact: true })).toHaveCount(0);
   await expect(row.getByRole("button", { name: /Copy|Share|Post/ })).toHaveCount(0);
 
@@ -325,7 +325,7 @@ test("the send page submits to the Request a file page", async ({
   ).toEqual([]);
 });
 
-test("two quick answers to one request keep the one key the page sends", async ({
+test("two quick submissions to one request keep the one key the page sends", async ({
   demo,
   leaks,
   canary,

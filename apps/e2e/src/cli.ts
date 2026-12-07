@@ -90,12 +90,12 @@ export const cliLaunch = (argv: readonly string[]): [string, string[]] =>
   installed ? [installed, [...argv]] : [process.execPath, [main, ...argv]];
 
 /**
- * Starts `fidant --browser --no-open --origin <origin> <path>` (decision 0040) and resolves with
+ * Starts `fidant browser --no-open --origin <origin> <path>` (decision 0040) and resolves with
  * the address it prints, a promise of its exit and output, and its output so far.
  */
 export async function startHandoff(origin: string, path: string) {
   const child: ChildProcess = spawn(
-    ...cliLaunch(["--browser", "--no-open", "--origin", origin, path]),
+    ...cliLaunch(["browser", "--no-open", "--origin", origin, path]),
     { stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
@@ -122,7 +122,7 @@ export async function startHandoff(origin: string, path: string) {
 export interface CliOptions {
   /** Flags placed before `-y --print-links --origin <origin> <path>`, such as `--wait`. */
   args?: string[];
-  /** False leaves out `-y` and `--print-links`, as `--browser` needs. */
+  /** False leaves out `-y` and `--print-links`, as fidant browser needs. */
   yes?: boolean;
   /** Variables added to the CLI's environment, over the harness's own. */
   env?: Record<string, string>;

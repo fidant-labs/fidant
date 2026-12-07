@@ -5,7 +5,7 @@
 // ran out, as for Node's --process-timeout and GNU timeout(1).
 
 export const EXIT = {
-  /** Without the menu, every recipient's checksum matched; with --browser, the page took the file and then let go of it. */
+  /** Without the menu, every recipient's checksum matched; with fidant browser, the page took the file and then let go of it. */
   delivered: 0,
   /** Anything else that stops the CLI, a crash included. */
   error: 1,

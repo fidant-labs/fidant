@@ -1,4 +1,4 @@
-// The format of the handoff between the CLI (`fidant --browser <file>`, apps/cli) and the send
+// The format of the handoff between the CLI (`fidant browser <file>`, apps/cli) and the send
 // page (apps/web), in one place (decisions 0040 and 0042).
 //
 // The CLI serves one file on 127.0.0.1 and opens the send page with
