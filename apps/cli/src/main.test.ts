@@ -650,14 +650,15 @@ test("--answer refuses a link that isn't a request link for --origin, before the
   for (const [link, problem] of [
     ["", /fidant answer takes a request link/],
     [`https://127.0.0.1:9/r/${linkId}#${publicKey}`, /fidant answer takes a request link/],
-    [`https://127.0.0.1:9/a/${linkId}#${publicKey.slice(1)}`, /fidant answer takes a request link/],
+    [`https://127.0.0.1:9/a/${linkId}#${publicKey}`, /fidant answer takes a request link/],
+    [`https://127.0.0.1:9/s/${linkId}#${publicKey.slice(1)}`, /fidant answer takes a request link/],
     // Not an uncompressed point: its first byte isn't 0x04.
     [
-      `https://127.0.0.1:9/a/${linkId}#A${publicKey.slice(1)}`,
+      `https://127.0.0.1:9/s/${linkId}#A${publicKey.slice(1)}`,
       /fidant answer takes a request link/,
     ],
     // 65 bytes with a leading 0x04, but no point on P-256.
-    [`https://127.0.0.1:9/a/${linkId}#BA${"A".repeat(85)}`, /fidant answer takes a request link/],
+    [`https://127.0.0.1:9/s/${linkId}#BA${"A".repeat(85)}`, /fidant answer takes a request link/],
     [
       url.replace("127.0.0.1:9", "fidant.se"),
       /for https:\/\/fidant\.se, not https:\/\/127\.0\.0\.1:9: pass --origin https:\/\/fidant\.se/,

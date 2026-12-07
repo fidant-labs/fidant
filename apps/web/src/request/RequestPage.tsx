@@ -40,7 +40,7 @@ const PREVIEW_REQUEST: Request = {
   linkId: "preview",
   keys: {} as CryptoKeyPair,
   publicKey: "",
-  url: `https://fidant.se/a/preview#${"B".repeat(87)}`,
+  url: `https://fidant.se/s/preview#${"B".repeat(87)}`,
 };
 
 export function RequestPage({

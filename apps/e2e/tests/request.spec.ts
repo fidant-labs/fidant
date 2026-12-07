@@ -56,7 +56,7 @@ async function socketsClosed(observed: (name: string) => Observed): Promise<bool
 async function ask(page: Page): Promise<string> {
   await page.goto("/request");
   const shown = page.getByRole("status", { name: "Your request link" });
-  await expect(shown).toHaveText(/^https:\/\/.+\/a\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
+  await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
   await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
   return (await shown.textContent()) ?? "";
 }

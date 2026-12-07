@@ -1,4 +1,4 @@
-// Request links: `${origin}/a/${linkId}#${public key}` (docs/decisions/0063-send-from-ci.md).
+// Request links: `${origin}/s/${linkId}#${public key}` (docs/decisions/0063-send-from-ci.md).
 //
 // The recipient's page makes a non-extractable ECDH P-256 key pair and a link
 // ID, and shows the request link. Its fragment holds only the page's public
@@ -69,14 +69,14 @@ export async function createRequest(origin: string): Promise<Request> {
   const linkId = createLinkId();
   const keys = await createRequestKeyPair();
   const publicKey = await encodePublicKey(keys);
-  return { linkId, keys, publicKey, url: `${origin}/a/${linkId}#${publicKey}` };
+  return { linkId, keys, publicKey, url: `${origin}/s/${linkId}#${publicKey}` };
 }
 
 /** A request link as the job reads it: its origin, the request's link ID and the page's public key. */
 export type RequestLink = { origin: string; linkId: string; publicKey: string; url: string };
 
 /**
- * Reads a pasted or typed request link (`<origin>/a/<linkId>#<public key>`), trimmed. Returns
+ * Reads a pasted or typed request link (`<origin>/s/<linkId>#<public key>`), trimmed. Returns
  * undefined unless it is exactly that, with no user, password or query. The caller compares
  * `origin` with its own, so a link for another origin can get its own message.
  */
@@ -152,7 +152,7 @@ function decodeLinkId(linkId: unknown): Uint8Array<ArrayBuffer> | undefined {
 }
 
 /**
- * Reads the link ID and public key from a request page location (`/a/<linkId>` plus
+ * Reads the link ID and public key from a request link's location (`/s/<linkId>` plus
  * `#<public key>`). Returns undefined if either is malformed. Whether the key is a point on the
  * curve is checked when a secret is derived from it.
  */
@@ -160,7 +160,7 @@ export function parseRequestLocation(location: {
   pathname: string;
   hash: string;
 }): { linkId: string; publicKey: string } | undefined {
-  const match = /^\/a\/([^/]+)\/?$/.exec(location.pathname);
+  const match = /^\/s\/([^/]+)\/?$/.exec(location.pathname);
   const linkId = match?.[1];
   if (!linkId || !decodeLinkId(linkId)) {
     return undefined;

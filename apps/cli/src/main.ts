@@ -152,7 +152,7 @@ ${documentation}`,
   answer: `${synopses.answer}
 
 Sends the file, or a secret text, to the page that made the request link
-(https://fidant.se/a/...), with no menu and no link printed. Prints the
+(https://fidant.se/s/...), with no menu and no link printed. Prints the
 key fingerprint on stderr, for the requester to paste into their page.
 
 Options:
@@ -355,7 +355,7 @@ if (values.answer !== undefined) {
   }
   if (!request) {
     usageError(
-      "fidant answer takes a request link as the request page shows it, like https://fidant.se/a/<id>#<key>.",
+      "fidant answer takes a request link as the request page shows it, like https://fidant.se/s/<id>#<key>.",
     );
   }
   if (request.origin !== origin) {
