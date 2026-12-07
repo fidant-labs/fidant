@@ -67,7 +67,7 @@ import {
   update,
 } from "./sender-state.ts";
 import { REHOST_AFTER_MS, type SignalingClient } from "./signaling-client.ts";
-import { MAX_TEXT_BYTES, textFitsOneChunk } from "./text-secret.ts";
+import { textFitsOneChunk } from "./text-secret.ts";
 
 /** What a sender can do beyond the plain transfer. */
 export const ALL_CAPABILITIES = [
@@ -128,8 +128,16 @@ export const MESSAGE_CAPABILITY = {
 /** Whether our relay may carry a transfer: never, only once the direct route stalled, or from the start. */
 export type RelayPolicy = "refused" | "on-stall" | "allowed";
 
-/** What the recipients get: the file, a promise of its SHA-256, and the sender's own name for META. */
-export type SenderPayload = { file: FileSource; sha256: Promise<Uint8Array>; from: string };
+/**
+ * What the recipients get: the file, a promise of its SHA-256, and the sender's own name for META.
+ * A secret text sets `minChunkBytes: MAX_TEXT_BYTES`, so it goes in one chunk or not at all.
+ */
+export type SenderPayload = {
+  file: FileSource;
+  sha256: Promise<Uint8Array>;
+  from: string;
+  minChunkBytes?: number;
+};
 
 /**
  * What happened, for a caller that shows it. Never a key, a token, a file name or content. A
@@ -160,14 +168,12 @@ export type SenderControllerOptions = {
   signaling: SignalingClient;
   /** Like https://fidant.se. Links are built on it. */
   origin: string;
-  /** Whether the payload is a secret text, sent as the page sends one. */
-  text: boolean;
   /** The payload, read when a channel opens. Without one the attempt ends as a drop. */
   payload(): SenderPayload | undefined;
   /**
    * For a request link (`add` with `request`): called with the requester's FORM fields once they
    * arrive, in place of `payload()`, and resolves with what answers them. A text answer sets
-   * `minChunkBytes: MAX_TEXT_BYTES` itself, since `text` doesn't apply. `signal` aborts when the
+   * `minChunkBytes: MAX_TEXT_BYTES` itself. `signal` aborts when the
    * attempt ends. A FORM with a field kind this release doesn't know fails the recipient with
    * SENDER_OUTDATED. Without it a request link is sent `payload()` as any other.
    */
@@ -256,7 +262,7 @@ type Connection = {
 };
 
 export function createSenderController(options: SenderControllerOptions): SenderController {
-  const { signaling, origin, text, asks } = options;
+  const { signaling, origin, asks } = options;
   let relay = options.relay;
   const restarts = options.capabilities.includes("restarts");
   const mails = options.capabilities.includes("email");
@@ -448,8 +454,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
         // Judged by the longest text, so a refusal says nothing about this text's length, and
         // nothing is sent, not even INIT. With the check on, sendFile refuses after both
         // confirmed instead (`too-small`), so a link's holder can't tell a secret from a file
-        // before that. A form decides the payload, so `text` doesn't apply to it.
-        if (!onForm && text && !info.check && !textFitsOneChunk(info.maxMessageSize)) {
+        // before that. A form decides the payload, so this doesn't apply to it.
+        const payload = onForm ? undefined : options.payload();
+        if (
+          payload?.minChunkBytes !== undefined &&
+          !info.check &&
+          !textFitsOneChunk(info.maxMessageSize)
+        ) {
           // Report the path first, as for a receipt: without the menu the run closes the
           // signaling socket right after this refusal, which would cut the `path` message off.
           // Only while this connection is still the link's: a join again can have started a new
@@ -462,14 +473,13 @@ export function createSenderController(options: SenderControllerOptions): Sender
           return;
         }
         dispatch({ type: "channel-open", linkId });
-        const payload = onForm ? undefined : options.payload();
         const answer = onForm
           ? { form: (fields: Field[], signal: AbortSignal) => onForm(linkId, fields, signal) }
           : payload && {
               file: payload.file,
               from: payload.from,
               sha256: payload.sha256,
-              ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+              ...(payload.minChunkBytes !== undefined && { minChunkBytes: payload.minChunkBytes }),
             };
         if (!answer) {
           dispatch({ type: "dropped", linkId });

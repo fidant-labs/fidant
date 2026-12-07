@@ -302,7 +302,9 @@ export function SendPage({
   const senderRef = useRef<SenderState>(initialSenderState);
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
-  const fileRef = useRef<{ file: FileSource; sha256: Promise<Uint8Array> } | undefined>(undefined);
+  const fileRef = useRef<
+    { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number } | undefined
+  >(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   // None while a dev preview is set: the page then connects to nothing.
   const controllerRef = useRef<SenderController | undefined>(undefined);
@@ -444,7 +446,6 @@ export function SendPage({
         },
       }),
       origin: location.origin,
-      text,
       payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
       // A request's form (decision 0107). The page's own request waits for Submit; a pasted one
       // goes only to a one-field form of this page's kind, and is removed otherwise.
@@ -453,11 +454,7 @@ export function SendPage({
           const only = singleField(fields);
           const payload = fileRef.current;
           if (payload && only && (only.kind === "text") === text) {
-            return {
-              ...payload,
-              from: fromRef.current,
-              ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
-            };
+            return { ...payload, from: fromRef.current };
           }
           controllerRef.current?.remove(linkId);
           setRequestError("otherKind");
@@ -572,7 +569,7 @@ export function SendPage({
     hashAbortRef.current = controller;
     const sha256 = hashFile(chosen, controller.signal);
     // Hashed once; every recipient's transfer awaits the same promise.
-    fileRef.current = { file: chosen, sha256 };
+    fileRef.current = { file: chosen, sha256, ...(text && { minChunkBytes: MAX_TEXT_BYTES }) };
     setHash({ status: "preparing" });
     sha256.then(
       (digest) => {
@@ -864,11 +861,7 @@ export function SendPage({
     armSound();
     submittedRef.current = true;
     setSubmitted(true);
-    answerRef.current.resolve({
-      ...payload,
-      from: fromRef.current,
-      ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
-    });
+    answerRef.current.resolve({ ...payload, from: fromRef.current });
     setCue({ kind: "links" });
     requestAnimationFrame(goToLinks);
   };
