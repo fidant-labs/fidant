@@ -179,7 +179,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
+            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig, eller någon av sidorna Integritet, Om Fidant, Villkor, Säkerhet och Appar eller sidan om Slack inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Sidorna Integritet, Om Fidant, Villkor, Säkerhet, Appar och Slack delar en text, så den ser att du öppnade någon av dem, inte vilken. Sidorna som skickar, ber om och tar emot en fil delar också en text, så den texten visar inte vilken av dem du öppnade, men varje sidas eget skript gör det. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
           ],
           [
             "",

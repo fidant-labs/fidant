@@ -1,7 +1,8 @@
 // English text of /how's technical detail, which only those pages load, with the docs pages' own
 // text (how). The CLI's /how/cli text is in cli-en.ts, the /how/traces explorer's in
 // traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/risks table's in
-// protect-en.ts, each loaded by its page alone. The rest is in site-en.ts.
+// protect-en.ts, each loaded by its page alone. The rest is in site-en.ts, site-transfer-en.ts
+// and site-info-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
 import type { Section } from "./site-en.ts";
@@ -660,7 +661,7 @@ export const en = {
         },
         connecting: {
           title: "Connecting the browsers",
-          lede: "How our server pairs the two pages, why it can't read or change their setup messages, how the safety number works, and what happens when a connection drops.",
+          lede: "How our server pairs the two pages, what it sees of their setup messages, how the safety number works, and what happens when a connection drops.",
         },
         recipients: {
           title: "Links and recipients",

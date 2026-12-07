@@ -1,5 +1,5 @@
 // Swedish text of /how's technical detail, which only those pages load (cli-sv.ts, traces-sv.ts, glossary-sv.ts and protect-sv.ts hold the parts of /how/cli, /how/traces, /how/tech and /how/risks). The rest is in
-// site-sv.ts.
+// site-sv.ts, site-transfer-sv.ts and site-info-sv.ts.
 // Same keys as en.ts.
 
 import type { Technical } from "./en.ts";
@@ -655,7 +655,7 @@ export const sv: { technical: Technical } = {
         },
         connecting: {
           title: "Så kopplas webbläsarna ihop",
-          lede: "Hur vår server kopplar ihop de två sidorna, varför den inte kan läsa eller ändra deras meddelanden, hur kontrollnumret fungerar och vad som händer när en anslutning bryts.",
+          lede: "Hur vår server kopplar ihop de två sidorna, vad den ser av deras meddelanden, hur kontrollnumret fungerar och vad som händer när en anslutning bryts.",
         },
         recipients: {
           title: "Länkar och mottagare",

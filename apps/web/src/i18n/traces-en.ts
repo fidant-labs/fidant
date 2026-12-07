@@ -185,7 +185,7 @@ export const traces = {
           ],
           [
             "",
-            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, one of its pages about the CLI, the traces, the word list or what protects you inside the app, when either of you switches language, and which language the recipient's page shows. Its script requests don't show whether you send a file or a secret: both modes use one script.",
+            "Each page fetches its scripts from it the first time it needs them, so it also sees when you first open the send page, How it works, one of its pages about the CLI, the traces, the word list or what protects you, or one of the privacy, about, terms, security and apps pages or the page about Slack inside the app, when either of you switches language, and which language the recipient's page shows. Those privacy, about, terms, security, apps and Slack pages share one text, so it sees that you opened one of them, not which. The pages that send, request and receive a file share one text too, so that text doesn't show which of them you opened, though each page's own script does. Its script requests don't show whether you send a file or a secret: both modes use one script.",
           ],
           [
             "",

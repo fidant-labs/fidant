@@ -898,13 +898,13 @@ export async function choose(page: Page, menu: string, option: string): Promise<
   await expect(page.getByRole("menu")).toBeHidden();
 }
 
-/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text, "en" for /how's, "traces-en", "cli-en", "glossary-en" and "protect-en" for the text of one /how page, "SendPage", "ReceivePage", "HowPage". */
+/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text every page loads, "site-transfer-en" and "site-info-en" for the transfer and info pages' part of it, "en" for /how's, "traces-en", "cli-en", "glossary-en" and "protect-en" for the text of one /how page, "SendPage", "ReceivePage", "HowPage". */
 export function ownScripts(page: Page): string[] {
   const seen: string[] = [];
   page.on("request", (request) => {
     const name = /^\/assets\/(.+)-[\w-]{8}\.js$/.exec(new URL(request.url()).pathname)?.[1] ?? "";
     if (
-      /^(site-en|site-sv|en|sv|cli-en|cli-sv|traces-en|traces-sv|glossary-en|glossary-sv|protect-en|protect-sv|SendPage|ReceivePage|HowPage)$/.test(
+      /^(site-en|site-sv|site-transfer-en|site-transfer-sv|site-info-en|site-info-sv|en|sv|cli-en|cli-sv|traces-en|traces-sv|glossary-en|glossary-sv|protect-en|protect-sv|SendPage|ReceivePage|HowPage)$/.test(
         name,
       )
     ) {
