@@ -944,12 +944,18 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await expect(sender.getByRole("heading", { level: 1, name: "Skicka in en fil" })).toBeVisible();
   await fits(sender, "/s/ in Swedish with its field");
 
-  // A connected sender moves the requester's last step on to receiving, in both languages.
-  await expect(page.getByText("Steg 4 av 4")).toBeAttached();
+  // A connected sender leaves the requester waiting on step 3; its offer moves it on to step 4.
+  await expect(page.getByText("Steg 3 av 4")).toBeAttached();
   await fits(page, "/sv/be-om with a sender");
+  await choose(sender, "Språk", "English");
+  await chooseFor(sender, label, makeFile(leaks, canary, 1_000));
+  await sender.getByLabel("Your name").fill(makeName(leaks, canary, "Anna"));
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByText("Steg 4 av 4")).toBeAttached();
+  await fits(page, "/sv/be-om with an offer");
   await choose(page, "Språk", "English");
   await expect(page.getByText("Step 4 of 4")).toBeAttached();
-  await fits(page, "/request with a sender");
+  await fits(page, "/request with an offer");
 });
 
 harness("a request link's page waits for the requester's form", async ({ actor, baseURL }) => {

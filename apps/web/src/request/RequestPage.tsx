@@ -43,7 +43,7 @@ const caption = "text-[0.9rem] text-muted-foreground";
 const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
 const stepSection = "mt-12 scroll-mt-16 border-t border-border pt-8";
 const stepHeading = "m-0 text-[1.75rem] font-bold";
-/** The last step: tall enough to the page's end that it can scroll to the top, as on the send page. */
+/** The last step's height on the send page, so the two pages end alike. */
 const lastStep = "min-h-[calc(100dvh-4rem)]";
 /** The emerald of a match, at 4.5:1 or more on the page in both themes, as the receive page's done line. */
 const matchColor = "text-emerald-700 dark:text-emerald-400";
@@ -205,7 +205,8 @@ export function RequestPage({
 
   const resultText = result === "empty" || checking ? "" : a.fingerprint.results[result];
   // The send page's steps (FID-757): build the request, get the link, wait, receive. Waiting and
-  // receiving share one section, the receive page's, whose label moves on once a sender connects.
+  // receiving share one section, the receive page's, whose label reads step 4 while the receive page
+  // is "active": showing an offer or receiving it, and after.
   const step = (n: number) => t.send.step(n, 4);
   return (
     <Page tall>
@@ -287,8 +288,8 @@ export function RequestPage({
         </section>
       )}
       {request && (
-        <section class={`${stepSection} ${lastStep}`} aria-label={step(senderKey ? 4 : 3)}>
-          <p class={stepLabel}>{step(senderKey ? 4 : 3)}</p>
+        <section class={`${stepSection} ${lastStep}`}>
+          <p class={stepLabel}>{step(status === "idle" ? 3 : 4)}</p>
           <ReceivePage
             key={count}
             request={request}
