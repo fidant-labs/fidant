@@ -10,6 +10,8 @@ import { pickLanguage } from "./language.ts";
 import { protect as enProtect } from "./protect-en.ts";
 import { protect as svProtect } from "./protect-sv.ts";
 import { en } from "./site-en.ts";
+import { info as enInfo } from "./site-info-en.ts";
+import { info as svInfo } from "./site-info-sv.ts";
 import { sv } from "./site-sv.ts";
 import { transfer as enTransfer } from "./site-transfer-en.ts";
 import { transfer as svTransfer } from "./site-transfer-sv.ts";
@@ -29,15 +31,14 @@ function shape(value: unknown, path = ""): string[] {
 
 test("Swedish and English have the same keys", () => {
   assert.deepEqual(
-    shape({ ...sv, ...svTransfer, ...svHow }).sort(),
-    shape({ ...en, ...enTransfer, ...enHow }).sort(),
+    shape({ ...sv, ...svTransfer, ...svInfo, ...svHow }).sort(),
+    shape({ ...en, ...enTransfer, ...enInfo, ...enHow }).sort(),
   );
 });
 
-test("the transfer pages' text has no key of the text every page loads", () => {
-  for (const key of Object.keys(enTransfer)) {
-    assert.ok(!(key in en), key);
-  }
+test("the text every page loads, the transfer pages' and the info pages' share no key", () => {
+  const keys = [en, enTransfer, enInfo].flatMap((text) => Object.keys(text));
+  assert.equal(new Set(keys).size, keys.length);
 });
 
 test("the glossary and the protection table have the same words in both languages", () => {
@@ -78,13 +79,20 @@ test("index.html's noscript text is the English noscript message", () => {
 test("the public pages don't mention emailed links", () => {
   const banned =
     /emailed|we email|us to email|emails it|email the link|mailbox|our mail service|mejlad|mejlar|mejla länk|email or code|mejl eller en kod|emailed codes|mejlade koder|vår mejltjänst|inkorg|brevlåd/i;
-  for (const [messages, { technical }, cli, traces, glossary] of [
-    [en, enHow, enCli, enTraces, { enGlossary, enProtect }],
-    [sv, svHow, svCli, svTraces, { svGlossary, svProtect }],
+  for (const [
+    { landing, serverFacts },
+    { terms, security, privacy },
+    { technical },
+    cli,
+    traces,
+    glossary,
+  ] of [
+    [en, enInfo, enHow, enCli, enTraces, { enGlossary, enProtect }],
+    [sv, svInfo, svHow, svCli, svTraces, { svGlossary, svProtect }],
   ] as const) {
-    const { landing, terms, security, privacy } = messages;
     const text = JSON.stringify({
       landing,
+      serverFacts,
       terms,
       security,
       technical,
@@ -114,12 +122,12 @@ test("the /how/cli text names the CLI's requests and options", () => {
 test("the web text describes the web app, not the CLI", () => {
   const banned =
     /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/cli\.json|\/signals\.json/i;
-  for (const [messages, transfer, { technical }, traces, glossary] of [
-    [en, enTransfer, enHow, enTraces, { enGlossary, enProtect }],
-    [sv, svTransfer, svHow, svTraces, { svGlossary, svProtect }],
+  for (const [site, transfer, info, { technical }, traces, glossary] of [
+    [en, enTransfer, enInfo, enHow, enTraces, { enGlossary, enProtect }],
+    [sv, svTransfer, svInfo, svHow, svTraces, { svGlossary, svProtect }],
   ] as const) {
-    const { cli: _page, ...site } = messages;
-    assert.doesNotMatch(JSON.stringify({ site, transfer }), banned);
+    const { cli: _page, ...pages } = info;
+    assert.doesNotMatch(JSON.stringify({ site, transfer, pages }), banned);
     assert.doesNotMatch(JSON.stringify({ technical, traces, glossary }), banned);
   }
 });

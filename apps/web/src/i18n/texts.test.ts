@@ -3,6 +3,7 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { en as enHow } from "./en.ts";
 import { en } from "./site-en.ts";
+import { info as enInfo } from "./site-info-en.ts";
 import { sv } from "./site-sv.ts";
 import { transfer as enTransfer } from "./site-transfer-en.ts";
 import { transfer as svTransfer } from "./site-transfer-sv.ts";
@@ -205,4 +206,17 @@ test("the transfer pages' text that loads before the language's joins it", async
   await texts.loadSiteParts("sv", ["transfer"]);
   await texts.loadLanguage("sv");
   assert.equal(texts.siteText("sv").secret, svTransfer.secret);
+});
+
+test("the info pages' text joins the same text as the transfer pages', and only it", async () => {
+  const texts = await fresh();
+  await texts.loadLanguage("en");
+  const text = texts.siteText("en");
+  await texts.loadSiteParts("en", ["info"]);
+  assert.equal(texts.siteText("en"), text);
+  assert.equal(text.privacy, enInfo.privacy);
+  assert.equal(Object.hasOwn(text, "send"), false);
+  await texts.loadSiteParts("en", ["transfer"]);
+  assert.equal(text.slack, enInfo.slack);
+  assert.ok(Object.hasOwn(text, "send"));
 });

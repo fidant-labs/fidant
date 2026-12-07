@@ -188,7 +188,7 @@ const pages: {
 
 /** Loads the code of a route's page, if the main script doesn't hold it, and its text that not every page loads. Without a path, all of that text. */
 export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<void> {
-  // The send, request, receive and submit pages' text comes only with them.
+  // The transfer pages' and the info pages' text come only with them (siteParts).
   await Promise.all([
     loadSiteParts(lang, path === "" ? undefined : siteParts(path)),
     loadCode(route, lang, path),

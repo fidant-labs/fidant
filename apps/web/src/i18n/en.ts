@@ -1,7 +1,8 @@
 // English text of /how's technical detail, which only those pages load, with the docs pages' own
 // text (how). The CLI's /how/cli text is in cli-en.ts, the /how/traces explorer's in
 // traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/risks table's in
-// protect-en.ts, each loaded by its page alone. The rest is in site-en.ts and site-transfer-en.ts.
+// protect-en.ts, each loaded by its page alone. The rest is in site-en.ts, site-transfer-en.ts
+// and site-info-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
 import type { Section } from "./site-en.ts";

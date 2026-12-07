@@ -41,16 +41,22 @@ export function technicalParts(path: string): TechnicalPart[] {
 }
 
 /** The parts of the site text that only some pages load, each in its own file (`i18n/site-<part>-<lang>.ts`). */
-export const SITE_PARTS = ["transfer"] as const;
+export const SITE_PARTS = ["transfer", "info"] as const;
 export type SitePart = (typeof SITE_PARTS)[number];
 
 /**
  * The parts of the site text a page needs besides the text every page loads, by English path.
- * The send (a file or a secret), request, receive and submit pages share one part, so fetching it
- * doesn't tell which of them opened.
+ * The send (a file or a secret), request, receive and submit pages share one part, and the privacy,
+ * about, terms, security and apps pages another, which /how/slack needs too for the Slack app's
+ * text, so fetching a part doesn't tell which of its pages opened.
  */
 export function siteParts(path: string): SitePart[] {
-  return /^\/(send|request)(\/|$)|^\/[rs]\//.test(path) ? ["transfer"] : [];
+  if (/^\/(send|request)(\/|$)|^\/[rs]\//.test(path)) {
+    return ["transfer"];
+  }
+  return /^\/(privacy|about|terms|security|apps)(\/|$)|^\/how\/slack\/?$/.test(path)
+    ? ["info"]
+    : [];
 }
 
 export function sitemap(urls: readonly string[]): string {

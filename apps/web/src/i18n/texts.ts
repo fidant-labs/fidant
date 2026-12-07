@@ -1,6 +1,6 @@
 // Each language's text, loaded when the page first needs it, so a visitor downloads only the
-// language the page shows, the transfer pages' text only with them, and the technical text only
-// with /how and the pages under it.
+// language the page shows, the transfer pages' and the info pages' text only with them, and the
+// technical text only with /how and the pages under it.
 
 import { SITE_PARTS, type SitePart, type TechnicalPart } from "../site-files.ts";
 import type { CliText } from "./cli-en.ts";
@@ -9,6 +9,7 @@ import type { GlossaryText } from "./glossary-en.ts";
 import type { Lang } from "./language.ts";
 import type { ProtectText } from "./protect-en.ts";
 import type { Messages } from "./site-en.ts";
+import type { InfoText } from "./site-info-en.ts";
 import type { TransferText } from "./site-transfer-en.ts";
 import type { TracesText } from "./traces-en.ts";
 
@@ -24,9 +25,11 @@ type PartTexts = {
   glossary: GlossaryText;
   protect: ProtectText;
   transfer: TransferText;
+  info: InfoText;
 };
 const partTexts: { [P in Part]: Partial<Record<Lang, PartTexts[P]>> } = {
   transfer: {},
+  info: {},
   cli: {},
   traces: {},
   glossary: {},
@@ -38,6 +41,10 @@ const partLoaders: { [P in Part]: (lang: Lang) => Promise<PartTexts[P]> } = {
     lang === "sv"
       ? (await import("./site-transfer-sv.ts")).transfer
       : (await import("./site-transfer-en.ts")).transfer,
+  info: async (lang) =>
+    lang === "sv"
+      ? (await import("./site-info-sv.ts")).info
+      : (await import("./site-info-en.ts")).info,
   cli: async (lang) =>
     lang === "sv" ? (await import("./cli-sv.ts")).cli : (await import("./cli-en.ts")).cli,
   traces: async (lang) =>

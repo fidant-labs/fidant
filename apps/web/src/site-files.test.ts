@@ -140,9 +140,33 @@ test("the send, request, receive and submit pages, and no other page, load the t
     "/sendx",
     "/requests",
     "/r",
-    "/about",
     "/404",
   ]) {
+    assert.deepEqual(siteParts(path), [], path);
+  }
+});
+
+test("the privacy, about, terms, security and apps pages and /how/slack, and no other page, load the info text", () => {
+  for (const path of [
+    "/privacy",
+    "/about",
+    "/terms",
+    "/security",
+    "/apps",
+    "/apps/cli",
+    "/apps/slack",
+    "/apps/slack/installed",
+    "/apps/slack/not-installed",
+    "/how/slack",
+    "/how/slack/",
+    barePath("/sv/sakerhet"),
+  ]) {
+    assert.deepEqual(siteParts(path), ["info"], path);
+  }
+});
+
+test("a page with no site part of its own loads none", () => {
+  for (const path of ["/", "/how", "/how/traces", "/how/cli", "/how/slackx", "/aboutx", "/404"]) {
     assert.deepEqual(siteParts(path), [], path);
   }
 });
