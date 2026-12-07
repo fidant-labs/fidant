@@ -658,12 +658,14 @@ export const transfer: TransferText = {
       request: "Skicka in till en förfrågan",
     },
     lede: (kind) =>
-      `Någon har bett dig om det här med en förfrågningslänk. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
+      `Någon har bett dig om det här med en förfrågningslänk. ${kind === "several" ? "Allt du fyller i går krypterat" : `${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad`} från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
     script: "Från ett skript eller ett CI-jobb använder du",
     cardName: "Förfrågan",
     fromHint: "Visas för den som bad om det.",
     waiting: "Väntar på sidan hos den som bad om det…",
     outdated: "Förfrågan behöver en nyare version av sidan. Ladda om sidan för att fylla i den.",
+    tooBig:
+      "Tillsammans är det här för stort för att kunna skickas. Fidant skickar upp till 4 PiB.",
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
     submit: "Skicka in",

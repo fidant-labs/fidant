@@ -709,14 +709,16 @@ export const transfer = {
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
   submit: {
     title: { file: "Submit a file", secret: "Submit a secret", request: "Submit to a request" },
-    lede: (kind: Kind) =>
-      `Someone asked you for this with a request link. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
+    /** "several": a form of several fields (decision 0108). */
+    lede: (kind: Kind | "several") =>
+      `Someone asked you for this with a request link. ${kind === "several" ? "Everything you fill in" : items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
     script: "From a script or a CI job, use",
     /** The card's name: a request has one recipient, so it needs no number. */
     cardName: "Request",
     fromHint: "Shown to the person who asked.",
     waiting: "Waiting for the requester's page…",
     outdated: "This request needs a newer version of this page. Reload the page to fill it in.",
+    tooBig: "Together these are too big to send. Fidant sends up to 4 PiB.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     submit: "Submit",
