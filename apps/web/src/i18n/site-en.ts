@@ -840,6 +840,28 @@ export const en = {
     },
     used: "This request link has been used. To get another file, make a new link.",
     askAgain: "Request another file",
+    /** Step 1: the form the request asks for (decision 0107). */
+    form: {
+      heading: "What to ask for",
+      hint: "Add what the sender should send you, a file or a text, and give it a label they will see.",
+      add: "Add a field",
+      kinds: { file: "File", text: "Text" },
+      label: "Label",
+      labelHint: {
+        file: "Shown to the sender, for example Signed contract.",
+        text: "Shown to the sender, for example API key.",
+      },
+      labelError: {
+        missing: "Give the field a label.",
+        unsafe:
+          "The label contains characters that can't be sent, or three or more spaces in a row. Remove them.",
+      },
+      remove: "Remove",
+      full: "A request asks for one field for now.",
+      create: "Create link",
+      needField: "Add a field to create the link.",
+      needLabel: "Give the field a label to create the link.",
+    },
   },
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
   submit: {

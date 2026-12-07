@@ -36,6 +36,7 @@ export const ICONS = {
   download: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
   send: <path d="M21 3 10 14M21 3l-6.5 18-4.5-7-7-4.5z" />,
   arrow: <path d="M5 12h14m-6-6 6 6-6 6" />,
+  plus: <path d="M12 5v14M5 12h14" />,
   languages: <path d="m5 8 6 6m-7 0 6-6 2-3M2 5h12M7 2h1m14 20-5-10-5 10m2-4h6" />,
   sun: (
     <>

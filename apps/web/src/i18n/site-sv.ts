@@ -790,6 +790,27 @@ export const sv: Messages = {
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
     askAgain: "Be om en fil till",
+    form: {
+      heading: "Vad du ber om",
+      hint: "Lägg till det avsändaren ska skicka dig, en fil eller en text, och ge det en etikett som avsändaren ser.",
+      add: "Lägg till ett fält",
+      kinds: { file: "Fil", text: "Text" },
+      label: "Etikett",
+      labelHint: {
+        file: "Visas för avsändaren, till exempel Påskrivet avtal.",
+        text: "Visas för avsändaren, till exempel API-nyckel.",
+      },
+      labelError: {
+        missing: "Ge fältet en etikett.",
+        unsafe:
+          "Etiketten innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem.",
+      },
+      remove: "Ta bort",
+      full: "En förfrågan ber om ett fält än så länge.",
+      create: "Skapa länk",
+      needField: "Lägg till ett fält för att skapa länken.",
+      needLabel: "Ge fältet en etikett för att skapa länken.",
+    },
   },
   /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */
   submit: {
