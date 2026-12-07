@@ -74,7 +74,7 @@ function Terms({
 export function LandingPage() {
   const { t } = useI18n();
   const l = t.landing;
-  const p = t.privacy;
+  const p = t.serverFacts;
   return (
     <main class="mx-auto max-w-4xl px-4 pt-32 pb-20 lg:pt-40">
       <h1 class={`${display} max-w-3xl text-[2.6rem] leading-[1.05] sm:text-[4rem]`}>{l.title}</h1>

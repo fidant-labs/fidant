@@ -1,5 +1,6 @@
 // /how/slack: how the Slack app works, one of the docs pages (DocsLayout). /apps/slack is its short
-// page. The text lives in i18n/site-en.ts and i18n/site-sv.ts under slack.
+// page. The text lives in i18n/site-info-en.ts and i18n/site-info-sv.ts under slack, apart from
+// what Slack and we see, under serverFacts.slack in i18n/site-en.ts and i18n/site-sv.ts.
 
 import { DocsLayout } from "../how/DocsLayout.tsx";
 import { FullText } from "../how/steps.tsx";
@@ -52,7 +53,7 @@ export function SlackDocs() {
           <h2 class={h2} id="sees-heading">
             {s.seesHeading}
           </h2>
-          <Facts rows={s.sees} />
+          <Facts rows={t.serverFacts.slack} />
         </section>
         <section id="add" class={section} aria-labelledby="add-heading">
           <h2 class={h2} id="add-heading">

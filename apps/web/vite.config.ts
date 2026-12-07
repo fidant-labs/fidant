@@ -12,6 +12,7 @@ import {
   llmsTxt,
   pageUrl,
   sitemap,
+  siteParts,
   technicalParts,
   UNLISTED,
   usesTechnicalText,
@@ -145,6 +146,7 @@ export default defineConfig({
                     : [];
               const text = [
                 `i18n/site-${lang}.ts`,
+                ...siteParts(path).map((part) => `i18n/site-${part}-${lang}.ts`),
                 ...(usesTechnicalText(path)
                   ? [
                       `i18n/${lang}.ts`,
