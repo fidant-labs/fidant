@@ -139,6 +139,7 @@
 
 import { type CodeResult, isLinkId, type JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
+import { type BundleItem, readBundle } from "@fidant/transfer/bundle";
 import { type Field, singleField } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES, parseRecipientLocation } from "@fidant/transfer/link";
@@ -252,24 +253,37 @@ const stage = "flex min-h-24 flex-col justify-center sm:min-h-20";
  * The offered file, the same box on every step from the offer to done, as the send page keeps its
  * file box: its name and type on top, and under them whatever belongs to it right now.
  */
-function FileBox({ offer, children }: { offer: Offer; children: ComponentChildren }) {
+function FileBox({
+  offer,
+  head,
+  children,
+}: {
+  offer: Offer;
+  /** In place of the file's name and type: a bundle's labels, or nothing once its items show. */
+  head?: ComponentChildren;
+  children: ComponentChildren;
+}) {
   const { t, lang } = useI18n();
   return (
     <div class={`${fileBox} flex flex-col gap-4`}>
-      {!offer.text && (
-        <div class="flex min-w-0 items-center gap-3">
-          <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-          <div class="min-w-0">
-            <h2 class="m-0 text-base font-semibold wrap-anywhere">{offer.name}</h2>
-            <p class="m-0 flex flex-wrap gap-x-1.5 text-muted-foreground">
-              <span>{formatBytes(offer.size, lang)}</span>
-              <span aria-hidden="true">·</span>
-              <span class="wrap-anywhere">{offer.type || t.common.typeMissing}</span>
-            </p>
-          </div>
-        </div>
-      )}
-      <div class={`${stage} ${offer.text ? "" : "border-t border-border pt-4"}`}>{children}</div>
+      {head !== undefined
+        ? head
+        : !offer.text && (
+            <div class="flex min-w-0 items-center gap-3">
+              <Icon name="file" class="size-8 flex-none text-muted-foreground" />
+              <div class="min-w-0">
+                <h2 class="m-0 text-base font-semibold wrap-anywhere">{offer.name}</h2>
+                <p class="m-0 flex flex-wrap gap-x-1.5 text-muted-foreground">
+                  <span>{formatBytes(offer.size, lang)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span class="wrap-anywhere">{offer.type || t.common.typeMissing}</span>
+                </p>
+              </div>
+            </div>
+          )}
+      <div class={`${stage} ${offer.text || head === false ? "" : "border-t border-border pt-4"}`}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -319,7 +333,14 @@ export type View =
   | { s: "refused"; problem: ProblemKey; text?: boolean }
   | { s: "offer"; offer: Offer }
   | { s: "receiving"; offer: Offer; bytes: number; left?: number | undefined }
-  | { s: "done"; offer: Offer; blob: Blob | undefined; sha256: string }
+  | {
+      s: "done";
+      offer: Offer;
+      blob: Blob | undefined;
+      sha256: string;
+      /** A bundle's items, each under its field's label (decision 0108). */
+      items?: BundleItem[];
+    }
   | { s: "declined"; text: boolean }
   | { s: "failed"; problem: ProblemKey; text?: boolean };
 
@@ -450,6 +471,8 @@ export function ReceivePage({
   const { t, lang } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
   const Heading = request ? "h2" : "h1";
+  // A form of several fields is answered by a bundle, held in memory and listed item by item (decision 0108).
+  const bundle = request !== undefined && request.fields.length > 1;
   const headingClass = request ? subHeading : "";
   const problemFor = (view: { problem: ProblemKey; text?: boolean }): ProblemText => {
     const problems: Record<ProblemKey, ProblemText> = view.text
@@ -1176,6 +1199,7 @@ export function ReceivePage({
         setView({ s: "connecting" });
       }
       let offered: Offer | undefined;
+      let items: BundleItem[] | undefined;
       let timeLeft: ReturnType<typeof etaTracker> | undefined;
       const offerOf = (received: FileOffer): Offer => {
         offered = { ...received, from: displayName(received.from), text: isTextOffer(received) };
@@ -1209,13 +1233,21 @@ export function ReceivePage({
         ...(confirm && { confirm }),
         ...(resumable && { resumable }),
         ...(request && { fields: request.fields }),
+        // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses.
+        ...(request &&
+          bundle && {
+            check: async (blob: Blob) => {
+              items = await readBundle(blob, request.fields);
+              return items !== undefined;
+            },
+          }),
         onOffer(received) {
           attempt.resuming = false;
           return new Promise((resolve) => {
             if (!current()) {
               return;
             }
-            if (request && !answersForm(request.fields, isTextOffer(received))) {
+            if (request && !answersForm(request.fields, received)) {
               attempt.mismatch = true;
               resolve(undefined);
               return;
@@ -1257,7 +1289,10 @@ export function ReceivePage({
             finish({ s: "declined", text: attempt.text }, true);
           } else if (result.type === "received" && offered) {
             const sha256 = toHex(result.sha256);
-            finish({ s: "done", offer: offered, blob: result.blob, sha256 }, true);
+            finish(
+              { s: "done", offer: offered, blob: result.blob, sha256, ...(items && { items }) },
+              true,
+            );
           }
         },
         (error: unknown) => {
@@ -1272,6 +1307,12 @@ export function ReceivePage({
           // RECEIPT went out for a mismatch: linger so it reaches the sender.
           if (reason === "checksum") {
             finish({ s: "failed", problem: "checksum" }, true);
+          } else if (reason === "mismatch") {
+            // A bundle that doesn't answer the form: nothing is kept, and the link serves the next sender.
+            if (current()) {
+              request?.unpin();
+            }
+            finish({ s: "failed", problem: "mismatch" });
           } else if (reason === "invalid") {
             finish({ s: "failed", problem: "invalid" });
           } else if (reason === "save") {
@@ -1641,7 +1682,8 @@ export function ReceivePage({
           </p>
           {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
           <Heading class={headingClass}>
-            {(request && singleField(request.fields)?.label) ?? words.offerTitle}
+            {(request && singleField(request.fields)?.label) ??
+              (bundle ? t.receive.bundle.title : words.offerTitle)}
             {status && <span class="sr-only">: {status}</span>}
           </Heading>
           {textBlob ? (
@@ -1655,7 +1697,25 @@ export function ReceivePage({
             </>
           ) : (
             <>
-              <FileBox offer={offer}>
+              <FileBox
+                offer={offer}
+                head={
+                  request && bundle
+                    ? view.s !== "done" && (
+                        <ul class="m-0 flex list-none flex-col gap-2 p-0">
+                          {request.fields.map((f, i) => (
+                            <li key={i} class="wrap-anywhere">
+                              <span class="text-muted-foreground">
+                                {t.request.form.kinds[f.kind]}:
+                              </span>{" "}
+                              {f.label}
+                            </li>
+                          ))}
+                        </ul>
+                      )
+                    : undefined
+                }
+              >
                 {view.s === "offer" && (
                   <div class="flex flex-col gap-3">
                     <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -1668,6 +1728,16 @@ export function ReceivePage({
                           disabled={holdFile}
                         >
                           <Icon name="eye" class="size-4" /> {t.secret.show}
+                        </Button>
+                      ) : bundle ? (
+                        <Button
+                          type="button"
+                          size="lg"
+                          className="w-full sm:w-auto"
+                          onClick={onShow}
+                          disabled={holdFile}
+                        >
+                          <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
                         </Button>
                       ) : (
                         <Button
@@ -1691,9 +1761,13 @@ export function ReceivePage({
                         {t.receive.decline}
                       </Button>
                     </div>
-                    {!offer.text && offer.size > BLOB_WARN_BYTES && !canPickSaveFile() && (
-                      <p class="m-0 text-muted-foreground">{t.receive.memoryWarning}</p>
-                    )}
+                    {!offer.text &&
+                      offer.size > BLOB_WARN_BYTES &&
+                      (bundle || !canPickSaveFile()) && (
+                        <p class="m-0 text-muted-foreground">
+                          {bundle ? t.receive.bundle.memoryWarning : t.receive.memoryWarning}
+                        </p>
+                      )}
                   </div>
                 )}
                 {view.s === "receiving" && offer.text && (
@@ -1713,7 +1787,43 @@ export function ReceivePage({
                     </div>
                   </div>
                 )}
-                {view.s === "done" && (
+                {view.s === "done" && view.items && (
+                  <div class="flex flex-col gap-4">
+                    <p class="m-0 flex items-start gap-2 font-medium">
+                      <Icon name="check" class={`mt-0.5 size-5 flex-none ${doneColor}`} />
+                      {t.receive.bundle.verified}
+                    </p>
+                    {view.items.map((item, i) => (
+                      <section key={i} class="flex flex-col gap-2 border-t border-border pt-4">
+                        <h3 class="m-0 text-base font-semibold wrap-anywhere">{item.label}</h3>
+                        {item.kind === "text" ? (
+                          <ShownText
+                            blob={item.blob}
+                            label={item.label}
+                            onUnreadable={() => setView({ s: "refused", problem: "save" })}
+                          />
+                        ) : (
+                          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                            <p class="m-0 flex min-w-0 flex-wrap gap-x-1.5">
+                              <span class="wrap-anywhere">{item.name}</span>
+                              <span aria-hidden="true">·</span>
+                              <span class="text-muted-foreground">
+                                {formatBytes(item.size, lang)}
+                              </span>
+                            </p>
+                            <SaveLink
+                              blob={item.blob}
+                              name={item.name}
+                              label={t.receive.download}
+                              auto={false}
+                            />
+                          </div>
+                        )}
+                      </section>
+                    ))}
+                  </div>
+                )}
+                {view.s === "done" && !view.items && (
                   <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p class="m-0 flex items-start gap-2 font-medium">
@@ -2034,7 +2144,16 @@ function storeToken(linkId: string, token: string | undefined): void {
 }
 
 /** A received text, as plain text outside any form field so session restore has none of it to save, with a button that copies it. */
-function ShownText({ blob, onUnreadable }: { blob: Blob; onUnreadable(): void }) {
+function ShownText({
+  blob,
+  label,
+  onUnreadable,
+}: {
+  blob: Blob;
+  /** The box's name, the secret's by default. */
+  label?: string;
+  onUnreadable(): void;
+}) {
   const { t } = useI18n();
   const [text, setText] = useState<string | undefined>(undefined);
   const { note, copy } = useCopyNote();
@@ -2047,7 +2166,7 @@ function ShownText({ blob, onUnreadable }: { blob: Blob; onUnreadable(): void })
     <div class="my-4 flex flex-col gap-3">
       <section
         class="max-h-[66dvh] overflow-y-auto rounded-lg border border-input px-2.5 py-2 text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
-        aria-label={t.secret.textLabel}
+        aria-label={label ?? t.secret.textLabel}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, so keyboard users must reach it.
         tabIndex={0}
         translate={false}
@@ -2091,11 +2210,25 @@ function ShownText({ blob, onUnreadable }: { blob: Blob; onUnreadable(): void })
   );
 }
 
-/** Starts the download once by itself, and stays as a button in case the browser blocked that. */
-function SaveLink({ blob, name, label }: { blob: Blob; name: string; label: string }) {
+/** Starts the download once by itself unless `auto` is false, and stays as a button in case the browser blocked that. */
+function SaveLink({
+  blob,
+  name,
+  label,
+  auto = true,
+}: {
+  blob: Blob;
+  name: string;
+  label: string;
+  auto?: boolean;
+}) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob]);
   const anchor = useRef<HTMLAnchorElement>(null);
-  useEffect(() => anchor.current?.click(), [url]);
+  useEffect(() => {
+    if (auto) {
+      anchor.current?.click();
+    }
+  }, [url]);
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   return (
     // cn drops the base `border-transparent`, which would otherwise hide the outline's border.

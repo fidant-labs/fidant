@@ -485,6 +485,14 @@ export const transfer = {
     memoryWarning:
       "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
+    /** A request of several fields, answered by one bundle (decision 0108). */
+    bundle: {
+      title: "The sender answered your request",
+      receive: "Receive",
+      memoryWarning:
+        "This page keeps everything the sender sends in memory until you save it, which can slow down or crash the tab.",
+      verified: "We checked it: this is exactly what was sent, and it answers your request.",
+    },
     decline: "Decline",
     offerCaption: (from: string) =>
       `Sent from ${from ? `${from}'s` : "the sender's"} computer to yours. Encrypted, and never stored along the way.`,
@@ -640,7 +648,7 @@ export const transfer = {
       },
       mismatch: {
         title: "The sender's reply doesn't match this request",
-        body: "This request asks for something else, so the page turned the reply away and nothing was received. Try again to wait for the sender.",
+        body: "This request asks for something else, so the page turned the reply away and nothing was kept. Try again to wait for the sender.",
       },
       badSender: {
         title: "The sender's connection didn't work",

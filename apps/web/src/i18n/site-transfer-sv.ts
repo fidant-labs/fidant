@@ -429,6 +429,14 @@ export const transfer: TransferText = {
     memoryWarning:
       "Den här webbläsaren håller hela filen i minnet tills du sparar den, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
+    bundle: {
+      title: "Avsändaren har svarat på din förfrågan",
+      receive: "Ta emot",
+      memoryWarning:
+        "Sidan håller allt som avsändaren skickar i minnet tills du sparar det, vilket kan göra fliken långsam eller få den att krascha.",
+      verified:
+        "Vi har kontrollerat det: det här är exakt det som skickades, och det svarar på din förfrågan.",
+    },
     decline: "Tacka nej",
     offerCaption: (from: string) =>
       `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterad, och sparas aldrig på vägen.`,
@@ -584,7 +592,7 @@ export const transfer: TransferText = {
       },
       mismatch: {
         title: "Avsändarens svar passar inte förfrågan",
-        body: "Förfrågan ber om något annat, så sidan tog inte emot svaret och inget togs emot. Försök igen för att vänta på avsändaren.",
+        body: "Förfrågan ber om något annat, så sidan avvisade svaret och inget sparades. Försök igen för att vänta på avsändaren.",
       },
       badSender: {
         title: "Avsändarens anslutning fungerade inte",
