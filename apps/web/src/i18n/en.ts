@@ -22,6 +22,7 @@ export const en = {
           "Once you press Download, Show or Receive, the page pairs only with that sender's key. Before that, a sender that connects and leaves, such as a request link opened by mistake, holds nothing up, and the next sender to connect gets your labels too. After that, the page turns another key away and says another sender connected. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in. If the page turns a reply away, any sender can connect again.",
           "A sender shows a fingerprint of its key, 22 characters long: fidant submit prints it, and the send page shows it on the request's card. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download, Show and Receive stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
           "The name the sender gives itself isn't verified. Once what you asked for has arrived, the page stops waiting, and the request link no longer works.",
+          "Before the page makes the link, you also pick who submits: one person, as above, or a group. A group request is for things like a lunch order: anyone with the link can submit, as often as they like, and only texts. The page takes each submission without asking you, lists it as plain text with the name the sender typed, marked as not verified, and waits for the next sender, until you press Stop collecting, it has 100 submissions or the tab closes. It has no key fingerprint and doesn't keep to one sender, so every sender that connects learns your IP addresses and your labels, each time. A group's request link opened in a browser lets go of the link while its person fills in the form, and connects again when they press Submit, so senders take turns. Our server sees no new message, but its log shows, under the same first 6 characters of the link ID, when each submit page opened and when each submission came, so it can count them. Link IDs and times aren't secret.",
         ],
       },
       connFind: {
@@ -366,7 +367,7 @@ export const en = {
           "When the sender chooses the file, their browser computes its SHA-256 checksum.",
           "INIT: the sender sends the transfer ID. It is the only frame not encrypted. Changing it changes the file key, so the next frame fails to decrypt. Replaying it in a later attempt doesn't work either, because the recipient's new attempt ID changes the key.",
           "CHECK: with the safety number on, each side's answer, encrypted, once the person on that side has compared the numbers: matches or differs. META waits for both answers.",
-          "FORM: only on a request, what the requester's page asks for, up to 10 files and texts, each with its label, encrypted and padded to a fixed size, so the number and length of the labels don't show. The page sends it on every attempt, and the sender sends META only after it.",
+          "FORM: only on a request, what the requester's page asks for, up to 10 files and texts, each with its label, and whether it is a group request, encrypted and padded to a fixed size, so the number and length of the labels, and whether it is a group's, don't show. The page sends it on every attempt, and the sender sends META only after it.",
           "META: the file name, size and type and the sender's typed name, encrypted. The recipient sees them and chooses.",
           "ACCEPT or DECLINE: the recipient's answer, encrypted. ACCEPT also says where to start: at the beginning, or after the part of the file a dropped connection left with the recipient. It proves that the recipient has the key. No file data is sent before it.",
           "CREDIT: how many chunks the sender may send, encrypted. The recipient grants 128 at a time and more as it writes them, so a slow recipient never has more than about 6 MiB waiting. A sender that gets further ahead than that is stopped.",
@@ -477,7 +478,7 @@ export const en = {
           "The link is the key. Anyone who gets a link can open the file or shared secret behind it until the link has been used. Send each link only to the person it is for, over a channel you trust.",
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "The sender's name is typed by the sender and not verified.",
-          "A request link from the Request a file page holds no key, but anyone who reads it can send you a file of their own, and every sender that connects before you press Download, Show or Receive learns your IP addresses, that the page is open and the labels of what you asked for. A hostile server can do the same by swapping the sender's key. Only the optional key fingerprint shows whether the sender is the one you expect.",
+          "A request link from the Request a file page holds no key, but anyone who reads it can send you a file of their own, and every sender that connects before you press Download, Show or Receive learns your IP addresses, that the page is open and the labels of what you asked for. A hostile server can do the same by swapping the sender's key. Only the optional key fingerprint shows whether the sender is the one you expect. On a group request, which has no fingerprint, anyone with the link can submit as often as they like, and every sender that connects learns the same, each time.",
           "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page or of a request link's page. So our server learns who sends to whom, though not what.",
           "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
           "When the recipient copies a shared secret, it goes to the device's clipboard, where clipboard history, clipboard sync to other devices and other apps can read it. Once a shared secret has been shown, Fidant can't reach it: it can't take it back or delete it.",
@@ -718,7 +719,7 @@ export const en = {
             heading: "Keep the tab open",
             body: [
               "The request lives only in the tab. Closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
-              "Once what you asked for has arrived, the page stops waiting, and the request link no longer works.",
+              "On a request for one person, once what you asked for has arrived, the page stops waiting, and the request link no longer works.",
             ],
           },
           {
@@ -727,6 +728,15 @@ export const en = {
             body: [
               "A sending job can give you a fingerprint of its key. Paste it into the page: until it matches the sender the page is connected to, Download, Show and Receive stay off.",
               "The name the sender gives itself isn't verified.",
+            ],
+          },
+          {
+            id: "group",
+            heading: "Collect from a group",
+            body: [
+              "To collect texts from many people with one link, such as a lunch order, pick A group before Create link. A group request asks for texts only.",
+              "Anyone with the link can submit, as often as they like. The page takes each submission without your click and lists it with the sender's name, which isn't verified. There is no key fingerprint to check.",
+              "Keep the tab open while you collect. The request ends, and the link stops working, when you press Stop collecting, when it has 100 submissions or when you close the tab.",
             ],
           },
         ],

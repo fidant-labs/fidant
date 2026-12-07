@@ -20,6 +20,7 @@ export const sv: { technical: Technical } = {
           "När du trycker på Ladda ner, Visa eller Ta emot kopplar sidan bara ihop sig med den avsändarens nyckel. Innan dess hindrar en avsändare som ansluter och försvinner, till exempel en förfrågningslänk som öppnats av misstag, ingenting, och nästa avsändare som ansluter får också dina etiketter. Därefter släpper sidan inte in en annan nyckel och säger att en annan avsändare anslöt. Om jobbet som skickar filen till dig kördes igen, med en ny nyckel, släpper Vänta på en ny avsändare in det. Om sidan inte släpper in ett svar kan vilken avsändare som helst ansluta igen.",
           "En avsändare visar ett fingeravtryck av sin nyckel, 22 tecken långt: fidant submit skriver ut det, och skicka-sidan visar det på förfrågans kort. Klistra in det på sidan, så säger sidan om avsändaren den är ansluten till är just det jobbet. Så länge det inte stämmer, eller bara en del av det finns där, är Ladda ner, Visa och Ta emot avstängda. Utan fingeravtrycket skulle en fientlig server, eller någon som läst förfrågningslänken, kunna ta jobbets plats utan att det syns. Inte ens då skulle de kunna läsa jobbets fil, eftersom jobbets hemlighet beror på båda publika nycklarna.",
           "Namnet som avsändaren ger sig själv kontrolleras inte. När det du bad om har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
+          "Innan sidan gör länken väljer du också vem som skickar in: en person, som ovan, eller en grupp. En gruppförfrågan passar till exempel för en lunchbeställning: alla som har länken kan skicka in, så ofta de vill, och bara texter. Sidan tar emot varje svar utan att fråga dig, listar det som vanlig text med namnet som avsändaren skrev, markerat som inte kontrollerat, och väntar på nästa avsändare, tills du trycker på Sluta samla in, den har fått 100 svar eller fliken stängs. Den har inget nyckelfingeravtryck och håller sig inte till en avsändare, så varje avsändare som ansluter får veta dina IP-adresser och dina etiketter, varje gång. En förfrågningslänk till en grupp som öppnas i en webbläsare släpper länken medan personen fyller i formuläret och ansluter igen när den trycker på Skicka in, så att avsändarna turas om. Vår server ser inget nytt meddelande, men dess logg visar, under samma 6 första tecken i länk-ID:t, när varje sida för att skicka in öppnades och när varje svar kom, så den kan räkna dem. Länk-ID:n och tidpunkter är inte hemliga.",
         ],
       },
       connFind: {
@@ -364,7 +365,7 @@ export const sv: { technical: Technical } = {
           "När avsändaren väljer filen räknar webbläsaren ut dess SHA-256-kontrollsumma.",
           "INIT: avsändaren skickar överförings-ID:t. Det är den enda ramen som inte krypteras. Om den ändras blir filnyckeln en annan, och nästa ram går inte att dekryptera. Att spela upp den igen i ett senare försök fungerar inte heller, eftersom mottagarens nya försöks-ID ger en annan nyckel.",
           "CHECK: med kontrollnumret på, varje sidas svar, krypterat, när personen på den sidan har jämfört numren: stämmer eller skiljer sig. META väntar på båda svaren.",
-          "FORM: bara vid en förfrågan, det som sidan hos den som bad om filen ber om, upp till 10 filer och texter, var och en med sin etikett, krypterat och utfyllt till en fast storlek, så att etiketternas antal och längd inte syns. Sidan skickar det vid varje försök, och avsändaren skickar META först efter det.",
+          "FORM: bara vid en förfrågan, det som sidan hos den som bad om filen ber om, upp till 10 filer och texter, var och en med sin etikett, och om det är en gruppförfrågan, krypterat och utfyllt till en fast storlek, så att varken etiketternas antal och längd eller om det är en grupps förfrågan syns. Sidan skickar det vid varje försök, och avsändaren skickar META först efter det.",
           "META: filens namn, storlek och typ och det namn avsändaren skrev, krypterat. Mottagaren ser dem och väljer.",
           "ACCEPT eller DECLINE: mottagarens svar, krypterat. ACCEPT anger också var avsändaren ska börja: från början, eller efter det som hann komma fram innan en anslutning bröts. ACCEPT visar dessutom att mottagaren har nyckeln. Inga fildata skickas före det.",
           "CREDIT: hur många delar avsändaren får skicka, krypterat. Mottagaren ger 128 i taget och fler allteftersom de skrivs, så en långsam mottagare har aldrig mer än ungefär 6 MiB som väntar. En avsändare som kommer längre före än så stoppas.",
@@ -475,7 +476,7 @@ export const sv: { technical: Technical } = {
           "Länken är nyckeln. Den som får tag på en länk kan öppna filen eller den delade hemligheten bakom den tills länken har använts. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
-          "En förfrågningslänk från sidan Be om en fil innehåller ingen nyckel, men den som läser den kan skicka en egen fil till dig, och varje avsändare som ansluter innan du trycker på Ladda ner, Visa eller Ta emot får veta dina IP-adresser, att sidan är öppen och etiketterna på det du bad om. En fientlig server kan göra detsamma genom att byta ut avsändarens nyckel. Bara det valfria fingeravtrycket för nyckeln visar om avsändaren är den du väntar dig.",
+          "En förfrågningslänk från sidan Be om en fil innehåller ingen nyckel, men den som läser den kan skicka en egen fil till dig, och varje avsändare som ansluter innan du trycker på Ladda ner, Visa eller Ta emot får veta dina IP-adresser, att sidan är öppen och etiketterna på det du bad om. En fientlig server kan göra detsamma genom att byta ut avsändarens nyckel. Bara det valfria fingeravtrycket för nyckeln visar om avsändaren är den du väntar dig. Vid en gruppförfrågan, som saknar fingeravtryck, kan alla som har länken skicka in så ofta de vill, och varje avsändare som ansluter får veta detsamma, varje gång.",
           "Den andra webbläsaren ser din IP-adress. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser också när överföringen sker och ungefär hur stor filen är. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. Om en överförings anslutning bryts och mottagarens sida frågar vår server igen ser servern det också, och när. Om en sidas anslutning till vår server bryts och sidan tar tillbaka sin plats ser servern att den nya IP-adressen hör till samma överföring. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida eller till en förfrågningslänks sida. Så vår server får veta vem som skickar till vem, men inte vad.",
           "Skadlig kod på någon av datorerna kan läsa filen innan den krypteras eller efter att den dekrypterats.",
           "När mottagaren kopierar en delad hemlighet hamnar den i enhetens urklipp, där urklippshistorik, synkning av urklippet till andra enheter och andra appar kan läsa den. När en delad hemlighet väl har visats kan Fidant inte nå den: den går varken att ta tillbaka eller radera.",
@@ -711,7 +712,7 @@ export const sv: { technical: Technical } = {
             heading: "Håll fliken öppen",
             body: [
               "Förfrågan finns bara i fliken. Om du stänger eller laddar om den upphör förfrågan, och likaså om webbläsaren söver fliken i bakgrunden.",
-              "När det du bad om har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
+              "När det du bad om från en person har kommit fram slutar sidan vänta, och förfrågningslänken fungerar inte längre.",
             ],
           },
           {
@@ -720,6 +721,15 @@ export const sv: { technical: Technical } = {
             body: [
               "Ett avsändarjobb kan ge dig ett fingeravtryck för sin nyckel. Klistra in det på sidan: tills det stämmer med avsändaren som sidan är ansluten till är Ladda ner, Visa och Ta emot avstängda.",
               "Namnet som avsändaren ger sig själv är inte kontrollerat.",
+            ],
+          },
+          {
+            id: "group",
+            heading: "Samla in från en grupp",
+            body: [
+              "Välj En grupp innan du trycker på Skapa länk för att samla in texter från många personer med en länk, till exempel till en lunchbeställning. En gruppförfrågan ber bara om texter.",
+              "Alla som har länken kan skicka in, så ofta de vill. Sidan tar emot varje svar utan ditt klick och listar det med avsändarens namn, som inte är kontrollerat. Det finns inget nyckelfingeravtryck att kontrollera.",
+              "Håll fliken öppen medan du samlar in. Förfrågan tar slut, och länken slutar fungera, när du trycker på Sluta samla in, när den har fått 100 svar eller när du stänger fliken.",
             ],
           },
         ],
