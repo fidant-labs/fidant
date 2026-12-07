@@ -89,6 +89,8 @@ export async function createFileSink(
 
 function fileSink(handle: FileHandle, path: string): Sink {
   let state: "open" | "closed" | "aborted" = "open";
+  // A second abort waits for the first one's removal, so whoever awaits it knows the file is gone.
+  let removed: Promise<void> | undefined;
   return {
     async write(chunk) {
       if (state !== "open") {
@@ -106,14 +108,18 @@ function fileSink(handle: FileHandle, path: string): Sink {
       state = "closed";
       return undefined;
     },
-    async abort() {
-      if (state !== "open") {
-        return;
+    abort() {
+      if (state === "closed") {
+        return Promise.resolve();
       }
       state = "aborted";
       // FileHandle.close waits for a write still under way.
-      await handle.close().catch(() => {});
-      await unlink(path).catch(() => {});
+      removed ??= handle
+        .close()
+        .catch(() => {})
+        .then(() => unlink(path))
+        .catch(() => {});
+      return removed;
     },
   };
 }

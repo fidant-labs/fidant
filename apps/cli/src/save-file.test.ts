@@ -73,7 +73,8 @@ test("abort removes the file", async () => {
   const dir = await folder();
   const { sink, path } = await createFileSink(dir, "a.txt");
   await sink.write(new Uint8Array([1, 2, 3]));
-  await sink.abort();
+  void sink.abort();
+  // The second abort, started while the first is under way, resolves only once the file is gone.
   await sink.abort();
   await assert.rejects(stat(path), { code: "ENOENT" });
   await assert.rejects(sink.write(new Uint8Array([1])));
