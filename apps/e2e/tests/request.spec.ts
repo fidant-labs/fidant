@@ -15,8 +15,8 @@ import { delivered, expect, makeName, type Observed, recipientRow } from "../src
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
-// The Ask for a file page at /a (decisions 0063, 0074 and 0084) and the senders that answer it:
-// the real CLI, `fidant --answer` (FID-645) and the send page's "Answer a request link" field.
+// The Request a file page at /a (decisions 0063, 0074 and 0084) and the senders that submit to it:
+// the real CLI, `fidant --answer` (FID-645) and the send page's "Submit to a request link" field.
 // The CLI is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
 // front of the stack (decision 0049): its floor check and every signaling frame both ways are
 // recorded, leak-checked and shape-checked, and its stdout and stderr are scanned in memory once
@@ -131,7 +131,7 @@ test.describe("answering a request with the CLI", () => {
     return { cli, fingerprint: fingerprintOf(cli) };
   }
 
-  test("fidant --answer sends a file to the Ask for a file page", async ({
+  test("fidant --answer sends a file to the Request a file page", async ({
     demo,
     leaks,
     canary,
@@ -173,7 +173,7 @@ test.describe("answering a request with the CLI", () => {
     expect(ended.stdout, "nothing on stdout").toBe("");
 
     // The request is used: the page closed its socket, and offers a new request instead.
-    await expect(page.getByRole("button", { name: "Ask for another file" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Request another file" })).toBeVisible();
     await expect.poll(() => socketsClosed(observed)).toBe(true);
 
     await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
@@ -237,7 +237,7 @@ test.describe("answering a request with the CLI", () => {
     const fingerprintB = await b.fingerprint;
     expect(fingerprintB).not.toBe(fingerprintA);
     await expect(
-      page.getByRole("heading", { name: "Another sender answered this request" }),
+      page.getByRole("heading", { name: "Another sender connected to this request" }),
     ).toBeVisible();
     const receivedByB = async () =>
       framesOf(await observed("cli-b").records(), proxyB.origin, "frame-received") as Message[];
@@ -272,15 +272,20 @@ test.describe("answering a request with the CLI", () => {
   });
 });
 
-test("the send page answers the Ask for a file page", async ({ demo, leaks, canary, observed }) => {
+test("the send page submits to the Request a file page", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
   const file = makeFile(leaks, canary, 300_001);
   const from = makeName(leaks, canary, "Anna");
   const page = await demo.open("recipient");
   const link = await ask(page);
 
   const sender = await openSender(demo, file, from);
-  await sender.getByLabel("Answer a request link").fill(link);
-  await sender.getByRole("button", { name: "Answer request" }).click();
+  await sender.getByLabel("Submit to a request link").fill(link);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
   const row = recipientRow(sender, "Request 1");
   const line = row.getByText("Key fingerprint:");
   await expect(line).toHaveText(/Key fingerprint: [A-Za-z0-9_-]{22}/);
@@ -298,7 +303,7 @@ test("the send page answers the Ask for a file page", async ({ demo, leaks, cana
   const bytes = await download(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(sender, "Request 1")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ask for another file" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Request another file" })).toBeVisible();
 
   // The page's one join waited and was never refused.
   const joins = (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join");
@@ -320,9 +325,9 @@ test("two quick answers to one request keep the one key the page sends", async (
   const link = await ask(page);
 
   const sender = await openSender(demo, file, from);
-  await sender.getByLabel("Answer a request link").fill(link);
+  await sender.getByLabel("Submit to a request link").fill(link);
   // Both submits run before the first key pair is made.
-  await sender.getByLabel("Answer a request link").evaluate((input) => {
+  await sender.getByLabel("Submit to a request link").evaluate((input) => {
     const form = (input as HTMLInputElement).form;
     form?.requestSubmit();
     form?.requestSubmit();

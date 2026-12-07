@@ -7,7 +7,7 @@ export const glossary = {
   ],
   signaling: [
     "Signaling",
-    "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them, except the sender's public key on the Ask for a file page, which isn't secret.",
+    "Passing the setup messages between two browsers before they can reach each other. WebRTC leaves this to the app. Fidant passes them through our server, encrypted so the server can't read or change them, except the sender's public key on the Request a file page, which isn't secret.",
   ],
   websocket: [
     "WebSocket",
@@ -19,7 +19,7 @@ export const glossary = {
   ],
   balancer: [
     "Load balancer",
-    "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted, except the sender's public key on the Ask for a file page, which is not secret.",
+    "A service that receives the connections to a server and passes them on. Our server sits behind one from AWS. It decrypts the connection, so it sees what the pages and our server send each other. Setup messages stay encrypted, except the sender's public key on the Request a file page, which is not secret.",
   ],
   sdp: [
     "Offer and answer",

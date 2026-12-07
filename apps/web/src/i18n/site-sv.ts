@@ -441,12 +441,12 @@ export const sv: Messages = {
       missing: "Skriv ett namn.",
       taken: "Det namnet finns redan på listan.",
     },
-    /** Svar på en förfrågningslänk från någons sida Be om en fil (beslut 0063). */
+    /** Att skicka in till en förfrågningslänk från någons sida Be om en fil (beslut 0063). */
     submit: {
-      label: "Svara på en förfrågningslänk",
+      label: "Skicka in till en förfrågningslänk",
       hint: (kind: Kind) =>
         `Har någon bett dig om en fil med en förfrågningslänk? Klistra in den här, så går ${items[kind].the} direkt till deras sida. Du får ingen länk att skicka vidare.`,
-      submit: "Svara på förfrågan",
+      submit: "Skicka in",
       name: (n: number) => `Förfrågan ${n}`,
       fingerprint: "Nyckelns fingeravtryck:",
       fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
@@ -454,7 +454,7 @@ export const sv: Messages = {
         invalid:
           "Det där är ingen förfrågningslänk. Kopiera hela länken från sidan Be om en fil, även delen efter #.",
         origin:
-          "Den förfrågningslänken hör till en annan Fidant-webbplats. Svara på den på webbplatsen som gjorde den.",
+          "Den förfrågningslänken hör till en annan Fidant-webbplats. Skicka in till den på webbplatsen som gjorde den.",
         taken: "Den förfrågan finns redan på listan.",
       },
     },
@@ -745,23 +745,23 @@ export const sv: Messages = {
         body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
       taken: {
-        title: "En annan avsändare svarade på förfrågan",
-        body: "Det var inte avsändaren som sidan först anslöt till, så den fick inget svar. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
+        title: "En annan avsändare anslöt till förfrågan",
+        body: "Det var inte avsändaren som sidan först anslöt till, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",
         body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Ladda om sidan senare för att försöka igen. Då görs en ny förfrågningslänk och den här slutar att fungera.",
       },
       badSender: {
-        title: "Avsändarens svar fungerade inte",
-        body: "Avsändaren skickade ingen nyckel som sidan kunde använda, så den fick inget svar och inget togs emot. Försök igen för att vänta på avsändaren, och säg till om det fortsätter att hända.",
+        title: "Avsändarens anslutning fungerade inte",
+        body: "Avsändaren skickade ingen nyckel som sidan kunde använda, så sidan släppte inte in den och inget togs emot. Försök igen för att vänta på avsändaren, och säg till om det fortsätter att hända.",
       },
     },
   },
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   request: {
     title: "Be om en fil",
-    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken svarar på den med fidant answer, eller klistrar in den i fältet Svara på en förfrågningslänk på skicka-sidan. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken svarar på den med fidant answer, eller klistrar in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
@@ -775,7 +775,7 @@ export const sv: Messages = {
       label: "Nyckelns fingeravtryck (valfritt)",
       help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den.",
       results: {
-        "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare svarar.",
+        "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare ansluter.",
         incomplete:
           "Det är bara en del av fingeravtrycket. Ladda ner och Visa är avstängda tills hela finns här.",
         match:
@@ -995,7 +995,7 @@ export const sv: Messages = {
         body: [
           "Den som får tag på en länk kan öppna filen. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
           "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
-          "På sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig. Sidan svarar den första avsändare som ansluter utan att fråga dig, så den avsändaren får veta din IP-adress och att sidan är öppen, vem den än är. En fientlig server kan ta den väntade avsändarens plats på samma sätt. Det valfria fingeravtrycket för nyckeln är det enda sättet att se om avsändaren är den du väntar dig. Ingen av dem kan läsa filen som den väntade avsändaren skickar.",
+          "På sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig. Sidan tar emot den första avsändare som ansluter, utan att fråga dig, så den avsändaren får veta din IP-adress och att sidan är öppen, vem den än är. En fientlig server kan ta den väntade avsändarens plats på samma sätt. Det valfria fingeravtrycket för nyckeln är det enda sättet att se om avsändaren är den du väntar dig. Ingen av dem kan läsa filen som den väntade avsändaren skickar.",
           "De två webbläsarna ser varandras IP-adress, precis som i ett videosamtal. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop, även när filen går direkt. När filen går via reläet ser det också ungefär hur stor filen är.",
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",

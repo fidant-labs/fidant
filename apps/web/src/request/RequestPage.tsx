@@ -1,4 +1,4 @@
-// The Ask for a file page (decisions 0063 and 0074): it makes a request, shows its link, and waits
+// The Request a file page (decisions 0063 and 0074): it makes a request, shows its link, and waits
 // on it for a sender with the receive page, which it holds in its own column.
 //
 // - The request is made once the page is mounted, never during prerender: a fresh link ID and a

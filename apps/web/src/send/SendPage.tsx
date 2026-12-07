@@ -675,7 +675,7 @@ export function SendPage({
     }
   };
 
-  // Answers a request link (decision 0063): the request's own link, with this page's job key sent
+  // Submits to a request link (decision 0063): the request's own link, with this page's job key sent
   // first on each new attempt. Its fingerprint is the check, so it has no safety number.
   const onSubmitRequest = async (event: Event) => {
     event.preventDefault();

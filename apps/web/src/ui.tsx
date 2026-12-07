@@ -1117,7 +1117,7 @@ export function Problem({
 }: {
   title: string;
   body: string;
-  /** h2 where the problem sits under another page's h1, as the receive page does on the Ask for a file page. */
+  /** h2 where the problem sits under another page's h1, as the receive page does on the Request a file page. */
   heading?: "h1" | "h2";
 }) {
   return (
