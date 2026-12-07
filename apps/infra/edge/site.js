@@ -9,8 +9,6 @@ const HEX = `${DIGITS}abcdefABCDEF`;
 const WORD = `${LOWER}${LOWER.toUpperCase()}${DIGITS}_`;
 const MOVED = {
   "/technical": "/how",
-  "/secret": "/send/secret",
-  "/sv/hemlighet": "/sv/skicka/hemlighet",
   "/cli": "/apps/cli",
   "/sv/cli": "/sv/appar/cli",
   "/slack": "/apps/slack",
@@ -37,7 +35,6 @@ const PAGES = [
   "/",
   "/send",
   "/send/file",
-  "/send/secret",
   "/how",
   "/how/send",
   "/how/request",
@@ -78,7 +75,6 @@ const PAGES = [
   "/sv",
   "/sv/skicka",
   "/sv/skicka/fil",
-  "/sv/skicka/hemlighet",
   "/sv/hur",
   "/sv/hur/skicka",
   "/sv/hur/be-om",
@@ -121,10 +117,8 @@ const PAGES = [
 const SEND = [
   "/pages/send/index.html",
   "/pages/send/file/index.html",
-  "/pages/send/secret/index.html",
   "/pages/sv/skicka/index.html",
   "/pages/sv/skicka/fil/index.html",
-  "/pages/sv/skicka/hemlighet/index.html",
 ];
 // HANDOFF_PAGE and HANDOFF_PAGE_SV in @fidant/protocol: the two pages that may reach the
 // CLI on 127.0.0.1 (a Swedish browser is sent from the first to the second with its fragment).

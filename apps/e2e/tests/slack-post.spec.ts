@@ -14,7 +14,7 @@ const USER = "U0E2E0001";
 
 const WORDS = {
   en: {
-    paths: { file: "/send/file", secret: "/send/secret" },
+    path: "/send",
     addSecret: "Add secret",
     continue: "Continue",
     secret: "Your secret",
@@ -38,7 +38,7 @@ const WORDS = {
     line: "Open this link now. It works once, and only while the sender's Fidant page is open.",
   },
   sv: {
-    paths: { file: "/sv/skicka/fil", secret: "/sv/skicka/hemlighet" },
+    path: "/sv/skicka",
     addSecret: "Lägg till hemlighet",
     continue: "Fortsätt",
     secret: "Din hemlighet",
@@ -65,6 +65,9 @@ const WORDS = {
 
 type Lang = keyof typeof WORDS;
 type Mode = "file" | "secret";
+
+/** A send page's fragment (decision 0110): the item, then `&` and the marker without its `#`. */
+const sendHash = (mode: Mode, marker: string) => `#${mode}${marker ? `&${marker.slice(1)}` : ""}`;
 
 const testKey = createPrivateKey({
   key: Buffer.from(testTargetKey, "base64"),
@@ -284,9 +287,16 @@ for (const { lang, mode, sends, name } of [
     const words = WORDS[lang];
     const opened = await command(request, name);
     const hash = new URL(opened, "https://x").hash;
-    leaks.watchText("chat target", hash.slice("#chat.".length));
+    expect(hash.startsWith(`#${mode}&chat.`)).toBe(true);
+    leaks.watchText("chat target", hash.slice(`#${mode}&chat.`.length));
     const { page, posts } = await openSender(actor, lang, opened);
-    await expect(page).toHaveURL((url) => url.pathname === words.paths[mode] && url.hash === hash);
+    await expect(page).toHaveURL((url) => url.pathname === words.path && url.hash === hash);
+    // #secret opens the page with the secret box focused, #file with none.
+    if (mode === "secret") {
+      await expect(page.getByLabel(words.secret)).toBeFocused();
+    } else {
+      await expect(page.getByLabel(words.secret)).toHaveCount(0);
+    }
     await fillAndContinue(page, lang, sends, leaks, canary);
     const link = await create(page, lang, leaks, "#general", true);
     await create(page, lang, leaks, "#general (2)", false);
@@ -306,7 +316,11 @@ test("sv: a secret and then a file share the command's five posts, and the cards
   canary,
 }) => {
   const words = WORDS.sv;
-  const { page, posts } = await openSender(actor, "sv", `${words.paths.secret}${marker(leaks)}`);
+  const { page, posts } = await openSender(
+    actor,
+    "sv",
+    `${words.path}${sendHash("secret", marker(leaks))}`,
+  );
   const links: string[] = [];
   await fillAndContinue(page, "sv", "secret", leaks, canary.fork("secret"));
   const first = ["#general", "#general (2)", "#general (3)"];
@@ -339,9 +353,14 @@ test("en: a post Slack refuses says so on the card, and copying the link stays t
   canary,
 }) => {
   const words = WORDS.en;
-  const { page, posts } = await openSender(actor, "en", `${words.paths.file}${marker(leaks)}`, {
-    status: 404,
-  });
+  const { page, posts } = await openSender(
+    actor,
+    "en",
+    `${words.path}${sendHash("file", marker(leaks))}`,
+    {
+      status: 404,
+    },
+  );
   await fillAndContinue(page, "en", "file", leaks, canary);
   const label = "#general";
   const link = await create(page, "en", leaks, label, true);
@@ -365,9 +384,14 @@ test("en: the page stops offering the post once the target is 30 minutes old", a
   const words = WORDS.en;
   // The page's clock starts at the real time and runs on, so the target has 45 s left, less the setup's time.
   const hash = marker(leaks, { ageMs: 30 * 60_000 - 45_000 });
-  const { page, posts } = await openSender(actor, "en", `${words.paths.secret}${hash}`, {
-    clock: true,
-  });
+  const { page, posts } = await openSender(
+    actor,
+    "en",
+    `${words.path}${sendHash("secret", hash)}`,
+    {
+      clock: true,
+    },
+  );
   await fillAndContinue(page, "en", "secret", leaks, canary);
   const label = "#general";
   await create(page, "en", leaks, label, false);
@@ -427,7 +451,11 @@ const NO_POST: ReadonlyArray<{ what: string; hash: (leaks: Leaks) => string }> =
 for (const { what, hash } of NO_POST) {
   test(`en: a card offers no post with ${what}, only copying`, async ({ actor, leaks, canary }) => {
     const words = WORDS.en;
-    const { page, posts } = await openSender(actor, "en", `${words.paths.secret}${hash(leaks)}`);
+    const { page, posts } = await openSender(
+      actor,
+      "en",
+      `${words.path}${sendHash("secret", hash(leaks))}`,
+    );
     await fillAndContinue(page, "en", "secret", leaks, canary, false);
     const anna = makeName(leaks, canary, "Anna");
     await add(page, "en", leaks, anna, false);

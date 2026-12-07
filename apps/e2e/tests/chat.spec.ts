@@ -14,7 +14,7 @@ import { makeFile } from "../src/transfer.ts";
 
 const WORDS = {
   en: {
-    paths: { file: "/send/file", secret: "/send/secret" },
+    path: "/send",
     addSecret: "Add secret",
     continue: "Continue",
     secret: "Your secret",
@@ -29,7 +29,7 @@ const WORDS = {
     line: "Open this link now. It works once, and only while the sender's Fidant page is open.",
   },
   sv: {
-    paths: { file: "/sv/skicka/fil", secret: "/sv/skicka/hemlighet" },
+    path: "/sv/skicka",
     addSecret: "Lägg till hemlighet",
     continue: "Fortsätt",
     secret: "Din hemlighet",
@@ -48,6 +48,9 @@ const WORDS = {
 type Lang = keyof typeof WORDS;
 type Mode = "file" | "secret";
 const other = (mode: Mode): Mode => (mode === "file" ? "secret" : "file");
+
+/** A send page's fragment (decision 0110): the item, then `&` and the marker without its `#`. */
+const sendHash = (mode: Mode, marker: string) => `#${mode}${marker ? `&${marker.slice(1)}` : ""}`;
 
 /** A target as long as a real one would be, watched, so the scan proves none of it leaves the browser. */
 function makeTarget(leaks: Leaks, canary: SeededRandom): string {
@@ -181,13 +184,17 @@ for (const { lang, start, marker, via } of OPENED) {
     const words = WORDS[lang];
     const hash = marker === "#chat" ? "#chat" : `#chat.${makeTarget(leaks, canary)}`;
     // A Swedish reader who opens the English address is sent on to the Swedish one, marker and all.
-    const page = await openSender(actor, lang, `${WORDS[via ?? lang].paths[start]}${hash}`);
-    await expectAddress(page, words.paths[start], hash);
+    const page = await openSender(
+      actor,
+      lang,
+      `${WORDS[via ?? lang].path}${sendHash(start, hash)}`,
+    );
+    await expectAddress(page, words.path, sendHash(start, hash));
     await fillAndContinue(page, lang, start, leaks, canary);
     await expect(page.getByRole("radio", { name: words.kinds.check })).toBeChecked();
     // The other item replaces it, and the address keeps the marker.
     await addItem(page, lang, other(start), leaks, canary);
-    await expectAddress(page, words.paths[start], hash);
+    await expectAddress(page, words.path, sendHash(start, hash));
     await expect(page.getByRole("radio", { name: words.kinds.check })).toBeChecked();
     await expect(page.getByRole("button", { name: words.add.check, exact: true })).toBeVisible();
 
@@ -213,8 +220,8 @@ for (const { lang, mode, hash } of NOT_OPENED) {
     canary,
   }) => {
     const words = WORDS[lang];
-    const page = await openSender(actor, lang, `${words.paths[mode]}${hash}`);
-    await expectAddress(page, words.paths[mode], hash);
+    const page = await openSender(actor, lang, `${words.path}${sendHash(mode, hash)}`);
+    await expectAddress(page, words.path, sendHash(mode, hash));
     await fillAndContinue(page, lang, mode, leaks, canary);
     await expect(page.getByRole("radio", { name: words.kinds.plain, exact: true })).toBeChecked();
     await expect(page.getByRole("button", { name: words.add.plain, exact: true })).toBeVisible();
@@ -245,7 +252,7 @@ test("the marker counts only when a send page loads with it, and holds after the
   await expect(fromHow.getByRole("radio", { name: words.kinds.plain, exact: true })).toBeChecked();
 
   const { page: back } = await actor("back");
-  await back.goto("/send/secret#chat");
+  await back.goto("/send#secret&chat");
   await header(back, "How it works").click();
   await shown(back);
   await header(back, "Send").click();
@@ -262,7 +269,7 @@ test("a new send keeps the marker, and starts on the safety number again", async
 }) => {
   const words = WORDS.en;
   const hash = `#chat.${makeTarget(leaks, canary)}`;
-  const sender = await openSender(actor, "en", `/send/file${hash}`);
+  const sender = await openSender(actor, "en", `/send${sendHash("file", hash)}`);
   await sender.getByRole("button", { name: words.addSecret }).click();
   const text = base32Token(canary.fork("text"), 40);
   leaks.watchContent("text", text);
@@ -276,7 +283,7 @@ test("a new send keeps the marker, and starts on the safety number again", async
 
   // A link to another send address shows this same page, which keeps the send and the marker.
   await sender.locator("footer").getByRole("link", { name: "Send a file" }).click();
-  await expectAddress(sender, "/send/file", "");
+  await expectAddress(sender, "/send", "");
   await expect(row(sender, "en", name)).toBeVisible();
 
   const { page: recipient } = await actor("recipient");
@@ -285,7 +292,7 @@ test("a new send keeps the marker, and starts on the safety number again", async
   await expect(delivered(sender, name)).toBeAttached();
 
   await sender.getByRole("button", { name: "Send a new file or secret" }).click();
-  await expectAddress(sender, "/send/file", "");
+  await expectAddress(sender, "/send", "");
   await sender.getByRole("button", { name: words.addSecret }).click();
   await sender.getByLabel(words.secret).fill(text);
   await continueToLinks(sender);

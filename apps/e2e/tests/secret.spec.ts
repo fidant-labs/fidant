@@ -22,7 +22,7 @@ function makeText(leaks: Leaks, canary: SeededRandom): string {
   return text;
 }
 
-/** Fills the text and the sender's name on /send/secret, continues to step 2, adds a recipient and returns their link, with its secret watched. */
+/** Fills the text and the sender's name on /send#secret, continues to step 2, adds a recipient and returns their link, with its secret watched. */
 async function share(leaks: Leaks, sender: Page, text: string, from: string, name: string) {
   await sender.getByLabel("Your secret").fill(text);
   await expect(sender.getByLabel("Your secret")).toHaveAttribute("writingsuggestions", "false");
@@ -33,7 +33,7 @@ async function share(leaks: Leaks, sender: Page, text: string, from: string, nam
   return addLink(leaks, sender, name);
 }
 
-/** Adds a recipient on /send/secret and returns their link, with its secret watched. With `check`, the link has the safety number on. */
+/** Adds a recipient on /send#secret and returns their link, with its secret watched. With `check`, the link has the safety number on. */
 async function addLink(leaks: Leaks, sender: Page, name: string, check = false) {
   await sender.locator("#recipient-name").fill(name);
   await sender.getByRole("radio", { name: check ? "Safety number" : "Link", exact: true }).check();
@@ -224,7 +224,7 @@ test("a pasted text over 10,000 characters stays whole and can't be shared until
   const long = base32Token(canary.fork("long text"), 12_000);
   leaks.watchContent("long text", long);
   const { page: sender } = await actor("sender");
-  await sender.goto("/send/secret");
+  await sender.goto("/send#secret");
   const field = sender.getByLabel("Your secret");
   const error = sender.locator("#text-error");
   const live = error.locator("[role=status]");
@@ -280,7 +280,7 @@ test("a long text grows both boxes to two thirds of the window, and a short one 
   const { page: sender } = await actor("sender");
   // A phone's window for the sender, a laptop's for the recipient.
   await sender.setViewportSize({ width: 390, height: 844 });
-  await sender.goto("/send/secret");
+  await sender.goto("/send#secret");
   const field = sender.getByLabel("Your secret");
   await field.fill("one line");
   // Six lines, the padding and the border: the height the box had before it grew.
@@ -310,7 +310,7 @@ test("declining a text keeps the link working until a new send drops it", async 
   const text = makeText(leaks, canary);
   const name = makeName(leaks, canary, "Erik");
   const { page: sender } = await actor("sender");
-  await sender.goto("/send/secret");
+  await sender.goto("/send#secret");
   const link = await share(leaks, sender, text, "", name);
 
   const { page } = await openRecipient(actor, link);
@@ -333,10 +333,10 @@ test("declining a text keeps the link working until a new send drops it", async 
   await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, name)).toBeAttached();
 
-  // A new send on the secret address closes the box and focuses Add file, though the address
+  // A new send on /send#secret closes the box and focuses Add file, though the address
   // still asks for a secret.
   await sender.getByRole("button", { name: "Send a new file or secret" }).click();
-  await expect(sender).toHaveURL(/\/send\/secret$/);
+  await expect(sender).toHaveURL(/\/send#secret$/);
   await expect(sender.getByLabel("Add file")).toBeFocused();
   await expect(sender.getByLabel("Your secret")).toHaveCount(0);
   // The secret's link was dropped with the list.
@@ -353,7 +353,7 @@ test("a recipient who loses the sender during the offer sees the text wording", 
   const text = makeText(leaks, canary);
   const { page: sender } = await actor("sender");
   await sender.addInitScript(breakableSender);
-  await sender.goto("/send/secret");
+  await sender.goto("/send#secret");
 
   const ida = await share(leaks, sender, text, "", makeName(leaks, canary, "Ida"));
   const { page: cut } = await openRecipient(actor, ida, "ida");
@@ -391,7 +391,7 @@ for (const check of [false, true]) {
         Reflect.apply(send, this, args);
       } as RTCDataChannel["send"];
     });
-    await sender.goto("/send/secret");
+    await sender.goto("/send#secret");
     await sender.getByLabel("Your secret").fill(text);
     await continueToLinks(sender);
     const link = await addLink(leaks, sender, name, check);
@@ -450,7 +450,7 @@ test("a sender who loses the server sees the text wording", async ({ actor }) =>
     };
   });
   await sender.clock.install();
-  await sender.goto("/send/secret");
+  await sender.goto("/send#secret");
   await sender.waitForFunction(() => (globalThis as { serverOpen?: boolean }).serverOpen === true);
   await sender.evaluate(() => (globalThis as { dropServer?: () => void }).dropServer?.());
   await sender.waitForFunction(
@@ -496,7 +496,7 @@ test("a recipient whose browser can't read the received text is told so, with no
   const text = makeText(leaks, canary);
   const name = makeName(leaks, canary, "Jon");
   const { page: sender } = await actor("sender");
-  await sender.goto("/send/secret");
+  await sender.goto("/send#secret");
   const link = await share(leaks, sender, text, "", name);
 
   const { page } = await openRecipient(actor, link);

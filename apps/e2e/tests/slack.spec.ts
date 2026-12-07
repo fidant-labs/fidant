@@ -73,11 +73,11 @@ test("a signed Slack command gets its reply, and what was typed after it reaches
     expect(text).not.toContain(canaryText);
   }
   const reply = JSON.parse(text);
-  const address = `${baseURL}/send/secret`;
-  const target = /#chat\.([\w.-]+)\|/.exec(reply.text)?.[1] ?? "";
+  const address = `${baseURL}/send`;
+  const target = /#secret&chat\.([\w.-]+)\|/.exec(reply.text)?.[1] ?? "";
   expect(reply).toEqual({
     response_type: "ephemeral",
-    text: `Share a secret with Fidant:\n<${address}#chat.${target}|${address}>\n\nNever type a secret, a file name or a link after the command: Slack sends it to us.`,
+    text: `Share a secret with Fidant:\n<${address}#secret&chat.${target}|${address}>\n\nNever type a secret, a file name or a link after the command: Slack sends it to us.`,
     unfurl_links: false,
     unfurl_media: false,
   });

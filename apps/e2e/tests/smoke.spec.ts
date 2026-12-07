@@ -169,7 +169,6 @@ test("each page has its own tab title", async ({ page }) => {
     ["/", "Fidant: private file transfer"],
     ["/send", "Send a file or secret – Fidant"],
     ["/send/file", "Send a file or secret – Fidant"],
-    ["/send/secret", "Send a file or secret – Fidant"],
     ["/privacy", "Privacy – Fidant"],
     ["/how", "What Fidant is – Fidant"],
     ["/how/overview", "How it works – Fidant"],

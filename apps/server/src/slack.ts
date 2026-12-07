@@ -8,9 +8,9 @@ export type Slack = { signingSecret: string; targetKey: KeyObject };
 export const slackBodyCap = 16 * 1024;
 
 const pages = new Map([
-  ["/fidant", { lead: "Share a secret with Fidant:", path: "/send/secret" }],
-  ["/fidant-secret", { lead: "Share a secret with Fidant:", path: "/send/secret" }],
-  ["/fidant-file", { lead: "Send a file with Fidant:", path: "/send/file" }],
+  ["/fidant", { lead: "Share a secret with Fidant:", item: "secret" }],
+  ["/fidant-secret", { lead: "Share a secret with Fidant:", item: "secret" }],
+  ["/fidant-file", { lead: "Send a file with Fidant:", item: "file" }],
 ]);
 
 const warning =
@@ -143,8 +143,9 @@ export function slackAnswer(
     nowMs,
     SLACK_USER_ID.test(user) ? user : undefined,
   );
-  const address = `${origin}${page.path}`;
-  const link = `<${address}#chat.${target}|${address}>`;
+  const address = `${origin}/send`;
+  // The item and the marker stay in the fragment, which never reaches the CDN or the server (0110 point 3).
+  const link = `<${address}#${page.item}&chat.${target}|${address}>`;
   return {
     status: 200,
     json: JSON.stringify({

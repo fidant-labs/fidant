@@ -92,7 +92,7 @@ interface Scenario {
   path: RegExp | "none";
   /** Send a larger file and check that both sides report progress honestly along the way. */
   progress?: true;
-  /** Share a secret from /send/secret instead of a file. Not with `progress`. */
+  /** Share a secret from /send#secret instead of a file. Not with `progress`. */
   secret?: true;
   /** Leave the relay unticked: the pages ask, the sender allows, and the recipient joins again alone. */
   ask?: true;
@@ -425,7 +425,7 @@ for (const row of scenarios) {
         if (row.secret) {
           sent = base32Token(canary.fork("text"), 64);
           leaks.watchContent("text", sent);
-          await sender.page.goto("/send/secret");
+          await sender.page.goto("/send#secret");
           await sender.page.getByLabel("Your secret").fill(sent);
           await continueToLinks(sender.page);
         } else {

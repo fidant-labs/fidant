@@ -180,9 +180,8 @@ export type Route =
   | "slackNotInstalled"
   | "notFound";
 
-/** The send page's older addresses: the secret one opens it with the secret box shown. */
-export const FILE_HREF = "/send/file";
-export const SECRET_HREF = "/send/secret";
+/** The send page with the secret box shown and focused (decision 0110). */
+export const SECRET_HREF = "/send#secret";
 
 /**
  * Changes the page without reloading it, so a transfer held in memory survives. A link that
@@ -482,7 +481,7 @@ export function Header({
 const FOOTER_LINKS: ReadonlyArray<
   readonly ["file" | "how" | "secret" | "privacy" | "about" | "terms" | "security" | "apps", string]
 > = [
-  ["file", FILE_HREF],
+  ["file", "/send"],
   ["secret", SECRET_HREF],
   ["how", "/how"],
   ["apps", "/apps"],

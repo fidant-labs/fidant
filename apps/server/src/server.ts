@@ -38,20 +38,13 @@ const securityHeaders = {
   "x-content-type-options": "nosniff",
 };
 
-/** The send page posts a link through Slack's response_url (decision 0032, "The post"). */
-const sendPages = new Set([
-  "/send",
-  "/send/file",
-  "/send/secret",
-  "/sv/skicka",
-  "/sv/skicka/fil",
-  "/sv/skicka/hemlighet",
-]);
+/** The send page posts a link through Slack's response_url (decision 0032, "The post"); HANDOFF_PAGES get it too. */
+const sendPages = new Set(["/send", "/sv/skicka"]);
 const sendPageHeaders = {
   ...securityHeaders,
   "content-security-policy": `${securityHeaders["content-security-policy"]} https://hooks.slack.com`,
 };
-/** The send-a-file page, in English and Swedish, alone may also reach 127.0.0.1, for a file the CLI hands it (apps/cli). */
+/** The handoff pages, in English and Swedish, alone may also reach 127.0.0.1, for a file the CLI hands it (apps/cli). */
 const handoffPageHeaders = {
   ...sendPageHeaders,
   "content-security-policy": `${sendPageHeaders["content-security-policy"]} http://127.0.0.1:*`,
@@ -63,8 +56,6 @@ const LINK_PAGES: Readonly<Record<string, string>> = { "/r/": "receive", "/s/": 
 const pagePath = /^(?:\/[a-z]+(?:-[a-z]+)*)*\/?$/;
 export const moved: Readonly<Record<string, string>> = {
   "/technical": "/how",
-  "/secret": "/send/secret",
-  "/sv/hemlighet": "/sv/skicka/hemlighet",
   "/cli": "/apps/cli",
   "/sv/cli": "/sv/appar/cli",
   "/slack": "/apps/slack",

@@ -134,9 +134,10 @@ for (const path of [
   "/how",
   "/how/encryption",
   "/how/traces",
+  "/send",
   "/send/file",
   "/sv/hur/kryptering",
-  "/sv/skicka/hemlighet",
+  "/sv/skicka",
 ]) {
   test(`the app takes over ${path} as it was sent, without changing what it shows`, async ({
     page,
@@ -210,13 +211,13 @@ test("a page whose script fails to load leaves a kept page and its address alone
   page,
 }) => {
   await page.route(/\/assets\/HowPage-[\w-]{8}\.js$/, (route) => route.abort());
-  await page.goto("/send/file");
+  await page.goto("/send");
   await started(page);
   await page.evaluate(() => Object.assign(window, { notReloaded: true }));
   const failed = page.waitForEvent("requestfailed");
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
   await failed;
-  await expect(page).toHaveURL(/\/send\/file$/);
+  await expect(page).toHaveURL(/\/send$/);
   await expect(shown(page)).toHaveText("Send a file or secret");
   expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
 });
@@ -229,7 +230,7 @@ test("a language switch while a page loads keeps the kept page's address in that
     await held;
     await route.abort();
   });
-  await page.goto("/send/file");
+  await page.goto("/send");
   await started(page);
   const requested = page.waitForRequest(/\/assets\/HowPage-[\w-]{8}\.js$/);
   await page.locator("header nav").getByRole("link", { name: "How it works" }).click();
@@ -238,5 +239,5 @@ test("a language switch while a page loads keeps the kept page's address in that
   await expect(page.locator("html")).toHaveAttribute("lang", "sv");
   release();
   await expect(shown(page)).toHaveText("Skicka en fil eller hemlighet");
-  await expect(page).toHaveURL(/\/sv\/skicka\/fil$/);
+  await expect(page).toHaveURL(/\/sv\/skicka$/);
 });

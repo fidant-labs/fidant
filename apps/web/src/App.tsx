@@ -1,3 +1,4 @@
+import { HANDOFF_PAGE } from "@fidant/protocol";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
 import { CliPage } from "./cli/CliPage.tsx";
@@ -9,7 +10,7 @@ import type { Messages } from "./i18n/site-en.ts";
 import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
-import { chatMarker } from "./lib/chat.ts";
+import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
 import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
@@ -29,7 +30,6 @@ import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
 import { SlackPage } from "./slack/SlackPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
 import {
-  FILE_HREF,
   Footer,
   Header,
   Link,
@@ -39,7 +39,6 @@ import {
   Page,
   Problem,
   type Route,
-  SECRET_HREF,
 } from "./ui.tsx";
 
 function InsecurePage() {
@@ -77,12 +76,10 @@ const NAMED: ReadonlyArray<Route> = [
   "request",
 ];
 
-/** The secret address of the send page, which opens it with the secret box shown. */
-const SECRET_PATH = /^\/send\/secret\/?$/;
-
 /** The route of a page's English path, as barePath returns it. */
 export function routeOf(path: string): Route {
-  if (SECRET_PATH.test(path) || /^\/send\/file\/?$/.test(path)) {
+  // HANDOFF_PAGE, which released CLIs' `fidant browser` opens, shows the send page (0110 point 2).
+  if (path === HANDOFF_PAGE || path === `${HANDOFF_PAGE}/`) {
     return "send";
   }
   if (/^\/apps\/cli\/?$/.test(path)) {
@@ -235,19 +232,21 @@ export function App({
 }) {
   const { t, lang } = useI18n();
   // The path, not just the route, so moving between /how steps renders the new step. On /how pages
-  // the fragment too, so a link to an entry on the same page scrolls to it; elsewhere the fragment
-  // can be a decryption key, so it stays out.
+  // the fragment too, so a link to an entry on the same page scrolls to it; on the send page only
+  // `#secret`, which opens the secret box (0110); elsewhere the fragment can be a decryption key,
+  // so it stays out.
   // A new object on every navigation, so following a link to the anchor already in the address
   // still scrolls to it.
   const where = (): Place => {
-    let path = barePath(location.pathname);
-    const mode = new URLSearchParams(location.search).get("mode");
-    if (routeOf(path) === "send" && mode !== null) {
-      // The send page's old addresses named the mode in the query.
-      path = mode === "secret" ? SECRET_HREF : FILE_HREF;
-      history.replaceState(history.state, "", localizedPath(path, lang) + location.hash);
-    }
-    return { path, hash: routeOf(path) === "how" ? location.hash : "" };
+    const path = barePath(location.pathname);
+    const route = routeOf(path);
+    const hash =
+      route === "how"
+        ? location.hash
+        : route === "send" && sendFragment(location.hash).item === "secret"
+          ? "#secret"
+          : "";
+    return { path, hash };
   };
   const [place, setPlace] = useState<Place>(() =>
     prerender === undefined ? where() : { path: prerender, hash: "" },
@@ -255,7 +254,7 @@ export function App({
   // Read once at load, apart from `where`, which keeps fragments out: it holds after the address drops it.
   const [chat] = useState(() => {
     const loaded = routeOf(place.path);
-    return prerender === undefined && loaded === "send" ? chatMarker(location.hash) : "";
+    return prerender === undefined && loaded === "send" ? sendFragment(location.hash).chat : "";
   });
   // One target and its five posts (decision 0032).
   const [target, setTarget] = useState<SlackTarget | undefined>(undefined);
@@ -507,7 +506,7 @@ export function App({
           {secure && kept.current.has("send") && Send && (
             <div hidden={route !== "send"} inert={prerender !== undefined}>
               <Send
-                secret={SECRET_PATH.test(path)}
+                secret={place.hash === "#secret"}
                 chat={chat}
                 post={post}
                 onStatus={setSendReport}

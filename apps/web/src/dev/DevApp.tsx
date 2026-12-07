@@ -69,7 +69,7 @@ function shownPage(): DevState["page"] | undefined {
   if (path === "/request") {
     return "request";
   }
-  return path === "/send" || path === "/send/file" || path === "/send/secret" ? "send" : undefined;
+  return path === "/send" || path === "/send/file" ? "send" : undefined;
 }
 
 export function DevApp(props: { secure: boolean; theme: Theme }) {

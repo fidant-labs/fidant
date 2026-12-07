@@ -185,7 +185,7 @@ export function SendPage({
   shown = true,
   request,
 }: {
-  /** The address asked for a secret: while nothing is added, the secret box shows. */
+  /** The address has `#secret` (0110): while nothing is added, the secret box shows and takes focus. */
   secret?: boolean;
   /**
    * Request mode, on a request link's own page (/s/<link ID>): that link's path and fragment. The
@@ -1000,10 +1000,12 @@ export function SendPage({
   const outdated =
     submitting &&
     (sender.recipients[0]?.error === SENDER_OUTDATED || (form !== undefined && !asked && !several));
-  // A link within the app to the secret address opens the box, unless something is added already.
+  // `#secret` in the address (a Slack reply or a link within the app) opens the box and focuses it,
+  // unless something is added already. After App has moved focus to the page's heading, as takeFocus.
   useEffect(() => {
     if (secret && !fileRef.current && senderRef.current.recipients.length === 0) {
       setSecretOpen(true);
+      requestAnimationFrame(() => setTimeout(() => document.getElementById(id("text"))?.focus()));
     }
   }, [secret]);
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;

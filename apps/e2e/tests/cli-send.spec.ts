@@ -401,7 +401,7 @@ test("the CLI sends a secret text from stdin to the receive page", async ({
   observed,
   recordingProxy,
 }) => {
-  // Multi-line and not ASCII, as on /send/secret, and long enough that any 16 bytes of it count.
+  // Multi-line and not ASCII, as in the send page's secret box, and long enough that any 16 bytes of it count.
   const random = canary.fork("text");
   const text = `${base32Token(random, 40)}\n${base32Token(random, 40)} åäö €`;
   leaks.watchContent("text", text);
