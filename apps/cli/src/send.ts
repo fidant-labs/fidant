@@ -3,7 +3,7 @@
 // of the sender in sender.ts. With `answer` (--answer, 0063) it sends on a request link instead,
 // to the page that made the request, and hands out no link.
 
-import type { RequestAnswer } from "@fidant/transfer/request";
+import type { RequestTarget } from "@fidant/transfer/request";
 import {
   CHECKSUM_MISMATCH,
   findRecipient,
@@ -55,10 +55,10 @@ export type SendOptions = SenderInput & {
    */
   onLink?(name: string, url: string): void;
   /**
-   * The job's side of a request link (request.ts's answerRequest): sends on the request's own
+   * The job's side of a request link (request.ts's joinRequest): sends on the request's own
    * link to the page that made it, as one unnamed recipient. `names` must be empty.
    */
-  answer?: Pick<RequestAnswer, "link" | "jobKey">;
+  answer?: Pick<RequestTarget, "link" | "jobKey">;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
   /** File bytes a recipient has taken so far, out of `size`. A secret text's size is its length: never show it. */

@@ -47,7 +47,7 @@ import type {
 import { deriveSignalKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
-import { type RequestAnswer, sendJobKey } from "./request.ts";
+import { type RequestTarget, sendJobKey } from "./request.ts";
 import { type FileSource, sendFile } from "./send-file.ts";
 import {
   armedLinks,
@@ -190,7 +190,7 @@ export type SenderController = {
     options?: {
       check?: boolean;
       email?: { to: string; from: string; lang: EmailMessage["lang"] };
-      request?: Pick<RequestAnswer, "link" | "jobKey">;
+      request?: Pick<RequestTarget, "link" | "jobKey">;
     },
   ): string | undefined;
   /** Stops a recipient's transfer and drops its link. */

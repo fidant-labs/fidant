@@ -6,7 +6,7 @@
 // while it runs (add-keys.ts, 0080). With --answer (0063) it prints nothing on stdout: it sends on
 // the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page.
 
-import type { RequestAnswer } from "@fidant/transfer/request";
+import type { RequestTarget } from "@fidant/transfer/request";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
@@ -54,8 +54,8 @@ export async function runSend(
     from?: string;
     /** The --to names, trimmed. Empty: one unnamed link, printed bare. */
     names?: readonly string[];
-    /** With --answer: the job's side of the request link (answerRequest). Then `names` is empty. */
-    answer?: RequestAnswer;
+    /** With --answer: the job's side of the request link (joinRequest). Then `names` is empty. */
+    answer?: RequestTarget;
     /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
     upgrade?: string;
     /** For tests: stdout and stderr, and the sender's seams. */

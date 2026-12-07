@@ -98,14 +98,14 @@ export function parseRequestLink(text: string): RequestLink | undefined {
 }
 
 /** The job's side of one request: the link it sends on, its public key and that key's fingerprint. */
-export type RequestAnswer = { link: Link; jobKey: string; fingerprint: string };
+export type RequestTarget = { link: Link; jobKey: string; fingerprint: string };
 
 /**
  * Makes the job's key pair for one request and derives the link secret from it. Call it once per
  * job: the page pins the first key it gets, so every attempt sends this same `jobKey`. The private
  * key is dropped here; nothing needs it after the secret is derived.
  */
-export async function answerRequest(request: RequestLink): Promise<RequestAnswer> {
+export async function joinRequest(request: RequestLink): Promise<RequestTarget> {
   const keys = await createRequestKeyPair();
   const jobKey = await encodePublicKey(keys);
   const secret = await deriveRequestSecret(keys, "job", request.linkId, request.publicKey);

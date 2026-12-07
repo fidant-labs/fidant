@@ -342,13 +342,13 @@ if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
 let request: import("@fidant/transfer/request").RequestLink | undefined;
 // The job's key pair for this request, made once, here, because a key that is no point on the
 // curve passes parseRequestLink and only fails when the pair is made.
-let answer: import("@fidant/transfer/request").RequestAnswer | undefined;
+let answer: import("@fidant/transfer/request").RequestTarget | undefined;
 if (values.answer !== undefined) {
-  const { parseRequestLink, answerRequest } = await import("@fidant/transfer/request");
+  const { parseRequestLink, joinRequest } = await import("@fidant/transfer/request");
   request = parseRequestLink(values.answer);
   if (request) {
     try {
-      answer = await answerRequest(request);
+      answer = await joinRequest(request);
     } catch {
       request = undefined;
     }

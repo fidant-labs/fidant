@@ -6,12 +6,12 @@ import { decodeBase64url, encodeBase64url } from "./base64url.ts";
 import { deriveSignalKey, openSignal, sealSignal } from "./keys.ts";
 import { createLinkId, isSecret } from "./link.ts";
 import {
-  answerRequest,
   createRequest,
   createRequestKeyPair,
   deriveRequestSecret,
   encodePublicKey,
   FINGERPRINT_LENGTH,
+  joinRequest,
   keyFingerprint,
   normalizeFingerprint,
   PUBLIC_KEY_BYTES,
@@ -331,11 +331,11 @@ test("parseRequestLink reads a request link with its origin and refuses anything
   }
 });
 
-test("answerRequest derives the secret the page derives and fingerprints its own key", async () => {
+test("joinRequest derives the secret the page derives and fingerprints its own key", async () => {
   const request = await createRequest(ORIGIN);
   const parsed = parseRequestLink(request.url);
   assert.ok(parsed);
-  const answer = await answerRequest(parsed);
+  const answer = await joinRequest(parsed);
   assert.equal(answer.link.linkId, request.linkId);
   assert.equal(answer.link.url, request.url);
   assert.ok(isSecret(answer.link.secret));
@@ -347,12 +347,12 @@ test("answerRequest derives the secret the page derives and fingerprints its own
     await deriveRequestSecret(request.keys, "recipient", request.linkId, answer.jobKey),
   );
   // A new answer is a new key pair.
-  assert.notEqual((await answerRequest(parsed)).jobKey, answer.jobKey);
+  assert.notEqual((await joinRequest(parsed)).jobKey, answer.jobKey);
 });
 
 test("sendJobKey sends the raw job key, unsealed, as one relay for the link", async () => {
   const request = await createRequest(ORIGIN);
-  const answer = await answerRequest({ ...request, origin: ORIGIN });
+  const answer = await joinRequest({ ...request, origin: ORIGIN });
   const sent: unknown[] = [];
   const result = sendJobKey(
     { send: (message) => sent.push(message) > 0 },

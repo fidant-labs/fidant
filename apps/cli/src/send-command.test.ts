@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { MAX_LINKS } from "@fidant/protocol";
 import { parseRecipientLocation } from "@fidant/transfer/link";
-import { answerRequest, createRequest, parseRequestLink } from "@fidant/transfer/request";
+import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
 import { acceptingChannel, fakes, openInfo, silentChannel } from "@fidant/transfer/sender-fakes";
 import { EXIT } from "./exit-codes.ts";
 import { upgradeHow } from "./install.ts";
@@ -853,7 +853,7 @@ async function answering(t: import("node:test").TestContext) {
   const f = fakes();
   const request = parseRequestLink((await createRequest("https://fidant.test")).url);
   assert.ok(request);
-  const answer = await answerRequest(request);
+  const answer = await joinRequest(request);
   const out: string[] = [];
   const err = { text: "" };
   let connected: () => void = () => {};

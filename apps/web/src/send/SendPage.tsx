@@ -23,7 +23,7 @@ import {
   MAX_FROM_LENGTH,
   metaFits,
 } from "@fidant/transfer/frames";
-import { answerRequest, parseRequestLink } from "@fidant/transfer/request";
+import { joinRequest, parseRequestLink } from "@fidant/transfer/request";
 import { type FileSource, hashFile } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
@@ -90,7 +90,7 @@ type Cue = { kind: "file"; name: string; size: number } | { kind: "links" } | nu
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
-type AnswerError = keyof Messages["send"]["answer"]["error"] | "";
+type RequestError = keyof Messages["send"]["answer"]["error"] | "";
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
@@ -214,7 +214,7 @@ export function SendPage({
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
   const [nameError, setNameError] = useState<ErrorOf<"nameError">>("");
-  const [answerError, setAnswerError] = useState<AnswerError>("");
+  const [requestError, setRequestError] = useState<RequestError>("");
   // Each answered request's key fingerprint, by link ID: shown on its card for the requester to compare.
   const [fingerprints, setFingerprints] = useState<Readonly<Record<string, string>>>({});
   const [mail, setMail] = useState(false);
@@ -677,21 +677,21 @@ export function SendPage({
 
   // Answers a request link (decision 0063): the request's own link, with this page's job key sent
   // first on each new attempt. Its fingerprint is the check, so it has no safety number.
-  const onAnswer = async (event: Event) => {
+  const onSubmitRequest = async (event: Event) => {
     event.preventDefault();
     dropHandoff();
     armSound();
     const form = event.currentTarget as HTMLFormElement;
     const input = form.elements.namedItem("request") as HTMLInputElement | null;
     const request = parseRequestLink(input?.value ?? "");
-    const problem: AnswerError = !request
+    const problem: RequestError = !request
       ? "invalid"
       : request.origin !== location.origin
         ? "origin"
         : findRecipient(senderRef.current, request.linkId)
           ? "taken"
           : "";
-    setAnswerError(problem);
+    setRequestError(problem);
     if (!request || problem) {
       input?.focus();
       return;
@@ -699,12 +699,12 @@ export function SendPage({
     if (senderRef.current.recipients.length === 0 && !lockFrom()) {
       return;
     }
-    let answer: Awaited<ReturnType<typeof answerRequest>>;
+    let answer: Awaited<ReturnType<typeof joinRequest>>;
     try {
-      answer = await answerRequest(request);
+      answer = await joinRequest(request);
     } catch {
       // The key isn't a point on the curve.
-      setAnswerError("invalid");
+      setRequestError("invalid");
       input?.focus();
       return;
     }
@@ -720,7 +720,7 @@ export function SendPage({
     // Refused if the list filled up, or took the same request, while the key pair was made. The
     // recipient that holds this answer's key is the one the page sends, so only it gets a fingerprint.
     if (!controller || findRecipient(controller.state(), linkId)?.jobKey !== answer.jobKey) {
-      setAnswerError("taken");
+      setRequestError("taken");
       input?.focus();
       return;
     }
@@ -1412,7 +1412,7 @@ export function SendPage({
             </p>
           )}
           {!forChat && (
-            <form class={`mt-6 ${formRows}`} onSubmit={onAnswer} noValidate>
+            <form class={`mt-6 ${formRows}`} onSubmit={onSubmitRequest} noValidate>
               <div class={`basis-full ${field}`}>
                 <Label htmlFor={id("request-link")}>{t.send.answer.label}</Label>
                 <Input
@@ -1422,17 +1422,17 @@ export function SendPage({
                   autoComplete="off"
                   spellcheck={false}
                   disabled={!file || full}
-                  onInput={() => setAnswerError("")}
-                  aria-invalid={answerError ? "true" : "false"}
+                  onInput={() => setRequestError("")}
+                  aria-invalid={requestError ? "true" : "false"}
                   aria-describedby={
-                    answerError
+                    requestError
                       ? `${id("request-error")} ${id("request-hint")}`
                       : id("request-hint")
                   }
                 />
-                {answerError && (
+                {requestError && (
                   <p id={id("request-error")} class={fieldError}>
-                    {t.send.answer.error[answerError]}
+                    {t.send.answer.error[requestError]}
                   </p>
                 )}
                 <p id={id("request-hint")} class={`m-0 ${hint}`}>
