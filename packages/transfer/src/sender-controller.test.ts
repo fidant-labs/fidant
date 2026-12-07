@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emailedFragment, type ServerMessage } from "@fidant/protocol";
+import { encodeFields, type Field } from "./form.ts";
+import { FORM_PADDED_BYTES, padJson } from "./frames.ts";
 import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
 import {
   type Capability,
@@ -26,9 +28,12 @@ import {
   CHECK_TIMEOUT_MS,
   RECIPIENT_OUTDATED,
   type Recipient,
+  SENDER_OUTDATED,
   type SenderAction,
+  TOO_SMALL_FOR_TEXT,
 } from "./sender-state.ts";
 import type { SignalingClose } from "./signaling-client.ts";
+import { MAX_TEXT_BYTES } from "./text-secret.ts";
 
 const options = (f: ReturnType<typeof fakes>) => ({
   signaling: f.seams.connect({ url: "wss://fidant.test/signal" }),
@@ -914,6 +919,103 @@ test("a text with the check on is not refused at channel open, only once both co
       .filter((type) => ["checked", "unsendable"].includes(type)),
     ["checked", "unsendable"],
   );
+});
+
+// Request forms (decision 0107).
+
+const FIELDS: Field[] = [{ kind: "file", label: "Your CV" }];
+
+/** Adds a request link, as the submit page does, and returns its ID. */
+async function requested(h: Harness): Promise<string> {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const linkId = h.controller.add("", { request: await joinRequest(parsed) });
+  assert.ok(linkId);
+  return linkId;
+}
+
+test("a request link waits for the requester's form and sends what onForm answers, never payload()", async (t) => {
+  const forms: { linkId: string; fields: Field[] }[] = [];
+  let read = 0;
+  const h = start(t, {
+    payload: () => {
+      read++;
+      return payload();
+    },
+    onForm: async (linkId, fields) => {
+      forms.push({ linkId, fields });
+      return payload();
+    },
+  });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, encodeFields(FIELDS)),
+    openInfo(),
+  );
+  await dispatched(h, "accepted");
+  assert.deepEqual(forms, [{ linkId, fields: FIELDS }]);
+  assert.equal(read, 0);
+});
+
+test("a plain link is sent payload() even with onForm", async (t) => {
+  let asked = 0;
+  const h = start(t, {
+    payload,
+    onForm: async () => {
+      asked++;
+      return payload();
+    },
+  });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1), openInfo());
+  await dispatched(h, "accepted");
+  assert.equal(asked, 0);
+});
+
+test("a request link without onForm is sent payload() and expects no form", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1), openInfo());
+  await dispatched(h, "accepted");
+});
+
+test("a form with a field kind this release doesn't know fails the link as SENDER_OUTDATED", async (t) => {
+  const h = start(t, { onForm: async () => payload() });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  const body = padJson([["choice", "Pick one", ["a", "b"]]], FORM_PADDED_BYTES);
+  assert.ok(body);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, body), openInfo());
+  await dispatched(h, "outdated");
+  assert.deepEqual(h.actions().at(-1), { type: "outdated", linkId, older: "sender" });
+  assert.equal(h.recipient()?.status, "failed");
+  assert.equal(h.recipient()?.error, SENDER_OUTDATED);
+  assert.equal(peer.closed, true);
+});
+
+test("a text answer to a form on a connection too small for it is unsendable", async (t) => {
+  const h = start(t, {
+    text: false,
+    onForm: async () => ({ ...payload(), minChunkBytes: MAX_TEXT_BYTES }),
+  });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  const form = encodeFields([{ kind: "text", label: "Your password" }]);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, form),
+    openInfo("direct", 16384),
+  );
+  await dispatched(h, "unsendable");
+  assert.equal(h.recipient()?.error, TOO_SMALL_FOR_TEXT);
 });
 
 // Emailed links.

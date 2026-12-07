@@ -11,6 +11,8 @@
 // the signaling client and passes it in; it passes the peer connection class (`rtc`) and may
 // wrap `createPeer`; and it shows what happens, from `onChange` and `onEvent`. It owns its own
 // links' presentation and closes nothing but through `close()` and `closeConnections()`.
+// A request's sender (a link added with `request`) passes `onForm` instead, which gets the
+// requester's FORM fields and resolves with what answers them (decision 0107).
 //
 // What the controller does differs only where the sender asks for it:
 // - `relay`: "refused" hosts as the page with its relay box unticked; "on-stall" also answers
@@ -44,11 +46,12 @@ import type {
   IceServer,
   ServerMessage,
 } from "@fidant/protocol";
+import { type Field, UnknownFieldKindError } from "./form.ts";
 import { deriveSignalKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
 import { type RequestTarget, sendJobKey } from "./request.ts";
-import { type FileSource, sendFile } from "./send-file.ts";
+import { type FileSource, type SendPayload, sendFile } from "./send-file.ts";
 import {
   armedLinks,
   CHECK_TIMEOUT_MS,
@@ -161,6 +164,14 @@ export type SenderControllerOptions = {
   text: boolean;
   /** The payload, read when a channel opens. Without one the attempt ends as a drop. */
   payload(): SenderPayload | undefined;
+  /**
+   * For a request link (`add` with `request`): called with the requester's FORM fields once they
+   * arrive, in place of `payload()`, and resolves with what answers them. A text answer sets
+   * `minChunkBytes: MAX_TEXT_BYTES` itself, since `text` doesn't apply. `signal` aborts when the
+   * attempt ends. A FORM with a field kind this release doesn't know fails the recipient with
+   * SENDER_OUTDATED. Without it a request link is sent `payload()` as any other.
+   */
+  onForm?(linkId: string, fields: Field[], signal: AbortSignal): Promise<SendPayload>;
   relay: RelayPolicy;
   asks: boolean;
   capabilities: readonly Capability[];
@@ -433,11 +444,12 @@ export function createSenderController(options: SenderControllerOptions): Sender
         clearTimeout(connection.deadline);
         const pathDone = info.path.then(onPath);
         connection.pathDone = pathDone;
+        const onForm = recipient.jobKey !== undefined ? options.onForm : undefined;
         // Judged by the longest text, so a refusal says nothing about this text's length, and
         // nothing is sent, not even INIT. With the check on, sendFile refuses after both
         // confirmed instead (`too-small`), so a link's holder can't tell a secret from a file
-        // before that.
-        if (text && !info.check && !textFitsOneChunk(info.maxMessageSize)) {
+        // before that. A form decides the payload, so `text` doesn't apply to it.
+        if (!onForm && text && !info.check && !textFitsOneChunk(info.maxMessageSize)) {
           // Report the path first, as for a receipt: without the menu the run closes the
           // signaling socket right after this refusal, which would cut the `path` message off.
           // Only while this connection is still the link's: a join again can have started a new
@@ -450,8 +462,16 @@ export function createSenderController(options: SenderControllerOptions): Sender
           return;
         }
         dispatch({ type: "channel-open", linkId });
-        const payload = options.payload();
-        if (!payload) {
+        const payload = onForm ? undefined : options.payload();
+        const answer = onForm
+          ? { form: (fields: Field[], signal: AbortSignal) => onForm(linkId, fields, signal) }
+          : payload && {
+              file: payload.file,
+              from: payload.from,
+              sha256: payload.sha256,
+              ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+            };
+        if (!answer) {
           dispatch({ type: "dropped", linkId });
           return;
         }
@@ -476,13 +496,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
         sendFile({
           channel,
           maxMessageSize: info.maxMessageSize,
-          file: payload.file,
-          from: payload.from,
           secret: recipient.secret,
           attempt,
-          sha256: payload.sha256,
           signal: connection.abort.signal,
-          ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+          ...answer,
           ...(confirm && {
             confirm,
             onChecked: () => {
@@ -511,8 +528,11 @@ export function createSenderController(options: SenderControllerOptions): Sender
               dispatch({ type: "dropped", linkId });
             }
           },
-          () => {
-            if (!connection.abort.signal.aborted) {
+          (error: unknown) => {
+            if (error instanceof UnknownFieldKindError && connections.get(linkId) === connection) {
+              // The requester's page is newer: say so (reload, upgrade), not that it broke.
+              dispatch({ type: "outdated", linkId, older: "sender" });
+            } else if (!connection.abort.signal.aborted) {
               // A lost channel (it is closing or closed by the time its close event rejects the
               // send) asks the recipient's page to join again as a new attempt, as the page would
               // restart ICE. A protocol failure on an open channel, such as a bad ACCEPT offset,

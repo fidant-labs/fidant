@@ -25,8 +25,8 @@
 // | receiving                      | receipt(false) | failed     | close              |
 // | connecting ... receiving (2)   | dropped (9)    | waiting    | refuse drop or turn, close |
 // | connecting, checking           | timeout        | waiting    | refuse drop, close |
-// | connecting (no check), offered (check) | unsendable | failed | refuse drop, close |
-// | connecting                     | outdated       | failed     | close              |
+// | connecting (no check), offered (check or 10) | unsendable | failed | refuse drop, close |
+// | connecting, offered (10)       | outdated       | failed     | close              |
 // | connecting                     | left           | waiting    | close              |
 // | connecting (5)                 | server-lost    | waiting    | close              |
 // | connecting                     | resume-refused | waiting    | close              |
@@ -52,6 +52,8 @@
 // (8) With `restarts` false: the sender can't restart ICE (the CLI). "turn" from
 //     offered or receiving without `check`, else "drop". While connecting such a join restarts as above.
 // (9) "turn" with `rejoin`, from offered or receiving without `check`; "drop" otherwise.
+// (10) Offered only on a request link (`jobKey`), whose sender waits for the requester's FORM
+//      before META (0107).
 //
 // Rules:
 // - A link is used only once the recipient's RECEIPT matches (delivered).
@@ -139,7 +141,8 @@
 //   data channel just opened, so nothing was sent. With the check on it arrives
 //   only after `checked`: INIT and CHECK went but no META, so a link's holder
 //   can't tell a secret from a file before both confirmed, and it never counts
-//   in `checkFailures`, like a file sender's own floor. The recipient is marked
+//   in `checkFailures`, like a file sender's own floor. In a request transfer
+//   it arrives after the FORM, once the sender's answer is a text (0107). The recipient is marked
 //   "failed" with an error, the joiner is refused with "drop" and the
 //   connection closed, and the next join starts over, as after a mismatching
 //   RECEIPT.
@@ -149,7 +152,9 @@
 //   RECIPIENT_OUTDATED, and the connection closed. This reducer sends no
 //   refusal: a recipient page with the check ends the attempt itself, and a
 //   refusal could reach it before the sender's version marker that tells it
-//   why. The sender controller, with outdated-refusal, refuses the joiner with
+//   why. A request's FORM with a field kind this page doesn't know (0107) ends
+//   the attempt the same way, from offered, with SENDER_OUTDATED.
+//   The sender controller, with outdated-refusal, refuses the joiner with
 //   "drop" at the join deadline, which ends a recipient page from before the
 //   check and which the server ignores once the joiner has left. The next join
 //   starts over, as after a mismatching RECEIPT.
@@ -782,12 +787,18 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         effects: [{ type: "close", linkId }],
       };
     case "unsendable":
-      if (current.status !== (current.check ? "offered" : "connecting")) {
+      if (
+        !(current.status === "offered" && (current.check || current.jobKey !== undefined)) &&
+        !(current.status === "connecting" && !current.check)
+      ) {
         return { state, effects: [] };
       }
       return end(state, current, { ...reset(current, "failed"), error: TOO_SMALL_FOR_TEXT });
     case "outdated":
-      if (current.status !== "connecting") {
+      if (
+        current.status !== "connecting" &&
+        !(current.status === "offered" && current.jobKey !== undefined)
+      ) {
         return { state, effects: [] };
       }
       return {
