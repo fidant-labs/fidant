@@ -37,9 +37,14 @@ type Config = RTCConfiguration & { peerConnection?: PeerConnection };
 /** The fingerprint each stand-in reads, once bound to its connection. */
 const probes = new WeakMap<RTCCertificate, () => string>();
 
+/** Each connection's probe channel, held as long as the connection is. */
+const probeChannels = new WeakMap<object, unknown>();
+
 /** Reads the connection's own fingerprint from an offer it rolls back; only before any description. */
-function probeFingerprint(native: PeerConnection): string {
+function probeFingerprint(native: PeerConnection, keep: (channel: unknown) => void): string {
   const channel = native.createDataChannel("probe");
+  // Held as long as the connection: collected after node-datachannel's cleanup(), it crashes the process.
+  keep(channel);
   try {
     native.setLocalDescription("offer");
     const sdp = native.localDescription()?.sdp ?? "";
@@ -70,7 +75,9 @@ class NodeRTCPeerConnection extends Polyfill {
     super({ ...rest, peerConnection: native } as Config);
     const cert = certificates?.[0];
     if (cert) {
-      probes.set(cert, () => probeFingerprint(native));
+      probes.set(cert, () =>
+        probeFingerprint(native, (channel) => probeChannels.set(this, channel)),
+      );
     }
   }
 
