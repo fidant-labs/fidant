@@ -13,20 +13,23 @@ import {
   startCli,
 } from "../src/cli.ts";
 import {
+  breakableSender,
   choose,
   delivered,
   expect,
+  fakeSavePicker,
   test as harness,
+  type Leaks,
   makeName,
   type Observed,
   openTraces,
   recipientRow,
 } from "../src/fixtures.ts";
-import { base32Token } from "../src/leaks/canary.ts";
+import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
-// The Request a file page at /request (decisions 0063, 0074 and 0084) and the senders that submit to it:
+// The Request a file page at /request (decisions 0063, 0074, 0084 and 0107) and the senders that submit to it:
 // the real CLI, `fidant submit` (FID-645), the send page's "Submit to a request link" field and
 // the request link's own page, /s/<link ID>, which is the send page in request mode.
 // The CLI is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
@@ -39,8 +42,9 @@ import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer
 // No test here holds the job's private key or reads the request's derived secret or ECDH shared
 // bits, so neither is watched as class K: the CLI and the send page keep them in memory and
 // say nothing of them. That is 0071's "Key capture" gap, which FID-645 accepts (decision 0063).
-// The file and the sender's typed name are watched as canaries, and the public keys and the
-// fingerprint are not secret (0071).
+// The file, the text and the sender's typed name are watched as canaries, and so is each field's
+// label, the requester's own text (class M, decision 0107), which travels only inside the encrypted
+// FORM frame. The public keys and the fingerprint are not secret (0071).
 
 type Message = Record<string, unknown> & { t: string };
 
@@ -64,13 +68,32 @@ async function socketsClosed(observed: (name: string) => Observed): Promise<bool
   return count("websocket-open") > 0 && count("websocket-close") === count("websocket-open");
 }
 
-/** Opens /a and returns the request link it shows, once it has made one. */
-async function ask(page: Page): Promise<string> {
+/** A watched label for a request's field, unique to this run. */
+function makeLabel(leaks: Leaks, canary: SeededRandom, words: string): string {
+  const label = `${words} ${base32Token(canary.fork(`label ${words}`), 8)}`;
+  leaks.watchText(`label ${words}`, label);
+  return label;
+}
+
+/**
+ * Opens /request, adds one field of `kind` labelled `label`, creates the link and returns it,
+ * once the page waits for a sender (decision 0107).
+ */
+async function ask(page: Page, kind: "file" | "text", label: string): Promise<string> {
   await page.goto("/request");
+  await addField(page, kind, label);
+  await page.getByRole("button", { name: "Create link" }).click();
   const shown = page.getByRole("status", { name: "Your request link" });
   await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
   await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
   return (await shown.textContent()) ?? "";
+}
+
+/** Adds the one field the request page takes and labels it. */
+async function addField(page: Page, kind: "file" | "text", label: string): Promise<void> {
+  await page.getByRole("button", { name: "Add a field" }).click();
+  await page.getByRole("button", { name: kind === "file" ? "File" : "Text", exact: true }).click();
+  await page.getByLabel("Label", { exact: true }).fill(label);
 }
 
 /** The fingerprint field and its result line. */
@@ -106,8 +129,8 @@ function fingerprintOf(cli: Cli): Promise<string> {
 }
 
 test.describe("submitting to a request with the CLI", () => {
-  // fidant submit is new after 0.5.0, the newest release without it (decision 0076).
-  needsCliAfter("0.5.0");
+  // fidant submit answers the request's form after 0.6.0, the newest release without it (decision 0107).
+  needsCliAfter("0.6.0");
 
   /** The CLIs a test started and the names it passed, for the scan once each has exited. */
   const started: { cli: Cli; names: string[] }[] = [];
@@ -119,7 +142,8 @@ test.describe("submitting to a request with the CLI", () => {
     for (const { cli, names } of started.splice(0)) {
       cli.child.kill();
       // In memory only, never written to observations/. The CLI prints no link; the typed
-      // name is the sender's own, allowed in its stdout and stderr (decision 0079).
+      // name is the sender's own, allowed in its stdout and stderr (decision 0079). The label
+      // is not: piped stderr never shows it (decision 0107).
       leaks.capture(cliOutputCaptures("cli", await cli.exited, undefined, names));
     }
     await rm(dir, { recursive: true, force: true });
@@ -140,7 +164,10 @@ test.describe("submitting to a request with the CLI", () => {
       args: ["submit", new URL(pathname + hash, proxy.origin).href, "--from", from],
     });
     started.push({ cli, names: [from] });
-    return { cli, fingerprint: fingerprintOf(cli) };
+    const fingerprint = fingerprintOf(cli);
+    // A run that ends early may never print it.
+    fingerprint.catch(() => {});
+    return { cli, fingerprint };
   }
 
   test("fidant submit sends a file to the Request a file page", async ({
@@ -152,8 +179,9 @@ test.describe("submitting to a request with the CLI", () => {
   }) => {
     const file = makeFile(leaks, canary, 300_001);
     const from = makeName(leaks, canary, "Build");
+    const label = makeLabel(leaks, canary, "Build artifact");
     const page = await demo.open("recipient");
-    const link = await ask(page);
+    const link = await ask(page, "file", label);
     // Before any sender, a typed fingerprint has nothing to compare with.
     await fingerprint(page).fill("A".repeat(22));
     await expect(result(page, NO_SENDER)).toBeVisible();
@@ -162,8 +190,8 @@ test.describe("submitting to a request with the CLI", () => {
     const job = await submit(proxy, link, file, from);
     const shown = await job.fingerprint;
 
-    // The offer names the CLI's typed name, marked as not verified.
-    await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+    // The offer is headed with the request's label and names the CLI's typed name, marked as not verified.
+    await expect(page.getByRole("heading", { name: label })).toBeVisible();
     await expect(page.getByText(file.name)).toBeVisible();
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
     await expect(page.getByText("not verified", { exact: true })).toBeVisible();
@@ -182,6 +210,8 @@ test.describe("submitting to a request with the CLI", () => {
     const ended = await job.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
     expect(ended.stderr).toContain("Delivered");
+    // Piped stderr is most likely a CI log: it never names the field (decision 0107).
+    expect(ended.stderr).not.toContain("The request asks for");
     expect(ended.stdout, "nothing on stdout").toBe("");
 
     // The request is used: the page closed its socket, and offers a new request instead.
@@ -217,7 +247,7 @@ test.describe("submitting to a request with the CLI", () => {
     ).toEqual([]);
   });
 
-  test("the page pairs only with the CLI it first connected to, until told to wait for a new one", async ({
+  test("a CLI that stops before the file is taken pins nothing, so the next one is served", async ({
     demo,
     leaks,
     canary,
@@ -226,42 +256,30 @@ test.describe("submitting to a request with the CLI", () => {
   }) => {
     const file = makeFile(leaks, canary, 28);
     const from = makeName(leaks, canary, "Build");
+    const label = makeLabel(leaks, canary, "Build log");
     const page = await demo.open("recipient");
-    const link = await ask(page);
+    const link = await ask(page, "file", label);
 
-    // CLI A is offered; its fingerprint matching shows the page pinned its key.
+    // CLI A is offered; its fingerprint matches the current sender's key.
     const proxyA = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
     const a = await submit(proxyA, link, file, from);
     const fingerprintA = await a.fingerprint;
-    await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: label })).toBeVisible();
     await fingerprint(page).fill(fingerprintA);
     await expect(result(page, MATCH)).toBeVisible();
-    // A stops before the file goes: the page waits for its sender again.
+    // A stops before Download: the page waits for its sender again, with no sender pinned.
     a.cli.child.kill("SIGTERM");
     expect((await a.cli.exited).code, "SIGTERM's exit code").toBe(143);
     await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
 
-    // CLI B, with another key, is refused: the page leaves the pairing without answering.
+    // CLI B, with another key, is served (decision 0107: the pin comes with the first Download).
     const proxyB = await recordingProxy("cli-b", {
       sends: ["host", "relay", "refuse", "path"],
     });
     const b = await submit(proxyB, link, file, from);
     const fingerprintB = await b.fingerprint;
     expect(fingerprintB).not.toBe(fingerprintA);
-    await expect(
-      page.getByRole("heading", { name: "Another sender connected to this request" }),
-    ).toBeVisible();
-    const receivedByB = async () =>
-      framesOf(await observed("cli-b").records(), proxyB.origin, "frame-received") as Message[];
-    await expect.poll(async () => (await receivedByB()).some((m) => m.t === "left")).toBe(true);
-    expect(
-      (await receivedByB()).filter((message) => message.t === "relay"),
-      "relays from the page to the refused sender",
-    ).toEqual([]);
-
-    // Waiting for a new sender clears the pin, and B gets through.
-    await page.getByRole("button", { name: "Wait for a new sender" }).click();
-    await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: label })).toBeVisible();
     // A's fingerprint, still in the field, is no match for B.
     await expect(result(page, NO_MATCH)).toBeVisible();
     await fingerprint(page).fill(fingerprintB);
@@ -270,17 +288,39 @@ test.describe("submitting to a request with the CLI", () => {
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     const ended = await b.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
+    await expect(
+      page.getByRole("heading", { name: "Another sender connected to this request" }),
+    ).toHaveCount(0);
 
-    // B sent its key first on each of its two attempts, and only then.
+    // B sent its key first on its one attempt, and only then.
     const records = await observed("cli-b").records();
     expectRecorded(records, proxyB.origin);
     const sentByB = framesOf(records, proxyB.origin, "frame-sent") as Message[];
     const keys = sentByB.filter((m) => m.t === "relay" && RAW_KEY.test(String(m.data)));
-    const attempts = new Set(
-      (await receivedByB()).filter((m) => m.t === "joined").map((m) => m.attempt),
-    );
-    expect(attempts.size, "B's attempts").toBe(2);
-    expect(keys, "B's key relays").toHaveLength(2);
+    expect(keys, "B's key relays").toHaveLength(1);
+  });
+
+  test("fidant submit sends nothing to a request that asks for another kind", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    const file = makeFile(leaks, canary, 28);
+    const from = makeName(leaks, canary, "Build");
+    const label = makeLabel(leaks, canary, "Deploy token");
+    const page = await demo.open("recipient");
+    const link = await ask(page, "text", label);
+
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const job = await submit(proxy, link, file, from);
+    const ended = await job.cli.exited;
+    expect(ended.code, ended.stderr).toBe(21);
+    expect(ended.stderr).toContain("This request asks for a text, not a file.");
+    expect(ended.stderr).toContain("Nothing was sent.");
+    expect(ended.stdout, "nothing on stdout").toBe("");
+    // The page never got an offer.
+    await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
   });
 });
 
@@ -292,8 +332,9 @@ test("the send page submits to the Request a file page", async ({
 }) => {
   const file = makeFile(leaks, canary, 300_001);
   const from = makeName(leaks, canary, "Anna");
+  const label = makeLabel(leaks, canary, "Signed contract");
   const page = await demo.open("recipient");
-  const link = await ask(page);
+  const link = await ask(page, "file", label);
 
   const sender = await openSender(demo, file, from);
   await sender.getByLabel("Submit to a request link").fill(link);
@@ -306,7 +347,7 @@ test("the send page submits to the Request a file page", async ({
   await expect(sender.getByLabel("Link for Request 1", { exact: true })).toHaveCount(0);
   await expect(row.getByRole("button", { name: /Copy|Share|Post/ })).toHaveCount(0);
 
-  await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
   await fingerprint(page).fill(wrong(shown ?? ""));
   await expect(result(page, NO_MATCH)).toBeVisible();
@@ -326,6 +367,28 @@ test("the send page submits to the Request a file page", async ({
   ).toEqual([]);
 });
 
+test("the send page's request field removes a request that asks for another kind", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const from = makeName(leaks, canary, "Anna");
+  const label = makeLabel(leaks, canary, "Wifi password");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", label);
+
+  const sender = await openSender(demo, file, from);
+  await sender.getByLabel("Submit to a request link").fill(link);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  // The form arrives over the channel: the card goes, and nothing was offered.
+  await expect(
+    sender.getByText("This request asks for something else: open its link."),
+  ).toBeVisible();
+  await expect(recipientRow(sender, "Request 1")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
+});
+
 test("two quick submissions to one request keep the one key the page sends", async ({
   demo,
   leaks,
@@ -333,8 +396,9 @@ test("two quick submissions to one request keep the one key the page sends", asy
 }) => {
   const file = makeFile(leaks, canary, 300_001);
   const from = makeName(leaks, canary, "Anna");
+  const label = makeLabel(leaks, canary, "Signed contract");
   const page = await demo.open("recipient");
-  const link = await ask(page);
+  const link = await ask(page, "file", label);
 
   const sender = await openSender(demo, file, from);
   await sender.getByLabel("Submit to a request link").fill(link);
@@ -352,9 +416,15 @@ test("two quick submissions to one request keep the one key the page sends", asy
   await expect(result(page, MATCH)).toBeVisible();
 });
 
-/** Opens a request link on its own page, /s/<link ID>, as `name`. */
-async function openSubmit(demo: { open(name: string): Promise<Page> }, link: string, name: string) {
+/** Opens a request link on its own page, /s/<link ID>, as `name`, after `setup` if given. */
+async function openSubmit(
+  demo: { open(name: string): Promise<Page> },
+  link: string,
+  name: string,
+  setup?: (page: Page) => Promise<unknown>,
+) {
   const page = await demo.open(name);
+  await setup?.(page);
   const { pathname, hash } = new URL(link);
   await page.goto(pathname + hash);
   return page;
@@ -367,33 +437,69 @@ async function submittedFingerprint(sender: Page): Promise<string> {
   return /Key fingerprint: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1] ?? "";
 }
 
-test("a request link's own page submits a file to the Request a file page", async ({
+/** Chooses `file` in the submit page's file field, which the request's label names. */
+async function chooseFor(sender: Page, label: string, file: CanaryFile): Promise<void> {
+  await sender.getByLabel(label).setInputFiles({
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+}
+
+/**
+ * Runs in the page through addInitScript, so it may use nothing from this module: shows the page
+ * a request's text field as a file field, by swapping the kind in each decrypted FORM ("text" and
+ * "file" are the same length), so the page answers a text request with a file, as a hostile or
+ * broken sender could.
+ */
+function fileForText() {
+  const decrypt = SubtleCrypto.prototype.decrypt;
+  const from = new TextEncoder().encode('[["text",');
+  const to = new TextEncoder().encode('[["file",');
+  SubtleCrypto.prototype.decrypt = async function (
+    this: SubtleCrypto,
+    ...args: Parameters<SubtleCrypto["decrypt"]>
+  ) {
+    const plain = new Uint8Array(await Reflect.apply(decrypt, this, args));
+    for (let i = 0; i + from.length <= plain.length; i++) {
+      if (from.every((byte, j) => plain[i + j] === byte)) {
+        plain.set(to, i);
+        break;
+      }
+    }
+    return plain.buffer;
+  } as SubtleCrypto["decrypt"];
+}
+
+test("a request link's own page streams a one-file form to disk under its label", async ({
   demo,
   leaks,
   canary,
 }) => {
   const file = makeFile(leaks, canary, 300_001);
   const from = makeName(leaks, canary, "Anna");
+  const label = makeLabel(leaks, canary, "Annual report");
   const page = await demo.open("recipient");
-  const link = await ask(page);
+  // Registered after the fixture's script, which deletes the browser's own picker.
+  await page.context().addInitScript(fakeSavePicker);
+  const link = await ask(page, "file", label);
 
   const sender = await openSubmit(demo, link, "sender");
   await expect(sender).toHaveTitle("Submit a file – Fidant");
+  // The page hosts on open: the requester's form names the field (decision 0107).
   await expect(sender.getByRole("heading", { level: 1, name: "Submit a file" })).toBeVisible();
+  await expect(sender.getByText(label, { exact: true })).toBeVisible();
   await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveAttribute(
     "href",
     "/how/cli",
   );
-  // No recipients, link kinds, pasted links or relay box: the page submits to its own link.
+  // No recipients, link kinds, pasted links, relay box or File and Secret toggle: the form says what to send.
   await expect(sender.getByLabel("Who is it for?")).toHaveCount(0);
   await expect(sender.getByLabel("Submit to a request link")).toHaveCount(0);
+  await expect(sender.getByRole("navigation", { name: "What to send" })).toHaveCount(0);
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await expect(submit).toBeDisabled();
-  await sender.getByLabel("Choose a file").setInputFiles({
-    name: file.name,
-    mimeType: file.mime,
-    buffer: file.bytes,
-  });
+  await chooseFor(sender, label, file);
   await expect(sender.getByText("Shown to the person who asked.")).toBeVisible();
   await sender.getByLabel("Your name").fill(from);
   await submit.click();
@@ -403,12 +509,24 @@ test("a request link's own page submits a file to the Request a file page", asyn
   const row = recipientRow(sender, "Request");
   await expect(row.getByRole("button", { name: /Copy|Share|Post/ })).toHaveCount(0);
 
-  await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  // The offer is headed with the label, and the file streams to where the requester picks.
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
   await fingerprint(page).fill(shown);
   await expect(result(page, MATCH)).toBeVisible();
-  const bytes = await download(page, file);
-  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await page.evaluate(() => Object.assign(globalThis, { saved: [], written: 0 }));
+  await page.getByRole("button", { name: "Download" }).click();
+  await expect(page.getByRole("heading", { name: "Download complete" })).toBeFocused({
+    timeout: 60_000,
+  });
+  await expect(page.getByText("It's saved where you chose.")).toBeVisible();
+  const { saved, written } = await page.evaluate(() => {
+    const g = globalThis as { saved?: string[]; written?: number };
+    return { saved: g.saved ?? [], written: g.written };
+  });
+  expect(saved[0]).toBe("pick");
+  expect(saved.at(-1)).toBe("close");
+  expect(written).toBe(file.bytes.length);
   await expect(delivered(sender, "Request")).toBeVisible();
   // A request link is used once: no new send to start from here.
   await expect(sender.getByRole("button", { name: "Send a new file or secret" })).toHaveCount(0);
@@ -418,34 +536,214 @@ test("a request link's own page submits a file to the Request a file page", asyn
   await expect(traces).toContainText("The request link, with the requester's public key");
 });
 
+test("a request link's own page shows a one-text form under its label", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "API key");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", label);
+
+  const sender = await openSubmit(demo, link, "sender");
+  await expect(sender.getByRole("heading", { level: 1, name: "Submit a secret" })).toBeVisible();
+  await expect(sender.getByText(/^Someone asked you for this with a request link\./)).toBeVisible();
+  await choose(sender, "Language", "Svenska");
+  await expect(
+    sender.getByRole("heading", { level: 1, name: "Skicka in en hemlighet" }),
+  ).toBeVisible();
+  await choose(sender, "Språk", "English");
+  // The language switch doesn't navigate away: the request link stays in the address.
+  expect(new URL(sender.url()).hash).toBe(new URL(link).hash);
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await expect(submit).toBeDisabled();
+  await sender.getByLabel(label).fill(text);
+  await submit.click();
+  const shown = await submittedFingerprint(sender);
+
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  await fingerprint(page).fill(shown);
+  await expect(result(page, MATCH)).toBeVisible();
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(delivered(sender, "Request")).toBeVisible();
+});
+
+test("a request link's own page keeps what was typed when the connection drops before Submit", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const text = `${base32Token(canary.fork("text"), 40)}`;
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Recovery code");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", label);
+
+  const sender = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  const field = sender.getByLabel(label);
+  await field.fill(text);
+  // The channel drops under the filled form. The requester tries again, and the same form comes back.
+  await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  await expect(
+    page.getByRole("heading", { name: "The connection to the sender was lost" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await pageFrames(observed, "frame-received")).filter((m) => m.t === "joined").length,
+    )
+    .toBe(2);
+  await expect(field).toHaveValue(text);
+  await expect(field).toBeEnabled();
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(delivered(sender, "Request")).toBeVisible();
+});
+
+test("a submit page reloaded before the requester takes anything is served", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = `${base32Token(canary.fork("text"), 40)}`;
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Door code");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", label);
+
+  const sender = await openSubmit(demo, link, "sender");
+  await expect(sender.getByLabel(label)).toBeVisible();
+  // A reload makes a new key pair; nothing was taken, so nothing is pinned (decision 0107).
+  await sender.reload();
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(delivered(sender, "Request")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Another sender connected to this request" }),
+  ).toHaveCount(0);
+});
+
+test("a reply that doesn't match the form is refused, and pins nothing", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 28);
+  const text = `${base32Token(canary.fork("text"), 40)}`;
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Database password");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", label);
+
+  // A sends a file to a request that asks for a text: the requester turns it away unopened.
+  const a = await openSubmit(demo, link, "sender", (p) => p.context().addInitScript(fileForText));
+  await chooseFor(a, label, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
+  ).toBeVisible();
+  const fingerprintA = await submittedFingerprint(a);
+  await a.close();
+  await page.getByRole("button", { name: "Try again" }).click();
+
+  // B, with another key, answers the form and is served.
+  const b = await openSubmit(demo, link, "sender-b");
+  await b.getByLabel(label).fill(text);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(delivered(b, "Request")).toBeVisible();
+});
+
+test("the sender the requester took a file from is pinned until it waits for a new one", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Scanned passport");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label);
+
+  // A's file is taken, then its connection drops before the file has all arrived, and A goes.
+  const a = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  await a.evaluate(() => Object.assign(globalThis, { stallAt: 1 }));
+  await chooseFor(a, label, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  await page.getByRole("button", { name: "Download" }).click();
+  await expect
+    .poll(() => a.evaluate(() => (globalThis as { stalled?: boolean }).stalled))
+    .toBe(true);
+  await a.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
+  const tryAgain = page.getByRole("button", { name: "Try again" });
+  await expect(tryAgain).toBeVisible();
+  await a.close();
+  await tryAgain.click();
+
+  // B, with another key, is turned away unanswered.
+  const b = await openSubmit(demo, link, "sender-b");
+  await expect(
+    page.getByRole("heading", { name: "Another sender connected to this request" }),
+  ).toBeVisible();
+  await expect(b.getByText("Waiting for the requester's page…")).toBeVisible();
+
+  // Waiting for a new sender clears the pin, and B gets through.
+  await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await chooseFor(b, label, file);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  const bytes = await download(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await expect(delivered(b, "Request")).toBeVisible();
+});
+
 test("a request link's own page offers one key again after Remove", async ({
   demo,
   leaks,
   canary,
 }) => {
   const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Signed contract");
   const page = await demo.open("recipient");
-  const link = await ask(page);
+  const link = await ask(page, "file", label);
 
   const sender = await openSubmit(demo, link, "sender");
-  await sender.getByLabel("Choose a file").setInputFiles({
-    name: file.name,
-    mimeType: file.mime,
-    buffer: file.bytes,
-  });
+  await chooseFor(sender, label, file);
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await submit.click();
   await expect(sender.getByRole("heading", { name: "Your submission" })).toBeVisible();
   const first = await submittedFingerprint(sender);
-  // The requester pins the key once it has seen it.
-  await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await recipientRow(sender, "Request")
     .getByRole("button", { name: /^Remove/ })
     .click();
   await expect(submit).toBeEnabled();
   await submit.click();
   await expect(sender.getByRole("heading", { name: "Your submission" })).toBeVisible();
-  // The requester pins the first key, so only the same one is accepted again.
+  // The page hosts its request with the one job key it made for it.
   expect(await submittedFingerprint(sender)).toBe(first);
   await fingerprint(page).fill(first);
   await expect(result(page, MATCH)).toBeVisible();
@@ -460,8 +758,9 @@ test("a pasted request link with another public key gets its own key pair", asyn
 }) => {
   const file = makeFile(leaks, canary, 300_001);
   const from = makeName(leaks, canary, "Anna");
+  const label = makeLabel(leaks, canary, "Signed contract");
   const page = await demo.open("recipient");
-  const link = await ask(page);
+  const link = await ask(page, "file", label);
   const { origin, pathname } = new URL(link);
   // The real link ID with another valid public key: its secret derives from that key, so the real
   // link must not reuse the key pair made for it. This checks the card's fingerprint, not a
@@ -487,41 +786,6 @@ test("a pasted request link with another public key gets its own key pair", asyn
   await expect(sender.getByText("Key fingerprint:")).toHaveCount(1);
 });
 
-test("a request link's own page submits a secret", async ({ demo, leaks, canary }) => {
-  const text = `${base32Token(canary.fork("text"), 40)} åäö`;
-  leaks.watchContent("text", text);
-  const page = await demo.open("recipient");
-  const link = await ask(page);
-
-  const sender = await openSubmit(demo, link, "sender");
-  const secretMode = sender
-    .getByRole("navigation", { name: "What to send" })
-    .getByRole("button", { name: "Secret" });
-  await secretMode.click();
-  await expect(sender.getByRole("heading", { level: 1, name: "Submit a secret" })).toBeVisible();
-  await expect(sender.getByText(/^Someone asked you for this with a request link\./)).toBeVisible();
-  await expect(secretMode).toBeFocused();
-  await expect(secretMode).toHaveAttribute("aria-pressed", "true");
-  // The toggle doesn't navigate: the request link stays in the address.
-  expect(new URL(sender.url()).hash).toBe(new URL(link).hash);
-  await choose(sender, "Language", "Svenska");
-  await expect(
-    sender.getByRole("heading", { level: 1, name: "Skicka in en hemlighet" }),
-  ).toBeVisible();
-  await choose(sender, "Språk", "English");
-  await sender.getByLabel("Your secret").fill(text);
-  await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  const shown = await submittedFingerprint(sender);
-
-  await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeVisible();
-  await fingerprint(page).fill(shown);
-  await expect(result(page, MATCH)).toBeVisible();
-  await page.getByRole("button", { name: "Show", exact: true }).click();
-  const secret = page.getByRole("region", { name: "The secret", exact: true });
-  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
-  await expect(delivered(sender, "Request")).toBeVisible();
-});
-
 harness("a broken request link says so and opens no socket", async ({ actor, observed }) => {
   const { page } = await actor("sender");
   await page.goto("/s/not-a-link#nope");
@@ -540,30 +804,50 @@ harness("the old request path /a/ is gone", async ({ request }) => {
   expect((await request.get("/a")).status()).toBe(404);
 });
 
-harness("a request link's page fits a 320 px phone in English and Swedish", async ({ actor }) => {
-  const { page } = await actor("sender");
+test("the request pages fit a 320 px phone in English and Swedish", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  // A long label, to show it wraps.
+  const label = makeLabel(leaks, canary, "Signed and dated copy of the rental agreement");
+  const fits = async (page: Page, what: string) =>
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      what,
+    ).toBeLessThanOrEqual(320);
+
+  const page = await demo.open("recipient");
   await page.setViewportSize({ width: 320, height: 700 });
-  // A well-formed link: the page shows its form.
-  const key = Buffer.from([4, ...new Array<number>(64).fill(1)]).toString("base64url");
-  await page.goto(`/s/AAAAAAAAAAAAAAAAAAAAAA#${key}`);
-  for (const [heading, language] of [
-    [/^Submit a (file|secret)$/, "Svenska"],
-    [/^Skicka in en (fil|hemlighet)$/, ""],
-  ] as const) {
-    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-    for (const mode of [0, 1]) {
-      await page
-        .getByRole("navigation", { name: /What to send|Vad du vill skicka/ })
-        .getByRole("button")
-        .nth(mode)
-        .click();
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth),
-        `${heading} ${mode}`,
-      ).toBeLessThanOrEqual(320);
-    }
-    if (language) {
-      await choose(page, "Language", language);
-    }
-  }
+  await page.goto("/request");
+  await addField(page, "file", label);
+  await fits(page, "/request with a field");
+  await choose(page, "Language", "Svenska");
+  await expect(page.getByRole("heading", { level: 1, name: "Be om en fil" })).toBeVisible();
+  await fits(page, "/sv/be-om with a field");
+  await page.getByRole("button", { name: "Skapa länk" }).click();
+  const shown = page.getByRole("status", { name: "Din förfrågningslänk" });
+  await expect(shown).toHaveText(/\/s\//);
+  await fits(page, "/sv/be-om with its link");
+
+  // Until the requester's page sends its form, the submit page says it waits.
+  const sender = await openSubmit(demo, (await shown.textContent()) ?? "", "sender");
+  await sender.setViewportSize({ width: 320, height: 700 });
+  await expect(sender.getByLabel(label)).toBeAttached();
+  await expect(sender.getByRole("heading", { level: 1, name: "Submit a file" })).toBeVisible();
+  await fits(sender, "/s/ with its field");
+  await choose(sender, "Language", "Svenska");
+  await expect(sender.getByRole("heading", { level: 1, name: "Skicka in en fil" })).toBeVisible();
+  await fits(sender, "/s/ in Swedish with its field");
+});
+
+harness("a request link's page waits for the requester's form", async ({ actor, baseURL }) => {
+  const { page } = await actor("sender");
+  // A valid request whose requester's page never joins: the form never comes.
+  const { url } = await createRequest(baseURL ?? "");
+  const { pathname, hash } = new URL(url);
+  await page.goto(pathname + hash);
+  await expect(page.getByRole("heading", { level: 1, name: "Submit to a request" })).toBeVisible();
+  await expect(page.getByText("Waiting for the requester's page…")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Submit", exact: true })).toBeDisabled();
 });
