@@ -4,6 +4,7 @@ import {
   decodeFields,
   encodeFields,
   type Field,
+  MAX_FIELDS,
   MAX_LABEL_LENGTH,
   sameFields,
   singleField,
@@ -31,11 +32,9 @@ test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
 test("encodeFields refuses invalid forms", () => {
   const bad: Field[][] = [
     [],
-    [
-      { kind: "file", label: "a" },
-      { kind: "text", label: "b" },
-    ],
+    Array.from({ length: MAX_FIELDS + 1 }, () => ({ kind: "file", label: "a" })),
     [{ kind: "file", label: "" }],
+    [{ kind: "file", label: "a\ud800b" }],
     [{ kind: "file", label: "x".repeat(MAX_LABEL_LENGTH + 1) }],
     [{ kind: "file", label: "a‮b" }],
     [{ kind: "choice" as Field["kind"], label: "a" }],
@@ -57,6 +56,7 @@ test("decodeFields refuses malformed bodies", () => {
     [["file", 5]],
     [["file", "x".repeat(MAX_LABEL_LENGTH + 1)]],
     [["file", "a‮b"]],
+    [["file", "\udc00"]],
     [["file", "a", "extra"]],
   ];
   for (const value of malformed) {
@@ -77,19 +77,22 @@ test("decodeFields refuses malformed bodies", () => {
   assert.throws(() => decodeFields(padded), /FORM padding is not zeros/);
 });
 
+test("the worst form of MAX_FIELDS fields fits FORM_PADDED_BYTES", () => {
+  for (const char of ["€", '"']) {
+    const fields: Field[] = Array.from({ length: MAX_FIELDS }, (_, i) => ({
+      kind: i % 2 ? "file" : "text",
+      label: char.repeat(MAX_LABEL_LENGTH),
+    }));
+    assert.deepEqual(decodeFields(encodeFields(fields)), fields, char);
+  }
+});
+
 test("decodeFields takes more fields than MAX_FIELDS, for the caller to refuse", () => {
-  assert.deepEqual(
-    decodeFields(
-      body([
-        ["file", "a"],
-        ["text", "b"],
-      ]),
-    ),
-    [
-      { kind: "file", label: "a" },
-      { kind: "text", label: "b" },
-    ],
-  );
+  const fields: Field[] = Array.from({ length: MAX_FIELDS + 1 }, (_, i) => ({
+    kind: i % 2 ? "file" : "text",
+    label: String(i),
+  }));
+  assert.deepEqual(decodeFields(body(fields.map((f) => [f.kind, f.label]))), fields);
 });
 
 test("decodeFields says a kind it doesn't know needs a newer version", () => {

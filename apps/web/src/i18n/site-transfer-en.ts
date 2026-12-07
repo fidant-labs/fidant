@@ -692,7 +692,7 @@ export const transfer = {
           "The label contains characters that can't be sent, or three or more spaces in a row. Remove them.",
       },
       remove: "Remove",
-      full: "A request asks for one field for now.",
+      full: "A request asks for up to 10 fields.",
       create: "Create link",
       needField: "Add a field to create the link.",
       needLabel: "Give the field a label to create the link.",

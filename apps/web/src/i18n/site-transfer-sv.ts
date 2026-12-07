@@ -636,7 +636,7 @@ export const transfer: TransferText = {
           "Etiketten innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem.",
       },
       remove: "Ta bort",
-      full: "En förfrågan ber om ett fält än så länge.",
+      full: "En förfrågan kan be om högst 10 fält.",
       create: "Skapa länk",
       needField: "Lägg till ett fält för att skapa länken.",
       needLabel: "Ge fältet en etikett för att skapa länken.",

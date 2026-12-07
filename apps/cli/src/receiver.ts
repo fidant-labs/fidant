@@ -359,8 +359,12 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           } else if (reason === "connection") {
             lost();
           } else {
-            // RECEIPT went out for a mismatch: linger so it reaches the sender.
-            end({ type: "failed", reason }, reason === "checksum" ? linger() : undefined);
+            // RECEIPT went out for a mismatch: linger so it reaches the sender. No `check` is passed
+            // here, so "mismatch" can't happen; it reads as invalid data if it ever does.
+            end(
+              { type: "failed", reason: reason === "mismatch" ? "invalid" : reason },
+              reason === "checksum" ? linger() : undefined,
+            );
           }
         },
       );

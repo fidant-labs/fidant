@@ -1,7 +1,7 @@
 // Step 1 of the Request a file page (decision 0107): the form the request asks for, made of labelled
 // fields. A large + offers File and Text; each added field needs a label and can be removed. Create
 // link hands the fields to the page, which makes the request; from then on the form is locked and
-// shown as a list. MAX_FIELDS is 1 for now, so + turns off once a field is there.
+// shown as a list. + turns off at MAX_FIELDS fields.
 
 import {
   type Field,

@@ -32,6 +32,9 @@
 // (a frame that does not decrypt, wrong order, too many bytes, a decline, a
 // differing check or checksum) aborts the sink, so no partial file is kept.
 //
+// With `check`, a file that arrived intact but fails it gets no RECEIPT, and
+// the receive rejects with "mismatch" (0108).
+//
 // If every frame was valid but the file bytes do not hash to END's checksum,
 // the recipient still sends RECEIPT, with the checksum it computed, so the
 // sender learns of the mismatch; then it rejects. Every rejection is a
@@ -139,11 +142,19 @@ export type ReceiveFileOptions = {
   onResume?(offer: FileOffer, bytes: number): void;
   /** File bytes received and verified so far. Throttled. */
   onProgress(bytesReceived: number): void;
+  /**
+   * Checks the finished file, which the sink must hold in memory, before RECEIPT: a request's
+   * bundle against its form (0108). When it resolves false, no RECEIPT goes out and the receive
+   * fails with "mismatch".
+   */
+  check?(blob: Blob): Promise<boolean>;
 };
 
 export type ReceiveFailure =
   /** Every frame was valid, but the file did not match END's checksum. RECEIPT was sent. */
   | "checksum"
+  /** The file arrived intact, but `check` refused it. No RECEIPT was sent. */
+  | "mismatch"
   /** The sender sent a frame that failed to decrypt, came out of order or broke the format. */
   | "invalid"
   /** The channel closed or the transfer was aborted. */
@@ -367,6 +378,9 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
 
     const blob = await saving(sink.close());
     part = undefined;
+    if (options.check && !(blob && (await options.check(blob)))) {
+      throw new ReceiveError("mismatch", "the file doesn't match what was asked for");
+    }
     await send(await writer.encrypt(RecipientKind.RECEIPT, sha256));
     return { type: "received", sha256, blob };
   } catch (error) {
@@ -421,7 +435,10 @@ async function saving<T>(promise: Promise<T>): Promise<T> {
  * closed, caller gave up), whatever failed next counts as the connection.
  */
 function classify(error: unknown, signal: AbortSignal): ReceiveError {
-  if (error instanceof ReceiveError && error.reason === "checksum") {
+  if (
+    error instanceof ReceiveError &&
+    (error.reason === "checksum" || error.reason === "mismatch")
+  ) {
     return error;
   }
   if (signal.aborted) {
