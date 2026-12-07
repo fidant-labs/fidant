@@ -31,7 +31,7 @@ import {
 } from "@fidant/transfer/sender-state";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
-import { allDelivered, CLOSE_WAIT_MS, createSender, type Sender } from "./sender.ts";
+import { allDelivered, CLOSE_WAIT_MS, createSender, formProblem, type Sender } from "./sender.ts";
 
 /** `logs`: every status line the sender logged. */
 type Harness = Fakes & { sender: Sender; logs: string[] };
@@ -1312,4 +1312,21 @@ test("with check, the sender saying the numbers differ sends the link back to wa
   peer.onClose?.("channel-closed");
   await statusOf(h, "waiting");
   assert.equal(h.sender.state().recipients[0]?.error, CHECK_DIFFERS);
+});
+
+test("formProblem answers only a one-field form of the kind the run sends", () => {
+  assert.equal(formProblem([{ kind: "file", label: "Contract" }], false), undefined);
+  assert.equal(formProblem([{ kind: "text", label: "Code" }], true), undefined);
+  assert.match(formProblem([{ kind: "text", label: "Code" }], false) ?? "", /--secret/);
+  assert.match(formProblem([{ kind: "file", label: "Contract" }], true) ?? "", /with the file/);
+  const two = formProblem(
+    [
+      { kind: "file", label: "Contract" },
+      { kind: "text", label: "Code" },
+    ],
+    false,
+  );
+  assert.match(two ?? "", /asks for 2 fields \(file, text\).*in a browser/);
+  // Labels are the requester's text: never part of the problem.
+  assert.doesNotMatch(two ?? "", /Contract|Code/);
 });

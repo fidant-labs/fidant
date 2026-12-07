@@ -33,4 +33,8 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     issue: "FID-673",
     why: "On macOS alone the menu shares a link through the system's share menu; the page's Share button works wherever the browser has one, as Chrome and Edge do on Windows.",
   },
+  {
+    issue: "FID-760",
+    why: "fidant submit fills a request form of one field only, a file or a text; once FID-758 lets a form have several, the submit page fills them all (0107).",
+  },
 ];

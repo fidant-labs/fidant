@@ -149,7 +149,10 @@ ${documentation}`,
 
 Sends the file, or a secret text, to the page that made the request link
 (https://fidant.se/s/...), with no menu and no link printed. Prints the
-key fingerprint on stderr, for the requester to paste into their page.
+key fingerprint on stderr, for the requester to paste into their page,
+and on a terminal what the request asks for. It fills a request for one
+file, given <file>, or one text, given --secret; open any other in a
+browser.
 
 Options:
   --from <name>        Your name, shown to the requester (not verified)

@@ -4,7 +4,10 @@
 // would show the secret's length, and never the secret itself. A frame version mismatch gets the
 // menu's words (send-words.ts), as a sentence. With --to names on a terminal, + adds a recipient
 // while it runs (add-keys.ts, 0080). With fidant submit (0063) it prints nothing on stdout: it sends on
-// the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page.
+// the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page,
+// then, on a terminal only, the label of the field it fills, or why it can't fill the request's form
+// (sender.ts, 0107). A label is class M (0001): stderr that isn't a terminal is most likely a CI job's
+// log (0063), so there it prints nothing about the label.
 
 import type { RequestTarget } from "@fidant/transfer/request";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
@@ -30,6 +33,9 @@ const processIO: SendIO = {
 /** What the CLI prints when the connection can't carry the secret text in one chunk. */
 export const UNSENDABLE =
   "The secret wasn't sent, because its length would have shown on this connection.";
+
+/** The end line when a request's form asks for something this run doesn't send; the reason is logged before it. */
+export const UNFILLABLE = "Nothing was sent.";
 
 /**
  * What the CLI prints when the server still holds the request it submits to for another
@@ -169,6 +175,11 @@ export async function runSend(
       log,
       ...(options.sender && { sender: options.sender }),
       ...(target && { target: { link: target.link, jobKey: target.jobKey } }),
+      ...(err.isTTY && {
+        // Over the rewritten progress line, if one is shown; the next progress draws it again.
+        onLabel: (label: string) =>
+          err.write(`\r\x1b[KThe request asks for: ${printable(label)}\n`),
+      }),
       onLink(name, url) {
         // The link carries the recipient's key: it goes to stdout only, once, and only with
         // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
@@ -277,6 +288,8 @@ function messageFor(outcome: SendOutcome, what: string, upgrade: string): string
       return TAKEN;
     case "unsendable":
       return UNSENDABLE;
+    case "unfillable":
+      return UNFILLABLE;
     case "outdated":
       return sentence(senderOutdatedWords(upgrade));
     case "peer-outdated":
@@ -301,6 +314,8 @@ function namedMessageFor(outcome: SendOutcome, what: string, upgrade: string): s
       return TAKEN;
     case "unsendable":
       return UNSENDABLE;
+    case "unfillable":
+      return UNFILLABLE;
     case "outdated":
       return `${senderOutdatedWords(upgrade)}.`;
     case "peer-outdated":
@@ -319,6 +334,7 @@ export function exitCodeFor(outcome: SendOutcome): number {
       return EXIT.declined;
     case "mismatch":
     case "unsendable":
+    case "unfillable":
     case "outdated":
     case "peer-outdated":
     case "failed":

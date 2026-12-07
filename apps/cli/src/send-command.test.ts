@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { MAX_LINKS } from "@fidant/protocol";
+import { encodeFields, type Field } from "@fidant/transfer/form";
+import { FORM_PADDED_BYTES, padJson } from "@fidant/transfer/frames";
 import { parseRecipientLocation } from "@fidant/transfer/link";
 import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
 import { acceptingChannel, fakes, openInfo, silentChannel } from "@fidant/transfer/sender-fakes";
@@ -14,7 +16,7 @@ import { NAME_TAKEN, NO_MORE_LINKS, RUN_ENDED } from "./link-output.ts";
 import { drawLine, ERASE_LINE } from "./name-line.ts";
 import type { SendOutcome } from "./send.ts";
 import { combinedExitCode, exitCodeFor, runSend, TAKEN, UNSENDABLE } from "./send-command.ts";
-import type { SenderInput } from "./sender.ts";
+import { FORM_CHANGED, type SenderInput } from "./sender.ts";
 
 const WAIT_MS = 60_000;
 
@@ -176,6 +178,7 @@ test("each ending without the menu has its own exit code (0057)", () => {
     declined: 20,
     mismatch: 21,
     unsendable: 21,
+    unfillable: 21,
     outdated: 21,
     "peer-outdated": 21,
     failed: 21,
@@ -848,7 +851,7 @@ test("keys without --to names leave stdin untouched, and so does a run without k
 });
 
 /** Runs fidant submit on the fakes until the request's link is hosted. */
-async function submitting(t: import("node:test").TestContext) {
+async function submitting(t: import("node:test").TestContext, input?: SenderInput, isTTY = false) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const f = fakes();
   const request = parseRequestLink((await createRequest("https://fidant.test")).url);
@@ -861,7 +864,7 @@ async function submitting(t: import("node:test").TestContext) {
     connected = resolve;
   });
   const code = runSend({
-    path: join(dir, "file.txt"),
+    ...(input ?? { path: join(dir, "file.txt") }),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -877,6 +880,7 @@ async function submitting(t: import("node:test").TestContext) {
     io: {
       out: (line) => out.push(line),
       err: {
+        isTTY,
         write(text) {
           err.text += text;
         },
@@ -899,7 +903,10 @@ test("fidant submit prints the key fingerprint once and no link, and sends the k
   const peer = await run.f.join(run.linkId, ATTEMPT);
   assert.deepEqual(relays(), [{ t: "relay", link: run.linkId, data: run.answer.jobKey }]);
   // The derived secret is the request's: the page's decline reaches the CLI.
-  peer.onOpen?.(acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "decline"), openInfo());
+  peer.onOpen?.(
+    acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "decline", undefined, FILE_FORM),
+    openInfo(),
+  );
   assert.equal(await run.code, EXIT.declined);
   assert.deepEqual(run.out, [], "nothing on stdout");
   assert.equal(run.err.text.match(/Key fingerprint/g)?.length, 1);
@@ -929,4 +936,109 @@ test("fidant submit times out with 124 when the last refusal is long past", asyn
   t.mock.timers.tick(WAIT_MS);
   assert.equal(await run.code, EXIT.timeout);
   assert.match(run.err.text, /Nobody took the file in time\.\n$/);
+});
+
+const FILE_FORM = encodeFields([{ kind: "file", label: "Signed contract" }]);
+
+/** Opens an attempt on the request's link whose page sends `form` and then declines. */
+async function offerForm(
+  run: Awaited<ReturnType<typeof submitting>>,
+  form: Uint8Array<ArrayBuffer>,
+) {
+  const peer = await run.f.join(run.linkId, ATTEMPT);
+  peer.onOpen?.(
+    acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "decline", undefined, form),
+    openInfo(),
+  );
+}
+
+test("fidant submit fills a one-file form and prints its label on a terminal, made printable", async (t) => {
+  const run = await submitting(t, undefined, true);
+  // A zero-width space is no character a label refuses, but printable() replaces it.
+  await offerForm(run, encodeFields([{ kind: "file", label: "Contract\u200b" }]));
+  assert.equal(await run.code, EXIT.declined);
+  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Contract?\n"));
+  assert.ok(!run.err.text.includes("\u200b"));
+  assert.deepEqual(run.out, [], "the label never goes to stdout");
+});
+
+test("fidant submit prints nothing about the label when stderr isn't a terminal, as in a CI job's log", async (t) => {
+  const run = await submitting(t);
+  await offerForm(run, encodeFields([{ kind: "file", label: "Signed contract" }]));
+  assert.equal(await run.code, EXIT.declined);
+  assert.ok(!run.err.text.includes("Signed contract"));
+  assert.doesNotMatch(run.err.text, /The request asks for/);
+  assert.deepEqual(run.out, []);
+});
+
+test("fidant submit --secret fills a one-text form", async (t) => {
+  const run = await submitting(t, { text: SECRET }, true);
+  await offerForm(run, encodeFields([{ kind: "text", label: "Personnummer" }]));
+  assert.equal(await run.code, EXIT.declined);
+  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Personnummer\n"));
+  assertNoSecret(run.err.text);
+});
+
+for (const [input, field, said] of [
+  [
+    undefined,
+    { kind: "text", label: "Personnummer" },
+    /asks for a text, not a file\. Run fidant submit with --secret/,
+  ],
+  [
+    { text: SECRET },
+    { kind: "file", label: "Signed contract" },
+    /asks for a file, not a secret\. Run fidant submit with the file/,
+  ],
+] as const) {
+  test(`fidant submit ${input ? "--secret" : "<file>"} sends nothing to a ${field.kind} field and exits 21`, async (t) => {
+    const run = await submitting(t, input);
+    await offerForm(run, encodeFields([field]));
+    assert.equal(await run.code, EXIT.failed);
+    assert.match(run.err.text, said);
+    assert.match(run.err.text, /open the request link in a browser\.\nNothing was sent\.\n$/);
+    assert.doesNotMatch(run.err.text, /The request asks for:/);
+  });
+}
+
+test("fidant submit says to upgrade for a field kind it doesn't know", async (t) => {
+  const run = await submitting(t);
+  const form = padJson([["choice", "Colour", ["red"]]], FORM_PADDED_BYTES);
+  assert.ok(form);
+  await offerForm(run, form);
+  assert.equal(await run.code, EXIT.failed);
+  assert.match(run.err.text, /This CLI is older than the recipient's page; /);
+});
+
+test("fidant submit sends nothing more when a later attempt brings another form", async (t) => {
+  const run = await submitting(t, undefined, true);
+  const first = await run.f.join(run.linkId, ATTEMPT);
+  first.onOpen?.(
+    acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "accept", undefined, FILE_FORM),
+    openInfo(),
+  );
+  while (!run.err.text.includes("Sending…")) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  // The page joins again with its attempt, which the CLI ends; the new attempt's form differs.
+  run.f.receive({ t: "joined", link: run.linkId, attempt: ATTEMPT, iceServers: [], turn: false });
+  const attempt = `${"B".repeat(21)}A`;
+  const second = await run.f.join(run.linkId, attempt);
+  const other: Field[] = [{ kind: "file", label: "Another contract" }];
+  second.onOpen?.(
+    acceptingChannel(
+      run.answer.link.secret,
+      attempt,
+      0,
+      0,
+      "accept",
+      undefined,
+      encodeFields(other),
+    ),
+    openInfo(),
+  );
+  assert.equal(await run.code, EXIT.failed);
+  assert.ok(run.err.text.includes(`${FORM_CHANGED}\n`));
+  assert.ok(run.err.text.endsWith("Nothing was sent.\n"));
+  assert.equal(run.err.text.match(/The request asks for:/g)?.length, 1);
 });
