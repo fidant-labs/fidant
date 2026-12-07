@@ -11,8 +11,8 @@ const FIELD_KINDS = ["file", "text"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 export type Field = { kind: FieldKind; label: string };
 
-/** FID-758 raises it; the code already takes a list. */
-export const MAX_FIELDS = 1;
+/** The worst form, 10 labels of MAX_LABEL_LENGTH 3-byte characters, fits FORM_PADDED_BYTES (0109). */
+export const MAX_FIELDS = 10;
 export const MAX_LABEL_LENGTH = 60;
 
 /** A form with a field kind this release doesn't know: the page needs a reload, the CLI an upgrade. */
@@ -23,9 +23,17 @@ export class UnknownFieldKindError extends Error {
   }
 }
 
-/** Whether `label` may head a field: 1 to MAX_LABEL_LENGTH characters, none that signaling refuses. */
+/**
+ * Whether `label` may head a field: 1 to MAX_LABEL_LENGTH characters, well-formed UTF-16 (a lone
+ * surrogate JSON-escapes to 6 bytes, so 10 such labels wouldn't fit FORM), none that signaling refuses.
+ */
 export function isLabel(label: string): boolean {
-  return label.length > 0 && label.length <= MAX_LABEL_LENGTH && !hasForbiddenCharacters(label);
+  return (
+    label.length > 0 &&
+    label.length <= MAX_LABEL_LENGTH &&
+    label.isWellFormed() &&
+    !hasForbiddenCharacters(label)
+  );
 }
 
 function isKind(kind: string): kind is FieldKind {

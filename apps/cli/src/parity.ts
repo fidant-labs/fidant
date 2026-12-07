@@ -38,7 +38,7 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-760",
-    why: "fidant submit fills a request form of one field only, a file or a text; once FID-758 lets a form have several, the submit page fills them all (0107).",
+    why: "fidant submit fills a request form of one field only, a file or a text; the submit page fills a form of up to 10 and sends them as one bundle (0109).",
   },
   {
     issue: "FID-753",
@@ -50,7 +50,7 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-759",
-    why: 'fidant request sends a fixed form of one file field labelled "File"; the request page lets its user add a file or a text field and label it (0107).',
+    why: 'fidant request sends a fixed form of one file field labelled "File"; the request page lets its user add up to 10 file and text fields, label them and receive them as one bundle (0107, 0109).',
   },
   {
     issue: "FID-755",

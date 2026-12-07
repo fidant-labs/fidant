@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { BUNDLE_NAME, BUNDLE_TYPE } from "@fidant/transfer/bundle";
 import { PeerError } from "@fidant/transfer/peer";
+import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import {
   answersForm,
   certificateProblem,
@@ -145,9 +147,29 @@ test("relayFromStart only after a grant, on this attempt or earlier on the page"
 });
 
 test("answersForm takes a file for a file field and a text for a text field, nothing else", () => {
-  assert.equal(answersForm([{ kind: "file", label: "Contract" }], false), true);
-  assert.equal(answersForm([{ kind: "file", label: "Contract" }], true), false);
-  assert.equal(answersForm([{ kind: "text", label: "Code" }], true), true);
-  assert.equal(answersForm([{ kind: "text", label: "Code" }], false), false);
-  assert.equal(answersForm([], false), false);
+  const file = { name: "a.pdf", type: "application/pdf", size: 10 };
+  const text = { name: TEXT_NAME, type: TEXT_TYPE, size: 10 };
+  const bundle = { name: BUNDLE_NAME, type: BUNDLE_TYPE, size: 10 };
+  assert.equal(answersForm([{ kind: "file", label: "Contract" }], file), true);
+  assert.equal(answersForm([{ kind: "file", label: "Contract" }], text), false);
+  assert.equal(answersForm([{ kind: "text", label: "Code" }], text), true);
+  assert.equal(answersForm([{ kind: "text", label: "Code" }], file), false);
+  assert.equal(answersForm([], file), false);
+  // A one-field form refuses a bundle (decision 0109).
+  assert.equal(answersForm([{ kind: "file", label: "Contract" }], bundle), false);
+  assert.equal(answersForm([{ kind: "text", label: "Code" }], bundle), false);
+});
+
+test("answersForm takes only a bundle for a form of several fields", () => {
+  const fields = [
+    { kind: "file", label: "Contract" },
+    { kind: "text", label: "Code" },
+  ] as const;
+  assert.equal(answersForm(fields, { name: BUNDLE_NAME, type: BUNDLE_TYPE, size: 10 }), true);
+  assert.equal(answersForm(fields, { name: "a.pdf", type: BUNDLE_TYPE, size: 10 }), false);
+  assert.equal(
+    answersForm(fields, { name: BUNDLE_NAME, type: "application/pdf", size: 10 }),
+    false,
+  );
+  assert.equal(answersForm(fields, { name: TEXT_NAME, type: TEXT_TYPE, size: 10 }), false);
 });

@@ -50,11 +50,11 @@ export const traces = {
           ],
           [
             "",
-            "If you submitted to a request link in the Submit to a request link field: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint on its card, and what the request asks for, with its label, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
+            "If you submitted to a request link in the Submit to a request link field: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint on its card, and what the request asks for, with its labels, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
           ],
           [
             "",
-            "If you opened a request link in your browser, on its own page (/s/ and the link ID): the request link, probably in the browser's history, like any address. It holds the link ID and the requester's public key, and no secret, and never what the request asks for. Nothing here tests whether the history keeps it. What the request asks for, with its label, arrives encrypted from the requester's page once it connects, and stays only in this tab's memory, until you close it.",
+            "If you opened a request link in your browser, on its own page (/s/ and the link ID): the request link, probably in the browser's history, like any address. It holds the link ID and the requester's public key, and no secret, and never what the request asks for. Nothing here tests whether the history keeps it. What the request asks for, with its labels, arrives encrypted from the requester's page once it connects, and stays only in this tab's memory, until you close it.",
           ],
           [
             "",
@@ -384,11 +384,11 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its label, the sender's public key and its fingerprint, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /request, holds no link ID or key.",
+            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels, the sender's public key and its fingerprint and, when it asks for several files and texts, everything the sender sent, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /request, holds no link ID or key.",
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open and the request's label, whoever it is. Until they press Download or Show, so does every sender that connects after it.",
+            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open and the request's labels, whoever it is. Until they press Download, Show or Receive, so does every sender that connects after it.",
           ],
           ["", "Their theme and language choice, in the browser's local storage, until cleared."],
         ],
@@ -403,7 +403,7 @@ export const traces = {
           ["secret", "Not the secret's length: every secret is the same size on the wire."],
           [
             "",
-            "If the recipient requested the file on the Request a file page: one encrypted message of a fixed size from their page each time a sender connects, which shows that it is a request and nothing of its label.",
+            "If the recipient requested the file on the Request a file page: one encrypted message of a fixed size from their page each time a sender connects, which shows that it is a request and nothing of its labels.",
           ],
         ],
       },

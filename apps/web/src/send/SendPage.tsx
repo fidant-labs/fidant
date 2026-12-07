@@ -17,7 +17,7 @@
 // name (decision 0012). Recipient names never leave this tab.
 
 import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
-import { type Field, sameFields, singleField } from "@fidant/transfer/form";
+import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
 import {
   fileProblem,
   hasForbiddenCharacters,
@@ -78,9 +78,11 @@ import {
   Page,
   Problem,
   SECRET_HREF,
+  secretBox,
   TraceDrawer,
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
+import { FormFill } from "./FormFill.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 
 type Hash =
@@ -233,6 +235,8 @@ export function SendPage({
   // Resolved by Submit; every attempt gets the same answer, built and hashed once, so a drop resumes.
   const answerRef = useRef(answer());
   const asked = form && singleField(form);
+  // A form of several fields, filled with FormFill and sent as one bundle (decision 0109).
+  const several = form && form.length > 1 && form.length <= MAX_FIELDS ? form : undefined;
   const text = submitting ? asked?.kind === "text" : kind === "text";
   const textRef = useRef(text);
   textRef.current = text;
@@ -985,10 +989,10 @@ export function SendPage({
   // Request mode has no toggle: the form says what to submit.
   const modeLocked = !submitting && locked;
   // The requester's page is newer and its form has a kind this page doesn't know, or
-  // more fields than it fills (decision 0107).
+  // more fields than MAX_FIELDS (decisions 0107 and 0109).
   const outdated =
     submitting &&
-    (sender.recipients[0]?.error === SENDER_OUTDATED || (form !== undefined && !asked));
+    (sender.recipients[0]?.error === SENDER_OUTDATED || (form !== undefined && !asked && !several));
   useEffect(() => {
     if (!modeLocked) {
       setLockNoteShown(false);
@@ -1264,17 +1268,23 @@ export function SendPage({
         )}
         {submitting ? (
           <p class={lede}>
-            {t.submit.lede(text ? "secret" : "file")} {t.submit.script}{" "}
-            <Link href="/how/cli" class="font-medium underline underline-offset-4">
-              fidant submit
-            </Link>
-            .
+            {t.submit.lede(several ? "several" : text ? "secret" : "file")}
+            {!several && (
+              <>
+                {" "}
+                {t.submit.script}{" "}
+                <Link href="/how/cli" class="font-medium underline underline-offset-4">
+                  fidant submit
+                </Link>
+                .
+              </>
+            )}
           </p>
         ) : (
           <p class={lede}>{text ? t.secret.lede : t.send.lede}</p>
         )}
 
-        {submitting && !asked && (
+        {submitting && !asked && !several && (
           // Until the requester's page sends its form (decision 0107).
           <p class={`my-8 ${outdated ? fieldError : "text-muted-foreground"}`} role="status">
             {outdated ? t.submit.outdated : t.submit.waiting}
@@ -1291,15 +1301,7 @@ export function SendPage({
             <Label htmlFor={id("text")}>{asked ? asked.label : t.secret.label}</Label>
             <textarea
               id={id("text")}
-              class="field-sizing-content max-h-[66dvh] min-h-[calc(6lh+1rem+2px)] w-full min-w-0 resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40"
-              rows={6}
-              spellcheck={false}
-              translate={false}
-              autocomplete="off"
-              writingsuggestions="false"
-              // camelCase so Preact sets the attribute; the autocorrect property is a boolean in WebKit and Firefox.
-              autoCorrect="off"
-              autocapitalize="off"
+              {...secretBox}
               disabled={inputLocked}
               required={submitting}
               onInput={(event) => {
@@ -1321,6 +1323,16 @@ export function SendPage({
               <span role="status">{tooLong && t.secret.tooLong}</span>
             </p>
           </div>
+        )}
+        {several && (
+          // Keyed by the page's clears, so a new send empties it.
+          <FormFill
+            key={cleared}
+            fields={several}
+            id={id}
+            disabled={inputLocked}
+            onFill={prepare}
+          />
         )}
         {asked?.kind === "file" && (
           <Label htmlFor={id("file")} className="mt-8 -mb-6">
@@ -1419,12 +1431,12 @@ export function SendPage({
         <Button
           type="button"
           className="mt-4"
-          // Request mode: the form's field is required, a text one with at least one character.
+          // Request mode: the form's fields are required, a text one with at least one character.
           disabled={
             !file ||
             tooLong ||
             inputLocked ||
-            (submitting && (!asked || formChanged || (text && textLength === 0)))
+            (submitting && ((!asked && !several) || formChanged || (text && textLength === 0)))
           }
           onClick={submitting ? onSubmitHere : goToRecipients}
           aria-describedby={submitting && requestError ? id("request-error") : undefined}

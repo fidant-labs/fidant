@@ -485,6 +485,14 @@ export const transfer = {
     memoryWarning:
       "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
+    /** A request of several fields, answered by one bundle (decision 0109). */
+    bundle: {
+      title: "The sender answered your request",
+      receive: "Receive",
+      memoryWarning:
+        "This page keeps everything the sender sends in memory until you save it, which can slow down or crash the tab.",
+      verified: "We checked it: this is exactly what was sent, and it answers your request.",
+    },
     decline: "Decline",
     offerCaption: (from: string) =>
       `Sent from ${from ? `${from}'s` : "the sender's"} computer to yours. Encrypted, and never stored along the way.`,
@@ -640,7 +648,7 @@ export const transfer = {
       },
       mismatch: {
         title: "The sender's reply doesn't match this request",
-        body: "This request asks for something else, so the page turned the reply away and nothing was received. Try again to wait for the sender.",
+        body: "This request asks for something else, so the page turned the reply away and nothing was kept. Try again to wait for the sender.",
       },
       badSender: {
         title: "The sender's connection didn't work",
@@ -651,7 +659,7 @@ export const transfer = {
   /** The Request a file page, which makes a request link and waits on it for a sender (decision 0063). */
   request: {
     title: "Request a file",
-    lede: "Say what you ask for, a file or a text, with a label the sender will see, and this page makes a link that asks for it, for example from a CI job. Whoever has the link submits to it with fidant submit, or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the page sends it your label, and what they send comes from their computer to this tab, both encrypted the whole way and never stored along the way.",
+    lede: "Say what you ask for, up to 10 files and texts, each with a label the sender will see, and this page makes a link that asks for it, for example from a CI job. Whoever has the link submits to it on the link's own page, or, for a single file or text, with fidant submit or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the page sends it your labels, and what they send comes from their computer to this tab, both encrypted the whole way and never stored along the way.",
     linkLabel: "Your request link",
     copy: "Copy link",
     copyNote: {
@@ -667,10 +675,10 @@ export const transfer = {
       results: {
         "no-sender": "No sender yet. The fingerprint is checked once a sender connects.",
         incomplete:
-          "That's only part of the fingerprint. Download and Show stay off until all of it is here.",
+          "That's only part of the fingerprint. Download, Show and Receive stay off until all of it is here.",
         match: "It matches: this page is connected to the sender this fingerprint belongs to.",
         "no-match":
-          "It doesn't match the sender this page is connected to. Download and Show stay off until you correct or clear it.",
+          "It doesn't match the sender this page is connected to. Download, Show and Receive stay off until you correct or clear it.",
       },
     },
     used: "This request link has been used. To get another file, make a new link.",
@@ -678,7 +686,7 @@ export const transfer = {
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
-      hint: "Add what the sender should send you, a file or a text, and give it a label they will see.",
+      hint: "Add what the sender should send you, files or texts, and give each a label they will see.",
       add: "Add a field",
       kinds: { file: "File", text: "Text" },
       label: "Label",
@@ -692,7 +700,12 @@ export const transfer = {
           "The label contains characters that can't be sent, or three or more spaces in a row. Remove them.",
       },
       remove: "Remove",
-      full: "A request asks for one field for now.",
+      up: "Move up",
+      down: "Move down",
+      /** The accessible names, which start with the visible text and add the field's place. */
+      moveUp: (n: number) => `Move up, field ${n}`,
+      moveDown: (n: number) => `Move down, field ${n}`,
+      full: "A request asks for up to 10 fields.",
       create: "Create link",
       needField: "Add a field to create the link.",
       needLabel: "Give the field a label to create the link.",
@@ -701,14 +714,16 @@ export const transfer = {
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
   submit: {
     title: { file: "Submit a file", secret: "Submit a secret", request: "Submit to a request" },
-    lede: (kind: Kind) =>
-      `Someone asked you for this with a request link. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
+    /** "several": a form of several fields (decision 0109). */
+    lede: (kind: Kind | "several") =>
+      `Someone asked you for this with a request link. ${kind === "several" ? "Everything you fill in" : items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
     script: "From a script or a CI job, use",
     /** The card's name: a request has one recipient, so it needs no number. */
     cardName: "Request",
     fromHint: "Shown to the person who asked.",
     waiting: "Waiting for the requester's page…",
     outdated: "This request needs a newer version of this page. Reload the page to fill it in.",
+    tooBig: "Together these are too big to send. Fidant sends up to 4 PiB.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     submit: "Submit",

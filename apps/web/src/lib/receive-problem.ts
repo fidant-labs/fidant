@@ -1,6 +1,8 @@
 import type { RefuseReason } from "@fidant/protocol";
+import { BUNDLE_NAME, BUNDLE_TYPE } from "@fidant/transfer/bundle";
 import { type Field, singleField } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
+import { isTextOffer } from "@fidant/transfer/text-secret";
 import type { Messages } from "../i18n/site-en.ts";
 
 /**
@@ -120,10 +122,22 @@ export function certificateProblem(error: unknown): "browser" | "connect" {
 }
 
 /**
- * Whether a request's sender offered what its one-field form asks for: a file for a file field,
- * a text for a text field (decision 0107). A form of several fields has no plain answer yet (FID-758).
+ * Whether a request's sender offered what its form asks for: for one field, a file for a file
+ * field and a text for a text field (decision 0107); for several, a bundle (decision 0109), which
+ * the page checks against the form once it has arrived.
  */
-export function answersForm(fields: readonly Field[], text: boolean): boolean {
+export function answersForm(
+  fields: readonly Field[],
+  offer: { name: string; type: string; size: number },
+): boolean {
+  const bundle = offer.name === BUNDLE_NAME && offer.type === BUNDLE_TYPE;
+  if (fields.length > 1) {
+    return bundle;
+  }
   const field = singleField(fields);
-  return field !== undefined && (field.kind === "text") === text;
+  return (
+    field !== undefined &&
+    offer.type !== BUNDLE_TYPE &&
+    (field.kind === "text") === isTextOffer(offer)
+  );
 }

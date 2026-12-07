@@ -191,6 +191,7 @@ type RunOptions = {
   onResume?: ReceiveFileOptions["onResume"];
   /** A request's form: the recipient sends it, and the sender waits for it (0107). */
   fields?: Field[];
+  check?: ReceiveFileOptions["check"];
 };
 
 /** Matches a ReceiveError with this reason. */
@@ -246,6 +247,7 @@ function run(options: RunOptions) {
     ...(options.resumable ? { resumable: options.resumable } : {}),
     ...(options.onResume ? { onResume: options.onResume } : {}),
     ...(options.fields ? { fields: options.fields } : {}),
+    ...(options.check ? { check: options.check } : {}),
     onOffer:
       options.onOffer ??
       (async (offer) => {
@@ -584,6 +586,30 @@ test("a checksum mismatch stays one when the channel closes before its receipt",
   const r = run({ bytes, sink, pair, senderSha256: wrong });
   await assert.rejects(r.receiving, failedWith("checksum"));
   assert.equal(sink.aborted, true);
+  await assert.rejects(r.sending);
+});
+
+test("a file that check passes is received with a receipt", async () => {
+  const bytes = new Uint8Array(randomBytes(1000));
+  const checked: Uint8Array[] = [];
+  const r = run({
+    bytes,
+    check: async (blob) => {
+      checked.push(new Uint8Array(await blob.arrayBuffer()));
+      return true;
+    },
+  });
+  assert.equal((await r.receiving).type, "received");
+  assert.deepEqual(checked, [bytes]);
+  assert.deepEqual(await r.sending, { type: "receipt", match: true });
+});
+
+test("a file that check refuses ends as a mismatch, with no receipt", async () => {
+  const bytes = new Uint8Array(randomBytes(1000));
+  const r = run({ bytes, check: async () => false });
+  await assert.rejects(r.receiving, failedWith("mismatch"));
+  // The sender is still waiting for a RECEIPT when the requester's page closes the channel.
+  r.pair.close();
   await assert.rejects(r.sending);
 });
 

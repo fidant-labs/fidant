@@ -14,14 +14,14 @@ export const en = {
       request: {
         heading: "Requesting a file",
         body: [
-          "The Request a file page turns the link around. The recipient's page makes a request link of the form https://fidant.se/s/<link ID>#<public key> and waits on it, and whoever has the link, such as a CI job, sends it what the request asks for, a file or a secret, with fidant submit or from the send page's Submit to a request link field. Opening a request link in a browser, on /s/<link ID>, shows the link ID to the CDN, and the browser's history probably keeps the link, which holds no secret.",
+          "The Request a file page turns the link around. The recipient's page makes a request link of the form https://fidant.se/s/<link ID>#<public key> and waits on it, and whoever has the link, such as a CI job, sends it what the request asks for: a file or a secret with fidant submit or from the send page's Submit to a request link field, or up to 10 files and texts on the request link's own page. Opening a request link in a browser, on /s/<link ID>, shows the link ID to the CDN, and the browser's history probably keeps the link, which holds no secret.",
           "The page makes a key pair of its own, whose private key the browser won't let it read out. The part after # is only the public key, so the request link holds no secret. The sender makes its own key pair and sends its public key to the page through our server, unencrypted, before any other setup message. Each side then works out the same secret from its own private key and the other's public key, with ECDH and HKDF-SHA-256, and from there the transfer runs as with any link. Our server passes the sender's public key on, but can't work out the secret from the two public keys.",
           "Our server holds the page's request until a sender connects to the link, with no time limit, while the page's connection is open. Meanwhile it keeps the link ID, a random attempt ID and how many pages wait from that IP address, and it logs one line that a page waits, with the first 6 characters of the link ID. The request lives only in the tab: closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
-          "Before the page makes the link, you say what you ask for: a file or a text, under a label the sender will see. The label isn't in the request link and never passes through our server. Each time a sender connects, the page sends it the label inside the encrypted connection, in a message of a fixed size, so the networks and our relay can't tell how long it is. A request link opened in a browser connects as soon as it opens, and shows the field to fill once the label has arrived. If the sender replies with something else, such as a file when you asked for a text, the page turns it away and receives nothing.",
-          "The page accepts the first sender that connects, without asking you, so that sender learns your IP addresses from the connection setup, that the page is open and your label, whoever it is. Anyone who can read the request link can connect first, read your label and send you a file of their own. Download and Show still need your click.",
-          "Once you press Download or Show, the page pairs only with that sender's key. Before that, a sender that connects and leaves, such as a request link opened by mistake, holds nothing up, and the next sender to connect gets your label too. After that, the page turns another key away and says another sender connected. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in.",
-          "A sender shows a fingerprint of its key, 22 characters long: fidant submit prints it, and the send page shows it on the request's card. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download and Show stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
-          "The name the sender gives itself isn't verified. Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
+          "Before the page makes the link, you say what you ask for: up to 10 files and texts, each under a label the sender will see. The labels aren't in the request link and never pass through our server. Each time a sender connects, the page sends it the labels inside the encrypted connection, in a message of a fixed size, so the networks and our relay can't tell how many there are or how long they are. A request link opened in a browser connects as soon as it opens, and shows the fields to fill once the labels have arrived. Several files and texts travel together as one encrypted file, which your page keeps in its memory and checks against what you asked for before it tells the sender it arrived. If the sender replies with something else, such as a file when you asked for a text, the page turns it away and keeps nothing.",
+          "The page accepts the first sender that connects, without asking you, so that sender learns your IP addresses from the connection setup, that the page is open and your labels, whoever it is. Anyone who can read the request link can connect first, read your labels and send you a file of their own. Download, Show and Receive still need your click.",
+          "Once you press Download, Show or Receive, the page pairs only with that sender's key. Before that, a sender that connects and leaves, such as a request link opened by mistake, holds nothing up, and the next sender to connect gets your labels too. After that, the page turns another key away and says another sender connected. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in. If the page turns a reply away, any sender can connect again.",
+          "A sender shows a fingerprint of its key, 22 characters long: fidant submit prints it, and the send page shows it on the request's card. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download, Show and Receive stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
+          "The name the sender gives itself isn't verified. Once what you asked for has arrived, the page stops waiting, and the request link no longer works.",
         ],
       },
       connFind: {
@@ -366,7 +366,7 @@ export const en = {
           "When the sender chooses the file, their browser computes its SHA-256 checksum.",
           "INIT: the sender sends the transfer ID. It is the only frame not encrypted. Changing it changes the file key, so the next frame fails to decrypt. Replaying it in a later attempt doesn't work either, because the recipient's new attempt ID changes the key.",
           "CHECK: with the safety number on, each side's answer, encrypted, once the person on that side has compared the numbers: matches or differs. META waits for both answers.",
-          "FORM: only on a request, what the requester's page asks for, a file or a text, with its label, encrypted and padded to a fixed size, so the label's length doesn't show. The page sends it on every attempt, and the sender sends META only after it.",
+          "FORM: only on a request, what the requester's page asks for, up to 10 files and texts, each with its label, encrypted and padded to a fixed size, so the number and length of the labels don't show. The page sends it on every attempt, and the sender sends META only after it.",
           "META: the file name, size and type and the sender's typed name, encrypted. The recipient sees them and chooses.",
           "ACCEPT or DECLINE: the recipient's answer, encrypted. ACCEPT also says where to start: at the beginning, or after the part of the file a dropped connection left with the recipient. It proves that the recipient has the key. No file data is sent before it.",
           "CREDIT: how many chunks the sender may send, encrypted. The recipient grants 128 at a time and more as it writes them, so a slow recipient never has more than about 6 MiB waiting. A sender that gets further ahead than that is stopped.",
@@ -477,7 +477,7 @@ export const en = {
           "The link is the key. Anyone who gets a link can open the file or shared secret behind it until the link has been used. Send each link only to the person it is for, over a channel you trust.",
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "The sender's name is typed by the sender and not verified.",
-          "A request link from the Request a file page holds no key, but anyone who reads it can send you a file of their own, and every sender that connects before you press Download or Show learns your IP addresses, that the page is open and the label of what you asked for. A hostile server can do the same by swapping the sender's key. Only the optional key fingerprint shows whether the sender is the one you expect.",
+          "A request link from the Request a file page holds no key, but anyone who reads it can send you a file of their own, and every sender that connects before you press Download, Show or Receive learns your IP addresses, that the page is open and the labels of what you asked for. A hostile server can do the same by swapping the sender's key. Only the optional key fingerprint shows whether the sender is the one you expect.",
           "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page or of a request link's page. So our server learns who sends to whom, though not what.",
           "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
           "When the recipient copies a shared secret, it goes to the device's clipboard, where clipboard history, clipboard sync to other devices and other apps can read it. Once a shared secret has been shown, Fidant can't reach it: it can't take it back or delete it.",
@@ -694,14 +694,14 @@ export const en = {
       /** /how/request: how to request a file on the Request a file page (/request). */
       request: {
         title: "Request a file or secret",
-        lede: "Make a link that asks someone to send you a file or a text you name, for example from a CI job, and wait for it with the page open. Whoever has the link submits to it with fidant submit, or by pasting it into the send page's Submit to a request link field.",
+        lede: "Make a link that asks someone to send you files or texts you name, for example from a CI job, and wait for it with the page open. Whoever has the link submits to it on the link's own page, or, for a single file or text, with fidant submit or by pasting it into the send page's Submit to a request link field.",
         cta: "Request a file",
         sections: [
           {
             id: "make",
             heading: "Make a request link",
             body: [
-              "Open Request a file. Add what you ask for, a file or a text, and give it a label the sender will see. Create link makes the request link, and the page waits on it.",
+              "Open Request a file. Add what you ask for, up to 10 files and texts, and give each a label the sender will see. Create link makes the request link, and the page waits on it.",
               "The part after the # sign holds only a public key, so the request link holds no secret.",
             ],
           },
@@ -710,7 +710,7 @@ export const en = {
             heading: "Give it to the sender",
             body: [
               "Send the request link to whoever should send you the file.",
-              "Anyone who has the link can send you a file of their own, and every sender that connects before you press Download or Show sees your label and learns your IP addresses and that your page is open. Download and Show still need your click.",
+              "Anyone who has the link can send you a file of their own, and every sender that connects before you press Download, Show or Receive sees your labels and learns your IP addresses and that your page is open. Download, Show and Receive still need your click.",
             ],
           },
           {
@@ -718,14 +718,14 @@ export const en = {
             heading: "Keep the tab open",
             body: [
               "The request lives only in the tab. Closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
-              "Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
+              "Once what you asked for has arrived, the page stops waiting, and the request link no longer works.",
             ],
           },
           {
             id: "check",
             heading: "Check who connected",
             body: [
-              "A sending job can give you a fingerprint of its key. Paste it into the page: until it matches the sender the page is connected to, Download and Show stay off.",
+              "A sending job can give you a fingerprint of its key. Paste it into the page: until it matches the sender the page is connected to, Download, Show and Receive stay off.",
               "The name the sender gives itself isn't verified.",
             ],
           },

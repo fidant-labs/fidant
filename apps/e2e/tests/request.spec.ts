@@ -14,6 +14,7 @@ import {
 } from "../src/cli.ts";
 import {
   breakableSender,
+  canaryFile,
   choose,
   delivered,
   expect,
@@ -29,7 +30,7 @@ import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/ca
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
-// The Request a file page at /request (decisions 0063, 0074, 0084 and 0107) and the senders that submit to it:
+// The Request a file page at /request (decisions 0063, 0074, 0084, 0107 and 0109) and the senders that submit to it:
 // the real CLI, `fidant submit` (FID-645), the send page's "Submit to a request link" field and
 // the request link's own page, /s/<link ID>, which is the send page in request mode.
 // The CLI is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
@@ -82,18 +83,28 @@ function makeLabel(leaks: Leaks, canary: SeededRandom, words: string): string {
 async function ask(page: Page, kind: "file" | "text", label: string): Promise<string> {
   await page.goto("/request");
   await addField(page, kind, label);
+  return createLink(page);
+}
+
+/** Adds a field of `kind` as the `index`th field and labels it. */
+async function addField(
+  page: Page,
+  kind: "file" | "text",
+  label: string,
+  index = 0,
+): Promise<void> {
+  await page.getByRole("button", { name: "Add a field" }).click();
+  await page.getByRole("button", { name: kind === "file" ? "File" : "Text", exact: true }).click();
+  await page.getByLabel("Label", { exact: true }).nth(index).fill(label);
+}
+
+/** Clicks Create link on /request and returns the link once the page waits for a sender. */
+async function createLink(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Create link" }).click();
   const shown = page.getByRole("status", { name: "Your request link" });
   await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
   await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
   return (await shown.textContent()) ?? "";
-}
-
-/** Adds the one field the request page takes and labels it. */
-async function addField(page: Page, kind: "file" | "text", label: string): Promise<void> {
-  await page.getByRole("button", { name: "Add a field" }).click();
-  await page.getByRole("button", { name: kind === "file" ? "File" : "Text", exact: true }).click();
-  await page.getByLabel("Label", { exact: true }).fill(label);
 }
 
 /** The fingerprint field and its result line. */
@@ -773,6 +784,150 @@ test("a reply that doesn't match the form is refused, and pins nothing", async (
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(b, "Request")).toBeVisible();
+});
+
+/** Opens /request and adds `fields` in order, each with its label. */
+async function askFor(page: Page, fields: ["file" | "text", string][]): Promise<void> {
+  await page.goto("/request");
+  for (const [i, [kind, label]] of fields.entries()) {
+    await addField(page, kind, label, i);
+  }
+}
+
+/** Which of `labels` the texts hold, in the texts' order. */
+const inOrder = (texts: string[], labels: string[]) =>
+  texts.flatMap((text) => labels.filter((label) => text.includes(label)));
+
+const BUNDLE_OFFER = "The sender answered your request";
+
+test("a request of several fields is filled, submitted and received under each label", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const contract = leaks.watch(canaryFile(canary.fork("contract"), { size: 300_001 }));
+  const plan = leaks.watch(canaryFile(canary.fork("plan"), { size: 28 }));
+  const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+  leaks.watchContent("text", text);
+  const from = makeName(leaks, canary, "Anna");
+  const contractLabel = makeLabel(leaks, canary, "Signed contract");
+  const codeLabel = makeLabel(leaks, canary, "Door code");
+  const spareLabel = makeLabel(leaks, canary, "Spare key photo");
+  const planLabel = makeLabel(leaks, canary, "Floor plan");
+  const page = await demo.open("recipient");
+  await askFor(page, [
+    ["file", contractLabel],
+    ["text", codeLabel],
+    ["file", spareLabel],
+    ["file", planLabel],
+  ]);
+  // The text moves to the top, and the spare photo goes.
+  await page.getByRole("button", { name: "Move up, field 2" }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).nth(2).click();
+  const link = await createLink(page);
+  const order = [codeLabel, contractLabel, planLabel];
+
+  // The submit page shows each field under its label, in the requester's order.
+  const sender = await openSubmit(demo, link, "sender");
+  await expect(sender.getByLabel(planLabel)).toBeVisible();
+  expect(inOrder(await sender.locator("label").allTextContents(), order)).toEqual(order);
+  await expect(sender.getByText(spareLabel)).toHaveCount(0);
+  // fidant submit refuses a form of several fields, so the page doesn't point to it (0109).
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveCount(0);
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await sender.getByLabel(codeLabel).fill(text);
+  await chooseFor(sender, contractLabel, contract);
+  // Every field is required.
+  await expect(submit).toBeDisabled();
+  await chooseFor(sender, planLabel, plan);
+  await sender.getByLabel("Your name").fill(from);
+  await submit.click();
+  const shown = await submittedFingerprint(sender);
+
+  // The offer lists the requester's own labels before anything is received, under the locked form.
+  await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
+  await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
+  const lists = page.getByRole("list").filter({ hasText: codeLabel });
+  await expect(lists).toHaveCount(2);
+  for (const list of await lists.all()) {
+    expect(inOrder(await list.getByRole("listitem").allTextContents(), order)).toEqual(order);
+  }
+  await fingerprint(page).fill(shown);
+  await expect(result(page, MATCH)).toBeVisible();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
+  await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible({
+    timeout: 60_000,
+  });
+  expect(inOrder(await page.getByRole("heading", { level: 3 }).allTextContents(), order)).toEqual(
+    order,
+  );
+
+  // The text under its label, and each file with its name, its size and its own Download.
+  const secret = page.getByRole("region", { name: codeLabel, exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  for (const [label, file] of [
+    [contractLabel, contract],
+    [planLabel, plan],
+  ] as const) {
+    // The innermost section with the label's heading: the page's own sections hold it too.
+    const item = page
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { level: 3, name: label }) })
+      .last();
+    await expect(item.getByText(file.name, { exact: true })).toBeVisible();
+    const downloading = page.waitForEvent("download");
+    await item.getByRole("link", { name: "Download" }).click();
+    const saved = await downloading;
+    expect(saved.suggestedFilename().normalize()).toBe(file.name);
+    const bytes = await readFile((await saved.path()) ?? "");
+    expect(bytes.length).toBe(file.size);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  }
+  await expect(delivered(sender, "Request")).toBeVisible();
+});
+
+test("a bundle that doesn't answer the request's fields is refused, keeps nothing and pins nothing", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 28);
+  const other = leaks.watch(canaryFile(canary.fork("other"), { size: 28 }));
+  const text = `${base32Token(canary.fork("text"), 40)}`;
+  leaks.watchContent("text", text);
+  const codeLabel = makeLabel(leaks, canary, "Door code");
+  const planLabel = makeLabel(leaks, canary, "Floor plan");
+  const page = await demo.open("recipient");
+  await askFor(page, [
+    ["text", codeLabel],
+    ["file", planLabel],
+  ]);
+  const link = await createLink(page);
+
+  // A's page sees the text field as a file field, so its bundle holds two files.
+  const a = await openSubmit(demo, link, "sender", (p) => p.context().addInitScript(fileForText));
+  await chooseFor(a, codeLabel, other);
+  await chooseFor(a, planLabel, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  const fingerprintA = await submittedFingerprint(a);
+  await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
+  ).toBeVisible();
+  await expect(page.getByText("nothing was kept", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: codeLabel })).toHaveCount(0);
+  await a.close();
+  await page.getByRole("button", { name: "Try again" }).click();
+
+  // B, with another key, is served: the refused bundle pinned no sender.
+  const b = await openSubmit(demo, link, "sender-b");
+  await b.getByLabel(codeLabel).fill(text);
+  await chooseFor(b, planLabel, file);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
+  await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
 });
 
 test("the sender the requester took a file from is pinned until it waits for a new one", async ({

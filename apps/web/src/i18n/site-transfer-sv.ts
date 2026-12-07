@@ -429,6 +429,14 @@ export const transfer: TransferText = {
     memoryWarning:
       "Den här webbläsaren håller hela filen i minnet tills du sparar den, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
+    bundle: {
+      title: "Avsändaren har svarat på din förfrågan",
+      receive: "Ta emot",
+      memoryWarning:
+        "Sidan håller allt som avsändaren skickar i minnet tills du sparar det, vilket kan göra fliken långsam eller få den att krascha.",
+      verified:
+        "Vi har kontrollerat det: det här är exakt det som skickades, och det svarar på din förfrågan.",
+    },
     decline: "Tacka nej",
     offerCaption: (from: string) =>
       `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterad, och sparas aldrig på vägen.`,
@@ -584,7 +592,7 @@ export const transfer: TransferText = {
       },
       mismatch: {
         title: "Avsändarens svar passar inte förfrågan",
-        body: "Förfrågan ber om något annat, så sidan tog inte emot svaret och inget togs emot. Försök igen för att vänta på avsändaren.",
+        body: "Förfrågan ber om något annat, så sidan avvisade svaret och inget sparades. Försök igen för att vänta på avsändaren.",
       },
       badSender: {
         title: "Avsändarens anslutning fungerade inte",
@@ -595,7 +603,7 @@ export const transfer: TransferText = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   request: {
     title: "Be om en fil",
-    lede: "Säg vad du ber om, en fil eller en text, med en etikett som avsändaren ser, så gör den här sidan en länk som ber om det, till exempel från ett CI-jobb. Den som har länken skickar in till den med fidant submit, eller klistrar in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken skickar sidan din etikett till den, och det avsändaren skickar går från deras dator till den här fliken, båda krypterade hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Säg vad du ber om, upp till 10 filer och texter, var och en med en etikett som avsändaren ser, så gör den här sidan en länk som ber om det, till exempel från ett CI-jobb. Den som har länken skickar in till den på länkens egen sida, eller, för en enda fil eller text, med fidant submit eller genom att klistra in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken skickar sidan dina etiketter till den, och det avsändaren skickar går från deras dator till den här fliken, båda krypterade hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
@@ -611,18 +619,18 @@ export const transfer: TransferText = {
       results: {
         "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare ansluter.",
         incomplete:
-          "Det är bara en del av fingeravtrycket. Ladda ner och Visa är avstängda tills hela finns här.",
+          "Det är bara en del av fingeravtrycket. Ladda ner, Visa och Ta emot är avstängda tills hela finns här.",
         match:
           "Det stämmer: sidan är ansluten till avsändaren som det här fingeravtrycket hör till.",
         "no-match":
-          "Det stämmer inte med avsändaren som sidan är ansluten till. Ladda ner och Visa är avstängda tills du rättar eller tömmer fältet.",
+          "Det stämmer inte med avsändaren som sidan är ansluten till. Ladda ner, Visa och Ta emot är avstängda tills du rättar eller tömmer fältet.",
       },
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
     askAgain: "Be om en fil till",
     form: {
       heading: "Vad du ber om",
-      hint: "Lägg till det avsändaren ska skicka dig, en fil eller en text, och ge det en etikett som avsändaren ser.",
+      hint: "Lägg till det avsändaren ska skicka dig, filer eller texter, och ge var och en en etikett som avsändaren ser.",
       add: "Lägg till ett fält",
       kinds: { file: "Fil", text: "Text" },
       label: "Etikett",
@@ -636,7 +644,12 @@ export const transfer: TransferText = {
           "Etiketten innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem.",
       },
       remove: "Ta bort",
-      full: "En förfrågan ber om ett fält än så länge.",
+      up: "Flytta upp",
+      down: "Flytta ner",
+      /** The accessible names, which start with the visible text and add the field's place. */
+      moveUp: (n: number) => `Flytta upp, fält ${n}`,
+      moveDown: (n: number) => `Flytta ner, fält ${n}`,
+      full: "En förfrågan kan be om högst 10 fält.",
       create: "Skapa länk",
       needField: "Lägg till ett fält för att skapa länken.",
       needLabel: "Ge fältet en etikett för att skapa länken.",
@@ -650,12 +663,14 @@ export const transfer: TransferText = {
       request: "Skicka in till en förfrågan",
     },
     lede: (kind) =>
-      `Någon har bett dig om det här med en förfrågningslänk. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
+      `Någon har bett dig om det här med en förfrågningslänk. ${kind === "several" ? "Allt du fyller i går krypterat" : `${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad`} från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
     script: "Från ett skript eller ett CI-jobb använder du",
     cardName: "Förfrågan",
     fromHint: "Visas för den som bad om det.",
     waiting: "Väntar på sidan hos den som bad om det…",
     outdated: "Förfrågan behöver en nyare version av sidan. Ladda om sidan för att fylla i den.",
+    tooBig:
+      "Tillsammans är det här för stort för att kunna skickas. Fidant skickar upp till 4 PiB.",
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
     submit: "Skicka in",
