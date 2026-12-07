@@ -565,8 +565,8 @@ async function chooseFor(sender: Page, label: string, file: CanaryFile): Promise
  */
 function fileForText() {
   const decrypt = SubtleCrypto.prototype.decrypt;
-  const from = new TextEncoder().encode('[["text",');
-  const to = new TextEncoder().encode('[["file",');
+  const from = new TextEncoder().encode('"fields":[["text",');
+  const to = new TextEncoder().encode('"fields":[["file",');
   SubtleCrypto.prototype.decrypt = async function (
     this: SubtleCrypto,
     ...args: Parameters<SubtleCrypto["decrypt"]>

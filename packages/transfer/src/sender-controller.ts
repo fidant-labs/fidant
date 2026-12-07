@@ -165,13 +165,18 @@ export type SenderControllerOptions = {
   /** The payload, read when a channel opens. Without one the attempt ends as a drop. */
   payload(): SenderPayload | undefined;
   /**
-   * For a request link (`add` with `request`): called with the requester's FORM fields once they
-   * arrive, in place of `payload()`, and resolves with what answers them. A text answer sets
-   * `minChunkBytes: MAX_TEXT_BYTES` itself, since `text` doesn't apply. `signal` aborts when the
-   * attempt ends. A FORM with a field kind this release doesn't know fails the recipient with
+   * For a request link (`add` with `request`): called with the requester's FORM fields, and
+   * whether the request is a group's (0108), once they arrive, in place of `payload()`, and
+   * resolves with what answers them. A text answer sets `minChunkBytes: MAX_TEXT_BYTES` itself,
+   * since `text` doesn't apply. `signal` aborts when the attempt ends. A FORM with a field kind this release doesn't know fails the recipient with
    * SENDER_OUTDATED. Without it a request link is sent `payload()` as any other.
    */
-  onForm?(linkId: string, fields: Field[], signal: AbortSignal): Promise<SendPayload>;
+  onForm?(
+    linkId: string,
+    fields: Field[],
+    signal: AbortSignal,
+    group: boolean,
+  ): Promise<SendPayload>;
   relay: RelayPolicy;
   asks: boolean;
   capabilities: readonly Capability[];
@@ -464,7 +469,10 @@ export function createSenderController(options: SenderControllerOptions): Sender
         dispatch({ type: "channel-open", linkId });
         const payload = onForm ? undefined : options.payload();
         const answer = onForm
-          ? { form: (fields: Field[], signal: AbortSignal) => onForm(linkId, fields, signal) }
+          ? {
+              form: (fields: Field[], signal: AbortSignal, group: boolean) =>
+                onForm(linkId, fields, signal, group),
+            }
           : payload && {
               file: payload.file,
               from: payload.from,

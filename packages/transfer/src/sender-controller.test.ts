@@ -991,7 +991,10 @@ test("a form with a field kind this release doesn't know fails the link as SENDE
   h.open();
   const linkId = await requested(h);
   const peer = await h.join(linkId, A1);
-  const body = padJson([["choice", "Pick one", ["a", "b"]]], FORM_PADDED_BYTES);
+  const body = padJson(
+    { group: false, fields: [["choice", "Pick one", ["a", "b"]]] },
+    FORM_PADDED_BYTES,
+  );
   assert.ok(body);
   peer.onOpen?.(acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, body), openInfo());
   await dispatched(h, "outdated");

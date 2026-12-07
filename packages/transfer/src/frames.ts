@@ -67,7 +67,8 @@
 // key.
 //
 // Version 3 is the first whose file key includes the attempt ID, and version 4
-// the first whose ACCEPT carries an offset, and version 5 the first with FORM. A sender and recipient on different
+// the first whose ACCEPT carries an offset, version 5 the first with FORM, and version 6 the
+// first whose FORM says whether a request is a group's. A sender and recipient on different
 // versions (one on a cached old page) can't read each other's frames, so the
 // version is checked first: the two pages compare it before they connect (the
 // version marker in peer.ts), and a frame of another version still fails at
@@ -85,7 +86,7 @@ import { Sha256 } from "./sha256.ts";
 export { hasForbiddenCharacters, MAX_FROM_LENGTH };
 
 /** Raise it for any change that breaks frames or signal payloads: peer.ts's version marker carries it. */
-export const FRAME_VERSION = 5;
+export const FRAME_VERSION = 6;
 export const HEADER_BYTES = 10;
 export const TAG_BYTES = 16;
 export const MAX_CHUNK_BYTES = 48 * 1024;

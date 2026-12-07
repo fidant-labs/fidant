@@ -5,7 +5,7 @@
 //
 //   sender → recipient   INIT(transferId)                     plaintext
 //   both directions      CHECK(matches)                       only with the safety number on
-//   recipient → sender   FORM[[kind, label], ...]             only in a request transfer
+//   recipient → sender   FORM{group, fields}                  only in a request transfer
 //   sender → recipient   META{name, size, type, chunkSize, from}  encrypted
 //   recipient → sender   ACCEPT(offset)  (or DECLINE: stop here)
 //   recipient → sender   CREDIT(granted)                      again as chunks are written
@@ -142,12 +142,12 @@ export type SendFileOptions = {
   | SendPayload
   | {
       /**
-       * A request transfer: called with the requester's FORM fields once they arrive, and
-       * resolves with what answers them. `signal` aborts when this attempt ends. A FORM
+       * A request transfer: called with the requester's FORM fields, and whether the request
+       * is a group's (0108), once they arrive, and resolves with what answers them. `signal` aborts when this attempt ends. A FORM
        * with a field kind this release doesn't know rejects sendFile with
        * UnknownFieldKindError (form.ts), so the caller can ask for a newer version.
        */
-      form(fields: Field[], signal: AbortSignal): Promise<SendPayload>;
+      form(fields: Field[], signal: AbortSignal, group: boolean): Promise<SendPayload>;
     }
 );
 
@@ -220,7 +220,8 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
       if (frame.kind !== RecipientKind.FORM) {
         throw new Error("expected FORM");
       }
-      payload = await abortable(options.form(decodeFields(frame.body), signal), signal);
+      const { fields, group } = decodeFields(frame.body);
+      payload = await abortable(options.form(fields, signal, group), signal);
     } else {
       payload = options;
     }
