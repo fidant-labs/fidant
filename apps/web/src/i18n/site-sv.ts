@@ -770,7 +770,7 @@ export const sv: Messages = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   request: {
     title: "Be om en fil",
-    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken skickar in till den med fidant submit, eller klistrar in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Säg vad du ber om, en fil eller en text, med en etikett som avsändaren ser, så gör den här sidan en länk som ber om det, till exempel från ett CI-jobb. Den som har länken skickar in till den med fidant submit, eller klistrar in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken skickar sidan din etikett till den, och det avsändaren skickar går från deras dator till den här fliken, båda krypterade hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
@@ -1053,7 +1053,7 @@ export const sv: Messages = {
         body: [
           "Den som får tag på en länk kan öppna filen. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
           "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
-          "På sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig. Sidan tar emot den första avsändare som ansluter, utan att fråga dig, så den avsändaren får veta din IP-adress och att sidan är öppen, vem den än är. En fientlig server kan ta den väntade avsändarens plats på samma sätt. Det valfria fingeravtrycket för nyckeln är det enda sättet att se om avsändaren är den du väntar dig. Ingen av dem kan läsa filen som den väntade avsändaren skickar.",
+          "På sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig. Sidan tar emot den första avsändare som ansluter, utan att fråga dig, så den avsändaren får veta din IP-adress, att sidan är öppen och etiketten på det du bad om, vem den än är. En fientlig server kan ta den väntade avsändarens plats på samma sätt. Det valfria fingeravtrycket för nyckeln är det enda sättet att se om avsändaren är den du väntar dig. Ingen av dem kan läsa filen som den väntade avsändaren skickar.",
           "De två webbläsarna ser varandras IP-adress, precis som i ett videosamtal. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop, även när filen går direkt. När filen går via reläet ser det också ungefär hur stor filen är.",
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
@@ -1247,7 +1247,7 @@ export const sv: Messages = {
       ],
       [
         "En förfrågan om en fil",
-        "Om du ber om en fil på sidan Be om en fil håller vår server kvar din sidas förfrågan tills en avsändare ansluter till dess länk, så länge sidan är öppen: länk-ID:t, ett slumpat försöks-ID och hur många sidor som väntar från din IP-adress. Vår logg noterar varje gång sidan börjar vänta, med de första tecknen i länk-ID:t. Avsändarens publika nyckel passerar vår server okrypterad. Den är ingen hemlighet och kan inte låsa upp något.",
+        "Om du ber om en fil på sidan Be om en fil håller vår server kvar din sidas förfrågan tills en avsändare ansluter till dess länk, så länge sidan är öppen: länk-ID:t, ett slumpat försöks-ID och hur många sidor som väntar från din IP-adress. Vår logg noterar varje gång sidan börjar vänta, med de första tecknen i länk-ID:t. Avsändarens publika nyckel passerar vår server okrypterad. Den är ingen hemlighet och kan inte låsa upp något. Etiketten på det du ber om når aldrig vår server: den går krypterad till avsändaren.",
       ],
       slackFacts.command,
       slackFacts.install,
@@ -1264,7 +1264,7 @@ export const sv: Messages = {
     limitsHeading: "Det här kan vi inte skydda dig mot",
     limits: [
       "Den som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
-      "Om du ber om en fil på sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig, och den första avsändare som ansluter får veta din IP-adress och att din sida är öppen, vem den än är.",
+      "Om du ber om en fil på sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig, och den första avsändare som ansluter får veta din IP-adress, att din sida är öppen och etiketten på det du bad om, vem den än är.",
       "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
       "Den andra webbläsaren ser din IP-adress, precis som i ett videosamtal. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida eller till en förfrågningslänks sida. Så vår server får veta vem som skickar till vem, men inte vad.",
       "Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser varje IP-adress och kan oftast se vilka två som hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser båda IP-adresserna, när överföringen sker och ungefär hur stor filen är.",

@@ -821,7 +821,7 @@ export const en = {
   /** The Request a file page, which makes a request link and waits on it for a sender (decision 0063). */
   request: {
     title: "Request a file",
-    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Whoever has the link submits to it with fidant submit, or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
+    lede: "Say what you ask for, a file or a text, with a label the sender will see, and this page makes a link that asks for it, for example from a CI job. Whoever has the link submits to it with fidant submit, or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the page sends it your label, and what they send comes from their computer to this tab, both encrypted the whole way and never stored along the way.",
     linkLabel: "Your request link",
     copy: "Copy link",
     copyNote: {
@@ -1100,7 +1100,7 @@ export const en = {
         body: [
           "Anyone who gets hold of a link can open the file. Send each link only to the person it is for, over a channel you trust.",
           "The sender's name is typed by the sender and not verified.",
-          "On the Request a file page, anyone who has your request link can send you a file of their own. The page accepts the first sender that connects, without asking you, so that sender learns your IP address and that the page is open, whoever it is. A hostile server can take the expected sender's place the same way. The optional key fingerprint is the only way to tell whether the sender is the one you expect. Neither can read the file the expected sender sends.",
+          "On the Request a file page, anyone who has your request link can send you a file of their own. The page accepts the first sender that connects, without asking you, so that sender learns your IP address, that the page is open and the label of what you asked for, whoever it is. A hostile server can take the expected sender's place the same way. The optional key fingerprint is the only way to tell whether the sender is the one you expect. Neither can read the file the expected sender sends.",
           "The two browsers see each other's IP address, the same as on a video call. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together, even when the file goes directly. When the file goes through the relay, it also sees roughly how big the file is.",
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "A computer that is already compromised can read the file before it is encrypted or after it is unlocked.",
@@ -1296,7 +1296,7 @@ export const en = {
       ],
       [
         "A request for a file",
-        "If you request a file on the Request a file page, our server holds your page's request until a sender connects to its link, for as long as the page is open: the link ID, a random attempt ID and how many pages wait from your IP address. Our log notes each time the page starts to wait, with the first few characters of the link ID. The sender's public key passes through our server unencrypted. It is no secret and can't unlock anything.",
+        "If you request a file on the Request a file page, our server holds your page's request until a sender connects to its link, for as long as the page is open: the link ID, a random attempt ID and how many pages wait from your IP address. Our log notes each time the page starts to wait, with the first few characters of the link ID. The sender's public key passes through our server unencrypted. It is no secret and can't unlock anything. The label of what you ask for never reaches our server: it goes to the sender encrypted.",
       ],
       slackFacts.command,
       slackFacts.install,
@@ -1313,7 +1313,7 @@ export const en = {
     limitsHeading: "What we can't protect you from",
     limits: [
       "Anyone who has the link can open the file. Send each link only to the person it is for.",
-      "If you request a file on the Request a file page, anyone who has your request link can send you a file of their own, and the first sender to connect learns your IP address and that your page is open, whoever it is.",
+      "If you request a file on the Request a file page, anyone who has your request link can send you a file of their own, and the first sender to connect learns your IP address, that your page is open and the label of what you asked for, whoever it is.",
       "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
       "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page or of a request link's page. So our server learns who sends to whom, though not what.",
       "Each browser asks our relay for its public address, so the relay sees each IP address and can usually tell which two belong together. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",
