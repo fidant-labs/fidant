@@ -20,8 +20,7 @@ export const sv: BaseMessages = {
   product: "Fidant",
   tabTitles: {
     landing: "Fidant: privat filöverföring",
-    send: "Skicka en fil – Fidant",
-    secret: "Dela en hemlighet – Fidant",
+    send: "Skicka en fil eller hemlighet – Fidant",
     receive: "Ta emot – Fidant",
     request: "Be om en fil – Fidant",
     submit: "Skicka in en fil – Fidant",
@@ -46,8 +45,7 @@ export const sv: BaseMessages = {
   noscript:
     "Krypteringen sker i din webbläsare, så Fidant behöver JavaScript. Slå på det för att skicka eller ta emot en fil.",
   openTransfer: {
-    send: "En filöverföring är fortfarande öppen i den här fliken.",
-    secret: "En hemlighet delas fortfarande från den här fliken.",
+    send: "En fil eller hemlighet du skickar är fortfarande på väg från den här fliken.",
     receive: "En överföring till dig är fortfarande öppen i den här fliken.",
     request: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
     submit: "Det du skickar in är fortfarande på väg från den här fliken.",

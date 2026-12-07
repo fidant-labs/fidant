@@ -19,7 +19,7 @@ import type { ReceivePreview, View } from "../receive/ReceivePage.tsx";
 import type { SendPreview } from "../send/SendPage.tsx";
 
 export type DevState = { group: string; name: string } & (
-  | { page: "send" | "secret"; preview(): SendPreview }
+  | { page: "send"; preview(): SendPreview }
   | { page: "receive" | "request"; preview(): ReceivePreview }
 );
 
@@ -146,7 +146,7 @@ const LONG_SECRET = Array.from(
 const secret = (name: string, preview: () => SendPreview): DevState => ({
   group: "Send a secret",
   name,
-  page: "secret",
+  page: "send",
   preview: () => ({ file: textFile(SECRET), text: SECRET, ...preview() }),
 });
 
@@ -349,24 +349,24 @@ export const STATES: readonly DevState[] = [
     sending(Array.from({ length: MAX_LINKS }, (_, i) => ({ name: `Person ${i + 1}` }))),
   ),
 
-  { group: "Send a secret", name: "Empty", page: "secret", preview: () => ({}) },
+  { group: "Send a secret", name: "Empty", page: "send", preview: () => ({ text: "" }) },
   {
     group: "Send a secret",
     name: "Too long",
-    page: "secret",
+    page: "send",
     preview: () => ({ text: "x".repeat(MAX_TEXT_LENGTH + 1) }),
   },
   {
     group: "Send a secret",
     name: "Too long after Continue",
-    page: "secret",
+    page: "send",
     preview: () => ({ text: "x".repeat(MAX_TEXT_LENGTH + 1), continued: true }),
   },
   secret("Typed", () => ({})),
   {
     group: "Send a secret",
     name: "Typed, long",
-    page: "secret",
+    page: "send",
     preview: () => ({ file: textFile(LONG_SECRET), text: LONG_SECRET }),
   },
   secret("Waiting for the recipient", () => ({ sender: build([{ name: "Anna" }]) })),

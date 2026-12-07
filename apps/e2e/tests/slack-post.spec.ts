@@ -15,7 +15,7 @@ const USER = "U0E2E0001";
 const WORDS = {
   en: {
     paths: { file: "/send/file", secret: "/send/secret" },
-    modes: { label: "What to send", file: "File", secret: "Secret" },
+    addSecret: "Add secret",
     continue: "Continue",
     secret: "Your secret",
     name: "Your name",
@@ -39,7 +39,7 @@ const WORDS = {
   },
   sv: {
     paths: { file: "/sv/skicka/fil", secret: "/sv/skicka/hemlighet" },
-    modes: { label: "Vad du vill skicka", file: "Fil", secret: "Hemlighet" },
+    addSecret: "Lägg till hemlighet",
     continue: "Fortsätt",
     secret: "Din hemlighet",
     name: "Ditt namn",
@@ -171,7 +171,7 @@ async function openSender(
   return { page, posts };
 }
 
-/** Fills step 1 of `mode` with a watched text or file and continues to step 2, which asks for a name unless the page can post to the channel. */
+/** Adds a watched text or file of `mode` in step 1, replacing any other item, and continues to step 2, which asks for a name unless the page can post to the channel. */
 async function fillAndContinue(
   page: Page,
   lang: Lang,
@@ -184,6 +184,9 @@ async function fillAndContinue(
   if (mode === "secret") {
     const text = base32Token(canary.fork(`text ${lang}`), 40);
     leaks.watchContent(`text ${lang}`, text);
+    if ((await page.getByLabel(words.secret).count()) === 0) {
+      await page.getByRole("button", { name: words.addSecret }).click();
+    }
     await page.getByLabel(words.secret).fill(text);
   } else {
     const file = makeFile(leaks, canary, 1000);
@@ -192,9 +195,9 @@ async function fillAndContinue(
       mimeType: file.mime,
       buffer: file.bytes,
     });
-    await expect(page.getByLabel(words.name).filter({ visible: true })).toBeFocused();
+    await expect(page.locator("#continue")).toBeFocused();
   }
-  await page.getByRole("button", { name: words.continue }).click();
+  await page.locator("#continue").click();
   if (posts) {
     await expect(page.getByRole("button", { name: words.create })).toBeFocused();
     await expect(page.getByRole("textbox", { name: words.who })).toHaveCount(0);
@@ -266,11 +269,13 @@ async function post(page: Page, lang: Lang, name: string): Promise<void> {
   await expect(page.getByRole("button", { name: words.copyFor(name), exact: true })).toBeVisible();
 }
 
-for (const { lang, mode, name } of [
-  { lang: "en", mode: "secret", name: "/fidant" },
-  { lang: "sv", mode: "file", name: "/fidant-file" },
+// The post names what was sent, whichever address the command's link opened (0110).
+for (const { lang, mode, sends, name } of [
+  { lang: "en", mode: "secret", sends: "secret", name: "/fidant" },
+  { lang: "sv", mode: "file", sends: "file", name: "/fidant-file" },
+  { lang: "en", mode: "secret", sends: "file", name: "/fidant" },
 ] as const) {
-  test(`${lang}: ${name} opens the ${mode} page, which makes links for #general, and a card posts its link into the channel once, naming the sender`, async ({
+  test(`${lang}: ${name} opens the send page, which makes links for #general, and a card posts its ${sends}'s link into the channel once, naming the sender`, async ({
     actor,
     leaks,
     canary,
@@ -282,7 +287,7 @@ for (const { lang, mode, name } of [
     leaks.watchText("chat target", hash.slice("#chat.".length));
     const { page, posts } = await openSender(actor, lang, opened);
     await expect(page).toHaveURL((url) => url.pathname === words.paths[mode] && url.hash === hash);
-    await fillAndContinue(page, lang, mode, leaks, canary);
+    await fillAndContinue(page, lang, sends, leaks, canary);
     const link = await create(page, lang, leaks, "#general", true);
     await create(page, lang, leaks, "#general (2)", false);
     await post(page, lang, "#general");
@@ -290,12 +295,12 @@ for (const { lang, mode, name } of [
       card(page, "#general (2)").getByText(words.unposted, { exact: true }),
     ).toBeVisible();
     expect(posts).toEqual([
-      { url: RESPONSE_URL, method: "POST", type: "text/plain", body: postBody(lang, link, mode) },
+      { url: RESPONSE_URL, method: "POST", type: "text/plain", body: postBody(lang, link, sends) },
     ]);
   });
 }
 
-test("sv: both modes share the command's five posts, and the cards after them offer copying only", async ({
+test("sv: a secret and then a file share the command's five posts, and the cards after them offer copying only", async ({
   actor,
   leaks,
   canary,
@@ -309,17 +314,10 @@ test("sv: both modes share the command's five posts, and the cards after them of
     links.push(await create(page, "sv", leaks, label, true));
     await post(page, "sv", label);
   }
-  // Removing everyone ends the one-send lock, so the other mode opens.
+  // Removing everyone unlocks step 1, so a file can replace the secret.
   for (const label of first) {
     await page.getByRole("button", { name: words.removeChannel(label), exact: true }).click();
   }
-  await page
-    .getByRole("navigation", { name: words.modes.label })
-    .filter({ visible: true })
-    .getByRole("link", { name: words.modes.file })
-    .click();
-  await expect(page).toHaveURL((url) => url.pathname === words.paths.file);
-  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await fillAndContinue(page, "sv", "file", leaks, canary.fork("file"));
   for (const label of ["#general", "#general (2)"]) {
     links.push(await create(page, "sv", leaks, label, true));

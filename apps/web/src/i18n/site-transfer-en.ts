@@ -220,16 +220,11 @@ const traces: TraceTexts = {
 
 export const transfer = {
   send: {
-    mode: {
-      label: "What to send",
-      file: "File",
-      secret: "Secret",
-      locked:
-        "You can only send one thing at a time. To change what you send, remove everyone, or once every link has delivered, choose Send a new file or secret.",
-    },
     continue: "Continue",
-    title: "Send a file",
-    lede: "Choose a file, then add each person you want to send it to. Your file goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
+    title: "Send a file or secret",
+    lede: "Add a file or a secret, then add each person you want to send it to. It goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
+    addFile: "Add file",
+    addSecret: "Add secret",
     step: (n: number, of = 3) => `Step ${n} of ${of}`,
     peopleHeading: "Add recipients",
     peopleLede:
@@ -362,7 +357,7 @@ export const transfer = {
       limit: (times: number, channel?: string) =>
         `The check failed ${times} times, so this link no longer works. Someone may be trying to get between you. ${channel ? `Create a new link for ${channel}.` : "Add the recipient again for a new link."}`,
     },
-    fileFirst: "Choose a file first.",
+    fileFirst: "Add a file or a secret first.",
     full: (max: number) => `You can send to up to ${max} people at a time.`,
     recipients: "Recipients",
     steps: {
@@ -428,8 +423,7 @@ export const transfer = {
     },
     /** A page opened from a chat with a target it can post to. `channel` is the channel alone, as `#general`. */
     chat: {
-      title: (kind: Kind, channel: string) =>
-        kind === "file" ? `Send a file in ${channel}` : `Share a secret in ${channel}`,
+      title: (channel: string) => `Send a file or secret in ${channel}`,
       heading: (channel: string) => `Post it in ${channel}`,
       lede: (kind: Kind, channel: string) =>
         `Each link goes to ${channel}, and only the first person who opens it gets ${items[kind].the}. Create one link for each person who should get it.`,
@@ -737,7 +731,6 @@ export const transfer = {
     },
   },
   secret: {
-    lede: "Paste a password, an API key or another short secret. It goes from this browser to the people you choose, encrypted, and is never uploaded or stored along the way.",
     label: "Your secret",
     hint: (max: number) => `Up to ${max.toLocaleString("en-US")} characters.`,
     count: (length: number, max: number) =>

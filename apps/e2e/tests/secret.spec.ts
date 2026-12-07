@@ -27,7 +27,7 @@ async function share(leaks: Leaks, sender: Page, text: string, from: string, nam
   await sender.getByLabel("Your secret").fill(text);
   await expect(sender.getByLabel("Your secret")).toHaveAttribute("writingsuggestions", "false");
   if (from) {
-    await sender.locator("#secret-from").fill(from);
+    await sender.locator("#from").fill(from);
   }
   await continueToLinks(sender);
   return addLink(leaks, sender, name);
@@ -35,7 +35,7 @@ async function share(leaks: Leaks, sender: Page, text: string, from: string, nam
 
 /** Adds a recipient on /send/secret and returns their link, with its secret watched. With `check`, the link has the safety number on. */
 async function addLink(leaks: Leaks, sender: Page, name: string, check = false) {
-  await sender.locator("#secret-recipient-name").fill(name);
+  await sender.locator("#recipient-name").fill(name);
   await sender.getByRole("radio", { name: check ? "Safety number" : "Link", exact: true }).check();
   await sender
     .getByRole("button", {
@@ -78,7 +78,7 @@ async function openRecipient(
   return { page, downloads };
 }
 
-test("a text goes from /send/secret to the recipient, who shows and copies it", async ({
+test("a text goes from the send page to the recipient, who shows and copies it", async ({
   actor,
   leaks,
   canary,
@@ -96,16 +96,15 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
 
   const { page: sender } = await actor("sender");
   await sender.goto("/send");
-  const entry = sender
-    .getByRole("navigation", { name: "What to send" })
-    .filter({ visible: true })
-    .getByRole("link", { name: "Secret" });
-  await entry.click();
-  await expect(sender).toHaveURL(/\/send\/secret$/);
-  await expect(sender).toHaveTitle("Share a secret – Fidant");
-  await expect(entry).toHaveAttribute("aria-current", "page");
+  await expect(sender).toHaveTitle("Send a file or secret – Fidant");
+  const addSecret = sender.getByRole("button", { name: "Add secret" });
+  await expect(addSecret).toHaveAttribute("aria-expanded", "false");
+  await addSecret.click();
+  await expect(addSecret).toHaveAttribute("aria-expanded", "true");
   const field = sender.getByLabel("Your secret");
-  await expect(field).toHaveId("secret-text");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveId("text");
+  await expect(sender).toHaveURL(/\/send$/);
   // Playwright's Firefox crashes the page on toHaveJSProperty after a role or label query.
   await expect
     .poll(() => field.evaluate((el) => (el as HTMLTextAreaElement).spellcheck))
@@ -119,13 +118,12 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
     await expect(field).toHaveAttribute(attribute, value);
   }
   const link = await share(leaks, sender, text, from, name);
-  // On its way, so the toggle can't switch to a file.
-  const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
-  await expect(toggle.getByRole("button", { name: "File" })).toBeDisabled();
+  // On its way, so the secret can't be swapped for a file.
+  const addFile = sender.getByLabel("Add file");
+  await expect(addFile).toBeDisabled();
+  await expect(addSecret).toBeDisabled();
   await expect(field).toBeVisible();
   await expect.poll(() => field.evaluate((el) => (el as HTMLTextAreaElement).value)).toBe(text);
-  // The file page stays mounted and hidden, and the panel the pages share was never opened there,
-  // so the button opens this, the secret page's.
   const senderTraces = await openTraces(sender);
   await expect(senderTraces).toContainText("never the part of the link that unlocks it");
   await expect(senderTraces).not.toContainText(/\bfiles?\b/i);
@@ -201,21 +199,21 @@ test("a text goes from /send/secret to the recipient, who shows and copies it", 
   await expect(page.locator("main")).not.toContainText("bytes");
 
   await expect(delivered(sender, name)).toBeAttached();
-  // Its only link has delivered, but the one-send-at-a-time lock holds until the send is cleared.
-  await expect(toggle.getByRole("button", { name: "File" })).toBeDisabled();
+  // Its only link has delivered, but the secret stays locked until the send is cleared.
+  await expect(addFile).toBeDisabled();
   expect(await page.evaluate(() => (globalThis as { pickerCalls?: number }).pickerCalls)).toBe(0);
   expect(downloads).toEqual([]);
 
-  // Clearing the send opens an empty file page and leaves the secret page empty too.
+  // Clearing the send empties the page: the box closes, and opens again empty.
   await sender.getByRole("button", { name: "Send a new file or secret" }).click();
-  await expect(sender).toHaveURL(/\/send\/file$/);
-  await expect(sender.getByLabel("Choose a file")).toBeFocused();
-  await toggle.getByRole("link", { name: "Secret" }).click();
-  await expect(sender).toHaveURL(/\/send\/secret$/);
+  await expect(sender).toHaveURL(/\/send$/);
+  await expect(addFile).toBeFocused();
+  await expect(field).toHaveCount(0);
+  await addSecret.click();
   await expect(field).toHaveValue("");
   await expect(sender.getByRole("heading", { name: "Share the links" })).toHaveCount(0);
   await expect(recipientRow(sender, name)).toHaveCount(0);
-  await expect(sender.locator("#secret-from")).toHaveValue(from);
+  await expect(sender.locator("#from")).toHaveValue(from);
 });
 
 test("a pasted text over 10,000 characters stays whole and can't be shared until shortened", async ({
@@ -228,7 +226,7 @@ test("a pasted text over 10,000 characters stays whole and can't be shared until
   const { page: sender } = await actor("sender");
   await sender.goto("/send/secret");
   const field = sender.getByLabel("Your secret");
-  const error = sender.locator("#secret-text-error");
+  const error = sender.locator("#text-error");
   const live = error.locator("[role=status]");
   const add = sender.getByRole("button", { name: "Add recipient", exact: true });
   await expect(live).toBeAttached();
@@ -251,10 +249,8 @@ test("a pasted text over 10,000 characters stays whole and can't be shared until
   await expect(add).toBeDisabled();
   // Step 1's Continue; step 2's comes after it.
   await expect(sender.getByRole("button", { name: "Continue" }).first()).toBeDisabled();
-  await expect(sender.locator("#secret-recipient-name")).toBeDisabled();
-  await expect(sender.locator("#secret-recipient-hint")).toHaveText(
-    "Shorten the secret to share it.",
-  );
+  await expect(sender.locator("#recipient-name")).toBeDisabled();
+  await expect(sender.locator("#recipient-hint")).toHaveText("Shorten the secret to share it.");
   await expect(sender.getByText("Write or paste the secret first.")).toHaveCount(0);
 
   await field.fill(long.slice(0, 10_000));
@@ -337,12 +333,12 @@ test("declining a text keeps the link working until a new send drops it", async 
   await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, name)).toBeAttached();
 
-  // This page opened at /send/secret, so the file page has never mounted: the new send mounts it
-  // for the first time, as the page it opens, and it must still take focus. The only test where that
-  // happens; keep the start at /send/secret.
+  // A new send on the secret address closes the box and focuses Add file, though the address
+  // still asks for a secret.
   await sender.getByRole("button", { name: "Send a new file or secret" }).click();
-  await expect(sender).toHaveURL(/\/send\/file$/);
-  await expect(sender.getByLabel("Choose a file")).toBeFocused();
+  await expect(sender).toHaveURL(/\/send\/secret$/);
+  await expect(sender.getByLabel("Add file")).toBeFocused();
+  await expect(sender.getByLabel("Your secret")).toHaveCount(0);
   // The secret's link was dropped with the list.
   const late = await actor("late");
   await late.page.goto(link);

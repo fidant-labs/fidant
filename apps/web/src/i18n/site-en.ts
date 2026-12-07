@@ -24,8 +24,7 @@ export const en = {
   // Browser tab titles, one per page (WCAG 2.4.2).
   tabTitles: {
     landing: "Fidant: private file transfer",
-    send: "Send a file – Fidant",
-    secret: "Share a secret – Fidant",
+    send: "Send a file or secret – Fidant",
     receive: "Receive – Fidant",
     request: "Request a file – Fidant",
     submit: "Submit a file – Fidant",
@@ -50,8 +49,7 @@ export const en = {
   noscript:
     "The encryption runs in your browser, so Fidant needs JavaScript. Turn it on to send or receive a file.",
   openTransfer: {
-    send: "A file transfer is still open in this tab.",
-    secret: "A secret is still being shared from this tab.",
+    send: "A file or secret you send is still on its way from this tab.",
     receive: "A transfer to you is still open in this tab.",
     request: "A request for a file is still open in this tab.",
     submit: "A file you submit is still on its way from this tab.",

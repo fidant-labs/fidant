@@ -191,7 +191,7 @@ test("the CLI hands a file to the send page, which sends it", async ({
     await expect(sender.getByRole("status").filter({ hasText: "File chosen:" })).toHaveText(
       `File chosen: ${file.name}, 300 KB`,
     );
-    await expect(sender.getByLabel("Your name").filter({ visible: true })).toBeFocused();
+    await expect(sender.locator("#continue")).toBeFocused();
     // The page holds the file: the CLI says so at once and keeps serving it.
     await expect.poll(cli.output).toContain(handedLine);
     await continueToLinks(sender);
@@ -368,7 +368,7 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     await sender.goto(cli.address);
     const route = await holding;
 
-    await sender.getByLabel("Choose a file").setInputFiles({
+    await sender.getByLabel("Add file").setInputFiles({
       name: picked.name,
       mimeType: picked.mime,
       buffer: picked.bytes,

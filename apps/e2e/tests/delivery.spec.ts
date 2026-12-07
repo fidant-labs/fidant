@@ -15,7 +15,6 @@ import {
   openTraces,
   recipientRow,
 } from "../src/fixtures.ts";
-import { base32Token } from "../src/leaks/canary.ts";
 import {
   addRecipient,
   addressFor,
@@ -197,7 +196,7 @@ for (const size of [0, 48 * 1024 - 1, 48 * 1024, 48 * 1024 + 1]) {
   });
 }
 
-test("Send a new file or secret clears both modes, keeps the name, and a new file delivers", async ({
+test("Send a new file or secret clears the page, keeps the name, and a new file delivers", async ({
   demo,
   leaks,
   canary,
@@ -221,16 +220,7 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     }),
   );
   const hosts = async () => await messages(observed, "sender", "host");
-  // A secret drafted in the other mode, which the new send clears too.
-  const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
-  const draft = base32Token(canary.fork("draft secret"), 40);
-  leaks.watchContent("draft secret", draft);
-  await toggle.getByRole("link", { name: "Secret" }).click();
-  await sender.getByLabel("Your secret").fill(draft);
-  // The app moves focus to the heading after the page shows; wait for it, so it takes no focus later.
-  const fileHeading = sender.getByRole("heading", { name: "Send a file", level: 1 });
-  await toggle.getByRole("link", { name: "File" }).click();
-  await expect(fileHeading).toBeFocused();
+  const addSecret = sender.getByRole("button", { name: "Add secret" });
   await expect(sender.getByText(first.name, { exact: true })).toBeVisible();
   const anna = makeName(leaks, canary, "Anna");
   const firstLink = await addRecipient(leaks, sender, anna);
@@ -245,9 +235,9 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   // Step 2's Continue leads to the links until the sender has reached them and one of them moves.
   const toLinks = recipients.getByRole("button", { name: "Continue" });
   await expect(toLinks).toBeEnabled();
-  // On its way, so the toggle can't switch to a secret until the lock ends below, and the header's
-  // Send shows a live dot.
-  await expect(toggle.getByRole("button", { name: "Secret" })).toBeDisabled();
+  // On its way, so the file can't be swapped for a secret until the new send below, and the
+  // header's Send shows a live dot.
+  await expect(addSecret).toBeDisabled();
   const liveDot = sender
     .locator("header nav")
     .getByRole("link", { name: "Send", exact: true })
@@ -260,10 +250,10 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await recipient.goto(firstLink);
   await download(recipient, first);
   await expect(delivered(sender, anna)).toBeAttached();
-  // Every link has delivered: nothing is on its way, so the live dot goes, but the one-send-at-a-time
-  // lock holds until the send is cleared.
+  // Every link has delivered: nothing is on its way, so the live dot goes, but the file stays
+  // locked until the send is cleared.
   await expect(liveDot).toHaveCount(0);
-  await expect(toggle.getByRole("button", { name: "Secret" })).toBeDisabled();
+  await expect(addSecret).toBeDisabled();
   // Step 3 is still below the fold, so Continue still leads there.
   await expect(toLinks).toBeEnabled();
   // Paging down from Continue until step 3 reaches the top turns Continue off under the focus,
@@ -318,16 +308,16 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     await sender.setViewportSize(size);
   }
 
-  // Every frame from the click on, until the old send is gone: none may show it next to a toggle
-  // that is already on. A frame callback sees the page as that frame paints it.
+  // Every frame from the click on, until the old send is gone: none may show it next to an Add
+  // secret that is already on. A frame callback sees the page as that frame paints it.
   type Frames = { seen: boolean; done: boolean };
   await sender.evaluate((name) => {
     const frames: Frames = { seen: false, done: false };
     (window as unknown as { newSendFrames: Frames }).newSendFrames = frames;
     const sample = () => {
-      const on = [...document.querySelectorAll('nav[aria-label="What to send"]')].some(
-        (nav) => nav.checkVisibility() && nav.querySelector("a") !== null,
-      );
+      const button = document.getElementById("add-secret");
+      const on =
+        button instanceof HTMLButtonElement && !button.disabled && button.checkVisibility();
       // biome-ignore lint/performance/useDomNodeTextContent: only text the frame renders counts, not text on a hidden page.
       const shown = document.body.innerText.includes(name);
       frames.seen ||= on && shown;
@@ -340,28 +330,27 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     requestAnimationFrame(sample);
   }, first.name);
   await again.click();
-  await expect(sender.getByLabel("Choose a file")).toBeFocused();
+  await expect(sender.getByLabel("Add file")).toBeFocused();
   const frames = () =>
     sender.evaluate(() => (window as unknown as { newSendFrames: Frames }).newSendFrames);
   await expect.poll(async () => (await frames()).done).toBe(true);
   expect((await frames()).seen).toBe(false);
-  // Cleared, so the lock ends and the toggle leads to a secret again.
-  await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
+  // Cleared, so a secret can be added again.
+  await expect(addSecret).toBeVisible();
   await expect(sender.getByText(first.name)).toHaveCount(0);
   await expect(links).toHaveCount(0);
   await expect(sender.locator("#from")).toHaveValue(from);
   await expect(sender.locator("#from")).toBeEnabled();
   await expect(recipientRow(sender, anna)).toHaveCount(0);
   await expect(liveDot).toHaveCount(0);
-  // The secret page is empty too, and going there and back keeps this page as it is.
-  await toggle.getByRole("link", { name: "Secret" }).click();
+  // Add secret opens an empty box and focuses it; the next file replaces it (one item at a time).
+  await addSecret.click();
+  await expect(sender.getByLabel("Your secret")).toBeFocused();
   await expect(sender.getByLabel("Your secret")).toHaveValue("");
-  await toggle.getByRole("link", { name: "File" }).click();
-  await expect(fileHeading).toBeFocused();
-  await expect(sender.getByText(first.name)).toHaveCount(0);
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
+  await expect(sender.getByLabel("Your secret")).toHaveCount(0);
   // Each choice is back to its default.
   await expect(who).toHaveValue("");
   await expect(sender.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
