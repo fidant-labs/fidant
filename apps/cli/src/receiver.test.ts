@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -226,6 +226,23 @@ test("a connection lost once the file was offered ends the run and removes the f
   const { channels } = send(paired, new File([new Uint8Array(1 << 20)], "big.bin"));
   await until(() => h.events.some((e) => e.type === "offer"), "the offer");
   channels.sender.close();
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a connection lost before RECEIPT goes out removes the complete file", async () => {
+  const h = await start();
+  const paired = await pair(h);
+  const { channels } = send(paired, new File(["hello there"], "report.txt"));
+  const sendFrame = channels.recipient.send;
+  // RECEIPT is the only frame sent once the file is complete: lose the channel just then.
+  channels.recipient.send = (data: Uint8Array) => {
+    if (existsSync(join(dir, "report.txt")) && statSync(join(dir, "report.txt")).size === 11) {
+      channels.sender.close();
+      throw new Error("channel closed");
+    }
+    sendFrame(data);
+  };
   assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
   assert.deepEqual(await readdir(dir), []);
 });

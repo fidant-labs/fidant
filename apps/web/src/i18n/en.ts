@@ -661,7 +661,7 @@ export const en = {
         },
         connecting: {
           title: "Connecting the browsers",
-          lede: "How our server pairs the two pages, why it can't read or change their setup messages, how the safety number works, and what happens when a connection drops.",
+          lede: "How our server pairs the two pages, what it sees of their setup messages, how the safety number works, and what happens when a connection drops.",
         },
         recipients: {
           title: "Links and recipients",
