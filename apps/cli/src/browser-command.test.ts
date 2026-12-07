@@ -76,7 +76,7 @@ const WARNING =
   " The file had started to go out, so someone else on this computer may have taken part of it.";
 
 const LATE =
-  "fidant: no browser took the file in time; stopped. Run the CLI again, or, in Safari, which can't take it, run fidant without --browser to send it from here.";
+  "fidant: no browser took the file in time; stopped. Run the CLI again, or, in Safari, which can't take it, run fidant send <file> to send it from here.";
 
 test("a port it can't listen on is said in one line and closes the file", async () => {
   let file: HandoffOptions["file"] | undefined;

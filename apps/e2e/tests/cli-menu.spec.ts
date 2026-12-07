@@ -7,6 +7,7 @@ import {
   closed,
   expectRecorded,
   framesOf,
+  hasCliAfter,
   needsCliAfter,
   startMenu,
 } from "../src/cli.ts";
@@ -321,6 +322,14 @@ test("+ adds a recipient while --print-links runs in a terminal", async ({
     // Ctrl-C ends the run as SIGINT does: 128 + 2.
     await keys.press("\x03");
     expect((await keys.exited).code).toBe(130);
+    if (hasCliAfter("0.4.0")) {
+      // The terminal's title names the command, never the file, and is cleared and popped on
+      // exit (FID-736).
+      const titled = keys.output();
+      expect(titled).toContain("\x1b[22;0t\x1b]0;fidant send\x07");
+      expect(titled).toContain("\x1b]0;\x07\x1b[23;0t");
+      expect(titled.split("\x1b]0;").length - 1, "no other title").toBe(2);
+    }
 
     await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
     const records = await observed("cli").records();
@@ -409,6 +418,43 @@ test("+ is off with stderr in a file or in the background", async ({
   } catch (error) {
     // A failed expect may quote a link or a name.
     maskError(error, "", [anna, file.name]);
+    throw error;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// A signal that nothing in the CLI handles, as Ctrl-C while fidant browser waits, still gives the
+// terminal its title back, and still ends the CLI by that signal (FID-736). stdout, with the
+// handed file's address, goes to /dev/null; stderr stays on the terminal, with the title.
+test("a signal nothing handles still gives the terminal its title back", async ({
+  canary,
+  leaks,
+  recordingProxy,
+}) => {
+  needsCliAfter("0.4.0");
+  const file = leaks.watch(canaryFile(canary.fork("file"), { size: 28 }));
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  try {
+    const path = join(dir, file.name);
+    await writeFile(path, file.bytes);
+    const pidFile = join(dir, "pid");
+    const proxy = await recordingProxy("cli", { sends });
+    const terminal = startMenu(proxy.origin, proxy.cert, path, {
+      args: ["--browser", "--no-open"],
+      wrap: `echo $$ >${shellQuote(pidFile)}; exec "$@" >/dev/null`,
+    });
+    try {
+      await expect.poll(() => terminal.output()).toContain("\x1b]0;fidant browser\x07");
+      process.kill(Number(await readFile(pidFile, "utf8")), "SIGINT");
+      const ended = await terminal.exited;
+      expect(ended.transcript).toContain("\x1b]0;\x07\x1b[23;0t");
+      expect(ended.transcript, "the title names no file").not.toContain(file.name);
+    } finally {
+      await terminal.kill();
+    }
+  } catch (error) {
+    maskError(error, "", [file.name]);
     throw error;
   } finally {
     await rm(dir, { recursive: true, force: true });

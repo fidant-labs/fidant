@@ -267,7 +267,7 @@ test("in WebKit the send page says Safari can't take the file, and the CLI keeps
     await page.goto(cli.address);
     await expect(page).toHaveURL(`${origin}/send/file`);
     await expect(page.locator("#file-error")).toHaveText(
-      "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run it again without --browser to send it from the terminal.",
+      "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
     );
     // WebKit reports the blocked fetch as a console error, which its Playwright driver makes a page error.
     expect(

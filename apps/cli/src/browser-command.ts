@@ -148,7 +148,7 @@ export async function runBrowser(options: {
     case "late":
       // --wait ran out with no page taking the file: the timeout code (decision 0057).
       return fail(
-        "no browser took the file in time; stopped. Run the CLI again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
+        "no browser took the file in time; stopped. Run the CLI again, or, in Safari, which can't take it, run fidant send <file> to send it from here.",
         EXIT.timeout,
       );
     case "refused":

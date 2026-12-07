@@ -421,7 +421,7 @@ export const sv: Messages = {
       localLostLinks:
         "CLI:t avslutades, så filen det lämnade över kan inte skickas längre, och länkar som inte har fått den fungerar inte längre. Kör CLI:t igen, eller ta bort alla mottagare och välj filen här.",
       localSafari:
-        "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör det igen utan --browser för att skicka filen från terminalen.",
+        "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör fidant send <fil> för att skicka filen från terminalen.",
     },
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
     fromCommand:
@@ -760,7 +760,7 @@ export const sv: Messages = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   ask: {
     title: "Be om en fil",
-    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken svarar på den med fidant --answer, eller klistrar in den i fältet Svara på en förfrågningslänk på skicka-sidan. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken svarar på den med fidant answer, eller klistrar in den i fältet Svara på en förfrågningslänk på skicka-sidan. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
@@ -960,7 +960,7 @@ export const sv: Messages = {
     points: [
       [
         "Skicka där du jobbar",
-        "fidant <fil> skickar en fil, och fidant --secret en hemlighet. I en meny lägger du till mottagare och kopierar var och ens länk.",
+        "fidant send <fil> skickar en fil, och fidant send --secret en hemlighet. I en meny lägger du till mottagare och kopierar var och ens länk.",
       ],
       [
         "Samma länkar som webbappen",
