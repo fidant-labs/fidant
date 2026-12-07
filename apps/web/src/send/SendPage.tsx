@@ -1345,7 +1345,9 @@ export function SendPage({
         {submitting && (
           <p
             id={id("request-error")}
-            role="alert"
+            // aria-live, not role="alert": the paragraph is always rendered, and an empty alert
+            // still counts as one.
+            aria-live="assertive"
             class={requestError ? `mt-2 ${fieldError}` : "sr-only"}
           >
             {requestError && t.send.submit.error[requestError]}
@@ -1562,7 +1564,7 @@ export function SendPage({
                 />
                 <p
                   id={id("request-error")}
-                  role="alert"
+                  aria-live="assertive"
                   class={requestError ? fieldError : "sr-only"}
                 >
                   {requestError && t.send.submit.error[requestError]}
