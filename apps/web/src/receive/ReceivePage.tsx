@@ -139,6 +139,7 @@
 
 import { type CodeResult, isLinkId, type JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
+import { type Field, singleField } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES, parseRecipientLocation } from "@fidant/transfer/link";
 import {
@@ -192,6 +193,7 @@ import {
   takesRefusal,
 } from "../lib/receive-guards.ts";
 import {
+  answersForm,
   certificateProblem,
   keepsDeadPeer,
   keepsPart,
@@ -326,6 +328,8 @@ type Attempt = {
   abort: AbortController;
   signaling: SignalingClient;
   peer?: Peer;
+  /** A request's sender offered something its form doesn't ask for, so the offer was declined. */
+  mismatch?: boolean;
   /** Set once the data channel opened; signaling problems no longer matter then. */
   channelOpen: boolean;
   /** Set once a signal from the sender arrived, so the sender took this join. */
@@ -399,6 +403,8 @@ export type ReceiveRequest = {
   linkId: string;
   /** The request's own key pair; its public key is in the request link. */
   keys: CryptoKeyPair;
+  /** The form sent to each sender (decision 0107); an offer that doesn't answer it is refused. */
+  fields: readonly Field[];
   /**
    * Called with each pairing's sender key, once it is a valid key other than the page's own.
    * True pairs with it, which pins the first; false refuses it, and the pairing ends unanswered.
@@ -1198,10 +1204,16 @@ export function ReceivePage({
         signal: attempt.abort.signal,
         ...(confirm && { confirm }),
         ...(resumable && { resumable }),
+        ...(request && { fields: request.fields }),
         onOffer(received) {
           attempt.resuming = false;
           return new Promise((resolve) => {
             if (!current()) {
+              return;
+            }
+            if (request && !answersForm(request.fields, isTextOffer(received))) {
+              attempt.mismatch = true;
+              resolve(undefined);
               return;
             }
             const offer = offerOf(received);
@@ -1231,6 +1243,8 @@ export function ReceivePage({
         (result) => {
           if (result.type === "check-differs") {
             finish({ s: "failed", problem: "differed" });
+          } else if (attempt.mismatch) {
+            finish({ s: "failed", problem: "mismatch" });
           } else if (result.type === "declined") {
             finish({ s: "declined", text: attempt.text }, true);
           } else if (result.type === "received" && offered) {
@@ -1617,8 +1631,9 @@ export function ReceivePage({
             <span aria-hidden="true"> · </span>
             <span>{t.receive.notVerified}</span>
           </p>
+          {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
           <Heading class={headingClass}>
-            {words.offerTitle}
+            {(request && singleField(request.fields)?.label) ?? words.offerTitle}
             {status && <span class="sr-only">: {status}</span>}
           </Heading>
           {textBlob ? (

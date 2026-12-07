@@ -115,6 +115,7 @@ export function RequestPage({
       made && {
         linkId: made.linkId,
         keys: made.keys,
+        fields: made.fields,
         accept(key) {
           const decision = pinDecision(pinned.current, key);
           if (decision === "pin") {

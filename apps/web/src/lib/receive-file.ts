@@ -4,6 +4,7 @@
 //
 //   sender → recipient   INIT(transferId)                     plaintext
 //   both directions      CHECK(matches)                       only with the safety number on
+//   recipient → sender   FORM[[kind, label], ...]             only with `fields`, a request (0107)
 //   sender → recipient   META{name, size, type, chunkSize, from}  → onOffer, user decides (or onResume)
 //   recipient → sender   ACCEPT(offset)  (or DECLINE: stop here)
 //   recipient → sender   CREDIT(granted)                      after ACCEPT, then as chunks are written
@@ -47,6 +48,7 @@
 // fake channel. The file name only ever reaches onOffer or onResume.
 
 import { sendWhenOpen, whenOpen } from "@fidant/transfer/channel-open";
+import { encodeFields, type Field } from "@fidant/transfer/form";
 import {
   ChecksumMismatchError,
   decodeInit,
@@ -110,6 +112,11 @@ export type ReceiveFileOptions = {
    * numbers match. Nothing about the file arrives before both sides said so.
    */
   confirm?: Promise<boolean>;
+  /**
+   * A request's form: sent as FORM after the check, on every attempt, before
+   * the sender's META (docs/decisions/0107-request-forms.md).
+   */
+  fields?: readonly Field[];
   /**
    * The sender offers a file. Resolve with a Sink to accept or undefined to
    * decline. Leaving it pending is fine: the transfer waits.
@@ -238,6 +245,10 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
       if (differs) {
         return { type: "check-differs", by: differs };
       }
+    }
+
+    if (options.fields) {
+      await send(await writer.encrypt(RecipientKind.FORM, encodeFields(options.fields)));
     }
 
     const first = await inbox.next();

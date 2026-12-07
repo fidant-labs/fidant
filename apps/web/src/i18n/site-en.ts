@@ -502,6 +502,7 @@ export const en = {
         origin:
           "That request link is for another Fidant site. Submit to it on the site that made it.",
         taken: "That request is already on the list.",
+        otherKind: "This request asks for something else: open its link.",
       },
     },
     emailChoice: "Email the link for me (less private)",
@@ -807,6 +808,10 @@ export const en = {
         title: "The server can't hold requests yet",
         body: "The server that connects you to the sender can't wait for one yet. Reload this page later to try again; that makes a new request link, and this one stops working.",
       },
+      mismatch: {
+        title: "The sender's reply doesn't match this request",
+        body: "This request asks for something else, so the page turned the reply away and nothing was received. Try again to wait for the sender.",
+      },
       badSender: {
         title: "The sender's connection didn't work",
         body: "The sender didn't send a key this page could use, so the page turned it away and nothing was received. Try again to wait for the sender, and tell them if it keeps happening.",
@@ -865,13 +870,17 @@ export const en = {
   },
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
   submit: {
-    title: { file: "Submit a file", secret: "Submit a secret" },
+    title: { file: "Submit a file", secret: "Submit a secret", request: "Submit to a request" },
     lede: (kind: Kind) =>
       `Someone asked you for this with a request link. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
     script: "From a script or a CI job, use",
     /** The card's name: a request has one recipient, so it needs no number. */
     cardName: "Request",
     fromHint: "Shown to the person who asked.",
+    waiting: "Waiting for the requester's page…",
+    outdated: "This request needs a newer version of this page. Reload the page to fill it in.",
+    formChanged:
+      "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     submit: "Submit",
     statusHeading: "Your submission",
     statusLede:

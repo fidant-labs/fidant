@@ -309,9 +309,8 @@ export function App({
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
   // "active" from the moment the request page holds a request until its file has arrived: closing the tab loses the request.
   const [requestStatus, setRequestStatus] = useState<TransferStatus>("idle");
-  // The submit page (a request link's /s/ page) in file or secret mode. Switching remounts it.
+  // The submit page (a request link's /s/ page): the request's form says what it takes (decision 0107).
   const [submitStatus, setSubmitStatus] = useState<TransferStatus>("idle");
-  const [submitKind, setSubmitKind] = useState<"file" | "text">("file");
   const onSubmitStatus = useCallback((report: SendReport) => setSubmitStatus(report.status), []);
   // "Send a new file or secret": `count` is bumped each time, so each send page clears itself and a
   // report from before it reads as idle. `opens` is the mode it opens and `at` the place it opens
@@ -558,10 +557,8 @@ export function App({
           {secure && kept.current.has("submit") && Send && (
             <div hidden={route !== "submit"}>
               <Send
-                key={submitKind}
-                kind={submitKind}
+                kind="file"
                 request={submitUrl.current}
-                onKind={setSubmitKind}
                 chat=""
                 locked={false}
                 onStatus={onSubmitStatus}

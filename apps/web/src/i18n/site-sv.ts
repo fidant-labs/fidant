@@ -460,6 +460,7 @@ export const sv: Messages = {
         origin:
           "Den förfrågningslänken hör till en annan Fidant-webbplats. Skicka in till den på webbplatsen som gjorde den.",
         taken: "Den förfrågan finns redan på listan.",
+        otherKind: "Förfrågan ber om något annat: öppna dess länk.",
       },
     },
     emailChoice: "Mejla länken åt mig (mindre privat)",
@@ -756,6 +757,10 @@ export const sv: Messages = {
         title: "Servern kan inte hålla förfrågningar än",
         body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Ladda om sidan senare för att försöka igen. Då görs en ny förfrågningslänk och den här slutar att fungera.",
       },
+      mismatch: {
+        title: "Avsändarens svar passar inte förfrågan",
+        body: "Förfrågan ber om något annat, så sidan tog inte emot svaret och inget togs emot. Försök igen för att vänta på avsändaren.",
+      },
       badSender: {
         title: "Avsändarens anslutning fungerade inte",
         body: "Avsändaren skickade ingen nyckel som sidan kunde använda, så sidan släppte inte in den och inget togs emot. Försök igen för att vänta på avsändaren, och säg till om det fortsätter att hända.",
@@ -814,12 +819,20 @@ export const sv: Messages = {
   },
   /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */
   submit: {
-    title: { file: "Skicka in en fil", secret: "Skicka in en hemlighet" },
+    title: {
+      file: "Skicka in en fil",
+      secret: "Skicka in en hemlighet",
+      request: "Skicka in till en förfrågan",
+    },
     lede: (kind) =>
       `Någon har bett dig om det här med en förfrågningslänk. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
     script: "Från ett skript eller ett CI-jobb använder du",
     cardName: "Förfrågan",
     fromHint: "Visas för den som bad om det.",
+    waiting: "Väntar på sidan hos den som bad om det…",
+    outdated: "Förfrågan behöver en nyare version av sidan. Ladda om sidan för att fylla i den.",
+    formChanged:
+      "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
     statusLede:

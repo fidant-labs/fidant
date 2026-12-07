@@ -17,6 +17,7 @@
 // name (decision 0012). Recipient names never leave this tab.
 
 import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
+import { type Field, sameFields, singleField } from "@fidant/transfer/form";
 import {
   fileProblem,
   hasForbiddenCharacters,
@@ -29,7 +30,7 @@ import {
   type RequestLink,
   type RequestTarget,
 } from "@fidant/transfer/request";
-import { type FileSource, hashFile } from "@fidant/transfer/send-file";
+import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
   createSenderController,
@@ -39,11 +40,12 @@ import {
 import {
   findRecipient,
   initialSenderState,
+  SENDER_OUTDATED,
   type SenderAction,
   type SenderState,
 } from "@fidant/transfer/sender-state";
 import { connectSignaling } from "@fidant/transfer/signaling-client";
-import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
+import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button, buttonVariants } from "#components/ui/button";
@@ -97,6 +99,9 @@ type Cue = { kind: "file"; name: string; size: number } | { kind: "links" } | nu
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
 type RequestError = keyof Messages["send"]["submit"]["error"] | "";
+
+/** Request mode's answer to the form: Submit resolves it, and every attempt awaits it. */
+const answer = () => Promise.withResolvers<SendPayload>();
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
@@ -180,16 +185,15 @@ export function SendPage({
   preview,
   shown = true,
   request,
-  onKind,
 }: {
+  /** In request mode the request's form decides it (decision 0107). */
   kind: "file" | "text";
   /**
    * Request mode, on a request link's own page (/s/<link ID>): that link's path and fragment. The
-   * page then submits to it alone, with no recipients, link kinds or relay box (decision 0063).
+   * page then hosts it alone as soon as it opens, with no recipients, link kinds or relay box, and
+   * shows the form the requester's page sends (decisions 0063, 0105 and 0107).
    */
   request?: string | undefined;
-  /** In request mode, the File and Secret toggle calls this instead of following a link (App remounts the page). */
-  onKind?: ((kind: "file" | "text") => void) | undefined;
   /** The `#chat` marker the page was opened with (lib/chat.ts), or "". With a marker, the toggle starts on the safety number. */
   chat: string;
   /** Where each card can post its link, while the page holds a valid Slack target. */
@@ -218,8 +222,20 @@ export function SendPage({
   preview?: SendPreview | undefined;
 }) {
   const { t, lang } = useI18n();
-  const text = kind === "text";
   const submitting = request !== undefined;
+  // Request mode: the form from the requester's page, shown from its first FORM and compared with
+  // each later one; whether a later one differed; and whether Submit handed over the answer.
+  const [form, setForm] = useState<Field[] | undefined>(undefined);
+  const formRef = useRef<Field[] | undefined>(undefined);
+  const [formChanged, setFormChanged] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const submittedRef = useRef(false);
+  // Resolved by Submit; every attempt gets the same answer, built and hashed once, so a drop resumes.
+  const answerRef = useRef(answer());
+  const asked = form && singleField(form);
+  const text = submitting ? asked?.kind === "text" : kind === "text";
+  const textRef = useRef(text);
+  textRef.current = text;
   // Both kinds, and the submit page beside the send page, can be mounted at once, so all but the
   // send page's file mode prefix their element IDs.
   const id = (name: string) => `${submitting ? "submit-" : ""}${text ? "secret-" : ""}${name}`;
@@ -346,12 +362,12 @@ export function SendPage({
       setSender(state);
       // Only fixed text and counts: the system keeps a notification outside the page.
       if (action.type === "receipt" && action.match) {
-        trace({ t: "delivered", secret: text });
+        trace({ t: "delivered", secret: textRef.current });
         const { recipients } = state;
         const done = recipients.filter((r) => r.status === "delivered").length;
         const all = done === recipients.length;
         const { send, secret } = tRef.current;
-        const words = text ? secret : send;
+        const words = textRef.current ? secret : send;
         notify(
           all ? send.doneTitle : send.delivered,
           all ? `${words.allDone}. ${send.closeTab}.` : words.summary(done, recipients.length),
@@ -426,6 +442,34 @@ export function SendPage({
       origin: location.origin,
       text,
       payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
+      // A request's form (decision 0107). The page's own request waits for Submit; a pasted one
+      // goes only to a one-field form of this page's kind, and is removed otherwise.
+      onForm: async (linkId, fields) => {
+        if (!submitting) {
+          const only = singleField(fields);
+          const payload = fileRef.current;
+          if (payload && only && (only.kind === "text") === text) {
+            return {
+              ...payload,
+              from: fromRef.current,
+              ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+            };
+          }
+          controllerRef.current?.remove(linkId);
+          setRequestError("otherKind");
+          throw new Error("the request asks for something else");
+        }
+        const shown = formRef.current;
+        if (shown && !sameFields(shown, fields)) {
+          // Never the new form under the old input: the page stops hosting and says to reload.
+          controllerRef.current?.remove(linkId);
+          setFormChanged(true);
+          throw new Error("the request's form changed");
+        }
+        formRef.current = fields;
+        setForm(fields);
+        return answerRef.current.promise;
+      },
       relay: "refused",
       asks: true,
       capabilities: ALL_CAPABILITIES,
@@ -436,7 +480,11 @@ export function SendPage({
 
     // Closing the tab ends every transfer, so ask first while any is unfinished.
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (senderRef.current.recipients.some((r) => r.status !== "delivered")) {
+      // A request hosted before Submit has nothing on its way.
+      if (
+        (!submitting || submittedRef.current) &&
+        senderRef.current.recipients.some((r) => r.status !== "delivered")
+      ) {
         event.preventDefault();
       }
     };
@@ -711,7 +759,8 @@ export function SendPage({
     if (findRecipient(senderRef.current, request.linkId)) {
       return "taken";
     }
-    if (senderRef.current.recipients.length === 0 && !lockFrom()) {
+    // Request mode hosts before the name is typed: its Submit reads the name.
+    if (!submitting && senderRef.current.recipients.length === 0 && !lockFrom()) {
       return "from";
     }
     // One job key pair per request link and public key (the secret derives from both): the
@@ -751,7 +800,8 @@ export function SendPage({
       return "taken";
     }
     setFingerprints((all) => ({ ...all, [linkId]: target.fingerprint }));
-    if (listed.length === 0) {
+    // Request mode hosts on open: its Submit announces the step instead.
+    if (listed.length === 0 && !submitting) {
       setCue({ kind: "links" });
     }
     return "";
@@ -781,29 +831,55 @@ export function SendPage({
     input?.focus();
   };
 
-  // Request mode's Submit, in step 1: the page's own request link, then on to its card.
-  const onSubmitHere = async () => {
+  // Request mode hosts the page's own request link as soon as the page opens, so the requester's
+  // page can send its form (decision 0107). After the effect that makes the controller.
+  const hostHere = async () => {
     if (!requestLink) {
       return;
     }
-    armSound();
     const problem = await submitTo(requestLink);
     if (problem === "invalid") {
       void controllerRef.current?.close();
       setBroken(true);
+    } else if (problem !== "from") {
+      setRequestError(problem);
+    }
+  };
+  useEffect(() => {
+    if (!preview && !broken) {
+      void hostHere();
+    }
+  }, []);
+
+  // Request mode's Submit, in step 1: hands what was filled in to the waiting form, then on to its card.
+  const onSubmitHere = () => {
+    const payload = fileRef.current;
+    if (!payload || !lockFrom()) {
       return;
     }
-    if (problem === "from") {
-      return;
-    }
-    setRequestError(problem);
-    if (!problem) {
-      // After the render that adds the card.
-      requestAnimationFrame(goToLinks);
-    }
+    armSound();
+    submittedRef.current = true;
+    setSubmitted(true);
+    answerRef.current.resolve({
+      ...payload,
+      from: fromRef.current,
+      ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+    });
+    setCue({ kind: "links" });
+    requestAnimationFrame(goToLinks);
   };
 
   const onRemove = (linkId: string) => {
+    if (submitting) {
+      // Unlocks step 1 to change what is submitted, and hosts again with a new answer to wait for.
+      controllerRef.current?.remove(linkId);
+      submittedRef.current = false;
+      setSubmitted(false);
+      answerRef.current = answer();
+      void hostHere();
+      requestAnimationFrame(() => document.getElementById(id("send-title"))?.focus());
+      return;
+    }
     const list = senderRef.current.recipients;
     const index = list.findIndex((r) => r.linkId === linkId);
     const neighbour = list[index + 1] ?? list[index - 1];
@@ -891,26 +967,32 @@ export function SendPage({
   }, [newSend.count, newSend.opens]);
 
   const hasRecipients = sender.recipients.length > 0;
+  // Step 1's input locks with the first link, or in request mode, which hosts on open, with Submit.
+  const inputLocked = submitting ? submitted : hasRecipients;
   // A label while the file can still be changed, plain text once the list locks it.
-  const FileRow = hasRecipients ? "div" : "label";
+  const FileRow = inputLocked ? "div" : "label";
   const fileStatus =
     !text && (hash.status === "preparing" || hash.status === "failed") ? hash.status : undefined;
   const tooLong = textLength > MAX_TEXT_LENGTH;
   const full = sender.recipients.length >= MAX_LINKS;
-  const unfinished = sender.recipients.some((r) => r.status !== "delivered");
+  const pending = sender.recipients.some((r) => r.status !== "delivered");
+  // In request mode nothing is on its way before Submit.
+  const unfinished = pending && (!submitting || submitted);
   // Set when a locked mode is tapped or clicked: the note saying why shows from then until the lock
   // ends. Shown only on that input, because a note that appeared with the lock would push the steps
   // down on a page that isn't scrolled. Screen readers get it as the buttons' description all along.
   const [lockNoteShown, setLockNoteShown] = useState(false);
-  // In request mode the toggle remounts the page, so it is off while this page holds a submission.
-  const modeLocked = submitting ? hasRecipients : locked;
+  // Request mode has no toggle: the form says what to submit.
+  const modeLocked = !submitting && locked;
+  // The requester's page is newer and its form has a kind this page doesn't know (decision 0107).
+  const outdated = submitting && sender.recipients[0]?.error === SENDER_OUTDATED;
   useEffect(() => {
     if (!modeLocked) {
       setLockNoteShown(false);
     }
   }, [modeLocked]);
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;
-  const allDone = hasRecipients && !unfinished;
+  const allDone = hasRecipients && !pending;
   const someDelivered = delivered > 0;
   // Some link has left "waiting": a recipient opened it, or it moved on from there.
   const started = sender.recipients.some((r) => r.status !== "waiting");
@@ -974,7 +1056,7 @@ export function SendPage({
     : `${doneText}. ${t.send.closeTab}.`;
   // Before the first link the bar names the open step, as its label and heading do.
   const title = submitting
-    ? t.submit.title[text ? "secret" : "file"]
+    ? t.submit.title[asked ? (text ? "secret" : "file") : "request"]
     : post
       ? t.send.chat.title(text ? "secret" : "file", post.channel)
       : text
@@ -1123,79 +1205,58 @@ export function SendPage({
             </h1>
             {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
           </div>
-          <nav
-            aria-label={t.send.mode.label}
-            class="flex gap-0.5 rounded-xl border border-border p-0.5 max-sm:order-first sm:flex-none"
-          >
-            {(["file", "secret"] as const).map((mode) => {
-              const current = (mode === "secret") === text;
-              const look = `${buttonVariants({
-                variant: current ? "secondary" : "ghost",
-                size: "sm",
-              })} flex-1 sm:flex-none`;
-              const label = (
-                <>
-                  <Icon name={mode === "secret" ? "key" : "file"} class="size-4" />
-                  {t.send.mode[mode]}
-                </>
-              );
-              // While a send is held, on its way or delivered and not cleared, the toggle is off
-              // (lib/send-lock.ts). It stays focusable, with aria-disabled, so keyboards and screen
-              // readers reach the current mode and the note that says why. A click only shows that note.
-              return modeLocked ? (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-disabled="true"
-                  onClick={() => setLockNoteShown(true)}
-                  aria-current={current ? "page" : undefined}
-                  aria-describedby={id("mode-locked")}
-                  class={`${look} cursor-not-allowed opacity-50`}
-                >
-                  {label}
-                </button>
-              ) : onKind ? (
-                // Request mode: the request link stays in the address, and App remounts the page in
-                // the other kind, so focus goes to the same button there.
-                <button
-                  key={mode}
-                  type="button"
-                  id={id(`mode-${mode}`)}
-                  aria-pressed={current}
-                  onClick={() => {
-                    if (current) {
-                      return;
-                    }
-                    onKind(mode === "secret" ? "text" : "file");
-                    requestAnimationFrame(() =>
-                      document
-                        .getElementById(`submit-${mode === "secret" ? "secret-" : ""}mode-${mode}`)
-                        ?.focus(),
-                    );
-                  }}
-                  class={look}
-                >
-                  {label}
-                </button>
-              ) : (
-                <Link
-                  key={mode}
-                  href={(mode === "secret" ? SECRET_HREF : FILE_HREF) + chat}
-                  aria-current={current ? "page" : undefined}
-                  class={look}
-                >
-                  {label}
-                </Link>
-              );
-            })}
-          </nav>
+          {!submitting && (
+            <nav
+              aria-label={t.send.mode.label}
+              class="flex gap-0.5 rounded-xl border border-border p-0.5 max-sm:order-first sm:flex-none"
+            >
+              {(["file", "secret"] as const).map((mode) => {
+                const current = (mode === "secret") === text;
+                const look = `${buttonVariants({
+                  variant: current ? "secondary" : "ghost",
+                  size: "sm",
+                })} flex-1 sm:flex-none`;
+                const label = (
+                  <>
+                    <Icon name={mode === "secret" ? "key" : "file"} class="size-4" />
+                    {t.send.mode[mode]}
+                  </>
+                );
+                // While a send is held, on its way or delivered and not cleared, the toggle is off
+                // (lib/send-lock.ts). It stays focusable, with aria-disabled, so keyboards and screen
+                // readers reach the current mode and the note that says why. A click only shows that note.
+                return modeLocked ? (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-disabled="true"
+                    onClick={() => setLockNoteShown(true)}
+                    aria-current={current ? "page" : undefined}
+                    aria-describedby={id("mode-locked")}
+                    class={`${look} cursor-not-allowed opacity-50`}
+                  >
+                    {label}
+                  </button>
+                ) : (
+                  <Link
+                    key={mode}
+                    href={(mode === "secret" ? SECRET_HREF : FILE_HREF) + chat}
+                    aria-current={current ? "page" : undefined}
+                    class={look}
+                  >
+                    {label}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
         </div>
         {modeLocked && (
           <p
             id={id("mode-locked")}
             class={lockNoteShown ? "mt-3 text-sm text-muted-foreground" : "sr-only"}
           >
-            {submitting ? t.submit.locked : t.send.mode.locked}
+            {t.send.mode.locked}
           </p>
         )}
         {submitting ? (
@@ -1210,9 +1271,21 @@ export function SendPage({
           <p class={lede}>{text ? t.secret.lede : t.send.lede}</p>
         )}
 
+        {submitting && !asked && (
+          // Until the requester's page sends its form (decision 0107).
+          <p class={`my-8 ${outdated ? fieldError : "text-muted-foreground"}`} role="status">
+            {outdated ? t.submit.outdated : t.submit.waiting}
+          </p>
+        )}
+        {/* A later attempt brought another form: the page shows it only after a reload. */}
+        {formChanged && (
+          <p class={`mt-8 ${fieldError}`} role="alert">
+            {t.submit.formChanged}
+          </p>
+        )}
         {text && (
           <div class={`my-8 ${field}`}>
-            <Label htmlFor={id("text")}>{t.secret.label}</Label>
+            <Label htmlFor={id("text")}>{asked ? asked.label : t.secret.label}</Label>
             <textarea
               id={id("text")}
               class="field-sizing-content max-h-[66dvh] min-h-[calc(6lh+1rem+2px)] w-full min-w-0 resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40"
@@ -1224,7 +1297,8 @@ export function SendPage({
               // camelCase so Preact sets the attribute; the autocorrect property is a boolean in WebKit and Firefox.
               autoCorrect="off"
               autocapitalize="off"
-              disabled={hasRecipients}
+              disabled={inputLocked}
+              required={submitting}
               onInput={(event) => {
                 const value = event.currentTarget.value;
                 setTextLength(value.length);
@@ -1245,15 +1319,21 @@ export function SendPage({
             </p>
           </div>
         )}
-        {!text && (file || !hasRecipients) && (
+        {asked?.kind === "file" && (
+          <Label htmlFor={id("file")} className="mt-8 -mb-6">
+            {asked.label}
+          </Label>
+        )}
+        {!text && (!submitting || asked) && (file || !inputLocked) && (
           // One box before and after the list locks the file, so nothing below it moves.
           <div
-            class={`group relative my-8 rounded-2xl border-2 ${file ? "border-solid" : "border-dashed"} border-border bg-card ${hasRecipients ? "" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
+            class={`group relative my-8 rounded-2xl border-2 ${file ? "border-solid" : "border-dashed"} border-border bg-card ${inputLocked ? "" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
           >
-            {!hasRecipients && (
+            {!inputLocked && (
               <input
                 id={id("file")}
                 type="file"
+                required={submitting}
                 class="absolute inset-0 size-full cursor-pointer opacity-0"
                 onChange={onFileChange}
                 aria-invalid={fileError ? "true" : "false"}
@@ -1263,14 +1343,14 @@ export function SendPage({
             {file ? (
               <FileRow
                 class="flex items-center gap-3 px-4 py-4"
-                {...(!hasRecipients && { for: id("file") })}
+                {...(!inputLocked && { for: id("file") })}
               >
                 <Icon name="file" class="size-8 flex-none text-muted-foreground" />
                 <span class="min-w-0 flex-1">
                   <span class="block font-semibold wrap-anywhere">{file.name}</span>
                   <span class="block text-muted-foreground">{formatBytes(file.size, lang)}</span>
                 </span>
-                {!hasRecipients && (
+                {!inputLocked && (
                   <span class="font-medium underline underline-offset-4">{t.send.change}</span>
                 )}
               </FileRow>
@@ -1317,7 +1397,7 @@ export function SendPage({
               setFrom(event.currentTarget.value);
               setFromError("");
             }}
-            disabled={hasRecipients}
+            disabled={inputLocked}
             aria-invalid={fromError ? "true" : "false"}
             aria-describedby={
               fromError ? `${id("from-error")} ${id("from-hint")}` : id("from-hint")
@@ -1336,7 +1416,13 @@ export function SendPage({
         <Button
           type="button"
           className="mt-4"
-          disabled={!file || tooLong || hasRecipients}
+          // Request mode: the form's field is required, a text one with at least one character.
+          disabled={
+            !file ||
+            tooLong ||
+            inputLocked ||
+            (submitting && (!asked || formChanged || (text && textLength === 0)))
+          }
           onClick={submitting ? onSubmitHere : goToRecipients}
           aria-describedby={submitting && requestError ? id("request-error") : undefined}
         >
@@ -1360,7 +1446,7 @@ export function SendPage({
           // Its first line sits in the gap above step 2, so the gap is as tall as step 2's above step 3.
           <p class={`mt-2 -mb-[calc(0.5rem+1lh)] grid ${hint}`}>
             <span
-              class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
+              class={`col-start-1 row-start-1 ${inputLocked && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
               {submitting ? t.submit.locked : (text ? t.secret : t.send).locked}
             </span>
@@ -1662,7 +1748,7 @@ export function SendPage({
         {cue?.kind === "links" && hasRecipients && `${step(steps)}: ${linksHeading}`}
       </p>
       <p class="sr-only" role="status">
-        {hasRecipients && barText}
+        {(unfinished || allDone) && barText}
       </p>
       <p class="sr-only" role="status">
         {post && !forChat && t.send.chat.closed}
@@ -1714,7 +1800,7 @@ export function SendPage({
               aria-hidden="true"
             >
               <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : hasRecipients ? "invisible" : ""}`}
+                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "invisible" : ""}`}
               >
                 <span class="flex size-4 flex-none items-center justify-center">
                   <span class="size-2 rounded-full bg-muted-foreground" />

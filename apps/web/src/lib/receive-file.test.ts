@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { encodeBase64url } from "@fidant/transfer/base64url";
+import type { Field } from "@fidant/transfer/form";
 import {
   encodeEnd,
   encodeInit,
@@ -178,6 +179,8 @@ type RunOptions = {
   from?: string;
   resumable?: Resumable;
   onResume?: ReceiveFileOptions["onResume"];
+  /** A request's form: the recipient sends it, and the sender waits for it (0107). */
+  fields?: Field[];
 };
 
 /** Matches a ReceiveError with this reason. */
@@ -198,14 +201,25 @@ function run(options: RunOptions) {
     new File([options.bytes as Uint8Array<ArrayBuffer>], "report.bin", {
       type: "application/octet-stream",
     });
+  const forms: Field[][] = [];
+  const payload = {
+    file,
+    from: options.from ?? "Anna",
+    sha256: Promise.resolve(options.senderSha256 ?? sha256(options.bytes)),
+  };
   const sending: Promise<SendResult> = sendFile({
     channel: pair.sender,
     maxMessageSize,
-    file,
-    from: options.from ?? "Anna",
+    ...(options.fields
+      ? {
+          form: async (fields: Field[]) => {
+            forms.push(fields);
+            return payload;
+          },
+        }
+      : payload),
     secret,
     attempt,
-    sha256: Promise.resolve(options.senderSha256 ?? sha256(options.bytes)),
     signal: new AbortController().signal,
     ...(options.senderConfirm ? { confirm: options.senderConfirm } : {}),
     onAccepted: () => {},
@@ -221,6 +235,7 @@ function run(options: RunOptions) {
     ...(options.recipientConfirm ? { confirm: options.recipientConfirm } : {}),
     ...(options.resumable ? { resumable: options.resumable } : {}),
     ...(options.onResume ? { onResume: options.onResume } : {}),
+    ...(options.fields ? { fields: options.fields } : {}),
     onOffer:
       options.onOffer ??
       (async (offer) => {
@@ -229,7 +244,7 @@ function run(options: RunOptions) {
       }),
     onProgress: (n) => progress.push(n),
   });
-  return { pair, sending, receiving, offers, progress, sink };
+  return { pair, sending, receiving, offers, progress, sink, forms };
 }
 
 /** Runs a transfer that loses its channel during the sink's third write, and returns what the recipient kept. */
@@ -464,6 +479,23 @@ test("the sender differs: the recipient stops before its own click", async () =>
   assert.deepEqual(await r.sending, { type: "check-differs", by: "sender" });
   assert.deepEqual(r.offers, []);
   assert.deepEqual(kinds, [SenderKind.INIT, SenderKind.CHECK]);
+});
+
+test("a request sends its form after the check, and the sender's META follows", async () => {
+  const fields: Field[] = [{ kind: "file", label: "Signed contract" }];
+  const { pair, kinds } = watchedPair();
+  const r = run({
+    bytes: new Uint8Array(randomBytes(1000)),
+    pair,
+    fields,
+    senderConfirm: Promise.resolve(true),
+    recipientConfirm: Promise.resolve(true),
+  });
+  const result = await r.receiving;
+  assert.equal(result.type, "received");
+  assert.deepEqual(await r.sending, { type: "receipt", match: true });
+  assert.deepEqual(r.forms, [fields]);
+  assert.deepEqual(kinds.slice(0, 3), [SenderKind.INIT, SenderKind.CHECK, SenderKind.META]);
 });
 
 test("a flipped flag: a recipient without the check refuses a CHECK", async () => {
