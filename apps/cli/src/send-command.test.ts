@@ -1042,3 +1042,19 @@ test("fidant submit sends nothing more when a later attempt brings another form"
   assert.ok(run.err.text.endsWith("Nothing was sent.\n"));
   assert.equal(run.err.text.match(/The request asks for:/g)?.length, 1);
 });
+
+test("fidant submit says it can't fill a request that asks for two fields and exits 21", async (t) => {
+  const run = await submitting(t);
+  const form = padJson(
+    [
+      ["file", "Contract"],
+      ["text", "Code"],
+    ],
+    FORM_PADDED_BYTES,
+  );
+  assert.ok(form);
+  await offerForm(run, form);
+  assert.equal(await run.code, EXIT.failed);
+  assert.match(run.err.text, /This request asks for 2 fields \(file, text\)/);
+  assert.match(run.err.text, /open the request link in a browser\.\nNothing was sent\.\n$/);
+});

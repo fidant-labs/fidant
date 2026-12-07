@@ -7,9 +7,7 @@
 
 import { FORM_PADDED_BYTES, hasForbiddenCharacters, padJson, unpadJson } from "./frames.ts";
 
-export { FORM_PADDED_BYTES };
-
-export const FIELD_KINDS = ["file", "text"] as const;
+const FIELD_KINDS = ["file", "text"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 export type Field = { kind: FieldKind; label: string };
 
@@ -57,25 +55,16 @@ export function encodeFields(fields: readonly Field[]): Uint8Array<ArrayBuffer> 
   return body;
 }
 
-/** Whether these fields make a valid form that fits in FORM, as metaFits does for META. */
-export function formFits(fields: readonly Field[]): boolean {
-  try {
-    encodeFields(fields);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Parses a decrypted FORM body. Throws UnknownFieldKindError if the form is
  * well-formed but has a kind this release doesn't know (a newer field may carry
  * more than a label, so its tuple isn't checked), and a plain Error for anything
- * else malformed.
+ * else malformed. It doesn't cap the count: a newer page may ask for more fields than
+ * MAX_FIELDS, and the caller says it can't fill them (0107).
  */
 export function decodeFields(body: Uint8Array): Field[] {
   const value = unpadJson(body, FORM_PADDED_BYTES, "FORM");
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_FIELDS) {
+  if (!Array.isArray(value) || value.length === 0) {
     throw new Error("invalid form");
   }
   if (!value.every((entry) => Array.isArray(entry) && typeof entry[0] === "string")) {

@@ -984,8 +984,11 @@ export function SendPage({
   const [lockNoteShown, setLockNoteShown] = useState(false);
   // Request mode has no toggle: the form says what to submit.
   const modeLocked = !submitting && locked;
-  // The requester's page is newer and its form has a kind this page doesn't know (decision 0107).
-  const outdated = submitting && sender.recipients[0]?.error === SENDER_OUTDATED;
+  // The requester's page is newer and its form has a kind this page doesn't know, or
+  // more fields than it fills (decision 0107).
+  const outdated =
+    submitting &&
+    (sender.recipients[0]?.error === SENDER_OUTDATED || (form !== undefined && !asked));
   useEffect(() => {
     if (!modeLocked) {
       setLockNoteShown(false);

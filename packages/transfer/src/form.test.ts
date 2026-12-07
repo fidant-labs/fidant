@@ -4,14 +4,12 @@ import {
   decodeFields,
   encodeFields,
   type Field,
-  FORM_PADDED_BYTES,
-  formFits,
   MAX_LABEL_LENGTH,
   sameFields,
   singleField,
   UnknownFieldKindError,
 } from "./form.ts";
-import { padJson } from "./frames.ts";
+import { FORM_PADDED_BYTES, padJson } from "./frames.ts";
 
 function body(value: unknown): Uint8Array {
   const out = padJson(value, FORM_PADDED_BYTES);
@@ -30,7 +28,7 @@ test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
   }
 });
 
-test("encodeFields and formFits refuse invalid forms", () => {
+test("encodeFields refuses invalid forms", () => {
   const bad: Field[][] = [
     [],
     [
@@ -44,9 +42,7 @@ test("encodeFields and formFits refuse invalid forms", () => {
   ];
   for (const fields of bad) {
     assert.throws(() => encodeFields(fields), /invalid form/);
-    assert.equal(formFits(fields), false);
   }
-  assert.equal(formFits([{ kind: "text", label: "Note" }]), true);
 });
 
 test("decodeFields refuses malformed bodies", () => {
@@ -54,10 +50,6 @@ test("decodeFields refuses malformed bodies", () => {
     {},
     "file",
     [],
-    [
-      ["file", "a"],
-      ["text", "b"],
-    ],
     ["file"],
     [[1, "a"]],
     [["file"]],
@@ -83,6 +75,21 @@ test("decodeFields refuses malformed bodies", () => {
   assert.throws(() => decodeFields(padded.subarray(1)), /FORM body has the wrong length/);
   padded[FORM_PADDED_BYTES - 1] = 1;
   assert.throws(() => decodeFields(padded), /FORM padding is not zeros/);
+});
+
+test("decodeFields takes more fields than MAX_FIELDS, for the caller to refuse", () => {
+  assert.deepEqual(
+    decodeFields(
+      body([
+        ["file", "a"],
+        ["text", "b"],
+      ]),
+    ),
+    [
+      { kind: "file", label: "a" },
+      { kind: "text", label: "b" },
+    ],
+  );
 });
 
 test("decodeFields says a kind it doesn't know needs a newer version", () => {
