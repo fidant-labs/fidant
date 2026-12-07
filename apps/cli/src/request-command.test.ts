@@ -10,7 +10,7 @@ const BIDI = String.fromCharCode(0x202e);
 const URL_LINE = "https://fidant.test/s/abc#key";
 
 /** runRequest with a fake request and receiver that the test drives. */
-function harness(waitMs = 60_000) {
+function harness(waitMs = 60_000, stopEnds = true) {
   const out: string[] = [];
   let err = "";
   const events = new EventEmitter();
@@ -31,7 +31,7 @@ function harness(waitMs = 60_000) {
         },
       },
     },
-    events: events as unknown as Pick<NodeJS.Process, "once" | "off">,
+    events: events as unknown as Pick<NodeJS.Process, "on" | "off">,
     create: async () =>
       ({ linkId: "abc", keys: {} as CryptoKeyPair, publicKey: "key", url: URL_LINE }) as never,
     receive(given) {
@@ -43,7 +43,9 @@ function harness(waitMs = 60_000) {
         done,
         stop() {
           stops += 1;
-          finish({ type: "stopped" });
+          if (stopEnds) {
+            finish({ type: "stopped" });
+          }
           return done;
         },
       };
@@ -75,7 +77,7 @@ test("prints the link, then the saved path only once the checksum matched", asyn
   h.emit({ type: "sender-key", fingerprint: "F".repeat(22) });
   h.emit({ type: "offer", name: "a\x1b[2Jb.txt", size: 1000, from: `Eve${BIDI}` });
   for (let bytes = 0; bytes <= 1000; bytes += 50) {
-    h.emit({ type: "progress", bytes, size: 1000 });
+    h.emit({ type: "progress", bytes });
   }
   h.finish({ type: "saved", path: "/tmp/in/a_b.txt" });
   assert.equal(await h.code, EXIT.delivered);
@@ -129,6 +131,21 @@ for (const [signal, exit] of [
     assert.deepEqual(h.out, [URL_LINE]);
   });
 }
+
+test("a second signal while the receiver winds down is ignored, and the first one's code wins", async () => {
+  const h = harness(60_000, false);
+  await h.ready();
+  h.events.emit("SIGINT", "SIGINT");
+  h.events.emit("SIGTERM", "SIGTERM");
+  h.events.emit("SIGINT", "SIGINT");
+  assert.ok(h.stops() >= 1);
+  for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) {
+    assert.equal(h.events.listenerCount(signal), 1, `${signal} still has our listener`);
+  }
+  h.finish({ type: "stopped" });
+  assert.equal(await h.code, 130);
+  assert.equal(h.events.listenerCount("SIGINT"), 0);
+});
 
 for (const [end, exit, words] of [
   [{ type: "declined" }, EXIT.declined, /shared secret/],

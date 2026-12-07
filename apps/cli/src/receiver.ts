@@ -91,10 +91,10 @@ export type ReceiverEvent =
   | { type: "relay-wait" }
   /** A file is offered and its sink claimed; the file starts arriving. Every field is the sender's. */
   | { type: "offer"; name: string; size: number; from: string }
-  | { type: "progress"; bytes: number; size: number };
+  | { type: "progress"; bytes: number };
 
 /** Every wait, in milliseconds; tests shorten them. */
-export const DELAYS = {
+const DELAYS = {
   /** From `joined` until the channel opens (0084 point 7). */
   connect: 30_000,
   /** Before the same `join` after `busy` while parked (0074). */
@@ -108,7 +108,7 @@ export const DELAYS = {
   /** For the signaling socket's close (CLOSE_WAIT_MS in sender.ts). */
   closeWait: 1000,
   /** Before parking again after the socket dropped, by how often it did in a row. */
-  repark: (reparks: number) => retryDelay(reparks),
+  repark: retryDelay,
 };
 
 /** How many new attempts a `refused` with `turn` may start (the page's MAX_TURN_RESTARTS). */
@@ -122,8 +122,6 @@ export type ReceiverOptions = {
   /** Like wss://fidant.se/signal. */
   signalingUrl: string;
   onEvent(event: ReceiverEvent): void;
-  /** For the e2e: how long ICE gets before the stall (peer.ts's relayFallbackMs). */
-  relayFallbackMs?: number;
   /** For tests. */
   connect?: (options: { url: string }) => SignalingClient;
   createPeer?: typeof createRecipientPeer;
@@ -272,7 +270,6 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
       a.channelOpen = true;
       clearTimeout(connectTimer);
       let path: string | undefined;
-      let size = 0;
       /** Until the sender closes the channel, or delays.linger. */
       const linger = () =>
         new Promise<void>((resolve) => {
@@ -291,7 +288,9 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           // Receiving a secret is FID-755: DECLINE goes out.
           return undefined;
         }
-        onEvent({ type: "offer", name: offer.name, size: offer.size, from: offer.from });
+        // Before any await: a host-gone while the sink is made must not park the run again,
+        // which would lose the command's --wait bound (the offer clears it) and strand the sink.
+        a.receiving = true;
         let made: Awaited<ReturnType<typeof createFileSink>>;
         try {
           made = await createFileSink(folder, offer.name);
@@ -302,8 +301,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         }
         sinks.push(made.sink);
         path = made.path;
-        size = offer.size;
-        a.receiving = true;
+        onEvent({ type: "offer", name: offer.name, size: offer.size, from: offer.from });
         return made.sink;
       };
       const receiving = receiveFile({
@@ -317,7 +315,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           settling.push(claimed.catch(() => {}));
           return claimed;
         },
-        onProgress: (bytes) => onEvent({ type: "progress", bytes, size }),
+        onProgress: (bytes) => onEvent({ type: "progress", bytes }),
       });
       settling.push(receiving.catch(() => {}));
       receiving.then(
@@ -383,7 +381,6 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         // It can't take the restart-offer that would add the relay later (rtc.ts).
         relayFromStart: joined.turn,
         rtc,
-        ...(options.relayFallbackMs !== undefined && { relayFallbackMs: options.relayFallbackMs }),
         onSetupStalled: () => {
           if (live() && a.relayUp && !a.channelOpen) {
             // Asking the sender has no deadline but the command's --wait.

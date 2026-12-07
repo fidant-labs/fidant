@@ -13,7 +13,7 @@ import type { Sink } from "@fidant/transfer/receive-file";
 export const MAX_NAME_BYTES = 255;
 
 /** The highest "(n)" tried before the save fails. */
-export const MAX_SUFFIX = 99;
+const MAX_SUFFIX = 99;
 
 const FALLBACK = "file";
 const DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;

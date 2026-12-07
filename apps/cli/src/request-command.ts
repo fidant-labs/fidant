@@ -39,7 +39,7 @@ export async function runRequest(options: {
   create?: typeof createRequest;
   receive?: typeof receiveRequest;
   /** For tests: where SIGHUP, SIGINT and SIGTERM arrive; `process` by default. */
-  events?: Pick<NodeJS.Process, "once" | "off">;
+  events?: Pick<NodeJS.Process, "on" | "off">;
 }): Promise<number> {
   const { out, err } = options.io ?? processIO;
   const log = (line: string) => err.write(`${printable(line)}\n`);
@@ -99,12 +99,14 @@ export async function runRequest(options: {
     void receiver.stop();
   }, options.waitMs);
   // A signal stops the receiver, which closes its socket with 1000 and removes a partial file.
+  // `on`, not `once`: a repeat while it winds down must not reach the default action, which would
+  // kill the process and leave the partial file. The finally block removes the listeners.
   const onSignal = (signal: NodeJS.Signals) => {
     signalled ??= signal as keyof typeof SIGNAL_EXIT;
     void receiver.stop();
   };
   for (const signal of Object.keys(SIGNAL_EXIT)) {
-    events.once(signal, onSignal);
+    events.on(signal, onSignal);
   }
   let end: ReceiverEnd;
   try {
