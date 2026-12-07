@@ -603,7 +603,7 @@ export const transfer: TransferText = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   request: {
     title: "Be om en fil",
-    lede: "Säg vad du ber om, en fil eller en text, med en etikett som avsändaren ser, så gör den här sidan en länk som ber om det, till exempel från ett CI-jobb. Den som har länken skickar in till den med fidant submit, eller klistrar in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken skickar sidan din etikett till den, och det avsändaren skickar går från deras dator till den här fliken, båda krypterade hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Säg vad du ber om, upp till 10 filer och texter, var och en med en etikett som avsändaren ser, så gör den här sidan en länk som ber om det, till exempel från ett CI-jobb. Den som har länken skickar in till den på länkens egen sida, eller, för en enda fil eller text, med fidant submit eller genom att klistra in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken skickar sidan dina etiketter till den, och det avsändaren skickar går från deras dator till den här fliken, båda krypterade hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
@@ -619,18 +619,18 @@ export const transfer: TransferText = {
       results: {
         "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare ansluter.",
         incomplete:
-          "Det är bara en del av fingeravtrycket. Ladda ner och Visa är avstängda tills hela finns här.",
+          "Det är bara en del av fingeravtrycket. Ladda ner, Visa och Ta emot är avstängda tills hela finns här.",
         match:
           "Det stämmer: sidan är ansluten till avsändaren som det här fingeravtrycket hör till.",
         "no-match":
-          "Det stämmer inte med avsändaren som sidan är ansluten till. Ladda ner och Visa är avstängda tills du rättar eller tömmer fältet.",
+          "Det stämmer inte med avsändaren som sidan är ansluten till. Ladda ner, Visa och Ta emot är avstängda tills du rättar eller tömmer fältet.",
       },
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
     askAgain: "Be om en fil till",
     form: {
       heading: "Vad du ber om",
-      hint: "Lägg till det avsändaren ska skicka dig, en fil eller en text, och ge det en etikett som avsändaren ser.",
+      hint: "Lägg till det avsändaren ska skicka dig, filer eller texter, och ge var och en en etikett som avsändaren ser.",
       add: "Lägg till ett fält",
       kinds: { file: "Fil", text: "Text" },
       label: "Etikett",

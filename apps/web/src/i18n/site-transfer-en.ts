@@ -659,7 +659,7 @@ export const transfer = {
   /** The Request a file page, which makes a request link and waits on it for a sender (decision 0063). */
   request: {
     title: "Request a file",
-    lede: "Say what you ask for, a file or a text, with a label the sender will see, and this page makes a link that asks for it, for example from a CI job. Whoever has the link submits to it with fidant submit, or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the page sends it your label, and what they send comes from their computer to this tab, both encrypted the whole way and never stored along the way.",
+    lede: "Say what you ask for, up to 10 files and texts, each with a label the sender will see, and this page makes a link that asks for it, for example from a CI job. Whoever has the link submits to it on the link's own page, or, for a single file or text, with fidant submit or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the page sends it your labels, and what they send comes from their computer to this tab, both encrypted the whole way and never stored along the way.",
     linkLabel: "Your request link",
     copy: "Copy link",
     copyNote: {
@@ -675,10 +675,10 @@ export const transfer = {
       results: {
         "no-sender": "No sender yet. The fingerprint is checked once a sender connects.",
         incomplete:
-          "That's only part of the fingerprint. Download and Show stay off until all of it is here.",
+          "That's only part of the fingerprint. Download, Show and Receive stay off until all of it is here.",
         match: "It matches: this page is connected to the sender this fingerprint belongs to.",
         "no-match":
-          "It doesn't match the sender this page is connected to. Download and Show stay off until you correct or clear it.",
+          "It doesn't match the sender this page is connected to. Download, Show and Receive stay off until you correct or clear it.",
       },
     },
     used: "This request link has been used. To get another file, make a new link.",
@@ -686,7 +686,7 @@ export const transfer = {
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
-      hint: "Add what the sender should send you, a file or a text, and give it a label they will see.",
+      hint: "Add what the sender should send you, files or texts, and give each a label they will see.",
       add: "Add a field",
       kinds: { file: "File", text: "Text" },
       label: "Label",

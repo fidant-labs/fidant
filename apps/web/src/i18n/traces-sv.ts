@@ -47,11 +47,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du skickade in till en förfrågningslänk i fältet Skicka in till en förfrågningslänk: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck på kortet och det förfrågan ber om, med sin etikett, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
+            "Om du skickade in till en förfrågningslänk i fältet Skicka in till en förfrågningslänk: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck på kortet och det förfrågan ber om, med sina etiketter, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
           ],
           [
             "",
-            "Om du öppnade en förfrågningslänk i din webbläsare, på dess egen sida (/s/ och länk-ID:t): förfrågningslänken, sannolikt i webbläsarens historik, som vilken adress som helst. Den innehåller länk-ID:t och den publika nyckeln hos den som bad om filen, och ingen hemlighet och aldrig det förfrågan ber om. Inget här testar om historiken sparar den. Det förfrågan ber om, med sin etikett, kommer krypterat från sidan hos den som bad om det när den har anslutit, och finns bara i den här flikens minne, tills du stänger den.",
+            "Om du öppnade en förfrågningslänk i din webbläsare, på dess egen sida (/s/ och länk-ID:t): förfrågningslänken, sannolikt i webbläsarens historik, som vilken adress som helst. Den innehåller länk-ID:t och den publika nyckeln hos den som bad om filen, och ingen hemlighet och aldrig det förfrågan ber om. Inget här testar om historiken sparar den. Det förfrågan ber om, med sina etiketter, kommer krypterat från sidan hos den som bad om det när den har anslutit, och finns bara i den här flikens minne, tills du stänger den.",
           ],
           [
             "",
@@ -385,11 +385,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, det den ber om med sin etikett, avsändarens publika nyckel och dess fingeravtryck, bara i flikens minne, tills fliken stängs eller laddas om eller de gör en ny förfrågan. En förfrågningslänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel.",
+            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, det den ber om med sina etiketter, avsändarens publika nyckel och dess fingeravtryck och, när den ber om flera filer och texter, allt som avsändaren skickade, bara i flikens minne, tills fliken stängs eller laddas om eller de gör en ny förfrågan. En förfrågningslänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel.",
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen och förfrågans etikett, vem den än är. Tills de trycker på Ladda ner eller Visa gäller det också varje avsändare som ansluter efter den.",
+            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen och förfrågans etiketter, vem den än är. Tills de trycker på Ladda ner, Visa eller Ta emot gäller det också varje avsändare som ansluter efter den.",
           ],
           ["", "Deras val av tema och språk, i webbläsarens lokala lagring, tills de rensas."],
         ],
@@ -404,7 +404,7 @@ export const traces: TracesText = {
           ["secret", "Inte hemlighetens längd: varje hemlighet är lika stor på nätet."],
           [
             "",
-            "Om mottagaren bad om filen på sidan Be om en fil: ett krypterat meddelande av fast storlek från deras sida varje gång en avsändare ansluter, som visar att det är en förfrågan men inget om dess etikett.",
+            "Om mottagaren bad om filen på sidan Be om en fil: ett krypterat meddelande av fast storlek från deras sida varje gång en avsändare ansluter, som visar att det är en förfrågan men inget om dess etiketter.",
           ],
         ],
       },
