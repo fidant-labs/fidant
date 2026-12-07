@@ -50,7 +50,7 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/risks":
       "Each risk, what in Fidant stands against it, and the risks it can't protect you from.",
     "/how/connecting":
-      "How the two browsers find each other, why our server can't read their setup, and the safety number.",
+      "How the two browsers find each other, what our server sees of their setup, and the safety number.",
     "/how/keys":
       "The two keys made from the link, what each one locks, and how every piece is encrypted.",
     "/how/sharing-secrets":
@@ -116,7 +116,7 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/how/risks":
       "Varje risk, vad i Fidant som står emot den, och riskerna Fidant inte kan skydda dig mot.",
     "/how/connecting":
-      "Hur de två webbläsarna hittar varandra, varför vår server inte kan läsa uppkopplingen, och kontrollnumret.",
+      "Hur de två webbläsarna hittar varandra, vad vår server ser av uppkopplingen, och kontrollnumret.",
     "/how/keys":
       "De två nycklarna som görs av länken, vad var och en låser, och hur varje del krypteras.",
     "/how/sharing-secrets":
