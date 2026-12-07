@@ -453,6 +453,9 @@ export function anySignalFallback(signals: readonly AbortSignal[]): AbortSignal 
 /** Resolves or rejects like `promise`, or rejects as soon as `signal` aborts. */
 export function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
+    // Nothing else waits on `promise` now, so its own rejection would go unhandled: a request
+    // page's form answer that removes its link, which aborts, and then throws, for one.
+    promise.catch(() => {});
     return Promise.reject(signal.reason);
   }
   return new Promise((resolve, reject) => {

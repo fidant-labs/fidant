@@ -29,6 +29,7 @@ import { deriveFileKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { DEFAULT_MAX_MESSAGE_SIZE } from "./peer.ts";
 import {
+  abortable,
   anySignal,
   anySignalFallback,
   type FileSource,
@@ -351,6 +352,23 @@ test("rejects when aborted", async () => {
   const pending = sendFile(o.value);
   controller.abort(new Error("stopped"));
   await assert.rejects(pending, /stopped/);
+});
+
+test("abortable on an aborted signal leaves no unhandled rejection behind", async () => {
+  const unhandled: unknown[] = [];
+  const note = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", note);
+  try {
+    const controller = new AbortController();
+    controller.abort(new Error("aborted"));
+    await assert.rejects(abortable(Promise.reject(new Error("late")), controller.signal), {
+      message: "aborted",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    process.off("unhandledRejection", note);
+  }
+  assert.deepEqual(unhandled, []);
 });
 
 test("rejects an answer sealed with the wrong key", async () => {
