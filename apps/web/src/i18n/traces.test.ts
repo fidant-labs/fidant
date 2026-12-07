@@ -81,7 +81,7 @@ const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {
   linkKey: [{ kind: "linkKey", link: "abc123" }],
   relayCredentials: [{ kind: "relayCredentials" }],
   browserToken: [{ kind: "browserToken", link: "abc123" }],
-  addressBar: [{ kind: "addressBar" }],
+  addressBar: [{ kind: "addressBar" }, { kind: "addressBar", request: true }],
   received: [
     { kind: "received", secret: false },
     { kind: "received", secret: true },

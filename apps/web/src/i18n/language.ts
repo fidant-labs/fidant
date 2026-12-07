@@ -111,9 +111,9 @@ export function localizedPath(path: string, lang: Lang): string {
   return (lang === "sv" ? `/sv${swedish}` : english) + suffix;
 }
 
-/** The language a path names, or undefined for a receive link, whose language is picked as before. */
+/** The language a path names, or undefined for a receive or request link, whose language is picked as before. */
 export function pathLanguage(path: string): Lang | undefined {
-  if (path.startsWith("/r/")) {
+  if (path.startsWith("/r/") || path.startsWith("/s/")) {
     return undefined;
   }
   return SV_PREFIX.test(path) ? "sv" : "en";

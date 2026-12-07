@@ -158,8 +158,10 @@ const traces: TraceTexts = {
     relayCredentials: () => "Inloggningsuppgifter till reläet, från vår server.",
     browserToken: ({ link }) =>
       `Ett slumpmässigt värde från vår server för den här sidans plats i överföringen på länk-ID ${id(link)}, i minnet.`,
-    addressBar: () =>
-      "Länken, med den del som låser upp den, i adressfältet och webbläsarens historik.",
+    addressBar: ({ request }) =>
+      request
+        ? "Förfrågningslänken, med mottagarens publika nyckel, i adressfältet och webbläsarens historik. Den innehåller ingen hemlighet."
+        : "Länken, med den del som låser upp den, i adressfältet och webbläsarens historik.",
     received: ({ secret }) =>
       secret ? "Hemligheten, i den här sidans minne." : "Filen, där du sparade den.",
     newTransfer: () => "En ny överföring börjar här.",
@@ -227,6 +229,7 @@ export const sv: Messages = {
     secret: "Dela en hemlighet – Fidant",
     receive: "Ta emot – Fidant",
     request: "Be om en fil – Fidant",
+    submit: "Skicka in en fil – Fidant",
     privacy: "Integritet – Fidant",
     how: "Så fungerar det – Fidant",
     about: "Om Fidant – Fidant",
@@ -252,6 +255,7 @@ export const sv: Messages = {
     secret: "En hemlighet delas fortfarande från den här fliken.",
     receive: "En överföring till dig är fortfarande öppen i den här fliken.",
     request: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
+    submit: "Det du skickar in är fortfarande på väg från den här fliken.",
     back: "Gå tillbaka",
   },
   menu: {
@@ -355,7 +359,7 @@ export const sv: Messages = {
     continue: "Fortsätt",
     title: "Skicka en fil",
     lede: "Välj en fil och lägg sedan till varje person du vill skicka den till. Din fil går från den här webbläsaren till dem, krypterad, och laddas aldrig upp eller sparas på vägen.",
-    step: (n: number) => `Steg ${n} av 3`,
+    step: (n: number, of = 3) => `Steg ${n} av ${of}`,
     peopleHeading: "Lägg till mottagare",
     peopleLede:
       "Lägg till varje person du vill skicka till. Var och en får en egen länk, som fungerar en gång.",
@@ -787,6 +791,22 @@ export const sv: Messages = {
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
     askAgain: "Be om en fil till",
   },
+  /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */
+  submit: {
+    title: { file: "Skicka in en fil", secret: "Skicka in en hemlighet" },
+    lede: (kind) =>
+      `Någon har bett dig om en fil med den här förfrågningslänken. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
+    script: "Från ett skript eller ett CI-jobb använder du",
+    submit: "Skicka in",
+    statusHeading: "Det du skickar in",
+    statusLede:
+      "Det går iväg så fort deras sida är ansluten. Håll fliken öppen tills det har kommit fram.",
+    locked: "Ta bort det nedan för att ändra vad du skickar in.",
+    broken: {
+      title: "Länken är trasig",
+      body: "En del av den kan saknas. Kontrollera att du kopierade hela länken, eller be om en ny förfrågningslänk.",
+    },
+  },
   secret: {
     lede: "Klistra in ett lösenord, en API-nyckel eller en annan kort hemlighet. Den går från den här webbläsaren till dem du väljer, krypterad, och laddas aldrig upp eller sparas på vägen.",
     label: "Din hemlighet",
@@ -877,6 +897,8 @@ export const sv: Messages = {
     receiveTitle: "Skickat till dig med Fidant",
     receiveDescription:
       "Öppna länken för att ta emot det. Det är krypterat hela vägen, och länken fungerar bara medan avsändaren är ansluten.",
+    submitTitle: "Någon ber dig om en fil",
+    submitDescription: "Skicka in den krypterad, direkt till deras öppna sida.",
   },
   about: {
     title: "Om Fidant",

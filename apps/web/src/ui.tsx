@@ -155,6 +155,7 @@ export type Route =
   | "privacy"
   | "how"
   | "receive"
+  | "submit"
   | "request"
   | "about"
   | "terms"

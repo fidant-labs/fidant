@@ -202,8 +202,10 @@ const traces: TraceTexts = {
     relayCredentials: () => "Relay credentials from our server.",
     browserToken: ({ link }) =>
       `A random token from our server for this page's place in the transfer on link ID ${id(link)}, in memory.`,
-    addressBar: () =>
-      "The link, with the part that unlocks it, in the address bar and the browser's history.",
+    addressBar: ({ request }) =>
+      request
+        ? "The request link, with the requester's public key, in the address bar and the browser's history. It holds no secret."
+        : "The link, with the part that unlocks it, in the address bar and the browser's history.",
     received: ({ secret }) =>
       secret ? "The secret, in this page's memory." : "The file, where you saved it.",
     newTransfer: () => "A new transfer starts here.",
@@ -272,6 +274,7 @@ export const en = {
     secret: "Share a secret – Fidant",
     receive: "Receive – Fidant",
     request: "Request a file – Fidant",
+    submit: "Submit a file – Fidant",
     privacy: "Privacy – Fidant",
     how: "How it works – Fidant",
     about: "About – Fidant",
@@ -297,6 +300,7 @@ export const en = {
     secret: "A secret is still being shared from this tab.",
     receive: "A transfer to you is still open in this tab.",
     request: "A request for a file is still open in this tab.",
+    submit: "A file you submit is still on its way from this tab.",
     back: "Go back to it",
   },
   menu: {
@@ -396,7 +400,7 @@ export const en = {
     continue: "Continue",
     title: "Send a file",
     lede: "Choose a file, then add each person you want to send it to. Your file goes from this browser to them, encrypted, and is never uploaded or stored along the way.",
-    step: (n: number) => `Step ${n} of 3`,
+    step: (n: number, of = 3) => `Step ${n} of ${of}`,
     peopleHeading: "Add recipients",
     peopleLede:
       "Add each person you want to send to. Each one gets their own link, which works once.",
@@ -837,6 +841,22 @@ export const en = {
     used: "This request link has been used. To get another file, make a new link.",
     askAgain: "Request another file",
   },
+  /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
+  submit: {
+    title: { file: "Submit a file", secret: "Submit a secret" },
+    lede: (kind: Kind) =>
+      `Someone asked you for a file with this request link. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
+    script: "From a script or a CI job, use",
+    submit: "Submit",
+    statusHeading: "Your submission",
+    statusLede:
+      "It goes as soon as their page is connected. Keep this tab open until it has arrived.",
+    locked: "Remove it below to change what you submit.",
+    broken: {
+      title: "This link is broken",
+      body: "Part of it may be missing. Check that you copied all of it, or ask for a new request link.",
+    },
+  },
   secret: {
     lede: "Paste a password, an API key or another short secret. It goes from this browser to the people you choose, encrypted, and is never uploaded or stored along the way.",
     label: "Your secret",
@@ -926,6 +946,8 @@ export const en = {
     receiveTitle: "Sent to you with Fidant",
     receiveDescription:
       "Open the link to receive it. It's encrypted the whole way, and the link works only while the sender stays connected.",
+    submitTitle: "Someone asked you for a file",
+    submitDescription: "Submit it encrypted, straight to their open page.",
   },
   about: {
     title: "About Fidant",

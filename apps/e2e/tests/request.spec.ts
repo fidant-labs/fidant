@@ -11,12 +11,23 @@ import {
   needsCliAfter,
   startCli,
 } from "../src/cli.ts";
-import { delivered, expect, makeName, type Observed, recipientRow } from "../src/fixtures.ts";
+import {
+  choose,
+  delivered,
+  expect,
+  test as harness,
+  makeName,
+  type Observed,
+  openTraces,
+  recipientRow,
+} from "../src/fixtures.ts";
+import { base32Token } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
-// The Request a file page at /a (decisions 0063, 0074 and 0084) and the senders that submit to it:
-// the real CLI, `fidant --answer` (FID-645) and the send page's "Submit to a request link" field.
+// The Request a file page at /request (decisions 0063, 0074 and 0084) and the senders that submit to it:
+// the real CLI, `fidant --answer` (FID-645), the send page's "Submit to a request link" field and
+// the request link's own page, /s/<link ID>, which is the send page in request mode.
 // The CLI is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
 // front of the stack (decision 0049): its floor check and every signaling frame both ways are
 // recorded, leak-checked and shape-checked, and its stdout and stderr are scanned in memory once
@@ -338,4 +349,149 @@ test("two quick answers to one request keep the one key the page sends", async (
   await expect(sender.getByText("Key fingerprint:")).toHaveCount(1);
   await fingerprint(page).fill(shown ?? "");
   await expect(result(page, MATCH)).toBeVisible();
+});
+
+/** Opens a request link on its own page, /s/<link ID>, as `name`. */
+async function openSubmit(demo: { open(name: string): Promise<Page> }, link: string, name: string) {
+  const page = await demo.open(name);
+  const { pathname, hash } = new URL(link);
+  await page.goto(pathname + hash);
+  return page;
+}
+
+/** The submission's key fingerprint, as its card shows it. */
+async function submittedFingerprint(sender: Page): Promise<string> {
+  const line = recipientRow(sender, "Request 1").getByText("Key fingerprint:");
+  await expect(line).toHaveText(/Key fingerprint: [A-Za-z0-9_-]{22}/);
+  return /Key fingerprint: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1] ?? "";
+}
+
+test("a request link's own page submits a file to the Request a file page", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const from = makeName(leaks, canary, "Anna");
+  const page = await demo.open("recipient");
+  const link = await ask(page);
+
+  const sender = await openSubmit(demo, link, "sender");
+  await expect(sender).toHaveTitle("Submit a file – Fidant");
+  await expect(sender.getByRole("heading", { level: 1, name: "Submit a file" })).toBeVisible();
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveAttribute(
+    "href",
+    "/how/cli",
+  );
+  // No recipients, link kinds, pasted links or relay box: the page submits to its own link.
+  await expect(sender.getByLabel("Who is it for?")).toHaveCount(0);
+  await expect(sender.getByLabel("Submit to a request link")).toHaveCount(0);
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await expect(submit).toBeDisabled();
+  await sender.getByLabel("Choose a file").setInputFiles({
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+  await sender.getByLabel("Your name").fill(from);
+  await submit.click();
+  await expect(sender.getByRole("heading", { name: "Your submission" })).toBeVisible();
+  await expect(sender.getByText("Step 2 of 2", { exact: true })).toBeVisible();
+  const shown = await submittedFingerprint(sender);
+  const row = recipientRow(sender, "Request 1");
+  await expect(row.getByRole("button", { name: /Copy|Share|Post/ })).toHaveCount(0);
+
+  await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
+  await fingerprint(page).fill(shown);
+  await expect(result(page, MATCH)).toBeVisible();
+  const bytes = await download(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await expect(delivered(sender, "Request 1")).toBeVisible();
+  // A request link is used once: no new send to start from here.
+  await expect(sender.getByRole("button", { name: "Send a new file or secret" })).toHaveCount(0);
+
+  // The address bar holds the request link, which holds no secret, and the CDN saw its link ID.
+  const traces = await openTraces(sender);
+  await expect(traces).toContainText("The request link, with the requester's public key");
+});
+
+test("a request link's own page submits a secret", async ({ demo, leaks, canary }) => {
+  const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+  leaks.watchContent("text", text);
+  const page = await demo.open("recipient");
+  const link = await ask(page);
+
+  const sender = await openSubmit(demo, link, "sender");
+  const secretMode = sender
+    .getByRole("navigation", { name: "What to send" })
+    .getByRole("button", { name: "Secret" });
+  await secretMode.click();
+  await expect(sender.getByRole("heading", { level: 1, name: "Submit a secret" })).toBeVisible();
+  await expect(secretMode).toBeFocused();
+  await expect(secretMode).toHaveAttribute("aria-pressed", "true");
+  // The toggle doesn't navigate: the request link stays in the address.
+  expect(new URL(sender.url()).hash).toBe(new URL(link).hash);
+  await choose(sender, "Language", "Svenska");
+  await expect(
+    sender.getByRole("heading", { level: 1, name: "Skicka in en hemlighet" }),
+  ).toBeVisible();
+  await choose(sender, "Språk", "English");
+  await sender.getByLabel("Your secret").fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const shown = await submittedFingerprint(sender);
+
+  await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeVisible();
+  await fingerprint(page).fill(shown);
+  await expect(result(page, MATCH)).toBeVisible();
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(delivered(sender, "Request 1")).toBeVisible();
+});
+
+harness("a broken request link says so and opens no socket", async ({ actor, observed }) => {
+  const { page } = await actor("sender");
+  await page.goto("/s/not-a-link#nope");
+  await expect(page.getByRole("heading", { level: 1, name: "This link is broken" })).toBeVisible();
+  await expect(page).toHaveTitle("Submit a file – Fidant");
+  // Long enough for the page to have opened a socket if it were going to.
+  await page.waitForLoadState("networkidle");
+  const sockets = (await observed("sender").records()).filter(
+    (record) => record.type === "websocket-open",
+  );
+  expect(sockets, "sockets the broken page opened").toEqual([]);
+});
+
+harness("the old request path /a/ is gone", async ({ request }) => {
+  expect((await request.get("/a/AAAAAAAAAAAAAAAAAAAAAA")).status()).toBe(404);
+  expect((await request.get("/a")).status()).toBe(404);
+});
+
+harness("a request link's page fits a 320 px phone in English and Swedish", async ({ actor }) => {
+  const { page } = await actor("sender");
+  await page.setViewportSize({ width: 320, height: 700 });
+  // A well-formed link: the page shows its form.
+  const key = Buffer.from([4, ...new Array<number>(64).fill(1)]).toString("base64url");
+  await page.goto(`/s/AAAAAAAAAAAAAAAAAAAAAA#${key}`);
+  for (const [heading, language] of [
+    [/^Submit a (file|secret)$/, "Svenska"],
+    [/^Skicka in en (fil|hemlighet)$/, ""],
+  ] as const) {
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    for (const mode of [0, 1]) {
+      await page
+        .getByRole("navigation", { name: /What to send|Vad du vill skicka/ })
+        .getByRole("button")
+        .nth(mode)
+        .click();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        `${heading} ${mode}`,
+      ).toBeLessThanOrEqual(320);
+    }
+    if (language) {
+      await choose(page, "Language", language);
+    }
+  }
 });

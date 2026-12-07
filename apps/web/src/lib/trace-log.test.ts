@@ -353,6 +353,18 @@ test("a loaded recipient page adds the CDN's line, with the link ID's prefix, st
   assert.equal(tracesLeft(log), 2);
 });
 
+test("a loaded submit page logs the request link in the address bar, then the CDN's line", () => {
+  const log = play("sender", { t: "address-bar", request: true }, { t: "page-loaded", link: LINK });
+  assert.deepEqual(
+    log.entries.slice(-2).map((entry) => entry.what),
+    [
+      { kind: "addressBar", request: true },
+      { kind: "cdnPath", link: "abc123" },
+    ],
+  );
+  assert.ok(!JSON.stringify(log).includes(LINK));
+});
+
 /** More ended lines than the log keeps. */
 const filler = (): TraceEvent[] =>
   Array.from({ length: MAX_ENTRIES + 100 }, () => ({ t: "address-bar" }) as const);

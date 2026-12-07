@@ -119,7 +119,8 @@ export type What =
   | { kind: "linkKey"; link: string }
   | { kind: "relayCredentials" }
   | { kind: "browserToken"; link: string }
-  | { kind: "addressBar" }
+  /** `request`: the address holds a request link, whose fragment is the requester's public key. */
+  | { kind: "addressBar"; request?: true }
   | { kind: "received"; secret: boolean }
   | { kind: "newTransfer" }
   // The other browser
@@ -261,7 +262,7 @@ export type TraceEvent =
   | { t: "path"; path: OpenPath; link?: string }
   | { t: "peer-closed"; link?: string }
   | { t: "delivered"; secret: boolean }
-  | { t: "address-bar" }
+  | { t: "address-bar"; request?: true }
   | { t: "page-loaded"; link: string }
   | { t: "received"; secret: boolean }
   | { t: "new-transfer" };
@@ -635,7 +636,10 @@ export function record(log: TraceLog, event: TraceEvent, now: number): TraceLog 
       );
       break;
     case "address-bar":
-      add({ kind: "addressBar" }, stated("history"));
+      add(
+        event.request ? { kind: "addressBar", request: true } : { kind: "addressBar" },
+        stated("history"),
+      );
       break;
     case "page-loaded":
       add({ kind: "cdnPath", link: prefix(event.link) }, stated("cdnReports"));

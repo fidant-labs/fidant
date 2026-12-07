@@ -23,7 +23,7 @@ import {
   MAX_FROM_LENGTH,
   metaFits,
 } from "@fidant/transfer/frames";
-import { joinRequest, parseRequestLink } from "@fidant/transfer/request";
+import { joinRequest, parseRequestLink, type RequestLink } from "@fidant/transfer/request";
 import { type FileSource, hashFile } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
@@ -69,6 +69,7 @@ import {
   Link,
   lede,
   Page,
+  Problem,
   SECRET_HREF,
   TraceDrawer,
 } from "../ui.tsx";
@@ -173,8 +174,17 @@ export function SendPage({
   onNewSend,
   preview,
   shown = true,
+  request,
+  onKind,
 }: {
   kind: "file" | "text";
+  /**
+   * Request mode, on a request link's own page (/s/<link ID>): that link's path and fragment. The
+   * page then submits to it alone, with no recipients, link kinds or relay box (decision 0063).
+   */
+  request?: string | undefined;
+  /** In request mode, the File and Secret toggle calls this instead of following a link (App remounts the page). */
+  onKind?: ((kind: "file" | "text") => void) | undefined;
   /** The `#chat` marker the page was opened with (lib/chat.ts), or "". With a marker, the toggle starts on the safety number. */
   chat: string;
   /** Where each card can post its link, while the page holds a valid Slack target. */
@@ -204,8 +214,15 @@ export function SendPage({
 }) {
   const { t, lang } = useI18n();
   const text = kind === "text";
-  // Both kinds can be mounted at once, so the text page prefixes its element IDs.
-  const id = (name: string) => (text ? `secret-${name}` : name);
+  const submitting = request !== undefined;
+  // Both kinds, and the submit page beside the send page, can be mounted at once, so all but the
+  // send page's file mode prefix their element IDs.
+  const id = (name: string) => `${submitting ? "submit-" : ""}${text ? "secret-" : ""}${name}`;
+  // Parsed once: the request link this page submits to, or undefined when it is broken.
+  const [requestLink] = useState(() =>
+    request === undefined ? undefined : parseRequestLink(location.origin + request),
+  );
+  const [broken, setBroken] = useState(submitting && !requestLink);
   const [file, setFile] = useState<FileSource | undefined>(undefined);
   const [hash, setHash] = useState<Hash>({ status: "none" });
   const [sender, setSender] = useState<SenderState>(initialSenderState);
@@ -294,8 +311,14 @@ export function SendPage({
   // closes the connection when a preview starts. Production never passes a
   // preview. Everything it uses is read through refs.
   useEffect(() => {
-    if (preview) {
+    // A broken request link opens no socket: there is nothing to submit to.
+    if (preview || broken) {
       return;
+    }
+    // A request link's address holds the requester's public key and the link ID, as ReceivePage's does.
+    if (requestLink) {
+      trace({ t: "address-bar", request: true });
+      trace({ t: "page-loaded", link: requestLink.linkId });
     }
     let disposed = false;
     let lost: ReturnType<typeof setTimeout> | undefined;
@@ -459,7 +482,7 @@ export function SendPage({
     setContinued(preview.continued ?? state.recipients.length > 0);
     setAtLinks(state.recipients.length > 0);
     // The box is not a controlled field, so its text is set here.
-    const box = document.getElementById("secret-text");
+    const box = document.getElementById(id("text"));
     if (text && box instanceof HTMLTextAreaElement) {
       box.value = preview.text ?? "";
     }
@@ -542,7 +565,7 @@ export function SendPage({
   // A file handed over by the CLI (`fidant --browser <file>`, lib/local-file.ts). The token is
   // single use, so it leaves the address at once.
   useEffect(() => {
-    const handoff = text || preview ? undefined : parseHandoffFragment(location.hash);
+    const handoff = text || preview || submitting ? undefined : parseHandoffFragment(location.hash);
     if (!handoff) {
       return;
     }
@@ -676,37 +699,21 @@ export function SendPage({
   };
 
   // Submits to a request link (decision 0063): the request's own link, with this page's job key sent
-  // first on each new attempt. Its fingerprint is the check, so it has no safety number.
-  const onSubmitRequest = async (event: Event) => {
-    event.preventDefault();
-    dropHandoff();
-    armSound();
-    const form = event.currentTarget as HTMLFormElement;
-    const input = form.elements.namedItem("request") as HTMLInputElement | null;
-    const request = parseRequestLink(input?.value ?? "");
-    const problem: RequestError = !request
-      ? "invalid"
-      : request.origin !== location.origin
-        ? "origin"
-        : findRecipient(senderRef.current, request.linkId)
-          ? "taken"
-          : "";
-    setRequestError(problem);
-    if (!request || problem) {
-      input?.focus();
-      return;
+  // first on each new attempt. Its fingerprint is the check, so it has no safety number. Returns what
+  // went wrong, "from" when the name field holds the problem, or "" once the request is listed.
+  const submitTo = async (request: RequestLink): Promise<RequestError | "from"> => {
+    if (findRecipient(senderRef.current, request.linkId)) {
+      return "taken";
     }
     if (senderRef.current.recipients.length === 0 && !lockFrom()) {
-      return;
+      return "from";
     }
-    let answer: Awaited<ReturnType<typeof joinRequest>>;
+    let target: Awaited<ReturnType<typeof joinRequest>>;
     try {
-      answer = await joinRequest(request);
+      target = await joinRequest(request);
     } catch {
       // The key isn't a point on the curve.
-      setRequestError("invalid");
-      input?.focus();
-      return;
+      return "invalid";
     }
     const listed = senderRef.current.recipients;
     const names = new Set(listed.map((r) => r.name));
@@ -714,21 +721,64 @@ export function SendPage({
     while (names.has(t.send.submit.name(n))) {
       n += 1;
     }
-    const { linkId } = answer.link;
+    const { linkId } = target.link;
     const controller = controllerRef.current;
-    controller?.add(t.send.submit.name(n), { request: answer });
+    controller?.add(t.send.submit.name(n), { request: target });
     // Refused if the list filled up, or took the same request, while the key pair was made. The
-    // recipient that holds this answer's key is the one the page sends, so only it gets a fingerprint.
-    if (!controller || findRecipient(controller.state(), linkId)?.jobKey !== answer.jobKey) {
-      setRequestError("taken");
-      input?.focus();
-      return;
+    // recipient that holds this target's key is the one the page sends, so only it gets a fingerprint.
+    if (!controller || findRecipient(controller.state(), linkId)?.jobKey !== target.jobKey) {
+      return "taken";
     }
-    setFingerprints((all) => ({ ...all, [linkId]: answer.fingerprint }));
-    form.reset();
-    input?.focus();
+    setFingerprints((all) => ({ ...all, [linkId]: target.fingerprint }));
     if (listed.length === 0) {
       setCue({ kind: "links" });
+    }
+    return "";
+  };
+
+  // The send page's field: a pasted request link.
+  const onSubmitRequest = async (event: Event) => {
+    event.preventDefault();
+    dropHandoff();
+    armSound();
+    const form = event.currentTarget as HTMLFormElement;
+    const input = form.elements.namedItem("request") as HTMLInputElement | null;
+    const pasted = parseRequestLink(input?.value ?? "");
+    const problem = !pasted
+      ? "invalid"
+      : pasted.origin !== location.origin
+        ? "origin"
+        : await submitTo(pasted);
+    if (problem === "from") {
+      setRequestError("");
+      return;
+    }
+    setRequestError(problem);
+    if (!problem) {
+      form.reset();
+    }
+    input?.focus();
+  };
+
+  // Request mode's Submit, in step 1: the page's own request link, then on to its card.
+  const onSubmitHere = async () => {
+    if (!requestLink) {
+      return;
+    }
+    armSound();
+    const problem = await submitTo(requestLink);
+    if (problem === "invalid") {
+      void controllerRef.current?.close();
+      setBroken(true);
+      return;
+    }
+    if (problem === "from") {
+      return;
+    }
+    setRequestError(problem);
+    if (!problem) {
+      // After the render that adds the card.
+      requestAnimationFrame(goToLinks);
     }
   };
 
@@ -831,11 +881,13 @@ export function SendPage({
   // ends. Shown only on that input, because a note that appeared with the lock would push the steps
   // down on a page that isn't scrolled. Screen readers get it as the buttons' description all along.
   const [lockNoteShown, setLockNoteShown] = useState(false);
+  // In request mode the toggle remounts the page, so it is off while this page holds a submission.
+  const modeLocked = submitting ? hasRecipients : locked;
   useEffect(() => {
-    if (!locked) {
+    if (!modeLocked) {
       setLockNoteShown(false);
     }
-  }, [locked]);
+  }, [modeLocked]);
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;
   const allDone = hasRecipients && !unfinished;
   const someDelivered = delivered > 0;
@@ -900,15 +952,19 @@ export function SendPage({
     ? `${sendingText}. ${t.send.keepOpen}.`
     : `${doneText}. ${t.send.closeTab}.`;
   // Before the first link the bar names the open step, as its label and heading do.
-  const title = post
-    ? t.send.chat.title(text ? "secret" : "file", post.channel)
-    : text
-      ? t.menu.secret
-      : t.send.title;
+  const title = submitting
+    ? t.submit.title[text ? "secret" : "file"]
+    : post
+      ? t.send.chat.title(text ? "secret" : "file", post.channel)
+      : text
+        ? t.menu.secret
+        : t.send.title;
   const peopleHeading = forChat ? t.send.chat.heading(forChat) : t.send.peopleHeading;
-  const stepText = continued
-    ? `${t.send.step(2)}: ${peopleHeading}`
-    : `${t.send.step(1)}: ${title}`;
+  // Request mode has two steps: the file or secret, then its card.
+  const steps = submitting ? 2 : 3;
+  const step = (n: number) => t.send.step(n, steps);
+  const linksHeading = submitting ? t.submit.statusHeading : t.send.linksHeading;
+  const stepText = continued ? `${t.send.step(2)}: ${peopleHeading}` : `${step(1)}: ${title}`;
   // Step 2's explanation says what the hint would say before anything goes wrong, so the hint only reports problems.
   const recipientHint = !file
     ? text
@@ -1008,6 +1064,14 @@ export function SendPage({
     }
   }, [toLinksOff]);
 
+  if (broken) {
+    return (
+      <Page tall>
+        <Problem {...t.submit.broken} />
+      </Page>
+    );
+  }
+
   return (
     <Page
       full
@@ -1032,7 +1096,7 @@ export function SendPage({
             the title. Only the look moves: the heading stays first for keyboards and screen readers. */}
         <div class="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p class={stepLabel}>{t.send.step(1)}</p>
+            <p class={stepLabel}>{step(1)}</p>
             <h1 id={id("send-title")} class="mt-0">
               {title}
             </h1>
@@ -1057,7 +1121,7 @@ export function SendPage({
               // While a send is held, on its way or delivered and not cleared, the toggle is off
               // (lib/send-lock.ts). It stays focusable, with aria-disabled, so keyboards and screen
               // readers reach the current mode and the note that says why. A click only shows that note.
-              return locked ? (
+              return modeLocked ? (
                 <button
                   key={mode}
                   type="button"
@@ -1066,6 +1130,29 @@ export function SendPage({
                   aria-current={current ? "page" : undefined}
                   aria-describedby={id("mode-locked")}
                   class={`${look} cursor-not-allowed opacity-50`}
+                >
+                  {label}
+                </button>
+              ) : onKind ? (
+                // Request mode: the request link stays in the address, and App remounts the page in
+                // the other kind, so focus goes to the same button there.
+                <button
+                  key={mode}
+                  type="button"
+                  id={id(`mode-${mode}`)}
+                  aria-pressed={current}
+                  onClick={() => {
+                    if (current) {
+                      return;
+                    }
+                    onKind(mode === "secret" ? "text" : "file");
+                    requestAnimationFrame(() =>
+                      document
+                        .getElementById(`submit-${mode === "secret" ? "secret-" : ""}mode-${mode}`)
+                        ?.focus(),
+                    );
+                  }}
+                  class={look}
                 >
                   {label}
                 </button>
@@ -1082,21 +1169,31 @@ export function SendPage({
             })}
           </nav>
         </div>
-        {locked && (
+        {modeLocked && (
           <p
             id={id("mode-locked")}
             class={lockNoteShown ? "mt-3 text-sm text-muted-foreground" : "sr-only"}
           >
-            {t.send.mode.locked}
+            {submitting ? t.submit.locked : t.send.mode.locked}
           </p>
         )}
-        <p class={lede}>{text ? t.secret.lede : t.send.lede}</p>
+        {submitting ? (
+          <p class={lede}>
+            {t.submit.lede(text ? "secret" : "file")} {t.submit.script}{" "}
+            <Link href="/how/cli" class="font-medium underline underline-offset-4">
+              fidant submit
+            </Link>
+            .
+          </p>
+        ) : (
+          <p class={lede}>{text ? t.secret.lede : t.send.lede}</p>
+        )}
 
         {text && (
           <div class={`my-8 ${field}`}>
-            <Label htmlFor="secret-text">{t.secret.label}</Label>
+            <Label htmlFor={id("text")}>{t.secret.label}</Label>
             <textarea
-              id="secret-text"
+              id={id("text")}
               class="field-sizing-content max-h-[66dvh] min-h-[calc(6lh+1rem+2px)] w-full min-w-0 resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40"
               rows={6}
               spellcheck={false}
@@ -1113,13 +1210,15 @@ export function SendPage({
                 prepare(textFile(value));
               }}
               aria-invalid={tooLong ? "true" : "false"}
-              aria-describedby={tooLong ? "secret-text-error secret-text-hint" : "secret-text-hint"}
+              aria-describedby={
+                tooLong ? `${id("text-error")} ${id("text-hint")}` : id("text-hint")
+              }
             />
-            <p id="secret-text-hint" class={`m-0 ${hint}`}>
+            <p id={id("text-hint")} class={`m-0 ${hint}`}>
               {t.secret.hint(MAX_TEXT_LENGTH)}
             </p>
             {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
-            <p id="secret-text-error" class={tooLong ? fieldError : "-mt-2 mb-0"}>
+            <p id={id("text-error")} class={tooLong ? fieldError : "-mt-2 mb-0"}>
               {tooLong && `${t.secret.count(textLength, MAX_TEXT_LENGTH)} `}
               <span role="status">{tooLong && t.secret.tooLong}</span>
             </p>
@@ -1132,18 +1231,18 @@ export function SendPage({
           >
             {!hasRecipients && (
               <input
-                id="file"
+                id={id("file")}
                 type="file"
                 class="absolute inset-0 size-full cursor-pointer opacity-0"
                 onChange={onFileChange}
                 aria-invalid={fileError ? "true" : "false"}
-                aria-describedby={fileError ? "file-error" : undefined}
+                aria-describedby={fileError ? id("file-error") : undefined}
               />
             )}
             {file ? (
               <FileRow
                 class="flex items-center gap-3 px-4 py-4"
-                {...(!hasRecipients && { for: "file" })}
+                {...(!hasRecipients && { for: id("file") })}
               >
                 <Icon name="file" class="size-8 flex-none text-muted-foreground" />
                 <span class="min-w-0 flex-1">
@@ -1156,7 +1255,7 @@ export function SendPage({
               </FileRow>
             ) : (
               <label
-                for="file"
+                for={id("file")}
                 class="flex flex-col items-center gap-3 px-4 py-14 text-center text-muted-foreground lg:py-20"
               >
                 <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
@@ -1177,7 +1276,7 @@ export function SendPage({
           </div>
         )}
         {fileError && (
-          <p id="file-error" class={fieldError}>
+          <p id={id("file-error")} class={fieldError}>
             {t.send.fileError[fileError]}
           </p>
         )}
@@ -1217,10 +1316,16 @@ export function SendPage({
           type="button"
           className="mt-4"
           disabled={!file || tooLong || hasRecipients}
-          onClick={goToRecipients}
+          onClick={submitting ? onSubmitHere : goToRecipients}
+          aria-describedby={submitting && requestError ? id("request-error") : undefined}
         >
-          {t.send.continue}
+          {submitting ? t.submit.submit : t.send.continue}
         </Button>
+        {submitting && requestError && (
+          <p id={id("request-error")} class={`mt-2 ${fieldError}`}>
+            {t.send.submit.error[requestError]}
+          </p>
+        )}
         {(file || text) && (
           // One line that is always there: the file's status, then the lock's hint. Both share a
           // grid cell and the hidden one keeps its space, so neither moves the page (see SwapLabel).
@@ -1230,7 +1335,7 @@ export function SendPage({
             <span
               class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
-              {(text ? t.secret : t.send).locked}
+              {submitting ? t.submit.locked : (text ? t.secret : t.send).locked}
             </span>
             {fileStatus === "preparing" && (
               <span class="col-start-1 row-start-1" role="status">
@@ -1246,7 +1351,7 @@ export function SendPage({
         )}
       </section>
 
-      {continued && (
+      {continued && !submitting && (
         <section
           id={id("recipients")}
           class={`mt-12 scroll-mt-16 border-t border-border pt-8 ${hasRecipients && atLinks ? "" : lastStep}`}
@@ -1493,11 +1598,17 @@ export function SendPage({
           class={`mt-12 scroll-mt-16 border-t border-border pt-8 ${lastStep}`}
           aria-labelledby={id("links-heading")}
         >
-          <p class={stepLabel}>{t.send.step(3)}</p>
+          <p class={stepLabel}>{step(steps)}</p>
           <h2 id={id("links-heading")} class="m-0 text-[1.75rem] font-bold">
-            {t.send.linksHeading}
+            {linksHeading}
           </h2>
-          <p class={lede}>{forChat ? t.send.chat.linksLede(forChat) : t.send.linksLede}</p>
+          <p class={lede}>
+            {submitting
+              ? t.submit.statusLede
+              : forChat
+                ? t.send.chat.linksLede(forChat)
+                : t.send.linksLede}
+          </p>
           <RecipientList
             recipients={sender.recipients}
             fileSize={file?.size ?? 0}
@@ -1519,7 +1630,7 @@ export function SendPage({
 
       <p class="sr-only" role="status">
         {cue?.kind === "file" && t.send.fileChosen(cue.name, formatBytes(cue.size, lang))}
-        {cue?.kind === "links" && hasRecipients && `${t.send.step(3)}: ${t.send.linksHeading}`}
+        {cue?.kind === "links" && hasRecipients && `${step(steps)}: ${linksHeading}`}
       </p>
       <p class="sr-only" role="status">
         {hasRecipients && barText}
@@ -1643,7 +1754,7 @@ export function SendPage({
                     {notifyAnswer === "on" ? t.send.notifyOn : t.send.notifyBlocked}
                   </p>
                 )}
-                {hasRecipients && allDone && (
+                {hasRecipients && allDone && !submitting && (
                   // Only once every link has delivered, so it never cuts a transfer off.
                   <Button
                     type="button"

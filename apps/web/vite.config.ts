@@ -196,6 +196,18 @@ export default defineConfig({
                 preload: preload("receive/ReceivePage.tsx"),
               }),
             );
+            // A request link's page, /s/<link ID>: the send page in request mode.
+            emit(
+              `index.submit.${lang}.html`,
+              pageHtml(shell, {
+                lang,
+                title: t.tabTitles.submit,
+                description: t.preview.submitDescription,
+                ogTitle: t.preview.submitTitle,
+                image: "preview.png",
+                preload: preload("send/SendPage.tsx"),
+              }),
+            );
           }
           emit("sitemap.xml", sitemap(sections.flatMap((s) => s.pages.map((p) => p.url))));
           emit("llms.txt", llmsTxt(MESSAGES.en.footer.tagline, sections));
