@@ -653,7 +653,7 @@ export const sv: { technical: Technical } = {
         },
         connecting: {
           title: "Så kopplas webbläsarna ihop",
-          lede: "Hur vår server kopplar ihop de två sidorna, varför den inte kan läsa eller ändra deras meddelanden, hur kontrollnumret fungerar och vad som händer när en anslutning bryts.",
+          lede: "Hur vår server kopplar ihop de två sidorna, vad den ser av deras meddelanden, hur kontrollnumret fungerar och vad som händer när en anslutning bryts.",
         },
         recipients: {
           title: "Länkar och mottagare",
