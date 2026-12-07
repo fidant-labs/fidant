@@ -155,7 +155,7 @@ test("answersForm takes a file for a file field and a text for a text field, not
   assert.equal(answersForm([{ kind: "text", label: "Code" }], text), true);
   assert.equal(answersForm([{ kind: "text", label: "Code" }], file), false);
   assert.equal(answersForm([], file), false);
-  // A one-field form refuses a bundle (decision 0108).
+  // A one-field form refuses a bundle (decision 0109).
   assert.equal(answersForm([{ kind: "file", label: "Contract" }], bundle), false);
   assert.equal(answersForm([{ kind: "text", label: "Code" }], bundle), false);
 });

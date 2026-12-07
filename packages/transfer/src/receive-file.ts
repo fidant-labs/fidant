@@ -33,7 +33,7 @@
 // differing check or checksum) aborts the sink, so no partial file is kept.
 //
 // With `check`, a file that arrived intact but fails it gets no RECEIPT, and
-// the receive rejects with "mismatch" (0108).
+// the receive rejects with "mismatch" (0109).
 //
 // If every frame was valid but the file bytes do not hash to END's checksum,
 // the recipient still sends RECEIPT, with the checksum it computed, so the
@@ -144,7 +144,7 @@ export type ReceiveFileOptions = {
   onProgress(bytesReceived: number): void;
   /**
    * Checks the finished file, which the sink must hold in memory, before RECEIPT: a request's
-   * bundle against its form (0108). When it resolves false, no RECEIPT goes out and the receive
+   * bundle against its form (0109). When it resolves false, no RECEIPT goes out and the receive
    * fails with "mismatch".
    */
   check?(blob: Blob): Promise<boolean>;

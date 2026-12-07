@@ -1,6 +1,6 @@
 // The submit page's form of several fields: one input per field under its label, every one
 // required. Once every field is filled and fits, it hands the page their bundle
-// (docs/decisions/0108-request-bundles.md, point 8).
+// (docs/decisions/0109-request-bundles.md, point 8).
 
 import type { Field } from "@fidant/transfer/form";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";

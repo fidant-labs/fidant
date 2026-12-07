@@ -1,5 +1,5 @@
 // What the submitter filled in for a form of several fields, and the bundle it makes
-// (docs/decisions/0108-request-bundles.md, point 8).
+// (docs/decisions/0109-request-bundles.md, point 8).
 
 import { bundleOf } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";

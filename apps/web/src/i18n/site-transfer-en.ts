@@ -485,7 +485,7 @@ export const transfer = {
     memoryWarning:
       "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
-    /** A request of several fields, answered by one bundle (decision 0108). */
+    /** A request of several fields, answered by one bundle (decision 0109). */
     bundle: {
       title: "The sender answered your request",
       receive: "Receive",
@@ -714,7 +714,7 @@ export const transfer = {
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
   submit: {
     title: { file: "Submit a file", secret: "Submit a secret", request: "Submit to a request" },
-    /** "several": a form of several fields (decision 0108). */
+    /** "several": a form of several fields (decision 0109). */
     lede: (kind: Kind | "several") =>
       `Someone asked you for this with a request link. ${kind === "several" ? "Everything you fill in" : items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
     script: "From a script or a CI job, use",

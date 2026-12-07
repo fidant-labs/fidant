@@ -1,5 +1,5 @@
 // A bundle: the answer to a request form of two or more fields, sent as one
-// plain transfer (docs/decisions/0108-request-bundles.md).
+// plain transfer (docs/decisions/0109-request-bundles.md).
 //
 // Bytes: the manifest's byte length as a u32 big-endian, the UTF-8 JSON
 // manifest [[name, type, size], ...] with one entry per field in the form's
@@ -33,7 +33,7 @@ export function bundleOf(items: readonly File[]): File {
   return new File([length, manifest, ...items], BUNDLE_NAME, { type: BUNDLE_TYPE });
 }
 
-/** Each item of `blob` under its field's label, or undefined unless the bundle answers `fields` exactly (0108 point 3). */
+/** Each item of `blob` under its field's label, or undefined unless the bundle answers `fields` exactly (0109 point 3). */
 export async function readBundle(
   blob: Blob,
   fields: readonly Field[],

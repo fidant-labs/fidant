@@ -1,10 +1,12 @@
-# 0108: Request bundles
+# 0109: Request bundles
 
 - Status: Accepted
 - Date: 2026-12-07
 - Linear: FID-758
 
 This record amends 0107 (`0107-request-forms.md`): read the points of it that "Replacements" below lists with those replacements, from FID-758's merge. It changes nothing in what counts as a leak (see point 11).
+
+0108 (`0108-group-requests.md`, Proposed) adds group requests and also amends 0107 points 8 and 11; read both records' replacements together. Everything here is about a one-to-one request. How a group request whose form has several text fields takes its answer, as a bundle or otherwise, is FID-770's to settle with 0108.
 
 ## Context
 

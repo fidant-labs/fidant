@@ -11,7 +11,7 @@ const FIELD_KINDS = ["file", "text"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
 export type Field = { kind: FieldKind; label: string };
 
-/** The worst form, 10 labels of MAX_LABEL_LENGTH 3-byte characters, fits FORM_PADDED_BYTES (0108). */
+/** The worst form, 10 labels of MAX_LABEL_LENGTH 3-byte characters, fits FORM_PADDED_BYTES (0109). */
 export const MAX_FIELDS = 10;
 export const MAX_LABEL_LENGTH = 60;
 
