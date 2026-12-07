@@ -235,7 +235,7 @@ export function SendPage({
   // Resolved by Submit; every attempt gets the same answer, built and hashed once, so a drop resumes.
   const answerRef = useRef(answer());
   const asked = form && singleField(form);
-  // A form of several fields, filled with FormFill and sent as one bundle (decision 0108).
+  // A form of several fields, filled with FormFill and sent as one bundle (decision 0109).
   const several = form && form.length > 1 && form.length <= MAX_FIELDS ? form : undefined;
   const text = submitting ? asked?.kind === "text" : kind === "text";
   const textRef = useRef(text);
@@ -989,7 +989,7 @@ export function SendPage({
   // Request mode has no toggle: the form says what to submit.
   const modeLocked = !submitting && locked;
   // The requester's page is newer and its form has a kind this page doesn't know, or
-  // more fields than MAX_FIELDS (decisions 0107 and 0108).
+  // more fields than MAX_FIELDS (decisions 0107 and 0109).
   const outdated =
     submitting &&
     (sender.recipients[0]?.error === SENDER_OUTDATED || (form !== undefined && !asked && !several));
@@ -1268,11 +1268,17 @@ export function SendPage({
         )}
         {submitting ? (
           <p class={lede}>
-            {t.submit.lede(several ? "several" : text ? "secret" : "file")} {t.submit.script}{" "}
-            <Link href="/how/cli" class="font-medium underline underline-offset-4">
-              fidant submit
-            </Link>
-            .
+            {t.submit.lede(several ? "several" : text ? "secret" : "file")}
+            {!several && (
+              <>
+                {" "}
+                {t.submit.script}{" "}
+                <Link href="/how/cli" class="font-medium underline underline-offset-4">
+                  fidant submit
+                </Link>
+                .
+              </>
+            )}
           </p>
         ) : (
           <p class={lede}>{text ? t.secret.lede : t.send.lede}</p>

@@ -338,7 +338,7 @@ export type View =
       offer: Offer;
       blob: Blob | undefined;
       sha256: string;
-      /** A bundle's items, each under its field's label (decision 0108). */
+      /** A bundle's items, each under its field's label (decision 0109). */
       items?: BundleItem[];
     }
   | { s: "declined"; text: boolean }
@@ -471,7 +471,7 @@ export function ReceivePage({
   const { t, lang } = useI18n();
   // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
   const Heading = request ? "h2" : "h1";
-  // A form of several fields is answered by a bundle, held in memory and listed item by item (decision 0108).
+  // A form of several fields is answered by a bundle, held in memory and listed item by item (decision 0109).
   const bundle = request !== undefined && request.fields.length > 1;
   const headingClass = request ? subHeading : "";
   const problemFor = (view: { problem: ProblemKey; text?: boolean }): ProblemText => {

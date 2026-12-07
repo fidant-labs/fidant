@@ -123,7 +123,7 @@ export function certificateProblem(error: unknown): "browser" | "connect" {
 
 /**
  * Whether a request's sender offered what its form asks for: for one field, a file for a file
- * field and a text for a text field (decision 0107); for several, a bundle (decision 0108), which
+ * field and a text for a text field (decision 0107); for several, a bundle (decision 0109), which
  * the page checks against the form once it has arrived.
  */
 export function answersForm(
