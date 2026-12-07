@@ -995,6 +995,10 @@ export const sv: Messages = {
         "Gjort för skript också",
         "Med --print-links skriver det ut länkarna i stället för att öppna menyn, så att ett skript kan skicka dem vidare.",
       ],
+      [
+        "Be om en fil",
+        "fidant request skriver ut en förfrågningslänk och sparar filen som någon skickar till den i en mapp du väljer.",
+      ],
     ] as ReadonlyArray<readonly [string, string]>,
     installHeading: "Installera med Homebrew",
     install: "brew install fidant-labs/tap/fidant",

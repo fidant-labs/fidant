@@ -101,7 +101,7 @@ const HELP_HELP = "  -h, --help           Show this help";
 
 const helps: Record<Command | "fidant", string> = {
   fidant: `Sends a file, or a secret text, straight from this machine to each
-recipient's browser.
+recipient's browser, or receives a file on a request link it makes.
 
 Usage: fidant <command> [options]
 

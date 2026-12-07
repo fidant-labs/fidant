@@ -1045,6 +1045,10 @@ export const en = {
         "Made for scripts too",
         "With --print-links it prints the links instead of opening the menu, so a script can pass them on.",
       ],
+      [
+        "Ask for a file",
+        "fidant request prints a request link and saves the file someone sends to it in a folder you choose.",
+      ],
     ] as ReadonlyArray<readonly [string, string]>,
     installHeading: "Install it with Homebrew",
     install: "brew install fidant-labs/tap/fidant",
