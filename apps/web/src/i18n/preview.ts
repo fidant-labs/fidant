@@ -1,11 +1,11 @@
 import { ORIGIN, pageUrl, SAME_AS, UNLISTED } from "../site-files.ts";
 import type { Lang } from "./language.ts";
 import { SHARE_LINES } from "./share-lines.ts";
-import { en, type Messages } from "./site-en.ts";
+import { type BaseMessages, en } from "./site-en.ts";
 import { sv } from "./site-sv.ts";
 
 /** Both languages' text, for the build; the app loads only the one it shows (texts.ts). */
-export const MESSAGES: Record<Lang, Messages> = { sv, en };
+export const MESSAGES: Record<Lang, BaseMessages> = { sv, en };
 
 export type PageHead = {
   lang: Lang;

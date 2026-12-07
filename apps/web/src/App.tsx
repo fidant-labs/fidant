@@ -6,7 +6,7 @@ import { DETAILS, DOC_PAGE, howStep } from "./how/step-list.ts";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import type { Messages } from "./i18n/site-en.ts";
-import { loadTechnical, technicalText } from "./i18n/texts.ts";
+import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
 import { chatMarker } from "./lib/chat.ts";
@@ -31,7 +31,7 @@ import type { ReceivePage, ReceivePreview } from "./receive/ReceivePage.tsx";
 import type { RequestPage } from "./request/RequestPage.tsx";
 import type { ChatPost } from "./send/RecipientList.tsx";
 import type { SendPage, SendPreview } from "./send/SendPage.tsx";
-import { pageUrl, technicalParts } from "./site-files.ts";
+import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
 import { SlackPage } from "./slack/SlackPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
 import {
@@ -186,8 +186,17 @@ const pages: {
   how?: typeof HowPage;
 } = {};
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. Both send modes and the submit page share it. */
+/** Loads the code of a route's page, if the main script doesn't hold it, and its text that not every page loads. Without a path, all of that text. */
 export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<void> {
+  // The transfer pages' and the info pages' text come only with them (siteParts).
+  await Promise.all([
+    loadSiteParts(lang, path === "" ? undefined : siteParts(path)),
+    loadCode(route, lang, path),
+  ]);
+}
+
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. Both send modes and the submit page share it. */
+async function loadCode(route: Route, lang: Lang, path: string): Promise<void> {
   if (route === "send" || route === "secret" || route === "submit") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
   } else if (route === "receive") {
