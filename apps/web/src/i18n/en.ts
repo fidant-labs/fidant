@@ -688,7 +688,7 @@ export const en = {
           lede: "fidant sends a file or a secret from a terminal on your own computer, or from a CI job you run, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
         },
       },
-      /** /how/request: how to request a file on the Request a file page (/a). */
+      /** /how/request: how to request a file on the Request a file page (/request). */
       request: {
         title: "Request a file or secret",
         lede: "Make a link that asks someone to send you a file, for example from a CI job, and wait for it with the page open. Whoever has the link answers it with fidant answer, or by pasting it into the send page's Submit to a request link field.",

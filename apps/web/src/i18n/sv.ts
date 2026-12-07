@@ -682,7 +682,7 @@ export const sv: { technical: Technical } = {
           lede: "fidant skickar en fil eller en hemlighet från en terminal på din egen dator, eller från ett CI-jobb du kör, med samma kod som skicka-sidan. Den här sidan tar upp vad det gör annorlunda än webbappen och vad det lämnar efter sig.",
         },
       },
-      /** /how/request: how to request a file on the Request a file page (/a). */
+      /** /how/request: how to request a file on the Request a file page (/request). */
       request: {
         title: "Be om en fil eller hemlighet",
         lede: "Gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb, och vänta på den med sidan öppen. Den som har länken svarar på den med fidant answer, eller klistrar in den i fältet Skicka in till en förfrågningslänk på skicka-sidan.",

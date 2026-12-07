@@ -177,7 +177,7 @@ export const traces = {
         lines: [
           [
             "",
-            "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID. The Request a file page's address, /a, doesn't.",
+            "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID. The Request a file page's address, /request, doesn't.",
           ],
           [
             "",
@@ -380,7 +380,7 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the request's keys, the request link, the sender's public key and its fingerprint, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /a, holds no link ID or key.",
+            "If they requested the file on the Request a file page: the request's keys, the request link, the sender's public key and its fingerprint, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /request, holds no link ID or key.",
           ],
           [
             "",

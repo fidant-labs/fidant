@@ -140,7 +140,7 @@ export default defineConfig({
                 ? ["send/SendPage.tsx"]
                 : path.startsWith("/how")
                   ? ["how/HowPage.tsx"]
-                  : path === "/a"
+                  : path === "/request"
                     ? ["request/RequestPage.tsx"]
                     : [];
               const text = [

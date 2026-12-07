@@ -182,6 +182,8 @@ const cases: [string, Record<string, string>?][] = [
   ["/sv/a"],
   ["/sv/a/"],
   ["/sv/a/abc"],
+  ["/request/"],
+  ["/sv/be-om/"],
   ...edgePages.map((page): [string] => [page]),
   ...Object.keys(edgeMoved).flatMap((path): [string][] => [[path], [`${path}/?a=1`]]),
 ];

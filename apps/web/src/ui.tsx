@@ -227,7 +227,7 @@ export function Link({
 
 const MENU: ReadonlyArray<readonly ["send" | "request" | "how" | "privacy", string]> = [
   ["send", "/send"],
-  ["request", "/a"],
+  ["request", "/request"],
   ["how", "/how"],
   ["privacy", "/privacy"],
 ];

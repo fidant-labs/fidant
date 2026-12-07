@@ -81,6 +81,7 @@ const NAMED: ReadonlyArray<Route> = [
   "terms",
   "security",
   "apps",
+  "request",
 ];
 
 /** The route of a page's English path, as barePath returns it. */
@@ -90,9 +91,6 @@ export function routeOf(path: string): Route {
   }
   if (/^\/send\/file\/?$/.test(path)) {
     return "send";
-  }
-  if (/^\/a\/?$/.test(path)) {
-    return "request";
   }
   if (/^\/apps\/cli\/?$/.test(path)) {
     return "cli";
@@ -599,7 +597,7 @@ export function App({
                   : away === "secret"
                     ? SECRET_HREF
                     : away === "request"
-                      ? "/a"
+                      ? "/request"
                       : "/send"
               }
               to={away === "receive" ? receiveUrl.current : undefined}

@@ -38,7 +38,7 @@ export const PAGES: readonly string[] = [
   "/apps/slack",
   SLACK_INSTALLED_PAGE,
   SLACK_NOT_INSTALLED_PAGE,
-  "/a",
+  "/request",
 ];
 
 /** Any path no page has: it renders the not-found page. */
