@@ -129,8 +129,8 @@ function fingerprintOf(cli: Cli): Promise<string> {
 }
 
 test.describe("submitting to a request with the CLI", () => {
-  // fidant submit answers the request's form after 0.6.0, the newest release without it (decision 0107).
-  needsCliAfter("0.6.0");
+  // fidant submit answers the request's form after 0.7.0, the newest release without it (decision 0107).
+  needsCliAfter("0.7.0");
 
   /** The CLIs a test started and the names it passed, for the scan once each has exited. */
   const started: { cli: Cli; names: string[] }[] = [];
@@ -324,8 +324,9 @@ test.describe("submitting to a request with the CLI", () => {
   });
 
   test.describe("requesting with the CLI", () => {
-    // fidant request is new after 0.6.0, the newest release without it (decision 0106).
-    needsCliAfter("0.6.0");
+    // fidant request is new after 0.6.0 (decision 0106), and sends the form a submitter waits for
+    // after 0.7.0, the newest release without it (decision 0107).
+    needsCliAfter("0.7.0");
 
     /**
      * Starts `fidant request --origin <proxy> <folder>` into a new folder, which the CLI names by
