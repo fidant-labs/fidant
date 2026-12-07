@@ -691,8 +691,8 @@ export const transfer = {
       count: (n: number, max: number) => `${n} of up to ${max} submissions`,
       stop: "Stop collecting",
       stopped:
-        "You stopped collecting, so this link no longer works. The submissions stay on this page until you close the tab.",
-      full: "This request has 100 submissions, the most it takes, so this link no longer works. The submissions stay on this page until you close the tab.",
+        "You stopped collecting, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.",
+      full: "This request has 100 submissions, the most it takes, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.",
       again: "Make a new request",
     },
     /** Step 1: the form the request asks for (decision 0107). */

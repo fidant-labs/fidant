@@ -636,8 +636,8 @@ export const transfer: TransferText = {
       count: (n: number, max: number) => `${n} av högst ${max} svar`,
       stop: "Sluta samla in",
       stopped:
-        "Du har slutat samla in, så länken fungerar inte längre. Svaren finns kvar på sidan tills du stänger fliken.",
-      full: "Förfrågan har fått 100 svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du stänger fliken.",
+        "Du har slutat samla in, så länken fungerar inte längre. Svaren finns kvar på sidan tills du stänger fliken eller gör en ny förfrågan.",
+      full: "Förfrågan har fått 100 svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du stänger fliken eller gör en ny förfrågan.",
       again: "Gör en ny förfrågan",
     },
     form: {
