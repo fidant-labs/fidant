@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequest } from "@fidant/transfer/request";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   type Cli,
   closeCodes,
@@ -40,9 +40,10 @@ import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer
 // CLI the same path and key at the proxy's origin. The CLI prints its key fingerprint on
 // stderr, which the spec reads and types into the page's fingerprint field.
 //
-// No test here holds the job's private key or reads the request's derived secret or ECDH shared
-// bits, so neither is watched as class K: the CLI and the send page keep them in memory and
-// say nothing of them. That is 0071's "Key capture" gap, which FID-645 accepts (decision 0063).
+// No test here holds the job's private key. Only the group request's test reads the request's
+// derived secrets and ECDH shared bits, on the requester's page, and watches them as class K
+// (decision 0108); elsewhere the CLI and the send page keep them in memory and say nothing of
+// them. That is 0071's "Key capture" gap, which FID-645 accepts (decision 0063).
 // The file, the text and the sender's typed name are watched as canaries, and so is each field's
 // label, the requester's own text (class M, decision 0107), which travels only inside the encrypted
 // FORM frame. The public keys and the fingerprint are not secret (0071).
@@ -1058,6 +1059,113 @@ harness("the old request path /a/ is gone", async ({ request }) => {
   expect((await request.get("/a/AAAAAAAAAAAAAAAAAAAAAA")).status()).toBe(404);
   expect((await request.get("/a")).status()).toBe(404);
 });
+
+/**
+ * Runs in the page through addInitScript, so it may use nothing from this module: keeps each
+ * ECDH shared bits and HKDF output the page derives, base64url, in `derived`, so the test can
+ * watch them as class K. Only request.ts calls deriveBits, once of each per pairing.
+ */
+function recordDerived() {
+  const derive = SubtleCrypto.prototype.deriveBits;
+  const derived: { name: string; bits: string }[] = [];
+  Object.assign(globalThis, { derived });
+  SubtleCrypto.prototype.deriveBits = async function (
+    this: SubtleCrypto,
+    ...args: Parameters<SubtleCrypto["deriveBits"]>
+  ) {
+    const bits = await Reflect.apply(derive, this, args);
+    const [algorithm] = args;
+    const name = typeof algorithm === "string" ? algorithm : algorithm.name;
+    const text = btoa(String.fromCharCode(...new Uint8Array(bits)));
+    derived.push({ name, bits: text.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") });
+    return bits;
+  } as SubtleCrypto["deriveBits"];
+}
+
+test("two senders submit to one group request in turn", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const texts = ["A", "B"].map((who) => {
+    const text = `${base32Token(canary.fork(`text ${who}`), 40)}`;
+    leaks.watchContent(`text ${who}`, text);
+    return text;
+  });
+  const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Bo")];
+  const page = await demo.open("recipient");
+  await page.context().addInitScript(recordDerived);
+  // Each page's 5 s waits (parking again, hosting again) run on its faked clock: no real waits.
+  await page.clock.install();
+  await page.goto("/request");
+  await page.getByRole("radio", { name: "A group" }).check();
+  await addField(page, "text", label);
+  const link = await createLink(page);
+  const submissions = page.getByRole("listitem").filter({ hasText: "not verified" });
+
+  // Both open the link before either submits. Each lets go of it once it has the form.
+  const a = await openSubmit(demo, link, "sender", (p) => p.clock.install());
+  await expect(a.getByLabel(label)).toBeVisible();
+  const b = await openSubmit(demo, link, "sender-b", (p) => p.clock.install());
+  const senders = [a, b];
+  const pages = [page, ...senders];
+  await waitOut(pages, b.getByLabel(label));
+
+  for (const [i, sender] of senders.entries()) {
+    await sender.getByLabel(label).fill(texts[i] ?? "");
+    await sender.getByLabel("Your name").fill(names[i] ?? "");
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    // Listed without a click, under the sender's name, which nobody checked.
+    const listed = submissions.nth(i);
+    await waitOut(pages, listed);
+    await expect(listed).toContainText(`From ${names[i]} · not verified`);
+    await expect(listed.getByRole("definition")).toHaveText(texts[i] ?? "");
+    await expect(listed.getByRole("term")).toHaveText(label);
+    await expect(delivered(sender, "Request")).toBeVisible();
+  }
+  await expect(submissions).toHaveCount(2);
+  await expect(page.getByText("2 of up to 100 submissions")).toBeVisible();
+
+  // Each sender has its own key pair, so each pairing its own shared bits and request secret.
+  const derived = await page.evaluate(
+    () => (globalThis as { derived?: { name: string; bits: string }[] }).derived ?? [],
+  );
+  for (const name of ["ECDH", "HKDF"]) {
+    const distinct = [...new Set(derived.filter((d) => d.name === name).map((d) => d.bits))];
+    expect(distinct, name).toHaveLength(2);
+    for (const [i, bits] of distinct.entries()) {
+      if (name === "ECDH") {
+        leaks.watchKey(`shared bits ${i + 1}`, Buffer.from(bits, "base64url"));
+      } else {
+        leaks.watchKey(`request secret ${i + 1}`, bits);
+      }
+    }
+  }
+
+  // Stop closes the requester's socket for good.
+  await page.getByRole("button", { name: "Stop collecting" }).click();
+  await expect(page.getByText("You stopped collecting", { exact: false })).toBeVisible();
+  await expect.poll(() => socketsClosed(observed)).toBe(true);
+  await expect(submissions).toHaveCount(2);
+});
+
+/**
+ * Waits for `shown`, moving every page's faked clock on by one 5 s retry (BUSY_RETRY_MS,
+ * REHOST_AFTER_MS) whenever it isn't there yet, for a requester that parks again after
+ * `host-gone` or `used` and a sender that hosts again after `already-hosted`.
+ */
+async function waitOut(pages: Page[], shown: Locator): Promise<void> {
+  await expect(async () => {
+    if (!(await shown.isVisible())) {
+      for (const page of pages) {
+        await page.clock.fastForward(5_000);
+      }
+      await expect(shown).toBeVisible({ timeout: 2_000 });
+    }
+  }).toPass();
+}
 
 test("the request pages fit a 320 px phone in English and Swedish", async ({
   demo,
