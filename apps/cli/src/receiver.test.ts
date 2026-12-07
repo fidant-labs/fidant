@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ClientMessage, IceServer } from "@fidant/protocol";
+import type { Field } from "@fidant/transfer/form";
 import {
   createRequest,
   joinRequest,
@@ -15,7 +16,7 @@ import {
 import { type FrameChannel, sendFile } from "@fidant/transfer/send-file";
 import { type FakePeer, type Fakes, fakes, openInfo } from "@fidant/transfer/sender-fakes";
 import { textFile } from "@fidant/transfer/text-secret";
-import { type Receiver, type ReceiverEvent, receiveRequest } from "./receiver.ts";
+import { REQUEST_FORM, type Receiver, type ReceiverEvent, receiveRequest } from "./receiver.ts";
 
 const SERVERS: IceServer[] = [
   { urls: ["stun:turn.example:3478"] },
@@ -144,23 +145,31 @@ function channelPair() {
   return { sender: make(ends[0], ends[1]), recipient: make(ends[1], ends[0]) };
 }
 
-/** Opens the peer's channel and sends `file` over it with the real sendFile. */
+/** Opens the peer's channel and answers the request's form with `file`, with the real sendFile. */
 function send(
   paired: { peer: FakePeer | undefined; secret: string; attempt: string },
   file: File,
   sha256?: Uint8Array,
 ) {
   const channels = channelPair();
+  const forms: Field[][] = [];
   paired.peer?.onOpen(channels.recipient as unknown as RTCDataChannel, openInfo());
   const sending = file.arrayBuffer().then((bytes) =>
     sendFile({
       channel: channels.sender as unknown as FrameChannel,
       maxMessageSize: 65536,
-      file,
-      from: "Anna",
+      form: async (fields) => {
+        forms.push(fields);
+        return {
+          file,
+          from: "Anna",
+          sha256: Promise.resolve(
+            sha256 ?? createHash("sha256").update(Buffer.from(bytes)).digest(),
+          ),
+        };
+      },
       secret: paired.secret,
       attempt: paired.attempt,
-      sha256: Promise.resolve(sha256 ?? createHash("sha256").update(Buffer.from(bytes)).digest()),
       signal: new AbortController().signal,
       onAccepted: () => {},
       onProgress: () => {},
@@ -171,7 +180,7 @@ function send(
     () => channels.sender.close(),
     () => {},
   );
-  return { sending, channels };
+  return { sending, channels, forms };
 }
 
 test("parks a join with wait and says it waits", async () => {
@@ -185,9 +194,10 @@ test("parks a join with wait and says it waits", async () => {
 test("saves a checked file, reports the sender's key and the offer, and closes the socket", async () => {
   const h = await start();
   const paired = await pair(h);
-  const { sending } = send(paired, new File(["hello there"], "report.txt"));
+  const { sending, forms } = send(paired, new File(["hello there"], "report.txt"));
   assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
   assert.deepEqual(await sending, { type: "receipt", match: true });
+  assert.deepEqual(forms, [REQUEST_FORM], "one FORM: a file field labelled File");
   assert.equal(await readFile(join(dir, "report.txt"), "utf8"), "hello there");
   const key = h.events.find((e) => e.type === "sender-key");
   assert.equal(key?.type === "sender-key" && key.fingerprint.length, 22);
@@ -274,7 +284,7 @@ test("a bad key or the request's own makes no peer", async () => {
   }
 });
 
-test("host-gone before the file parks again, and another sender's key is refused", async () => {
+test("host-gone before the file parks again, and before the accept another sender's key is taken", async () => {
   const h = await start();
   const first = await pair(h);
   h.receive({ t: "host-gone" });
@@ -284,10 +294,13 @@ test("host-gone before the file parks again, and another sender's key is refused
   }, "a new join");
   assert.equal(first.peer?.closed, true);
   assert.notEqual(joins(h)[1]?.attempt, joins(h)[0]?.attempt, "a new attempt");
-  await pair(h, { expectPeer: false });
-  assert.deepEqual(await h.receiver.done, { type: "error", problem: "taken" });
-  assert.equal(h.peers.length, 1);
-  assert.equal(h.events.filter((e) => e.type === "sender-key").length, 1);
+  // No pin before the accept (0107): the second sender pairs and its file is saved.
+  const second = await pair(h);
+  const { sending } = send(second, new File(["from the second"], "second.txt"));
+  assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "second.txt") });
+  await sending;
+  assert.equal(h.peers.length, 2);
+  assert.equal(h.events.filter((e) => e.type === "sender-key").length, 2);
 });
 
 test("busy while parked joins again with the same attempt", async () => {

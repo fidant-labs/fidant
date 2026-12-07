@@ -126,7 +126,7 @@ export async function runRequest(options: {
       return EXIT.delivered;
     case "declined":
       log(
-        "The sender offered a shared secret, which fidant request can't receive yet, so it was declined.",
+        "The sender offered a shared secret where the request asks for a file, so it was declined.",
       );
       return EXIT.declined;
     case "failed":
