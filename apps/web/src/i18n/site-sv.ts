@@ -795,8 +795,10 @@ export const sv: Messages = {
   submit: {
     title: { file: "Skicka in en fil", secret: "Skicka in en hemlighet" },
     lede: (kind) =>
-      `Någon har bett dig om en fil med den här förfrågningslänken. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
+      `Någon har bett dig om det här med en förfrågningslänk. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
     script: "Från ett skript eller ett CI-jobb använder du",
+    cardName: "Förfrågan",
+    fromHint: "Visas för den som bad om det.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
     statusLede:

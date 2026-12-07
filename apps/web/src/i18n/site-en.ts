@@ -845,8 +845,11 @@ export const en = {
   submit: {
     title: { file: "Submit a file", secret: "Submit a secret" },
     lede: (kind: Kind) =>
-      `Someone asked you for a file with this request link. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
+      `Someone asked you for this with a request link. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
     script: "From a script or a CI job, use",
+    /** The card's name: a request has one recipient, so it needs no number. */
+    cardName: "Request",
+    fromHint: "Shown to the person who asked.",
     submit: "Submit",
     statusHeading: "Your submission",
     statusLede:

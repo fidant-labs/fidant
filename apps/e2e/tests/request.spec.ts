@@ -361,7 +361,7 @@ async function openSubmit(demo: { open(name: string): Promise<Page> }, link: str
 
 /** The submission's key fingerprint, as its card shows it. */
 async function submittedFingerprint(sender: Page): Promise<string> {
-  const line = recipientRow(sender, "Request 1").getByText("Key fingerprint:");
+  const line = recipientRow(sender, "Request").getByText("Key fingerprint:");
   await expect(line).toHaveText(/Key fingerprint: [A-Za-z0-9_-]{22}/);
   return /Key fingerprint: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1] ?? "";
 }
@@ -393,12 +393,13 @@ test("a request link's own page submits a file to the Request a file page", asyn
     mimeType: file.mime,
     buffer: file.bytes,
   });
+  await expect(sender.getByText("Shown to the person who asked.")).toBeVisible();
   await sender.getByLabel("Your name").fill(from);
   await submit.click();
   await expect(sender.getByRole("heading", { name: "Your submission" })).toBeVisible();
   await expect(sender.getByText("Step 2 of 2", { exact: true })).toBeVisible();
   const shown = await submittedFingerprint(sender);
-  const row = recipientRow(sender, "Request 1");
+  const row = recipientRow(sender, "Request");
   await expect(row.getByRole("button", { name: /Copy|Share|Post/ })).toHaveCount(0);
 
   await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
@@ -407,7 +408,7 @@ test("a request link's own page submits a file to the Request a file page", asyn
   await expect(result(page, MATCH)).toBeVisible();
   const bytes = await download(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
-  await expect(delivered(sender, "Request 1")).toBeVisible();
+  await expect(delivered(sender, "Request")).toBeVisible();
   // A request link is used once: no new send to start from here.
   await expect(sender.getByRole("button", { name: "Send a new file or secret" })).toHaveCount(0);
 
@@ -428,6 +429,7 @@ test("a request link's own page submits a secret", async ({ demo, leaks, canary 
     .getByRole("button", { name: "Secret" });
   await secretMode.click();
   await expect(sender.getByRole("heading", { level: 1, name: "Submit a secret" })).toBeVisible();
+  await expect(sender.getByText(/^Someone asked you for this with a request link\./)).toBeVisible();
   await expect(secretMode).toBeFocused();
   await expect(secretMode).toHaveAttribute("aria-pressed", "true");
   // The toggle doesn't navigate: the request link stays in the address.
@@ -447,7 +449,7 @@ test("a request link's own page submits a secret", async ({ demo, leaks, canary 
   await page.getByRole("button", { name: "Show", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
-  await expect(delivered(sender, "Request 1")).toBeVisible();
+  await expect(delivered(sender, "Request")).toBeVisible();
 });
 
 harness("a broken request link says so and opens no socket", async ({ actor, observed }) => {

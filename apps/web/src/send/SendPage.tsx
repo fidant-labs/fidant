@@ -723,7 +723,9 @@ export function SendPage({
     }
     const { linkId } = target.link;
     const controller = controllerRef.current;
-    controller?.add(t.send.submit.name(n), { request: target });
+    controller?.add(submitting ? t.submit.cardName : t.send.submit.name(n), {
+      request: target,
+    });
     // Refused if the list filled up, or took the same request, while the key pair was made. The
     // recipient that holds this target's key is the one the page sends, so only it gets a fingerprint.
     if (!controller || findRecipient(controller.state(), linkId)?.jobKey !== target.jobKey) {
@@ -1308,7 +1310,7 @@ export function SendPage({
             </p>
           )}
           <p id={id("from-hint")} class={`m-0 ${hint}`}>
-            {t.send.fromHint}
+            {submitting ? t.submit.fromHint : t.send.fromHint}
             {mail && ` ${t.send.fromHintEmail}`}
           </p>
         </div>
