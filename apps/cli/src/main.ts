@@ -11,9 +11,11 @@
 // fidant browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
 // fidant submit <request link> <file> (or --secret): sends to the page that made the request
 //   link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to stderr.
+// fidant request [<folder>]: makes a request link, prints it on stdout, receives one file on it
+//   and saves it in the folder (request-command.ts, 0106).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { access, constants, open, realpath, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { isSignalingUrl } from "@fidant/transfer/signaling-list";
@@ -36,7 +38,7 @@ const SUBMIT_WAIT_MINUTES = "2";
 const documentation = `Documentation:
   https://fidant.se/how`;
 
-const commands = ["send", "submit", "browser"] as const;
+const commands = ["send", "submit", "request", "browser"] as const;
 type Command = (typeof commands)[number];
 
 const OPTIONS = {
@@ -83,6 +85,7 @@ const synopses: Record<Command | "fidant", string> = {
        fidant send [options] --secret`,
   submit: `Usage: fidant submit [options] <request link> <file>
        fidant submit [options] <request link> --secret`,
+  request: "Usage: fidant request [options] [<folder>]",
   browser: "Usage: fidant browser [options] <file>",
 };
 
@@ -105,6 +108,7 @@ Usage: fidant <command> [options]
 Commands:
   send <file>             Send a file, or with --secret a secret text
   submit <link> <file>    Send to the page that made this request link
+  request [<folder>]      Make a request link and save the file sent to it
   browser <file>          Open Fidant's send page with the file chosen
 
 Examples:
@@ -164,6 +168,21 @@ ${ORIGIN_HELP}
 ${HELP_HELP}
 
 ${documentation}`,
+  request: `${synopses.request}
+
+Prints a request link, waits for one sender to submit a file to it, and
+saves the file in the folder (default .) under the sender's name, never
+replacing a file. Prints the saved file's path once its checksum matched.
+
+Options:
+${ORIGIN_HELP}
+  --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
+                       The sender's page must use the same server
+  --wait <min>         Minutes to wait for a file to start arriving (default
+                       ${WAIT_MINUTES}; at most 35791)
+${HELP_HELP}
+
+${documentation}`,
   browser: `${synopses.browser}
 
 Opens Fidant's send page with the file chosen, where you pick the
@@ -193,6 +212,86 @@ function fail(message: string): never {
 function usageError(message: string): never {
   console.error(`fidant: ${message}`);
   process.exit(EXIT.usage);
+}
+
+/** --origin as an origin, or the usage error. */
+function checkedOrigin(): string {
+  try {
+    const url = new URL(values.origin ?? "https://fidant.se");
+    if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash) {
+      throw new Error();
+    }
+    return url.origin;
+  } catch {
+    return usageError("--origin must be an https:// origin, like https://fidant.se");
+  }
+}
+
+function checkSignaling(): void {
+  if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
+    usageError(
+      "--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal",
+    );
+  }
+}
+
+/**
+ * fidant request (0106): every check before the request is made, then the run. Never returns.
+ * The sender decides the relay and the name, a request names no one and has no safety number,
+ * and nothing prompts (FID-754), so those options stop it.
+ */
+async function requestCommand(): Promise<never> {
+  const refused = [
+    values.to && "--to",
+    values.from !== undefined && "--from",
+    values.secret && "--secret",
+    values.relay && "--relay",
+    values.check && "--check",
+    values["print-links"] && "--print-links",
+    values["no-open"] && "--no-open",
+    values["no-interactive"] && "-y",
+  ].filter(Boolean);
+  if (refused.length > 0) {
+    usageError(
+      `${refused.join(", ")} can't be used with fidant request.\n\n${shortUsage("request")}`,
+    );
+  }
+  if (positionals.length > 1) {
+    usageError(`name one folder.\n\n${shortUsage("request")}`);
+  }
+  const origin = checkedOrigin();
+  checkSignaling();
+  const waitMs = waitMilliseconds(values.wait ?? WAIT_MINUTES);
+  if (waitMs === undefined) {
+    usageError("--wait must be at least 1 second and at most 35791 minutes");
+  }
+  // The folder must already be a directory the CLI can make files in; it is never created.
+  const given = positionals[0] ?? ".";
+  let folder: string;
+  try {
+    folder = await realpath(given);
+    if (!(await stat(folder)).isDirectory()) {
+      usageError(`${printable(given)} is not a folder.`);
+    }
+    await access(folder, constants.W_OK | constants.X_OK);
+  } catch (error) {
+    return usageError(`can't save in ${printable(given)}: ${errorReason(error)}`);
+  }
+  showTitle();
+  const floor = await readFloor(origin);
+  if (floor.unreachable) {
+    fail(floor.unreachable);
+  }
+  if (floor.notice) {
+    console.error(floor.notice);
+  }
+  const { findSignaling } = await import("./signaling.ts");
+  const found = values.signaling ? { url: values.signaling } : await findSignaling(origin);
+  if ("problem" in found) {
+    fail(found.problem);
+  }
+  const { runRequest } = await import("./request-command.ts");
+  process.exit(await runRequest({ origin, signalingUrl: found.url, folder, waitMs }));
 }
 
 // The refusal names no part of the secret: a secret given as an argument is already in the
@@ -239,6 +338,9 @@ if (values.help) {
 if (values.version) {
   console.log(cli.version);
   process.exit(0);
+}
+if (command === "request") {
+  await requestCommand();
 }
 const sending = !browser;
 const secret = values.secret ?? false;
@@ -302,20 +404,8 @@ if (values.check && (values["print-links"] || values["no-interactive"])) {
   usageError("--check needs the menu: you confirm each safety number there.");
 }
 
-let origin: string;
-try {
-  const url = new URL(values.origin ?? "https://fidant.se");
-  if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash) {
-    throw new Error();
-  }
-  origin = url.origin;
-} catch {
-  usageError("--origin must be an https:// origin, like https://fidant.se");
-}
-
-if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
-  usageError("--signaling must be a wss:// address ending in /signal, like wss://fidant.se/signal");
-}
+const origin = checkedOrigin();
+checkSignaling();
 
 // The request link, checked before anything is read or sent. It holds only the page's public
 // key, no secret, but is still never printed.
@@ -484,7 +574,7 @@ if (sending && Object.keys(process.env).some((name) => name.startsWith("FIDANT_T
  * any socket, listen, prompt or handoff. Gives reachProblem's text when the origin gave no answer,
  * and the line to print when a newer CLI is available.
  */
-async function readFloor(): Promise<{ unreachable?: string; notice?: string }> {
+async function readFloor(origin: string): Promise<{ unreachable?: string; notice?: string }> {
   const { behindText, belowText, checkFloor } = await import("./floor.ts");
   const floor = await checkFloor(origin, cli.version);
   switch (floor.kind) {
@@ -504,7 +594,10 @@ async function readFloor(): Promise<{ unreachable?: string; notice?: string }> {
 // no file: a title shows in the Dock, the window switcher and screen shares. The old title goes
 // on the terminal's title stack; on exit the title is cleared, so a terminal without a stack
 // falls back to its own, and then popped (FID-736).
-if (process.stderr.isTTY) {
+function showTitle(): void {
+  if (!process.stderr.isTTY) {
+    return;
+  }
   process.stderr.write(`\x1b[22;0t\x1b]0;fidant ${command ?? "send"}\x07`);
   const restoreTitle = () => {
     try {
@@ -529,6 +622,7 @@ if (process.stderr.isTTY) {
     });
   }
 }
+showTitle();
 
 if (sending) {
   // As the send page checks a chosen file or a typed secret, before signaling, in the page's words
@@ -555,7 +649,7 @@ if (sending) {
   // A piped secret is read and checked before the floor, a typed one after it, so nobody types
   // a secret only to be told to upgrade.
   const piped = secret && !process.stdin.isTTY ? await readSecret() : undefined;
-  const floor = await readFloor();
+  const floor = await readFloor(origin);
   if (floor.unreachable) {
     fail(floor.unreachable);
   }
@@ -633,7 +727,7 @@ if (!file) {
 }
 // The send page needs the origin, not the CLI, so an origin that can't be reached here
 // is left for the browser to report.
-const { notice } = await readFloor();
+const { notice } = await readFloor(origin);
 if (notice) {
   console.error(notice);
 }
