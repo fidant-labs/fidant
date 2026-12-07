@@ -1237,7 +1237,7 @@ export const en = {
       ],
       [
         "A link ID",
-        "Each link has a random ID, like a ticket number, so the right two browsers can find each other. It can't unlock anything. The address of the recipient's page holds it, so the CDN sees it too. Our server forgets it within a minute after the sender's page closes, or, for a request link from the Request a file page, when the page waiting on it closes, apart from its first few characters in our log lines. CloudFront's reports of each day's most requested page addresses can list it for 60 days.",
+        "Each link has a random ID, like a ticket number, so the right two browsers can find each other. It can't unlock anything. The address of the recipient's page holds it, and so does the address of the page where a sender opens a request link, so the CDN sees it too. Our server forgets it within a minute after the sender's page closes, or, for a request link from the Request a file page, when the page waiting on it closes, apart from its first few characters in our log lines. CloudFront's reports of each day's most requested page addresses can list it for 60 days.",
       ],
       [
         "Setup messages",
@@ -1284,7 +1284,7 @@ export const en = {
       "Anyone who has the link can open the file. Send each link only to the person it is for.",
       "If you request a file on the Request a file page, anyone who has your request link can send you a file of their own, and the first sender to connect learns your IP address and that your page is open, whoever it is.",
       "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
-      "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page. So our server learns who sends to whom, though not what.",
+      "The other browser sees your IP address, as on a video call. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page or of a request link's page. So our server learns who sends to whom, though not what.",
       "Each browser asks our relay for its public address, so the relay sees each IP address and can usually tell which two belong together. The networks on the way, and our relay when the file goes through it, see both IP addresses, when the transfer happens and roughly how big the file is.",
     ],
     limitsLink: ["Every risk, and what Fidant does about it", "/how/risks"] as readonly [

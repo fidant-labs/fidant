@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createRequest } from "@fidant/transfer/request";
 import type { Page } from "@playwright/test";
 import {
   type Cli,
@@ -415,6 +416,72 @@ test("a request link's own page submits a file to the Request a file page", asyn
   // The address bar holds the request link, which holds no secret, and the CDN saw its link ID.
   const traces = await openTraces(sender);
   await expect(traces).toContainText("The request link, with the requester's public key");
+});
+
+test("a request link's own page offers one key again after Remove", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const page = await demo.open("recipient");
+  const link = await ask(page);
+
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel("Choose a file").setInputFiles({
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await submit.click();
+  await expect(sender.getByRole("heading", { name: "Your submission" })).toBeVisible();
+  const first = await submittedFingerprint(sender);
+  // The requester pins the key once it has seen it.
+  await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  await recipientRow(sender, "Request")
+    .getByRole("button", { name: /^Remove/ })
+    .click();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(sender.getByRole("heading", { name: "Your submission" })).toBeVisible();
+  // The requester pins the first key, so only the same one is accepted again.
+  expect(await submittedFingerprint(sender)).toBe(first);
+  await fingerprint(page).fill(first);
+  await expect(result(page, MATCH)).toBeVisible();
+  const bytes = await download(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+});
+
+test("a pasted request link with another public key gets its own key pair", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const from = makeName(leaks, canary, "Anna");
+  const page = await demo.open("recipient");
+  const link = await ask(page);
+  const { origin, pathname } = new URL(link);
+  // The real link ID with another valid public key: its secret derives from that key, so the real
+  // link must not reuse the key pair made for it. (The requester pins the first key it sees, so
+  // this checks the card's fingerprint, not a transfer.)
+  const other = await createRequest(origin);
+
+  const sender = await openSender(demo, file, from);
+  const field = sender.getByLabel("Submit to a request link");
+  await field.fill(`${origin}${pathname}#${other.publicKey}`);
+  await field.press("Enter");
+  const first = await submittedFingerprint(sender);
+  await recipientRow(sender, "Request 1")
+    .getByRole("button", { name: /^Remove/ })
+    .click();
+  await expect(sender.getByText("Key fingerprint:")).toHaveCount(0);
+  await field.fill(link);
+  await field.press("Enter");
+  // Wait for the new card before comparing, so a reused key can't pass while the card is missing.
+  expect(await submittedFingerprint(sender)).not.toBe(first);
+  await expect(sender.getByText("Key fingerprint:")).toHaveCount(1);
 });
 
 test("a request link's own page submits a secret", async ({ demo, leaks, canary }) => {

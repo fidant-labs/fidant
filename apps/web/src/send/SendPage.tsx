@@ -23,7 +23,12 @@ import {
   MAX_FROM_LENGTH,
   metaFits,
 } from "@fidant/transfer/frames";
-import { joinRequest, parseRequestLink, type RequestLink } from "@fidant/transfer/request";
+import {
+  joinRequest,
+  parseRequestLink,
+  type RequestLink,
+  type RequestTarget,
+} from "@fidant/transfer/request";
 import { type FileSource, hashFile } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
@@ -281,6 +286,7 @@ export function SendPage({
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   // None while a dev preview is set: the page then connects to nothing.
   const controllerRef = useRef<SenderController | undefined>(undefined);
+  const targetsRef = useRef(new Map<string, Promise<RequestTarget>>());
   // Read when a notification or an alert fires, so a language switch mid-transfer applies to it.
   const tRef = useRef(t);
   tRef.current = t;
@@ -708,12 +714,25 @@ export function SendPage({
     if (senderRef.current.recipients.length === 0 && !lockFrom()) {
       return "from";
     }
-    let target: Awaited<ReturnType<typeof joinRequest>>;
+    // One job key pair per request link and public key (the secret derives from both): the
+    // requester's page pins the first key it sees, so a Remove and a new Submit offer the same one
+    // (request.ts: once per job). Concurrent submits share the promise.
+    const cacheKey = `${request.linkId}#${request.publicKey}`;
+    let pending = targetsRef.current.get(cacheKey);
+    if (!pending) {
+      pending = joinRequest(request);
+      targetsRef.current.set(cacheKey, pending);
+    }
+    let target: RequestTarget;
     try {
-      target = await joinRequest(request);
+      target = await pending;
     } catch {
-      // The key isn't a point on the curve.
+      // The key isn't a point on the curve. The rejected promise stays: the same key fails again.
       return "invalid";
+    }
+    // A submit that ran while the key pair was made took the request, with this same key.
+    if (findRecipient(controllerRef.current?.state() ?? senderRef.current, request.linkId)) {
+      return "taken";
     }
     const listed = senderRef.current.recipients;
     const names = new Set(listed.map((r) => r.name));
@@ -1323,9 +1342,13 @@ export function SendPage({
         >
           {submitting ? t.submit.submit : t.send.continue}
         </Button>
-        {submitting && requestError && (
-          <p id={id("request-error")} class={`mt-2 ${fieldError}`}>
-            {t.send.submit.error[requestError]}
+        {submitting && (
+          <p
+            id={id("request-error")}
+            role="alert"
+            class={requestError ? `mt-2 ${fieldError}` : "sr-only"}
+          >
+            {requestError && t.send.submit.error[requestError]}
           </p>
         )}
         {(file || text) && (
@@ -1537,11 +1560,13 @@ export function SendPage({
                       : id("request-hint")
                   }
                 />
-                {requestError && (
-                  <p id={id("request-error")} class={fieldError}>
-                    {t.send.submit.error[requestError]}
-                  </p>
-                )}
+                <p
+                  id={id("request-error")}
+                  role="alert"
+                  class={requestError ? fieldError : "sr-only"}
+                >
+                  {requestError && t.send.submit.error[requestError]}
+                </p>
                 <p id={id("request-hint")} class={`m-0 ${hint}`}>
                   {t.send.submit.hint(text ? "secret" : "file")}
                 </p>

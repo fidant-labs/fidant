@@ -54,6 +54,10 @@ export const traces = {
           ],
           [
             "",
+            "If you opened a request link in your browser, on its own page (/s/ and the link ID): the request link, probably in the browser's history, like any address. It holds the link ID and the requester's public key, and no secret. Nothing here tests whether the history keeps it.",
+          ],
+          [
+            "",
             "If you opened the page from a link in a chat command's reply: the #chat part after the path, which holds no key to your file or secret but can hold the channel, the workspace and your Slack user ID, in this tab's memory until you close it, and in the browser's history until you clear it.",
           ],
           [
@@ -177,7 +181,7 @@ export const traces = {
         lines: [
           [
             "",
-            "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID. The Request a file page's address, /request, doesn't.",
+            "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID, and so does the address of a request link opened in a browser, /s/ and the link ID. The Request a file page's address, /request, doesn't.",
           ],
           [
             "",
@@ -201,7 +205,7 @@ export const traces = {
           ],
           [
             "",
-            "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the stored pages sent in their place, which hold no link ID.",
+            "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page or a request link's page hold the link ID, or the names of the stored pages sent in their place, which hold no link ID.",
           ],
         ],
       },
