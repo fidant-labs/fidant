@@ -229,6 +229,9 @@ export function SendPage({
   // each later one; whether a later one differed; and whether Submit handed over the answer.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
   const formRef = useRef<Field[] | undefined>(undefined);
+  // Whether that form is a group request's (decision 0108): the page then holds its link only
+  // from Submit until delivery.
+  const groupRef = useRef(false);
   const [formChanged, setFormChanged] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const submittedRef = useRef(false);
@@ -370,6 +373,11 @@ export function SendPage({
         const { recipients } = state;
         const done = recipients.filter((r) => r.status === "delivered").length;
         const all = done === recipients.length;
+        // A group's page lets go of the link once delivered, so a late join isn't refused `used`
+        // by it (0108 point 5). Its card stays delivered.
+        if (submitting && groupRef.current) {
+          void controllerRef.current?.close();
+        }
         const { send, secret } = tRef.current;
         const words = textRef.current ? secret : send;
         notify(
@@ -447,12 +455,12 @@ export function SendPage({
       text,
       payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
       // A request's form (decision 0107). The page's own request waits for Submit; a pasted one
-      // goes only to a one-field form of this page's kind, and is removed otherwise.
-      onForm: async (linkId, fields) => {
+      // goes only to a one-to-one, one-field form of this page's kind, and is removed otherwise.
+      onForm: async (linkId, fields, _signal, group) => {
         if (!submitting) {
           const only = singleField(fields);
           const payload = fileRef.current;
-          if (payload && only && (only.kind === "text") === text) {
+          if (payload && only && !group && (only.kind === "text") === text) {
             return {
               ...payload,
               from: fromRef.current,
@@ -464,14 +472,21 @@ export function SendPage({
           throw new Error("the request asks for something else");
         }
         const shown = formRef.current;
-        if (shown && !sameFields(shown, fields)) {
+        if (shown && (!sameFields(shown, fields) || group !== groupRef.current)) {
           // Never the new form under the old input: the page stops hosting and says to reload.
           controllerRef.current?.remove(linkId);
           setFormChanged(true);
           throw new Error("the request's form changed");
         }
         formRef.current = fields;
+        groupRef.current = group;
         setForm(fields);
+        if (group && !submittedRef.current) {
+          // A group's page lets go of the link while its user fills in the form, so others can
+          // submit meanwhile; Submit hosts it again with the same key pair (0108 point 5).
+          controllerRef.current?.remove(linkId);
+          throw new Error("a group's request is hosted again at Submit");
+        }
         return answerRef.current.promise;
       },
       relay: "refused",
@@ -869,6 +884,11 @@ export function SendPage({
       from: fromRef.current,
       ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
     });
+    // A group's page let go of the link once it had the form: it hosts it again, reads the form
+    // again on that pairing and sends only if it is unchanged (0108 point 5).
+    if (groupRef.current) {
+      void hostHere();
+    }
     setCue({ kind: "links" });
     requestAnimationFrame(goToLinks);
   };
