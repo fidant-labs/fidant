@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
-import { chmod, link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -401,7 +401,7 @@ test("--help lists --secret and no longer lists the secret as a gap", async () =
 });
 
 test("every help ends with the documentation link, lists no exit codes and fits in 80 columns", async () => {
-  for (const command of [[], ["send"], ["submit"], ["browser"]]) {
+  for (const command of [[], ["send"], ["submit"], ["request"], ["browser"]]) {
     const { stdout } = await run([...command, "--help"]);
     assert.ok(stdout.endsWith("\n\nDocumentation:\n  https://fidant.se/how\n"), command.join(" "));
     assert.doesNotMatch(stdout, /Exit status/, command.join(" "));
@@ -456,7 +456,7 @@ test("FIDANT_TEST_* settings are ignored by fidant browser", async () => {
 });
 
 test("--help names no test setting", async () => {
-  for (const command of [[], ["send"], ["submit"], ["browser"]]) {
+  for (const command of [[], ["send"], ["submit"], ["request"], ["browser"]]) {
     const { stdout } = await run([...command, "--help"]);
     assert.match(stdout, /^(Sends a file[\s\S]*\n)?Usage: fidant /, command.join(" "));
     assert.doesNotMatch(stdout, /FIDANT_TEST|STALL_MS|SETUP_TIMEOUT/i, command.join(" "));
@@ -730,4 +730,67 @@ test("--help lists --check and no longer lists the safety number as a gap", asyn
   const { stdout } = await run(["send", "--help"]);
   assert.match(stdout, /--check {2,}Give each link a safety number/);
   assert.doesNotMatch(stdout, /No safety number/);
+});
+
+test("fidant request refuses the sender's options and a second folder, before the server is checked", async () => {
+  for (const [flag, name] of [
+    ["--to=Anna", "--to"],
+    ["--from=Anna", "--from"],
+    ["--secret", "--secret"],
+    ["--relay", "--relay"],
+    ["--check", "--check"],
+    ["--print-links", "--print-links"],
+    ["--no-open", "--no-open"],
+    ["-y", "-y"],
+  ] as const) {
+    const result = await run(["request", flag, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.usage, flag);
+    assert.match(result.stderr, new RegExp(`${name} can't be used with fidant request`), flag);
+    assert.equal(result.stdout, "", flag);
+  }
+  const two = await run(["request", ".", ".", ...UNREACHABLE]);
+  assert.equal(two.code, EXIT.usage);
+  assert.match(two.stderr, /name one folder/);
+});
+
+test("fidant request needs an existing folder it can write to, and never makes one", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
+  try {
+    const file = join(dir, "file.txt");
+    await writeFile(file, "x");
+    const locked = join(dir, "locked");
+    await mkdir(locked, 0o500);
+    for (const [folder, problem] of [
+      [join(dir, "missing"), /no such file or directory/],
+      [file, /is not a folder/],
+      // root can write anywhere, so the mode alone proves nothing there.
+      ...(process.getuid?.() === 0 ? [] : [[locked, /permission denied/] as const]),
+    ] as const) {
+      const result = await run(["request", folder, ...UNREACHABLE]);
+      assert.equal(result.code, EXIT.usage, folder);
+      assert.match(result.stderr, problem, folder);
+      assert.doesNotMatch(result.stderr, /Can't reach/, folder);
+      assert.equal(result.stdout, "", folder);
+    }
+    await assert.rejects(stat(join(dir, "missing")), "the folder is never made");
+    const ok = await run(["request", dir, ...UNREACHABLE]);
+    assert.equal(ok.code, EXIT.error);
+    assert.match(ok.stderr, /Can't reach/, "a good folder goes on to the floor check");
+    assert.equal(ok.stdout, "", "no request link before the floor check");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("--help lists fidant request, and its own --help its options", async () => {
+  const overview = await run(["--help"]);
+  assert.match(overview.stdout, /\n {2}request \[<folder>\] +/);
+  const { stdout } = await run(["request", "--help"]);
+  assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
+  for (const option of ["--origin", "--signaling", "--wait", "--help"]) {
+    assert.match(stdout, new RegExp(`\n {2}(-h, )?${option} `), option);
+  }
+  for (const option of ["--to", "--from", "--relay", "--secret", "--print-links"]) {
+    assert.doesNotMatch(stdout, new RegExp(`${option}\\b`), option);
+  }
 });

@@ -1,7 +1,7 @@
 // The recipient page: open a link, see what is offered, accept it, and save
 // the file, or show the text, once its checksum is verified.
 //
-// One attempt (see @fidant/transfer/peer and lib/receive-file.ts):
+// One attempt (see @fidant/transfer/peer and @fidant/transfer/receive-file):
 // - A browser without WebRTC ends the attempt as "browser" before anything
 //   else, opening no socket. Otherwise connect to the signaling server, derive
 //   the link's signal key and make this attempt's certificate. Once all three
@@ -120,7 +120,7 @@
 // peer stays up for a moment so that frame reaches the sender, which closes
 // the channel itself. "Try again" starts a fresh attempt with a new socket and
 // a new peer, and hands it the part a lost connection kept (see
-// lib/receive-file.ts), as does a new join after `refused` with `turn`. Only an attempt that ends on the failed view keeps it,
+// @fidant/transfer/receive-file), as does a new join after `refused` with `turn`. Only an attempt that ends on the failed view keeps it,
 // and not one that ended as "differed" (keepsPart in lib/receive-problem.ts).
 //
 // With `request`, the page waits on a request link instead (decisions 0063 and 0074). Its `join`
@@ -149,6 +149,23 @@ import {
   recipientCertificate,
   webRtcAvailable,
 } from "@fidant/transfer/peer";
+import type { FileOffer, Resumable, Sink } from "@fidant/transfer/receive-file";
+import { ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
+import {
+  createRestartWatch,
+  endsAttempt,
+  errorProblem,
+  hostGoneAction,
+  joinedAction,
+  joinsAgain,
+  onSocketClose,
+  onSocketOpen,
+  relayRoute,
+  resumeAction,
+  retriesRefusal,
+  takesGate,
+  takesRefusal,
+} from "@fidant/transfer/receive-guards";
 import { deriveRequestSecret, parseJobKey } from "@fidant/transfer/request";
 import {
   connectSignaling,
@@ -174,23 +191,6 @@ import {
   toHex,
 } from "../lib/format.ts";
 import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
-import type { FileOffer, Resumable } from "../lib/receive-file.ts";
-import { ReceiveError, receiveFile } from "../lib/receive-file.ts";
-import {
-  createRestartWatch,
-  endsAttempt,
-  errorProblem,
-  hostGoneAction,
-  joinedAction,
-  joinsAgain,
-  onSocketClose,
-  onSocketOpen,
-  relayRoute,
-  resumeAction,
-  retriesRefusal,
-  takesGate,
-  takesRefusal,
-} from "../lib/receive-guards.ts";
 import {
   certificateProblem,
   keepsDeadPeer,
@@ -208,7 +208,6 @@ import {
   canPickSaveFile,
   createSink,
   isPickerCancel,
-  type Sink,
 } from "../lib/sink.ts";
 import {
   createTraceLog,

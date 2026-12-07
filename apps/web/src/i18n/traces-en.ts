@@ -33,7 +33,7 @@ export const traces = {
     never: "Never",
     notUsed: "Not part of this path.",
     link: ["Every log field, on the privacy page", "/privacy"] as readonly [string, string],
-    commandLink: ["The CLI's traces", "/how/cli#part-9"] as readonly [string, string],
+    commandLink: ["The CLI's traces", "/how/cli#part-10"] as readonly [string, string],
     places: {
       sender: {
         name: "Your browser",
