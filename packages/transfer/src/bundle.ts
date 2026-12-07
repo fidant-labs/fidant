@@ -8,11 +8,11 @@
 
 import type { Field, FieldKind } from "./form.ts";
 import { fileProblem } from "./frames.ts";
-import { isTextOffer } from "./text-secret.ts";
+import { isTextOffer, MAX_TEXT_BYTES } from "./text-secret.ts";
 
 export const BUNDLE_NAME = "bundle";
 export const BUNDLE_TYPE = "application/x-fidant-bundle";
-export const MAX_MANIFEST_BYTES = 16 * 1024;
+const MAX_MANIFEST_BYTES = 16 * 1024;
 
 export type BundleItem = {
   label: string;
@@ -31,6 +31,11 @@ export function bundleOf(items: readonly File[]): File {
   const length = new Uint8Array(4);
   new DataView(length.buffer).setUint32(0, manifest.length);
   return new File([length, manifest, ...items], BUNDLE_NAME, { type: BUNDLE_TYPE });
+}
+
+/** The largest bundle that readBundle takes for a form of `texts` text fields. */
+export function maxTextBundleBytes(texts: number): number {
+  return 4 + MAX_MANIFEST_BYTES + texts * MAX_TEXT_BYTES;
 }
 
 /** Each item of `blob` under its field's label, or undefined unless the bundle answers `fields` exactly (0109 point 3). */

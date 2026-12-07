@@ -286,6 +286,7 @@ export const transfer: TransferText = {
           "Den förfrågningslänken hör till en annan Fidant-webbplats. Skicka in till den på webbplatsen som gjorde den.",
         taken: "Den förfrågan finns redan på listan.",
         otherKind: "Förfrågan ber om något annat: öppna dess länk.",
+        group: "Det här är en gruppförfrågan: svara på den via dess egen länk.",
       },
     },
     emailChoice: "Mejla länken åt mig (mindre privat)",
@@ -634,10 +635,15 @@ export const transfer: TransferText = {
         "Håll fliken öppen medan du samlar in. Länken fungerar bara så länge fliken är öppen: om du stänger eller laddar om den slutar länken att fungera, och likaså om webbläsaren söver fliken för att spara minne medan den ligger i bakgrunden. Svaren finns bara i den här fliken.",
       heading: "Svar",
       count: (n: number, max: number) => `${n} av högst ${max} svar`,
+      latest: (name: string) => `Nytt svar från ${name}.`,
       stop: "Sluta samla in",
+      confirm: "Sluta samla in? Länken slutar fungera, och det går inte att ångra.",
+      stopYes: "Sluta samla in",
+      keep: "Fortsätt samla in",
       stopped:
         "Du har slutat samla in, så länken fungerar inte längre. Svaren finns kvar på sidan tills du stänger fliken eller gör en ny förfrågan.",
-      full: "Förfrågan har fått 100 svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du stänger fliken eller gör en ny förfrågan.",
+      full: (max: number) =>
+        `Förfrågan har fått ${max} svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du stänger fliken eller gör en ny förfrågan.`,
       again: "Gör en ny förfrågan",
     },
     form: {
@@ -692,6 +698,8 @@ export const transfer: TransferText = {
       "Tillsammans är det här för stort för att kunna skickas. Fidant skickar upp till 4 PiB.",
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
+    groupNote:
+      "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Om någon annan skickar in samtidigt går ditt svar fram när hen är klar.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
     statusLede:

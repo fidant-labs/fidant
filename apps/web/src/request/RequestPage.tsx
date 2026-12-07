@@ -22,9 +22,9 @@
 //   receive page.
 // - A group request (decision 0108) has no pin and no fingerprint field: the receive page takes
 //   each text submission without a click and parks again, and this page lists the submissions as
-//   plain text, each sender's name marked as not verified. Stop, or the MAX_SUBMISSIONS-th
-//   submission, unmounts the receive page, which closes its socket for good, and the page offers a
-//   new request. It asks before the tab goes while it collects; the submissions live only in this
+//   plain text, each sender's name marked as not verified. Stop, which asks first, or the
+//   MAX_SUBMISSIONS-th submission, unmounts the receive page, which closes its socket for good,
+//   and the page offers a new request. It asks before the tab goes while it collects; the submissions live only in this
 //   tab's memory.
 //
 // The request link and the sender's key are never logged or sent anywhere by this page; the
@@ -99,6 +99,8 @@ export function RequestPage({
   // A group request's submissions, in the order they came, and whether it stopped collecting.
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [stopped, setStopped] = useState(false);
+  // Stop collecting asks first, inline, since it can't be undone.
+  const [confirming, setConfirming] = useState(false);
   const [made, setMade] = useState<Made | undefined>(undefined);
   const generation = useRef(0);
   const [blocked, setBlocked] = useState(false);
@@ -136,39 +138,41 @@ export function RequestPage({
 
   // The receive page starts with the request it was mounted with, so it must not change under it:
   // the pin is a ref and the rest are state setters, which never change.
-  const request = useMemo<ReceiveRequest | undefined>(
-    () =>
-      made &&
-      (made.group
-        ? {
-            linkId: made.linkId,
-            keys: made.keys,
-            fields: made.fields,
-            // No pin across submissions: each sender's key holds only for its own pairing.
-            accept: () => true,
-            onSenderKey() {},
-            pin() {},
-            unpin() {},
-            onSubmission(submission) {
-              setSubmissions((list) => [...list, submission]);
-            },
-          }
-        : {
-            linkId: made.linkId,
-            keys: made.keys,
-            fields: made.fields,
-            accept: (key) => takesSender(pinned.current, key),
-            onSenderKey: setSenderKey,
-            pin(key) {
-              pinned.current ??= key;
-            },
-            unpin() {
-              pinned.current = undefined;
-              setSenderKey(undefined);
-            },
-          }),
-    [made],
-  );
+  const request = useMemo<ReceiveRequest | undefined>(() => {
+    if (!made) {
+      return undefined;
+    }
+    const base = { linkId: made.linkId, keys: made.keys, fields: made.fields };
+    const at = generation.current;
+    // Counts the submissions where the receive page's callback can read it at once, to say whether
+    // to wait on. Each request gets its own.
+    let received = 0;
+    return made.group
+      ? {
+          ...base,
+          // No pin across submissions: each sender's key holds only for its own pairing. One that
+          // lands after Stop still counts, but never under a new request.
+          onSubmission(submission) {
+            if (at !== generation.current) {
+              return false;
+            }
+            setSubmissions((list) => [...list, submission]);
+            return ++received < MAX_SUBMISSIONS;
+          },
+        }
+      : {
+          ...base,
+          accept: (key) => takesSender(pinned.current, key),
+          onSenderKey: setSenderKey,
+          pin(key) {
+            pinned.current ??= key;
+          },
+          unpin() {
+            pinned.current = undefined;
+            setSenderKey(undefined);
+          },
+        };
+  }, [made]);
 
   useEffect(() => {
     if (senderKey === undefined) {
@@ -190,6 +194,7 @@ export function RequestPage({
   const holdFile = holdsFile(result) || checking;
 
   const group = made?.group === true;
+  const latest = submissions.at(-1);
   const full = submissions.length >= MAX_SUBMISSIONS;
   // A group request is done once it stopped collecting.
   const done = group ? stopped || full : status === "done";
@@ -218,6 +223,7 @@ export function RequestPage({
     setMade(undefined);
     setSubmissions([]);
     setStopped(false);
+    setConfirming(false);
     setStatus("idle");
     setCount((n) => n + 1);
   };
@@ -231,12 +237,22 @@ export function RequestPage({
     }
   }, [made, count]);
 
-  // Stop removed the button that had focus; the link's step now says the link stopped working.
+  // Stopping, or the last submission, removed the Stop collecting controls, which may have had
+  // focus; the link's step now says the link stopped working.
+  const ended = group && done;
   useEffect(() => {
-    if (stopped) {
+    if (ended) {
       linkHeading.current?.focus();
     }
-  }, [stopped]);
+  }, [ended]);
+  // The confirm takes the place of Stop collecting: focus moves to Keep collecting, and back to
+  // Stop collecting when the confirm goes without stopping, once the button is drawn.
+  const confirm = (shown: boolean) => {
+    setConfirming(shown);
+    requestAnimationFrame(() =>
+      document.getElementById(`${id}-${shown ? "keep" : "stop"}`)?.focus(),
+    );
+  };
 
   if (blocked) {
     const problem = t.receive.problems.browser;
@@ -268,13 +284,19 @@ export function RequestPage({
       {form && (
         <section class={stepSection} aria-labelledby={`${id}-link`}>
           <p class={stepLabel}>{step(2)}</p>
-          <h2 ref={linkHeading} id={`${id}-link`} class={stepHeading}>
+          {/* Described by the ended text, which a screen reader then reads when focus lands here. */}
+          <h2
+            ref={linkHeading}
+            id={`${id}-link`}
+            class={stepHeading}
+            aria-describedby={done ? `${id}-ended` : undefined}
+          >
             {a.linkLabel}
           </h2>
           {done ? (
             <>
-              <p class="mt-2 mb-4 text-muted-foreground">
-                {group ? (full ? a.group.full : a.group.stopped) : a.used}
+              <p id={`${id}-ended`} class="mt-2 mb-4 text-muted-foreground">
+                {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
               </p>
               <Button type="button" size="lg" onClick={askAgain}>
                 {group ? a.group.again : a.askAgain}
@@ -301,6 +323,7 @@ export function RequestPage({
                 </span>
               </div>
               <p class={`mt-3 mb-0 ${caption}`}>{form.group ? a.group.keepOpen : a.keepOpen}</p>
+              {form.group && <p class={`mt-3 mb-0 ${caption}`}>{a.form.groupNote}</p>}
             </>
           )}
           {/* A group request has no fingerprint field (decision 0108). */}
@@ -359,14 +382,42 @@ export function RequestPage({
               </h2>
               <div class="flex flex-wrap items-center gap-3">
                 <p class="m-0" role="status">
+                  {latest && (
+                    <span class="sr-only">{a.group.latest(latest.from || t.common.sender)} </span>
+                  )}
                   {a.group.count(submissions.length, MAX_SUBMISSIONS)}
                 </p>
-                {!done && (
-                  <Button type="button" variant="outline" onClick={() => setStopped(true)}>
+                {!done && !confirming && (
+                  <Button
+                    id={`${id}-stop`}
+                    type="button"
+                    variant="outline"
+                    onClick={() => confirm(true)}
+                  >
                     {a.group.stop}
                   </Button>
                 )}
               </div>
+              {!done && confirming && (
+                <fieldset class="m-0 mt-3 border-0 p-0">
+                  <legend class="mb-3 p-0">{a.group.confirm}</legend>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setStopped(true);
+                        setConfirming(false);
+                      }}
+                    >
+                      {a.group.stopYes}
+                    </Button>
+                    <Button id={`${id}-keep`} type="button" onClick={() => confirm(false)}>
+                      {a.group.keep}
+                    </Button>
+                  </div>
+                </fieldset>
+              )}
               {/* Plain text, never markup, and kept from the browser's translation service. */}
               <ol class="m-0 mt-4 flex list-none flex-col gap-4 p-0" translate={false}>
                 {submissions.map((submission, i) => (

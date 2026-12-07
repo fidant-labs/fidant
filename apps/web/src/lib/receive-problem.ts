@@ -1,8 +1,8 @@
 import type { RefuseReason } from "@fidant/protocol";
-import { BUNDLE_NAME, BUNDLE_TYPE, MAX_MANIFEST_BYTES } from "@fidant/transfer/bundle";
+import { BUNDLE_NAME, BUNDLE_TYPE, maxTextBundleBytes } from "@fidant/transfer/bundle";
 import { type Field, singleField } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
-import { isTextOffer, MAX_TEXT_BYTES } from "@fidant/transfer/text-secret";
+import { isTextOffer } from "@fidant/transfer/text-secret";
 import type { Messages } from "../i18n/site-en.ts";
 
 /**
@@ -151,10 +151,7 @@ export function takesGroupOffer(
   fields: readonly Field[],
   offer: { name: string; type: string; size: number },
 ): boolean {
-  return (
-    answersForm(fields, offer) &&
-    offer.size <= 4 + MAX_MANIFEST_BYTES + fields.length * MAX_TEXT_BYTES
-  );
+  return answersForm(fields, offer) && offer.size <= maxTextBundleBytes(fields.length);
 }
 
 /**

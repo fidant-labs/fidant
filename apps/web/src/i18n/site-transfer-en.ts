@@ -333,6 +333,7 @@ export const transfer = {
           "That request link is for another Fidant site. Submit to it on the site that made it.",
         taken: "That request is already on the list.",
         otherKind: "This request asks for something else: open its link.",
+        group: "This is a group request: answer it through its own link.",
       },
     },
     emailChoice: "Email the link for me (less private)",
@@ -689,10 +690,15 @@ export const transfer = {
         "Keep this tab open while you collect. The link works only while it is: closing or reloading the tab makes it stop working, and so does the browser putting the tab to sleep to save memory while it's in the background. The submissions are kept only in this tab.",
       heading: "Submissions",
       count: (n: number, max: number) => `${n} of up to ${max} submissions`,
+      latest: (name: string) => `New submission from ${name}.`,
       stop: "Stop collecting",
+      confirm: "Stop collecting? The link stops working, and that can't be undone.",
+      stopYes: "Stop collecting",
+      keep: "Keep collecting",
       stopped:
         "You stopped collecting, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.",
-      full: "This request has 100 submissions, the most it takes, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.",
+      full: (max: number) =>
+        `This request has ${max} submissions, the most it takes, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.`,
       again: "Make a new request",
     },
     /** Step 1: the form the request asks for (decision 0107). */
@@ -745,6 +751,9 @@ export const transfer = {
     tooBig: "Together these are too big to send. Fidant sends up to 4 PiB.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
+    /** A group request's page (decision 0108). */
+    groupNote:
+      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. If someone else is submitting, yours goes through when they are done.",
     submit: "Submit",
     statusHeading: "Your submission",
     statusLede:

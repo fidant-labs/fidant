@@ -232,6 +232,7 @@ export function SendPage({
   // Whether that form is a group request's (decision 0108): the page then holds its link only
   // from Submit until delivery.
   const groupRef = useRef(false);
+  const [group, setGroup] = useState(false);
   const [formChanged, setFormChanged] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const submittedRef = useRef(false);
@@ -468,7 +469,8 @@ export function SendPage({
             };
           }
           controllerRef.current?.remove(linkId);
-          setRequestError("otherKind");
+          // A group's request is answered on its own page, which lets go of the link (0108 point 5).
+          setRequestError(group ? "group" : "otherKind");
           throw new Error("the request asks for something else");
         }
         const shown = formRef.current;
@@ -480,6 +482,7 @@ export function SendPage({
         }
         formRef.current = fields;
         groupRef.current = group;
+        setGroup(group);
         setForm(fields);
         if (group && !submittedRef.current) {
           // A group's page lets go of the link while its user fills in the form, so others can
@@ -895,12 +898,15 @@ export function SendPage({
 
   const onRemove = (linkId: string) => {
     if (submitting) {
-      // Unlocks step 1 to change what is submitted, and hosts again with a new answer to wait for.
+      // Unlocks step 1 to change what is submitted, and hosts again with a new answer to wait for,
+      // except for a group, whose page holds the link only from Submit (0108 point 5).
       controllerRef.current?.remove(linkId);
       submittedRef.current = false;
       setSubmitted(false);
       answerRef.current = answer();
-      void hostHere();
+      if (!groupRef.current) {
+        void hostHere();
+      }
       requestAnimationFrame(() => document.getElementById(id("send-title"))?.focus());
       return;
     }
@@ -1303,6 +1309,7 @@ export function SendPage({
         ) : (
           <p class={lede}>{text ? t.secret.lede : t.send.lede}</p>
         )}
+        {group && <p class={hint}>{t.submit.groupNote}</p>}
 
         {submitting && !asked && !several && (
           // Until the requester's page sends its form (decision 0107).

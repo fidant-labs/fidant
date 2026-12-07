@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf, readBundle } from "./bundle.ts";
+import { BUNDLE_NAME, BUNDLE_TYPE, bundleOf, maxTextBundleBytes, readBundle } from "./bundle.ts";
 import type { Field } from "./form.ts";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE, textFile } from "./text-secret.ts";
 
@@ -90,4 +90,20 @@ test("readBundle refuses a bundle that doesn't answer the form exactly", async (
   for (const [name, blob] of cases) {
     assert.equal(await readBundle(blob, two), undefined, name);
   }
+});
+
+test("maxTextBundleBytes is the size of the largest bundle of texts readBundle takes", async () => {
+  const texts: Field[] = [
+    { kind: "text", label: "Dish" },
+    { kind: "text", label: "Drink" },
+  ];
+  const entry = [TEXT_NAME, TEXT_TYPE, MAX_TEXT_BYTES];
+  const json = JSON.stringify([entry, entry]);
+  const largest = raw(
+    [entry, entry],
+    [new Uint8Array(MAX_TEXT_BYTES), new Uint8Array(MAX_TEXT_BYTES)],
+    16 * 1024 - new TextEncoder().encode(json).length,
+  );
+  assert.ok(await readBundle(largest, texts));
+  assert.equal(largest.size, maxTextBundleBytes(texts.length));
 });

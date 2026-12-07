@@ -118,9 +118,9 @@ export function FormBuilder({
     >
       <fieldset class="m-0 mb-4 border-0 p-0">
         <legend class="mb-2 p-0 font-semibold">{a.who}</legend>
-        <div class="flex flex-wrap gap-x-6 gap-y-2">
+        <div class="flex flex-wrap gap-x-6">
           {([false, true] as const).map((value) => (
-            <label key={String(value)} class="flex items-center gap-2">
+            <label key={String(value)} class="flex items-center gap-2 py-2">
               <input
                 type="radio"
                 name={`${id}-who`}
@@ -238,11 +238,10 @@ export function FormBuilder({
       >
         {a.create}
       </Button>
-      {!ready && (
-        <p id={`${id}-why`} class={`mt-2 ${caption}`}>
-          {items.length === 0 ? a.needField : hasFile ? a.groupFile : a.needLabel}
-        </p>
-      )}
+      {/* Always there, so a screen reader announces why Create link turned off, as when A group is picked with a file field in the form. */}
+      <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+        {ready ? "" : items.length === 0 ? a.needField : hasFile ? a.groupFile : a.needLabel}
+      </p>
     </form>
   );
 }
