@@ -39,6 +39,12 @@ import { field, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
 import { FormBuilder } from "./FormBuilder.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
+// ponytail: copies of the send page's step classes (SendPage.tsx); share them in ui.tsx if a third page needs them.
+const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
+const stepSection = "mt-12 scroll-mt-16 border-t border-border pt-8";
+const stepHeading = "m-0 text-[1.75rem] font-bold";
+/** The last step: tall enough to the page's end that it can scroll to the top, as on the send page. */
+const lastStep = "min-h-[calc(100dvh-4rem)]";
 /** The emerald of a match, at 4.5:1 or more on the page in both themes, as the receive page's done line. */
 const matchColor = "text-emerald-700 dark:text-emerald-400";
 
@@ -198,22 +204,26 @@ export function RequestPage({
   }
 
   const resultText = result === "empty" || checking ? "" : a.fingerprint.results[result];
+  // The send page's steps (FID-757): build the request, get the link, wait, receive. Waiting and
+  // receiving share one section, the receive page's, whose label moves on once a sender connects.
+  const step = (n: number) => t.send.step(n, 4);
   return (
     <Page tall>
-      <h1>{a.title}</h1>
-      <p class={lede}>{a.lede}</p>
-      <section class="mb-6" aria-labelledby={`${id}-form`}>
-        <h2 ref={formHeading} id={`${id}-form`} class="mt-0 mb-2 text-base font-semibold">
+      <section aria-labelledby={`${id}-title`}>
+        <p class={stepLabel}>{step(1)}</p>
+        <h1 id={`${id}-title`} class="mt-0">
+          {a.title}
+        </h1>
+        <p class={lede}>{a.lede}</p>
+        <h2 ref={formHeading} class="mt-0 mb-2 text-base font-semibold">
           {a.form.heading}
         </h2>
         <FormBuilder key={count} locked={fields} onCreate={create} />
       </section>
       {fields && (
-        <section
-          class="rounded-2xl border-2 border-border bg-card p-4"
-          aria-labelledby={`${id}-link`}
-        >
-          <h2 ref={linkHeading} id={`${id}-link`} class="m-0 text-base font-semibold">
+        <section class={stepSection} aria-labelledby={`${id}-link`}>
+          <p class={stepLabel}>{step(2)}</p>
+          <h2 ref={linkHeading} id={`${id}-link`} class={stepHeading}>
             {a.linkLabel}
           </h2>
           {done ? (
@@ -246,40 +256,39 @@ export function RequestPage({
               <p class={`mt-3 mb-0 ${caption}`}>{a.keepOpen}</p>
             </>
           )}
+          <div class={`mt-6 ${field}`}>
+            <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
+            <Input
+              id={`${id}-fingerprint`}
+              name="fingerprint"
+              type="text"
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellcheck={false}
+              className="font-mono"
+              value={typed}
+              onInput={(event) => setTyped(event.currentTarget.value)}
+              aria-invalid={result === "no-match" ? "true" : "false"}
+              aria-describedby={`${id}-help ${id}-result`}
+            />
+            <p id={`${id}-help`} class={`m-0 ${caption}`}>
+              {a.fingerprint.help}
+            </p>
+            {/* Always there, so a screen reader announces each result as it changes. */}
+            <p
+              id={`${id}-result`}
+              class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? matchColor : "text-muted-foreground"}`}
+              aria-live="polite"
+            >
+              {resultText}
+            </p>
+          </div>
         </section>
       )}
-      {fields && (
-        <div class={`mt-6 ${field}`}>
-          <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
-          <Input
-            id={`${id}-fingerprint`}
-            name="fingerprint"
-            type="text"
-            autoComplete="off"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellcheck={false}
-            className="font-mono"
-            value={typed}
-            onInput={(event) => setTyped(event.currentTarget.value)}
-            aria-invalid={result === "no-match" ? "true" : "false"}
-            aria-describedby={`${id}-help ${id}-result`}
-          />
-          <p id={`${id}-help`} class={`m-0 ${caption}`}>
-            {a.fingerprint.help}
-          </p>
-          {/* Always there, so a screen reader announces each result as it changes. */}
-          <p
-            id={`${id}-result`}
-            class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? matchColor : "text-muted-foreground"}`}
-            aria-live="polite"
-          >
-            {resultText}
-          </p>
-        </div>
-      )}
       {request && (
-        <div class="mt-10 border-t border-border pt-8">
+        <section class={`${stepSection} ${lastStep}`} aria-label={step(senderKey ? 4 : 3)}>
+          <p class={stepLabel}>{step(senderKey ? 4 : 3)}</p>
           <ReceivePage
             key={count}
             request={request}
@@ -288,7 +297,7 @@ export function RequestPage({
             onStatus={setStatus}
             shown={shown}
           />
-        </div>
+        </section>
       )}
     </Page>
   );
