@@ -1056,5 +1056,8 @@ test("fidant submit says it can't fill a request that asks for two fields and ex
   await offerForm(run, form);
   assert.equal(await run.code, EXIT.failed);
   assert.match(run.err.text, /This request asks for 2 fields \(file, text\)/);
-  assert.match(run.err.text, /open the request link in a browser\.\nNothing was sent\.\n$/);
+  assert.match(
+    run.err.text,
+    /Open the request link in a browser to submit\.\nNothing was sent\.\n$/,
+  );
 });
