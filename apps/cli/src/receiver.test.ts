@@ -10,6 +10,7 @@ import type { Field } from "@fidant/transfer/form";
 import {
   createRequest,
   joinRequest,
+  keyFingerprint,
   type Request,
   type RequestTarget,
 } from "@fidant/transfer/request";
@@ -300,7 +301,15 @@ test("host-gone before the file parks again, and before the accept another sende
   assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "second.txt") });
   await sending;
   assert.equal(h.peers.length, 2);
-  assert.equal(h.events.filter((e) => e.type === "sender-key").length, 2);
+  // One fingerprint, at the accept, and it is the saved sender's: the first one never got that far.
+  assert.deepEqual(
+    h.events.filter((e) => e.type === "sender-key"),
+    [{ type: "sender-key", fingerprint: await keyFingerprint(second.target.jobKey) }],
+  );
+  assert.notEqual(
+    await keyFingerprint(first.target.jobKey),
+    await keyFingerprint(second.target.jobKey),
+  );
 });
 
 test("busy while parked joins again with the same attempt", async () => {
@@ -332,7 +341,7 @@ test("joined with turn builds the peer with the relay from the start", async () 
   assert.equal(peer?.relayFromStart, true);
 });
 
-test("the sender's turn refusal before the channel opens starts a new attempt that keeps the pin", async () => {
+test("the sender's turn refusal before the channel opens starts a new attempt with the same sender", async () => {
   const h = await start();
   const first = await pair(h);
   first.peer?.onSetupStalled?.();
@@ -344,12 +353,12 @@ test("the sender's turn refusal before the channel opens starts a new attempt th
     h.open();
     return joins(h).length === 2;
   }, "a new join");
-  // The same job, and so the same pinned key, with the relay it allowed now.
+  // The same job, and so the same sender key, with the relay it allowed now.
   const second = await pair(h, { turn: true, target: first.target });
   assert.notEqual(second.attempt, first.attempt);
   assert.equal(first.peer?.closed, true);
   assert.equal(second.peer?.relayFromStart, true);
-  assert.equal(h.events.filter((e) => e.type === "sender-key").length, 1);
+  assert.equal(h.events.filter((e) => e.type === "sender-key").length, 0, "no accept yet");
 });
 
 test("stop ends the run as stopped and joins no more", async () => {

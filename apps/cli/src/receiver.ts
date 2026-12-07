@@ -93,7 +93,7 @@ export type ReceiverEnd =
 export type ReceiverEvent =
   /** A `join` with `wait` went out: the request waits for a sender. */
   | { type: "waiting" }
-  /** A sender paired with a key other than the last one's; `fingerprint` is keyFingerprint's 22 characters. */
+  /** The accepted sender's key, said once as its file is offered; `fingerprint` is keyFingerprint's 22 characters. */
   | { type: "sender-key"; fingerprint: string }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
@@ -167,6 +167,8 @@ type Attempt = {
   peer?: Peer;
   secret?: string;
   senderKey?: string;
+  /** The fingerprint of `senderKey`, which `claim` says at the accept. */
+  fingerprint?: string;
 };
 
 export function receiveRequest(options: ReceiverOptions): Receiver {
@@ -178,8 +180,6 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   const delays = { ...DELAYS, ...options.delays };
 
   let pinned: string | undefined;
-  /** The key of the last pairing, so `sender-key` says only a new one. */
-  let lastKey: string | undefined;
   let ended = false;
   let current: Attempt | undefined;
   let startTimer: ReturnType<typeof setTimeout> | undefined;
@@ -250,7 +250,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
     const later = (ms: number, run: () => void) => {
       a.timers.push(setTimeout(() => live() && run(), ms));
     };
-    /** A new attempt on a new socket after `delay`; the pin stays. */
+    /** A new attempt on a new socket after `delay`; the pin, once taken, stays. */
     const again = (nextTurnRestarts: number, nextReparks: number, delay = 0) => {
       current = undefined;
       void release(a);
@@ -307,6 +307,10 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         }
         // The accept: this attempt's sender is pinned (0107).
         pinned = a.senderKey;
+        // Said once, for the sender whose file is saved, and for no one before.
+        if (a.fingerprint) {
+          onEvent({ type: "sender-key", fingerprint: a.fingerprint });
+        }
         // Before any await: a host-gone while the sink is made must not park the run again,
         // which would lose the command's --wait bound (the offer clears it) and strand the sink.
         a.receiving = true;
@@ -386,11 +390,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         error("taken");
         return;
       }
-      if (key !== lastKey) {
-        lastKey = key;
-        onEvent({ type: "sender-key", fingerprint: derived.fingerprint });
-      }
       a.senderKey = key;
+      a.fingerprint = derived.fingerprint;
       a.secret = derived.secret;
       a.peer = createPeer({
         signaling: a.signaling,
