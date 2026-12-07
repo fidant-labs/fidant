@@ -46,7 +46,7 @@
 // No DOM or UI here beyond the data channel API, so tests can drive it with a
 // fake channel. The file name only ever reaches onOffer or onResume.
 
-import { sendWhenOpen, whenOpen } from "@fidant/transfer/channel-open";
+import { sendWhenOpen, whenOpen } from "./channel-open.ts";
 import {
   ChecksumMismatchError,
   decodeInit,
@@ -62,19 +62,27 @@ import {
   RecipientKind,
   SenderKind,
   VersionError,
-} from "@fidant/transfer/frames";
-import { createInbox } from "@fidant/transfer/inbox";
-import { deriveFileKey } from "@fidant/transfer/keys";
-import { assertFrameFits } from "@fidant/transfer/peer";
+} from "./frames.ts";
+import { createInbox } from "./inbox.ts";
+import { deriveFileKey } from "./keys.ts";
+import { assertFrameFits } from "./peer.ts";
 import {
   abortable,
   anySignal,
   exchangeCheck,
   type FrameChannel,
   PROGRESS_INTERVAL_MS,
-} from "@fidant/transfer/send-file";
-import { isTextOffer } from "@fidant/transfer/text-secret";
-import type { Sink } from "./sink.ts";
+} from "./send-file.ts";
+import { isTextOffer } from "./text-secret.ts";
+
+/** Where a received file goes while it arrives: the web client's sinks are in apps/web/src/lib/sink.ts. */
+export type Sink = {
+  write(chunk: Uint8Array): Promise<void>;
+  /** Finishes the file. Resolves with the Blob for a sink that holds the file in memory, else undefined. */
+  close(): Promise<Blob | undefined>;
+  /** Discards everything written so far. Safe to call more than once; after close() the finished file stays. */
+  abort(): Promise<void>;
+};
 
 /** CHUNKs the sender may have sent beyond those the sink has written. */
 export const CREDIT_WINDOW_CHUNKS = 128;
