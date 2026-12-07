@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { barePath } from "./i18n/language.ts";
-import { llmsTxt, pageUrl, sitemap, technicalParts, usesTechnicalText } from "./site-files.ts";
+import {
+  llmsTxt,
+  pageUrl,
+  sitemap,
+  siteParts,
+  technicalParts,
+  usesTechnicalText,
+} from "./site-files.ts";
 
 test("sitemap lists each URL", () => {
   assert.equal(
@@ -110,4 +117,32 @@ test("a Swedish address names the same part as its English one", () => {
   assert.deepEqual(technicalParts(barePath("/sv/hur/cli")), ["cli"]);
   assert.deepEqual(technicalParts(barePath("/sv/hur/spar")), ["traces"]);
   assert.deepEqual(technicalParts(barePath("/sv/hur/kryptering")), []);
+});
+
+test("the send, request, receive and submit pages, and no other page, load the transfer text", () => {
+  for (const path of [
+    "/send",
+    "/send/",
+    "/send/file",
+    "/send/secret",
+    "/request",
+    "/r/abc",
+    "/s/abc",
+    barePath("/sv/skicka/fil"),
+  ]) {
+    assert.deepEqual(siteParts(path), ["transfer"], path);
+  }
+  for (const path of [
+    "/",
+    "/how",
+    "/how/send",
+    "/how/traces",
+    "/sendx",
+    "/requests",
+    "/r",
+    "/about",
+    "/404",
+  ]) {
+    assert.deepEqual(siteParts(path), [], path);
+  }
 });

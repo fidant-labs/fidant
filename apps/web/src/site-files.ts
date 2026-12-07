@@ -40,6 +40,19 @@ export function technicalParts(path: string): TechnicalPart[] {
   return part ? [part] : [];
 }
 
+/** The parts of the site text that only some pages load, each in its own file (`i18n/site-<part>-<lang>.ts`). */
+export const SITE_PARTS = ["transfer"] as const;
+export type SitePart = (typeof SITE_PARTS)[number];
+
+/**
+ * The parts of the site text a page needs besides the text every page loads, by English path.
+ * The send (a file or a secret), request, receive and submit pages share one part, so fetching it
+ * doesn't tell which of them opened.
+ */
+export function siteParts(path: string): SitePart[] {
+  return /^\/(send|request)(\/|$)|^\/[rs]\//.test(path) ? ["transfer"] : [];
+}
+
 export function sitemap(urls: readonly string[]): string {
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,

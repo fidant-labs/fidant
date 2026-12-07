@@ -1,5 +1,5 @@
 // Swedish text of /how's technical detail, which only those pages load (cli-sv.ts, traces-sv.ts, glossary-sv.ts and protect-sv.ts hold the parts of /how/cli, /how/traces, /how/tech and /how/risks). The rest is in
-// site-sv.ts.
+// site-sv.ts and site-transfer-sv.ts.
 // Same keys as en.ts.
 
 import type { Technical } from "./en.ts";

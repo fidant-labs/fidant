@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { en as enHow } from "./en.ts";
 import { en } from "./site-en.ts";
 import { sv } from "./site-sv.ts";
+import { transfer as enTransfer } from "./site-transfer-en.ts";
+import { transfer as svTransfer } from "./site-transfer-sv.ts";
 import { sv as svHow } from "./sv.ts";
 
 let copies = 0;
@@ -14,7 +16,7 @@ test("a language's text is there once it has loaded, and /how's only once /how h
   const texts = await fresh();
   assert.throws(() => texts.siteText("en"), /en is not loaded/);
   await texts.loadLanguage("en");
-  assert.equal(texts.siteText("en"), en);
+  assert.deepEqual(texts.siteText("en"), en);
   assert.throws(() => texts.siteText("sv"), /sv is not loaded/);
   assert.throws(() => texts.technicalText("en"), /en is not loaded/);
   await texts.loadTechnical("en");
@@ -27,7 +29,7 @@ test("once /how has opened, a language loads with its technical text", async () 
   await texts.loadLanguage("en");
   await texts.loadTechnical("en");
   await texts.loadLanguage("sv");
-  assert.equal(texts.siteText("sv"), sv);
+  assert.deepEqual(texts.siteText("sv"), sv);
   assert.equal(texts.technicalText("sv"), svHow.technical);
 });
 
@@ -38,7 +40,7 @@ test("/how opening while another language loads loads that language's technical 
   await texts.loadTechnical("en");
   await switching;
   assert.equal(texts.technicalText("sv"), svHow.technical);
-  assert.equal(texts.siteText("sv"), sv);
+  assert.deepEqual(texts.siteText("sv"), sv);
 });
 
 test("a language whose load failed leaves nothing behind, so /how does not fetch its technical text", async () => {
@@ -168,4 +170,39 @@ test("a part opened while a language switch loads is loaded in the new language 
   await switching;
   assert.doesNotThrow(() => texts.tracesText("sv"));
   assert.doesNotThrow(() => texts.tracesText("en"));
+});
+
+test("the transfer pages' text comes only when one of them opens, joins the same text, and follows a language switch", async () => {
+  const requested: string[] = [];
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      requested.push(specifier);
+      return next(specifier, context);
+    },
+  });
+  try {
+    const texts = await fresh();
+    await texts.loadLanguage("en");
+    await texts.loadSiteParts("en", []);
+    const text = texts.siteText("en");
+    assert.equal(Object.hasOwn(text, "send"), false);
+    assert.ok(!requested.some((specifier) => specifier.includes("site-transfer-")));
+    await texts.loadSiteParts("en", ["transfer"]);
+    // The same object, since the page's context keeps the one it got at the last switch.
+    assert.equal(texts.siteText("en"), text);
+    assert.equal(text.send, enTransfer.send);
+    assert.equal(text.footer, en.footer);
+    await texts.loadLanguage("sv");
+    assert.equal(texts.siteText("sv").receive, svTransfer.receive);
+    assert.ok(requested.some((specifier) => specifier.endsWith("/site-transfer-sv.ts")));
+  } finally {
+    hooks.deregister();
+  }
+});
+
+test("the transfer pages' text that loads before the language's joins it", async () => {
+  const texts = await fresh();
+  await texts.loadSiteParts("sv", ["transfer"]);
+  await texts.loadLanguage("sv");
+  assert.equal(texts.siteText("sv").secret, svTransfer.secret);
 });

@@ -11,6 +11,8 @@ import { protect as enProtect } from "./protect-en.ts";
 import { protect as svProtect } from "./protect-sv.ts";
 import { en } from "./site-en.ts";
 import { sv } from "./site-sv.ts";
+import { transfer as enTransfer } from "./site-transfer-en.ts";
+import { transfer as svTransfer } from "./site-transfer-sv.ts";
 import { sv as svHow } from "./sv.ts";
 import { traces as enTraces } from "./traces-en.ts";
 import { traces as svTraces } from "./traces-sv.ts";
@@ -26,7 +28,16 @@ function shape(value: unknown, path = ""): string[] {
 }
 
 test("Swedish and English have the same keys", () => {
-  assert.deepEqual(shape({ ...sv, ...svHow }).sort(), shape({ ...en, ...enHow }).sort());
+  assert.deepEqual(
+    shape({ ...sv, ...svTransfer, ...svHow }).sort(),
+    shape({ ...en, ...enTransfer, ...enHow }).sort(),
+  );
+});
+
+test("the transfer pages' text has no key of the text every page loads", () => {
+  for (const key of Object.keys(enTransfer)) {
+    assert.ok(!(key in en), key);
+  }
 });
 
 test("the glossary and the protection table have the same words in both languages", () => {
@@ -35,8 +46,8 @@ test("the glossary and the protection table have the same words in both language
 });
 
 test("every text problem overrides a file problem", () => {
-  for (const key of Object.keys(en.secret.problems)) {
-    assert.ok(key in en.receive.problems, key);
+  for (const key of Object.keys(enTransfer.secret.problems)) {
+    assert.ok(key in enTransfer.receive.problems, key);
   }
 });
 
@@ -103,12 +114,12 @@ test("the /how/cli text names the CLI's requests and options", () => {
 test("the web text describes the web app, not the CLI", () => {
   const banned =
     /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/cli\.json|\/signals\.json/i;
-  for (const [messages, { technical }, traces, glossary] of [
-    [en, enHow, enTraces, { enGlossary, enProtect }],
-    [sv, svHow, svTraces, { svGlossary, svProtect }],
+  for (const [messages, transfer, { technical }, traces, glossary] of [
+    [en, enTransfer, enHow, enTraces, { enGlossary, enProtect }],
+    [sv, svTransfer, svHow, svTraces, { svGlossary, svProtect }],
   ] as const) {
     const { cli: _page, ...site } = messages;
-    assert.doesNotMatch(JSON.stringify(site), banned);
+    assert.doesNotMatch(JSON.stringify({ site, transfer }), banned);
     assert.doesNotMatch(JSON.stringify({ technical, traces, glossary }), banned);
   }
 });

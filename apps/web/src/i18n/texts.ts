@@ -1,28 +1,43 @@
 // Each language's text, loaded when the page first needs it, so a visitor downloads only the
-// language the page shows, and the technical text only with /how and the pages under it.
+// language the page shows, the transfer pages' text only with them, and the technical text only
+// with /how and the pages under it.
 
-import type { TechnicalPart } from "../site-files.ts";
+import { SITE_PARTS, type SitePart, type TechnicalPart } from "../site-files.ts";
 import type { CliText } from "./cli-en.ts";
 import type { Technical } from "./en.ts";
 import type { GlossaryText } from "./glossary-en.ts";
 import type { Lang } from "./language.ts";
 import type { ProtectText } from "./protect-en.ts";
 import type { Messages } from "./site-en.ts";
+import type { TransferText } from "./site-transfer-en.ts";
 import type { TracesText } from "./traces-en.ts";
 
+/** One object per language, which the site parts join as they load, since the page's context keeps it. */
 const site: Partial<Record<Lang, Messages>> = {};
 const technical: Partial<Record<Lang, Technical>> = {};
 
+type Part = TechnicalPart | SitePart;
 /** The text of each part, by language. */
-type PartTexts = { cli: CliText; traces: TracesText; glossary: GlossaryText; protect: ProtectText };
-const partTexts: { [P in TechnicalPart]: Partial<Record<Lang, PartTexts[P]>> } = {
+type PartTexts = {
+  cli: CliText;
+  traces: TracesText;
+  glossary: GlossaryText;
+  protect: ProtectText;
+  transfer: TransferText;
+};
+const partTexts: { [P in Part]: Partial<Record<Lang, PartTexts[P]>> } = {
+  transfer: {},
   cli: {},
   traces: {},
   glossary: {},
   protect: {},
 };
 /** Each part's loader: its text in a language, from the file only that part's page needs. */
-const partLoaders: { [P in TechnicalPart]: (lang: Lang) => Promise<PartTexts[P]> } = {
+const partLoaders: { [P in Part]: (lang: Lang) => Promise<PartTexts[P]> } = {
+  transfer: async (lang) =>
+    lang === "sv"
+      ? (await import("./site-transfer-sv.ts")).transfer
+      : (await import("./site-transfer-en.ts")).transfer,
   cli: async (lang) =>
     lang === "sv" ? (await import("./cli-sv.ts")).cli : (await import("./cli-en.ts")).cli,
   traces: async (lang) =>
@@ -38,12 +53,18 @@ const partLoaders: { [P in TechnicalPart]: (lang: Lang) => Promise<PartTexts[P]>
       ? (await import("./protect-sv.ts")).protect
       : (await import("./protect-en.ts")).protect,
 };
-const partsOpened = new Set<TechnicalPart>();
+const partsOpened = new Set<Part>();
 let technicalOpened = false;
 
+const isSitePart = (part: Part): part is SitePart => (SITE_PARTS as readonly Part[]).includes(part);
+
 async function loadSite(lang: Lang) {
-  site[lang] ??=
+  const base =
     lang === "sv" ? (await import("./site-sv.ts")).sv : (await import("./site-en.ts")).en;
+  site[lang] ??= Object.assign(
+    { ...base },
+    ...SITE_PARTS.map((part) => partTexts[part][lang]),
+  ) as Messages;
 }
 
 async function loadBase(lang: Lang) {
@@ -51,28 +72,32 @@ async function loadBase(lang: Lang) {
     lang === "sv" ? (await import("./sv.ts")).sv.technical : (await import("./en.ts")).en.technical;
 }
 
-async function loadPart<P extends TechnicalPart>(part: P, lang: Lang) {
+async function loadPart<P extends Part>(part: P, lang: Lang) {
   const texts: Partial<Record<Lang, PartTexts[P]>> = partTexts[part];
   texts[lang] ??= await partLoaders[part](lang);
+  if (isSitePart(part)) {
+    Object.assign(site[lang] ?? {}, texts[lang]);
+  }
 }
 
-/** Loads the base technical text and every part opened so far, in parallel, again for any part that opened meanwhile. */
-async function loadTechnicalIn(lang: Lang) {
+/** Loads the base technical text once /how has opened and every part opened so far, in parallel, again for any part that opened meanwhile. */
+async function loadOpenedIn(lang: Lang) {
   for (;;) {
     const wanted = [...partsOpened];
-    await Promise.all([loadBase(lang), ...wanted.map((part) => loadPart(part, lang))]);
+    await Promise.all([
+      technicalOpened && loadBase(lang),
+      ...wanted.map((part) => loadPart(part, lang)),
+    ]);
     if (partsOpened.size === wanted.length) {
       return;
     }
   }
 }
 
-/** Loads a language's text, with the technical text once /how or a page under it has started opening, so a switch never shows them in two languages. */
+/** Loads a language's text, with every part and the technical text once their pages have started opening, so a switch never shows them in two languages. */
 export async function loadLanguage(lang: Lang): Promise<void> {
-  await Promise.all([loadSite(lang), technicalOpened && loadTechnicalIn(lang)]);
-  if (technicalOpened) {
-    await loadTechnicalIn(lang);
-  }
+  await Promise.all([loadSite(lang), loadOpenedIn(lang)]);
+  await loadOpenedIn(lang);
 }
 
 /**
@@ -88,7 +113,22 @@ export async function loadTechnical(
   for (const part of parts) {
     partsOpened.add(part);
   }
-  await loadTechnicalIn(lang);
+  await loadOpenedIn(lang);
+}
+
+/**
+ * Loads the site text of the pages that have a part of their own in `lang`, the language the page
+ * shows, and from then on in each language a switch loads. `parts` names the parts (every part when
+ * it is left out).
+ */
+export async function loadSiteParts(
+  lang: Lang,
+  parts: readonly SitePart[] = SITE_PARTS,
+): Promise<void> {
+  for (const part of parts) {
+    partsOpened.add(part);
+  }
+  await loadOpenedIn(lang);
 }
 
 export function siteText(lang: Lang): Messages {
@@ -107,7 +147,7 @@ export function technicalText(lang: Lang): Technical {
   return text;
 }
 
-function partText<P extends TechnicalPart>(part: P, lang: Lang, name: string): PartTexts[P] {
+function partText<P extends Part>(part: P, lang: Lang, name: string): PartTexts[P] {
   const text = partTexts[part][lang];
   if (!text) {
     throw new Error(`${name}: ${lang} is not loaded`);
