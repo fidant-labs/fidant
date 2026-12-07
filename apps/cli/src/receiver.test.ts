@@ -53,7 +53,7 @@ async function until(check: () => boolean, what: string): Promise<void> {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-async function start(): Promise<Harness> {
+async function start(onEvent?: (event: ReceiverEvent) => void): Promise<Harness> {
   const f = fakes();
   const request = await createRequest("https://fidant.test");
   const events: ReceiverEvent[] = [];
@@ -62,7 +62,10 @@ async function start(): Promise<Harness> {
     request,
     folder: dir,
     signalingUrl: "wss://fidant.test/signal",
-    onEvent: (event) => events.push(event),
+    onEvent: (event) => {
+      events.push(event);
+      onEvent?.(event);
+    },
     delays: {
       busy: 1,
       starting: 1,
@@ -248,19 +251,20 @@ test("a connection lost before RECEIPT goes out removes the complete file", asyn
 });
 
 test("a host-gone while the file's sink is made doesn't park the run again", async () => {
-  const h = await start();
+  let gone = false;
+  // sender-key is said just before the sink is made. A microtask from it runs after the claim's
+  // synchronous part and before the sink's file open resolves, so host-gone lands in that window.
+  const h = await start((event) => {
+    if (event.type === "sender-key") {
+      queueMicrotask(() => {
+        gone = !h.events.some((e) => e.type === "offer");
+        h.receive({ t: "host-gone" });
+      });
+    }
+  });
   const paired = await pair(h);
   const before = joins(h).length;
   const { sending } = send(paired, new File(["hello there"], "report.txt"));
-  // The file exists as soon as its sink is opened, which is before the offer is reported.
-  let gone = false;
-  while (!existsSync(join(dir, "report.txt"))) {
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  if (!h.events.some((e) => e.type === "offer")) {
-    gone = true;
-    h.receive({ t: "host-gone" });
-  }
   assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
   await sending;
   assert.ok(gone, "host-gone arrived before the offer");
