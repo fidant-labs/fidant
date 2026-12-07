@@ -59,12 +59,13 @@ function bytes(text: string): number {
 /**
  * Claims a new file for `name` (the sender's, made safe here) in `dir` and
  * returns the sink that writes it and its path. The file is 0600 and created
- * empty; abort() closes and removes it, close() keeps it.
+ * empty; abort() closes and removes it, close() keeps it. discard() removes it even
+ * after close(), for a run that ends unsaved after the file was complete.
  */
 export async function createFileSink(
   dir: string,
   name: string,
-): Promise<{ sink: Sink; path: string }> {
+): Promise<{ sink: Sink; path: string; discard: () => Promise<void> }> {
   const folder = resolve(dir);
   const safe = safeName(name);
   for (let n = 0; n <= MAX_SUFFIX; n++) {
@@ -82,16 +83,16 @@ export async function createFileSink(
       }
       throw error;
     }
-    return { sink: fileSink(handle, path), path };
+    return { ...fileSink(handle, path), path };
   }
   throw new Error(`no free file name after (${MAX_SUFFIX})`);
 }
 
-function fileSink(handle: FileHandle, path: string): Sink {
+function fileSink(handle: FileHandle, path: string): { sink: Sink; discard: () => Promise<void> } {
   let state: "open" | "closed" | "aborted" = "open";
   // A second abort waits for the first one's removal, so whoever awaits it knows the file is gone.
   let removed: Promise<void> | undefined;
-  return {
+  const sink: Sink = {
     async write(chunk) {
       if (state !== "open") {
         throw new Error("sink is closed");
@@ -122,4 +123,13 @@ function fileSink(handle: FileHandle, path: string): Sink {
       return removed;
     },
   };
+  const discard = () => {
+    if (state !== "closed") {
+      return sink.abort();
+    }
+    state = "aborted";
+    removed ??= unlink(path).catch(() => {});
+    return removed;
+  };
+  return { sink, discard };
 }

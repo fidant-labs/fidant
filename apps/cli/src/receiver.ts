@@ -24,12 +24,7 @@ import { encodeBase64url } from "@fidant/transfer/base64url";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES } from "@fidant/transfer/link";
 import { createRecipientPeer, type Peer } from "@fidant/transfer/peer";
-import {
-  type FileOffer,
-  ReceiveError,
-  receiveFile,
-  type Sink,
-} from "@fidant/transfer/receive-file";
+import { type FileOffer, ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
 import {
   errorProblem,
   hostGoneAction,
@@ -169,10 +164,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
   /** Receives and sink claims under way: done waits for them, so no partial file outlives it. */
   const settling: Promise<unknown>[] = [];
   /**
-   * Every sink claimed, aborted once the run ends: receiveFile drops a sink that comes after its
-   * end without waiting for the file's removal. Aborting a closed (saved) sink does nothing.
+   * Every file claimed, removed once the run ends unsaved: receiveFile drops a sink that comes
+   * after its end without waiting for the file's removal, and closes the sink before RECEIPT,
+   * so a run that loses the sender then still holds a complete file.
    */
-  const sinks: Sink[] = [];
+  const discards: (() => Promise<void>)[] = [];
   let resolveDone: (end: ReceiverEnd) => void = () => {};
   const done = new Promise<ReceiverEnd>((resolve) => {
     resolveDone = resolve;
@@ -206,7 +202,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
     clearTimeout(startTimer);
     const closing = current ? release(current, linger) : Promise.resolve();
     void Promise.all([closing, ...settling])
-      .then(() => Promise.all(sinks.map((sink) => sink.abort().catch(() => {}))))
+      .then(() =>
+        result.type === "saved"
+          ? []
+          : Promise.all(discards.map((discard) => discard().catch(() => {}))),
+      )
       .then(() => resolveDone(result));
   };
   const error = (problem: ReceiverProblem) => end({ type: "error", problem });
@@ -299,7 +299,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             cause,
           });
         }
-        sinks.push(made.sink);
+        discards.push(made.discard);
         path = made.path;
         onEvent({ type: "offer", name: offer.name, size: offer.size, from: offer.from });
         return made.sink;
