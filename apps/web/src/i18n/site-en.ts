@@ -271,7 +271,7 @@ export const en = {
     send: "Send a file – Fidant",
     secret: "Share a secret – Fidant",
     receive: "Receive – Fidant",
-    ask: "Ask for a file – Fidant",
+    request: "Ask for a file – Fidant",
     privacy: "Privacy – Fidant",
     how: "How it works – Fidant",
     about: "About – Fidant",
@@ -296,7 +296,7 @@ export const en = {
     send: "A file transfer is still open in this tab.",
     secret: "A secret is still being shared from this tab.",
     receive: "A transfer to you is still open in this tab.",
-    ask: "A request for a file is still open in this tab.",
+    request: "A request for a file is still open in this tab.",
     back: "Go back to it",
   },
   menu: {
@@ -484,7 +484,7 @@ export const en = {
       taken: "That name is already on the list.",
     },
     /** Answering a request link from someone's Ask for a file page (decision 0063). */
-    answer: {
+    submit: {
       label: "Answer a request link",
       hint: (kind: Kind) =>
         `Did someone ask you for a file with a request link? Paste it here, and ${items[kind].the} goes straight to their page. There is no link for you to pass on.`,
@@ -809,7 +809,7 @@ export const en = {
     },
   },
   /** The Ask for a file page, which makes a request link and waits on it for a sender (decision 0063). */
-  ask: {
+  request: {
     title: "Ask for a file",
     lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Whoever has the link answers it with fidant answer, or by pasting it into the send page's Answer a request link field. When a sender answers the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
     linkLabel: "Your request link",

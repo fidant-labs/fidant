@@ -90,7 +90,7 @@ type Cue = { kind: "file"; name: string; size: number } | { kind: "links" } | nu
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
-type RequestError = keyof Messages["send"]["answer"]["error"] | "";
+type RequestError = keyof Messages["send"]["submit"]["error"] | "";
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
@@ -711,12 +711,12 @@ export function SendPage({
     const listed = senderRef.current.recipients;
     const names = new Set(listed.map((r) => r.name));
     let n = 1;
-    while (names.has(t.send.answer.name(n))) {
+    while (names.has(t.send.submit.name(n))) {
       n += 1;
     }
     const { linkId } = answer.link;
     const controller = controllerRef.current;
-    controller?.add(t.send.answer.name(n), { request: answer });
+    controller?.add(t.send.submit.name(n), { request: answer });
     // Refused if the list filled up, or took the same request, while the key pair was made. The
     // recipient that holds this answer's key is the one the page sends, so only it gets a fingerprint.
     if (!controller || findRecipient(controller.state(), linkId)?.jobKey !== answer.jobKey) {
@@ -1414,7 +1414,7 @@ export function SendPage({
           {!forChat && (
             <form class={`mt-6 ${formRows}`} onSubmit={onSubmitRequest} noValidate>
               <div class={`basis-full ${field}`}>
-                <Label htmlFor={id("request-link")}>{t.send.answer.label}</Label>
+                <Label htmlFor={id("request-link")}>{t.send.submit.label}</Label>
                 <Input
                   id={id("request-link")}
                   name="request"
@@ -1432,16 +1432,16 @@ export function SendPage({
                 />
                 {requestError && (
                   <p id={id("request-error")} class={fieldError}>
-                    {t.send.answer.error[requestError]}
+                    {t.send.submit.error[requestError]}
                   </p>
                 )}
                 <p id={id("request-hint")} class={`m-0 ${hint}`}>
-                  {t.send.answer.hint(text ? "secret" : "file")}
+                  {t.send.submit.hint(text ? "secret" : "file")}
                 </p>
               </div>
               <div class="flex basis-full flex-wrap gap-2">
                 <Button type="submit" variant="outline" disabled={!file || full}>
-                  {t.send.answer.submit}
+                  {t.send.submit.submit}
                 </Button>
               </div>
             </form>

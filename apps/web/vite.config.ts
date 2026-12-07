@@ -141,7 +141,7 @@ export default defineConfig({
                 : path.startsWith("/how")
                   ? ["how/HowPage.tsx"]
                   : path === "/a"
-                    ? ["ask/AskPage.tsx"]
+                    ? ["request/RequestPage.tsx"]
                     : [];
               const text = [
                 `i18n/site-${lang}.ts`,

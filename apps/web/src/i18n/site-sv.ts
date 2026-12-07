@@ -226,7 +226,7 @@ export const sv: Messages = {
     send: "Skicka en fil – Fidant",
     secret: "Dela en hemlighet – Fidant",
     receive: "Ta emot – Fidant",
-    ask: "Be om en fil – Fidant",
+    request: "Be om en fil – Fidant",
     privacy: "Integritet – Fidant",
     how: "Så fungerar det – Fidant",
     about: "Om Fidant – Fidant",
@@ -251,7 +251,7 @@ export const sv: Messages = {
     send: "En filöverföring är fortfarande öppen i den här fliken.",
     secret: "En hemlighet delas fortfarande från den här fliken.",
     receive: "En överföring till dig är fortfarande öppen i den här fliken.",
-    ask: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
+    request: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
     back: "Gå tillbaka",
   },
   menu: {
@@ -442,7 +442,7 @@ export const sv: Messages = {
       taken: "Det namnet finns redan på listan.",
     },
     /** Svar på en förfrågningslänk från någons sida Be om en fil (beslut 0063). */
-    answer: {
+    submit: {
       label: "Svara på en förfrågningslänk",
       hint: (kind: Kind) =>
         `Har någon bett dig om en fil med en förfrågningslänk? Klistra in den här, så går ${items[kind].the} direkt till deras sida. Du får ingen länk att skicka vidare.`,
@@ -759,7 +759,7 @@ export const sv: Messages = {
     },
   },
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
-  ask: {
+  request: {
     title: "Be om en fil",
     lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken svarar på den med fidant answer, eller klistrar in den i fältet Svara på en förfrågningslänk på skicka-sidan. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",

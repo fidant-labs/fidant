@@ -43,7 +43,7 @@ const PREVIEW_REQUEST: Request = {
   url: `https://fidant.se/a/preview#${"B".repeat(87)}`,
 };
 
-export function AskPage({
+export function RequestPage({
   onStatus,
   shown,
   preview,
@@ -59,7 +59,7 @@ export function AskPage({
   preview?: ReceivePreview | undefined;
 }) {
   const { t } = useI18n();
-  const a = t.ask;
+  const a = t.request;
   const id = useId();
   // Counts requests, so a new one remounts the receive page and a late one is dropped.
   const [count, setCount] = useState(0);

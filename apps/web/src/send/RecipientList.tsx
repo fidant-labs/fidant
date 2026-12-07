@@ -509,10 +509,10 @@ function RecipientRow({
               An answered request shows its key fingerprint there instead. */}
           {answers ? (
             <p class="mt-1 mb-0 text-[0.85rem] text-muted-foreground">
-              {t.send.answer.fingerprint}{" "}
+              {t.send.submit.fingerprint}{" "}
               <span class="font-mono text-foreground select-all wrap-anywhere">{fingerprint}</span>
               <br />
-              {t.send.answer.fingerprintHint}
+              {t.send.submit.fingerprintHint}
             </p>
           ) : (
             !unmarked(recipient) &&

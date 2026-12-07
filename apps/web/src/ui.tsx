@@ -155,7 +155,7 @@ export type Route =
   | "privacy"
   | "how"
   | "receive"
-  | "ask"
+  | "request"
   | "about"
   | "terms"
   | "security"
@@ -454,10 +454,7 @@ export function Header({
           <ul class="flex items-center gap-0.5 sm:gap-1">
             {MENU.map(([section, href]) => {
               // Send covers both modes of the send page.
-              const here =
-                section === current ||
-                (section === "send" && current === "secret") ||
-                (section === "request" && current === "ask");
+              const here = section === current || (section === "send" && current === "secret");
               return (
                 // Below 26rem Privacy is only in the footer: all four fit at the phone size from 396 px in Swedish.
                 <li key={section} class={section === "privacy" ? "max-[26rem]:hidden" : undefined}>

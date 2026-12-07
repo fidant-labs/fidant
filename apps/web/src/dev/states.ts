@@ -20,7 +20,7 @@ import type { SendPreview } from "../send/SendPage.tsx";
 
 export type DevState = { group: string; name: string } & (
   | { page: "send" | "secret"; preview(): SendPreview }
-  | { page: "receive" | "ask"; preview(): ReceivePreview }
+  | { page: "receive" | "request"; preview(): ReceivePreview }
 );
 
 const MB = 1_000_000;
@@ -160,7 +160,7 @@ const receive = (group: string, name: string, preview: ReceivePreview): DevState
 const ask = (name: string, preview: ReceivePreview): DevState => ({
   group: "Ask for a file",
   name,
-  page: "ask",
+  page: "request",
   preview: () => preview,
 });
 

@@ -37,7 +37,7 @@ const HREF: Record<DevState["page"], string> = {
   send: "/send",
   secret: SECRET_HREF,
   receive: "/r/dev",
-  ask: "/a",
+  request: "/a",
 };
 
 /** Session storage keeps the pick over a reload, which is how the dev server applies an edit. */
@@ -68,7 +68,7 @@ function shownPage(): DevState["page"] | undefined {
     return "receive";
   }
   if (path === "/a") {
-    return "ask";
+    return "request";
   }
   if (path === "/send/secret") {
     return "secret";
