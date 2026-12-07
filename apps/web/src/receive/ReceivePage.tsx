@@ -391,7 +391,7 @@ const STARTING_RETRY_MS = 1000;
 const BUSY_RETRY_MS = 5000;
 
 /**
- * A request this page waits on (decisions 0063 and 0074), from the Ask for a file page, which
+ * A request this page waits on (decisions 0063 and 0074), from the Request a file page, which
  * owns the request, the pin on its sender's key and the fingerprint field. Without it, the page
  * opens the recipient link in the address bar.
  */
@@ -439,7 +439,7 @@ export function ReceivePage({
   holdFile?: boolean;
 }) {
   const { t, lang } = useI18n();
-  // On a request, the Ask for a file page's title is the page's h1, so each step's heading is an h2 under it.
+  // On a request, the Request a file page's title is the page's h1, so each step's heading is an h2 under it.
   const Heading = request ? "h2" : "h1";
   const headingClass = request ? subHeading : "";
   const problemFor = (view: { problem: ProblemKey; text?: boolean }): ProblemText => {

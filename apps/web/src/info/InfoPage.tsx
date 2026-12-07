@@ -51,7 +51,7 @@ export function TextSections({
   return sections.map(({ heading, body, link }, i) => {
     const icon = withAppIcons && link ? appIcon(link[1], "size-7 shrink-0") : null;
     return (
-      <section key={heading} id={sectionId(i)} class="mt-10 scroll-mt-20">
+      <section key={heading} id={sectionId(i)} class="mt-10 scroll-mt-4">
         <h2 class={cn("mb-3 text-[1.25rem] font-bold", icon && "flex items-center gap-3")}>
           {icon}
           {heading}

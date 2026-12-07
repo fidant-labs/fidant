@@ -158,8 +158,10 @@ const traces: TraceTexts = {
     relayCredentials: () => "Inloggningsuppgifter till reläet, från vår server.",
     browserToken: ({ link }) =>
       `Ett slumpmässigt värde från vår server för den här sidans plats i överföringen på länk-ID ${id(link)}, i minnet.`,
-    addressBar: () =>
-      "Länken, med den del som låser upp den, i adressfältet och webbläsarens historik.",
+    addressBar: ({ request }) =>
+      request
+        ? "Förfrågningslänken, med mottagarens publika nyckel, i adressfältet och webbläsarens historik. Den innehåller ingen hemlighet."
+        : "Länken, med den del som låser upp den, i adressfältet och webbläsarens historik.",
     received: ({ secret }) =>
       secret ? "Hemligheten, i den här sidans minne." : "Filen, där du sparade den.",
     newTransfer: () => "En ny överföring börjar här.",
@@ -226,7 +228,8 @@ export const sv: Messages = {
     send: "Skicka en fil – Fidant",
     secret: "Dela en hemlighet – Fidant",
     receive: "Ta emot – Fidant",
-    ask: "Be om en fil – Fidant",
+    request: "Be om en fil – Fidant",
+    submit: "Skicka in en fil – Fidant",
     privacy: "Integritet – Fidant",
     how: "Så fungerar det – Fidant",
     about: "Om Fidant – Fidant",
@@ -251,7 +254,8 @@ export const sv: Messages = {
     send: "En filöverföring är fortfarande öppen i den här fliken.",
     secret: "En hemlighet delas fortfarande från den här fliken.",
     receive: "En överföring till dig är fortfarande öppen i den här fliken.",
-    ask: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
+    request: "En förfrågan om en fil är fortfarande öppen i den här fliken.",
+    submit: "Det du skickar in är fortfarande på väg från den här fliken.",
     back: "Gå tillbaka",
   },
   menu: {
@@ -260,6 +264,7 @@ export const sv: Messages = {
     themes: { system: "System", light: "Ljust", dark: "Mörkt" },
     label: "Huvudmeny",
     send: "Skicka",
+    request: "Be om",
     secret: "Dela en hemlighet",
     how: "Så fungerar det",
     privacy: "Integritet",
@@ -354,7 +359,7 @@ export const sv: Messages = {
     continue: "Fortsätt",
     title: "Skicka en fil",
     lede: "Välj en fil och lägg sedan till varje person du vill skicka den till. Din fil går från den här webbläsaren till dem, krypterad, och laddas aldrig upp eller sparas på vägen.",
-    step: (n: number) => `Steg ${n} av 3`,
+    step: (n: number, of = 3) => `Steg ${n} av ${of}`,
     peopleHeading: "Lägg till mottagare",
     peopleLede:
       "Lägg till varje person du vill skicka till. Var och en får en egen länk, som fungerar en gång.",
@@ -440,12 +445,12 @@ export const sv: Messages = {
       missing: "Skriv ett namn.",
       taken: "Det namnet finns redan på listan.",
     },
-    /** Svar på en förfrågningslänk från någons sida Be om en fil (beslut 0063). */
-    answer: {
-      label: "Svara på en förfrågningslänk",
+    /** Att skicka in till en förfrågningslänk från någons sida Be om en fil (beslut 0063). */
+    submit: {
+      label: "Skicka in till en förfrågningslänk",
       hint: (kind: Kind) =>
         `Har någon bett dig om en fil med en förfrågningslänk? Klistra in den här, så går ${items[kind].the} direkt till deras sida. Du får ingen länk att skicka vidare.`,
-      submit: "Svara på förfrågan",
+      submit: "Skicka in",
       name: (n: number) => `Förfrågan ${n}`,
       fingerprint: "Nyckelns fingeravtryck:",
       fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
@@ -453,7 +458,7 @@ export const sv: Messages = {
         invalid:
           "Det där är ingen förfrågningslänk. Kopiera hela länken från sidan Be om en fil, även delen efter #.",
         origin:
-          "Den förfrågningslänken hör till en annan Fidant-webbplats. Svara på den på webbplatsen som gjorde den.",
+          "Den förfrågningslänken hör till en annan Fidant-webbplats. Skicka in till den på webbplatsen som gjorde den.",
         taken: "Den förfrågan finns redan på listan.",
       },
     },
@@ -744,23 +749,23 @@ export const sv: Messages = {
         body: "Det är inget fel på filen. Be avsändaren att ladda om sin Fidant-sida, eller uppgradera CLI:t (brew upgrade fidant, eller git pull i en utcheckning), och skicka en ny länk till dig.",
       },
       taken: {
-        title: "En annan avsändare svarade på förfrågan",
-        body: "Det var inte avsändaren som sidan först anslöt till, så den fick inget svar. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
+        title: "En annan avsändare anslöt till förfrågan",
+        body: "Det var inte avsändaren som sidan först anslöt till, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",
         body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Ladda om sidan senare för att försöka igen. Då görs en ny förfrågningslänk och den här slutar att fungera.",
       },
       badSender: {
-        title: "Avsändarens svar fungerade inte",
-        body: "Avsändaren skickade ingen nyckel som sidan kunde använda, så den fick inget svar och inget togs emot. Försök igen för att vänta på avsändaren, och säg till om det fortsätter att hända.",
+        title: "Avsändarens anslutning fungerade inte",
+        body: "Avsändaren skickade ingen nyckel som sidan kunde använda, så sidan släppte inte in den och inget togs emot. Försök igen för att vänta på avsändaren, och säg till om det fortsätter att hända.",
       },
     },
   },
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
-  ask: {
+  request: {
     title: "Be om en fil",
-    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken svarar på den med fidant answer, eller klistrar in den i fältet Svara på en förfrågningslänk på skicka-sidan. När en avsändare svarar på länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken skickar in till den med fidant submit, eller klistrar in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
@@ -774,7 +779,7 @@ export const sv: Messages = {
       label: "Nyckelns fingeravtryck (valfritt)",
       help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den.",
       results: {
-        "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare svarar.",
+        "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare ansluter.",
         incomplete:
           "Det är bara en del av fingeravtrycket. Ladda ner och Visa är avstängda tills hela finns här.",
         match:
@@ -785,6 +790,24 @@ export const sv: Messages = {
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
     askAgain: "Be om en fil till",
+  },
+  /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */
+  submit: {
+    title: { file: "Skicka in en fil", secret: "Skicka in en hemlighet" },
+    lede: (kind) =>
+      `Någon har bett dig om det här med en förfrågningslänk. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
+    script: "Från ett skript eller ett CI-jobb använder du",
+    cardName: "Förfrågan",
+    fromHint: "Visas för den som bad om det.",
+    submit: "Skicka in",
+    statusHeading: "Det du skickar in",
+    statusLede:
+      "Det går iväg så fort deras sida är ansluten. Håll fliken öppen tills det har kommit fram.",
+    locked: "Ta bort det nedan för att ändra vad du skickar in.",
+    broken: {
+      title: "Länken är trasig",
+      body: "En del av den kan saknas. Kontrollera att du kopierade hela länken, eller be om en ny förfrågningslänk.",
+    },
   },
   secret: {
     lede: "Klistra in ett lösenord, en API-nyckel eller en annan kort hemlighet. Den går från den här webbläsaren till dem du väljer, krypterad, och laddas aldrig upp eller sparas på vägen.",
@@ -876,6 +899,8 @@ export const sv: Messages = {
     receiveTitle: "Skickat till dig med Fidant",
     receiveDescription:
       "Öppna länken för att ta emot det. Det är krypterat hela vägen, och länken fungerar bara medan avsändaren är ansluten.",
+    submitTitle: "Någon ber dig om en fil",
+    submitDescription: "Skicka in den krypterad, direkt till deras öppna sida.",
   },
   about: {
     title: "Om Fidant",
@@ -994,7 +1019,7 @@ export const sv: Messages = {
         body: [
           "Den som får tag på en länk kan öppna filen. Skicka varje länk bara till personen den är avsedd för, på ett sätt du litar på.",
           "Avsändarens namn skrivs av avsändaren och kontrolleras inte.",
-          "På sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig. Sidan svarar den första avsändare som ansluter utan att fråga dig, så den avsändaren får veta din IP-adress och att sidan är öppen, vem den än är. En fientlig server kan ta den väntade avsändarens plats på samma sätt. Det valfria fingeravtrycket för nyckeln är det enda sättet att se om avsändaren är den du väntar dig. Ingen av dem kan läsa filen som den väntade avsändaren skickar.",
+          "På sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig. Sidan tar emot den första avsändare som ansluter, utan att fråga dig, så den avsändaren får veta din IP-adress och att sidan är öppen, vem den än är. En fientlig server kan ta den väntade avsändarens plats på samma sätt. Det valfria fingeravtrycket för nyckeln är det enda sättet att se om avsändaren är den du väntar dig. Ingen av dem kan läsa filen som den väntade avsändaren skickar.",
           "De två webbläsarna ser varandras IP-adress, precis som i ett videosamtal. Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser båda IP-adresserna och kan oftast se att de hör ihop, även när filen går direkt. När filen går via reläet ser det också ungefär hur stor filen är.",
           "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
           "En dator som redan är kapad kan läsa filen innan den krypteras eller efter att den låsts upp.",
@@ -1160,7 +1185,7 @@ export const sv: Messages = {
       ],
       [
         "Ett länk-ID",
-        "Varje länk har ett slumpmässigt ID, som ett nummer på en kölapp, så att rätt två webbläsare kan hitta varandra. Det kan inte låsa upp något. Adressen till mottagarens sida innehåller det, så CDN:et ser det också. Vår server glömmer det inom en minut efter att avsändarens sida har stängts, eller, för en förfrågningslänk från sidan Be om en fil, när sidan som väntar på den stängs, förutom de första tecknen i våra loggrader. CloudFronts rapporter över varje dags mest hämtade sidadresser kan ta med det i 60 dagar.",
+        "Varje länk har ett slumpmässigt ID, som ett nummer på en kölapp, så att rätt två webbläsare kan hitta varandra. Det kan inte låsa upp något. Adressen till mottagarens sida innehåller det, och det gör även adressen till sidan där en avsändare öppnar en förfrågningslänk, så CDN:et ser det också. Vår server glömmer det inom en minut efter att avsändarens sida har stängts, eller, för en förfrågningslänk från sidan Be om en fil, när sidan som väntar på den stängs, förutom de första tecknen i våra loggrader. CloudFronts rapporter över varje dags mest hämtade sidadresser kan ta med det i 60 dagar.",
       ],
       [
         "Uppkopplingsmeddelanden",
@@ -1207,7 +1232,7 @@ export const sv: Messages = {
       "Den som har länken kan öppna filen. Skicka varje länk bara till personen den är avsedd för.",
       "Om du ber om en fil på sidan Be om en fil kan den som har din förfrågningslänk skicka en egen fil till dig, och den första avsändare som ansluter får veta din IP-adress och att din sida är öppen, vem den än är.",
       "Din webbläsare kör den kod vi levererar, från vår lagring hos AWS via dess CDN. Vi kan ändra den koden, och det kan även AWS, de automatiska jobb som släpper vår kod och sätter upp våra AWS-tjänster, och GitHub, som kör de jobben. Annan kod skulle kunna läsa filer, och hoppa över kontrollnumret. Koden är offentlig, men webbläsare kan ännu inte kontrollera att det de fick stämmer med den.",
-      "Den andra webbläsaren ser din IP-adress, precis som i ett videosamtal. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida. Så vår server får veta vem som skickar till vem, men inte vad.",
+      "Den andra webbläsaren ser din IP-adress, precis som i ett videosamtal. Vår server ser båda IP-adresserna, vilken mottagare som ansluter till vilken avsändare och när, och hur många mottagare en avsändare har. AWS:s lastbalanserare framför vår server ser allt detta också, eftersom den dekrypterar anslutningen. CDN:et ser vilka sidor varje IP-adress hämtar, även länk-ID:t i adressen till en mottagares sida eller till en förfrågningslänks sida. Så vår server får veta vem som skickar till vem, men inte vad.",
       "Varje webbläsare frågar vårt relä om sin offentliga adress, så reläet ser varje IP-adress och kan oftast se vilka två som hör ihop. Nätverken på vägen, och vårt relä när filen går via det, ser båda IP-adresserna, när överföringen sker och ungefär hur stor filen är.",
     ],
     limitsLink: ["Varje risk, och vad Fidant gör åt den", "/how/risks"] as readonly [

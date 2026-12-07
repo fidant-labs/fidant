@@ -12,7 +12,7 @@ await Promise.all(
   (["en", "sv"] as const).flatMap((lang) => [loadLanguage(lang), loadTechnical(lang)]),
 );
 await Promise.all(
-  (["send", "receive", "how", "ask"] as const).map((route) => loadRoute(route, "en")),
+  (["send", "receive", "how", "request"] as const).map((route) => loadRoute(route, "en")),
 );
 
 /** Every public page, by its English path. */
@@ -38,7 +38,7 @@ export const PAGES: readonly string[] = [
   "/apps/slack",
   SLACK_INSTALLED_PAGE,
   SLACK_NOT_INSTALLED_PAGE,
-  "/a",
+  "/request",
 ];
 
 /** Any path no page has: it renders the not-found page. */

@@ -140,8 +140,8 @@ export default defineConfig({
                 ? ["send/SendPage.tsx"]
                 : path.startsWith("/how")
                   ? ["how/HowPage.tsx"]
-                  : path === "/a"
-                    ? ["ask/AskPage.tsx"]
+                  : path === "/request"
+                    ? ["request/RequestPage.tsx"]
                     : [];
               const text = [
                 `i18n/site-${lang}.ts`,
@@ -194,6 +194,18 @@ export default defineConfig({
                 ogTitle: t.preview.receiveTitle,
                 image: "preview-receive.png",
                 preload: preload("receive/ReceivePage.tsx"),
+              }),
+            );
+            // A request link's page, /s/<link ID>: the send page in request mode.
+            emit(
+              `index.submit.${lang}.html`,
+              pageHtml(shell, {
+                lang,
+                title: t.tabTitles.submit,
+                description: t.preview.submitDescription,
+                ogTitle: t.preview.submitTitle,
+                image: "preview.png",
+                preload: preload("send/SendPage.tsx"),
               }),
             );
           }

@@ -8,7 +8,8 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
     "/send/file": "Choose a file and who gets it. It goes to them encrypted and is never uploaded.",
     "/send/secret":
       "Send a password or an API key, encrypted, to the people you choose. Nothing is uploaded.",
-    "/a": "Make a link that asks someone to send you a file, such as a CI job, straight to this tab.",
+    "/request":
+      "Make a link that asks someone to send you a file, such as a CI job, straight to this tab.",
     "/how":
       "Send a file or a secret straight to the person you choose, encrypted the whole way. Nothing is uploaded.",
     "/how/overview": "What happens to your file, step by step, from your browser to theirs.",
@@ -74,7 +75,8 @@ export const SHARE_LINES: Readonly<Record<Lang, Readonly<Record<string, string>>
       "Välj en fil och vem som får den. Den går krypterad till dem och laddas aldrig upp.",
     "/send/secret":
       "Skicka ett lösenord eller en API-nyckel krypterat till dem du väljer. Inget laddas upp.",
-    "/a": "Gör en länk som ber någon, till exempel ett CI-jobb, skicka en fil direkt till den här fliken.",
+    "/request":
+      "Gör en länk som ber någon, till exempel ett CI-jobb, skicka en fil direkt till den här fliken.",
     "/how":
       "Skicka en fil eller en hemlighet direkt till den du väljer, krypterad hela vägen. Inget laddas upp.",
     "/how/overview": "Vad som händer med din fil, steg för steg, från din webbläsare till deras.",

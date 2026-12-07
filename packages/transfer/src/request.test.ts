@@ -6,12 +6,12 @@ import { decodeBase64url, encodeBase64url } from "./base64url.ts";
 import { deriveSignalKey, openSignal, sealSignal } from "./keys.ts";
 import { createLinkId, isSecret } from "./link.ts";
 import {
-  answerRequest,
   createRequest,
   createRequestKeyPair,
   deriveRequestSecret,
   encodePublicKey,
   FINGERPRINT_LENGTH,
+  joinRequest,
   keyFingerprint,
   normalizeFingerprint,
   PUBLIC_KEY_BYTES,
@@ -71,7 +71,7 @@ test("createRequest makes a link ID, a non-extractable key pair and the request 
   assert.equal(raw?.length, PUBLIC_KEY_BYTES);
   assert.equal(raw?.[0], 0x04);
   assert.equal(request.publicKey, await encodePublicKey(request.keys));
-  assert.equal(request.url, `${ORIGIN}/a/${request.linkId}#${request.publicKey}`);
+  assert.equal(request.url, `${ORIGIN}/s/${request.linkId}#${request.publicKey}`);
 
   const { privateKey } = request.keys;
   assert.equal(privateKey.extractable, false);
@@ -91,7 +91,7 @@ test("parseRequestLocation reads back a created request link", async () => {
   const expected = { linkId: request.linkId, publicKey: request.publicKey };
   assert.deepEqual(parseRequestLocation(url), expected);
   assert.deepEqual(
-    parseRequestLocation({ pathname: `/a/${request.linkId}/`, hash: url.hash }),
+    parseRequestLocation({ pathname: `/s/${request.linkId}/`, hash: url.hash }),
     expected,
   );
 });
@@ -105,20 +105,22 @@ test("parseRequestLocation refuses anything that is not a request link", async (
   const hash = `#${publicKey}`;
   for (const [pathname, fragment] of [
     [`/r/${linkId}`, hash],
-    [`/a/${linkId}A`, hash],
-    [`/a/${"B".repeat(22)}`, hash],
-    [`/a/${linkId}/x`, hash],
-    [`/a/`, hash],
-    [`/a/${linkId}`, ""],
-    [`/a/${linkId}`, "#"],
-    [`/a/${linkId}`, publicKey],
-    [`/a/${linkId}`, `#${publicKey.slice(1)}`],
-    [`/a/${linkId}`, `#${publicKey}A`],
-    [`/a/${linkId}`, `#${publicKey}=`],
-    [`/a/${linkId}`, `#${encodeBase64url(compressed)}`],
-    [`/a/${linkId}`, `#${encodeBase64url(notUncompressed)}`],
-    [`/a/${linkId}`, `#${publicKey.slice(0, 40)}+${publicKey.slice(41)}`],
-    [`/a/${linkId}`, `#${publicKey.slice(0, 40)}/${publicKey.slice(41)}`],
+    // The old request path, before FID-677.
+    [`/a/${linkId}`, hash],
+    [`/s/${linkId}A`, hash],
+    [`/s/${"B".repeat(22)}`, hash],
+    [`/s/${linkId}/x`, hash],
+    [`/s/`, hash],
+    [`/s/${linkId}`, ""],
+    [`/s/${linkId}`, "#"],
+    [`/s/${linkId}`, publicKey],
+    [`/s/${linkId}`, `#${publicKey.slice(1)}`],
+    [`/s/${linkId}`, `#${publicKey}A`],
+    [`/s/${linkId}`, `#${publicKey}=`],
+    [`/s/${linkId}`, `#${encodeBase64url(compressed)}`],
+    [`/s/${linkId}`, `#${encodeBase64url(notUncompressed)}`],
+    [`/s/${linkId}`, `#${publicKey.slice(0, 40)}+${publicKey.slice(41)}`],
+    [`/s/${linkId}`, `#${publicKey.slice(0, 40)}/${publicKey.slice(41)}`],
   ] as const) {
     assert.equal(
       parseRequestLocation({ pathname, hash: fragment }),
@@ -314,28 +316,29 @@ test("parseRequestLink reads a request link with its origin and refuses anything
   const local = await createRequest("https://127.0.0.1:8443");
   assert.equal(parseRequestLink(local.url)?.origin, "https://127.0.0.1:8443");
 
-  const path = `/a/${request.linkId}#${request.publicKey}`;
+  const path = `/s/${request.linkId}#${request.publicKey}`;
   for (const text of [
     "",
     "not a link",
     path,
     `${ORIGIN}/r/${request.linkId}#${request.publicKey}`,
-    `${ORIGIN}/a/${request.linkId}`,
-    `${ORIGIN}/a/${request.linkId}#${request.publicKey.slice(1)}`,
-    `${ORIGIN}/a/${request.linkId}?x=1#${request.publicKey}`,
+    `${ORIGIN}/a/${request.linkId}#${request.publicKey}`,
+    `${ORIGIN}/s/${request.linkId}`,
+    `${ORIGIN}/s/${request.linkId}#${request.publicKey.slice(1)}`,
+    `${ORIGIN}/s/${request.linkId}?x=1#${request.publicKey}`,
     `https://user@fidant.se${path}`,
     `ftp://fidant.se${path}`,
-    `${ORIGIN}/a/${request.linkId} #${request.publicKey}`,
+    `${ORIGIN}/s/${request.linkId} #${request.publicKey}`,
   ]) {
     assert.equal(parseRequestLink(text), undefined, text);
   }
 });
 
-test("answerRequest derives the secret the page derives and fingerprints its own key", async () => {
+test("joinRequest derives the secret the page derives and fingerprints its own key", async () => {
   const request = await createRequest(ORIGIN);
   const parsed = parseRequestLink(request.url);
   assert.ok(parsed);
-  const answer = await answerRequest(parsed);
+  const answer = await joinRequest(parsed);
   assert.equal(answer.link.linkId, request.linkId);
   assert.equal(answer.link.url, request.url);
   assert.ok(isSecret(answer.link.secret));
@@ -347,12 +350,12 @@ test("answerRequest derives the secret the page derives and fingerprints its own
     await deriveRequestSecret(request.keys, "recipient", request.linkId, answer.jobKey),
   );
   // A new answer is a new key pair.
-  assert.notEqual((await answerRequest(parsed)).jobKey, answer.jobKey);
+  assert.notEqual((await joinRequest(parsed)).jobKey, answer.jobKey);
 });
 
 test("sendJobKey sends the raw job key, unsealed, as one relay for the link", async () => {
   const request = await createRequest(ORIGIN);
-  const answer = await answerRequest({ ...request, origin: ORIGIN });
+  const answer = await joinRequest({ ...request, origin: ORIGIN });
   const sent: unknown[] = [];
   const result = sendJobKey(
     { send: (message) => sent.push(message) > 0 },

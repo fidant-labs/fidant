@@ -105,6 +105,7 @@ test("pathLanguage reads the language from the path", () => {
     ["/sv/om", "sv"],
     ["/sv/security", "sv"],
     ["/r/abc", undefined],
+    ["/s/abc", undefined],
   ] as const) {
     assert.equal(pathLanguage(path), lang, path);
   }

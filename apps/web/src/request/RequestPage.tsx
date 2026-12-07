@@ -1,4 +1,4 @@
-// The Ask for a file page (decisions 0063 and 0074): it makes a request, shows its link, and waits
+// The Request a file page (decisions 0063 and 0074): it makes a request, shows its link, and waits
 // on it for a sender with the receive page, which it holds in its own column.
 //
 // - The request is made once the page is mounted, never during prerender: a fresh link ID and a
@@ -40,10 +40,10 @@ const PREVIEW_REQUEST: Request = {
   linkId: "preview",
   keys: {} as CryptoKeyPair,
   publicKey: "",
-  url: `https://fidant.se/a/preview#${"B".repeat(87)}`,
+  url: `https://fidant.se/s/preview#${"B".repeat(87)}`,
 };
 
-export function AskPage({
+export function RequestPage({
   onStatus,
   shown,
   preview,
@@ -59,7 +59,7 @@ export function AskPage({
   preview?: ReceivePreview | undefined;
 }) {
   const { t } = useI18n();
-  const a = t.ask;
+  const a = t.request;
   const id = useId();
   // Counts requests, so a new one remounts the receive page and a late one is dropped.
   const [count, setCount] = useState(0);

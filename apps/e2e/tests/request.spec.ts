@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createRequest } from "@fidant/transfer/request";
 import type { Page } from "@playwright/test";
 import {
   type Cli,
@@ -11,12 +12,23 @@ import {
   needsCliAfter,
   startCli,
 } from "../src/cli.ts";
-import { delivered, expect, makeName, type Observed, recipientRow } from "../src/fixtures.ts";
+import {
+  choose,
+  delivered,
+  expect,
+  test as harness,
+  makeName,
+  type Observed,
+  openTraces,
+  recipientRow,
+} from "../src/fixtures.ts";
+import { base32Token } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
-// The Ask for a file page at /a (decisions 0063, 0074 and 0084) and the senders that answer it:
-// the real CLI, `fidant --answer` (FID-645) and the send page's "Answer a request link" field.
+// The Request a file page at /request (decisions 0063, 0074 and 0084) and the senders that submit to it:
+// the real CLI, `fidant submit` (FID-645), the send page's "Submit to a request link" field and
+// the request link's own page, /s/<link ID>, which is the send page in request mode.
 // The CLI is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
 // front of the stack (decision 0049): its floor check and every signaling frame both ways are
 // recorded, leak-checked and shape-checked, and its stdout and stderr are scanned in memory once
@@ -54,9 +66,9 @@ async function socketsClosed(observed: (name: string) => Observed): Promise<bool
 
 /** Opens /a and returns the request link it shows, once it has made one. */
 async function ask(page: Page): Promise<string> {
-  await page.goto("/a");
+  await page.goto("/request");
   const shown = page.getByRole("status", { name: "Your request link" });
-  await expect(shown).toHaveText(/^https:\/\/.+\/a\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
+  await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
   await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
   return (await shown.textContent()) ?? "";
 }
@@ -93,9 +105,9 @@ function fingerprintOf(cli: Cli): Promise<string> {
   });
 }
 
-test.describe("answering a request with the CLI", () => {
-  // --answer is new after 0.2.0, the newest release without it (decision 0076).
-  needsCliAfter("0.2.0");
+test.describe("submitting to a request with the CLI", () => {
+  // fidant submit is new after 0.5.0, the newest release without it (decision 0076).
+  needsCliAfter("0.5.0");
 
   /** The CLIs a test started and the names it passed, for the scan once each has exited. */
   const started: { cli: Cli; names: string[] }[] = [];
@@ -113,8 +125,8 @@ test.describe("answering a request with the CLI", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  /** Starts `fidant --answer <link at origin> --from <from> <file>` through the proxy at `origin`. */
-  async function answer(
+  /** Starts `fidant submit <link at origin> --from <from> <file>` through the proxy at `origin`. */
+  async function submit(
     proxy: { origin: string; cert: string },
     link: string,
     file: { name: string; bytes: Uint8Array },
@@ -125,13 +137,13 @@ test.describe("answering a request with the CLI", () => {
     const { pathname, hash } = new URL(link);
     const cli = startCli(proxy.origin, proxy.cert, path, {
       yes: false,
-      args: ["--answer", new URL(pathname + hash, proxy.origin).href, "--from", from],
+      args: ["submit", new URL(pathname + hash, proxy.origin).href, "--from", from],
     });
     started.push({ cli, names: [from] });
     return { cli, fingerprint: fingerprintOf(cli) };
   }
 
-  test("fidant --answer sends a file to the Ask for a file page", async ({
+  test("fidant submit sends a file to the Request a file page", async ({
     demo,
     leaks,
     canary,
@@ -147,7 +159,7 @@ test.describe("answering a request with the CLI", () => {
     await expect(result(page, NO_SENDER)).toBeVisible();
 
     const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
-    const job = await answer(proxy, link, file, from);
+    const job = await submit(proxy, link, file, from);
     const shown = await job.fingerprint;
 
     // The offer names the CLI's typed name, marked as not verified.
@@ -173,7 +185,7 @@ test.describe("answering a request with the CLI", () => {
     expect(ended.stdout, "nothing on stdout").toBe("");
 
     // The request is used: the page closed its socket, and offers a new request instead.
-    await expect(page.getByRole("button", { name: "Ask for another file" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Request another file" })).toBeVisible();
     await expect.poll(() => socketsClosed(observed)).toBe(true);
 
     await expect.poll(async () => closed(await observed("cli").records(), proxy.origin)).toBe(true);
@@ -219,7 +231,7 @@ test.describe("answering a request with the CLI", () => {
 
     // CLI A is offered; its fingerprint matching shows the page pinned its key.
     const proxyA = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
-    const a = await answer(proxyA, link, file, from);
+    const a = await submit(proxyA, link, file, from);
     const fingerprintA = await a.fingerprint;
     await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
     await fingerprint(page).fill(fingerprintA);
@@ -233,11 +245,11 @@ test.describe("answering a request with the CLI", () => {
     const proxyB = await recordingProxy("cli-b", {
       sends: ["host", "relay", "refuse", "path"],
     });
-    const b = await answer(proxyB, link, file, from);
+    const b = await submit(proxyB, link, file, from);
     const fingerprintB = await b.fingerprint;
     expect(fingerprintB).not.toBe(fingerprintA);
     await expect(
-      page.getByRole("heading", { name: "Another sender answered this request" }),
+      page.getByRole("heading", { name: "Another sender connected to this request" }),
     ).toBeVisible();
     const receivedByB = async () =>
       framesOf(await observed("cli-b").records(), proxyB.origin, "frame-received") as Message[];
@@ -272,20 +284,25 @@ test.describe("answering a request with the CLI", () => {
   });
 });
 
-test("the send page answers the Ask for a file page", async ({ demo, leaks, canary, observed }) => {
+test("the send page submits to the Request a file page", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
   const file = makeFile(leaks, canary, 300_001);
   const from = makeName(leaks, canary, "Anna");
   const page = await demo.open("recipient");
   const link = await ask(page);
 
   const sender = await openSender(demo, file, from);
-  await sender.getByLabel("Answer a request link").fill(link);
-  await sender.getByRole("button", { name: "Answer request" }).click();
+  await sender.getByLabel("Submit to a request link").fill(link);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
   const row = recipientRow(sender, "Request 1");
   const line = row.getByText("Key fingerprint:");
   await expect(line).toHaveText(/Key fingerprint: [A-Za-z0-9_-]{22}/);
   const shown = /Key fingerprint: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1];
-  // An answered request's link is the requester's own: nothing to copy, share or post.
+  // A submitted request's link is the requester's own: nothing to copy, share or post.
   await expect(sender.getByLabel("Link for Request 1", { exact: true })).toHaveCount(0);
   await expect(row.getByRole("button", { name: /Copy|Share|Post/ })).toHaveCount(0);
 
@@ -298,7 +315,7 @@ test("the send page answers the Ask for a file page", async ({ demo, leaks, cana
   const bytes = await download(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(sender, "Request 1")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ask for another file" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Request another file" })).toBeVisible();
 
   // The page's one join waited and was never refused.
   const joins = (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join");
@@ -309,7 +326,7 @@ test("the send page answers the Ask for a file page", async ({ demo, leaks, cana
   ).toEqual([]);
 });
 
-test("two quick answers to one request keep the one key the page sends", async ({
+test("two quick submissions to one request keep the one key the page sends", async ({
   demo,
   leaks,
   canary,
@@ -320,9 +337,9 @@ test("two quick answers to one request keep the one key the page sends", async (
   const link = await ask(page);
 
   const sender = await openSender(demo, file, from);
-  await sender.getByLabel("Answer a request link").fill(link);
+  await sender.getByLabel("Submit to a request link").fill(link);
   // Both submits run before the first key pair is made.
-  await sender.getByLabel("Answer a request link").evaluate((input) => {
+  await sender.getByLabel("Submit to a request link").evaluate((input) => {
     const form = (input as HTMLInputElement).form;
     form?.requestSubmit();
     form?.requestSubmit();
@@ -333,4 +350,220 @@ test("two quick answers to one request keep the one key the page sends", async (
   await expect(sender.getByText("Key fingerprint:")).toHaveCount(1);
   await fingerprint(page).fill(shown ?? "");
   await expect(result(page, MATCH)).toBeVisible();
+});
+
+/** Opens a request link on its own page, /s/<link ID>, as `name`. */
+async function openSubmit(demo: { open(name: string): Promise<Page> }, link: string, name: string) {
+  const page = await demo.open(name);
+  const { pathname, hash } = new URL(link);
+  await page.goto(pathname + hash);
+  return page;
+}
+
+/** The submission's key fingerprint, as its card shows it. */
+async function submittedFingerprint(sender: Page): Promise<string> {
+  const line = recipientRow(sender, "Request").getByText("Key fingerprint:");
+  await expect(line).toHaveText(/Key fingerprint: [A-Za-z0-9_-]{22}/);
+  return /Key fingerprint: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1] ?? "";
+}
+
+test("a request link's own page submits a file to the Request a file page", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const from = makeName(leaks, canary, "Anna");
+  const page = await demo.open("recipient");
+  const link = await ask(page);
+
+  const sender = await openSubmit(demo, link, "sender");
+  await expect(sender).toHaveTitle("Submit a file – Fidant");
+  await expect(sender.getByRole("heading", { level: 1, name: "Submit a file" })).toBeVisible();
+  await expect(sender.getByRole("link", { name: "fidant submit" })).toHaveAttribute(
+    "href",
+    "/how/cli",
+  );
+  // No recipients, link kinds, pasted links or relay box: the page submits to its own link.
+  await expect(sender.getByLabel("Who is it for?")).toHaveCount(0);
+  await expect(sender.getByLabel("Submit to a request link")).toHaveCount(0);
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await expect(submit).toBeDisabled();
+  await sender.getByLabel("Choose a file").setInputFiles({
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+  await expect(sender.getByText("Shown to the person who asked.")).toBeVisible();
+  await sender.getByLabel("Your name").fill(from);
+  await submit.click();
+  await expect(sender.getByRole("heading", { name: "Your submission" })).toBeVisible();
+  await expect(sender.getByText("Step 2 of 2", { exact: true })).toBeVisible();
+  const shown = await submittedFingerprint(sender);
+  const row = recipientRow(sender, "Request");
+  await expect(row.getByRole("button", { name: /Copy|Share|Post/ })).toHaveCount(0);
+
+  await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
+  await fingerprint(page).fill(shown);
+  await expect(result(page, MATCH)).toBeVisible();
+  const bytes = await download(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await expect(delivered(sender, "Request")).toBeVisible();
+  // A request link is used once: no new send to start from here.
+  await expect(sender.getByRole("button", { name: "Send a new file or secret" })).toHaveCount(0);
+
+  // The address bar holds the request link, which holds no secret, and the CDN saw its link ID.
+  const traces = await openTraces(sender);
+  await expect(traces).toContainText("The request link, with the requester's public key");
+});
+
+test("a request link's own page offers one key again after Remove", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const page = await demo.open("recipient");
+  const link = await ask(page);
+
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel("Choose a file").setInputFiles({
+    name: file.name,
+    mimeType: file.mime,
+    buffer: file.bytes,
+  });
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await submit.click();
+  await expect(sender.getByRole("heading", { name: "Your submission" })).toBeVisible();
+  const first = await submittedFingerprint(sender);
+  // The requester pins the key once it has seen it.
+  await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  await recipientRow(sender, "Request")
+    .getByRole("button", { name: /^Remove/ })
+    .click();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(sender.getByRole("heading", { name: "Your submission" })).toBeVisible();
+  // The requester pins the first key, so only the same one is accepted again.
+  expect(await submittedFingerprint(sender)).toBe(first);
+  await fingerprint(page).fill(first);
+  await expect(result(page, MATCH)).toBeVisible();
+  const bytes = await download(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+});
+
+test("a pasted request link with another public key gets its own key pair", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const from = makeName(leaks, canary, "Anna");
+  const page = await demo.open("recipient");
+  const link = await ask(page);
+  const { origin, pathname } = new URL(link);
+  // The real link ID with another valid public key: its secret derives from that key, so the real
+  // link must not reuse the key pair made for it. This checks the card's fingerprint, not a
+  // transfer.
+  const other = await createRequest(origin);
+  // ponytail: with the requester's page joined to the first link, the re-paste added no card about
+  // 1 run in 10 (FID-752), so no page joins here. Join one again once FID-752 is fixed.
+  await page.close();
+
+  const sender = await openSender(demo, file, from);
+  const field = sender.getByLabel("Submit to a request link");
+  await field.fill(`${origin}${pathname}#${other.publicKey}`);
+  await field.press("Enter");
+  const first = await submittedFingerprint(sender);
+  await recipientRow(sender, "Request 1")
+    .getByRole("button", { name: /^Remove/ })
+    .click();
+  await expect(sender.getByText("Key fingerprint:")).toHaveCount(0);
+  await field.fill(link);
+  await field.press("Enter");
+  // Wait for the new card before comparing, so a reused key can't pass while the card is missing.
+  expect(await submittedFingerprint(sender)).not.toBe(first);
+  await expect(sender.getByText("Key fingerprint:")).toHaveCount(1);
+});
+
+test("a request link's own page submits a secret", async ({ demo, leaks, canary }) => {
+  const text = `${base32Token(canary.fork("text"), 40)} åäö`;
+  leaks.watchContent("text", text);
+  const page = await demo.open("recipient");
+  const link = await ask(page);
+
+  const sender = await openSubmit(demo, link, "sender");
+  const secretMode = sender
+    .getByRole("navigation", { name: "What to send" })
+    .getByRole("button", { name: "Secret" });
+  await secretMode.click();
+  await expect(sender.getByRole("heading", { level: 1, name: "Submit a secret" })).toBeVisible();
+  await expect(sender.getByText(/^Someone asked you for this with a request link\./)).toBeVisible();
+  await expect(secretMode).toBeFocused();
+  await expect(secretMode).toHaveAttribute("aria-pressed", "true");
+  // The toggle doesn't navigate: the request link stays in the address.
+  expect(new URL(sender.url()).hash).toBe(new URL(link).hash);
+  await choose(sender, "Language", "Svenska");
+  await expect(
+    sender.getByRole("heading", { level: 1, name: "Skicka in en hemlighet" }),
+  ).toBeVisible();
+  await choose(sender, "Språk", "English");
+  await sender.getByLabel("Your secret").fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const shown = await submittedFingerprint(sender);
+
+  await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeVisible();
+  await fingerprint(page).fill(shown);
+  await expect(result(page, MATCH)).toBeVisible();
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(delivered(sender, "Request")).toBeVisible();
+});
+
+harness("a broken request link says so and opens no socket", async ({ actor, observed }) => {
+  const { page } = await actor("sender");
+  await page.goto("/s/not-a-link#nope");
+  await expect(page.getByRole("heading", { level: 1, name: "This link is broken" })).toBeVisible();
+  await expect(page).toHaveTitle("Submit a file – Fidant");
+  // Long enough for the page to have opened a socket if it were going to.
+  await page.waitForLoadState("networkidle");
+  const sockets = (await observed("sender").records()).filter(
+    (record) => record.type === "websocket-open",
+  );
+  expect(sockets, "sockets the broken page opened").toEqual([]);
+});
+
+harness("the old request path /a/ is gone", async ({ request }) => {
+  expect((await request.get("/a/AAAAAAAAAAAAAAAAAAAAAA")).status()).toBe(404);
+  expect((await request.get("/a")).status()).toBe(404);
+});
+
+harness("a request link's page fits a 320 px phone in English and Swedish", async ({ actor }) => {
+  const { page } = await actor("sender");
+  await page.setViewportSize({ width: 320, height: 700 });
+  // A well-formed link: the page shows its form.
+  const key = Buffer.from([4, ...new Array<number>(64).fill(1)]).toString("base64url");
+  await page.goto(`/s/AAAAAAAAAAAAAAAAAAAAAA#${key}`);
+  for (const [heading, language] of [
+    [/^Submit a (file|secret)$/, "Svenska"],
+    [/^Skicka in en (fil|hemlighet)$/, ""],
+  ] as const) {
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    for (const mode of [0, 1]) {
+      await page
+        .getByRole("navigation", { name: /What to send|Vad du vill skicka/ })
+        .getByRole("button")
+        .nth(mode)
+        .click();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        `${heading} ${mode}`,
+      ).toBeLessThanOrEqual(320);
+    }
+    if (language) {
+      await choose(page, "Language", language);
+    }
+  }
 });

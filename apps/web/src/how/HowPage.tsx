@@ -98,7 +98,7 @@ function GuidePage({ page }: { page: "send" | "request" }) {
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{guide.lede}</p>
       {"cta" in guide && (
         <p class="mt-8">
-          <Link href="/a" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
+          <Link href="/request" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
             {guide.cta}
           </Link>
         </p>

@@ -29,7 +29,7 @@ const dir = mkdtempSync(join(tmpdir(), "fidant-server-"));
 const root = join(dir, "dist");
 mkdirSync(join(root, "assets"), { recursive: true });
 writeFileSync(join(root, "index.html"), "<!doctype html><title>Fidant</title>");
-for (const page of ["receive.en", "receive.sv"]) {
+for (const page of ["receive.en", "receive.sv", "submit.en", "submit.sv"]) {
   writeFileSync(join(root, `index.${page}.html`), `<!doctype html><title>${page}</title>`);
 }
 for (const page of [
@@ -239,6 +239,22 @@ test("receive paths get the receive copy, Vary and noindex, valid or not", async
   }
   const asset = await fetch(`${base}/assets/app.js`);
   assert.equal(asset.headers.get("vary"), null);
+});
+
+test("request link paths get the submit copy, Vary and noindex, valid or not", async () => {
+  for (const [path, language, copy] of [
+    ["/s/AAAAAAAAAAAAAAAAAAAAAA", "sv-SE,sv;q=0.9", "submit.sv"],
+    ["/s/abc", "en-US,sv;q=0.5", "submit.en"],
+    ["/s/abc", undefined, "submit.en"],
+    ["/s/", undefined, "submit.en"],
+    ["/s/a.b", "sv", "submit.sv"],
+  ] as const) {
+    const res = await page(path, language ? { headers: { "accept-language": language } } : {});
+    assert.equal(res.status, 200, path);
+    assert.equal(res.body, `<!doctype html><title>${copy}</title>`, `${path} ${language}`);
+    assert.equal(res.headers.vary, "accept-language", path);
+    assert.equal(res.headers["x-robots-tag"], "noindex", path);
+  }
 });
 
 test("unknown paths get the not-found page in the path's language", async () => {

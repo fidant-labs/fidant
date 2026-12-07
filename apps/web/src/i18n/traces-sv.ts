@@ -47,7 +47,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du svarade på en förfrågningslänk i fältet Svara på en förfrågningslänk: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, och nyckelns fingeravtryck på kortet, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
+            "Om du skickade in till en förfrågningslänk i fältet Skicka in till en förfrågningslänk: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, och nyckelns fingeravtryck på kortet, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
+          ],
+          [
+            "",
+            "Om du öppnade en förfrågningslänk i din webbläsare, på dess egen sida (/s/ och länk-ID:t): förfrågningslänken, sannolikt i webbläsarens historik, som vilken adress som helst. Den innehåller länk-ID:t och den publika nyckeln hos den som bad om filen, och ingen hemlighet. Inget här testar om historiken sparar den.",
           ],
           [
             "",
@@ -171,7 +175,7 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Den dekrypterar HTTPS och ser därför varje sida som någon av webbläsarna hämtar, med den webbläsarens IP-adress och webbläsaruppgifter, på en av AWS:s platser nära den. Adressen till mottagarens sida innehåller länk-ID:t. Adressen till sidan Be om en fil, /sv/a, gör det inte.",
+            "Den dekrypterar HTTPS och ser därför varje sida som någon av webbläsarna hämtar, med den webbläsarens IP-adress och webbläsaruppgifter, på en av AWS:s platser nära den. Adressen till mottagarens sida innehåller länk-ID:t, och det gör adressen till en förfrågningslänk som öppnats i en webbläsare, /s/ och länk-ID:t. Adressen till sidan Be om en fil, /sv/be-om, gör det inte.",
           ],
           [
             "",
@@ -195,7 +199,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Inte kontrollerat än: om adresserna i de rapporterna är de som webbläsarna bad om, som för en mottagares sida innehåller länk-ID:t, eller namnen på de lagrade sidorna som skickas i stället, som inte innehåller länk-ID:t.",
+            "Inte kontrollerat än: om adresserna i de rapporterna är de som webbläsarna bad om, som för en mottagares sida eller en förfrågningslänks sida innehåller länk-ID:t, eller namnen på de lagrade sidorna som skickas i stället, som inte innehåller länk-ID:t.",
           ],
         ],
       },
@@ -381,7 +385,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, avsändarens publika nyckel och dess fingeravtryck, bara i flikens minne, tills fliken stängs eller laddas om eller de gör en ny förfrågan. En förfrågningslänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/a, innehåller inget länk-ID och ingen nyckel.",
+            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, avsändarens publika nyckel och dess fingeravtryck, bara i flikens minne, tills fliken stängs eller laddas om eller de gör en ny förfrågan. En förfrågningslänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel.",
           ],
           [
             "",

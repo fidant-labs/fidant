@@ -3,7 +3,7 @@
 // on stdout, which only --print-links allows, only into a pipe or a file, and in CI only into a
 // file that none of GitHub's STEP_FILES names (0063, FID-616). Decided before the file or a piped secret is read and before any request.
 // Several `--to` names print one `name<TAB>link` line each (0070), once namesProblem passes them.
-// --answer (0063) hands out no link: it sends on a request link, never with the menu.
+// fidant submit (0063) hands out no link: it sends on a request link, never with the menu.
 
 import { MAX_LINKS } from "@fidant/protocol";
 import { MAX_NAME } from "./menu-state.ts";
@@ -14,8 +14,8 @@ export interface LinkOutputInput {
   /** -y, --no-interactive. */
   noInteractive: boolean;
   browser: boolean;
-  /** --answer: sends on a request link, which needs no link handed out. */
-  answer: boolean;
+  /** fidant submit: sends on a request link, which needs no link handed out. */
+  submit: boolean;
   /** --wait was given. */
   wait?: boolean;
   stdinTTY: boolean;
@@ -27,7 +27,7 @@ export interface LinkOutputInput {
   env: Record<string, string | undefined>;
 }
 
-export type LinkOutput = { output: "menu" | "print" | "browser" | "answer" } | { problem: string };
+export type LinkOutput = { output: "menu" | "print" | "browser" | "submit" } | { problem: string };
 
 export const NEEDS_FLAG =
   "Without the menu, the link goes only to stdout: add --print-links. Whatever reads stdout gets the link and its key.";
@@ -48,8 +48,8 @@ export const IN_STEP_FILE =
   "In CI, --print-links won't print into GitHub's step summary, outputs, environment, state or path files: GitHub shows or passes on what they hold. Print into a file of your own (> links.tsv).";
 export const WITH_BROWSER =
   "--print-links can't be used with fidant browser: the send page hands links over itself.";
-export const ANSWER_PRINTS =
-  "--print-links can't be used with fidant answer: the request page made the link, so there is none to print.";
+export const SUBMIT_PRINTS =
+  "--print-links can't be used with fidant submit: the request page made the link, so there is none to print.";
 // The menu waits until the sender quits; taking --wait there would silently drop it.
 export const WAIT_WITH_MENU = "--wait only applies without the menu (--print-links).";
 export const TOO_MANY_NAMES = `--to names at most ${MAX_LINKS} recipients.`;
@@ -69,8 +69,8 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
   if (input.browser) {
     return input.printLinks ? { problem: WITH_BROWSER } : { output: "browser" };
   }
-  if (input.answer) {
-    return input.printLinks ? { problem: ANSWER_PRINTS } : { output: "answer" };
+  if (input.submit) {
+    return input.printLinks ? { problem: SUBMIT_PRINTS } : { output: "submit" };
   }
   // A piped secret holds stdin, so it never gets the menu.
   if (!input.printLinks && !input.noInteractive && input.stdinTTY && input.stdoutTTY) {

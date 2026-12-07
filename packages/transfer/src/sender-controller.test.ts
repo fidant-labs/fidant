@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emailedFragment, type ServerMessage } from "@fidant/protocol";
-import { answerRequest, createRequest, parseRequestLink } from "./request.ts";
+import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
 import {
   type Capability,
   createSenderController,
@@ -166,7 +166,7 @@ test("a request recipient sends the job's key first on each new attempt, and onc
   const request = await createRequest("https://fidant.test");
   const parsed = parseRequestLink(request.url);
   assert.ok(parsed);
-  const answer = await answerRequest(parsed);
+  const answer = await joinRequest(parsed);
   const linkId = h.controller.add("", { request: answer });
   assert.equal(linkId, request.linkId);
   h.open();

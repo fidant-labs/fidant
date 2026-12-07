@@ -1,4 +1,4 @@
-// A file handed to the send page by the CLI (`fidant --browser <file>`, apps/cli).
+// A file handed to the send page by the CLI (`fidant browser <file>`, apps/cli).
 //
 // The CLI serves the file on 127.0.0.1 and opens the send page with the handoff in its
 // fragment (the format is in @fidant/protocol's handoff.ts).

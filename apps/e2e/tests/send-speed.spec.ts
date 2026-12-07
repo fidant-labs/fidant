@@ -16,7 +16,7 @@ import {
 import { writeLargeCanary } from "../src/leaks/canary.ts";
 import { addRecipient } from "../src/transfer.ts";
 
-// Measures how fast the send page sends a file handed over by `fidant --browser` (read from the
+// Measures how fast the send page sends a file handed over by `fidant browser` (read from the
 // CLI range by range, decision 0085) next to the same file picked by hand, to 1 and to 3
 // recipients at once (FID-698). It asserts no speed; it logs one line per test.
 

@@ -9,10 +9,8 @@
 //   from an argument, which would land in the shell's history and the process list. A piped
 //   secret holds stdin, so it never gets the menu, and needs --print-links.
 // fidant browser <file>: opens Fidant's send page with the file chosen (browser-command.ts).
-// fidant answer <request link> <file> (or --secret): sends to the page that made the request
+// fidant submit <request link> <file> (or --secret): sends to the page that made the request
 //   link (0063), with no menu and nothing on stdout. The job's key fingerprint goes to stderr.
-// The older forms, --browser and --answer <link> without a command, still work, undocumented,
-//   because released CLIs and the e2e suite use them (FID-736).
 
 import { fstatSync, type Stats, statSync } from "node:fs";
 import { open, stat } from "node:fs/promises";
@@ -30,15 +28,15 @@ import { promptSecret, readSecretStream, secretFromBytes, TOO_LONG } from "./sec
 import { fromProblem } from "./sender-name.ts";
 import { waitMilliseconds } from "./wait.ts";
 
-/** --wait's default in minutes; answering a request waits less, since its page is already open. */
+/** --wait's default in minutes; submitting to a request waits less, since its page is already open. */
 const WAIT_MINUTES = "10";
-const ANSWER_WAIT_MINUTES = "2";
+const SUBMIT_WAIT_MINUTES = "2";
 
 // No exit codes here, as with git, curl and gh: the documentation lists every one (0057, 0104).
 const documentation = `Documentation:
   https://fidant.se/how`;
 
-const commands = ["send", "answer", "browser"] as const;
+const commands = ["send", "submit", "browser"] as const;
 type Command = (typeof commands)[number];
 
 const OPTIONS = {
@@ -52,8 +50,6 @@ const OPTIONS = {
   secret: { type: "boolean" },
   "no-interactive": { type: "boolean", short: "y" },
   "print-links": { type: "boolean" },
-  answer: { type: "string" },
-  browser: { type: "boolean" },
   "no-open": { type: "boolean" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "V" },
@@ -61,8 +57,8 @@ const OPTIONS = {
 
 /**
  * Where the command is among the arguments: the first that is no option or option value,
- * before any `--`, so options may come before it, as with git. -1 for bare fidant (send, or
- * the older flag forms that released CLIs and the e2e suite still use) (FID-736).
+ * before any `--`, so options may come before it, as with git. -1 for bare fidant, which is
+ * short for send (FID-736).
  */
 const commandAt = (() => {
   const { tokens } = parseArgs({
@@ -85,8 +81,8 @@ const synopses: Record<Command | "fidant", string> = {
        fidant [options] <file>          (short for fidant send)`,
   send: `Usage: fidant send [options] <file>
        fidant send [options] --secret`,
-  answer: `Usage: fidant answer [options] <request link> <file>
-       fidant answer [options] <request link> --secret`,
+  submit: `Usage: fidant submit [options] <request link> <file>
+       fidant submit [options] <request link> --secret`,
   browser: "Usage: fidant browser [options] <file>",
 };
 
@@ -108,7 +104,7 @@ Usage: fidant <command> [options]
 
 Commands:
   send <file>             Send a file, or with --secret a secret text
-  answer <link> <file>    Send to the page that made this request link
+  submit <link> <file>    Send to the page that made this request link
   browser <file>          Open Fidant's send page with the file chosen
 
 Examples:
@@ -149,10 +145,10 @@ ${SIGNALING_HELP}
 ${HELP_HELP}
 
 ${documentation}`,
-  answer: `${synopses.answer}
+  submit: `${synopses.submit}
 
 Sends the file, or a secret text, to the page that made the request link
-(https://fidant.se/a/...), with no menu and no link printed. Prints the
+(https://fidant.se/s/...), with no menu and no link printed. Prints the
 key fingerprint on stderr, for the requester to paste into their page.
 
 Options:
@@ -164,7 +160,7 @@ ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The requester's page must use the same server
   --wait <min>         Minutes to wait for the requester's page (default
-                       ${ANSWER_WAIT_MINUTES}; at most 35791)
+                       ${SUBMIT_WAIT_MINUTES}; at most 35791)
 ${HELP_HELP}
 
 ${documentation}`,
@@ -229,18 +225,12 @@ function parse() {
   }
 }
 const { values, positionals } = parse();
-if (command !== undefined && (values.browser || values.answer !== undefined)) {
-  usageError(
-    `${values.browser ? "--browser" : "--answer"} is not an option of fidant ${command}.\n\n${shortUsage(command)}`,
-  );
-}
-if (command === "browser") {
-  values.browser = true;
-}
-if (command === "answer" && !values.help && !values.version) {
-  values.answer =
-    positionals.shift() ?? usageError(`name the request link.\n\n${shortUsage(command)}`);
-}
+const browser = command === "browser";
+// The request link fidant submit sends to.
+const requestLink =
+  command === "submit" && !values.help && !values.version
+    ? (positionals.shift() ?? usageError(`name the request link.\n\n${shortUsage(command)}`))
+    : undefined;
 
 if (values.help) {
   console.log(helps[command ?? "fidant"]);
@@ -250,23 +240,17 @@ if (values.version) {
   console.log(cli.version);
   process.exit(0);
 }
-const sending = !values.browser;
+const sending = !browser;
 const secret = values.secret ?? false;
 if (secret && positionals.length > 0) {
   usageError(SECRET_ARGUMENT);
 }
-if (secret && values.browser) {
+if (secret && browser) {
   usageError("--secret can't be used with fidant browser: type the secret on the send page.");
 }
 // fidant with nothing to send, as when someone runs it to see what it does: the overview, on
 // stderr with the usage code, as for any call that sends nothing (0057, FID-736).
-if (
-  command === undefined &&
-  !secret &&
-  positionals.length === 0 &&
-  !values.answer &&
-  !values.browser
-) {
+if (command === undefined && !secret && positionals.length === 0) {
   console.error(helps.fidant);
   process.exit(EXIT.usage);
 }
@@ -276,25 +260,21 @@ if (!secret && positionals.length === 0) {
 if (!secret && positionals.length > 1) {
   usageError(`name one file.\n\n${shortUsage(command)}`);
 }
-if (!values.browser && values["no-open"]) {
+if (!browser && values["no-open"]) {
   usageError("--no-open is an option of fidant browser.");
 }
-if (values.answer !== undefined) {
+if (requestLink !== undefined) {
   // The request page made the link and opens no other: these would have nothing to act on.
   // linkOutput refuses --print-links.
-  const conflicts = [
-    values.to && "--to",
-    values.check && "--check",
-    values.browser && "--browser",
-  ].filter(Boolean);
+  const conflicts = [values.to && "--to", values.check && "--check"].filter(Boolean);
   if (conflicts.length > 0) {
     usageError(
-      `${conflicts.join(", ")} can't be used with fidant answer: it sends only to the page that made the request.`,
+      `${conflicts.join(", ")} can't be used with fidant submit: it sends only to the page that made the request.`,
     );
   }
 }
 
-if (values.browser) {
+if (browser) {
   // The send page chooses these itself; taking them here would silently drop them.
   const ignored = [
     values.to && "--to",
@@ -342,30 +322,30 @@ if (values.signaling !== undefined && !isSignalingUrl(values.signaling)) {
 let request: import("@fidant/transfer/request").RequestLink | undefined;
 // The job's key pair for this request, made once, here, because a key that is no point on the
 // curve passes parseRequestLink and only fails when the pair is made.
-let answer: import("@fidant/transfer/request").RequestAnswer | undefined;
-if (values.answer !== undefined) {
-  const { parseRequestLink, answerRequest } = await import("@fidant/transfer/request");
-  request = parseRequestLink(values.answer);
+let target: import("@fidant/transfer/request").RequestTarget | undefined;
+if (requestLink !== undefined) {
+  const { parseRequestLink, joinRequest } = await import("@fidant/transfer/request");
+  request = parseRequestLink(requestLink);
   if (request) {
     try {
-      answer = await answerRequest(request);
+      target = await joinRequest(request);
     } catch {
       request = undefined;
     }
   }
   if (!request) {
     usageError(
-      "fidant answer takes a request link as the request page shows it, like https://fidant.se/a/<id>#<key>.",
+      "fidant submit takes a request link as the request page shows it, like https://fidant.se/s/<id>#<key>.",
     );
   }
   if (request.origin !== origin) {
     usageError(
-      `The request link is for ${request.origin}, not ${origin}: pass --origin ${request.origin} to answer it.`,
+      `The request link is for ${request.origin}, not ${origin}: pass --origin ${request.origin} to submit to it.`,
     );
   }
 }
 
-const waitMs = waitMilliseconds(values.wait ?? (request ? ANSWER_WAIT_MINUTES : WAIT_MINUTES));
+const waitMs = waitMilliseconds(values.wait ?? (request ? SUBMIT_WAIT_MINUTES : WAIT_MINUTES));
 if (waitMs === undefined) {
   usageError("--wait must be at least 1 second and at most 35791 minutes");
 }
@@ -413,8 +393,8 @@ const names = given.map((name) => name.trim()).filter(Boolean);
 const output = linkOutput({
   printLinks: values["print-links"] ?? false,
   noInteractive: values["no-interactive"] ?? false,
-  browser: values.browser ?? false,
-  answer: request !== undefined,
+  browser,
+  submit: request !== undefined,
   wait: values.wait !== undefined,
   stdinTTY: process.stdin.isTTY === true,
   stdoutTTY: process.stdout.isTTY === true,
@@ -525,8 +505,7 @@ async function readFloor(): Promise<{ unreachable?: string; notice?: string }> {
 // on the terminal's title stack; on exit the title is cleared, so a terminal without a stack
 // falls back to its own, and then popped (FID-736).
 if (process.stderr.isTTY) {
-  const mode = values.answer !== undefined ? "answer" : values.browser ? "browser" : "send";
-  process.stderr.write(`\x1b[22;0t\x1b]0;fidant ${mode}\x07`);
+  process.stderr.write(`\x1b[22;0t\x1b]0;fidant ${command ?? "send"}\x07`);
   const restoreTitle = () => {
     try {
       process.stderr.write("\x1b]0;\x07\x1b[23;0t");
@@ -553,7 +532,7 @@ if (process.stderr.isTTY) {
 
 if (sending) {
   // As the send page checks a chosen file or a typed secret, before signaling, in the page's words
-  // (file-problem.ts); the secret's order around the floor request is below. With --browser,
+  // (file-problem.ts); the secret's order around the floor request is below. With fidant browser,
   // browser-command.ts makes the same check with no type, as the page does for a handed file.
   let meta: { name: string; type: string; size: number };
   if (file) {
@@ -641,7 +620,7 @@ if (sending) {
       relay,
       from,
       names,
-      ...(answer && { answer }),
+      ...(target && { target }),
       ...(keys && { keys }),
       ...(sender && { sender }),
     }),
@@ -649,7 +628,7 @@ if (sending) {
 }
 
 if (!file) {
-  // --secret with --browser was refused above.
+  // --secret with fidant browser was refused above.
   usageError("--secret can't be used with fidant browser: type the secret on the send page.");
 }
 // The send page needs the origin, not the CLI, so an origin that can't be reached here

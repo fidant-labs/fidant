@@ -66,7 +66,7 @@
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
-import type { RequestAnswer } from "@fidant/transfer/request";
+import type { RequestTarget } from "@fidant/transfer/request";
 import type { FileSource } from "@fidant/transfer/send-file";
 import {
   type Capability,
@@ -153,9 +153,9 @@ export type Sender = {
   state(): SenderState;
   /**
    * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. With
-   * `request`, it answers a request link (--answer, 0063) and hosts the request's own link.
+   * `request`, it submits to a request link (fidant submit, 0063) and hosts the request's own link.
    */
-  add(name: string, request?: Pick<RequestAnswer, "link" | "jobKey">): string | undefined;
+  add(name: string, request?: Pick<RequestTarget, "link" | "jobKey">): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */

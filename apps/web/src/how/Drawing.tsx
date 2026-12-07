@@ -530,7 +530,7 @@ export function DrawnSection({
     <section
       id={id}
       aria-labelledby={`${id}-heading`}
-      class={`mt-12 scroll-mt-20 border-t border-border pt-12 ${art ? "sm:grid sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center sm:gap-x-8 md:grid-cols-[minmax(0,1fr)_15rem] md:gap-x-12" : ""}`}
+      class={`mt-12 scroll-mt-4 border-t border-border pt-12 ${art ? "sm:grid sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center sm:gap-x-8 md:grid-cols-[minmax(0,1fr)_15rem] md:gap-x-12" : ""}`}
     >
       {art && <Drawing id={art} />}
       <div>

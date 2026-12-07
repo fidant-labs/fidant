@@ -50,7 +50,11 @@ export const traces = {
           ],
           [
             "",
-            "If you answered a request link in the Answer a request link field: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, and the key fingerprint on its card, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
+            "If you submitted to a request link in the Submit to a request link field: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, and the key fingerprint on its card, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
+          ],
+          [
+            "",
+            "If you opened a request link in your browser, on its own page (/s/ and the link ID): the request link, probably in the browser's history, like any address. It holds the link ID and the requester's public key, and no secret. Nothing here tests whether the history keeps it.",
           ],
           [
             "",
@@ -146,7 +150,7 @@ export const traces = {
           ],
           [
             "",
-            "Encrypted setup messages pass through it and aren't kept. It can't read them, except, on the Ask for a file page, the sender's public key, which passes through unencrypted and isn't secret. The recipient's confirmation of delivery goes between the browsers, and our server sees nothing of it.",
+            "Encrypted setup messages pass through it and aren't kept. It can't read them, except, on the Request a file page, the sender's public key, which passes through unencrypted and isn't secret. The recipient's confirmation of delivery goes between the browsers, and our server sees nothing of it.",
           ],
           [
             "direct,relay",
@@ -166,7 +170,7 @@ export const traces = {
           ],
           [
             "",
-            "If the recipient asked for the file on the Ask for a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many pages wait from its address. The sender's public key, which passes through unencrypted before the setup messages.",
+            "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many pages wait from its address. The sender's public key, which passes through unencrypted before the setup messages.",
           ],
         ],
       },
@@ -177,7 +181,7 @@ export const traces = {
         lines: [
           [
             "",
-            "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID. The Ask for a file page's address, /a, doesn't.",
+            "It decrypts HTTPS, so it sees each page either browser loads, with that browser's IP address and browser details, at an AWS location near it. The address of the recipient's page holds the link ID, and so does the address of a request link opened in a browser, /s/ and the link ID. The Request a file page's address, /request, doesn't.",
           ],
           [
             "",
@@ -201,7 +205,7 @@ export const traces = {
           ],
           [
             "",
-            "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page hold the link ID, or the names of the stored pages sent in their place, which hold no link ID.",
+            "Not read yet: whether the addresses in those reports are the ones browsers asked for, which for a recipient's page or a request link's page hold the link ID, or the names of the stored pages sent in their place, which hold no link ID.",
           ],
         ],
       },
@@ -213,7 +217,7 @@ export const traces = {
         lines: [
           [
             "",
-            "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted, except, on the Ask for a file page, the sender's public key, which passes through unencrypted and is not secret.",
+            "It decrypts the connection to our server, so it sees, in memory only, each browser's IP address and browser details and every message the pages exchange with our server. Setup messages stay encrypted, except, on the Request a file page, the sender's public key, which passes through unencrypted and is not secret.",
           ],
           [
             "",
@@ -262,7 +266,7 @@ export const traces = {
           ],
           [
             "",
-            "If the recipient asked for the file on the Ask for a file page: a line each time the page starts to wait for a sender, with the link's first 6 characters. If the page closes before a sender connects, no line says so.",
+            "If the recipient requested the file on the Request a file page: a line each time the page starts to wait for a sender, with the link's first 6 characters. If the page closes before a sender connects, no line says so.",
           ],
         ],
       },
@@ -380,11 +384,11 @@ export const traces = {
           ],
           [
             "",
-            "If they asked for the file on the Ask for a file page: the request's keys, the request link, the sender's public key and its fingerprint, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /a, holds no link ID or key.",
+            "If they requested the file on the Request a file page: the request's keys, the request link, the sender's public key and its fingerprint, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /request, holds no link ID or key.",
           ],
           [
             "",
-            "If they asked for the file on the Ask for a file page: the first sender to connect to the request link learns their IP addresses and that the page is open, whoever it is.",
+            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses and that the page is open, whoever it is.",
           ],
           ["", "Their theme and language choice, in the browser's local storage, until cleared."],
         ],

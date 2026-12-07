@@ -323,6 +323,44 @@ for (const [locale, lang, headings] of [
   });
 }
 
+for (const [locale, names] of [
+  ["en-GB", ["Send", "Request", "How it works", "Privacy"]],
+  ["sv-SE", ["Skicka", "Be om", "Så fungerar det", "Integritet"]],
+] as const) {
+  test.describe(`in ${locale}`, () => {
+    test.use({ locale });
+
+    test("the menu fits a 320 px phone with large enough links, and shows Privacy where it fits", async ({
+      page,
+    }) => {
+      const [send, request, how, privacy] = names;
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto("/");
+      await page.evaluate(() => document.fonts.ready);
+      for (const name of [send, request, how]) {
+        const link = nav(page).getByRole("link", { name, exact: true });
+        await expect(link).toBeVisible();
+        // A finger-sized target: Apple and Google ask for 44 to 48 px.
+        expect((await link.boundingBox())?.height, name).toBeGreaterThanOrEqual(44);
+      }
+      // Privacy is in the footer on a phone this narrow.
+      await expect(nav(page).getByRole("link", { name: privacy })).toBeHidden();
+      await expect(footer(page).getByRole("link", { name: privacy })).toBeVisible();
+      const fits = async () =>
+        (await nav(page)
+          .locator("ul")
+          .evaluate((list) => list.getBoundingClientRect().right)) <=
+          (page.viewportSize()?.width ?? 0) &&
+        (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      expect(await fits()).toBe(true);
+      // A phone turned sideways has room for all four.
+      await page.setViewportSize({ width: 568, height: 320 });
+      await expect(nav(page).getByRole("link", { name: privacy })).toBeVisible();
+      expect(await fits()).toBe(true);
+    });
+  });
+}
+
 test("going back from /send with the traces drawer open leaves the next page usable", async ({
   page,
 }) => {
@@ -345,7 +383,18 @@ test("scrolling over the traces drawer leaves the page behind it where it was", 
 }) => {
   // Wide enough for the side drawer, short enough that both the page and the drawer scroll.
   await page.setViewportSize({ width: 1000, height: 400 });
+  // The send page grows once the server's hello says whether it sends mail. Scroll only after
+  // that has rendered, or scroll anchoring moves the page as it grows and the checks below fail.
+  const hello = page
+    .waitForEvent("websocket")
+    .then((socket) =>
+      socket.waitForEvent("framereceived", (frame) => String(frame.payload).includes('"hello"')),
+    );
   await page.goto("/send");
+  await hello;
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
   const button = page.getByRole("button", { name: "Traces" });
   // The button is on the bar fixed to the screen's bottom, so scroll the page itself.
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

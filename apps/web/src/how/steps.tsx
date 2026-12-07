@@ -166,7 +166,7 @@ export function Detail({ blocks }: { blocks: ReadonlyArray<Block> }) {
     }
     if ("glossary" in block) {
       return Object.entries(glossaryText(lang)).map(([id, [term, body]]) => (
-        <section key={id} id={id} aria-labelledby={`${id}-heading`} class="mt-8 scroll-mt-20">
+        <section key={id} id={id} aria-labelledby={`${id}-heading`} class="mt-8 scroll-mt-4">
           <Heading id={id} class="m-0 mb-1 text-[1.15rem] font-bold">
             {term}
           </Heading>

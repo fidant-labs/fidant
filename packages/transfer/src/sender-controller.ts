@@ -47,7 +47,7 @@ import type {
 import { deriveSignalKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { createSenderPeer, type OpenPath, type Peer, type PeerCloseReason } from "./peer.ts";
-import { type RequestAnswer, sendJobKey } from "./request.ts";
+import { type RequestTarget, sendJobKey } from "./request.ts";
 import { type FileSource, sendFile } from "./send-file.ts";
 import {
   armedLinks,
@@ -182,7 +182,7 @@ export type SenderController = {
    * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit.
    * `check` asks for the safety number, and needs the "check" capability. `email` asks the
    * server to email the link to `to`, and needs the "email" capability. With `request`, the
-   * recipient answers a request link (request.ts): it hosts the request's link and sends the
+   * sender submits to a request link (request.ts): it hosts the request's link and sends the
    * job's key first on each new attempt.
    */
   add(
@@ -190,7 +190,7 @@ export type SenderController = {
     options?: {
       check?: boolean;
       email?: { to: string; from: string; lang: EmailMessage["lang"] };
-      request?: Pick<RequestAnswer, "link" | "jobKey">;
+      request?: Pick<RequestTarget, "link" | "jobKey">;
     },
   ): string | undefined;
   /** Stops a recipient's transfer and drops its link. */

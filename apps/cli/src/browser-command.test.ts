@@ -19,7 +19,7 @@ before(async () => {
 
 after(() => rm(dir, { recursive: true, force: true }));
 
-/** Runs the CLI's --browser side with a fake handoff start, and collects what it prints. */
+/** Runs fidant browser's side with a fake handoff start, and collects what it prints. */
 async function run(
   start: (options: HandoffOptions) => Promise<Handoff>,
   filePath = path,

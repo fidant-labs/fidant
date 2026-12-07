@@ -74,7 +74,7 @@ const PAGES = [
   "/apps/slack",
   "/apps/slack/installed",
   "/apps/slack/not-installed",
-  "/a",
+  "/request",
   "/sv",
   "/sv/skicka",
   "/sv/skicka/fil",
@@ -115,7 +115,7 @@ const PAGES = [
   "/sv/appar/slack",
   "/sv/appar/slack/installerad",
   "/sv/appar/slack/inte-installerad",
-  "/sv/a",
+  "/sv/be-om",
 ];
 // The send page posts a link through Slack's response_url (decision 0032, "The post").
 const SEND = [
@@ -133,7 +133,9 @@ const SEND_PAGE_SV = "/sv/skicka/fil";
 const HANDOFF = [`/pages${SEND_PAGE}/index.html`, `/pages${SEND_PAGE_SV}/index.html`];
 const LOOPBACK = " http://127.0.0.1:*";
 const RELAY_SECRET = "/relay-secret/";
-const KINDS = ["receive", "page", "send"];
+// A link's page: a receive link /r/<id>, a request link /s/<id>. A key starting with / is on no prototype.
+const LINK_PAGES = { "/r/": "receive", "/s/": "submit" };
+const KINDS = ["receive", "submit", "page", "send"];
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -208,8 +210,9 @@ function decide(uri) {
       file.push(segment);
     }
   }
-  if (pathname.startsWith("/r/")) {
-    return { kind: "receive" };
+  const linkPage = LINK_PAGES[pathname.slice(0, 3)];
+  if (linkPage) {
+    return { kind: linkPage };
   }
   const name = file.length > 0 ? file[file.length - 1] : "";
   const dot = name.lastIndexOf(".");
@@ -302,14 +305,14 @@ function viewerRequest(request) {
   if (decision.kind === "moved") {
     return generated(301, decision.location + query(request, false));
   }
-  if (decision.kind === "receive") {
+  if (decision.kind === "receive" || decision.kind === "submit") {
     const lang = request.headers["accept-language"];
     const next = lang ? lang.value.charAt(2) : "";
     const sv =
       lang !== undefined &&
       lang.value.slice(0, 2).toLowerCase() === "sv" &&
       (next === "" || WORD.indexOf(next) < 0);
-    decision.uri = sv ? "/index.receive.sv.html" : "/index.receive.en.html";
+    decision.uri = `/index.${decision.kind}.${sv ? "sv" : "en"}.html`;
   }
   request.headers["x-fidant-page"] = { value: decision.kind };
   request.uri = decision.uri;
@@ -346,7 +349,7 @@ function viewerResponse(request, response) {
   if (kind === "send" && HANDOFF.includes(served)) {
     headers["content-security-policy"].value += LOOPBACK;
   }
-  if (kind === "receive") {
+  if (kind === "receive" || kind === "submit") {
     const vary = headers.vary ? `${headers.vary.value}, accept-language` : "accept-language";
     headers.vary = { value: vary };
     headers["x-robots-tag"] = { value: "noindex" };

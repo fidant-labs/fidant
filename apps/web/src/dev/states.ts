@@ -20,7 +20,7 @@ import type { SendPreview } from "../send/SendPage.tsx";
 
 export type DevState = { group: string; name: string } & (
   | { page: "send" | "secret"; preview(): SendPreview }
-  | { page: "receive" | "ask"; preview(): ReceivePreview }
+  | { page: "receive" | "request"; preview(): ReceivePreview }
 );
 
 const MB = 1_000_000;
@@ -158,9 +158,9 @@ const receive = (group: string, name: string, preview: ReceivePreview): DevState
 });
 
 const ask = (name: string, preview: ReceivePreview): DevState => ({
-  group: "Ask for a file",
+  group: "Request a file",
   name,
-  page: "ask",
+  page: "request",
   preview: () => preview,
 });
 
@@ -453,7 +453,7 @@ export const STATES: readonly DevState[] = [
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",
   }),
-  ask("Another sender answered", problem("taken", false)),
+  ask("Another sender connected", problem("taken", false)),
 
   ...PROBLEMS.map((key) => receive("Receive problems", key, problem(key, false))),
   ...PROBLEMS.filter((key) => key in en.secret.problems).map((key) =>

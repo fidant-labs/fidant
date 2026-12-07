@@ -104,8 +104,8 @@ test("a page's path gets its file under pages/, and the Swedish ones are under p
     ["/sv", "/pages/sv/index.html"],
     ["/sv/hur/spar", "/pages/sv/hur/spar/index.html"],
     ["/se%6Ed", "/pages/send/index.html"],
-    ["/a", "/pages/a/index.html"],
-    ["/sv/a", "/pages/sv/a/index.html"],
+    ["/request", "/pages/request/index.html"],
+    ["/sv/be-om", "/pages/sv/be-om/index.html"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.uri, uri, target);
@@ -138,8 +138,8 @@ test("a moved path or a page's path with a slash is redirected, with its query",
     ["/sv/slack/installerad", "/sv/appar/slack/installerad"],
     ["/sv/slack/inte-installerad?a=1", "/sv/appar/slack/inte-installerad?a=1"],
     ["/apps/slack/", "/apps/slack"],
-    ["/a/", "/a"],
-    ["/sv/a/?a=1", "/sv/a?a=1"],
+    ["/request/", "/request"],
+    ["/sv/be-om/?a=1", "/sv/be-om?a=1"],
   ] as const) {
     const answer = onRequest(target);
     assert.equal(answer.statusCode, 301, target);
@@ -160,6 +160,26 @@ test("a path under /r/ gets the receive copy in the browser's language", () => {
     assert.equal(answer.uri, uri, `${target} ${lang}`);
     assert.equal(answer.headers["x-fidant-page"]?.value, "receive", target);
   }
+});
+
+test("a path under /s/ gets the submit copy in the browser's language", () => {
+  for (const [target, lang, uri] of [
+    ["/s/abc", "sv-SE,sv;q=0.9", "/index.submit.sv.html"],
+    ["/s/abc", "en-US,sv;q=0.9", "/index.submit.en.html"],
+    ["/s/a.b", "", "/index.submit.en.html"],
+    ["/s/", undefined, "/index.submit.en.html"],
+  ] as const) {
+    const answer = onRequest(target, lang === undefined ? {} : { "accept-language": lang });
+    assert.equal(answer.uri, uri, `${target} ${lang}`);
+    assert.equal(answer.headers["x-fidant-page"]?.value, "submit", target);
+  }
+  const answer = onResponse(onRequest("/s/x"), 200, fields({ vary: "accept-encoding" }));
+  assert.equal(answer.headers["x-robots-tag"]?.value, "noindex");
+  assert.equal(answer.headers.vary?.value, "accept-encoding, accept-language");
+  assert.equal(
+    answer.headers["content-security-policy"]?.value,
+    securityHeaders["content-security-policy"],
+  );
 });
 
 test("a file with an extension other than .html passes by its resolved path", () => {
@@ -198,6 +218,8 @@ test("every other path gets the 404 page, the Swedish one under /sv", () => {
     ["/sv//om/", "/pages/sv/404.html"],
     ["/svx", "/pages/404.html"],
     ["/A", "/pages/404.html"],
+    ["/a", "/pages/404.html"],
+    ["/sv/a", "/pages/sv/404.html"],
     ["/a/abc", "/pages/404.html"],
     ["/sv/a/abc", "/pages/sv/404.html"],
   ] as const) {
