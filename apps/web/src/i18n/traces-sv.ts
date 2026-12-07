@@ -29,7 +29,7 @@ export const traces: TracesText = {
     never: "Aldrig",
     notUsed: "Ingår inte i den här vägen.",
     link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
-    commandLink: ["Spåren från CLI:t", "/how/cli#part-9"] as readonly [string, string],
+    commandLink: ["Spåren från CLI:t", "/how/cli#part-10"] as readonly [string, string],
     places: {
       sender: {
         name: "Din webbläsare",

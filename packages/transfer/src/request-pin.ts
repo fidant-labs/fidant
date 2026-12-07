@@ -1,4 +1,4 @@
-import { FINGERPRINT_LENGTH, normalizeFingerprint } from "@fidant/transfer/request";
+import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 
 // The request page's two checks on its sender's public key (decisions 0063 and 0074).
 //
