@@ -23,6 +23,8 @@ import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
  * `taken`: submitting to a request, the wait ran out while the server still refused the link,
  * because another connection holds it: most likely another sender, or this CLI's own old
  * socket after a reconnect, which the server can't tell apart (0074).
+ * `unfillable`: submitting to a request, its form asks for something this run doesn't send
+ * (sender.ts's formProblem, 0107), so nothing was sent.
  */
 export type SendOutcome =
   | "delivered"
@@ -33,7 +35,8 @@ export type SendOutcome =
   | "peer-outdated"
   | "failed"
   | "timeout"
-  | "taken";
+  | "taken"
+  | "unfillable";
 
 /** The file at `path`, or a secret `text` (checked by secretProblem), and how to send it. */
 export type SendOptions = SenderInput & {
@@ -63,6 +66,8 @@ export type SendOptions = SenderInput & {
   log(line: string): void;
   /** File bytes a recipient has taken so far, out of `size`. A secret text's size is its length: never show it. */
   onProgress?(name: string, sent: number, size: number): void;
+  /** With `target`: the label of the field the run fills, once (sender.ts's onLabel). */
+  onLabel?(label: string): void;
   /** Called once per recipient, as it ends, with the outcome the result will carry. */
   onEnd?(name: string, outcome: SendOutcome): void;
   /**
@@ -201,6 +206,13 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
           );
         }
         refusedAt = Date.now();
+      },
+      ...(options.onLabel && { onLabel: options.onLabel }),
+      onFormProblem(linkId) {
+        const t = byLink.get(linkId);
+        if (t) {
+          end(t, "unfillable");
+        }
       },
     }),
     onChange(state) {

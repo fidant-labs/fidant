@@ -139,6 +139,7 @@
 
 import { type CodeResult, isLinkId, type JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
+import { type Field, singleField } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES, parseRecipientLocation } from "@fidant/transfer/link";
 import {
@@ -192,6 +193,7 @@ import {
 } from "../lib/format.ts";
 import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
 import {
+  answersForm,
   certificateProblem,
   keepsDeadPeer,
   keepsPart,
@@ -325,6 +327,10 @@ type Attempt = {
   abort: AbortController;
   signaling: SignalingClient;
   peer?: Peer;
+  /** A request's sender offered something its form doesn't ask for, so the offer was declined. */
+  mismatch?: boolean;
+  /** A request's sender key for this attempt, which the recipient's first Download, Show or Receive pins. */
+  senderKey?: string;
   /** Set once the data channel opened; signaling problems no longer matter then. */
   channelOpen: boolean;
   /** Set once a signal from the sender arrived, so the sender took this join. */
@@ -398,13 +404,17 @@ export type ReceiveRequest = {
   linkId: string;
   /** The request's own key pair; its public key is in the request link. */
   keys: CryptoKeyPair;
+  /** The form sent to each sender (decision 0107); an offer that doesn't answer it is refused. */
+  fields: readonly Field[];
   /**
    * Called with each pairing's sender key, once it is a valid key other than the page's own.
-   * True pairs with it, which pins the first; false refuses it, and the pairing ends unanswered.
+   * True pairs with it; false refuses it, and the pairing ends unanswered (decision 0107).
    */
   accept(key: string): boolean;
   /** Called with a key once `accept` took it, for the fingerprint check. */
   onSenderKey(key: string): void;
+  /** Called with the sender key each time the recipient takes an offer; the first one is pinned. */
+  pin(key: string): void;
   /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
   unpin(): void;
 };
@@ -890,6 +900,7 @@ export function ReceivePage({
         return;
       }
       own.onSenderKey(key);
+      attempt.senderKey = key;
       secret = derived.secret;
       signalKey = derived.signalKey;
       pair(joined, derived.signalKey, certificate);
@@ -1197,16 +1208,26 @@ export function ReceivePage({
         signal: attempt.abort.signal,
         ...(confirm && { confirm }),
         ...(resumable && { resumable }),
+        ...(request && { fields: request.fields }),
         onOffer(received) {
           attempt.resuming = false;
           return new Promise((resolve) => {
             if (!current()) {
               return;
             }
+            if (request && !answersForm(request.fields, isTextOffer(received))) {
+              attempt.mismatch = true;
+              resolve(undefined);
+              return;
+            }
             const offer = offerOf(received);
             attempt.decide = (sink) => {
               attempt.decide = undefined;
               if (sink) {
+                // The first Download, Show or Receive pins this sender (decision 0107).
+                if (attempt.senderKey !== undefined) {
+                  request?.pin(attempt.senderKey);
+                }
                 startReceiving(offer, 0);
               }
               resolve(sink);
@@ -1230,6 +1251,8 @@ export function ReceivePage({
         (result) => {
           if (result.type === "check-differs") {
             finish({ s: "failed", problem: "differed" });
+          } else if (attempt.mismatch) {
+            finish({ s: "failed", problem: "mismatch" });
           } else if (result.type === "declined") {
             finish({ s: "declined", text: attempt.text }, true);
           } else if (result.type === "received" && offered) {
@@ -1616,8 +1639,9 @@ export function ReceivePage({
             <span aria-hidden="true"> · </span>
             <span>{t.receive.notVerified}</span>
           </p>
+          {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
           <Heading class={headingClass}>
-            {words.offerTitle}
+            {(request && singleField(request.fields)?.label) ?? words.offerTitle}
             {status && <span class="sr-only">: {status}</span>}
           </Heading>
           {textBlob ? (

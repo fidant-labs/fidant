@@ -1,7 +1,7 @@
 // Data channel framing and per-frame encryption.
 //
 // Frame  = header(10) || body
-// Header = version(1) = 4 || kind(1) || seq(8, u64 big-endian). Plaintext, and
+// Header = version(1) = 5 || kind(1) || seq(8, u64 big-endian). Plaintext, and
 //          the AES-GCM additional data of its frame.
 // Body   = AES-GCM-256(fileKey, iv, aad = header, plaintext body), 16-byte tag
 //          appended. Only INIT is sent in clear.
@@ -27,9 +27,17 @@
 // |      |         |     | CHUNKs the sender may send; it may send CHUNK i  |
 // |      |         |     | (0-based from the offset) only while i < granted |
 // |   20 | CHECK   |  r  | 1 byte: 1 the safety number matches, 0 it differs |
+// |   21 | FORM    |  r  | exactly 2048 bytes (FORM_PADDED_BYTES): META's   |
+// |      |         |     | layout around the JSON [[kind, label], ...]      |
+// |      |         |     | (form.ts); only in a request transfer            |
 //
 // CHECK: with the safety number on, each side's first frame after INIT is its CHECK,
 // sent once its own person compared the numbers; META waits for both to say 1.
+//
+// FORM: in a request transfer the recipient (the requester) sends FORM after
+// CHECK, or as its first frame without the check, on every attempt, and the
+// sender waits for it before META (docs/decisions/0107-request-forms.md). A
+// plain transfer never has one.
 //
 // Padding: anyone who can see frame sizes (the network, a TURN relay) learns
 // only paddedLength(size, chunkSize) of the file, never its exact size, and
@@ -51,7 +59,7 @@
 // before either side has the key. It sits outside
 // the encrypted sequence: its header always says seq 0 and it uses no nonce.
 // Encrypted frames are numbered from 0 in each direction (the sender's META is
-// seq 0, the recipient's ACCEPT is seq 0). A reader accepts only the next
+// seq 0, the recipient's ACCEPT is seq 0, or 1 after a FORM). A reader accepts only the next
 // seq, so dropped, reordered or replayed frames fail. Altering INIT changes
 // the derived key, so META then fails to decrypt. Replaying a whole recorded
 // INIT and META into a later attempt fails the same way: the recipient's new
@@ -59,7 +67,7 @@
 // key.
 //
 // Version 3 is the first whose file key includes the attempt ID, and version 4
-// the first whose ACCEPT carries an offset. A sender and recipient on different
+// the first whose ACCEPT carries an offset, and version 5 the first with FORM. A sender and recipient on different
 // versions (one on a cached old page) can't read each other's frames, so the
 // version is checked first: the two pages compare it before they connect (the
 // version marker in peer.ts), and a frame of another version still fails at
@@ -77,7 +85,7 @@ import { Sha256 } from "./sha256.ts";
 export { hasForbiddenCharacters, MAX_FROM_LENGTH };
 
 /** Raise it for any change that breaks frames or signal payloads: peer.ts's version marker carries it. */
-export const FRAME_VERSION = 4;
+export const FRAME_VERSION = 5;
 export const HEADER_BYTES = 10;
 export const TAG_BYTES = 16;
 export const MAX_CHUNK_BYTES = 48 * 1024;
@@ -86,8 +94,10 @@ export const MAX_PADDABLE_SIZE = 2 ** 52;
 
 /** Every META body is padded to exactly this many bytes. */
 export const META_PADDED_BYTES = 1024;
-/** META's length prefix. */
-const META_LENGTH_BYTES = 2;
+/** Every FORM body is padded to exactly this many bytes (form.ts encodes it). */
+export const FORM_PADDED_BYTES = 2048;
+/** The length prefix of a padded JSON body (META, FORM). */
+const PADDED_LENGTH_BYTES = 2;
 /** Bytes of each message that chunkSize leaves for the frame around a CHUNK body: the 10-byte header and 16-byte tag (HEADER_BYTES + TAG_BYTES), with room to spare. */
 export const FRAME_OVERHEAD_BYTES = 64;
 /**
@@ -109,6 +119,7 @@ export const RecipientKind = {
   DECLINE: 18,
   CREDIT: 19,
   CHECK: 20,
+  FORM: 21,
 } as const;
 
 export type SenderKind = (typeof SenderKind)[keyof typeof SenderKind];
@@ -130,6 +141,7 @@ const RULES: Record<EncryptedKind, { dir: Direction; min: number; max: number }>
   [RecipientKind.DECLINE]: { dir: "r", min: 0, max: 0 },
   [RecipientKind.CREDIT]: { dir: "r", min: 8, max: 8 },
   [RecipientKind.CHECK]: { dir: "r", min: 1, max: 1 },
+  [RecipientKind.FORM]: { dir: "r", min: FORM_PADDED_BYTES, max: FORM_PADDED_BYTES },
 };
 
 function rule(kind: number, dir: Direction) {
@@ -320,14 +332,47 @@ export function encodeMeta(meta: FileMeta): Uint8Array<ArrayBuffer> {
   if (!checked) {
     throw new Error("invalid file metadata");
   }
-  const json = encoder.encode(JSON.stringify(checked));
-  if (json.length > META_PADDED_BYTES - META_LENGTH_BYTES) {
+  const body = padJson(checked, META_PADDED_BYTES);
+  if (!body) {
     throw new MetaTooLargeError();
   }
-  const body = new Uint8Array(META_PADDED_BYTES);
-  new DataView(body.buffer).setUint16(0, json.length);
-  body.set(json, META_LENGTH_BYTES);
   return body;
+}
+
+/**
+ * Encodes `value` as exactly `size` bytes: the JSON's byte length as a u16
+ * big-endian, the UTF-8 JSON, then zeros. Undefined if the JSON doesn't fit.
+ * META and FORM share this layout.
+ */
+export function padJson(value: unknown, size: number): Uint8Array<ArrayBuffer> | undefined {
+  const json = encoder.encode(JSON.stringify(value));
+  if (json.length > size - PADDED_LENGTH_BYTES) {
+    return undefined;
+  }
+  const body = new Uint8Array(size);
+  new DataView(body.buffer).setUint16(0, json.length);
+  body.set(json, PADDED_LENGTH_BYTES);
+  return body;
+}
+
+/**
+ * Reads padJson's layout back. Throws, naming the frame `name`, unless `body` is
+ * exactly `size` long, the length prefix fits, the bytes after the JSON are all
+ * zeros and the JSON parses.
+ */
+export function unpadJson(body: Uint8Array, size: number, name: string): unknown {
+  if (body.length !== size) {
+    throw new Error(`${name} body has the wrong length`);
+  }
+  const length = new DataView(body.buffer, body.byteOffset, PADDED_LENGTH_BYTES).getUint16(0);
+  if (length > size - PADDED_LENGTH_BYTES) {
+    throw new Error(`${name} length out of range`);
+  }
+  const end = PADDED_LENGTH_BYTES + length;
+  if (!isZero(body.subarray(end))) {
+    throw new Error(`${name} padding is not zeros`);
+  }
+  return JSON.parse(decoder.decode(body.subarray(PADDED_LENGTH_BYTES, end)));
 }
 
 /**
@@ -371,18 +416,7 @@ export function fileProblem(file: { name: string; type: string; size: number }):
  * JSON is valid metadata.
  */
 export function decodeMeta(body: Uint8Array): FileMeta {
-  if (body.length !== META_PADDED_BYTES) {
-    throw new Error("META body has the wrong length");
-  }
-  const length = new DataView(body.buffer, body.byteOffset, META_LENGTH_BYTES).getUint16(0);
-  if (length > META_PADDED_BYTES - META_LENGTH_BYTES) {
-    throw new Error("META length out of range");
-  }
-  const end = META_LENGTH_BYTES + length;
-  if (!isZero(body.subarray(end))) {
-    throw new Error("META padding is not zeros");
-  }
-  const meta = parseMeta(JSON.parse(decoder.decode(body.subarray(META_LENGTH_BYTES, end))));
+  const meta = parseMeta(unpadJson(body, META_PADDED_BYTES, "META"));
   if (!meta) {
     throw new Error("invalid file metadata");
   }

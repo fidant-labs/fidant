@@ -1,4 +1,5 @@
 import type { RefuseReason } from "@fidant/protocol";
+import { type Field, singleField } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
 import type { Messages } from "../i18n/site-en.ts";
 
@@ -116,4 +117,13 @@ export function keepsPart(attempt: {
  */
 export function certificateProblem(error: unknown): "browser" | "connect" {
   return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
+}
+
+/**
+ * Whether a request's sender offered what its one-field form asks for: a file for a file field,
+ * a text for a text field (decision 0107). A form of several fields has no plain answer yet (FID-758).
+ */
+export function answersForm(fields: readonly Field[], text: boolean): boolean {
+  const field = singleField(fields);
+  return field !== undefined && (field.kind === "text") === text;
 }

@@ -332,6 +332,7 @@ export const transfer = {
         origin:
           "That request link is for another Fidant site. Submit to it on the site that made it.",
         taken: "That request is already on the list.",
+        otherKind: "This request asks for something else: open its link.",
       },
     },
     emailChoice: "Email the link for me (less private)",
@@ -631,11 +632,15 @@ export const transfer = {
       },
       taken: {
         title: "Another sender connected to this request",
-        body: "It wasn't the sender this page first connected to, so the page turned it away. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
+        body: "It wasn't the sender you took a file or text from, so the page turned it away. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
       },
       oldServer: {
         title: "The server can't hold requests yet",
         body: "The server that connects you to the sender can't wait for one yet. Reload this page later to try again; that makes a new request link, and this one stops working.",
+      },
+      mismatch: {
+        title: "The sender's reply doesn't match this request",
+        body: "This request asks for something else, so the page turned the reply away and nothing was received. Try again to wait for the sender.",
       },
       badSender: {
         title: "The sender's connection didn't work",
@@ -646,7 +651,7 @@ export const transfer = {
   /** The Request a file page, which makes a request link and waits on it for a sender (decision 0063). */
   request: {
     title: "Request a file",
-    lede: "This page makes a link that asks someone to send you a file, for example from a CI job. Whoever has the link submits to it with fidant submit, or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the file comes from their computer to this tab, encrypted the whole way and never stored along the way.",
+    lede: "Say what you ask for, a file or a text, with a label the sender will see, and this page makes a link that asks for it, for example from a CI job. Whoever has the link submits to it with fidant submit, or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the page sends it your label, and what they send comes from their computer to this tab, both encrypted the whole way and never stored along the way.",
     linkLabel: "Your request link",
     copy: "Copy link",
     copyNote: {
@@ -670,16 +675,42 @@ export const transfer = {
     },
     used: "This request link has been used. To get another file, make a new link.",
     askAgain: "Request another file",
+    /** Step 1: the form the request asks for (decision 0107). */
+    form: {
+      heading: "What to ask for",
+      hint: "Add what the sender should send you, a file or a text, and give it a label they will see.",
+      add: "Add a field",
+      kinds: { file: "File", text: "Text" },
+      label: "Label",
+      labelHint: {
+        file: "Shown to the sender, for example Signed contract.",
+        text: "Shown to the sender, for example API key.",
+      },
+      labelError: {
+        missing: "Give the field a label.",
+        unsafe:
+          "The label contains characters that can't be sent, or three or more spaces in a row. Remove them.",
+      },
+      remove: "Remove",
+      full: "A request asks for one field for now.",
+      create: "Create link",
+      needField: "Add a field to create the link.",
+      needLabel: "Give the field a label to create the link.",
+    },
   },
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
   submit: {
-    title: { file: "Submit a file", secret: "Submit a secret" },
+    title: { file: "Submit a file", secret: "Submit a secret", request: "Submit to a request" },
     lede: (kind: Kind) =>
       `Someone asked you for this with a request link. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} goes encrypted from this browser straight to their open page, and is never stored along the way.`,
     script: "From a script or a CI job, use",
     /** The card's name: a request has one recipient, so it needs no number. */
     cardName: "Request",
     fromHint: "Shown to the person who asked.",
+    waiting: "Waiting for the requester's page…",
+    outdated: "This request needs a newer version of this page. Reload the page to fill it in.",
+    formChanged:
+      "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     submit: "Submit",
     statusHeading: "Your submission",
     statusLede:

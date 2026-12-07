@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
+import { decodeFields, encodeFields } from "./form.ts";
 import {
   ChecksumMismatchError,
   decodeAccept,
@@ -17,6 +18,7 @@ import {
   encodeHeader,
   encodeInit,
   encodeMeta,
+  FORM_PADDED_BYTES,
   FRAME_VERSION,
   FrameReader,
   FrameWriter,
@@ -303,6 +305,26 @@ test("ACCEPT carries a u64 offset, always 8 bytes, from the recipient only", asy
   empty.set(encodeHeader({ version: FRAME_VERSION, kind: ACCEPT, seq: 0 }));
   await assert.rejects(new FrameReader(key, "r").decrypt(empty), /length out of range/);
   assert.throws(() => decodeAccept(new Uint8Array(8).fill(0xff)), /out of range/);
+});
+
+test("FORM carries exactly FORM_PADDED_BYTES from the recipient only", async () => {
+  const { key } = await setup();
+  const fields = [{ kind: "text" as const, label: "Personnummer" }];
+  const frame = await new FrameWriter(key, "r").encrypt(RecipientKind.FORM, encodeFields(fields));
+  assert.equal(frame.length, HEADER_BYTES + FORM_PADDED_BYTES + TAG_BYTES);
+  const { kind, body } = await new FrameReader(key, "r").decrypt(frame);
+  assert.equal(kind, RecipientKind.FORM);
+  assert.deepEqual(decodeFields(body), fields);
+
+  await assert.rejects(new FrameReader(key, "s").decrypt(frame), /not allowed/);
+  await assert.rejects(
+    new FrameWriter(key, "s").encrypt(RecipientKind.FORM, encodeFields(fields)),
+    /not allowed/,
+  );
+  const r = new FrameWriter(key, "r");
+  for (const length of [0, FORM_PADDED_BYTES - 1, FORM_PADDED_BYTES + 1]) {
+    await assert.rejects(r.encrypt(RecipientKind.FORM, new Uint8Array(length)), /out of range/);
+  }
 });
 
 test("CHECK carries one byte, 1 for matches and 0 for differs, in each direction", async () => {

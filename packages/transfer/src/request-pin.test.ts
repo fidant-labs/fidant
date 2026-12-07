@@ -6,20 +6,20 @@ import {
   FINGERPRINT_LENGTH,
   keyFingerprint,
 } from "./request.ts";
-import { fingerprintResult, holdsFile, pinDecision } from "./request-pin.ts";
+import { fingerprintResult, holdsFile, takesSender } from "./request-pin.ts";
 
 async function newKey(): Promise<string> {
   return encodePublicKey(await createRequestKeyPair());
 }
 
-test("pinDecision pins the first key, accepts it again and refuses any other", async () => {
+test("takesSender takes any key before the pin, and only the pinned one after", async () => {
   const first = await newKey();
   const second = await newKey();
-  assert.equal(pinDecision(undefined, first), "pin");
-  assert.equal(pinDecision(first, first), "accept");
-  assert.equal(pinDecision(first, second), "refuse");
-  // Clearing the pin (undefined again) lets a new sender in, such as a CI re-run.
-  assert.equal(pinDecision(undefined, second), "pin");
+  // No pin yet: a submit page that comes and goes leaves nothing behind.
+  assert.equal(takesSender(undefined, first), true);
+  assert.equal(takesSender(undefined, second), true);
+  assert.equal(takesSender(first, first), true);
+  assert.equal(takesSender(first, second), false);
 });
 
 test("fingerprintResult matches only the whole fingerprint", async () => {

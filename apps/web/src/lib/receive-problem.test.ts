@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PeerError } from "@fidant/transfer/peer";
 import {
+  answersForm,
   certificateProblem,
   keepsDeadPeer,
   keepsPart,
@@ -141,4 +142,12 @@ test("relayFromStart only after a grant, on this attempt or earlier on the page"
   assert.equal(relayFromStart({ turn: true, turnRestarts: 1, granted: false }), true);
   assert.equal(relayFromStart({ turn: true, turnRestarts: 0, granted: true }), true);
   assert.equal(relayFromStart({ turn: false, turnRestarts: 1, granted: true }), false);
+});
+
+test("answersForm takes a file for a file field and a text for a text field, nothing else", () => {
+  assert.equal(answersForm([{ kind: "file", label: "Contract" }], false), true);
+  assert.equal(answersForm([{ kind: "file", label: "Contract" }], true), false);
+  assert.equal(answersForm([{ kind: "text", label: "Code" }], true), true);
+  assert.equal(answersForm([{ kind: "text", label: "Code" }], false), false);
+  assert.equal(answersForm([], false), false);
 });

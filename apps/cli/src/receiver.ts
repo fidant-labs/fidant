@@ -1,5 +1,5 @@
 // The CLI's recipient for a request link it made (fidant request, 0106): it parks a `join` with
-// `wait` on the request's link, pairs with the first sender, pins that sender's key, receives one
+// `wait` on the request's link, pairs with a sender, sends it the request's form, receives one
 // file and saves it in the folder. The request page's attempt loop (apps/web/src/receive/ReceivePage.tsx)
 // is the model, with the same shared guards (receive-guards.ts, request-pin.ts), and these differences:
 //
@@ -11,7 +11,14 @@
 //   ends the run. The server's resume tokens are never kept, so a dropped socket after the channel
 //   opened leaves the transfer to go on without the server.
 // - No safety number (the request has none, 0084) and no shared secret: an offer with the check on
-//   ends the run, and a text offer is declined.
+//   ends the run, and a text offer is declined, as the page declines an offer that doesn't answer
+//   its form.
+// - The form is fixed: one file field labelled "File" (FORM), sent on every attempt (0107).
+//   Composing it is FID-759.
+// - The pin (0107): the sender key of the attempt in which the file is accepted, which here is when
+//   the offer arrives, is the only one it pairs with from then on. Before that every pairing's key
+//   is taken. Since every end after the accept ends the run, no later pairing meets the pin today;
+//   it stays for when FID-753 adds recovery.
 // - The file is claimed when the offer arrives, before ACCEPT, and removed on every end but a
 //   checked one (receiveFile aborts the sink).
 //
@@ -21,6 +28,7 @@
 
 import type { JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
+import type { Field } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES } from "@fidant/transfer/link";
 import { createRecipientPeer, type Peer } from "@fidant/transfer/peer";
@@ -39,7 +47,7 @@ import {
   parseJobKey,
   type Request,
 } from "@fidant/transfer/request";
-import { pinDecision } from "@fidant/transfer/request-pin";
+import { takesSender } from "@fidant/transfer/request-pin";
 import {
   connectSignaling,
   retryDelay,
@@ -57,7 +65,7 @@ export type ReceiverProblem =
   | "server"
   /** The sender's key wasn't a key, or was the request's own. */
   | "bad-key"
-  /** Another sender's key after the pin. */
+  /** Another sender's key after the pin, which no pairing meets today (no recovery after the accept). */
   | "taken"
   /** The offer had the safety number on. */
   | "check"
@@ -80,7 +88,7 @@ export type ReceiverEnd =
 export type ReceiverEvent =
   /** A `join` with `wait` went out: the request waits for a sender. */
   | { type: "waiting" }
-  /** The first sender's key is pinned; `fingerprint` is keyFingerprint's 22 characters. */
+  /** The accepted sender's key, said once as its file is offered; `fingerprint` is keyFingerprint's 22 characters. */
   | { type: "sender-key"; fingerprint: string }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
@@ -105,6 +113,12 @@ const DELAYS = {
   /** Before parking again after the socket dropped, by how often it did in a row. */
   repark: retryDelay,
 };
+
+/**
+ * The request's form, sent as FORM on every attempt (0107).
+ * ponytail: one fixed file field; FID-759 lets the requester compose it.
+ */
+export const REQUEST_FORM: readonly Field[] = [{ kind: "file", label: "File" }];
 
 /** How many new attempts a `refused` with `turn` may start (the page's MAX_TURN_RESTARTS). */
 const MAX_TURN_RESTARTS = 4;
@@ -147,6 +161,9 @@ type Attempt = {
   pairing?: Promise<void>;
   peer?: Peer;
   secret?: string;
+  senderKey?: string;
+  /** The fingerprint of `senderKey`, which `claim` says at the accept. */
+  fingerprint?: string;
 };
 
 export function receiveRequest(options: ReceiverOptions): Receiver {
@@ -233,7 +250,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
     const later = (ms: number, run: () => void) => {
       a.timers.push(setTimeout(() => live() && run(), ms));
     };
-    /** A new attempt on a new socket after `delay`; the pin stays. */
+    /** A new attempt on a new socket after `delay`; the pin, once taken, stays. */
     const again = (nextTurnRestarts: number, nextReparks: number, delay = 0) => {
       current = undefined;
       void release(a);
@@ -285,8 +302,14 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         });
       const claim = async (offer: FileOffer) => {
         if (isTextOffer(offer)) {
-          // Receiving a secret is FID-755: DECLINE goes out.
+          // It doesn't answer the form's file field; receiving a secret is FID-755. DECLINE goes out.
           return undefined;
+        }
+        // The accept: this attempt's sender is pinned (0107).
+        pinned = a.senderKey;
+        // Said once, for the sender whose file is saved, and for no one before.
+        if (a.fingerprint) {
+          onEvent({ type: "sender-key", fingerprint: a.fingerprint });
         }
         // Before any await: a host-gone while the sink is made must not park the run again,
         // which would lose the command's --wait bound (the offer clears it) and strand the sink.
@@ -310,6 +333,7 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         secret: a.secret ?? "",
         attempt: a.id,
         signal: a.abort.signal,
+        fields: REQUEST_FORM,
         onOffer(offer) {
           const claimed = claim(offer);
           settling.push(claimed.catch(() => {}));
@@ -362,15 +386,12 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         error("bad-key");
         return;
       }
-      const decision = pinDecision(pinned, key);
-      if (decision === "refuse") {
+      if (!takesSender(pinned, key)) {
         error("taken");
         return;
       }
-      if (decision === "pin") {
-        pinned = key;
-        onEvent({ type: "sender-key", fingerprint: derived.fingerprint });
-      }
+      a.senderKey = key;
+      a.fingerprint = derived.fingerprint;
       a.secret = derived.secret;
       a.peer = createPeer({
         signaling: a.signaling,

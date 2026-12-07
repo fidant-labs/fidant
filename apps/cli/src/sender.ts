@@ -60,14 +60,22 @@
 // fails every link that hasn't got the file and hosts none of them again
 // (0094). The aborts of close() are not a lost file.
 //
+// Submitting to a request (fidant submit), the requester's page sends its form (FORM, 0107) on
+// every attempt. This file answers a one-field form whose kind matches what the run sends (a
+// file field with a file, a text field with --secret) and hands the field's label to `onLabel`
+// once, never to `log`: it is the requester's own text, class M (0001). Any other form, or one that changed since the
+// first attempt, is logged as a problem and handed to `onFormProblem`, and the attempt sends
+// nothing until it ends. Filling several fields is FID-760 (parity.ts).
+//
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
+import { type Field, sameFields, singleField } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
-import type { FileSource } from "@fidant/transfer/send-file";
+import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
 import {
   type Capability,
   createSenderController,
@@ -75,7 +83,7 @@ import {
 } from "@fidant/transfer/sender-controller";
 import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
 import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
-import { textFile } from "@fidant/transfer/text-secret";
+import { MAX_TEXT_BYTES, textFile } from "@fidant/transfer/text-secret";
 import { fileType } from "./file-type.ts";
 import { hashBlob } from "./hash.ts";
 import { NodeRTC } from "./rtc.ts";
@@ -106,6 +114,16 @@ export type SenderOptions = SenderInput & {
   from?: string;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
+  /**
+   * Called when a request's form can't be answered with what this run sends, after the problem
+   * is logged. The attempt sends nothing until it ends: the caller ends the run.
+   */
+  onFormProblem?(linkId: string): void;
+  /**
+   * Called once per request link with the label of the field the run fills: the requester's own
+   * text, class M (0001). Not printable as given, and never for a log.
+   */
+  onLabel?(label: string): void;
   /** Called after every change to the recipients. */
   onChange?(state: SenderState): void;
   /**
@@ -207,6 +225,28 @@ async function fileAt(path: string): Promise<File> {
   return new File([blob], name, { type: fileType(name) });
 }
 
+/** What the CLI logs when a request's form differs from the one it answered on an earlier attempt. */
+export const FORM_CHANGED =
+  "The request's form changed since it was first shown, so nothing more was sent. Open the request link in a browser to submit.";
+
+/**
+ * Why a request's form can't be answered with what this run sends (`text`: a secret), or
+ * undefined when it can: one field of the matching kind (0107). FID-760 fills several.
+ */
+export function formProblem(fields: readonly Field[], text: boolean): string | undefined {
+  const field = singleField(fields);
+  if (!field) {
+    return `This request asks for ${fields.length} fields (${fields.map((f) => f.kind).join(", ")}), and the CLI fills only a request for one. Open the request link in a browser to submit.`;
+  }
+  if (field.kind === "text" && !text) {
+    return "This request asks for a text, not a file. Run fidant submit with --secret, or open the request link in a browser.";
+  }
+  if (field.kind === "file" && text) {
+    return "This request asks for a file, not a secret. Run fidant submit with the file, or open the request link in a browser.";
+  }
+  return undefined;
+}
+
 /** The page's in-memory File for a text. The caller checks the text first (secretProblem). */
 function secretFile(text: string): File {
   const file = textFile(text);
@@ -262,6 +302,29 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   };
   const payload = { file: source, sha256, from: options.from ?? "" };
 
+  // Each request link's form as first answered: a later attempt must bring the same one.
+  const answered = new Map<string, Field[]>();
+  const onForm = (linkId: string, fields: Field[], signal: AbortSignal): Promise<SendPayload> => {
+    const first = answered.get(linkId);
+    const problem = first && !sameFields(first, fields) ? FORM_CHANGED : formProblem(fields, text);
+    if (problem) {
+      log(problem);
+      options.onFormProblem?.(linkId);
+      // Sends nothing: the attempt ends when the caller removes the link or closes.
+      return new Promise((_, reject) => {
+        if (signal.aborted) {
+          reject(signal.reason);
+        }
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }
+    if (!first) {
+      answered.set(linkId, fields);
+      options.onLabel?.(fields[0]?.label ?? "");
+    }
+    return Promise.resolve(text ? { ...payload, minChunkBytes: MAX_TEXT_BYTES } : payload);
+  };
+
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createSenderPeer;
   const baseRtc = options.rtc ?? NodeRTC;
@@ -316,6 +379,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     origin,
     text,
     payload: () => payload,
+    onForm,
     // As the page with its relay box unticked; the run's choice answers the ask at a stall.
     relay: relay ? "on-stall" : "refused",
     asks,

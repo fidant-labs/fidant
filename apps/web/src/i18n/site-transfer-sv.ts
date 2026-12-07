@@ -285,6 +285,7 @@ export const transfer: TransferText = {
         origin:
           "Den förfrågningslänken hör till en annan Fidant-webbplats. Skicka in till den på webbplatsen som gjorde den.",
         taken: "Den förfrågan finns redan på listan.",
+        otherKind: "Förfrågan ber om något annat: öppna dess länk.",
       },
     },
     emailChoice: "Mejla länken åt mig (mindre privat)",
@@ -575,11 +576,15 @@ export const transfer: TransferText = {
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
-        body: "Det var inte avsändaren som sidan först anslöt till, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
+        body: "Det var inte avsändaren som du tog emot en fil eller text från, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",
         body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Ladda om sidan senare för att försöka igen. Då görs en ny förfrågningslänk och den här slutar att fungera.",
+      },
+      mismatch: {
+        title: "Avsändarens svar passar inte förfrågan",
+        body: "Förfrågan ber om något annat, så sidan tog inte emot svaret och inget togs emot. Försök igen för att vänta på avsändaren.",
       },
       badSender: {
         title: "Avsändarens anslutning fungerade inte",
@@ -590,7 +595,7 @@ export const transfer: TransferText = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   request: {
     title: "Be om en fil",
-    lede: "Den här sidan gör en länk som ber någon skicka en fil till dig, till exempel från ett CI-jobb. Den som har länken skickar in till den med fidant submit, eller klistrar in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken går filen från deras dator till den här fliken, krypterad hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Säg vad du ber om, en fil eller en text, med en etikett som avsändaren ser, så gör den här sidan en länk som ber om det, till exempel från ett CI-jobb. Den som har länken skickar in till den med fidant submit, eller klistrar in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken skickar sidan din etikett till den, och det avsändaren skickar går från deras dator till den här fliken, båda krypterade hela vägen och utan att sparas någonstans på vägen.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
@@ -615,15 +620,44 @@ export const transfer: TransferText = {
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
     askAgain: "Be om en fil till",
+    form: {
+      heading: "Vad du ber om",
+      hint: "Lägg till det avsändaren ska skicka dig, en fil eller en text, och ge det en etikett som avsändaren ser.",
+      add: "Lägg till ett fält",
+      kinds: { file: "Fil", text: "Text" },
+      label: "Etikett",
+      labelHint: {
+        file: "Visas för avsändaren, till exempel Påskrivet avtal.",
+        text: "Visas för avsändaren, till exempel API-nyckel.",
+      },
+      labelError: {
+        missing: "Ge fältet en etikett.",
+        unsafe:
+          "Etiketten innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem.",
+      },
+      remove: "Ta bort",
+      full: "En förfrågan ber om ett fält än så länge.",
+      create: "Skapa länk",
+      needField: "Lägg till ett fält för att skapa länken.",
+      needLabel: "Ge fältet en etikett för att skapa länken.",
+    },
   },
   /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */
   submit: {
-    title: { file: "Skicka in en fil", secret: "Skicka in en hemlighet" },
+    title: {
+      file: "Skicka in en fil",
+      secret: "Skicka in en hemlighet",
+      request: "Skicka in till en förfrågan",
+    },
     lede: (kind) =>
       `Någon har bett dig om det här med en förfrågningslänk. ${items[kind].the.replace(/^./, (c) => c.toUpperCase())} går krypterad från den här webbläsaren direkt till deras öppna sida och sparas aldrig på vägen.`,
     script: "Från ett skript eller ett CI-jobb använder du",
     cardName: "Förfrågan",
     fromHint: "Visas för den som bad om det.",
+    waiting: "Väntar på sidan hos den som bad om det…",
+    outdated: "Förfrågan behöver en nyare version av sidan. Ladda om sidan för att fylla i den.",
+    formChanged:
+      "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
     statusLede:
