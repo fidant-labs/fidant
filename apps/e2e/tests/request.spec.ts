@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequest } from "@fidant/transfer/request";
 import type { Locator, Page } from "@playwright/test";
+// ponytail: a relative import, as in networks.spec.ts, for one limit.
+import { LIMITS } from "../../server/src/signaling.ts";
 import {
   type Cli,
   closeCodes,
@@ -757,6 +759,33 @@ test("Remove drops a waiting request link, and the other one still receives", as
   await page.getByRole("button", { name: "Remove Person 2" }).click();
   await expect(page.getByRole("heading", { name: "Your request links" })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
+});
+
+test("Add link is off while the server's most links wait, and on again after Remove", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const max = LIMITS.parkedPerAddress;
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "text", makeLabel(leaks, canary, "API key"));
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add link" });
+  for (let n = 1; n <= max; n++) {
+    await add.click();
+    await expect(page.getByRole("status", { name: `Request link for Person ${n}` })).toBeVisible();
+  }
+  await expect(add).toBeDisabled();
+  await expect(add).toHaveAccessibleDescription(
+    new RegExp(`^You can have up to ${max} links waiting at a time\\.`),
+  );
+  await expect(page.getByRole("textbox", { name: "Name" })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: "A group" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await expect(add).toBeEnabled();
+  await expect(page.getByRole("textbox", { name: "Name" })).toBeEnabled();
 });
 
 test("a request link's own page keeps what was typed when the connection drops before Submit", async ({

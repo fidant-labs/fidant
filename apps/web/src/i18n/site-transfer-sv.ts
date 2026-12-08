@@ -671,6 +671,8 @@ export const transfer: TransferText = {
         "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan ber bara om texter och har inget nyckelfingeravtryck att kontrollera.",
       groupFile: "En gruppförfrågan ber bara om texter. Ta bort filfälten för att skapa länken.",
       groupLocked: "Formuläret ber om en fil, och en grupplänk ber bara om texter.",
+      linksFull: (max: number) =>
+        `Du kan ha upp till ${max} länkar som väntar samtidigt. Vår server håller högst ${max} väntande länkar från en nätverksadress, och alla på den adressen delar på dem, till exempel dina andra flikar eller andra i ditt nätverk.`,
     },
   },
   /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */

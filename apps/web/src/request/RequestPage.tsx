@@ -6,6 +6,7 @@
 //   who submits and a name that never leaves the page (Person n or Group n when left empty, the
 //   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
 //   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
+//   At most MAX_REQUEST_LINKS links wait at once; a done one no longer counts.
 //   Each request lives only in this tab's memory, so closing or reloading the tab ends it, and the
 //   page asks before the tab goes while any link is not done: unused, or a group's still
 //   collecting.
@@ -54,6 +55,13 @@ export type RequestPreview = ReceivePreview & {
   /** How many links of the same kind, each in this state; 1 when left out. */
   links?: number;
 };
+
+/**
+ * Links that may wait at once. The server parks at most LIMITS.parkedPerAddress waiting joins per
+ * client address (apps/server/src/signaling.ts), shared by every tab on it; a link past them
+ * still works, but retries every few seconds (decision 0111).
+ */
+export const MAX_REQUEST_LINKS = 8;
 
 /** A request link on the page: its card's key, its name and who submits. */
 type Link = { key: number; name: string; group: boolean };
@@ -143,13 +151,17 @@ export function RequestPage({
     );
   }, [preview]);
 
-  // Why Add link is off, or "": the draft's reason until the form is locked, then only that the
-  // locked form has a file field, which a group link can't ask for.
-  const addWhy = form
-    ? pick && form.some((f) => f.kind === "file")
-      ? "groupLocked"
-      : ""
-    : draft.why;
+  const open = links.filter((link) => statuses[link.key] !== "done");
+  const full = open.length >= MAX_REQUEST_LINKS;
+  // Why Add link is off, or "": the cap, then the draft's reason until the form is locked, then
+  // only that the locked form has a file field, which a group link can't ask for.
+  const addWhy = full
+    ? "linksFull"
+    : form
+      ? pick && form.some((f) => f.kind === "file")
+        ? "groupLocked"
+        : ""
+      : draft.why;
 
   const onAdd = (event: Event) => {
     event.preventDefault();
@@ -176,7 +188,6 @@ export function RequestPage({
     }
   };
 
-  const open = links.filter((link) => statuses[link.key] !== "done");
   const allDone = links.length > 0 && open.length === 0;
   useEffect(
     () =>
@@ -301,7 +312,7 @@ export function RequestPage({
             {a.form.createHeading}
           </h2>
           <form class="m-0" onSubmit={onAdd} noValidate>
-            <fieldset class="m-0 mt-4 border-0 p-0">
+            <fieldset class="m-0 mt-4 border-0 p-0" disabled={full}>
               <legend class="mb-1 p-0 font-semibold">{a.form.who}</legend>
               <div class="flex flex-wrap gap-x-6">
                 {([false, true] as const).map((value) => (
@@ -328,6 +339,7 @@ export function RequestPage({
                 id={`${id}-name`}
                 type="text"
                 autoComplete="off"
+                disabled={full}
                 maxLength={100}
                 placeholder={a.form.defaultName(pick, nextNumber(pick))}
                 value={name}
@@ -357,7 +369,9 @@ export function RequestPage({
             </Button>
             {/* Always there, so a screen reader announces why Add link turned off, as when A group is picked with a file field in the form. */}
             <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
-              {addWhy && a.form[addWhy]}
+              {addWhy === "linksFull"
+                ? a.form.linksFull(MAX_REQUEST_LINKS)
+                : addWhy && a.form[addWhy]}
             </p>
           </form>
           <Button

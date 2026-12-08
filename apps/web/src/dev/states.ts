@@ -17,7 +17,7 @@ import {
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { transfer as en } from "../i18n/site-transfer-en.ts";
 import type { ReceivePreview, View } from "../receive/ReceivePage.tsx";
-import type { RequestPreview } from "../request/RequestPage.tsx";
+import { MAX_REQUEST_LINKS, type RequestPreview } from "../request/RequestPage.tsx";
 import type { SendPreview } from "../send/SendPage.tsx";
 
 export type DevState = { group: string; name: string } & (
@@ -202,6 +202,7 @@ const REQUEST_ERRORS = new Set([
   "Label not allowed",
   "Form full",
   "Group with a file field",
+  "Link cap reached",
   "Another sender connected",
   "Fingerprint doesn't match",
 ]);
@@ -589,6 +590,7 @@ export const STATES: readonly DevState[] = [
   }),
   ask(3, "Waiting for a sender", { view: WAITING }),
   ask(3, "Two links", { view: WAITING, links: 2 }),
+  ask(3, "Link cap reached", { view: WAITING, links: MAX_REQUEST_LINKS }),
   ask(3, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
   ask(3, "Fingerprint, part of it", {
     view: WAITING,

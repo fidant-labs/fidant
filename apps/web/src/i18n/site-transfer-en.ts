@@ -736,6 +736,9 @@ export const transfer = {
       groupFile: "A group request asks for texts only. Remove the file fields to create the link.",
       /** Once the first link locked a form that has a file field, A group can't follow it. */
       groupLocked: "This form asks for a file, and a group link asks for texts only.",
+      /** Add link is off while this many links wait (decision 0111). */
+      linksFull: (max: number) =>
+        `You can have up to ${max} links waiting at a time. Our server holds at most ${max} waiting links from one network address, and everyone on that address shares them, such as your other tabs or other people on your network.`,
     },
   },
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
