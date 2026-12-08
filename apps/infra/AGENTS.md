@@ -11,6 +11,7 @@ Facts for the scripts that run on a box and for what CDK deploys. The box test c
 - A daemon reads its config when it starts or reloads, which a crash restart or another script can cause at any moment. A file truncated and rewritten in place can be read half written. coturn with no authentication option in its config allows anonymous relaying, so a `turnserver.conf` cut off before `use-auth-secret` is an open relay.
 - `mv` within one file system replaces a file atomically, so a file written in full under another name and then moved over the target is never read half written. `mktemp` creates its file 0600 root:root, so the mode and group the daemon needs are set before the `mv`.
 - Two runs of one script can overlap: a timer and a manual run, or two installs. A fixed temp name such as `x.new` is shared between them, and one run can move the other's half-written file into place. A name from `mktemp` in the target's directory (`mktemp /etc/turnserver.conf.XXXXXX`) is unique to its run.
+- `flock` on a file that `mv` replaces locks the old inode, so a lock around a rename needs a file of its own. `flock(2)` grants `LOCK_EX` on a descriptor opened read-only, so a lock file that other users can read lets any of them hold the lock and stall root's writers: it is root's and 0600. The kernel drops the lock when the last descriptor of the open file closes, so a writer that dies doesn't keep it. `flock -w <seconds>` gives up with exit 1 after that wait and prints nothing. dash runs no `EXIT` trap when a signal kills it, so a script that cleans up in one also traps `HUP INT TERM` with `exit 1`, and clears all four together.
 
 ## systemd
 
@@ -18,7 +19,7 @@ Facts for the scripts that run on a box and for what CDK deploys. The box test c
 - `try-restart` restarts a unit that is active, activating, reloading or refreshing, and does nothing to one that is inactive, failed or deactivating.
 - The default start limit is 5 starts in 10 s, and every start counts: manual, `Restart=` and `try-restart`. Past it, every start fails until the 10 s have passed or `systemctl reset-failed` clears the count, and the unit stays failed until something starts it again, which `try-restart` never does. The relay's coturn has a drop-in with `StartLimitIntervalSec=0`.
 - A timer fires up to its `AccuracySec=` late, 1 minute by default.
-- `systemctl start` on a service whose start is still running joins that run. Nothing serializes two direct runs of the same script.
+- `systemctl start` on a service whose start is still running joins that run. systemd doesn't serialize two direct runs of the same script; only a lock the script takes does.
 - `systemd-run --pipe` connects the unit's stdin, stdout and stderr to the caller, so its output never reaches the journal.
 
 ## Names and certificates
