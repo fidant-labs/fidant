@@ -265,23 +265,12 @@ export const transfer: TransferText = {
       missing: "Skriv ett namn.",
       taken: "Det namnet finns redan på listan.",
     },
-    /** Att skicka in till en förfrågningslänk från någons sida Be om en fil (beslut 0063). */
+    /** Skicka in-sidans kort för förfrågan som den svarar på (beslut 0063, 0105, 0112). */
     submit: {
-      label: "Skicka in till en förfrågningslänk",
-      hint: (kind: Kind) =>
-        `Har någon bett dig om en fil med en förfrågningslänk? Klistra in den här, så går ${items[kind].the} direkt till deras sida. Du får ingen länk att skicka vidare.`,
-      submit: "Skicka in",
-      name: (n: number) => `Förfrågan ${n}`,
       fingerprint: "Nyckelns fingeravtryck:",
       fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
       error: {
-        invalid:
-          "Det där är ingen förfrågningslänk. Kopiera hela länken från sidan Be om en fil, även delen efter #.",
-        origin:
-          "Den förfrågningslänken hör till en annan Fidant-webbplats. Skicka in till den på webbplatsen som gjorde den.",
         taken: "Den förfrågan finns redan på listan.",
-        otherKind: "Förfrågan ber om något annat: öppna dess länk.",
-        group: "Det här är en gruppförfrågan: svara på den via dess egen länk.",
       },
     },
     emailChoice: "Mejla länken åt mig (mindre privat)",
