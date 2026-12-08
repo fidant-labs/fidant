@@ -9,8 +9,11 @@ import {
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
   MAX_OPTIONS,
+  MAX_TEMPLATE_LENGTH,
+  parseTemplate,
   sameFields,
   singleField,
+  templateFragment,
   UnknownFieldKindError,
 } from "./form.ts";
 import { FORM_PADDED_BYTES, padJson } from "./frames.ts";
@@ -245,4 +248,130 @@ test("isChoiceAnswer takes the field's options, one per line, in its order", () 
   ] as const) {
     assert.equal(isChoiceAnswer(field, text), false, JSON.stringify([field.multi, text]));
   }
+});
+
+/** A template fragment for `template`, encoded as templateFragment does but unchecked. */
+function hash(template: unknown): string {
+  return "#t=" + encodeURIComponent(JSON.stringify(template));
+}
+
+test("a template round-trips through its fragment", () => {
+  const fields: Field[] = [
+    { kind: "file", label: "Passport" },
+    { kind: "text", label: 'Your name, "quoted" & 100% åäö 🙂' },
+    { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
+    { kind: "choice", label: "Toppings", multi: true, options: ["Ham", "Egg"] },
+  ];
+  assert.deepEqual(parseTemplate(templateFragment(fields)), fields);
+});
+
+test("templateFragment writes options only for a choice and multi only when true", () => {
+  const json = (fields: Field[]) =>
+    JSON.parse(decodeURIComponent(templateFragment(fields).slice(3))) as unknown;
+  assert.deepEqual(
+    json([
+      { kind: "file", label: "a" },
+      { kind: "choice", label: "b", multi: false, options: ["x"] },
+      { kind: "choice", label: "c", multi: true, options: ["y"] },
+    ]),
+    {
+      v: 1,
+      fields: [
+        { kind: "file", label: "a" },
+        { kind: "choice", label: "b", options: ["x"] },
+        { kind: "choice", label: "c", options: ["y"], multi: true },
+      ],
+    },
+  );
+});
+
+test("a hand-written template link reads as the browser encodes it", () => {
+  const raw =
+    '{"v":1,"fields":[{"kind":"text","label":"Your name å 🙂"},' +
+    '{"kind":"choice","label":"Pick one","options":["Yes please","No"],"multi":true}]}';
+  const expected: Field[] = [
+    { kind: "text", label: "Your name å 🙂" },
+    { kind: "choice", label: "Pick one", multi: true, options: ["Yes please", "No"] },
+  ];
+  assert.deepEqual(parseTemplate(new URL(`https://fidant.se/request#t=${raw}`).hash), expected);
+  assert.deepEqual(parseTemplate(`#t=${encodeURIComponent(raw)}`), expected);
+});
+
+test("parseTemplate says when the hash holds no template", () => {
+  for (const h of ["", "#", "#x=1", "#T={}", "t={}"]) {
+    assert.equal(parseTemplate(h), undefined, h);
+  }
+});
+
+test("parseTemplate refuses an invalid template, all or nothing", () => {
+  const file = { kind: "file", label: "a" };
+  const bad = [
+    `#t={"v":1,"fields":[{"kind":"text","label":"100%"}]}`,
+    "#t=",
+    "#t=not json",
+    hash(null),
+    hash([1, [file]]),
+    hash({ fields: [file] }),
+    hash({ v: 2, fields: [file] }),
+    hash({ v: "1", fields: [file] }),
+    hash({ v: 1 }),
+    hash({ v: 1, fields: [] }),
+    hash({ v: 1, fields: [file, ["file", "a"]] }),
+    hash({ v: 1, fields: [{ kind: "date", label: "a" }] }),
+    hash({ v: 1, fields: [{ label: "a" }] }),
+    hash({ v: 1, fields: [{ kind: "file" }] }),
+    hash({ v: 1, fields: [{ kind: "file", label: 1 }] }),
+    hash({ v: 1, fields: [{ kind: "file", label: "" }] }),
+    hash({ v: 1, fields: [{ kind: "choice", label: "a" }] }),
+    hash({ v: 1, fields: [{ kind: "choice", label: "a", options: "x" }] }),
+    hash({ v: 1, fields: [{ kind: "choice", label: "a", options: [] }] }),
+    hash({ v: 1, fields: [{ kind: "choice", label: "a", options: ["x", "x"] }] }),
+    hash({ v: 1, fields: [{ kind: "choice", label: "a", options: ["x", 1] }] }),
+    hash({ v: 1, fields: [{ kind: "choice", label: "a", options: ["x"], multi: "yes" }] }),
+    hash({ v: 1, fields: Array.from({ length: MAX_FIELDS + 1 }, () => file) }),
+    hash({
+      v: 1,
+      fields: [
+        {
+          kind: "choice",
+          label: "a",
+          options: Array.from({ length: MAX_OPTIONS }, (_, i) => `${i}`.padEnd(50, "x")),
+        },
+      ],
+    }),
+  ];
+  for (const h of bad) {
+    assert.ok(h.length <= MAX_TEMPLATE_LENGTH, h);
+    assert.equal(parseTemplate(h), "invalid", h);
+  }
+});
+
+test("parseTemplate refuses a fragment over MAX_TEMPLATE_LENGTH before decoding it", () => {
+  const fits = hash({ v: 1, fields: [{ kind: "file", label: "a", pad: "" }] });
+  const pad = "x".repeat(MAX_TEMPLATE_LENGTH - (fits.length - 3));
+  assert.deepEqual(parseTemplate(hash({ v: 1, fields: [{ kind: "file", label: "a", pad }] })), [
+    { kind: "file", label: "a" },
+  ]);
+  const over = hash({ v: 1, fields: [{ kind: "file", label: "a", pad: pad + "x" }] });
+  assert.equal(parseTemplate(over), "invalid");
+  assert.equal(parseTemplate("#t=" + "%".repeat(MAX_TEMPLATE_LENGTH + 1)), "invalid");
+});
+
+test("parseTemplate ignores keys it doesn't know", () => {
+  assert.deepEqual(
+    parseTemplate(
+      hash({
+        v: 1,
+        note: "hi",
+        fields: [
+          { kind: "text", label: "a", hint: "x", options: ["ignored"] },
+          { kind: "choice", label: "b", options: ["x"], multi: false, help: 1 },
+        ],
+      }),
+    ),
+    [
+      { kind: "text", label: "a" },
+      { kind: "choice", label: "b", multi: false, options: ["x"] },
+    ],
+  );
 });
