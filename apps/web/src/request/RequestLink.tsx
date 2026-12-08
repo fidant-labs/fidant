@@ -51,7 +51,7 @@ import {
   type Submission,
 } from "../receive/ReceivePage.tsx";
 import { field, Icon, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
-import { GROUP_FULL_BYTES, groupFull, groupWaits, MAX_SUBMISSIONS } from "./group-full.ts";
+import { GROUP_FULL_BYTES, groupFull, groupPages, MAX_SUBMISSIONS } from "./group-full.ts";
 import type { RequestPreview } from "./RequestPage.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
@@ -108,6 +108,8 @@ export function RequestLink({
   // A group request's receive pages by key: those paired, in the order they paired, and the parked one.
   const [paired, setPaired] = useState<number[]>([]);
   const [parkedKey, setParkedKey] = useState(0);
+  // The page that ended with a problem every later pairing would meet: it stays, and none parks again.
+  const [failedKey, setFailedKey] = useState<number | undefined>(undefined);
   const groupRequests = useRef(new Map<number, ReceiveRequest>());
   // Stop collecting asks first, inline, since it can't be undone.
   const [confirming, setConfirming] = useState(false);
@@ -198,6 +200,10 @@ export function RequestLink({
           setPaired((list) => list.filter((each) => each !== key));
           groupRequests.current.delete(key);
         },
+        onFailed() {
+          setPaired((list) => list.filter((each) => each !== key));
+          setFailedKey((first) => first ?? key);
+        },
       };
       groupRequests.current.set(key, own);
     }
@@ -229,13 +235,7 @@ export function RequestLink({
   // A group request is done once it stopped collecting, or is full and its pairings in flight ended.
   const done = group ? stopped || (full && paired.length === 0) : status === "done";
   // A group's receive pages: each pairing in flight, and one parked while one more pairing fits.
-  const pages = !made
-    ? []
-    : !group
-      ? [0]
-      : !groupWaits(submissions, paired.length)
-        ? paired
-        : [...paired, parkedKey];
+  const pages = !made ? [] : !group ? [0] : groupPages(submissions, paired, parkedKey, failedKey);
   useEffect(
     () => onStatus(linkKey, done ? "done" : preview ? "idle" : "active"),
     [onStatus, linkKey, done, preview],

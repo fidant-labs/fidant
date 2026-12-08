@@ -970,7 +970,14 @@ export function attachSignaling(
       }
       send(guest, { t: "refused", reason });
     }
-    pairParked(key);
+    // A refusal with `turn` is followed by the same recipient's join, now for the relay the sender
+    // granted, so the freed sender waits for it instead of going to the parked join. If that join
+    // never comes, the parked one gets the sender after `takeoverMs` (0118).
+    if (reason === "turn") {
+      setTimeout(() => pairParked(key), takeoverMs).unref();
+    } else {
+      pairParked(key);
+    }
   }
 
   /**

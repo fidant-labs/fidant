@@ -526,6 +526,11 @@ type GroupRequest = {
   onPaired(): void;
   /** Called when the page's pairing ended, its submission taken or not: the card drops the page. */
   onEnded(): void;
+  /**
+   * Called instead of `onEnded` when the page ended with a problem that endsGroup says every later
+   * pairing would meet: the card parks no more pages and keeps this one, showing its problem.
+   */
+  onFailed(): void;
 };
 
 /**
@@ -762,7 +767,11 @@ export function ReceivePage({
       attempt.ending = next;
       // A group's page that paired is done, and its card drops it. One that hasn't parks again
       // after BUSY_RETRY_MS, so a server that keeps failing it gets no loop without a pause.
-      if (request?.onSubmission && !("problem" in next && endsGroup(next.problem))) {
+      const endsAll = "problem" in next && endsGroup(next.problem);
+      if (request?.onSubmission && endsAll) {
+        request.onFailed();
+      }
+      if (request?.onSubmission && !endsAll) {
         discardKept();
         if (pairedRef.current) {
           request.onEnded();

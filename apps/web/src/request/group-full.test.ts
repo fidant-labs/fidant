@@ -5,6 +5,7 @@ import type { Submission } from "../receive/ReceivePage.tsx";
 import {
   GROUP_FULL_BYTES,
   groupFull,
+  groupPages,
   groupWaits,
   MAX_GROUP_LINK_BYTES,
   MAX_GROUP_PAIRINGS,
@@ -41,4 +42,11 @@ test("a group card parks one more join only while a pairing fits", () => {
   // A link that isn't full always has room for one pairing once none is in flight.
   assert.equal(groupWaits([file(GROUP_FULL_BYTES)], 0), true);
   assert.equal(groupFull([file(GROUP_FULL_BYTES)]), "");
+});
+
+test("groupPages parks one page beside the paired ones until a page failed with an endsGroup problem", () => {
+  assert.deepEqual(groupPages([], [0, 1], 2), [0, 1, 2]);
+  // Page 1 paired, then failed: it stays to show its problem, and no page parks again.
+  assert.deepEqual(groupPages([], [0], 2, 1), [0, 1]);
+  assert.deepEqual(groupPages([], [], 2, 0), [0]);
 });

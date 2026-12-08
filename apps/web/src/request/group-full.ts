@@ -47,3 +47,21 @@ export function groupWaits(submissions: readonly Submission[], paired: number): 
     filesBytes(submissions) + (paired + 1) * MAX_GROUP_FILES_BYTES <= MAX_GROUP_LINK_BYTES
   );
 }
+
+/**
+ * A group card's receive pages by key: each pairing in flight, then the parked one while
+ * groupWaits allows. Once a page `failed` with a problem every later pairing would meet (endsGroup),
+ * it stays, showing the problem, and nothing parks again.
+ */
+export function groupPages(
+  submissions: readonly Submission[],
+  paired: readonly number[],
+  parkedKey: number,
+  failed?: number,
+): number[] {
+  return failed !== undefined
+    ? [...paired, failed]
+    : groupWaits(submissions, paired.length)
+      ? [...paired, parkedKey]
+      : [...paired];
+}

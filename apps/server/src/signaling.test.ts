@@ -3585,3 +3585,39 @@ test("keeps a group join parked when a sender lets go of the link while its gues
   await silent(two);
   await extraHost(t, url, two, link, attempt);
 });
+
+test("leaves a sender whose guest was refused with turn for that guest's new join, then frees it (0036, 0118)", async (t) => {
+  const { url } = await holdServer(t, { takeoverMs: 600 });
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  const oneAttempt = linkId();
+  await groupJoin(one, first, link, oneAttempt);
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+
+  // The sender grants the relay and refuses with turn: the parked join stays parked, and the
+  // refused page's new join pairs with the same sender.
+  first.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
+  first.send({ t: "refuse", link, attempt: oneAttempt, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  await silent(two);
+  const again = linkId();
+  one.send({ t: "join", link, attempt: again, wait: true, group: true });
+  for (const side of [one, first]) {
+    const joined = await side.next();
+    assert.ok(joined.t === "joined" && joined.attempt === again && joined.turn === true);
+  }
+  await silent(two);
+
+  // A refused page that never comes back leaves the sender to the parked join once takeoverMs ends.
+  first.send({ t: "refuse", link, attempt: again, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  await silent(two);
+  for (const side of [two, first]) {
+    const joined = await side.next();
+    assert.ok(joined.t === "joined" && joined.attempt === twoAttempt);
+  }
+});
