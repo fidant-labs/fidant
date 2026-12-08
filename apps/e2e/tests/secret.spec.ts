@@ -138,6 +138,9 @@ test("a text goes from the send page to the recipient, who shows and copies it",
   await expect(recipientTraces).not.toContainText(/\bfiles?\b/i);
   const show = showButton(page);
   await expect(show).toBeVisible();
+  // The page sends a bundle, whose offer doesn't say it holds a secret before Receive (0111).
+  await expect(page.getByRole("heading", { name: "You've been sent something" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("secret.txt");
   await show.click();

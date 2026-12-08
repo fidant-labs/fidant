@@ -501,3 +501,51 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   await expect(delivered(sender, name)).toBeAttached();
   expect(downloads, "browser downloads").toBe(0);
 });
+
+test("a recipient whose click lapsed before the save dialog saves from the Save button", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  // Three chunks of the item, each written as it arrives.
+  const file = makeFile(leaks, canary, 100_001);
+  const sender = await openSender(demo, file);
+  const name = makeName(leaks, canary, "Anna");
+  const link = await addRecipient(leaks, sender, name);
+
+  const recipient = await demo.open("recipient");
+  await recipient.context().addInitScript(fakeSavePicker);
+  let downloads = 0;
+  recipient.on("download", () => downloads++);
+  await recipient.goto(link);
+  await expect(takeButton(recipient)).toBeVisible();
+  await recipient.evaluate(() => {
+    Object.assign(globalThis, { pick: "lapse", saved: [], chunks: [] });
+  });
+  const saved = () => recipient.evaluate(() => (globalThis as { saved?: string[] }).saved);
+
+  // The list of items arrives after Receive, and the dialog opened then finds the click's
+  // activation gone (0111): the page asks for a click of its own and saves nothing meanwhile.
+  await takeButton(recipient).click();
+  const save = recipient.getByRole("button", { name: `Save ${file.name}` });
+  await expect(save).toBeEnabled();
+  await expect(recipient.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  expect(await saved()).toEqual(["pick"]);
+
+  await save.click();
+  await expect(recipient.getByRole("heading", { name: "Download complete" })).toBeFocused({
+    timeout: 60_000,
+  });
+  await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible();
+  expect(await saved()).toEqual(["pick", "pick", "write", "write", "write", "close"]);
+  const written = await recipient.evaluate(async () => {
+    const chunks = (globalThis as { chunks?: Uint8Array<ArrayBuffer>[] }).chunks ?? [];
+    const digest = await crypto.subtle.digest("SHA-256", await new Blob(chunks).arrayBuffer());
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
+      "",
+    );
+  });
+  expect(written, "the file the dialog got").toBe(sha256Hex(file.bytes));
+  await expect(delivered(sender, name)).toBeAttached();
+  expect(downloads, "browser downloads").toBe(0);
+});
