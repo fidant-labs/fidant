@@ -780,6 +780,8 @@ test("Add link is off while the server's most links wait, and on again after Rem
   await expect(add).toHaveAccessibleDescription(
     new RegExp(`^You can have up to ${max} links waiting at a time\\.`),
   );
+  // The name turned off under focus, so focus moved on to step 2's Continue.
+  await expect(page.getByRole("button", { name: "Continue" }).nth(1)).toBeFocused();
   await expect(page.getByRole("textbox", { name: "Name" })).toBeDisabled();
   await expect(page.getByRole("radio", { name: "A group" })).toBeDisabled();
 

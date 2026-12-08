@@ -181,8 +181,9 @@ export function RequestPage({
     setForm(form ?? draft.fields);
     setLinks((list) => [...list, { key: nextKey.current++, name: named, group: pick }]);
     setName("");
-    // Focus stays for the next name, as on the send page.
-    input?.focus();
+    // Focus stays for the next name, as on the send page, unless this link reaches the cap, which
+    // turns the name off: then it moves to step 2's Continue, on since a link exists.
+    (open.length + 1 >= MAX_REQUEST_LINKS ? document.getElementById(`${id}-next`) : input)?.focus();
     if (links.length === 0) {
       setCue(true);
     }
@@ -378,6 +379,7 @@ export function RequestPage({
             type="button"
             size="lg"
             className="mt-6"
+            id={`${id}-next`}
             disabled={links.length === 0}
             onClick={() => goTo(linksHeading.current)}
           >
