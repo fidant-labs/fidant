@@ -200,6 +200,10 @@ export class BundleSink implements Sink {
     if (!this.entries || this.item < this.entries.length) {
       throw invalid("the bundle ended before its items did");
     }
+    // Only now, after END's checksum, does an item's sink keep its file: until then abort() can still remove it.
+    for (const sink of this.sinks as Sink[]) {
+      this.blobs.push(await sink.close());
+    }
     this.closed = true;
     return this.blobs.length === 1 ? this.blobs[0] : undefined;
   }
@@ -257,7 +261,7 @@ export class BundleSink implements Sink {
     this.buffered = new Uint8Array(0);
     this.offset = 4 + length;
     this.itemEnd = this.offset + (entries[0] as BundleEntry).size;
-    await this.closeFull();
+    this.skipFull();
     return bytes.subarray(4 + length);
   }
 
@@ -274,16 +278,14 @@ export class BundleSink implements Sink {
       await sink.write(chunk.subarray(at, at + take));
       at += take;
       this.offset += take;
-      await this.closeFull();
+      this.skipFull();
     }
   }
 
-  /** Closes every item sink whose item is complete, empty items included. */
-  private async closeFull(): Promise<void> {
+  /** Moves past every complete item, empty items included. Their sinks close only in close(). */
+  private skipFull(): void {
     const entries = this.entries as BundleEntry[];
-    const sinks = this.sinks as Sink[];
     while (this.item < entries.length && this.offset === this.itemEnd) {
-      this.blobs.push(await (sinks[this.item] as Sink).close());
       this.item++;
       this.itemEnd += entries[this.item]?.size ?? 0;
     }

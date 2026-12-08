@@ -216,7 +216,19 @@ test("BundleSink reads the header split at every byte and writes the item to its
   }
 });
 
-test("BundleSink closes each item's sink when it is full, empty items included", async () => {
+test("BundleSink keeps every item sink open until close, so an abort after the last byte still discards them", async () => {
+  const file = new File(["passport bytes"], "passport.pdf", { type: "application/pdf" });
+  const bytes = new Uint8Array(await bundleOf([file]).arrayBuffer());
+  const { sink, opened } = sinkFor(bytes.length);
+  await sink.write(bytes);
+  const item = opened[0]?.sinks[0];
+  assert.equal(item?.closed, false, "not closed before END's checksum");
+  // A checksum mismatch aborts the bundle after every byte arrived.
+  await sink.abort();
+  assert.equal(item?.aborted, true);
+});
+
+test("BundleSink closes each item's sink on close, empty items included", async () => {
   const files = [...items(), new File(["tail"], "tail.txt", { type: "text/plain" })];
   const bytes = new Uint8Array(await bundleOf(files).arrayBuffer());
   const { sink, opened } = sinkFor(bytes.length, 4);
