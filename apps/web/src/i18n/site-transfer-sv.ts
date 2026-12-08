@@ -714,6 +714,7 @@ export const transfer: TransferText = {
     outdated: "Förfrågan behöver en nyare version av sidan. Ladda om sidan för att fylla i den.",
     tooBig:
       "Tillsammans är det här för stort för att kunna skickas. Fidant skickar upp till 4 PiB.",
+    pickSeveral: "Välj ett eller flera.",
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
     groupNote:

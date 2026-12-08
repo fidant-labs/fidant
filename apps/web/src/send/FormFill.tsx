@@ -1,6 +1,7 @@
-// The submit page's form of several fields: one input per field under its label, every one
-// required. Once every field is filled and fits, it hands the page their bundle
-// (docs/decisions/0109-request-bundles.md, point 8).
+// The submit page's form of several fields, or of a lone choice field: one input per field under
+// its label, or a choice's radios or checkboxes under its legend, every field required. Once every
+// field is filled and fits, it hands the page their bundle (docs/decisions/0109-request-bundles.md,
+// point 8), or a lone field's text.
 
 import type { Field } from "@fidant/transfer/form";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
@@ -21,7 +22,7 @@ export function FormFill({
   /** The page's element ID for `name`. */
   id: (name: string) => string;
   disabled: boolean;
-  /** The bundle once every field is filled and fits, else undefined. */
+  /** The bundle, or a lone field's text, once every field is filled and fits, else undefined. */
   onFill: (bundle: File | undefined) => void;
 }) {
   const { t } = useI18n();
@@ -39,6 +40,46 @@ export function FormFill({
     <div class="my-8 flex flex-col gap-6">
       {fields.map((f, i) => {
         const key = id(`field-${i}`);
+        if (f.kind === "choice") {
+          const hint = `${key}-hint`;
+          return (
+            // A choice can't be too long or a bad file, so it has no problem to show. Its picks go
+            // one per line in the field's order, which is the order of its inputs.
+            <fieldset
+              key={i}
+              class="m-0 min-w-0 border-0 p-0"
+              disabled={disabled}
+              aria-describedby={f.multi ? hint : undefined}
+              onChange={(event) =>
+                change(
+                  i,
+                  [...event.currentTarget.querySelectorAll<HTMLInputElement>("input:checked")]
+                    .map((input) => input.value)
+                    .join("\n"),
+                )
+              }
+            >
+              <legend class="mb-1 p-0 text-sm font-medium">{f.label}</legend>
+              {f.multi && (
+                <p id={hint} class="m-0 text-[0.9rem] text-muted-foreground">
+                  {t.submit.pickSeveral}
+                </p>
+              )}
+              {f.options.map((option) => (
+                <label key={option} class="flex items-start gap-2 py-2">
+                  <input
+                    type={f.multi ? "checkbox" : "radio"}
+                    name={key}
+                    value={option}
+                    required={!f.multi}
+                    class="mt-0.5 size-4 flex-none accent-primary"
+                  />
+                  <span class="min-w-0 wrap-anywhere">{option}</span>
+                </label>
+              ))}
+            </fieldset>
+          );
+        }
         const value = values[i];
         const problem = fieldProblem(value);
         const hint = f.kind === "text" ? `${key}-hint` : "";

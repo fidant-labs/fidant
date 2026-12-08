@@ -782,6 +782,8 @@ export const transfer = {
     waiting: "Waiting for the requester's page…",
     outdated: "This request needs a newer version of this page. Reload the page to fill it in.",
     tooBig: "Together these are too big to send. Fidant sends up to 4 PiB.",
+    /** Under a choice field's legend when it takes several picks (decision 0114). */
+    pickSeveral: "Pick one or more.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     /** A group request's page (decision 0108). */

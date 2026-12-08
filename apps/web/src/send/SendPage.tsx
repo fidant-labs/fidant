@@ -200,13 +200,12 @@ export function SendPage({
   const submittedRef = useRef(false);
   // Resolved by Submit; every attempt gets the same answer, built and hashed once, so a drop resumes.
   const answerRef = useRef(answer());
-  // ponytail: this page can't fill a choice field yet (FID-749), so a form with one shows as
-  // outdated and sends nothing.
-  const fillable = form?.every((f) => f.kind !== "choice") ? form : undefined;
-  const asked = fillable && singleField(fillable);
-  // A form of several fields, filled with FormFill and sent as one bundle (decision 0109).
-  const several =
-    fillable && fillable.length > 1 && fillable.length <= MAX_FIELDS ? fillable : undefined;
+  // A form's lone file or text field, which the page's own file box or secret box fills.
+  const lone = form && singleField(form);
+  const asked = lone?.kind === "choice" ? undefined : lone;
+  // A form of several fields, filled with FormFill and sent as one bundle (decision 0109), or of a
+  // lone choice field, whose text FormFill hands over as it is (0114).
+  const several = form && !asked && form.length <= MAX_FIELDS ? form : undefined;
   // The secret box shows: the item is a secret, or will be once typed.
   const [secretOpen, setSecretOpen] = useState(!!secret);
   const text = submitting ? asked?.kind === "text" : secretOpen;
@@ -1356,7 +1355,9 @@ export function SendPage({
             fields={several}
             id={id}
             disabled={inputLocked}
-            onFill={prepare}
+            // A lone choice's text goes in one padded chunk, like a secret's, so its size doesn't
+            // tell which option it is.
+            onFill={(chosen) => prepare(chosen, several.length === 1)}
           />
         )}
         {asked?.kind === "file" && (
