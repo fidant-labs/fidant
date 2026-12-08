@@ -1,6 +1,10 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { needsCliAfter, startCli } from "../src/cli.ts";
 import { chooseFile, delivered, expect, fakeSavePicker, makeName, test } from "../src/fixtures.ts";
 import { writeLargeCanary } from "../src/leaks/canary.ts";
 import { sampleRss } from "../src/rss.ts";
@@ -81,3 +85,52 @@ for (const { gb, minutes } of [
     }
   });
 }
+
+test("fidant request saves a 1 GB file from fidant submit with bounded memory", async ({
+  leaks,
+  canary,
+  recordingProxy,
+}) => {
+  // fidant request streams a bundle to disk after 0.10.0 (decision 0112).
+  needsCliAfter("0.10.0");
+  test.setTimeout(8 * 60_000);
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "fidant-e2e-large-")));
+  const folder = join(dir, "in");
+  try {
+    await mkdir(folder);
+    const file = leaks.watch(
+      await writeLargeCanary(canary.fork("file"), dir, { min: GB, max: GB + 1e7 }),
+    );
+    const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+    const request = startCli(proxy.origin, proxy.cert, folder, { yes: false, args: ["request"] });
+    const link = new URL(await request.link);
+    const rss = await sampleRss(request.child.pid);
+    const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+    const submit = startCli(proxyB.origin, proxyB.cert, file.path, {
+      yes: false,
+      args: ["submit", new URL(link.pathname + link.hash, proxyB.origin).href],
+    });
+    const started = performance.now();
+    const [received, sent] = await Promise.all([request.exited, submit.exited]).finally(() => {
+      request.child.kill();
+      submit.child.kill();
+    });
+    const memory = await rss.end();
+    const seconds = (performance.now() - started) / 1000;
+    console.log(
+      `1 GB to fidant request: ${(file.size / 1e6 / seconds).toFixed(1)} MB/s over ${seconds.toFixed(0)} s; ` +
+        `RSS ${MB(memory.baselineBytes)} MB before the submit, peak ${MB(memory.peakBytes)} MB`,
+    );
+
+    expect(sent.code, sent.stderr).toBe(0);
+    expect(received.code, received.stderr).toBe(0);
+    expect(await readdir(folder), "no partial or other file").toEqual([file.name]);
+    const digest = createHash("sha256");
+    await pipeline(createReadStream(join(folder, file.name)), digest);
+    expect(digest.digest("hex")).toBe(file.sha256.toString("hex"));
+    expect(memory.baselineBytes).toBeGreaterThan(0);
+    expect(memory.peakBytes - memory.baselineBytes).toBeLessThan(512 * 1024 ** 2);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

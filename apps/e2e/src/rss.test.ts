@@ -83,6 +83,21 @@ test("sums the RSS of a child process with this platform's ps", async (t) => {
   }
 });
 
+test("with a root, sums that process alone and leaves out its siblings", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"]);
+  const sibling = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"]);
+  try {
+    await Promise.all([once(child, "spawn"), once(sibling, "spawn")]);
+    const window = await (await sampleRss(child.pid)).end();
+    assert.equal(window.processes, 1);
+    assert.ok(window.baselineBytes > 0);
+  } finally {
+    child.kill();
+    sibling.kill();
+  }
+});
+
 test("samples every second, never two at once, until the window ends", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const rss = await sampleRss();
