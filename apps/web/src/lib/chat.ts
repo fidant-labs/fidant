@@ -9,11 +9,10 @@ export function chatMarker(hash: string): string {
  */
 export function sendFragment(hash: string): { item: "file" | "secret" | undefined; chat: string } {
   const match = /^#(file|secret)(?:\.(.*))?$/s.exec(hash);
-  if (!match) {
-    return { item: undefined, chat: chatMarker(hash) };
-  }
-  const item = match[1] === "secret" ? "secret" : "file";
-  return { item, chat: match[2] === undefined ? "" : chatMarker(`#${match[2]}`) };
+  // With no marker, `#undefined` is no marker either.
+  return match
+    ? { item: match[1] as "file" | "secret", chat: chatMarker(`#${match[2]}`) }
+    : { item: undefined, chat: chatMarker(hash) };
 }
 
 const cardName = (channel: string, n: number) => (n === 1 ? channel : `${channel} (${n})`);

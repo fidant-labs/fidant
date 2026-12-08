@@ -630,16 +630,21 @@ export function SendPage({
     setTextLength(0);
   };
 
+  // No file, an empty picker and no file error.
+  const clearFile = () => {
+    prepare(undefined);
+    const input = document.getElementById(id("file"));
+    if (input instanceof HTMLInputElement) {
+      input.value = "";
+    }
+    setFileError("");
+  };
+
   // Add secret: one item at a time, so the secret replaces a file. Pressed again, it only moves focus.
   const openSecret = () => {
     if (!secretOpen) {
       dropHandoff();
-      prepare(undefined);
-      const input = document.getElementById(id("file"));
-      if (input instanceof HTMLInputElement) {
-        input.value = "";
-      }
-      setFileError("");
+      clearFile();
       setCue(null);
       setSecretOpen(true);
     }
@@ -968,12 +973,7 @@ export function SendPage({
       trace({ t: "new-transfer" });
     }
     setChecks({});
-    prepare(undefined);
-    const input = document.getElementById(id("file"));
-    if (input instanceof HTMLInputElement) {
-      input.value = "";
-    }
-    setFileError("");
+    clearFile();
     setNameError("");
     setFromError("");
     setEmailError(false);
