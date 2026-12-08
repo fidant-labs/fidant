@@ -137,6 +137,8 @@ export type SendPreview = {
   emailError?: boolean;
   /** The sender clicked Continue, so step 2 shows. Defaults to whether the list has a link. */
   continued?: boolean;
+  /** The sender reached step 3. Defaults to whether the list has a link; false keeps step 2's Continue on. */
+  atLinks?: boolean;
   /** Request mode only: the form the requester's page sent, none yet when left out. */
   form?: Field[];
   group?: boolean;
@@ -520,7 +522,7 @@ export function SendPage({
       setSecretOpen(preview.text !== undefined);
     }
     setContinued(preview.continued ?? state.recipients.length > 0);
-    setAtLinks(state.recipients.length > 0);
+    setAtLinks(preview.atLinks ?? state.recipients.length > 0);
     if (submitting) {
       formRef.current = preview.form;
       setForm(preview.form);

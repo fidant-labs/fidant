@@ -337,6 +337,10 @@ export const STATES: readonly DevState[] = [
     continued: true,
     linkKind: "check",
   })),
+  send(2, "One added", () => sending([{ name: "Anna" }], { atLinks: false })),
+  send(2, "Several added", () =>
+    sending([{ name: "Anna" }, { name: "Bo" }, { name: "Carl" }], { atLinks: false }),
+  ),
   send(2, "Email offered", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
@@ -483,6 +487,7 @@ export const STATES: readonly DevState[] = [
     preview: () => ({ file: textFile(LONG_SECRET), text: LONG_SECRET }),
   },
   secret(2, "Empty", () => ({ continued: true })),
+  secret(2, "One added", () => ({ sender: build([{ name: "Anna" }]), atLinks: false })),
   secret(2, "Safety number chosen", () => ({ continued: true, linkKind: "check" })),
   secret(3, "Waiting for the recipient", () => ({ sender: build([{ name: "Anna" }]) })),
   secret(3, "Every link status", () => ({
