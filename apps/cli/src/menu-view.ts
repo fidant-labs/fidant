@@ -132,7 +132,8 @@ export function recipientStatus(
     case "offered":
       return `connected${path}, waiting for them to accept`;
     case "receiving": {
-      const fraction = size === 0 ? 1 : recipient.bytesSent / size;
+      // The bundle (header + item) is sent, so bytesSent can pass the item's size.
+      const fraction = size === 0 ? 1 : Math.min(1, recipient.bytesSent / size);
       // A secret's speed would show its length.
       const rate = speed && what === "file" ? `  ${formatBytes(speed)}/s` : "";
       return `${bar(fraction)} ${Math.floor(fraction * 100)}%${rate}${style.dim(path ? `  (${path.slice(2)})` : "")}`;

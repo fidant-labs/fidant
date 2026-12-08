@@ -1,8 +1,16 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Cli, closeCodes, closed, expectRecorded, framesOf, startCli } from "../src/cli.ts";
-import { canaryFile, expect, makeName, type Observed } from "../src/fixtures.ts";
+import {
+  type Cli,
+  closeCodes,
+  closed,
+  expectRecorded,
+  framesOf,
+  hasCliAfter,
+  startCli,
+} from "../src/cli.ts";
+import { canaryFile, expect, fakeSavePicker, makeName, type Observed } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { serverStderrLog, serverStdoutLog } from "../src/paths.ts";
@@ -426,12 +434,22 @@ test("the CLI sends a secret text from stdin to the receive page", async ({
     leaks.watchKey("link secret from the CLI", secret);
 
     // The recipient opens the link at the stack itself, not through the CLI's proxy.
-    const { page } = await actor("recipient");
+    const { context, page } = await actor("recipient");
+    await context.addInitScript(fakeSavePicker);
     await page.goto(new URL(link.pathname + link.hash, baseURL).href);
     await expect(page.getByRole("heading", { name: SECRET_OFFER })).toBeVisible();
+    if (hasCliAfter("0.9.0")) {
+      // A bundle's offer doesn't say it holds a secret before Receive (0111).
+      await expect(page.getByRole("heading", { name: "You've been sent something" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Show", exact: true })).toHaveCount(0);
+    }
+    await page.evaluate(() => Object.assign(globalThis, { saved: [] }));
     await showButton(page).click();
     const shown = page.getByRole("region", { name: "The secret", exact: true });
     await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
+    await expect(page.getByRole("button", { name: "Copy secret" })).toBeVisible();
+    // A secret never opens the save dialog.
+    expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
 
     const ended = await cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
