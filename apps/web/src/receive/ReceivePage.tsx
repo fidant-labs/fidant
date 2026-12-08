@@ -148,7 +148,7 @@
 // into memory and check it with readBundle, and its choices, before RECEIPT.
 //
 // A group request's page (decision 0108) passes `onSubmission`. It takes each submission at its
-// offer without a click (takesGroupOffer, up to maxGroupBundleBytes: decision 0116), decodes its
+// offer without a click (takesOffer, up to maxGroupBundleBytes: decision 0116), decodes its
 // texts before RECEIPT, keeps its files in memory, hands them to `onSubmission` once RECEIPT went
 // out and parks again at once on a new attempt, unless that was the last submission; it never
 // keeps or resumes a part. Any other ending parks it again after
@@ -233,7 +233,7 @@ import {
   peerLostProblem,
   refusedProblem,
   relayFromStart,
-  takesGroupOffer,
+  takesOffer,
   turnRefused,
   waitsForRelay,
 } from "../lib/receive-problem.ts";
@@ -1529,7 +1529,7 @@ export function ReceivePage({
             }
             // A group's submission arrives without a click (decisions 0108 point 2 and 0116).
             if (request && group) {
-              if (!takesGroupOffer(request.fields, received)) {
+              if (!takesOffer(request.fields, received)) {
                 attempt.mismatch = true;
                 resolve(undefined);
                 return;
