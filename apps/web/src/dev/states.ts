@@ -6,6 +6,7 @@
 // A name keeps its link from state to state, so its card changes in place.
 
 import { CODE_RESULTS, MAX_LINKS } from "@fidant/protocol";
+import { type Field, MAX_FIELDS } from "@fidant/transfer/form";
 import { createLink, type Link } from "@fidant/transfer/link";
 import {
   initialSenderState,
@@ -16,11 +17,13 @@ import {
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { transfer as en } from "../i18n/site-transfer-en.ts";
 import type { ReceivePreview, View } from "../receive/ReceivePage.tsx";
+import type { RequestPreview } from "../request/RequestPage.tsx";
 import type { SendPreview } from "../send/SendPage.tsx";
 
 export type DevState = { group: string; name: string } & (
-  | { page: "send"; preview(): SendPreview }
-  | { page: "receive" | "request"; preview(): ReceivePreview }
+  | { page: "send" | "submit"; preview(): SendPreview }
+  | { page: "receive"; preview(): ReceivePreview }
+  | { page: "request"; preview(): RequestPreview }
 );
 
 const MB = 1_000_000;
@@ -157,8 +160,16 @@ const receive = (group: string, name: string, preview: ReceivePreview): DevState
   preview: () => preview,
 });
 
-const ask = (name: string, preview: ReceivePreview): DevState => ({
-  group: "Request a file",
+const ask = (name: string, preview: RequestPreview): DevState => ({
+  group: preview.building
+    ? "Building the form"
+    : preview.group
+      ? "Group request"
+      : preview.typed !== undefined
+        ? "Key fingerprint"
+        : preview.fields
+          ? "Several fields"
+          : "One file",
   name,
   page: "request",
   preview: () => preview,
@@ -183,6 +194,48 @@ const verify = (more: Partial<Extract<View, { s: "verify" }>>): ReceivePreview =
   },
   emailed: true,
 });
+
+const WAITING = { s: "connecting", waiting: true } as const;
+const REQUEST_CARD = en.submit.cardName;
+const submit = (name: string, preview: () => SendPreview): DevState => ({
+  group: "Submit to a request",
+  name,
+  page: "submit",
+  preview,
+});
+const FINGERPRINT = "q3J9xT2mVb7LkP0sWd4HfA";
+const SEVERAL: Field[] = [
+  { kind: "file", label: "Signed contract" },
+  { kind: "text", label: "API key" },
+];
+const BUNDLE_OFFER = { ...FILE_OFFER, name: "", size: SIZE + 64 };
+const LUNCH: Field[] = [
+  { kind: "text", label: "Main course" },
+  { kind: "text", label: "Allergies" },
+];
+const SUBMISSIONS = [
+  {
+    from: "Anna Lind",
+    texts: [
+      { label: "Main course", text: "Fish" },
+      { label: "Allergies", text: "None" },
+    ],
+  },
+  {
+    from: "",
+    texts: [
+      { label: "Main course", text: "Vegetarian" },
+      { label: "Allergies", text: "Nuts" },
+    ],
+  },
+  {
+    from: "Erik",
+    texts: [
+      { label: "Main course", text: "Meat" },
+      { label: "Allergies", text: "" },
+    ],
+  },
+];
 
 type ProblemKey = keyof typeof en.receive.problems;
 /** Problems that end the link for this page; the rest offer Try again. */
@@ -447,13 +500,128 @@ export const STATES: readonly DevState[] = [
   }),
   receive("Receive", "Secret declined", { view: { s: "declined", text: true } }),
 
-  ask("Waiting for a sender", { view: { s: "connecting", waiting: true } }),
+  ask("Empty form", { building: { fields: [] } }),
+  ask("Form with fields", { building: { fields: SEVERAL } }),
+  ask("Label missing", {
+    building: { fields: [{ kind: "file", label: "" }], touched: true },
+  }),
+  ask("Label not allowed", {
+    building: { fields: [{ kind: "text", label: "API   key" }] },
+  }),
+  ask("Form full", {
+    building: {
+      fields: Array.from({ length: MAX_FIELDS }, (_, i) => ({
+        kind: i % 2 ? "text" : "file",
+        label: `Field ${i + 1}`,
+      })),
+    },
+  }),
+  ask("Group with a file field", { building: { fields: SEVERAL, group: true } }),
+  ask("Waiting for a sender", { view: WAITING }),
+  ask("Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
+  ask("Fingerprint, part of it", {
+    view: WAITING,
+    typed: FINGERPRINT.slice(0, 9),
+    sender: FINGERPRINT,
+  }),
+  ask("Fingerprint matches", {
+    view: { s: "offer", offer: FILE_OFFER },
+    path: "direct",
+    typed: FINGERPRINT,
+    sender: FINGERPRINT,
+  }),
+  ask("Fingerprint doesn't match", {
+    view: { s: "offer", offer: FILE_OFFER },
+    path: "direct",
+    typed: `X${FINGERPRINT.slice(1)}`,
+    sender: FINGERPRINT,
+  }),
   ask("File offered", { view: { s: "offer", offer: FILE_OFFER }, path: "direct" }),
   ask("File received", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",
   }),
+  ask("Several, waiting", { view: WAITING, fields: SEVERAL }),
+  ask("Several, offered", {
+    view: { s: "offer", offer: BUNDLE_OFFER },
+    path: "direct",
+    fields: SEVERAL,
+  }),
+  ask("Several, receiving", {
+    view: { s: "receiving", offer: BUNDLE_OFFER, bytes: BUNDLE_OFFER.size / 3, left: 12 },
+    path: "relay",
+    fields: SEVERAL,
+  }),
+  ask("Several, received", {
+    view: {
+      s: "done",
+      offer: BUNDLE_OFFER,
+      blob: undefined,
+      sha256: SHA256,
+      items: [
+        {
+          label: "Signed contract",
+          kind: "file",
+          name: FILE.name,
+          type: FILE.type,
+          size: SIZE,
+          blob: new Blob([]),
+        },
+        {
+          label: "API key",
+          kind: "text",
+          name: "",
+          type: "",
+          size: SECRET.length,
+          blob: new Blob([SECRET]),
+        },
+      ],
+    },
+    path: "direct",
+    fields: SEVERAL,
+  }),
   ask("Another sender connected", problem("taken", false)),
+  ask("Group, waiting", { view: WAITING, fields: LUNCH, group: true }),
+  ask("Group, submissions", {
+    view: WAITING,
+    fields: LUNCH,
+    group: true,
+    submissions: SUBMISSIONS,
+  }),
+  ask("Group, confirm stop", {
+    view: WAITING,
+    fields: LUNCH,
+    group: true,
+    submissions: SUBMISSIONS,
+    confirming: true,
+  }),
+  ask("Group, stopped", { fields: LUNCH, group: true, submissions: SUBMISSIONS, stopped: true }),
+
+  submit("Waiting for the requester's page", () => ({})),
+  submit("One file asked", () => ({ form: [{ kind: "file", label: "Signed contract" }] })),
+  submit("File chosen", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+  })),
+  submit("One text asked", () => ({ form: [{ kind: "text", label: "API key" }] })),
+  submit("Several fields", () => ({ form: SEVERAL })),
+  submit("Group request", () => ({ form: LUNCH, group: true })),
+  submit("Sending", () => ({
+    ...sending([{ name: REQUEST_CARD, steps: SENDING }]),
+    form: [{ kind: "file", label: "Signed contract" }],
+    submitted: true,
+  })),
+  submit("Delivered", () => ({
+    ...sending([{ name: REQUEST_CARD, steps: DELIVERED }]),
+    form: [{ kind: "file", label: "Signed contract" }],
+    submitted: true,
+  })),
+  submit("Form changed", () => ({
+    form: [{ kind: "file", label: "Signed contract" }],
+    formChanged: true,
+  })),
+  submit("Broken link", () => ({ broken: true })),
 
   ...PROBLEMS.map((key) => receive("Receive problems", key, problem(key, false))),
   ...PROBLEMS.filter((key) => key in en.secret.problems).map((key) =>

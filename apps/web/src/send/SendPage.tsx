@@ -172,6 +172,12 @@ export type SendPreview = {
   emailError?: boolean;
   /** The sender clicked Continue, so step 2 shows. Defaults to whether the list has a link. */
   continued?: boolean;
+  /** Request mode only: the form the requester's page sent, none yet when left out. */
+  form?: Field[];
+  group?: boolean;
+  formChanged?: boolean;
+  submitted?: boolean;
+  broken?: boolean;
 };
 
 export function SendPage({
@@ -550,6 +556,16 @@ export function SendPage({
     }
     setContinued(preview.continued ?? state.recipients.length > 0);
     setAtLinks(state.recipients.length > 0);
+    if (submitting) {
+      formRef.current = preview.form;
+      setForm(preview.form);
+      groupRef.current = preview.group ?? false;
+      setGroup(groupRef.current);
+      setFormChanged(preview.formChanged ?? false);
+      submittedRef.current = preview.submitted ?? false;
+      setSubmitted(submittedRef.current);
+      setBroken(preview.broken ?? false);
+    }
     // The box is not a controlled field, so its text is set here, or as it mounts (defaultValue).
     const box = document.getElementById(id("text"));
     if (box instanceof HTMLTextAreaElement) {
