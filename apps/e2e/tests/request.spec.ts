@@ -1,6 +1,7 @@
-import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { createRequest } from "@fidant/transfer/request";
 import type { Locator, Page } from "@playwright/test";
 // ponytail: a relative import, as in networks.spec.ts, for one limit.
@@ -398,6 +399,75 @@ test.describe("submitting to a request with the CLI", () => {
     expect(ended.stderr).toContain("open the request link in a browser");
     expect(ended.stdout, "nothing on stdout").toBe("");
     await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
+  });
+
+  test("a submit page and fidant submit each leave a file on one group link, saved on a click", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    // fidant submit sends to a group form with a file field after 0.13.0 (decision 0116).
+    needsCliAfter("0.13.0");
+    const label = makeLabel(leaks, canary, "Signed form");
+    const files = [
+      leaks.watch(canaryFile(canary.fork("file A"), { size: 2_500 })),
+      leaks.watch(canaryFile(canary.fork("file B"), { size: 31_000 })),
+    ];
+    const sizes = ["2.5 KB", "31 KB"];
+    const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Build")];
+    const page = await demo.open("recipient");
+    // The requester's 5 s waits after a sender lets go run on its faked clock.
+    await page.clock.install();
+    await page.goto("/request");
+    await addField(page, "file", label);
+    const link = await createLink(page, true);
+    const submissions = page
+      .getByRole("list", { name: "Submissions" })
+      .getByRole("listitem")
+      .filter({ hasText: "not verified" });
+
+    // The submit page refuses a file over the group's cap (0116 point 5): a sparse file, so
+    // nothing reads or sends its 32 MiB.
+    const sender = await openSubmit(demo, link, "sender", (p) => p.clock.install());
+    const send = sender.getByRole("button", { name: "Submit", exact: true });
+    const big = join(dir, "big.bin");
+    await writeFile(big, "");
+    await truncate(big, MAX_GROUP_FILES_BYTES + 1);
+    await sender.getByLabel(label).setInputFiles(big);
+    const tooBig = sender.getByText("A group request takes up to 32 MiB of files.", {
+      exact: false,
+    });
+    await expect(tooBig).toBeVisible();
+    await expect(send).toBeDisabled();
+    await chooseFor(sender, label, files[0] as CanaryFile);
+    await expect(tooBig).toHaveCount(0);
+    await sender.getByLabel("Your name").fill(names[0] ?? "");
+    await send.click();
+    await waitOut([page, sender], submissions.first());
+    await expect(delivered(sender, "Request")).toBeVisible();
+
+    // fidant submit sends the second, again with no click on the requester's page.
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const job = await submit(proxy, link, files[1] as CanaryFile, names[1] ?? "");
+    await waitOut([page], submissions.nth(1));
+    const ended = await job.cli.exited;
+    expect(ended.code, ended.stderr).toBe(0);
+    await expect(submissions).toHaveCount(2);
+
+    // Each card lists the file by name and size; Download saves the bytes that were sent.
+    for (const [i, file] of files.entries()) {
+      const listed = submissions.nth(i);
+      await expect(listed).toContainText(`From ${names[i]} · not verified`);
+      await expect(listed.getByRole("term")).toHaveText(label);
+      await expect(listed.getByRole("definition")).toContainText(file.name);
+      await expect(listed.getByRole("definition")).toContainText(sizes[i] ?? "");
+      const downloading = page.waitForEvent("download");
+      await listed.getByRole("link", { name: "Download" }).click();
+      const saved = await downloading;
+      expect(saved.suggestedFilename()).toBe(file.name);
+      expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
+    }
   });
 
   test.describe("requesting with the CLI", () => {
@@ -1534,39 +1604,17 @@ async function waitOut(pages: Page[], shown: Locator): Promise<void> {
   }).toPass();
 }
 
-harness("a group request's form takes text and choice fields only", async ({ actor }) => {
+harness("a group link takes a form with a file field", async ({ actor }) => {
   const { page } = await actor("recipient");
   await page.goto("/request");
-  // A file field added for one person keeps Add link off once the link is a group's.
   await addField(page, "file", "Signed contract");
   await page.getByRole("button", { name: "Continue" }).click();
-  const create = page.getByRole("button", { name: "Add link" });
-  await expect(create).toBeEnabled();
   await page.getByRole("radio", { name: "A group" }).check();
-  await expect(create).toBeDisabled();
-  const why =
-    "A group request asks for texts and choices only. Remove the file fields to create the link.";
-  await expect(page.getByRole("status").filter({ hasText: why })).toBeVisible();
-  await expect(create).toHaveAccessibleDescription(why);
-  // Only + Text and + Choice are offered.
-  await expect(page.getByRole("button", { name: "Add a file field" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Add a choice field" })).toBeVisible();
-  await page.getByRole("button", { name: "Add a text field" }).click();
-  await page.getByLabel("Label", { exact: true }).nth(1).fill("Lunch order");
-  await expect(create).toBeDisabled();
-  await page.getByRole("button", { name: "Remove, field 1" }).click();
-  await expect(create).toBeEnabled();
-
-  // Once a link for one person locks a form with a file field, A group can't follow it.
-  await page.getByRole("radio", { name: "One person" }).check();
-  await addField(page, "file", "Signed contract", 1);
-  await create.click();
-  await expect(page.getByRole("status", { name: "Request link for Person 1" })).toBeVisible();
-  await page.getByRole("radio", { name: "A group" }).check();
-  await expect(create).toBeDisabled();
-  const locked = "This form asks for a file, and a group link asks for texts and choices only.";
-  await expect(page.getByRole("status").filter({ hasText: locked })).toBeVisible();
-  await expect(create).toHaveAccessibleDescription(locked);
+  // + File stays on offer for a group, and nothing holds Add link back (decision 0116).
+  await expect(page.getByRole("button", { name: "Add a file field" })).toBeVisible();
+  await expect(page.getByText(/texts and choices only/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Add link" }).click();
+  await expect(page.getByRole("status", { name: "Request link for Group 1" })).toBeVisible();
 });
 
 test("the request pages fit a 320 px phone in English and Swedish", async ({

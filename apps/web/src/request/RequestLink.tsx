@@ -18,10 +18,12 @@
 // - Once the file or text has arrived, the request is used: the receive page closes its socket and
 //   never joins again.
 // - A group request (decision 0108) has no pin and no fingerprint field: the receive page takes
-//   each text submission without a click and parks again, and the card lists the submissions as
-//   plain text, each sender's name marked as not verified. Stop, which asks first, or the
-//   MAX_SUBMISSIONS-th submission, unmounts the receive page, which closes its socket for good. The
-//   submissions live only in this tab's memory.
+//   each submission without a click and parks again, and the card lists the submissions as plain
+//   text, each sender's name marked as not verified, and each file by its name and size with a
+//   Download button: nothing reaches the disk until it is pressed (decision 0116). Stop, which asks
+//   first, or a full link (group-full.ts: MAX_SUBMISSIONS submissions or MAX_GROUP_LINK_BYTES of
+//   files) unmounts the receive page, which closes its socket for good. The submissions live only
+//   in this tab's memory, and Remove frees them.
 // - Remove, on every card, waiting or done, drops the card with no confirm, as on the send page:
 //   its receive page unmounts and closes its socket, so the link stops working.
 //
@@ -38,8 +40,15 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
-import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
+import { formatBytes } from "../lib/format.ts";
+import {
+  ReceivePage,
+  type ReceiveRequest,
+  SaveLink,
+  type Submission,
+} from "../receive/ReceivePage.tsx";
 import { field, Icon, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
+import { groupFull, MAX_GROUP_LINK_BYTES, MAX_SUBMISSIONS } from "./group-full.ts";
 import type { RequestPreview } from "./RequestPage.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
@@ -53,9 +62,6 @@ const PREVIEW_REQUEST: Request = {
   publicKey: "",
   url: `https://fidant.se/s/preview#${"B".repeat(87)}`,
 };
-
-/** A group request stops collecting at this many submissions (decision 0108 point 3). */
-const MAX_SUBMISSIONS = 100;
 
 export function RequestLink({
   linkKey,
@@ -89,7 +95,7 @@ export function RequestLink({
   /** Remove was pressed: the page drops this card. */
   onRemove(key: number): void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const a = t.request;
   const id = useId();
   const [made, setMade] = useState<Request | undefined>(undefined);
@@ -150,9 +156,9 @@ export function RequestLink({
       return undefined;
     }
     const base = { linkId: made.linkId, keys: made.keys, fields };
-    // Counts the submissions where the receive page's callback can read it at once, to say whether
+    // Keeps the submissions where the receive page's callback can read them at once, to say whether
     // to wait on. Each request gets its own.
-    let received = 0;
+    const taken: Submission[] = [];
     return group
       ? {
           ...base,
@@ -160,7 +166,8 @@ export function RequestLink({
           // lands after Stop still counts; once the card is gone, it has nowhere to land.
           onSubmission(submission) {
             setSubmissions((list) => [...list, submission]);
-            return ++received < MAX_SUBMISSIONS;
+            taken.push(submission);
+            return groupFull(taken) === "";
           },
         }
       : {
@@ -197,7 +204,8 @@ export function RequestLink({
   const holdFile = holdsFile(result) || checking;
 
   const latest = submissions.at(-1);
-  const full = submissions.length >= MAX_SUBMISSIONS;
+  const fullBy = groupFull(submissions);
+  const full = fullBy !== "";
   // A group request is done once it stopped collecting.
   const done = group ? stopped || full : status === "done";
   useEffect(
@@ -266,7 +274,13 @@ export function RequestLink({
           )}
           {done && (
             <p id={`${id}-ended`} class="mt-3 mb-0 text-[0.9rem] text-muted-foreground">
-              {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
+              {group
+                ? fullBy === "count"
+                  ? a.group.full(MAX_SUBMISSIONS)
+                  : fullBy === "bytes"
+                    ? a.group.fullBytes(formatBytes(MAX_GROUP_LINK_BYTES, lang))
+                    : a.group.stopped
+                : a.used}
             </p>
           )}
           {/* Copy and Remove at the card's lower right, as on the send page. */}
@@ -393,10 +407,29 @@ export function RequestLink({
                       {t.receive.notVerified}
                     </p>
                     <dl class="m-0 flex flex-col gap-2">
-                      {submission.texts.map((item, j) => (
+                      {submission.items.map((item, j) => (
                         <div key={j}>
                           <dt class="font-semibold wrap-anywhere">{item.label}</dt>
-                          <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{item.text}</dd>
+                          {"blob" in item ? (
+                            // The sender's file name, as plain text; saved only on a click (decision 0116 point 3).
+                            <dd class="m-0 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                              <span class="flex min-w-0 flex-wrap gap-x-1.5">
+                                <span class="wrap-anywhere">{item.name}</span>
+                                <span aria-hidden="true">·</span>
+                                <span class="text-muted-foreground">
+                                  {formatBytes(item.size, lang)}
+                                </span>
+                              </span>
+                              <SaveLink
+                                blob={item.blob}
+                                name={item.name}
+                                label={t.receive.download}
+                                auto={false}
+                              />
+                            </dd>
+                          ) : (
+                            <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{item.text}</dd>
+                          )}
                         </div>
                       ))}
                     </dl>

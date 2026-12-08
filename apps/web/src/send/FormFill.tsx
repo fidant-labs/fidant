@@ -16,24 +16,27 @@ export function FormFill({
   fields,
   id,
   disabled,
+  group,
   onFill,
 }: {
   fields: readonly Field[];
   /** The page's element ID for `name`. */
   id: (name: string) => string;
   disabled: boolean;
+  /** A group request's form, whose files may total at most MAX_GROUP_FILES_BYTES (decision 0116). */
+  group: boolean;
   /** Every field's item once every field is filled and fits, else undefined. */
   onFill: (items: File[] | undefined) => void;
 }) {
   const { t } = useI18n();
   const [values, setValues] = useState<Filled[]>([]);
-  const [tooBig, setTooBig] = useState(false);
+  const [tooBig, setTooBig] = useState<"tooBig" | "groupTooBig" | "">("");
   const change = (i: number, value: Filled) => {
     const next = [...values];
     next[i] = value;
     setValues(next);
-    const items = fill(fields, next);
-    setTooBig(items === "tooBig");
+    const items = fill(fields, next, group);
+    setTooBig(Array.isArray(items) ? "" : (items ?? ""));
     onFill(Array.isArray(items) ? items : undefined);
   };
   return (
@@ -130,7 +133,7 @@ export function FormFill({
       })}
       {tooBig && (
         <p class="m-0 text-destructive" role="alert">
-          {t.submit.tooBig}
+          {tooBig === "tooBig" ? t.submit.tooBig : t.send.fileError.groupTooBig}
         </p>
       )}
     </div>
