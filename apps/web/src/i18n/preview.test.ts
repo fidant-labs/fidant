@@ -161,8 +161,8 @@ test("a page's head preview is its own image and heading when listed, the shared
       assert.deepEqual(pageHeadPreview(path, lang, markup), { image, share, ogTitle: "X" });
     }
     assert.equal(
-      pageHeadPreview("/send", lang, markup).image,
-      pagePreview("/send/file", lang).image,
+      pageHeadPreview("/send/file", lang, markup).image,
+      pagePreview("/send", lang).image,
     );
     for (const path of UNLISTED) {
       assert.deepEqual(pageHeadPreview(path, lang, markup), { image: "preview.png" });

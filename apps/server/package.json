@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@fidant/protocol": "workspace:*",
-    "nodemailer": "10.6.1",
+    "nodemailer": "10.6.3",
     "ws": "^8.23.1"
   }
 }

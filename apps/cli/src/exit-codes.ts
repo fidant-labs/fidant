@@ -1,13 +1,13 @@
-// The command's exit codes (docs/decisions/0057-command-exit-codes.md). All stay at or below 125,
+// The CLI's exit codes (docs/decisions/0057-command-exit-codes.md). All stay at or below 125,
 // clear of the shell's 126 and 127 and of signal exits (128 + N). None but 1 and 124 is one of
 // Node's own codes (1, 3 to 7, 9, 10, 12, 13, 14 and 124, https://nodejs.org/api/process.html#exit-codes):
 // 1 keeps Node's meaning, an uncaught exception, among the other errors, and 124 means the time
 // ran out, as for Node's --process-timeout and GNU timeout(1).
 
 export const EXIT = {
-  /** Without the menu, every recipient's checksum matched; with --browser, the page took the file and then let go of it. */
+  /** Without the menu, every recipient's checksum matched; with fidant browser, the page took the file and then let go of it. */
   delivered: 0,
-  /** Anything else that stops the command, a crash included. */
+  /** Anything else that stops the CLI, a crash included. */
   error: 1,
   /** A bad or conflicting flag, argument or flag value, found before anything is sent. */
   usage: 2,

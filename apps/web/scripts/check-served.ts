@@ -5,7 +5,7 @@ import { join, relative, sep } from "node:path";
 const SITE = "https://fidant.se";
 const REPO = "https://github.com/fidant-labs/fidant";
 
-const RECEIVE_PATH = `/r/${Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url")}`;
+const LINK_ID = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
 
 type Served = { path: string; status: number; language: "en" | "sv" } | { skip: string };
 
@@ -14,11 +14,13 @@ export function servedAt(file: string): Served {
   if (file === "index.html") {
     return { skip: "the shell the pages are built from; site.js sends no path to it" };
   }
-  if (file === "index.receive.en.html" || file === "index.receive.sv.html") {
+  // A receive link's page under /r/, a request link's under /s/.
+  const link = file.match(/^index\.(receive|submit)\.(en|sv)\.html$/);
+  if (link) {
     return {
-      path: RECEIVE_PATH,
+      path: `/${link[1] === "receive" ? "r" : "s"}/${LINK_ID}`,
       status: 200,
-      language: file === "index.receive.sv.html" ? "sv" : "en",
+      language: link[2] as "en" | "sv",
     };
   }
   if (file === "pages/404.html" || file === "pages/sv/404.html") {
@@ -32,7 +34,7 @@ export function servedAt(file: string): Served {
   const dot = name.lastIndexOf(".");
   if (dot <= 0 || name.slice(dot).toLowerCase() === ".html") {
     return {
-      skip: "site.js sends no path to a file that ends in .html or has no extension, apart from the pages, the receive pages and the 404 pages",
+      skip: "site.js sends no path to a file that ends in .html or has no extension, apart from the pages, the link pages and the 404 pages",
     };
   }
   return {

@@ -38,31 +38,24 @@ const securityHeaders = {
   "x-content-type-options": "nosniff",
 };
 
-/** The send page posts a link through Slack's response_url (decision 0032, "The post"). */
-const sendPages = new Set([
-  "/send",
-  "/send/file",
-  "/send/secret",
-  "/sv/skicka",
-  "/sv/skicka/fil",
-  "/sv/skicka/hemlighet",
-]);
+/** The send page posts a link through Slack's response_url (decision 0032, "The post"); HANDOFF_PAGES get it too. */
+const sendPages = new Set(["/send", "/sv/skicka"]);
 const sendPageHeaders = {
   ...securityHeaders,
   "content-security-policy": `${securityHeaders["content-security-policy"]} https://hooks.slack.com`,
 };
-/** The send-a-file page, in English and Swedish, alone may also reach 127.0.0.1, for a file the `fidant` command hands it (apps/cli). */
+/** The handoff pages, in English and Swedish, alone may also reach 127.0.0.1, for a file the CLI hands it (apps/cli). */
 const handoffPageHeaders = {
   ...sendPageHeaders,
   "content-security-policy": `${sendPageHeaders["content-security-policy"]} http://127.0.0.1:*`,
 };
 
+/** A link's page by the path's first three characters: a receive link, a request link. */
+const LINK_PAGES: Readonly<Record<string, string>> = { "/r/": "receive", "/s/": "submit" };
 /** Lowercase segments only, so a redirect built from it can never name another host. */
 const pagePath = /^(?:\/[a-z]+(?:-[a-z]+)*)*\/?$/;
 export const moved: Readonly<Record<string, string>> = {
   "/technical": "/how",
-  "/secret": "/send/secret",
-  "/sv/hemlighet": "/sv/skicka/hemlighet",
   "/cli": "/apps/cli",
   "/sv/cli": "/sv/appar/cli",
   "/slack": "/apps/slack",
@@ -149,10 +142,11 @@ export function serveStatic(root: string) {
       res.writeHead(404, securityHeaders).end();
       return;
     }
-    if (pathname.startsWith("/r/")) {
-      // Malformed link IDs get the receive page too, which says the link is broken.
+    const linkPage = pathname.slice(0, 3);
+    if (Object.hasOwn(LINK_PAGES, linkPage)) {
+      // Malformed link IDs get the link's page too, which says the link is broken.
       const lang = /^sv\b/i.test(req.headers["accept-language"] ?? "") ? "sv" : "en";
-      await send(res, 200, join(base, `index.receive.${lang}.html`), {
+      await send(res, 200, join(base, `index.${LINK_PAGES[linkPage]}.${lang}.html`), {
         vary: "accept-language",
         "x-robots-tag": "noindex",
       });

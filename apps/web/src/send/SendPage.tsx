@@ -1,87 +1,14 @@
-// The sender page: choose a file (or, in secret mode, paste a text that goes as
-// one), add named recipients, share each one's link, and send it to every
-// recipient who opens their link.
+// The sender page: add files and a secret (a pasted text that goes as one file), add named
+// recipients, share each one's link, and send them to every recipient who opens their link. One
+// send holds up to MAX_ITEMS items, at most one of them a secret, all on one link (FID-774).
 //
-// Wiring (see @fidant/transfer/peer and @fidant/transfer/sender-state):
-// - On mount, connect to the signaling server and host every link ID on the
-//   list, with whether recipients may use our TURN relay and the links the
-//   sender allowed it for (`turnLinks`); re-host the full
-//   list whenever the hosted links change (an add, a remove, a new send, a link the check locked, or a
-//   link replaced after a refused email), whenever the allowed links change, every change of
-//   the relay checkbox and every reconnect, and again REHOST_AFTER_MS after `already-hosted` while
-//   the server still holds the old socket. A `bad-message` on a socket that got `turnLinks` is
-//   taken as a server from before 0036 refusing them: reducer `grants-refused` drops every
-//   grant, so the reconnect hosts the links without the field. When the socket drops, recipients
-//   still connecting go back to waiting (reducer `server-lost`, which never
-//   blames the relay); the page says the server is gone
-//   only after LOST_AFTER_MS without it.
-// - Server `joined` → reducer `joined`, whose `start` effect derives the
-//   link's signal key and creates a sender peer with the ICE servers from
-//   `joined`, without TURN entries when the relay checkbox or the server
-//   refused it. `relay` goes to that peer. A `joined` with the attempt ID of
-//   a transfer in progress is that recipient asking again after its
-//   connection dropped (decision 0031): the reducer's `restart` effect hands
-//   the new ICE servers, filtered the same way, to that peer's `rejoined`.
-//   `left` → reducer `left`, which only matters before the channel opens, once
-//   the signals relayed before it were handled.
-// - When the data channel opens, sendFile runs the transfer and reports
-//   accepted, progress, declined and receipt back to the reducer.
-// - In secret mode, a connection whose max message size can't carry every text in
-//   one chunk (textFitsOneChunk) gets no META: reducer `unsendable` fails the
-//   recipient's card and refuses the joiner. Without the check that happens as
-//   the channel opens, before INIT; with it, sendFile sends INIT and runs the
-//   check first and ends with `too-small` once both confirmed, as a file would
-//   get that far, so a link's holder can't tell a secret from a file before that.
-// - A peer that closes on another frame version → `outdated`; onClose here, not the reducer,
-//   refuses the joiner at the join deadline, so a joiner still bound then is unbound as a silent one is.
-// - A peer that closes or fails before delivery → `dropped`; a data channel
-//   that has not opened SETUP_TIMEOUT_MS after the join, or a safety number
-//   not confirmed CHECK_TIMEOUT_MS after it opened → `timeout`. Both refuse
-//   the joiner so the server unbinds it (see @fidant/transfer/sender-state).
-// - Each connection reports its path to the server once: direct, stun or
-//   relay when the channel opens, failed on an ICE failure or a timeout. A
-//   relay path on an active attempt whose relay the sender refused
-//   (refusesRelay) counts as failed too, and the reducer then ends the
-//   attempt. An open channel's path also goes to the reducer, for the
-//   recipient's card, and so does the path read again after a recovery
-//   (onPath), which is not reported to the server a second time.
-// - The relay is off unless the sender allows it (decision 0036). The server's
-//   `turn-up` → reducer `turn-up`; the peer's onSetupStalled → reducer `stalled`,
-//   which with a relay up ends the attempt and asks the sender on the card,
-//   or, with the box ticked by then, answers at once as `allow` does.
-//   The page reports that attempt's path as failed. The card's button, or
-//   ticking the checkbox, → reducer `allow`, whose `host` effect sends the
-//   grant before its `refuse` makes the recipient join again. While an ask is
-//   open the page beeps and, where notifications are on, notifies at
-//   ALERT_AFTER_MS, timed per ask from when it showed (ask-alerts.ts).
-// - Effects run outside render: `close` tears the peer down, `refuse` tells
-//   the server to refuse the joiner, `host` sends `host` again.
-// - When the server's `hello` says it can send mail, the add form offers an
-//   email address. Adding a recipient with one sends a single `email` message
-//   after the `host` that includes its link; the server's `email` replies go
-//   to the reducer. Its card offers no link until the server answers, then
-//   the marked link the server emailed. If the server refused without a mark,
-//   it still saw the secret, so the card gets a fresh plain link and the page
-//   hosts that instead (reducer `email`); only the page's own `failed`, when
-//   its socket was closed and nothing was sent, keeps the first link. A
-//   reconnect never hosts an emailed link again (reducer `server-lost`),
-//   except one whose attempt the new socket takes back (below).
-// - Once a recipient's connection opened, the server sends `resume` with a
-//   token for the sender's side of that attempt (decision 0033), kept only in
-//   memory, per link and attempt, and replaced by each new one. A dropped
-//   socket leaves a recipient whose attempt has a token as it is (reducer
-//   `server-lost` with `armed`): the server holds the attempt and its email
-//   binding. The new socket first sends `resume` for each such attempt, once
-//   per token, and sends `host` only once the server answered them all, so a
-//   link the server refused is never hosted on it. A `resume` with a token
-//   keeps the attempt; one without, or a socket that closes before the
-//   answer, makes the reducer do what `server-lost` would have done
-//   (`resume-refused`).
-// - A socket can die without closing, when the network under it changes. So
-//   when an open connection goes "disconnected", the page sends the same
-//   `host` again: on a dead socket the write draws a reset that closes it,
-//   and the new socket takes the attempts back. On a live one the server
-//   changes nothing and logs nothing.
+// The sender controller (@fidant/transfer/sender-controller, shared with the CLI)
+// hosts the links, answers the server, runs each connection and sends the file or text; the page
+// makes it with every capability. The page owns what a person sees and does: the file and its
+// hash, the forms, the relay box, the cards, the safety numbers on screen, the notifications and
+// ask alerts (ask-alerts.ts), the lost-server banner (shown only after LOST_AFTER_MS without the
+// server), the trace log and the dev preview, which runs no controller. On pagehide it closes
+// every connection, and, unless the page may come back from the back-forward cache, the socket.
 //
 // Names, the file or text and link secrets stay in this tab. The server only ever
 // gets link IDs, attempt IDs, opaque sealed signals, refusal reasons,
@@ -89,49 +16,31 @@
 // `email` message carries its address, its secret and the sender's typed
 // name (decision 0012). Recipient names never leave this tab.
 
-import {
-  type ConnectionPath,
-  type IceServer,
-  isAddress,
-  MAX_ADDRESS,
-  MAX_LINKS,
-  parseHandoffFragment,
-} from "@fidant/protocol";
+import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
+import { bundleSource, MAX_ITEMS } from "@fidant/transfer/bundle";
+import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
 import {
   fileProblem,
   hasForbiddenCharacters,
   MAX_FROM_LENGTH,
   metaFits,
 } from "@fidant/transfer/frames";
-import { deriveSignalKey } from "@fidant/transfer/keys";
-import { createLink } from "@fidant/transfer/link";
-import { createSenderPeer, type OpenPath, type Peer } from "@fidant/transfer/peer";
-import { type FileSource, hashFile, sendFile } from "@fidant/transfer/send-file";
+import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
+import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
 import {
-  armedLinks,
-  CHECK_TIMEOUT_MS,
-  findRecipient,
-  hostedLinks,
+  ALL_CAPABILITIES,
+  createSenderController,
+  type SenderController,
+  type SenderEvent,
+} from "@fidant/transfer/sender-controller";
+import {
   initialSenderState,
-  refusesRelay,
-  SETUP_TIMEOUT_MS,
+  SENDER_OUTDATED,
   type SenderAction,
-  type SenderEffect,
   type SenderState,
-  turnLinks,
-  update,
 } from "@fidant/transfer/sender-state";
-import {
-  connectSignaling,
-  REHOST_AFTER_MS,
-  type SignalingClient,
-} from "@fidant/transfer/signaling-client";
-import {
-  MAX_TEXT_BYTES,
-  MAX_TEXT_LENGTH,
-  textFile,
-  textFitsOneChunk,
-} from "@fidant/transfer/text-secret";
+import { connectSignaling } from "@fidant/transfer/signaling-client";
+import { MAX_TEXT_BYTES, MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Alert, AlertDescription } from "#components/ui/alert";
 import { Button, buttonVariants } from "#components/ui/button";
@@ -148,23 +57,26 @@ import {
   type LocalHandoffHandle,
   startLocalHandoff,
   takesHandoff,
+  unreachable,
 } from "../lib/local-file.ts";
 import { armSound, askToNotify, beep, notify, notifyPermission } from "../lib/notify.ts";
 import type { SendReport } from "../lib/send-lock.ts";
 import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/trace-log.ts";
 import {
-  FILE_HREF,
   field,
   formRows,
+  glideTo,
   Icon,
   Link,
   lede,
   Page,
-  SECRET_HREF,
+  Problem,
+  secretBox,
   TraceDrawer,
 } from "../ui.tsx";
 import { type AskAlerts, askAlerts } from "./ask-alerts.ts";
+import { FormFill } from "./FormFill.tsx";
 import { type ChatPost, type CheckView, RecipientList } from "./RecipientList.tsx";
 
 type Hash =
@@ -173,34 +85,25 @@ type Hash =
   | { status: "ready"; hex: string }
   | { status: "failed" };
 
+/** What a send sends, ready, with its checksum on the way. */
+type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
+
 /** The kinds of link the sender can add, in the toggle's order. BankID joins as a third. */
 const LINK_KINDS = ["plain", "check"] as const;
 type LinkKind = (typeof LINK_KINDS)[number];
 
 /** What the page's status region says, kept as data so its text follows a language switch. */
-type Cue = { kind: "file"; name: string; size: number } | { kind: "links" } | null;
-
-type Connection = {
-  abort: AbortController;
-  peer?: Peer;
-  /** Relayed signals that arrived before the peer existed, such as the recipient's commit. */
-  early: string[];
-  /** The handling of the last relayed signal, which a `left` waits for. */
-  relayed?: Promise<void>;
-  /** With the safety number on: the sender's own verdict, from the card's buttons. */
-  confirm?: (matches: boolean) => void;
-  /** What the sender said about the safety number, once they said it. */
-  said?: boolean;
-  /** Fires `timeout` if the data channel has not opened in time, and later the 5-minute check deadline. */
-  deadline?: ReturnType<typeof setTimeout>;
-  /** Set once the connection's path went to the server. */
-  pathSent?: boolean;
-  /** Applies a `left` that waits for the last relayed signal to be handled. */
-  pendingLeft?: () => void;
-};
+type Cue =
+  | { kind: "file"; name: string; size: number }
+  | { kind: "files"; count: number; size: number }
+  | { kind: "links" }
+  | null;
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
+
+/** Request mode's answer to the form: Submit resolves it, and every attempt awaits it. */
+const answer = () => Promise.withResolvers<SendPayload>();
 
 /** How long the server may stay unreachable before the page says so. */
 const LOST_AFTER_MS = 10_000;
@@ -208,44 +111,8 @@ const LOST_AFTER_MS = 10_000;
 const fieldError = "m-0 text-destructive";
 const hint = "text-[0.9rem] text-muted-foreground";
 const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
-const GLIDE_MS = 450;
 /** On the last step shown, and on step 2 until the sender reaches step 3: tall enough to the page's end that a glide always brings its top to its scroll margin. */
 const lastStep = "min-h-[calc(100dvh-4rem)]";
-
-/** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls, jumps if they prefer less motion. */
-function glideTo(el: HTMLElement) {
-  const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
-  const goal = () => el.getBoundingClientRect().top + scrollY - offset;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    scrollTo({ top: goal(), behavior: "instant" });
-    return;
-  }
-  const from = scrollY;
-  const start = performance.now();
-  let stopped = false;
-  const stop = () => {
-    stopped = true;
-  };
-  const events = ["wheel", "touchstart", "keydown"] as const;
-  for (const name of events) {
-    addEventListener(name, stop, { once: true, passive: true });
-  }
-  const step = (now: number) => {
-    const t = Math.min((now - start) / GLIDE_MS, 1);
-    const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
-    if (!stopped) {
-      scrollTo({ top: from + (goal() - from) * eased, behavior: "instant" });
-    }
-    if (t < 1 && !stopped) {
-      requestAnimationFrame(step);
-    } else {
-      for (const name of events) {
-        removeEventListener(name, stop);
-      }
-    }
-  };
-  requestAnimationFrame(step);
-}
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,
@@ -253,7 +120,7 @@ function glideTo(el: HTMLElement) {
  */
 export type SendPreview = {
   file?: FileSource | undefined;
-  /** The text in the box. */
+  /** The text in the box, which shows when set. */
   text?: string;
   hash?: Hash;
   sender?: SenderState;
@@ -271,29 +138,39 @@ export type SendPreview = {
   emailError?: boolean;
   /** The sender clicked Continue, so step 2 shows. Defaults to whether the list has a link. */
   continued?: boolean;
+  /** The sender reached step 3. Defaults to whether the list has a link; false keeps step 2's Continue on. */
+  atLinks?: boolean;
+  /** Request mode only: the form the requester's page sent, none yet when left out. */
+  form?: Field[];
+  group?: boolean;
+  formChanged?: boolean;
+  submitted?: boolean;
+  broken?: boolean;
 };
 
 export function SendPage({
-  kind,
+  secret,
   chat,
   post,
-  locked,
   onStatus,
   newSend,
   onNewSend,
   preview,
   shown = true,
+  request,
 }: {
-  kind: "file" | "text";
+  /** The address has `#secret` (0110): while nothing is added, the secret box shows and takes focus. */
+  secret?: object | undefined;
+  /**
+   * Request mode, on a request link's own page (/s/<link ID>): that link's path and fragment. The
+   * page then hosts it alone as soon as it opens, with no recipients, link kinds or relay box, and
+   * shows the form the requester's page sends (decisions 0063, 0105 and 0107).
+   */
+  request?: string | undefined;
   /** The `#chat` marker the page was opened with (lib/chat.ts), or "". With a marker, the toggle starts on the safety number. */
   chat: string;
   /** Where each card can post its link, while the page holds a valid Slack target. */
   post?: ChatPost | undefined;
-  /**
-   * A send is held, on its way or delivered and not yet cleared, here or in the other mode
-   * (lib/send-lock.ts), so the mode toggle is off.
-   */
-  locked: boolean;
   /** False while the page sits hidden: its safety-number dialog stays closed. */
   shown?: boolean;
   /**
@@ -303,19 +180,54 @@ export function SendPage({
    */
   onStatus(report: SendReport): void;
   /**
-   * The sender's new sends (App). `count` changes each time the sender starts one, from either
-   * mode: the page then clears itself. `opens` is true while this page is the one the latest new
-   * send opened, on that new send's own place: the page then takes focus.
+   * The sender's new sends (App). `count` changes each time the sender starts one: the page then
+   * clears itself. `opens` is true while the latest new send's own place shows: the page then
+   * takes focus.
    */
   newSend: { count: number; opens: boolean };
-  /** "Send a new file or secret": clears both modes' pages and opens file mode (App). */
+  /** "Send a new file or secret": clears the page (App). */
   onNewSend(): void;
   preview?: SendPreview | undefined;
 }) {
   const { t, lang } = useI18n();
-  const text = kind === "text";
-  // Both kinds can be mounted at once, so the text page prefixes its element IDs.
-  const id = (name: string) => (text ? `secret-${name}` : name);
+  const submitting = request !== undefined;
+  // Request mode: the form from the requester's page, shown from its first FORM and compared with
+  // each later one; whether a later one differed; and whether Submit handed over the answer.
+  const [form, setForm] = useState<Field[] | undefined>(undefined);
+  const formRef = useRef<Field[] | undefined>(undefined);
+  // Whether that form is a group request's (decision 0108): the page then holds its link only
+  // from Submit until delivery.
+  const groupRef = useRef(false);
+  const [group, setGroup] = useState(false);
+  const [formChanged, setFormChanged] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const submittedRef = useRef(false);
+  // Resolved by Submit; every attempt gets the same answer, built and hashed once, so a drop resumes.
+  const answerRef = useRef(answer());
+  // A form's lone file or text field, which the page's own file box or secret box fills.
+  const lone = form && singleField(form);
+  const asked = lone?.kind === "choice" ? undefined : lone;
+  // A form of several fields, filled with FormFill and sent as one bundle (decision 0109), or of a
+  // lone choice field, whose text goes as a bundle of one item (0114, 0115).
+  const several = form && !asked && form.length <= MAX_FIELDS ? form : undefined;
+  // The secret box shows: the send holds a secret, or will once typed.
+  const [secretOpen, setSecretOpen] = useState(!!secret);
+  // The send page's files, in the order added. Read through the ref from callbacks.
+  const [files, setFiles] = useState<FileSource[]>([]);
+  const filesRef = useRef<FileSource[]>([]);
+  // The secret box's text, "" while it is closed.
+  const secretTextRef = useRef("");
+  // The secret's wording only for a secret sent alone.
+  const text = submitting ? asked?.kind === "text" : secretOpen && files.length === 0;
+  const textRef = useRef(text);
+  textRef.current = text;
+  // The submit page can be mounted beside the send page, so it prefixes its element IDs.
+  const id = (name: string) => `${submitting ? "submit-" : ""}${name}`;
+  // Parsed once: the request link this page submits to, or undefined when it is broken.
+  const [requestLink] = useState(() =>
+    request === undefined ? undefined : parseRequestLink(location.origin + request),
+  );
+  const [broken, setBroken] = useState(submitting && !requestLink);
   const [file, setFile] = useState<FileSource | undefined>(undefined);
   const [hash, setHash] = useState<Hash>({ status: "none" });
   const [sender, setSender] = useState<SenderState>(initialSenderState);
@@ -324,6 +236,8 @@ export function SendPage({
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
   const [nameError, setNameError] = useState<ErrorOf<"nameError">>("");
+  // Each answered request's key fingerprint, by link ID: shown on its card for the requester to compare.
+  const [fingerprints, setFingerprints] = useState<Readonly<Record<string, string>>>({});
   const [mail, setMail] = useState(false);
   // Emailing a link is opt-in: until the sender ticks it, there is no email field.
   const [useEmail, setUseEmail] = useState(false);
@@ -335,6 +249,9 @@ export function SendPage({
   const [checks, setChecks] = useState<Readonly<Record<string, CheckView>>>({});
   const [emailError, setEmailError] = useState(false);
   const [fileError, setFileError] = useState<ErrorOf<"fileError">>("");
+  // The page waits for the file from the CLI, which may wait for the browser's
+  // question about reaching this device (FID-671).
+  const [fromCli, setFromCli] = useState(false);
   const [from, setFrom] = useState("");
   const [fromError, setFromError] = useState<ErrorOf<"fromError">>("");
   const [allowRelay, setAllowRelay] = useState(false);
@@ -364,325 +281,19 @@ export function SendPage({
   const senderRef = useRef<SenderState>(initialSenderState);
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
-  const allowRelayRef = useRef(false);
-  const fileRef = useRef<{ file: FileSource; sha256: Promise<Uint8Array> } | undefined>(undefined);
+  // What a send sends, to a link and to a request alike: a bundle of its items (0114).
+  const fileRef = useRef<Prepared | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
-  const signalingRef = useRef<SignalingClient | undefined>(undefined);
-  const connectionsRef = useRef(new Map<string, Connection>());
-  const dispatchRef = useRef<(action: SenderAction) => void>(() => {});
-  const refusalsRef = useRef(new Set<ReturnType<typeof setTimeout>>());
-  // Decision 0033: each link's unsent resume token and the attempt it is for, only in memory and
-  // never logged; and the links whose `resume` went out on this socket and wait for an answer.
-  const tokensRef = useRef(new Map<string, { attempt: string; token: string }>());
-  const resumingRef = useRef(new Set<string>());
-  // Refusals with `turn` held back while `host` waits for the `resume` answers: each must reach the
-  // server after the `host` that carries its grant (decision 0036).
-  const heldTurnRefusalsRef = useRef<{ linkId: string; attempt: string }[]>([]);
-  // Whether a `host` with `turnLinks` went out on this socket, so a `bad-message` may be its refusal.
-  // Once set, it stays set until the next socket opens, also when a later `host` leaves the field out.
-  const grantsSentRef = useRef(false);
-
-  const host = () => {
-    // The last answer to a `resume` hosts, once the server said which links it gave back.
-    if (resumingRef.current.size > 0) {
-      return;
-    }
-    const grants = turnLinks(senderRef.current);
-    const links = hostedLinks(senderRef.current);
-    const sent = signalingRef.current?.send({
-      t: "host",
-      links,
-      turn: allowRelayRef.current,
-      ...(grants.length > 0 && { turnLinks: grants }),
-    });
-    grantsSentRef.current ||= sent === true && grants.length > 0;
-    const held = heldTurnRefusalsRef.current;
-    heldTurnRefusalsRef.current = [];
-    // A link that stopped being hosted meanwhile has no recipient left to refuse.
-    for (const { linkId, attempt } of held.filter(({ linkId }) => links.includes(linkId))) {
-      signalingRef.current?.send({ t: "refuse", link: linkId, attempt, reason: "turn" });
-    }
-  };
-
-  const closeConnection = (linkId: string) => {
-    const connection = connectionsRef.current.get(linkId);
-    if (!connection) {
-      return;
-    }
-    connectionsRef.current.delete(linkId);
-    setChecks((all) => {
-      if (!Object.hasOwn(all, linkId)) {
-        return all;
-      }
-      const { [linkId]: _closed, ...rest } = all;
-      return rest;
-    });
-    clearTimeout(connection.deadline);
-    connection.abort.abort(new Error("connection closed"));
-    if (connection.peer) {
-      connection.peer.close();
-      trace({ t: "peer-closed", link: linkId });
-    }
-  };
-
-  const sendPath = (linkId: string, connection: Connection, path: ConnectionPath) => {
-    if (!connection.pathSent) {
-      connection.pathSent = true;
-      signalingRef.current?.send({ t: "path", link: linkId, path });
-    }
-  };
-
-  const startConnection = async (linkId: string, attempt: string, iceServers: IceServer[]) => {
-    const recipient = findRecipient(senderRef.current, linkId);
-    const signaling = signalingRef.current;
-    if (!recipient || !signaling) {
-      return;
-    }
-    closeConnection(linkId);
-    tokensRef.current.delete(linkId);
-    const joinedAt = performance.now();
-    const connection: Connection = { abort: new AbortController(), early: [] };
-    connectionsRef.current.set(linkId, connection);
-    const dispatch = (action: SenderAction) => dispatchRef.current(action);
-    // Someone who knows the link ID but not the secret can join and stay
-    // silent; the reducer then refuses them so the link is free again.
-    connection.deadline = setTimeout(() => {
-      if (connectionsRef.current.get(linkId) === connection) {
-        sendPath(linkId, connection, "failed");
-        dispatch({ type: "timeout", linkId });
-      }
-    }, SETUP_TIMEOUT_MS);
-
-    let signalKey: CryptoKey;
-    try {
-      signalKey = await deriveSignalKey(recipient.secret, linkId);
-    } catch {
-      console.warn("fidant: sender dropped a connection: signal-key");
-      dispatch({ type: "dropped", linkId });
-      return;
-    }
-    if (connection.abort.signal.aborted) {
-      return;
-    }
-
-    // The path may come after a short transfer already closed the
-    // connection; send it while the link is still hosted.
-    const onPath = (path: OpenPath) => {
-      const latest = findRecipient(senderRef.current, linkId);
-      if (latest) {
-        const refused = refusesRelay(latest, attempt, path);
-        sendPath(linkId, connection, refused ? "failed" : path);
-        dispatch({ type: "path", linkId, attempt, path });
-        if (!refused) {
-          trace({ t: "path", path, link: linkId });
-        }
-      }
-    };
-    connection.peer = createSenderPeer({
-      signaling,
-      linkId,
-      attempt,
-      signalKey,
-      iceServers,
-      check: recipient.check === true,
-      onPath,
-      onRelayAdded: () => trace({ t: "relay-added", link: linkId }),
-      // The same `host` again surfaces a socket that died without closing (decision 0033).
-      onDisconnected: () => {
-        if (connectionsRef.current.get(linkId) === connection) {
-          host();
-        }
-      },
-      onOpen(channel, info) {
-        clearTimeout(connection.deadline);
-        void info.path.then(onPath);
-        // Judged by the longest text, so a refusal says nothing about this text's length.
-        // With the check on, sendFile refuses after both confirmed instead, so a
-        // link's holder can't tell a secret from a file before that.
-        if (text && !info.check && !textFitsOneChunk(info.maxMessageSize)) {
-          dispatch({ type: "unsendable", linkId });
-          return;
-        }
-        dispatch({ type: "channel-open", linkId });
-        const chosen = fileRef.current;
-        if (!chosen) {
-          dispatch({ type: "dropped", linkId });
-          return;
-        }
-        const confirm = info.check
-          ? new Promise<boolean>((resolve) => {
-              connection.confirm = resolve;
-            })
-          : undefined;
-        if (confirm) {
-          void info.checkNumber.then((number) => {
-            if (connectionsRef.current.get(linkId) === connection) {
-              setChecks((all) => ({ ...all, [linkId]: { number } }));
-            }
-          });
-          connection.deadline = setTimeout(() => {
-            if (connectionsRef.current.get(linkId) === connection) {
-              dispatch({ type: "timeout", linkId });
-            }
-          }, CHECK_TIMEOUT_MS);
-        }
-        sendFile({
-          channel,
-          maxMessageSize: info.maxMessageSize,
-          file: chosen.file,
-          from: fromRef.current,
-          secret: recipient.secret,
-          attempt,
-          sha256: chosen.sha256,
-          signal: connection.abort.signal,
-          ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
-          ...(confirm && {
-            confirm,
-            onChecked: () => {
-              clearTimeout(connection.deadline);
-              dispatch({ type: "checked", linkId });
-            },
-          }),
-          onAccepted: () => dispatch({ type: "accepted", linkId }),
-          onProgress: (bytesSent) => dispatch({ type: "progress", linkId, bytesSent }),
-        }).then(
-          (result) => {
-            if (result.type === "check-differs") {
-              dispatch({ type: "check-differs", linkId });
-            } else if (result.type === "declined") {
-              dispatch({ type: "declined", linkId });
-            } else if (result.type === "receipt") {
-              dispatch({ type: "receipt", linkId, match: result.match });
-            } else if (result.type === "too-small") {
-              dispatch({ type: "unsendable", linkId });
-            }
-          },
-          () => {
-            if (!connection.abort.signal.aborted) {
-              dispatch({ type: "dropped", linkId });
-            }
-          },
-        );
-      },
-      onSetupStalled() {
-        if (connectionsRef.current.get(linkId) !== connection) {
-          return;
-        }
-        // With a relay up the reducer ends the attempt here and asks the sender, or with the box
-        // ticked grants the relay at once as the button would (decision 0036).
-        const latest = findRecipient(senderRef.current, linkId);
-        if (latest?.status === "connecting" && latest.turn === false && latest.turnUp) {
-          sendPath(linkId, connection, "failed");
-        }
-        dispatch({ type: "stalled", linkId, allowRelay: allowRelayRef.current });
-      },
-      onClose(reason, _detail, name) {
-        trace({ t: "peer-closed", link: linkId });
-        console.warn(`fidant: sender dropped a connection: ${reason}${name ? ` (${name})` : ""}`);
-        if (reason === "connection-failed") {
-          sendPath(linkId, connection, "failed");
-        }
-        if (reason === "outdated" || reason === "peer-outdated") {
-          const older = reason === "outdated" ? "sender" : "recipient";
-          dispatch({ type: "outdated", linkId, older });
-          // Outlives closeConnection: a recipient page that saw the mismatch has left by then; any other joiner is unbound.
-          const refusal = setTimeout(
-            () => {
-              refusalsRef.current.delete(refusal);
-              if (hostedLinks(senderRef.current).includes(linkId)) {
-                signalingRef.current?.send({ t: "refuse", link: linkId, attempt, reason: "drop" });
-              }
-            },
-            Math.max(0, joinedAt + SETUP_TIMEOUT_MS - performance.now()),
-          );
-          refusalsRef.current.add(refusal);
-          return;
-        }
-        // After "It differs" the recipient closes the channel as it should.
-        dispatch({ type: connection.said === false ? "check-differs" : "dropped", linkId });
-      },
-    });
-    for (const data of connection.early.splice(0)) {
-      connection.relayed = connection.peer.handleRelay(data);
-    }
-  };
-
-  const runEffect = (effect: SenderEffect) => {
-    switch (effect.type) {
-      case "start":
-        void startConnection(effect.linkId, effect.attempt, effect.iceServers);
-        break;
-      case "restart":
-        connectionsRef.current.get(effect.linkId)?.peer?.rejoined(effect.iceServers);
-        break;
-      case "close":
-        closeConnection(effect.linkId);
-        break;
-      case "refuse":
-        if (effect.reason === "turn" && resumingRef.current.size > 0) {
-          heldTurnRefusalsRef.current.push({ linkId: effect.linkId, attempt: effect.attempt });
-          break;
-        }
-        signalingRef.current?.send({
-          t: "refuse",
-          link: effect.linkId,
-          attempt: effect.attempt,
-          reason: effect.reason,
-        });
-        break;
-      case "host":
-        host();
-        break;
-    }
-  };
-
-  // Applies an action, then carries out its effects. Never called during render.
-  dispatchRef.current = (action: SenderAction) => {
-    const hosting = (state: SenderState) => `${hostedLinks(state)} ${turnLinks(state)}`;
-    const hosted = hosting(senderRef.current);
-    const before = senderRef.current.recipients.map((r) => r.linkId);
-    const next = update(senderRef.current, action);
-    const changed = next.state !== senderRef.current;
-    if (changed) {
-      // Every way a link comes or goes: add, remove, a new send, an email refusal replacing it.
-      const after = next.state.recipients.map((r) => r.linkId);
-      for (const link of before.filter((id) => !after.includes(id))) {
-        trace({ t: "link-removed", link });
-      }
-      for (const link of after.filter((id) => !before.includes(id))) {
-        trace({ t: "link-added", link });
-      }
-      senderRef.current = next.state;
-      setSender(next.state);
-    }
-    // Only fixed text and counts: the system keeps a notification outside the page.
-    if (changed && action.type === "receipt" && action.match) {
-      trace({ t: "delivered", secret: text });
-      const { recipients } = next.state;
-      const done = recipients.filter((r) => r.status === "delivered").length;
-      const all = done === recipients.length;
-      const words = text ? t.secret : t.send;
-      notify(
-        all ? t.send.doneTitle : t.send.delivered,
-        all ? `${words.allDone}. ${t.send.closeTab}.` : words.summary(done, recipients.length),
-      );
-    }
-    for (const effect of next.effects) {
-      runEffect(effect);
-    }
-    // Adding, removing, a new send, a check locking a link or a refused email replacing a link
-    // changes what to host, and a delivery ends a grant. A `host` effect already sent it.
-    if (hosting(next.state) !== hosted && !next.effects.some((e) => e.type === "host")) {
-      host();
-    }
-  };
+  // None while a dev preview is set: the page then connects to nothing.
+  const controllerRef = useRef<SenderController | undefined>(undefined);
+  // Request mode's job key pair, made once for its request link.
+  const targetRef = useRef<Promise<RequestTarget> | undefined>(undefined);
+  // Read when a notification or an alert fires, so a language switch mid-transfer applies to it.
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const onCheck = (linkId: string, matches: boolean) => {
-    const connection = connectionsRef.current.get(linkId);
-    if (connection) {
-      connection.said = matches;
-      connection.confirm?.(matches);
-    }
+    controllerRef.current?.confirm(linkId, matches);
     setChecks((all) => {
       const view = all[linkId];
       return view ? { ...all, [linkId]: { ...view, said: matches } } : all;
@@ -690,7 +301,7 @@ export function SendPage({
   };
 
   const onAllow = (linkId: string) => {
-    dispatchRef.current({ type: "allow", linkId });
+    controllerRef.current?.allow(linkId);
     // The button is gone with the ask; its card's status line takes the focus it held.
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(`[data-status="${linkId}"]`)?.focus(),
@@ -707,172 +318,156 @@ export function SendPage({
   // closes the connection when a preview starts. Production never passes a
   // preview. Everything it uses is read through refs.
   useEffect(() => {
-    if (preview) {
+    // A broken request link opens no socket: there is nothing to submit to.
+    if (preview || broken) {
       return;
     }
-    const signaling = connectSignaling({
-      url: defaultSignalingUrl(),
-      onMessage: (...args) => {
-        const event = fromMessage(...args);
-        if (event) {
-          trace(event);
-        }
-      },
-    });
-    signalingRef.current = signaling;
+    // A request link's address holds the requester's public key and the link ID, as ReceivePage's does.
+    if (requestLink) {
+      trace({ t: "address-bar", request: true });
+      trace({ t: "page-loaded", link: requestLink.linkId });
+    }
     let disposed = false;
-    const dispatch = (action: SenderAction) => dispatchRef.current(action);
-    const clearRefusals = () => {
-      for (const refusal of refusalsRef.current) {
-        clearTimeout(refusal);
-      }
-      refusalsRef.current.clear();
-    };
-
     let lost: ReturnType<typeof setTimeout> | undefined;
-    let rehost: ReturnType<typeof setTimeout> | undefined;
 
-    signaling.onOpen(() => {
-      // Before the `resume` and `host` below, which the log reads against this socket.
-      trace({ t: "socket-open" });
-      clearTimeout(lost);
-      lost = undefined;
-      setLostServer(false);
-      grantsSentRef.current = false;
-      // Take back each held attempt before `host`, which then names its link on this socket too.
-      const tokens = tokensRef.current;
-      const armed = armedLinks(senderRef.current, tokens);
-      for (const [linkId, { attempt, token }] of [...tokens]) {
-        tokens.delete(linkId);
-        if (
-          armed.includes(linkId) &&
-          signaling.send({ t: "resume", link: linkId, attempt, token })
-        ) {
-          resumingRef.current.add(linkId);
-        }
-      }
-      host();
-    });
-    signaling.onClose(({ code, byClient }) => {
-      trace({ t: "socket-closed", code });
-      if (byClient || disposed) {
+    const onChange = (state: SenderState, action: SenderAction, previous: SenderState) => {
+      if (state === previous) {
         return;
       }
-      // A `resume` this socket never answered may have been refused: the token is spent either way.
-      const unanswered = [...resumingRef.current];
-      resumingRef.current.clear();
-      // The server unbound those recipients with the socket, so there is nothing left to refuse.
-      heldTurnRefusalsRef.current = [];
-      for (const linkId of unanswered) {
-        dispatch({ type: "resume-refused", linkId });
+      // Every way a link comes or goes: add, remove, a new send, an email refusal replacing it.
+      const before = previous.recipients.map((r) => r.linkId);
+      const after = state.recipients.map((r) => r.linkId);
+      for (const link of before.filter((id) => !after.includes(id))) {
+        trace({ t: "link-removed", link });
       }
-      // The server forgot these joins with the socket, except the attempts it holds for a takeover;
-      // the other recipients will join again.
-      dispatch({ type: "server-lost", armed: armedLinks(senderRef.current, tokensRef.current) });
-      // Short drops (a server restart) reconnect quietly.
-      lost ??= setTimeout(() => setLostServer(true), LOST_AFTER_MS);
-    });
-    signaling.subscribe((message) => {
-      switch (message.t) {
-        case "joined":
-          // Keeps socket order: a `left` still waiting on a signal is applied before this join.
-          connectionsRef.current.get(message.link)?.pendingLeft?.();
-          dispatch({
-            type: "joined",
-            linkId: message.link,
-            attempt: message.attempt,
-            iceServers: message.iceServers,
-            turn: message.turn,
-            allowRelay: allowRelayRef.current,
+      for (const link of after.filter((id) => !before.includes(id))) {
+        trace({ t: "link-added", link });
+      }
+      senderRef.current = state;
+      setSender(state);
+      // Only fixed text and counts: the system keeps a notification outside the page.
+      if (action.type === "receipt" && action.match) {
+        trace({ t: "delivered", secret: textRef.current });
+        const { recipients } = state;
+        const done = recipients.filter((r) => r.status === "delivered").length;
+        const all = done === recipients.length;
+        // A group's page lets go of the link once delivered, so a late join isn't refused `used`
+        // by it (0108 point 5). Its card stays delivered.
+        if (submitting && groupRef.current) {
+          void controllerRef.current?.close();
+        }
+        const { send, secret } = tRef.current;
+        const words = textRef.current ? secret : send;
+        notify(
+          all ? send.doneTitle : send.delivered,
+          all ? `${words.allDone}. ${send.closeTab}.` : words.summary(done, recipients.length),
+        );
+      }
+    };
+
+    const onEvent = (event: SenderEvent) => {
+      switch (event.type) {
+        case "socket-open":
+          // Before the `resume` and `host` that follow, which the log reads against this socket.
+          trace({ t: "socket-open" });
+          clearTimeout(lost);
+          lost = undefined;
+          setLostServer(false);
+          break;
+        case "socket-closed":
+          trace({ t: "socket-closed", code: event.code });
+          // Short drops (a server restart) reconnect quietly.
+          if (!event.byClient && !disposed) {
+            lost ??= setTimeout(() => setLostServer(true), LOST_AFTER_MS);
+          }
+          break;
+        case "peer-closed":
+          trace({ t: "peer-closed", link: event.linkId });
+          console.warn(
+            `fidant: sender dropped a connection: ${event.reason}${event.name ? ` (${event.name})` : ""}`,
+          );
+          break;
+        case "signal-key-failed":
+          console.warn("fidant: sender dropped a connection: signal-key");
+          break;
+        case "connection-closed":
+          trace({ t: "peer-closed", link: event.linkId });
+          setChecks((all) => {
+            if (!Object.hasOwn(all, event.linkId)) {
+              return all;
+            }
+            const { [event.linkId]: _closed, ...rest } = all;
+            return rest;
           });
           break;
-        case "left": {
-          const linkId = message.link;
-          const connection = connectionsRef.current.get(linkId);
-          if (!connection?.relayed) {
-            dispatch({ type: "left", linkId });
-            break;
-          }
-          // A signal relayed before `left` may close the peer with the reason the recipient left.
-          const apply = () => {
-            delete connection.pendingLeft;
-            if (connectionsRef.current.get(linkId) === connection) {
-              dispatch({ type: "left", linkId });
-            }
-          };
-          connection.pendingLeft = apply;
-          void connection.relayed.then(() => connection.pendingLeft === apply && apply());
+        case "path":
+          trace({ t: "path", path: event.path, link: event.linkId });
           break;
-        }
-        case "turn-up":
-          dispatch({ type: "turn-up", linkId: message.link, attempt: message.attempt });
+        case "relay-added":
+          trace({ t: "relay-added", link: event.linkId });
           break;
-        case "resume": {
-          const linkId = message.link;
-          const answered = resumingRef.current.has(linkId);
-          if (message.token !== undefined) {
-            // A token for the attempt in progress: from its arming, or the answer to our `resume`.
-            if (findRecipient(senderRef.current, linkId)?.attempt === message.attempt) {
-              tokensRef.current.set(linkId, { attempt: message.attempt, token: message.token });
-            }
-          } else if (answered) {
-            // The link still counts as waiting, so the reducer's change hosts nothing yet, and
-            // the `host` below leaves out the link it unbound.
-            dispatch({ type: "resume-refused", linkId });
-          }
-          if (answered) {
-            resumingRef.current.delete(linkId);
-            if (resumingRef.current.size === 0) {
-              host();
-            }
-          }
+        case "check-number":
+          setChecks((all) => ({ ...all, [event.linkId]: { number: event.number } }));
           break;
-        }
         case "hello":
-          setMail(message.mail);
-          break;
-        case "email":
-          dispatch({
-            type: "email",
-            linkId: message.link,
-            status: message.status,
-            mark: message.mark,
-            // A refusal without a mark came after the server got the secret: never share that link.
-            ...(message.mark === undefined &&
-            (message.status === "limit" || message.status === "failed")
-              ? { fresh: createLink(location.origin) }
-              : {}),
-          });
-          break;
-        case "relay": {
-          const connection = connectionsRef.current.get(message.link);
-          if (connection?.peer) {
-            connection.relayed = connection.peer.handleRelay(message.data);
-          } else {
-            connection?.early.push(message.data);
-          }
-          break;
-        }
-        case "error":
-          // After a reconnect the server may not have noticed the old socket close yet.
-          if (message.code === "already-hosted") {
-            clearTimeout(rehost);
-            rehost = setTimeout(host, REHOST_AFTER_MS);
-          }
-          // A server from before 0036, as after a rollback, refuses `turnLinks` and closes the
-          // socket. Drop the grants, so the reconnect hosts the links without them (FID-449).
-          if (message.code === "bad-message" && grantsSentRef.current) {
-            dispatch({ type: "grants-refused" });
-          }
+          setMail(event.mail);
           break;
         default:
           break;
       }
+    };
+
+    // The controller (@fidant/transfer/sender-controller) hosts the links, answers the server and
+    // runs each connection; this socket's hook only feeds the trace log.
+    const controller = createSenderController({
+      signaling: connectSignaling({
+        url: defaultSignalingUrl(),
+        onMessage: (...args) => {
+          const event = fromMessage(...args);
+          if (event) {
+            trace(event);
+          }
+        },
+      }),
+      origin: location.origin,
+      payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
+      // The page's own request's form (decision 0107), which waits for Submit. Only request mode
+      // adds a link with a request, so only it gets one.
+      onForm: async (linkId, fields, _signal, group) => {
+        const shown = formRef.current;
+        if (shown && (!sameFields(shown, fields) || group !== groupRef.current)) {
+          // Never the new form under the old input: the page stops hosting and says to reload.
+          controllerRef.current?.remove(linkId);
+          setFormChanged(true);
+          throw new Error("the request's form changed");
+        }
+        formRef.current = fields;
+        groupRef.current = group;
+        setGroup(group);
+        setForm(fields);
+        if (group && !submittedRef.current) {
+          // A group's page lets go of the link while its user fills in the form, so others can
+          // submit meanwhile; Submit hosts it again with the same key pair (0108 point 5).
+          controllerRef.current?.remove(linkId);
+          throw new Error("a group's request is hosted again at Submit");
+        }
+        return answerRef.current.promise;
+      },
+      relay: "refused",
+      asks: true,
+      capabilities: ALL_CAPABILITIES,
+      onChange,
+      onEvent,
     });
+    controllerRef.current = controller;
 
     // Closing the tab ends every transfer, so ask first while any is unfinished.
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (senderRef.current.recipients.some((r) => r.status !== "delivered")) {
+      // A request hosted before Submit has nothing on its way.
+      if (
+        (!submitting || submittedRef.current) &&
+        senderRef.current.recipients.some((r) => r.status !== "delivered")
+      ) {
         event.preventDefault();
       }
     };
@@ -882,31 +477,22 @@ export function SendPage({
     // cache, also close signaling with 1000, so the server frees every attempt at once instead
     // of holding it for a takeover (0033).
     const onPageHide = (event: PageTransitionEvent) => {
-      clearRefusals();
-      for (const linkId of [...connectionsRef.current.keys()]) {
-        closeConnection(linkId);
-      }
-      if (!event.persisted) {
-        signaling.close();
+      if (event.persisted) {
+        controller.closeConnections();
+      } else {
+        void controller.close();
       }
     };
     window.addEventListener("pagehide", onPageHide);
 
     return () => {
       disposed = true;
-      tokensRef.current.clear();
-      resumingRef.current.clear();
-      heldTurnRefusalsRef.current = [];
       clearTimeout(lost);
-      clearTimeout(rehost);
-      clearRefusals();
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("pagehide", onPageHide);
       hashAbortRef.current?.abort();
-      for (const linkId of [...connectionsRef.current.keys()]) {
-        closeConnection(linkId);
-      }
-      signaling.close();
+      void controller.close();
+      controllerRef.current = undefined;
     };
   }, [preview === undefined]);
 
@@ -918,6 +504,10 @@ export function SendPage({
     senderRef.current = state;
     setSender(state);
     setFile(preview.file);
+    if (!submitting) {
+      filesRef.current = preview.file && preview.text === undefined ? [preview.file] : [];
+      setFiles(filesRef.current);
+    }
     setHash(preview.hash ?? { status: "none" });
     setChecks(preview.checks ?? {});
     setLostServer(preview.lostServer ?? false);
@@ -930,37 +520,58 @@ export function SendPage({
     setFromError(preview.fromError ?? "");
     setEmailError(preview.emailError ?? false);
     setTextLength(preview.text?.length ?? 0);
+    if (!submitting) {
+      setSecretOpen(preview.text !== undefined);
+    }
     setContinued(preview.continued ?? state.recipients.length > 0);
-    setAtLinks(state.recipients.length > 0);
-    // The box is not a controlled field, so its text is set here.
-    const box = document.getElementById("secret-text");
-    if (text && box instanceof HTMLTextAreaElement) {
+    setAtLinks(preview.atLinks ?? state.recipients.length > 0);
+    if (submitting) {
+      formRef.current = preview.form;
+      setForm(preview.form);
+      groupRef.current = preview.group ?? false;
+      setGroup(groupRef.current);
+      setFormChanged(preview.formChanged ?? false);
+      submittedRef.current = preview.submitted ?? false;
+      setSubmitted(submittedRef.current);
+      setBroken(preview.broken ?? false);
+    }
+    // The box is not a controlled field, so its text is set here, or as it mounts (defaultValue).
+    const box = document.getElementById(id("text"));
+    if (box instanceof HTMLTextAreaElement) {
       box.value = preview.text ?? "";
     }
   }, [preview]);
 
-  // The file the `fidant` command handed over, while it is the page's file. Let go of, so the
-  // command stops, as soon as it no longer is: another file, a cleared file or a new send
-  // (decision 0085). The page closing lets go of it through the handoff's own close.
+  // The file the CLI handed over, while it is one of the page's files. Let go of, so the
+  // CLI stops, as soon as it no longer is: removed, cleared or a new send (decision 0085). The
+  // page closing lets go of it through the handoff's own close.
   const heldRef = useRef<HandedFile | undefined>(undefined);
-  const prepare = (chosen: FileSource | undefined) => {
-    if (heldRef.current && heldRef.current !== chosen) {
-      heldRef.current.close();
-      heldRef.current = undefined;
-    }
+  /**
+   * Bundles what goes: a send's items, or a request answer's one item or form's items in order
+   * (0114). `secret` when the only item is the secret box's text, which goes in one CHUNK.
+   */
+  const prepare = (items: readonly FileSource[], secret = false) => {
     hashAbortRef.current?.abort(new Error("a different file was chosen"));
     hashAbortRef.current = undefined;
-    setFile(chosen);
-    if (!chosen) {
+    const bundle = items.length === 0 ? undefined : bundleSource(items);
+    // A request answer of one item shows that item; anything else shows as its bundle.
+    setFile(submitting && items.length === 1 ? items[0] : bundle);
+    if (bundle && senderRef.current.fileLost) {
+      // A file after a lost one: the page showed no picker while links existed, so none are left.
+      // The relay box keeps its tick, so the relay follows it.
+      controllerRef.current?.reset(allowRelay ? "allowed" : "refused");
+    }
+    if (!bundle) {
       fileRef.current = undefined;
       setHash({ status: "none" });
       return;
     }
     const controller = new AbortController();
     hashAbortRef.current = controller;
-    const sha256 = hashFile(chosen, controller.signal);
-    // Hashed once; every recipient's transfer awaits the same promise.
-    fileRef.current = { file: chosen, sha256 };
+    // Hashed once; every recipient's transfer awaits the same promise, and the page shows it: the
+    // bundle's checksum. A lone secret's bundle keeps to one CHUNK.
+    const sha256 = hashFile(bundle, controller.signal);
+    fileRef.current = { file: bundle, sha256, ...(secret && { minChunkBytes: MAX_TEXT_BYTES }) };
     setHash({ status: "preparing" });
     sha256.then(
       (digest) => {
@@ -976,24 +587,122 @@ export function SendPage({
     );
   };
 
-  /** Takes a chosen file, from the picker or the `fidant` command. False when it can't be sent. */
-  const choose = (chosen: FileSource | undefined): boolean => {
-    const problem = chosen ? fileProblem(chosen) : "";
-    const fits = !problem;
-    setFileError(problem);
-    prepare(fits ? chosen : undefined);
-    setCue(fits && chosen ? { kind: "file", name: chosen.name, size: chosen.size } : null);
-    if (fits && chosen) {
-      // The name is the next field of this step; Continue leads on to the links.
-      requestAnimationFrame(() => document.getElementById(id("from"))?.focus());
+  /**
+   * The send page's items: `next` as its files, in order, then the secret box's text. A text too
+   * long to send holds the whole send back, as it held back a secret sent alone.
+   */
+  const setItems = (next: FileSource[]) => {
+    if (heldRef.current && !next.includes(heldRef.current)) {
+      heldRef.current.close();
+      heldRef.current = undefined;
     }
-    return fits;
+    filesRef.current = next;
+    setFiles(next);
+    const typed = secretTextRef.current;
+    const secretItem = textFile(typed);
+    // ponytail: every change, each key in the secret box included, hashes the whole send again,
+    // files and all; hash at Continue instead if large files make typing slow.
+    prepare(
+      typed.length > MAX_TEXT_LENGTH ? [] : secretItem ? [...next, secretItem] : next,
+      !!secretItem && next.length === 0,
+    );
+  };
+
+  /**
+   * Takes chosen files, from the picker or the CLI, after the send's files. A pick is taken whole
+   * or refused whole, with an error, and a refused one changes nothing. False when refused.
+   */
+  const choose = (chosen: readonly FileSource[]): boolean => {
+    const next = submitting ? chosen.slice(0, 1) : [...filesRef.current, ...chosen];
+    const problem =
+      chosen.map(fileProblem).find(Boolean) ??
+      (next.length + (secretOpen && !submitting ? 1 : 0) > MAX_ITEMS ? "tooMany" : "");
+    setFileError(problem);
+    if (problem) {
+      if (submitting) {
+        // Request mode's one file: a refused one leaves it with none.
+        prepare([]);
+      }
+      return false;
+    }
+    if (submitting) {
+      prepare(next);
+    } else if (chosen.length > 0) {
+      setItems(next);
+    }
+    const [first] = chosen;
+    setCue(
+      !first
+        ? null
+        : chosen.length === 1
+          ? { kind: "file", name: first.name, size: first.size }
+          : { kind: "files", count: chosen.length, size: chosen.reduce((n, f) => n + f.size, 0) },
+    );
+    if (first) {
+      // The next control of this step: Continue, or in request mode, which asks for the name after
+      // the file, the name.
+      requestAnimationFrame(() =>
+        document.getElementById(id(submitting ? "from" : "continue"))?.focus(),
+      );
+    }
+    return true;
+  };
+
+  const closeSecret = () => {
+    secretTextRef.current = "";
+    setSecretOpen(false);
+    setTextLength(0);
+  };
+
+  // No item, an empty picker and no file error.
+  const clearItems = () => {
+    closeSecret();
+    if (submitting) {
+      prepare([]);
+    } else {
+      setItems([]);
+    }
+    const input = document.getElementById(id("file"));
+    if (input instanceof HTMLInputElement) {
+      input.value = "";
+    }
+    setFileError("");
+  };
+
+  // Add secret opens the box beside the files. Pressed again, it only moves focus.
+  const openSecret = () => {
+    if (!secretOpen) {
+      dropHandoff();
+      setCue(null);
+      setSecretOpen(true);
+    }
+    // After the render that brings the box.
+    requestAnimationFrame(() => document.getElementById(id("text"))?.focus());
+  };
+
+  // The secret's Remove: the box goes, the files stay, and focus goes back to Add secret.
+  const removeSecret = () => {
+    closeSecret();
+    setItems(filesRef.current);
+    requestAnimationFrame(() => document.getElementById(id("add-secret"))?.focus());
+  };
+
+  // A file's Remove: focus goes to the Remove now in its place, the one before it, or Add file.
+  const removeFile = (index: number) => {
+    setItems(filesRef.current.filter((_, i) => i !== index));
+    setFileError("");
+    setCue(null);
+    requestAnimationFrame(() => {
+      const buttons = document.querySelectorAll<HTMLElement>(`#${id("files")} button`);
+      (buttons[index] ?? buttons[index - 1] ?? document.getElementById(id("file")))?.focus();
+    });
   };
 
   // The pending handoff. A file the person picks, a link they add or a new send wins, and the
-  // command is told so it stops (decision 0052). Cleared once the handoff ends either way.
+  // CLI is told so it stops (decision 0052). Cleared once the handoff ends either way.
   const handoffRef = useRef<LocalHandoffHandle | undefined>(undefined);
   const dropHandoff = () => {
+    setFromCli(false);
     handoffRef.current?.drop();
     handoffRef.current = undefined;
   };
@@ -1001,16 +710,19 @@ export function SendPage({
   const onFileChange = (event: Event) => {
     dropHandoff();
     const input = event.currentTarget as HTMLInputElement;
-    // Clear the input so it does not show a file that will not be sent.
-    if (!choose(input.files?.[0])) {
+    // Copied first: clearing the input empties its list.
+    const picked = Array.from(input.files ?? []);
+    // The send page lists what it took, so its input stays empty for the next pick. Request mode's
+    // input shows its file, unless refused.
+    if (!choose(picked) || !submitting) {
       input.value = "";
     }
   };
 
-  // A file handed over by the `fidant <file>` command (lib/local-file.ts). The token is
+  // A file handed over by the CLI (`fidant browser <file>`, lib/local-file.ts). The token is
   // single use, so it leaves the address at once.
   useEffect(() => {
-    const handoff = text || preview ? undefined : parseHandoffFragment(location.hash);
+    const handoff = preview || submitting ? undefined : parseHandoffFragment(location.hash);
     if (!handoff) {
       return;
     }
@@ -1019,11 +731,13 @@ export function SendPage({
     handoffRef.current = handed;
     let closed = false;
     const settled = () => {
+      setFromCli(false);
       if (handoffRef.current === handed) {
         handoffRef.current = undefined;
       }
     };
     setFileError("");
+    setFromCli(true);
     handed.file.then(
       (taken) => {
         settled();
@@ -1034,29 +748,40 @@ export function SendPage({
             hasFile: !!fileRef.current,
           })
         ) {
-          if (choose(taken)) {
+          if (choose([taken])) {
             heldRef.current = taken;
-            // The command stopped while the page held the file: reads fail from here on, so the
-            // hash shows as failed and each transfer under way fails as on any unreadable file.
+            // The CLI stopped while the page held the file: reads fail from here on. With links,
+            // the controller's `fileLost` fails every one that hasn't got it, so the next host
+            // leaves them out, and the page lets go of every item, so nobody can be added. Without,
+            // the page lets go of this file only, and the rest stays its send.
             taken.onLost(() => {
               if (heldRef.current === taken) {
-                setFileError("localLost");
+                const linked = senderRef.current.recipients.length > 0;
+                if (linked) {
+                  controllerRef.current?.fileLost();
+                  clearItems();
+                } else {
+                  setItems(filesRef.current.filter((f) => f !== taken));
+                }
+                setFileError(linked ? "localLostLinks" : "localLost");
               }
             });
           } else {
             // The page's file check refused it, so it never became the page's file: tell the
-            // command, which then stops (decision 0085's point 9).
+            // CLI, which then stops (decision 0085's point 9).
             handed.drop();
           }
         } else {
-          // Not taken: tell the command, which then stops (decision 0085's point 9).
+          // Not taken: tell the CLI, which then stops (decision 0085's point 9).
           handed.drop();
         }
       },
-      () => {
+      (error: unknown) => {
         settled();
         if (!handed.dropped && !closed) {
-          setFileError(blocksLoopback() ? "localSafari" : "local");
+          setFileError(
+            blocksLoopback() ? "localSafari" : unreachable(error) ? "localBlocked" : "local",
+          );
         }
       },
     );
@@ -1065,6 +790,27 @@ export function SendPage({
       handed.close();
     };
   }, []);
+
+  /** Checks the sender's name as the first link locks it. False, with the field focused, if it can't go. */
+  const lockFrom = () => {
+    const typed = from.trim();
+    // What goes and, on a link, each item in it.
+    const items = submitting
+      ? [file]
+      : [file, ...filesRef.current, textFile(secretTextRef.current)];
+    const problem = hasForbiddenCharacters(typed)
+      ? "unsafe"
+      : items.some((item) => item && !metaFits(item, typed))
+        ? "tooLong"
+        : "";
+    setFromError(problem);
+    if (problem) {
+      document.getElementById(id("from"))?.focus();
+      return false;
+    }
+    fromRef.current = typed;
+    return true;
+  };
 
   const onAdd = (event: Event) => {
     event.preventDefault();
@@ -1099,40 +845,16 @@ export function SendPage({
       emailInput?.focus();
       return;
     }
-    if (listed.length === 0) {
-      const typed = from.trim();
-      const problem = hasForbiddenCharacters(typed)
-        ? "unsafe"
-        : file && !metaFits(file, typed)
-          ? "tooLong"
-          : "";
-      setFromError(problem);
-      if (problem) {
-        document.getElementById(id("from"))?.focus();
-        return;
-      }
-      fromRef.current = typed;
+    if (listed.length === 0 && !lockFrom()) {
+      return;
     }
     const first = listed.length === 0;
-    const link = createLink(location.origin);
-    if (forChat) {
-      setChannelLinks((s) => new Set(s).add(link.linkId));
-    }
-    const check = linkKind === "check";
-    dispatchRef.current({ type: "add", link, name, check, ...(email && { email }) });
-    // After `add`, so the server already hosts the link this names.
-    if (email && findRecipient(senderRef.current, link.linkId)) {
-      const sent = signalingRef.current?.send({
-        t: "email",
-        link: link.linkId,
-        to: email,
-        secret: link.secret,
-        from: fromRef.current,
-        lang,
-      });
-      if (!sent) {
-        dispatchRef.current({ type: "email", linkId: link.linkId, status: "failed" });
-      }
+    const linkId = controllerRef.current?.add(name, {
+      check: linkKind === "check",
+      ...(email && { email: { to: email, from: fromRef.current, lang } }),
+    });
+    if (linkId && forChat) {
+      setChannelLinks((s) => new Set(s).add(linkId));
     }
     form.reset();
     input?.focus();
@@ -1142,11 +864,71 @@ export function SendPage({
     }
   };
 
+  // Request mode hosts the page's own request link as soon as the page opens, so the requester's
+  // page can send its form (decision 0107). After the effect that makes the controller. Submits to
+  // a request link (decision 0063): the request's own link, with this page's job key sent first on
+  // each new attempt. Its fingerprint is the check, so it has no safety number.
+  const hostHere = async () => {
+    if (!requestLink) {
+      return;
+    }
+    // One job key pair for the page's request link: the requester's page pins the first key it
+    // sees, so a Remove and a new Submit offer the same one (request.ts: once per job).
+    targetRef.current ??= joinRequest(requestLink);
+    // Undefined when the key isn't a point on the curve.
+    const target = await targetRef.current.catch(() => undefined);
+    if (!target) {
+      void controllerRef.current?.close();
+      setBroken(true);
+      return;
+    }
+    if (controllerRef.current?.add(t.submit.cardName, { request: target })) {
+      setFingerprints((all) => ({ ...all, [target.link.linkId]: target.fingerprint }));
+    }
+  };
+  useEffect(() => {
+    if (!preview && !broken) {
+      void hostHere();
+    }
+  }, []);
+
+  // Request mode's Submit, in step 1: hands what was filled in to the waiting form, then on to its card.
+  const onSubmitHere = () => {
+    const payload = fileRef.current;
+    if (!payload || !lockFrom()) {
+      return;
+    }
+    armSound();
+    submittedRef.current = true;
+    setSubmitted(true);
+    answerRef.current.resolve({ ...payload, from: fromRef.current });
+    // A group's page let go of the link once it had the form: it hosts it again, reads the form
+    // again on that pairing and sends only if it is unchanged (0108 point 5).
+    if (groupRef.current) {
+      void hostHere();
+    }
+    setCue({ kind: "links" });
+    requestAnimationFrame(goToLinks);
+  };
+
   const onRemove = (linkId: string) => {
+    if (submitting) {
+      // Unlocks step 1 to change what is submitted, and hosts again with a new answer to wait for,
+      // except for a group, whose page holds the link only from Submit (0108 point 5).
+      controllerRef.current?.remove(linkId);
+      submittedRef.current = false;
+      setSubmitted(false);
+      answerRef.current = answer();
+      if (!groupRef.current) {
+        void hostHere();
+      }
+      requestAnimationFrame(() => document.getElementById(id("send-title"))?.focus());
+      return;
+    }
     const list = senderRef.current.recipients;
     const index = list.findIndex((r) => r.linkId === linkId);
     const neighbour = list[index + 1] ?? list[index - 1];
-    dispatchRef.current({ type: "remove", linkId });
+    controllerRef.current?.remove(linkId);
     // The removed card held focus; refocus after the re-render.
     requestAnimationFrame(() => {
       const button = neighbour
@@ -1157,28 +939,28 @@ export function SendPage({
   };
 
   // "Send a new file or secret", offered once every link has delivered, so nothing on its way is cut
-  // off, clears this page, from either mode. Like Remove on every card: each link stops being hosted.
-  // The name stays, now unlocked.
+  // off, clears this page. Like Remove on every card: each link stops being hosted. The name stays,
+  // now unlocked.
   const startOver = () => {
     dropHandoff();
     const hadRecipients = senderRef.current.recipients.length > 0;
-    // Back to its default, unticked (decision 0036). Set before the reset, so a page that still
-    // hosted links re-hosts with the relay refused again. A page that hosts none sends nothing: its
-    // next link carries the setting.
-    allowRelayRef.current = false;
+    // Back to its default, unticked (decision 0036): the reset re-hosts a page that still hosted
+    // links with the relay refused again. A page that hosts none sends nothing: its next link
+    // carries the setting.
     setAllowRelay(false);
-    dispatchRef.current({ type: "reset" });
-    // The other mode's page clears too, but it held no transfer, so its log gets no marker.
+    const controller = controllerRef.current;
+    if (controller) {
+      controller.reset();
+    } else {
+      // A dev preview has no controller, and its "New send" still clears the list.
+      senderRef.current = initialSenderState;
+      setSender(initialSenderState);
+    }
     if (hadRecipients) {
       trace({ t: "new-transfer" });
     }
     setChecks({});
-    prepare(undefined);
-    const input = document.getElementById(id("file"));
-    if (!text && input instanceof HTMLInputElement) {
-      input.value = "";
-    }
-    setFileError("");
+    clearItems();
     setNameError("");
     setFromError("");
     setEmailError(false);
@@ -1187,13 +969,8 @@ export function SendPage({
     setNotifyAnswer(undefined);
     setContinued(false);
     setCue(null);
-    const box = document.getElementById(id("text"));
-    if (text && box instanceof HTMLTextAreaElement) {
-      box.value = "";
-      setTextLength(0);
-    }
   };
-  // The page a new send opened glides to its top and focuses its file picker or text box.
+  // The page a new send opened glides to its top and focuses its file picker.
   const takeFocus = () => {
     // After the render that brings back the picker and drops steps 2 and 3, and after App has moved
     // focus to the page's heading. Preact runs App's effects in a task it queues from the next frame,
@@ -1204,14 +981,13 @@ export function SendPage({
         if (top) {
           glideTo(top);
         }
-        document.getElementById(id(text ? "text" : "file"))?.focus({ preventScroll: true });
+        document.getElementById(id("file"))?.focus({ preventScroll: true });
       }),
     );
   };
   // Only a new send after the page mounted clears it: a page that mounts during one has nothing to
-  // clear. Before paint: the click's render already ends the lock, so a clear after it would show
-  // the old send for a frame next to a toggle that is on. The page that new send opened takes focus,
-  // whether it was mounted already or the new send mounted it, and only on that new send's place.
+  // clear. Before paint, so the old send never shows for a frame after the click. The page takes
+  // focus only on that new send's place.
   const [cleared, setCleared] = useState(newSend.count);
   useLayoutEffect(() => {
     if (newSend.count !== cleared) {
@@ -1224,24 +1000,42 @@ export function SendPage({
   }, [newSend.count, newSend.opens]);
 
   const hasRecipients = sender.recipients.length > 0;
+  // Step 1's input locks with the first link, or in request mode, which hosts on open, with Submit.
+  const inputLocked = submitting ? submitted : hasRecipients;
   // A label while the file can still be changed, plain text once the list locks it.
-  const FileRow = hasRecipients ? "div" : "label";
+  const FileRow = inputLocked ? "div" : "label";
   const fileStatus =
     !text && (hash.status === "preparing" || hash.status === "failed") ? hash.status : undefined;
   const tooLong = textLength > MAX_TEXT_LENGTH;
+  // The send page's items fill MAX_ITEMS, an open secret box counting as one: Add file turns off.
+  const itemsFull = !submitting && files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
-  const unfinished = sender.recipients.some((r) => r.status !== "delivered");
-  // Set when a locked mode is tapped or clicked: the note saying why shows from then until the lock
-  // ends. Shown only on that input, because a note that appeared with the lock would push the steps
-  // down on a page that isn't scrolled. Screen readers get it as the buttons' description all along.
-  const [lockNoteShown, setLockNoteShown] = useState(false);
+  const pending = sender.recipients.some((r) => r.status !== "delivered");
+  // In request mode nothing is on its way before Submit.
+  const unfinished = pending && (!submitting || submitted);
+  // The requester's page is newer and its form has a kind this page doesn't know, or
+  // more fields than MAX_FIELDS (decisions 0107 and 0109).
+  const outdated =
+    submitting &&
+    (sender.recipients[0]?.error === SENDER_OUTDATED || (form !== undefined && !asked && !several));
+  // `#secret` in the address (a Slack reply or a link within the app) opens the box and focuses it,
+  // unless links exist already. After App has moved focus to the page's heading, as takeFocus.
   useEffect(() => {
-    if (!locked) {
-      setLockNoteShown(false);
+    if (secret && senderRef.current.recipients.length === 0) {
+      // Each navigation to the anchor opens the box, as Add secret does.
+      openSecret();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => document.getElementById(id("text"))?.focus());
+      });
+      return () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+      };
     }
-  }, [locked]);
+  }, [secret]);
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;
-  const allDone = hasRecipients && !unfinished;
+  const allDone = hasRecipients && !pending;
   const someDelivered = delivered > 0;
   // Some link has left "waiting": a recipient opened it, or it moved on from there.
   const started = sender.recipients.some((r) => r.status !== "waiting");
@@ -1253,7 +1047,7 @@ export function SendPage({
         (r.status === "delivered"
           ? 1
           : r.status === "receiving" && file?.size
-            ? r.bytesSent / file.size
+            ? Math.min(r.bytesSent / file.size, 1)
             : 0),
       0,
     ) / Math.max(sender.recipients.length, 1);
@@ -1276,9 +1070,6 @@ export function SendPage({
     .filter((r) => r.ask !== undefined)
     .map((r) => r.linkId)
     .join();
-  // Read when each alert fires, so a language change during an ask doesn't restart its schedule.
-  const askTextRef = useRef(t.send);
-  askTextRef.current = t.send;
   const askAlertsRef = useRef<AskAlerts | undefined>(undefined);
   useEffect(() => {
     if (preview) {
@@ -1286,7 +1077,8 @@ export function SendPage({
     }
     const alerts = askAlerts((nth, last) => {
       beep(nth);
-      return notify(askTextRef.current.askTitle, askTextRef.current.askBody, {
+      // Read through tRef, so a language change during an ask doesn't restart its schedule.
+      return notify(tRef.current.send.askTitle, tRef.current.send.askBody, {
         requireInteraction: last,
       });
     });
@@ -1305,23 +1097,29 @@ export function SendPage({
   const barText = unfinished
     ? `${sendingText}. ${t.send.keepOpen}.`
     : `${doneText}. ${t.send.closeTab}.`;
+  // The trace drawer's facts: a lone file's own, or what goes.
+  const about = (!submitting && !secretOpen && files.length === 1 && files[0]) || file;
   // Before the first link the bar names the open step, as its label and heading do.
-  const title = post
-    ? t.send.chat.title(text ? "secret" : "file", post.channel)
-    : text
-      ? t.menu.secret
+  const title = submitting
+    ? t.submit.title[asked ? (text ? "secret" : "file") : "request"]
+    : post
+      ? t.send.chat.title(post.channel)
       : t.send.title;
   const peopleHeading = forChat ? t.send.chat.heading(forChat) : t.send.peopleHeading;
-  const stepText = continued
-    ? `${t.send.step(2)}: ${peopleHeading}`
-    : `${t.send.step(1)}: ${title}`;
+  // Request mode has two steps: the file or secret, then its card.
+  const steps = submitting ? 2 : 3;
+  const step = (n: number) => t.send.step(n, steps);
+  const linksHeading = submitting ? t.submit.statusHeading : t.send.linksHeading;
+  const stepText = continued ? `${t.send.step(2)}: ${peopleHeading}` : `${step(1)}: ${title}`;
   // Step 2's explanation says what the hint would say before anything goes wrong, so the hint only reports problems.
   const recipientHint = !file
-    ? text
-      ? tooLong
-        ? t.secret.tooLong
-        : t.secret.first
-      : t.send.fileFirst
+    ? tooLong
+      ? t.secret.tooLong
+      : text
+        ? t.secret.first
+        : hasRecipients
+          ? undefined
+          : t.send.fileFirst
     : full
       ? t.send.full(MAX_LINKS)
       : undefined;
@@ -1412,6 +1210,111 @@ export function SendPage({
     }
   }, [toLinksOff]);
 
+  // The file the box shows: none while the item is a secret.
+  const shownFile = text ? undefined : file;
+  // One box before and after the list locks the file, so nothing below it moves.
+  // With `empty`, it shows no file: the send page's Add file, whose files are listed above it.
+  const fileBox = (margin: string, empty = false) => {
+    const shown = empty ? undefined : shownFile;
+    const off = inputLocked || itemsFull;
+    return (
+      <div
+        class={`group relative flex flex-col justify-center ${margin} rounded-2xl border-2 ${shown ? "border-solid" : "border-dashed"} border-border bg-card ${off ? (empty ? "opacity-50" : "") : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
+      >
+        {/* The send page's Add file stays, off, while the list locks the items or they are full, so nothing moves. */}
+        {(!inputLocked || empty) && (
+          <input
+            id={id("file")}
+            type="file"
+            multiple={!submitting}
+            disabled={off}
+            required={submitting}
+            class="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+            onChange={onFileChange}
+            aria-invalid={fileError ? "true" : "false"}
+            aria-describedby={fileError ? id("file-error") : undefined}
+          />
+        )}
+        {shown ? (
+          <FileRow
+            class="flex items-center gap-3 px-4 py-4"
+            {...(!inputLocked && { for: id("file") })}
+          >
+            <Icon name="file" class="size-8 flex-none text-muted-foreground" />
+            <span class="min-w-0 flex-1">
+              <span class="block font-semibold wrap-anywhere">{shown.name}</span>
+              <span class="block text-muted-foreground">{formatBytes(shown.size, lang)}</span>
+            </span>
+            {!inputLocked && (
+              <span class="font-medium underline underline-offset-4">{t.send.change}</span>
+            )}
+          </FileRow>
+        ) : (
+          <label
+            for={id("file")}
+            class="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground sm:py-14 lg:py-20"
+          >
+            <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
+              <Icon name="file" class="size-7" />
+            </span>
+            <span>
+              <strong class="text-foreground">
+                {submitting ? t.send.chooseFile : t.send.addFile}
+              </strong>{" "}
+              {t.send.orDrop}
+            </span>
+          </label>
+        )}
+        {/* Rendered with the box, empty, so the note is announced when it appears; it waits for
+          the browser's question about this device (FID-671). */}
+        <p class="m-0" role="status">
+          {fromCli && !file && !fileError && (
+            <span class={`block px-4 pb-6 text-center ${hint}`}>{t.send.fromCommand}</span>
+          )}
+        </p>
+      </div>
+    );
+  };
+  // The name locks with the item once a link exists, so it belongs to this step.
+  const nameField = (
+    <div class={`${submitting ? "mt-6" : "mt-8"} ${field}`}>
+      <Label htmlFor={id("from")}>
+        {t.send.fromLabel} <span class="font-normal text-muted-foreground">{t.send.optional}</span>
+      </Label>
+      <Input
+        id={id("from")}
+        type="text"
+        autoComplete="name"
+        maxLength={MAX_FROM_LENGTH}
+        value={from}
+        onInput={(event) => {
+          setFrom(event.currentTarget.value);
+          setFromError("");
+        }}
+        disabled={inputLocked}
+        aria-invalid={fromError ? "true" : "false"}
+        aria-describedby={fromError ? `${id("from-error")} ${id("from-hint")}` : id("from-hint")}
+      />
+      {fromError && (
+        <p id={id("from-error")} class={fieldError}>
+          {t.send.fromError[fromError]}
+        </p>
+      )}
+      <p id={id("from-hint")} class={`m-0 ${hint}`}>
+        {submitting ? t.submit.fromHint : t.send.fromHint}
+        {mail && ` ${t.send.fromHintEmail}`}
+      </p>
+    </div>
+  );
+
+  if (broken) {
+    return (
+      <Page tall>
+        <Problem {...t.submit.broken} />
+      </Page>
+    );
+  }
+
   return (
     <Page
       full
@@ -1432,191 +1335,185 @@ export function SendPage({
       }
     >
       <section id={id("choose")} aria-labelledby={id("send-title")}>
-        {/* On a phone the title and the toggle don't fit side by side, so the toggle spans the page above
-            the title. Only the look moves: the heading stays first for keyboards and screen readers. */}
-        <div class="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p class={stepLabel}>{t.send.step(1)}</p>
-            <h1 id={id("send-title")} class="mt-0">
-              {title}
-            </h1>
-            {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
-          </div>
-          <nav
-            aria-label={t.send.mode.label}
-            class="flex gap-0.5 rounded-xl border border-border p-0.5 max-sm:order-first sm:flex-none"
-          >
-            {(["file", "secret"] as const).map((mode) => {
-              const current = (mode === "secret") === text;
-              const look = `${buttonVariants({
-                variant: current ? "secondary" : "ghost",
-                size: "sm",
-              })} flex-1 sm:flex-none`;
-              const label = (
-                <>
-                  <Icon name={mode === "secret" ? "key" : "file"} class="size-4" />
-                  {t.send.mode[mode]}
-                </>
-              );
-              // While a send is held, on its way or delivered and not cleared, the toggle is off
-              // (lib/send-lock.ts). It stays focusable, with aria-disabled, so keyboards and screen
-              // readers reach the current mode and the note that says why. A click only shows that note.
-              return locked ? (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-disabled="true"
-                  onClick={() => setLockNoteShown(true)}
-                  aria-current={current ? "page" : undefined}
-                  aria-describedby={id("mode-locked")}
-                  class={`${look} cursor-not-allowed opacity-50`}
-                >
-                  {label}
-                </button>
-              ) : (
-                <Link
-                  key={mode}
-                  href={(mode === "secret" ? SECRET_HREF : FILE_HREF) + chat}
-                  aria-current={current ? "page" : undefined}
-                  class={look}
-                >
-                  {label}
+        <p class={stepLabel}>{step(1)}</p>
+        <h1 id={id("send-title")} class="mt-0">
+          {title}
+        </h1>
+        {post && <p class="m-0 text-muted-foreground">{post.workspace}</p>}
+        {submitting ? (
+          <p class={lede}>
+            {t.submit.lede(several ? "several" : text ? "secret" : "file")}
+            {!several && (
+              <>
+                {" "}
+                {t.submit.script}{" "}
+                <Link href="/how/cli" class="font-medium underline underline-offset-4">
+                  fidant submit
                 </Link>
-              );
-            })}
-          </nav>
-        </div>
-        {locked && (
-          <p
-            id={id("mode-locked")}
-            class={lockNoteShown ? "mt-3 text-sm text-muted-foreground" : "sr-only"}
-          >
-            {t.send.mode.locked}
+                .
+              </>
+            )}
+          </p>
+        ) : (
+          <p class={lede}>{t.send.lede}</p>
+        )}
+        {group && <p class={hint}>{t.submit.groupNote}</p>}
+
+        {submitting && !asked && !several && (
+          // Until the requester's page sends its form (decision 0107).
+          <p class={`my-8 ${outdated ? fieldError : "text-muted-foreground"}`} role="status">
+            {outdated ? t.submit.outdated : t.submit.waiting}
           </p>
         )}
-        <p class={lede}>{text ? t.secret.lede : t.send.lede}</p>
-
-        {text && (
-          <div class={`my-8 ${field}`}>
-            <Label htmlFor="secret-text">{t.secret.label}</Label>
-            <textarea
-              id="secret-text"
-              class="field-sizing-content max-h-[66dvh] min-h-[calc(6lh+1rem+2px)] w-full min-w-0 resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40"
-              rows={6}
-              spellcheck={false}
-              translate={false}
-              autocomplete="off"
-              writingsuggestions="false"
-              // camelCase so Preact sets the attribute; the autocorrect property is a boolean in WebKit and Firefox.
-              autoCorrect="off"
-              autocapitalize="off"
-              disabled={hasRecipients}
-              onInput={(event) => {
-                const value = event.currentTarget.value;
-                setTextLength(value.length);
-                prepare(textFile(value));
-              }}
-              aria-invalid={tooLong ? "true" : "false"}
-              aria-describedby={tooLong ? "secret-text-error secret-text-hint" : "secret-text-hint"}
-            />
-            <p id="secret-text-hint" class={`m-0 ${hint}`}>
-              {t.secret.hint(MAX_TEXT_LENGTH)}
-            </p>
-            {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
-            <p id="secret-text-error" class={tooLong ? fieldError : "-mt-2 mb-0"}>
-              {tooLong && `${t.secret.count(textLength, MAX_TEXT_LENGTH)} `}
-              <span role="status">{tooLong && t.secret.tooLong}</span>
-            </p>
-          </div>
+        {/* A later attempt brought another form: the page shows it only after a reload. */}
+        {formChanged && (
+          <p class={`mt-8 ${fieldError}`} role="alert">
+            {t.submit.formChanged}
+          </p>
         )}
-        {!text && (file || !hasRecipients) && (
-          // One box before and after the list locks the file, so nothing below it moves.
-          <div
-            class={`group relative my-8 rounded-2xl border-2 ${file ? "border-solid" : "border-dashed"} border-border bg-card ${hasRecipients ? "" : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
-          >
-            {!hasRecipients && (
-              <input
-                id="file"
-                type="file"
-                class="absolute inset-0 size-full cursor-pointer opacity-0"
-                onChange={onFileChange}
-                aria-invalid={fileError ? "true" : "false"}
-                aria-describedby={fileError ? "file-error" : undefined}
-              />
-            )}
-            {file ? (
-              <FileRow
-                class="flex items-center gap-3 px-4 py-4"
-                {...(!hasRecipients && { for: "file" })}
+        {!submitting && nameField}
+        {!submitting && files.length > 0 && (
+          // The added files, in the order they go, each with Remove until the first link.
+          <ul id={id("files")} class="my-8 flex list-none flex-col gap-3 p-0">
+            {files.map((added, index) => (
+              <li
+                // Keyed by place: the same file may be added twice.
+                key={index}
+                class="flex items-center gap-3 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"
               >
                 <Icon name="file" class="size-8 flex-none text-muted-foreground" />
                 <span class="min-w-0 flex-1">
-                  <span class="block font-semibold wrap-anywhere">{file.name}</span>
-                  <span class="block text-muted-foreground">{formatBytes(file.size, lang)}</span>
+                  <span class="block font-semibold wrap-anywhere">{added.name}</span>
+                  <span class="block text-muted-foreground">{formatBytes(added.size, lang)}</span>
                 </span>
-                {!hasRecipients && (
-                  <span class="font-medium underline underline-offset-4">{t.send.change}</span>
+                {!inputLocked && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    aria-label={t.send.removeFor(added.name)}
+                    // Focus moves to the next Remove button, so a held Enter would remove it too.
+                    onKeyDown={(event) => {
+                      if (event.repeat) {
+                        event.preventDefault();
+                      }
+                    }}
+                    onClick={() => removeFile(index)}
+                  >
+                    {t.send.remove}
+                  </Button>
                 )}
-              </FileRow>
-            ) : (
-              <label
-                for="file"
-                class="flex flex-col items-center gap-3 px-4 py-14 text-center text-muted-foreground lg:py-20"
+              </li>
+            ))}
+          </ul>
+        )}
+        {(submitting ? text : secretOpen) && (
+          <div class={`my-8 ${field}`}>
+            <Label htmlFor={id("text")}>{asked ? asked.label : t.secret.label}</Label>
+            <textarea
+              id={id("text")}
+              {...secretBox}
+              defaultValue={preview?.text}
+              disabled={inputLocked}
+              required={submitting}
+              onInput={(event) => {
+                const value = event.currentTarget.value;
+                setTextLength(value.length);
+                if (submitting) {
+                  prepare(
+                    [textFile(value)].filter((item) => item !== undefined),
+                    true,
+                  );
+                } else {
+                  secretTextRef.current = value;
+                  setItems(filesRef.current);
+                }
+              }}
+              aria-invalid={tooLong ? "true" : "false"}
+              aria-describedby={
+                tooLong ? `${id("text-error")} ${id("text-hint")}` : id("text-hint")
+              }
+            />
+            <p id={id("text-hint")} class={`m-0 ${hint}`}>
+              {t.secret.hint(MAX_TEXT_LENGTH)}
+            </p>
+            {/* Always rendered so the status is announced; the count stays outside it so each key isn't read out. */}
+            <p id={id("text-error")} class={tooLong ? fieldError : "-mt-2 mb-0"}>
+              {tooLong && `${t.secret.count(textLength, MAX_TEXT_LENGTH)} `}
+              <span role="status">{tooLong && t.secret.tooLong}</span>
+            </p>
+            {!submitting && !inputLocked && (
+              <Button
+                type="button"
+                variant="link"
+                className="self-start px-0"
+                aria-label={t.send.removeSecret}
+                onClick={removeSecret}
               >
-                <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
-                  <Icon name="file" class="size-7" />
-                </span>
-                <span>
-                  <strong class="text-foreground">{t.send.chooseFile}</strong> {t.send.orDrop}
-                </span>
-              </label>
+                {t.send.remove}
+              </Button>
             )}
           </div>
         )}
+        {!submitting && (
+          // Below the added items, side by side, or stacked on a narrow screen. Off while the list
+          // locks the items, and still there, so step 1 keeps its height and nothing below it moves.
+          // Add file is off too once the items are full, and Add secret once they are and hold none.
+          <div class="my-8 grid gap-4 sm:grid-cols-2">
+            {fileBox("", true)}
+            <button
+              type="button"
+              id={id("add-secret")}
+              aria-expanded={secretOpen}
+              aria-controls={secretOpen ? id("text") : undefined}
+              disabled={inputLocked || (itemsFull && !secretOpen)}
+              onClick={openSecret}
+              class={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-card px-4 py-10 text-center transition-colors not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:py-14 lg:py-20`}
+            >
+              <span class="inline-flex size-14 items-center justify-center rounded-xl bg-muted text-foreground">
+                <Icon name="key" class="size-7" />
+              </span>
+              <strong class="text-foreground">{t.send.addSecret}</strong>
+            </button>
+          </div>
+        )}
+        {several && (
+          // Keyed by the page's clears, so a new send empties it.
+          <FormFill
+            key={cleared}
+            fields={several}
+            id={id}
+            disabled={inputLocked}
+            // A lone choice's text goes in one padded chunk, like a secret's, so its size doesn't
+            // tell which option it is.
+            onFill={(items) => prepare(items ?? [], several.length === 1)}
+          />
+        )}
+        {asked?.kind === "file" && (
+          <Label htmlFor={id("file")} className="mt-8 -mb-6">
+            {asked.label}
+          </Label>
+        )}
+        {asked?.kind === "file" && (file || !inputLocked) && fileBox("my-8")}
         {fileError && (
-          <p id="file-error" class={fieldError}>
+          <p id={id("file-error")} class={fieldError}>
             {t.send.fileError[fileError]}
           </p>
         )}
-        {/* The name locks with the file once a link exists, so it belongs to this step. */}
-        <div class={`mt-6 ${field}`}>
-          <Label htmlFor={id("from")}>
-            {t.send.fromLabel}{" "}
-            <span class="font-normal text-muted-foreground">{t.send.optional}</span>
-          </Label>
-          <Input
-            id={id("from")}
-            type="text"
-            autoComplete="name"
-            maxLength={MAX_FROM_LENGTH}
-            value={from}
-            onInput={(event) => {
-              setFrom(event.currentTarget.value);
-              setFromError("");
-            }}
-            disabled={hasRecipients}
-            aria-invalid={fromError ? "true" : "false"}
-            aria-describedby={
-              fromError ? `${id("from-error")} ${id("from-hint")}` : id("from-hint")
-            }
-          />
-          {fromError && (
-            <p id={id("from-error")} class={fieldError}>
-              {t.send.fromError[fromError]}
-            </p>
-          )}
-          <p id={id("from-hint")} class={`m-0 ${hint}`}>
-            {t.send.fromHint}
-            {mail && ` ${t.send.fromHintEmail}`}
-          </p>
-        </div>
+        {submitting && nameField}
         <Button
           type="button"
+          id={id("continue")}
           className="mt-4"
-          disabled={!file || tooLong || hasRecipients}
-          onClick={goToRecipients}
+          // Request mode: the form's fields are required, a text one with at least one character.
+          disabled={
+            !file ||
+            tooLong ||
+            inputLocked ||
+            (submitting && ((!asked && !several) || formChanged || (text && textLength === 0)))
+          }
+          onClick={submitting ? onSubmitHere : goToRecipients}
         >
-          {t.send.continue}
+          {submitting ? t.submit.submit : t.send.continue}
         </Button>
         {(file || text) && (
           // One line that is always there: the file's status, then the lock's hint. Both share a
@@ -1625,9 +1522,9 @@ export function SendPage({
           // Its first line sits in the gap above step 2, so the gap is as tall as step 2's above step 3.
           <p class={`mt-2 -mb-[calc(0.5rem+1lh)] grid ${hint}`}>
             <span
-              class={`col-start-1 row-start-1 ${hasRecipients && !fileStatus && !someDelivered ? "" : "invisible"}`}
+              class={`col-start-1 row-start-1 ${inputLocked && !fileStatus && !someDelivered ? "" : "invisible"}`}
             >
-              {(text ? t.secret : t.send).locked}
+              {submitting ? t.submit.locked : (text ? t.secret : t.send).locked}
             </span>
             {fileStatus === "preparing" && (
               <span class="col-start-1 row-start-1" role="status">
@@ -1643,7 +1540,7 @@ export function SendPage({
         )}
       </section>
 
-      {continued && (
+      {continued && !submitting && (
         <section
           id={id("recipients")}
           class={`mt-12 scroll-mt-16 border-t border-border pt-8 ${hasRecipients && atLinks ? "" : lastStep}`}
@@ -1821,13 +1718,9 @@ export function SendPage({
                 aria-describedby={`${id("allow-relay")}-description`}
                 onChange={(event) => {
                   const checked = event.currentTarget.checked;
-                  allowRelayRef.current = checked;
                   setAllowRelay(checked);
                   // Ticking it answers every open ask, so no recipient is left waiting.
-                  if (checked) {
-                    dispatchRef.current({ type: "allow" });
-                  }
-                  host();
+                  controllerRef.current?.setRelay(checked);
                 }}
               />
               <div class="flex flex-col gap-1">
@@ -1859,11 +1752,17 @@ export function SendPage({
           class={`mt-12 scroll-mt-16 border-t border-border pt-8 ${lastStep}`}
           aria-labelledby={id("links-heading")}
         >
-          <p class={stepLabel}>{t.send.step(3)}</p>
+          <p class={stepLabel}>{step(steps)}</p>
           <h2 id={id("links-heading")} class="m-0 text-[1.75rem] font-bold">
-            {t.send.linksHeading}
+            {linksHeading}
           </h2>
-          <p class={lede}>{forChat ? t.send.chat.linksLede(forChat) : t.send.linksLede}</p>
+          <p class={lede}>
+            {submitting
+              ? t.submit.statusLede
+              : forChat
+                ? t.send.chat.linksLede(forChat)
+                : t.send.linksLede}
+          </p>
           <RecipientList
             recipients={sender.recipients}
             fileSize={file?.size ?? 0}
@@ -1871,6 +1770,7 @@ export function SendPage({
             onRemove={onRemove}
             onAllow={onAllow}
             checks={checks}
+            fingerprints={fingerprints}
             onCheck={onCheck}
             onLater={onLater}
             visible={shown}
@@ -1884,10 +1784,11 @@ export function SendPage({
 
       <p class="sr-only" role="status">
         {cue?.kind === "file" && t.send.fileChosen(cue.name, formatBytes(cue.size, lang))}
-        {cue?.kind === "links" && hasRecipients && `${t.send.step(3)}: ${t.send.linksHeading}`}
+        {cue?.kind === "files" && t.send.filesChosen(cue.count, formatBytes(cue.size, lang))}
+        {cue?.kind === "links" && hasRecipients && `${step(steps)}: ${linksHeading}`}
       </p>
       <p class="sr-only" role="status">
-        {hasRecipients && barText}
+        {(unfinished || allDone) && barText}
       </p>
       <p class="sr-only" role="status">
         {post && !forChat && t.send.chat.closed}
@@ -1939,7 +1840,7 @@ export function SendPage({
               aria-hidden="true"
             >
               <span
-                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : hasRecipients ? "invisible" : ""}`}
+                class={`col-start-1 row-start-1 flex items-center gap-3 ${allDone ? "hidden" : unfinished ? "invisible" : ""}`}
               >
                 <span class="flex size-4 flex-none items-center justify-center">
                   <span class="size-2 rounded-full bg-muted-foreground" />
@@ -2008,7 +1909,7 @@ export function SendPage({
                     {notifyAnswer === "on" ? t.send.notifyOn : t.send.notifyBlocked}
                   </p>
                 )}
-                {hasRecipients && allDone && (
+                {hasRecipients && allDone && !submitting && (
                   // Only once every link has delivered, so it never cuts a transfer off.
                   <Button
                     type="button"
@@ -2031,10 +1932,10 @@ export function SendPage({
               visible={shown}
               traces={traces}
               facts={
-                file && !text
+                about && !text
                   ? [
-                      [t.common.size, t.format.bytes(file.size)],
-                      [t.common.type, file.type || t.common.typeMissing],
+                      [t.common.size, t.format.bytes(about.size)],
+                      [t.common.type, about.type || t.common.typeMissing],
                       [
                         "SHA-256",
                         hash.status === "ready" ? <code>{hash.hex}</code> : t.send.hashPending,

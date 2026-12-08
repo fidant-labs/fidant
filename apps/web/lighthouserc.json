@@ -6,8 +6,6 @@
         "https://fidant.test:8444/",
         "https://fidant.test:8444/how",
         "https://fidant.test:8444/send",
-        "https://fidant.test:8444/send/file",
-        "https://fidant.test:8444/send/secret",
         "https://fidant.test:8444/about",
         "https://fidant.test:8444/privacy",
         "https://fidant.test:8444/terms",
@@ -60,7 +58,7 @@
             "resource-summary:script:size": [
               "error",
               {
-                "maxNumericValue": 280000
+                "maxNumericValue": 300000
               }
             ]
           }

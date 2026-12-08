@@ -21,6 +21,7 @@ import {
   CHECK_EXPIRED,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  FILE_LOST,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -32,6 +33,7 @@ import {
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
+import { LinkSteps as Steps } from "../components/LinkSteps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { formatProgress } from "../lib/format.ts";
@@ -54,72 +56,9 @@ const MIN_HEIGHT = {
   email: { link: "min-h-61", chat: "min-h-70" },
 };
 
-const STEPS = ["waiting", "checking", "opened", "receiving", "delivered"] as const;
-type Step = (typeof STEPS)[number];
-
-/**
- * Where a link is on its way to delivered: finished steps green, the current one dark, and the
- * receiving step filling up as the file goes. Opened covers connecting and the offer, which follow
- * each other within seconds; with a safety number the check comes first, so connecting counts as
- * checking there. A link that stopped on the way is red up to where it stopped; any other failed
- * link can be opened again, so it is back at waiting. Hidden from screen readers: the status sentence and the progress element
- * under it say the same. On a phone only the current step's name fits.
- */
-function Steps({
-  status,
-  check,
-  sent,
-  stopped,
-}: {
-  status: RecipientStatus;
-  check: boolean;
-  /** The step a declined, interrupted or damaged transfer stopped at. */
-  stopped: Step | undefined;
-  /** How much of the file has gone, from 0 to 1. */
-  sent: number;
-}) {
-  const { t } = useI18n();
-  const steps = STEPS.filter((step) => check || step !== "checking");
-  // Green as the bottom bar is once every link has delivered.
-  const green = "bg-emerald-600";
-  const done = status === "delivered";
-  const now: Step =
-    stopped ??
-    (status === "connecting"
-      ? check
-        ? "checking"
-        : "opened"
-      : status === "offered"
-        ? "opened"
-        : status === "declined" || status === "failed"
-          ? "waiting"
-          : status);
-  const at = steps.indexOf(now);
-  return (
-    <ol class="mt-2 mb-0 flex list-none gap-1 p-0 text-[0.75rem]" aria-hidden="true">
-      {steps.map((step, i) => (
-        <li key={step} class="min-w-0 flex-1">
-          <span
-            class={`block h-1 overflow-hidden rounded-full transition-colors ${stopped && i <= at ? "bg-destructive" : i < at || done ? green : i === at && step !== "receiving" ? "bg-primary" : "bg-border"}`}
-          >
-            {i === at && step === "receiving" && !stopped && (
-              <span class={`block h-full ${green}`} style={{ width: `${sent * 100}%` }} />
-            )}
-          </span>
-          <span
-            class={`mt-1 flex whitespace-nowrap ${i === 0 ? "" : i === steps.length - 1 ? "justify-end" : "justify-center"} ${i === at ? "font-medium" : "text-muted-foreground max-sm:invisible"}`}
-          >
-            {t.send.steps[step]}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 type StatusText = Messages["send"]["status"];
 
-/** Where a card can post its link (decision 0032, "The post"), shared by every card in both modes. */
+/** Where a card can post its link (decision 0032, "The post"), shared by every card. */
 export type ChatPost = {
   /** The channel and workspace, as `#general (acme.slack.com)`. */
   where: string;
@@ -145,6 +84,8 @@ type Props = {
   onAllow(linkId: string): void;
   /** Open checks by link ID. */
   checks: Readonly<Record<string, CheckView>>;
+  /** Each answered request's key fingerprint, by link ID. */
+  fingerprints: Readonly<Record<string, string>>;
   /** The sender said the numbers match, or differ. */
   onCheck(linkId: string, matches: boolean): void;
   /** The sender put the check's dialog off, or asked for it again. */
@@ -167,6 +108,7 @@ export function RecipientList({
   onRemove,
   onAllow,
   checks,
+  fingerprints,
   onCheck,
   onLater,
   visible,
@@ -254,6 +196,7 @@ export function RecipientList({
             onRemove={onRemove}
             onAllow={onAllow}
             check={checks[recipient.linkId]}
+            fingerprint={fingerprints[recipient.linkId]}
             onCompare={
               unanswered(recipient) && checks[recipient.linkId]?.later
                 ? () => onLater(recipient.linkId, false)
@@ -354,6 +297,8 @@ type RowProps = {
   onRemove(linkId: string): void;
   onAllow(linkId: string): void;
   check: CheckView | undefined;
+  /** An answered request's key fingerprint. */
+  fingerprint: string | undefined;
   /** Opens the safety number's dialog again, while the sender has put it off. */
   onCompare: (() => void) | undefined;
   chat: boolean;
@@ -370,33 +315,25 @@ function RecipientRow({
   onRemove,
   onAllow,
   check,
+  fingerprint,
   onCompare,
   chat,
   post,
   channel,
   postLead,
 }: RowProps) {
-  const {
-    name,
-    url,
-    status,
-    bytesSent,
-    linkId,
-    path,
-    ask,
-    noRelay,
-    noConnect,
-    error,
-    email,
-    mail,
-    unbound,
-  } = recipient;
+  const { name, url, status, linkId, path, ask, noRelay, noConnect, error, email, mail, unbound } =
+    recipient;
+  // Bytes of the bundle the file goes in, its header included (0111): never shown past the file.
+  const bytesSent = Math.min(recipient.bytesSent, fileSize);
   const { t, lang } = useI18n();
   const { note, copy } = useCopyNote();
 
   const open = status === "waiting" || status === "declined" || status === "failed";
-  // A link the server may still email, or whose email binding died, is not to be shared.
-  const shareable = open && !unmarked(recipient) && !unbound && !recipient.locked;
+  // A link the server may still email, or whose email binding died, is not to be shared, and an
+  // answered request's link is the requester's own: there is nothing to pass on.
+  const answers = recipient.jobKey !== undefined;
+  const shareable = open && !answers && !unmarked(recipient) && !unbound && !recipient.locked;
   const checkFailed = error === CHECK_DIFFERS || error === CHECK_EXPIRED || error === CHECK_LIMIT;
   const asked = ask !== undefined;
   const blocked = asked || noRelay || noConnect;
@@ -495,21 +432,33 @@ function RecipientRow({
         >
           <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
           {/* Always under the name, so the card keeps its shape. Not for a link that must not be
-              passed on: one the server may still email, one whose email binding died, a locked one. */}
-          {!unmarked(recipient) && !unbound && !recipient.locked && (
-            <>
-              {chat && (
-                <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
-                  {t.send.chatLine}
-                </p>
-              )}
-              <output
-                class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
-                aria-label={t.send.linkFor(name)}
-              >
-                {url}
-              </output>
-            </>
+              passed on: one the server may still email, one whose email binding died, a locked one.
+              An answered request shows its key fingerprint there instead. */}
+          {answers ? (
+            <p class="mt-1 mb-0 text-[0.85rem] text-muted-foreground">
+              {t.send.submit.fingerprint}{" "}
+              <span class="font-mono text-foreground select-all wrap-anywhere">{fingerprint}</span>
+              <br />
+              {t.send.submit.fingerprintHint}
+            </p>
+          ) : (
+            !unmarked(recipient) &&
+            !unbound &&
+            !recipient.locked && (
+              <>
+                {chat && (
+                  <p class="mt-1 mb-0 text-[0.75rem] leading-4 text-muted-foreground">
+                    {t.send.chatLine}
+                  </p>
+                )}
+                <output
+                  class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground ${shareable ? "select-all" : ""} ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+                  aria-label={t.send.linkFor(name)}
+                >
+                  {url}
+                </output>
+              </>
+            )
           )}
           <Steps
             status={status}
@@ -554,7 +503,9 @@ function RecipientRow({
                                 ? statusText.senderOutdated(name, channel)
                                 : error === RECIPIENT_OUTDATED
                                   ? statusText.recipientOutdated(name, channel)
-                                  : (chatStatus ?? statusText[status](name, channel))}
+                                  : error === FILE_LOST
+                                    ? t.send.lostLink
+                                    : (chatStatus ?? statusText[status](name, channel))}
             </span>
           </p>
           {email && mail && (

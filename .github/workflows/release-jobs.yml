@@ -81,7 +81,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile
@@ -133,7 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ $ACCOUNT =~ ^[0-9]{12}$ ]] || { echo "::error::FIDANT_POC_ACCOUNT is empty or not 12 digits, so the release does not sign in"; exit 1; }
-      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::${{ secrets.FIDANT_POC_ACCOUNT }}:role/fidant-release
           role-duration-seconds: 7200
@@ -196,7 +196,7 @@ jobs:
               if (tag "imageDigest=$previous" live); then
                 echo "live names $previous again"
               else
-                echo "::error::could not move live back to $previous: it still names $d, so a release with these inputs ends without deploying until live moves. Move it back as Releasing in AGENTS.md says, then re-run the newest release run, the one for production's tip."
+                echo "::error::could not move live back to $previous: it still names $d, so a release with these inputs ends without deploying until live moves. Move it back as docs/runbooks/release-failures.md says, then re-run the newest release run, the one for production's tip."
               fi
             fi
           }
@@ -220,7 +220,7 @@ jobs:
           fi
           f=$(digest "imageTag=v2-failed-$KEY")
           if [ "$f" != none ]; then
-            echo "::warning::the server image for these inputs failed before and is not deployed: $f is tagged v2-failed-$KEY. To try it again, delete that tag as Releasing in AGENTS.md says, then re-run the newest release run, the one for production's tip, or promote a later commit."
+            echo "::warning::the server image for these inputs failed before and is not deployed: $f is tagged v2-failed-$KEY. To try it again, delete that tag as docs/runbooks/release-failures.md says, then re-run the newest release run, the one for production's tip, or promote a later commit."
             exit 0
           fi
 

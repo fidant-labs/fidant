@@ -7,14 +7,16 @@
 //          link can be copied (c), viewed (v) or, on macOS, shared through the
 //          system's share menu (s, FID-538); d removes the recipient, after
 //          asking once while their transfer is in progress; r allows our relay
-//          for that one link while it asks, having found no direct route. The
+//          for that one link while it asks, having found no direct route; y or n
+//          says whether its safety number matches while it shows one unanswered. The
 //          name is shown but fixed: one name for the run, as on the send page,
 //          which fixes it at the first recipient.
 // In both, a or + opens a new recipient's name (0061); while a name is typed, + is
-// part of it. Of the keys, only q and ctrl-c quit. Esc cancels the line being typed, a shown link, an
+// part of it. Of the keys, only q and ctrl-c quit, outside a name being typed. Esc cancels the line being typed, a shown link, an
 // ask to quit or remove, and the notice.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
+import { hasUnprintable } from "./printable.ts";
 import { fromProblem } from "./sender-name.ts";
 
 export type Key =
@@ -30,7 +32,7 @@ export type Key =
 /** Longest name a recipient may get here, which is only shown to the sender. */
 export const MAX_NAME = 40;
 
-/** The file's META fields, which the sender's name must fit beside. */
+/** An item's META fields, which the sender's name must fit beside. */
 type FileMeta = { readonly name: string; readonly type: string; readonly size: number };
 
 export type MenuState = {
@@ -38,8 +40,8 @@ export type MenuState = {
   readonly relay: boolean;
   /** The sender's own name, checked by fromProblem; "" or absent for none. */
   readonly from?: string;
-  /** The file, to check the sender's name against while it can change. */
-  readonly file?: FileMeta;
+  /** Every item sent, to check the sender's name against while it can change. */
+  readonly files?: readonly FileMeta[];
   /** Recipients named before sending starts. */
   readonly names: readonly string[];
   /** The selected row. */
@@ -64,6 +66,7 @@ export type MenuCommand =
   | { type: "copy"; linkId: string }
   | { type: "share"; linkId: string }
   | { type: "allow"; linkId: string }
+  | { type: "confirm"; linkId: string; matches: boolean }
   | { type: "quit" };
 
 /** What the menu needs to know about the sender while sending. */
@@ -75,6 +78,8 @@ export type SendingView = {
   readonly active: readonly string[];
   /** The link IDs that ask to allow our relay, having found no direct route. */
   readonly asking?: readonly string[];
+  /** The link IDs that show a safety number the sender hasn't answered yet. */
+  readonly checking?: readonly string[];
   /** Whether s opens the share menu: only where there is one (share-menu.ts). */
   readonly share?: boolean;
 };
@@ -84,7 +89,7 @@ export type MenuUpdate = { state: MenuState; commands: MenuCommand[] };
 export function initialMenu(
   names: readonly string[] = [],
   relay = false,
-  sender: { from?: string; file?: FileMeta } = {},
+  sender: { from?: string; files?: readonly FileMeta[] } = {},
 ): MenuState {
   return {
     phase: "setup",
@@ -92,7 +97,7 @@ export function initialMenu(
     names,
     cursor: 0,
     ...(sender.from && { from: sender.from }),
-    ...(sender.file && { file: sender.file }),
+    ...(sender.files && { files: sender.files }),
   };
 }
 
@@ -110,13 +115,13 @@ const isChar = (key: Key, char: string) => typeof key === "object" && key.char =
 const isAdd = (key: Key) => isChar(key, "a") || isChar(key, "+");
 
 /**
- * The character a key types into a name, or "" for none: printable characters only, so
- * control and format characters (Cc, Cf: Tab, a line break, an escape, a bidi override)
- * never reach a name. Shared with the Name: line (name-line.ts).
+ * The character a key types into a name, or "" for none: printable characters only
+ * (printable.ts), so control and format characters, Tab, a line break, an escape, a bidi
+ * override, and U+2028 and U+2029 never reach a name. Shared with the Name: line (name-line.ts).
  */
 export function typedChar(key: Key): string {
   const char = key === "space" ? " " : typeof key === "object" ? key.char : "";
-  return /^[^\p{Cc}\p{Cf}]$/u.test(char) ? char : "";
+  return [...char].length === 1 && !hasUnprintable(char) ? char : "";
 }
 
 function clean(name: string): string {
@@ -135,7 +140,7 @@ function typing(state: MenuState, key: Key): MenuUpdate {
   if (key === "enter" && state.field === "from") {
     // Trimmed as on the send page, and refused, keeping the old name, where it refuses.
     const from = editing.trim();
-    const problem = state.file ? fromProblem(state.file, from) : undefined;
+    const problem = state.files?.map((file) => fromProblem(file, from)).find(Boolean);
     if (problem) {
       return { state: { ...rest, notice: problem }, commands: [] };
     }
@@ -261,6 +266,14 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
     const asks = view.asking?.includes(selected) ?? false;
     return { state: calm, commands: asks ? [{ type: "allow", linkId: selected }] : [] };
   }
+  // Only a row with an unanswered safety number takes y or n; elsewhere they do nothing.
+  if (isChar(key, "y") || isChar(key, "n")) {
+    const asks = view.checking?.includes(selected) ?? false;
+    return {
+      state: calm,
+      commands: asks ? [{ type: "confirm", linkId: selected, matches: isChar(key, "y") }] : [],
+    };
+  }
   if (isChar(key, "d") || key === "backspace") {
     if (view.active.includes(selected) && state.removing !== selected) {
       const name = view.names[state.cursor] || "This recipient";
@@ -268,7 +281,7 @@ function sending(state: MenuState, key: Key, view: SendingView): MenuUpdate {
         state: {
           ...calm,
           removing: selected,
-          notice: `${name}'s transfer is in progress. Press d again to stop it and remove them.`,
+          notice: `${name}'s transfer is in progress. Press d or Backspace again to stop it and remove them.`,
         },
         commands: [],
       };

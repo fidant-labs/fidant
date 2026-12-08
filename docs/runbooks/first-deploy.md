@@ -1,0 +1,3 @@
+# The first deploy
+
+- The first deploy has a fixed order, because `FidantDns` publishes values copied by hand from stacks in the other account: deploy `FidantApp` with the `fidant-poc` profile, copy its `RelayStoIp` output into `relayAddresses` in `apps/infra/src/config.ts`, deploy `FidantDns` with the `fidant-dns` profile and commit the value. `pageTargets`, `signalTargets` and the certificates' records come the same way, from the stacks and certificates that `signaling.md`, `pages.md` and `certificates.md` in this folder describe. At the registrar (a separate AWS account), fidant.se, fidant.eu and fidant.org point at the name servers that `FidantDns` outputs. `FidantDns` has termination protection, so `cdk destroy` refuses it until the protection is turned off.

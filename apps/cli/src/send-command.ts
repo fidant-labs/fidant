@@ -1,20 +1,26 @@
 // The terminal side of `fidant <file>` without the menu (--print-links, 0061): prints the link,
 // or one name<TAB>link line per --to name (0070), on stdout and status and progress on stderr,
-// and turns the outcomes into one exit code. For a secret text it prints no progress, since that
-// would show the secret's length, and never the secret itself. A frame version mismatch gets the
-// menu's words (menu-view.ts), as a sentence. With --to names on a terminal, + adds a recipient
-// while it runs (add-keys.ts, 0080).
+// and turns the outcomes into one exit code. With a secret text in the send it prints no progress,
+// since that would show the secret's length, also beside files whose sizes the sender knows, and
+// never the secret itself. A frame version mismatch gets the
+// menu's words (send-words.ts), as a sentence. With --to names on a terminal, + adds a recipient
+// while it runs (add-keys.ts, 0080). With fidant submit (0063) it prints nothing on stdout: it sends on
+// the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page,
+// then, on a terminal only, the label of the field it fills, or why it can't fill the request's form
+// (sender.ts, 0107). A label is class M (0001): stderr that isn't a terminal is most likely a CI job's
+// log (0063), so there it prints nothing about the label.
 
+import type { RequestTarget } from "@fidant/transfer/request";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
 import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { NO_MORE_LINKS, RUN_ENDED, typedNameProblem } from "./link-output.ts";
-import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./menu-view.ts";
-import { printable } from "./printable.ts";
+import { errorReason, printable } from "./printable.ts";
 import { type AddRecipient, type SendOutcome, send } from "./send.ts";
+import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./send-words.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
 
-/** Where the command writes: the link to `out`, everything else to `err`. */
+/** Where the CLI writes: the link to `out`, everything else to `err`. */
 export type SendIO = {
   out(line: string): void;
   err: { write(text: string): void; isTTY?: boolean };
@@ -25,13 +31,24 @@ const processIO: SendIO = {
   err: process.stderr,
 };
 
-/** What the command prints when the connection can't carry the secret text in one chunk. */
+/** What the CLI prints when the connection can't carry the secret text in one chunk. */
 export const UNSENDABLE =
   "The secret wasn't sent, because its length would have shown on this connection.";
 
+/** The end line when a request's form asks for something this run doesn't send; the reason is logged before it. */
+export const UNFILLABLE = "Nothing was sent.";
+
 /**
- * Sends the file at `path`, or the secret `text` (checked by secretProblem), on one link, or one
- * per name (checked by namesProblem), and returns the exit code.
+ * What the CLI prints when the server still holds the request it submits to for another
+ * connection: most likely another sender, but the server can't tell that from the CLI's own old
+ * socket after a reconnect (0074).
+ */
+export const TAKEN =
+  "The server still held this request for another connection, most likely another sender, so nothing was sent.";
+
+/**
+ * Sends the files at `paths`, then the secret `text` (checked by secretProblem), on one link, or
+ * one per name (checked by namesProblem), and returns the exit code.
  */
 export async function runSend(
   options: SenderInput & {
@@ -44,14 +61,16 @@ export async function runSend(
     from?: string;
     /** The --to names, trimmed. Empty: one unnamed link, printed bare. */
     names?: readonly string[];
-    /** How to upgrade this command (install.ts's upgradeHow); by default for how this copy was installed. */
+    /** With fidant submit: the job's side of the request link (joinRequest). Then `names` is empty. */
+    target?: RequestTarget;
+    /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
     upgrade?: string;
     /** For tests: stdout and stderr, and the sender's seams. */
     io?: SendIO;
     sender?: SenderSeams;
     /**
      * The terminal to read + from while the run goes on, with --to names only. main.ts passes it
-     * only when stdin and stderr are terminals and the command runs in the foreground; without
+     * only when stdin and stderr are terminals and the CLI runs in the foreground; without
      * it, stdin is never touched.
      */
     keys?: AddKeysIo["stdin"];
@@ -63,8 +82,10 @@ export async function runSend(
 ): Promise<number> {
   const { out, err } = options.io ?? processIO;
   const secret = options.text !== undefined;
-  const what = secret ? "secret" : "file";
-  const input: SenderInput = secret ? { text: options.text } : { path: options.path };
+  const paths = options.paths ?? [];
+  // A send of several items is a transfer, as the menu says it.
+  const what = paths.length + (secret ? 1 : 0) > 1 ? "transfer" : secret ? "secret" : "file";
+  const input: SenderInput = { paths, ...(options.text !== undefined && { text: options.text }) };
   const names = options.names ?? [];
   const named = names.length > 0;
   // Set while + is read: status lines then go above the Name: line.
@@ -76,7 +97,7 @@ export async function runSend(
   const shown = new Map<string, number>();
   let linked = 0;
   // A signal ends the run through send()'s abort, so the sender closes its socket with 1000
-  // (capped at CLOSE_WAIT_MS) rather than leaving the server a 1006 (0033), and the command
+  // (capped at CLOSE_WAIT_MS) rather than leaving the server a 1006 (0033), and the CLI
   // exits 128 plus the signal's number, as the menu does, with no end line.
   const events = options.events ?? process;
   const abort = new AbortController();
@@ -138,6 +159,12 @@ export async function runSend(
   for (const signal of Object.keys(SIGNAL_EXIT)) {
     events.once(signal, onSignal);
   }
+  const { target } = options;
+  if (target) {
+    // Once, before the link is hosted. A fingerprint comes from a public key only: not secret.
+    log(`Key fingerprint: ${target.fingerprint}`);
+    log("Give it to whoever asked: their request page checks it. Waiting for the page to connect…");
+  }
   let results: Awaited<ReturnType<typeof send>>;
   try {
     results = await send({
@@ -150,6 +177,12 @@ export async function runSend(
       names,
       log,
       ...(options.sender && { sender: options.sender }),
+      ...(target && { target: { link: target.link, jobKey: target.jobKey } }),
+      ...(err.isTTY && {
+        // Over the rewritten progress line, if one is shown; the next progress draws it again.
+        onLabel: (label: string) =>
+          err.write(`\r\x1b[KThe request asks for: ${printable(label)}\n`),
+      }),
       onLink(name, url) {
         // The link carries the recipient's key: it goes to stdout only, once, and only with
         // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
@@ -209,6 +242,10 @@ export async function runSend(
       ...(reads && { onReady: startKeys }),
       signal: abort.signal,
     });
+  } catch (error) {
+    // As the menu says it: the sender never started, for example because the file went away.
+    log(`Could not start sending: ${errorReason(error)}`);
+    return EXIT.error;
   } finally {
     // Gives the terminal back before anything else, however the run ended.
     reader?.stop();
@@ -239,7 +276,7 @@ function sentence(words: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
 
-/** The stderr line for each outcome; `what` is "file" or "secret", `upgrade` from upgradeHow. */
+/** The stderr line for each outcome; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow. */
 function messageFor(outcome: SendOutcome, what: string, upgrade: string): string {
   switch (outcome) {
     case "delivered":
@@ -250,8 +287,12 @@ function messageFor(outcome: SendOutcome, what: string, upgrade: string): string
       return "The recipient's checksum did not match.";
     case "timeout":
       return `Nobody took the ${what} in time.`;
+    case "taken":
+      return TAKEN;
     case "unsendable":
       return UNSENDABLE;
+    case "unfillable":
+      return UNFILLABLE;
     case "outdated":
       return sentence(senderOutdatedWords(upgrade));
     case "peer-outdated":
@@ -261,7 +302,7 @@ function messageFor(outcome: SendOutcome, what: string, upgrade: string): string
   }
 }
 
-/** A named recipient's end line, after its name; `what` is "file" or "secret", `upgrade` from upgradeHow. */
+/** A named recipient's end line, after its name; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow. */
 function namedMessageFor(outcome: SendOutcome, what: string, upgrade: string): string {
   switch (outcome) {
     case "delivered":
@@ -272,8 +313,12 @@ function namedMessageFor(outcome: SendOutcome, what: string, upgrade: string): s
       return "the checksum did not match.";
     case "timeout":
       return `nobody took the ${what} in time.`;
+    case "taken":
+      return TAKEN;
     case "unsendable":
       return UNSENDABLE;
+    case "unfillable":
+      return UNFILLABLE;
     case "outdated":
       return `${senderOutdatedWords(upgrade)}.`;
     case "peer-outdated":
@@ -292,12 +337,15 @@ export function exitCodeFor(outcome: SendOutcome): number {
       return EXIT.declined;
     case "mismatch":
     case "unsendable":
+    case "unfillable":
     case "outdated":
     case "peer-outdated":
     case "failed":
       return EXIT.failed;
     case "timeout":
       return EXIT.timeout;
+    case "taken":
+      return EXIT.error;
   }
 }
 
@@ -311,5 +359,10 @@ export function combinedExitCode(outcomes: readonly SendOutcome[]): number {
     // No recipient at all is not a delivery.
     return EXIT.failed;
   }
-  return SEVERITY.find((code) => codes.has(code)) ?? EXIT.delivered;
+  const ranked = SEVERITY.find((code) => codes.has(code));
+  if (ranked !== undefined) {
+    return ranked;
+  }
+  // `taken` (EXIT.error) comes only from fidant submit, which has one recipient: never a delivery.
+  return codes.has(EXIT.error) ? EXIT.error : EXIT.delivered;
 }

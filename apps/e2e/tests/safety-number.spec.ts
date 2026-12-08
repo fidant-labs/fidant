@@ -12,6 +12,7 @@ import {
   checkDialog,
   download,
   enterCode,
+  FILE_OFFER,
   makeFile,
   NUMBER,
   openSender,
@@ -20,6 +21,7 @@ import {
   requestCode,
   senderNumber,
   sha256Hex,
+  takeButton,
   test,
   watchToken,
 } from "../src/transfer.ts";
@@ -52,7 +54,7 @@ async function differ(sender: Page, name: string, recipient: Page): Promise<void
   await expect(
     recipientRow(sender, name).getByText("The numbers didn't match, so nothing was sent."),
   ).toBeVisible();
-  await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+  await expect(takeButton(recipient)).toHaveCount(0);
 }
 
 test.describe("safety number", () => {
@@ -85,11 +87,11 @@ test.describe("safety number", () => {
       recipientRow(sender, name).getByText("You said it matches. It goes once they confirm too."),
     ).toBeVisible();
     // The sender's click alone sends nothing about the file.
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
     await expect(recipient.getByRole("heading", { name: "Safety number" })).toBeVisible();
 
     await recipient.getByRole("button", { name: "They said it matches" }).click();
-    await expect(recipient.getByRole("heading", { name: "You've been sent a file" })).toBeVisible({
+    await expect(recipient.getByRole("heading", { name: FILE_OFFER })).toBeVisible({
       timeout: 30_000,
     });
     const bytes = await download(recipient, file);
@@ -181,7 +183,7 @@ test.describe("safety number", () => {
     await expect(
       recipientRow(sender, name).getByText("The numbers didn't match, so nothing was sent."),
     ).toBeVisible();
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
   });
 
   test("two recipients each see their own number", async ({ demo, leaks, canary }) => {

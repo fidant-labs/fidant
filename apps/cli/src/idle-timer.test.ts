@@ -38,3 +38,16 @@ test("waits a full window again after the recipient drops", (t) => {
   assert.equal(expired, 1);
   timer.stop();
 });
+
+test("update(true) on a running window starts a full one", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let expired = 0;
+  const timer = idleTimer(1000, () => expired++);
+  t.mock.timers.tick(700);
+  timer.update(true);
+  t.mock.timers.tick(999);
+  assert.equal(expired, 0);
+  t.mock.timers.tick(1);
+  assert.equal(expired, 1);
+  timer.stop();
+});

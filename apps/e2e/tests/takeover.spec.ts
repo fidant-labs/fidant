@@ -15,6 +15,7 @@ import {
 } from "../src/fixtures.ts";
 import { readPeerConnections, recordPeerConnections } from "../src/ice.ts";
 import { serverStderrLog, serverStdoutLog } from "../src/paths.ts";
+import { takeButton } from "../src/transfer.ts";
 
 // Decision 0033: a page whose signaling socket drops mid-transfer, while the server still holds
 // the old socket open, connects again, takes its side of the attempt back with its resume token,
@@ -91,7 +92,7 @@ for (const { lost, stallFirst } of variants) {
     }
     await recipient.page.goto(link);
     const downloading = recipient.page.waitForEvent("download", { timeout: 30_000 });
-    const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+    const downloadButton = takeButton(recipient.page);
     await expect(downloadButton).toBeVisible();
 
     // The channel opened and the sender reported its path: both pages hold a resume token.

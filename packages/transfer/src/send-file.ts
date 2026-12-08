@@ -5,6 +5,7 @@
 //
 //   sender → recipient   INIT(transferId)                     plaintext
 //   both directions      CHECK(matches)                       only with the safety number on
+//   recipient → sender   FORM{group, fields}                  only in a request transfer
 //   sender → recipient   META{name, size, type, chunkSize, from}  encrypted
 //   recipient → sender   ACCEPT(offset)  (or DECLINE: stop here)
 //   recipient → sender   CREDIT(granted)                      again as chunks are written
@@ -17,6 +18,11 @@
 // CHECK(0) ends the transfer before anything about the file was sent. A shared
 // secret (`minChunkBytes`) on a connection too small for it ends with
 // `too-small` only after both confirmed, before META, as a file would get that far.
+//
+// In a request transfer (the `form` option) the recipient, the requester, sends
+// FORM next, on every attempt, and the sender waits for it and then for the
+// payload its user fills in before META; any other frame there is a protocol
+// error (docs/decisions/0107-request-forms.md). Without `form`, a FORM is one too.
 //
 // The sender sends CHUNK i (0-based from ACCEPT's offset) only while i < the
 // highest CREDIT so far, so a recipient that writes slowly holds at most its
@@ -36,9 +42,11 @@
 // writers and readers assign sequence numbers per call.
 //
 // No DOM or UI here beyond the data channel API, so tests can drive it with a
-// fake channel. The file name only travels inside the encrypted META frame.
+// fake channel. The file name only travels encrypted: in META, or, for a
+// bundle, in its manifest inside the first CHUNK (0111).
 
 import { sendWhenOpen, whenOpen } from "./channel-open.ts";
+import { decodeFields, type Field } from "./form.ts";
 import {
   decodeAccept,
   decodeCheck,
@@ -85,7 +93,7 @@ export type FrameChannel = Pick<
 /**
  * What sendFile and hashFile read a file through: a File or Blob fits, and so
  * does anything else that hands out byte ranges the same way, such as the send
- * page's reader for a file the `fidant` command hands over (0085). The core
+ * page's reader for a file the CLI hands over (0085). The core
  * reads the file only through `slice(start, end).arrayBuffer()`, and every call
  * it makes has 0 <= start < end <= size; the source may rely on that. It never
  * asks for an empty range: an empty file is never sliced.
@@ -97,37 +105,52 @@ export type FileSource = {
   slice(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
 };
 
+/** What a transfer sends. */
+export type SendPayload = {
+  file: FileSource;
+  /** The sender's own name for the recipient to see, or "". Travels only inside META. */
+  from: string;
+  /** The file's SHA-256 from hashFile. Awaited before END. */
+  sha256: Promise<Uint8Array>;
+  /**
+   * The smallest chunk this transfer may use (a shared secret: MAX_TEXT_BYTES).
+   * On a smaller connection the transfer ends before META with `too-small`, after
+   * both confirmed when the check is on. Without the check and without a form the
+   * caller refuses before INIT.
+   */
+  minChunkBytes?: number;
+};
+
 export type SendFileOptions = {
   channel: FrameChannel;
   /** From PeerOpenInfo. Every frame is checked against it. */
   maxMessageSize: number;
-  file: FileSource;
-  /** The sender's own name for the recipient to see, or "". Travels only inside META. */
-  from: string;
   /** The recipient's link secret. */
   secret: string;
   /** The recipient's attempt ID for this connection, from the server's `joined`. */
   attempt: string;
-  /** The file's SHA-256 from hashFile. Awaited before END. */
-  sha256: Promise<Uint8Array>;
   /** Aborting stops the transfer; sendFile then rejects. */
   signal: AbortSignal;
   /** With the safety number on: resolves with whether the sender said the numbers match. */
   confirm?: Promise<boolean>;
-  /**
-   * The smallest chunk this transfer may use (a shared secret: MAX_TEXT_BYTES).
-   * Only with `confirm`: on a smaller connection the transfer ends after both
-   * confirmed, before META, with `too-small`. Without the check the caller
-   * refuses before INIT.
-   */
-  minChunkBytes?: number;
   /** Both sides said the numbers match; META goes next. */
   onChecked?(): void;
   /** The recipient accepted; streaming starts. */
   onAccepted(): void;
   /** File bytes that have left the channel's buffer so far. Throttled. */
   onProgress(bytesSent: number): void;
-};
+} & (
+  | SendPayload
+  | {
+      /**
+       * A request transfer: called with the requester's FORM fields, and whether the request
+       * is a group's (0108), once they arrive, and resolves with what answers them. `signal` aborts when this attempt ends. A FORM
+       * with a field kind this release doesn't know rejects sendFile with
+       * UnknownFieldKindError (form.ts), so the caller can ask for a newer version.
+       */
+      form(fields: Field[], signal: AbortSignal, group: boolean): Promise<SendPayload>;
+    }
+);
 
 export type SendResult =
   /** Someone said the safety numbers differ, so nothing about the file was sent. */
@@ -145,7 +168,7 @@ export type SendResult =
  * decrypt, or the recipient sends something out of order.
  */
 export async function sendFile(options: SendFileOptions): Promise<SendResult> {
-  const { channel, maxMessageSize, file, secret, attempt, from } = options;
+  const { channel, maxMessageSize, secret, attempt } = options;
   const abort = new AbortController();
   const signal = anySignal([options.signal, abort.signal]);
   const onClose = () => abort.abort(new Error("data channel closed"));
@@ -192,8 +215,21 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
       options.onChecked?.();
     }
 
+    let payload: SendPayload;
+    if ("form" in options) {
+      const frame = await inbox.next();
+      if (frame.kind !== RecipientKind.FORM) {
+        throw new Error("expected FORM");
+      }
+      const { fields, group } = decodeFields(frame.body);
+      payload = await abortable(options.form(fields, signal, group), signal);
+    } else {
+      payload = options;
+    }
+    const { file, from } = payload;
+
     const chunkSize = Math.min(MAX_CHUNK_BYTES, maxMessageSize - FRAME_OVERHEAD_BYTES);
-    if (options.minChunkBytes !== undefined && chunkSize < options.minChunkBytes) {
+    if (payload.minChunkBytes !== undefined && chunkSize < payload.minChunkBytes) {
       return { type: "too-small" };
     }
     if (chunkSize < MIN_CHUNK_BYTES) {
@@ -275,7 +311,7 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
       sent += body.length;
     }
 
-    const sha256 = await abortable(options.sha256, signal);
+    const sha256 = await abortable(payload.sha256, signal);
     await send(await writer.encrypt(SenderKind.END, encodeEnd(sha256, file.size)));
     ended = true;
 
@@ -419,6 +455,9 @@ export function anySignalFallback(signals: readonly AbortSignal[]): AbortSignal 
 /** Resolves or rejects like `promise`, or rejects as soon as `signal` aborts. */
 export function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
+    // Nothing else waits on `promise` now, so its own rejection would go unhandled: a request
+    // page's form answer that removes its link, which aborts, and then throws, for one.
+    promise.catch(() => {});
     return Promise.reject(signal.reason);
   }
   return new Promise((resolve, reject) => {

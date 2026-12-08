@@ -1,7 +1,8 @@
 // English text of /how's technical detail, which only those pages load, with the docs pages' own
-// text (how). The fidant command's /how/cli text is in cli-en.ts, the /how/traces explorer's in
-// traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/protection table's in
-// protect-en.ts, each loaded by its page alone. The rest is in site-en.ts.
+// text (how). The CLI's /how/cli text is in cli-en.ts, the /how/traces explorer's in
+// traces-en.ts, the /how/tech word list's in glossary-en.ts and the /how/risks table's in
+// protect-en.ts, each loaded by its page alone. The rest is in site-en.ts, site-transfer-en.ts
+// and site-info-en.ts.
 // sv.ts must have the same keys; messages.test.ts checks it.
 
 import type { Section } from "./site-en.ts";
@@ -11,16 +12,195 @@ export const en = {
   technical: {
     sections: {
       request: {
-        heading: "Asking for a file",
+        heading: "Requesting a file",
         body: [
-          "The Ask for a file page turns the link around. The recipient's page makes a request link of the form https://fidant.se/a/<link ID>#<public key> and waits on it, and whoever has the link, such as a CI job, sends a file or a secret to it. Nothing we have released answers a request yet: the fidant command will.",
+          "The Request a file page turns the link around. The recipient's page makes a request link of the form https://fidant.se/s/<link ID>#<public key> and waits on it, and whoever has the link, such as a CI job, sends it what the request asks for: a file or a secret with fidant submit, or up to 10 files, texts and choices on the request link's own page. Opening a request link in a browser, on /s/<link ID>, shows the link ID to the CDN, and the browser's history probably keeps the link, which holds no secret.",
           "The page makes a key pair of its own, whose private key the browser won't let it read out. The part after # is only the public key, so the request link holds no secret. The sender makes its own key pair and sends its public key to the page through our server, unencrypted, before any other setup message. Each side then works out the same secret from its own private key and the other's public key, with ECDH and HKDF-SHA-256, and from there the transfer runs as with any link. Our server passes the sender's public key on, but can't work out the secret from the two public keys.",
-          "Our server holds the page's request until a sender connects to the link, with no time limit, while the page's connection is open. Meanwhile it keeps the link ID, a random attempt ID and how many pages wait from that IP address, and it logs one line that a page waits, with the first 6 characters of the link ID. The request lives only in the tab: closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
-          "The page answers the first sender that connects without asking you, so that sender learns your IP addresses from the connection setup, and that the page is open, whoever it is. Anyone who can read the request link can connect first and send you a file of their own. Download and Show still need your click.",
-          "From then on the page pairs only with that sender's key. Another key gets no answer, and the page says another sender answered. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in.",
-          "A sending job can print a fingerprint of its key, 22 characters long. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Download and Show stay off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
-          "The name the sender gives itself isn't verified. Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
+          "Our server holds each of the page's requests until a sender connects to its link, with no time limit, while the page's connection is open. Meanwhile it keeps the link ID, a random attempt ID and how many links wait from that IP address, and it logs one line that a link waits, with the first 6 characters of the link ID. One form can have several links, up to 8 waiting at a time, each its own request with its own key pair. Our server then sees several link IDs waiting from one IP address at the same time, and can tell they likely belong to one person. Removing a link ends its wait, and the link no longer works. The requests live only in the tab: closing or reloading it ends them, and so does the browser putting the tab to sleep in the background.",
+          "Before the page makes the link, you say what you ask for: up to 10 files, texts and choices from a list of options you write, each under a label the sender will see. The labels and options aren't in the request link and never pass through our server. Each time a sender connects, the page sends it the labels and options inside the encrypted connection, in a message of a fixed size, so the networks and our relay can't tell how many there are or how long they are. A request link opened in a browser connects as soon as it opens, and shows the fields to fill once the labels have arrived. Every reply travels as one encrypted file with a short list in front of it, as when a file is sent. Several files and texts, and a group's texts, stay in your page's memory, which checks them against what you asked for before it tells the sender they arrived. A single file or text goes where it would on a send, once the list has shown that it is the kind you asked for. A choice's answer travels as a text of the options picked, and your page checks it against the options you wrote before it tells the sender it arrived. If the sender replies with something else, such as a file when you asked for a text, or an option you didn't offer, the page turns it away and keeps nothing.",
+          "The page accepts the first sender that connects, without asking you, so that sender learns your IP addresses from the connection setup, that the page is open and your labels and options, whoever it is. Anyone who can read the request link can connect first, read your labels and options and send you a file of their own. Receive still needs your click.",
+          "Once you press Receive, the page pairs only with that sender's key. Before that, a sender that connects and leaves, such as a request link opened by mistake, holds nothing up, and the next sender to connect gets your labels and options too. After that, the page turns another key away and says another sender connected. If the job that sends you the file ran again, with a new key, Wait for a new sender lets it in. If the page turns a reply away, any sender can connect again.",
+          "A sender shows a fingerprint of its key, 22 characters long: fidant submit prints it, and the request link's page shows it on the request's card. Paste it into the page, and the page says whether the sender it is connected to is that job. While it doesn't match, or only part of it is there, Receive stays off. Without the fingerprint, a hostile server, or someone who read the request link, could take the job's place unseen. Even then they couldn't read the job's file, because the job's secret depends on both public keys.",
+          "The name the sender gives itself isn't verified. Once what you asked for has arrived, the page stops waiting, and the request link no longer works.",
+          "For each link, you also pick who submits: one person, as above, or a group. A group request is for things like a lunch order: anyone with the link can submit, as often as they like, and only texts and choices. The page takes each submission without asking you, lists it as plain text with the name the sender typed, marked as not verified, and waits for the next sender, until you press Stop collecting, it has 100 submissions or the tab closes. It has no key fingerprint and doesn't keep to one sender, so every sender that connects learns your IP addresses and your labels and options, each time. A group's request link opened in a browser lets go of the link while the person who opened it fills in the form, and connects again when they press Submit, so senders take turns. Our server sees no new message, but its log shows, under the same first 6 characters of the link ID, when each submit page opened and when each submission came, so it can count them. Link IDs and times aren't secret.",
         ],
+      },
+      connFind: {
+        heading: "Finding each other",
+        items: [
+          "Your page tells our server which links it is waiting on.",
+          "When the recipient opens their link, their page asks our server for that link.",
+          "Our server pairs one recipient page with a link at a time, and tells both pages.",
+        ],
+        body: [],
+      },
+      connMessages: {
+        heading: "What our server passes on",
+        items: [
+          "The two browsers agree how to connect through a few small messages that our server passes on.",
+          "Those messages are locked with a key from the link, so our server can't read or change them, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+          "That also keeps our server from putting itself between the two browsers, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+        ],
+        body: [],
+      },
+      connNumber: {
+        heading: "The safety number",
+        items: [
+          "If you turn it on, both screens show six digits.",
+          "The recipient reads theirs aloud, and you check that it matches yours.",
+          "If someone sat between the two browsers, the numbers would differ.",
+          "Nothing about the file is sent until both of you have said the numbers match.",
+        ],
+        body: [],
+      },
+      connDrop: {
+        heading: "If the connection drops",
+        items: [
+          "Both pages connect to our server again by themselves.",
+          "If the route between the browsers drops, they look for a new one and carry on where they stopped.",
+          "If no route comes back within 30 seconds, Try again continues a file's download.",
+        ],
+        body: [],
+      },
+      dirLocal: {
+        heading: "On the same network",
+        items: [
+          "When both browsers are on the same local network, they connect over their local addresses.",
+          "The file goes straight between them. Our server and relay see none of it.",
+          "Each browser still asks our STUN service for its public address.",
+        ],
+        body: [],
+      },
+      dirPublic: {
+        heading: "Through public addresses",
+        items: [
+          "Each browser asks our STUN service for its public address.",
+          "The file then goes straight between the browsers over the internet.",
+          "Your page shows which route each connection took.",
+        ],
+        body: [],
+      },
+      dirSees: {
+        heading: "What each side sees",
+        items: [
+          "Each browser sees the other's IP address, like on a video call.",
+          "Our STUN service sees each browser's public IP address, and can usually tell which two belong together.",
+          "If no direct route connects within 3 seconds of the recipient answering, the browsers add the relay, if you allowed it.",
+        ],
+        body: [],
+      },
+      routesDirect: {
+        heading: "The direct routes",
+        body: [
+          "When both browsers are on the same local network, they connect over their local addresses. The file goes straight between them, and our server and relay see none of it. Each browser still asks our STUN service for its public address. A test in our suite puts both browsers on one simulated network and checks that they connect over their local addresses and that nothing leaves that network but the browsers' connections to our server and their STUN requests.",
+          "Each browser asks our STUN service for its public address. The file then goes straight between the browsers over the internet.",
+        ],
+        subheads: ["On the same network", "Through public addresses"],
+      },
+      relWhen: {
+        heading: "When it is used",
+        items: [
+          "Some networks can't connect straight to each other. This is common on mobile data and office networks.",
+          "Then the traffic can go through our TURN relay instead.",
+          "The browsers add the relay when nothing has connected 3 seconds after the recipient answers. A direct route can still win after that.",
+        ],
+        body: [],
+      },
+      relAllow: {
+        heading: "You decide",
+        items: [
+          "The relay is off unless you allow it.",
+          "Tick “Use our relay if needed” before sending to allow it for the whole send.",
+          "Otherwise your page asks you, with a sound, when a link can't connect directly. You can allow it for that one link.",
+          "Your browser also enforces the choice itself, as far as it can. A modified recipient can still send its own side through a relay.",
+        ],
+        body: [],
+      },
+      relSees: {
+        heading: "What the relay sees",
+        items: [
+          "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
+          "It never gets the key.",
+          "It sees the IP address of each browser and roughly how much is sent.",
+        ],
+        body: [],
+      },
+      relOff: {
+        heading: "When the month's budget runs out",
+        items: [
+          "Once the estimated cost of the month's relay traffic reaches our budget, the relay and our STUN service switch off.",
+          "They stay off until the month ends, unless we switch them on again sooner.",
+          "Until then, a new transfer connects only where it can without them, for example on the same local network.",
+        ],
+        body: [],
+      },
+      trServer: {
+        heading: "Our server and relay",
+        items: [
+          "They keep what they see in memory or in short logs.",
+          "Only monthly traffic totals are kept longer.",
+          "What they see depends on how you send. The explorer below shows each trace, and for how long it is kept.",
+        ],
+        body: [],
+      },
+      trAws: {
+        heading: "AWS",
+        items: [
+          "The CDN that delivers our pages and the load balancer in front of our server have their request logs off.",
+          "The CDN's firewall has AWS's security analytics off. AWS turns it on by default, and it keeps full request logs.",
+          "Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days.",
+          "AWS keeps counts of the CDN's and the load balancer's requests.",
+          "The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses.",
+          "The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
+        ],
+        body: [],
+      },
+      trBrowsers: {
+        heading: "The two browsers",
+        items: [
+          "Each browser keeps a few traces of the transfer, which the explorer below lists.",
+          "The recipient keeps the file.",
+        ],
+        body: [],
+      },
+      protSafe: {
+        heading: "What keeps your file safe",
+        items: [
+          "Your browser encrypts the file with a key from the link. Our server, our host and our relay can't read it, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+          "The setup messages are locked too, so our server can't put itself between the two browsers, unless you paste the link after one of our Slack commands or into a mail to limit@relay.fidant.se.",
+          "The file's name and exact size travel only encrypted.",
+          "Every piece is numbered and checked, and the whole file is checked at the end.",
+        ],
+        body: [],
+      },
+      protSite: {
+        heading: "The site itself",
+        items: [
+          "HTTPS only, no cookies, no trackers and no code from other sites.",
+          "No accounts, and no database of people or transfers, apart from mail you send to limit@relay.fidant.se.",
+          "The relay is off unless you allow it.",
+        ],
+        body: [],
+      },
+      protLimits: {
+        heading: "What it can't protect against",
+        items: [
+          "Anyone who gets a link can open what is behind it until it has been used.",
+          "Your browser runs the code we serve. Different code could read files, and browsers can't yet check that it matches the public code.",
+          "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
+          "The other browser, our server, our relay, and AWS's CDN and load balancer see IP addresses.",
+          "Fidant has not been independently audited yet.",
+        ],
+        body: [],
+      },
+      protPlanned: {
+        heading: "Coming: verified transfers",
+        items: [
+          "Not built yet.",
+          "The recipient will sign a receipt with BankID before they can open the file.",
+          "Events will go into an audit log that makes tampering visible.",
+        ],
+        body: [],
       },
       linkParts: {
         heading: "What's in the link",
@@ -74,6 +254,8 @@ export const en = {
         items: [
           "The file travels in numbered pieces, and each one is checked when it arrives.",
           "A missing, reordered, repeated or changed piece stops the transfer.",
+          "No piece is sent until the recipient has said yes to the file.",
+          "When the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
         ],
         body: [],
       },
@@ -83,7 +265,7 @@ export const en = {
           "You type or paste the secret. It stays on your computer and isn't uploaded anywhere.",
           "The text box asks your browser to turn off spell checking, autocorrect and suggestions for it.",
           "Your browser makes a link for each recipient, with a random key in it.",
-          "When the recipient chooses Show, your browser encrypts the secret and sends it.",
+          "When the recipient chooses Receive, your browser encrypts the secret and sends it.",
           "The keys stay in your browser's memory and in the links you share.",
         ],
         body: [],
@@ -106,18 +288,18 @@ export const en = {
           "The name you gave as the sender, encrypted.",
         ],
         body: [
-          "The recipient sees the name, size and type, and chooses to download the file or decline.",
+          "The recipient sees your name and the size, and chooses Receive or Decline. Only then do they see the file's name and type, and save it.",
         ],
       },
       sentSecret: {
         heading: "What is sent",
         items: [
-          "The secret, padded to a fixed size and encrypted, so its length doesn't show.",
+          "The secret, encrypted and padded: alone to a fixed size, so its length doesn't show, or together with any files you send with it.",
           "A fixed name and a type that mark it as a secret, encrypted.",
           "The name you gave as the sender, encrypted.",
         ],
         body: [
-          "The recipient sees your name, and chooses Show or Decline. Show displays the secret as text.",
+          "The recipient sees your name, and chooses Receive or Decline. Receive displays the secret as text.",
         ],
       },
       parts: {
@@ -134,7 +316,7 @@ export const en = {
         heading: "The link",
         body: [
           "For each recipient, the sender's browser creates a link of the form https://fidant.se/r/<link ID>#<secret>. The link ID is 16 random bytes and the secret 32 random bytes, both from the browser's cryptographic random number generator.",
-          "The link ID only names the link: our server uses it to pair the sender with the recipient, and the CDN sees it in the address of the recipient's page. The secret is in the fragment, the part after #, which browsers don't send to servers when they open the address. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere, unless you click “Post in #channel” on a page opened from one of our Slack commands, which sends the link to Slack. Otherwise it only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
+          "The link ID only names the link: our server uses it to pair the sender with the recipient, and the CDN sees it in the address of the recipient's page, and of a request link's page. The secret is in the fragment, the part after #, which browsers don't send to servers when they open the address. The site also tells browsers not to send the page address on to other sites. The app never sends the secret anywhere, unless you click “Post in #channel” on a page opened from one of our Slack commands, which sends the link to Slack. Otherwise it only derives keys from the secret and keeps the receive page's first address, secret included, in memory. That lets the \"Go back to it\" bar return you to an unfinished transfer. The link in that bar carries only the path; following it puts the secret back in the address bar.",
           "Every recipient gets their own link ID and secret, so one recipient's link says nothing about another's.",
         ],
         subheads: ["Its form", "What sees which part", "One per recipient"],
@@ -160,6 +342,16 @@ export const en = {
           "If the route between the two browsers drops while their connection is open, the pages try to get one back without starting over. The recipient's page sends its join to our server again, and the server gives both pages the connection details again. The sender's browser then looks for a route again on the same connection, with a new offer and answer, encrypted like the first and checked against the same two certificates. The keys and the safety number stay the same, and the transfer goes on where it stopped, with no click. This never adds the relay to a connection that didn't already use it. If no route comes back within 30 seconds, the attempt ends as a lost connection, and Try again continues a file's download. It needs both pages' connections to our server. A change of network can break a page's connection to our server too. Once the browsers' connection has opened, our server gives each page a random token, and a page whose connection to our server drops connects again and uses its token to take its place in the transfer back. Our server keeps that place for up to 30 seconds after a connection drops without closing, and a page that closes frees it at once. If the page doesn't come back in time, the transfer ends as a lost connection. The repeated join shows our server that this transfer's connection dropped, and when. A page that takes its place back shows it that its new IP address belongs to the same transfer. We have tested the recovery only in Chromium, with a route cut for about 6 to 8 seconds; Firefox and Safari are untested. We have tested taking a place back with a connection cut inside the browser, and in Chromium with a page whose public IP address changed behind a simulated home router in the middle of a transfer. A real change of network, such as from Wi-Fi to mobile data, is untested.",
           "The first setup message each browser sends says which version of the transfer format its page uses. If the versions differ, the browsers don't connect and nothing about the file is sent. Pages that have this check then say which of the two needs a reload. Every page of a release sends the same version, so the version reveals nothing about the transfer.",
         ],
+        subheads: [
+          "Pairing the two pages",
+          "The setup messages",
+          "",
+          "The safety number",
+          "",
+          "If the connection to our server drops",
+          "If the route drops",
+          "Different versions",
+        ],
       },
       layers: {
         heading: "Two layers of encryption",
@@ -172,23 +364,24 @@ export const en = {
       frames: {
         heading: "The transfer, frame by frame",
         body: [
-          "When the sender chooses the file, their browser computes its SHA-256 checksum.",
+          "When the sender chooses what to send, up to 10 files and at most one secret, their browser puts a short list in front of them, with each one's name, type and size, and computes the SHA-256 checksum of the list and the items together. Both pages show that checksum, so it differs from what a checksum tool gives for a saved file. A reply to a request gets the list too, with one entry for each file or text.",
           "INIT: the sender sends the transfer ID. It is the only frame not encrypted. Changing it changes the file key, so the next frame fails to decrypt. Replaying it in a later attempt doesn't work either, because the recipient's new attempt ID changes the key.",
           "CHECK: with the safety number on, each side's answer, encrypted, once the person on that side has compared the numbers: matches or differs. META waits for both answers.",
-          "META: the file name, size and type and the sender's typed name, encrypted. The recipient sees them and chooses.",
+          "FORM: only on a request, what the requester's page asks for, up to 10 files, texts and choices, each with its label, each choice with its options, and whether it is a group request, encrypted and padded to a fixed size, so the number and length of the labels and options, and whether it is a group's, don't show. The page sends it on every attempt, and the sender sends META only after it.",
+          "META: the name, size and type and the sender's typed name, encrypted. Since a list always comes first, the name and type say only that, so the recipient sees the sender's typed name and the size, and chooses Receive or Decline.",
           "ACCEPT or DECLINE: the recipient's answer, encrypted. ACCEPT also says where to start: at the beginning, or after the part of the file a dropped connection left with the recipient. It proves that the recipient has the key. No file data is sent before it.",
           "CREDIT: how many chunks the sender may send, encrypted. The recipient grants 128 at a time and more as it writes them, so a slow recipient never has more than about 6 MiB waiting. A sender that gets further ahead than that is stopped.",
-          "CHUNK: the file in frames of equal size, up to 48 KiB each, from where ACCEPT says.",
-          "END: the whole file's exact size and the checksum computed when it was chosen.",
+          "CHUNK: the list and the files or secret in frames of equal size, up to 48 KiB each, from where ACCEPT says. So the recipient's browser learns how many items there are, their names and types, and whether a secret is among them, only after Receive.",
+          "END: the exact size of all that was sent and the checksum computed when the file was chosen.",
           "RECEIPT: the checksum the recipient computed from what arrived. The sender counts the file as delivered only when it matches. It isn't proof that the file arrived: END already carries the checksum, so a modified recipient's page, which has the key anyway, can skip every chunk and send the checksum back.",
         ],
       },
       check: {
         heading: "Checking the file",
         body: [
-          "The recipient's browser hashes the file as it arrives, and checks the size, the number of chunks, the padding and the checksum against END. Only when everything matches is the file finished. A frame that fails to decrypt, a checksum that doesn't match or any other failed check throws away what was written.",
+          "The recipient's browser hashes the file as it arrives, and checks the size, the number of chunks, the padding and the checksum against END. Only when everything matches is the file finished. A frame that fails to decrypt, a checksum that doesn't match or any other failed check throws away what was written. Before it writes anything, it checks the list: 1 to 10 items, at most one of them a secret, names and types that META would take, and sizes that add up exactly. A list that fails stops the transfer the same way.",
           "A lost connection that doesn't come back (see Connecting the two browsers) is different. If every frame so far checked out, the recipient's page keeps what arrived, in memory or in the file they chose to save to, and Try again continues from there. Try again makes a new connection with a new key. If the sender offers the same file again, with the same name, size, type, chunk size and sender's name, the page doesn't show the offer or a save dialog again. It tells the sender how much it already has, so only the rest is sent. With the safety number on, the number is still compared first. The checksum covers the whole file, so if the rest doesn't belong with what already arrived, the check fails. A different offer starts from the beginning, and so does a shared secret. Only that tab can continue it, and the page discards it if the transfer ends some other way. When the tab closes or reloads, what was in memory is gone. What the browser then does with an unfinished file from the save dialog hasn't been tested yet.",
-          "Desktop Chromium browsers such as Chrome and Edge can write the file straight to a place on the disk the recipient chooses. Other browsers collect it in memory and start the download at the end, and for a file over 256 MiB the recipient is warned first. The download is always marked as plain binary data, whatever type the sender claims, so a file can't run as a web page on Fidant's site.",
+          "Desktop Chromium browsers such as Chrome and Edge can write the file straight to a place on the disk the recipient chooses. The page opens the save dialog right after Receive, once the list has named the file. For two or more files it asks for a folder instead, and saves each file there under a new name, so nothing already in it is replaced. If the browser no longer allows that, or the recipient closes the dialog, the page shows a Save or Choose a folder button and Stop. Stop ends the transfer, and the sender sees that it didn't arrive. Other browsers collect it in memory and start the download at the end, with a Download button for each of several files, and for a file over 256 MiB the recipient is warned first. The download is always marked as plain binary data, whatever type the sender claims, so a file can't run as a web page on Fidant's site.",
           "Names are refused if they contain control characters, line separators, Unicode direction controls, blank filler characters or long runs of spaces. So a name ending in .exe can't be made to look like one ending in .pdf.",
         ],
       },
@@ -196,8 +389,8 @@ export const en = {
         heading: "Hiding the exact size",
         body: [
           "Anyone who can see the encrypted traffic, such as the networks on the way or our relay, sees how big the frames are. So the size is rounded up with the Padmé scheme, which adds at most 12 %, and then to whole chunks. Every chunk frame has the same size, and the padding is zeros that the recipient checks. A download that continues after a dropped connection sends only the rest, in frames of the same sizes, so someone who sees both attempts can add them up to at least the rounded size of one whole transfer, more by any chunks sent twice.",
-          "The exact size travels only inside the encrypted META and END. META always has the same size, so the length of the file name doesn't show either.",
-          "A shared secret is at most 32 KiB, and every shared secret is padded to exactly one chunk. The app enforces this: if a connection only allows messages too small for a 32 KiB chunk, the secret isn't sent over it, and the sender sees that it wasn't sent. Without a safety number nothing at all is sent over such a connection. With one, the two people compare the number first, as for a file, so whoever holds the link can't tell a secret from a file before both have confirmed. With every browser we tested in November 2026 (Chromium, Firefox and WebKit), the chunk is 48 KiB. So every shared secret looks the same on the wire, whatever its length, and the same as any file of up to 48 KiB sent in one attempt. A file whose download continues after a drop can need no chunk at all on the new attempt, which a shared secret never does, because it always starts over.",
+          "The exact size travels only inside the encrypted META and END. META always has the same size. The name sits in the bundle's list, which counts toward the rounded size, so a very long name can, rarely, move it up to the next rounded size, as a file up to about 1 KiB larger would.",
+          "A shared secret is at most 32 KiB, and a shared secret sent alone is padded to exactly one chunk. The longest one, with the list in front of it, still stays under 32 KiB. The app enforces this: if a connection only allows messages too small for a 32 KiB chunk, the secret isn't sent over it, and the sender sees that it wasn't sent. Without a safety number nothing at all is sent over such a connection. With one, the two people compare the number first, as for a file, so whoever holds the link can't tell a secret from a file before both have confirmed. With every browser we tested in November 2026 (Chromium, Firefox and WebKit), the chunk is 48 KiB. So every shared secret sent alone looks the same on the wire, whatever its length, and the same as any file of up to 48 KiB sent in one attempt. A file whose download continues after a drop can need no chunk at all on the new attempt, which a shared secret sent alone never does, because it always starts over. A secret sent with files isn't padded on its own: it travels in the same chunks as the files, and only their total is rounded, so its length is hidden only among their sizes.",
         ],
       },
       travel: {
@@ -211,7 +404,7 @@ export const en = {
       relaying: {
         heading: "When the relay is used",
         body: [
-          "When no direct route works, which is common on mobile data and office networks, the traffic can go through our TURN relay in Stockholm. The relay is off unless the sender allows it. The browsers add the relay only if the sender allowed it before that connection started, the relay is available and nothing has connected 3 seconds after the recipient answers. A page opened before we began adding the relay this way still reserves relay addresses from the start, until it is reloaded.",
+          "When no direct route works, which is common on mobile data and office networks, the traffic can go through our TURN relay in Stockholm. The relay is off unless the sender allows it. The browsers add the relay only if the sender allowed it before that connection started, the relay is available and nothing has connected 3 seconds after the recipient answers. The one exception: when the sender allows the relay for one link after it couldn't connect directly, the recipient's browser adds the relay from the start of the new connection. A page opened before we began adding the relay this way still reserves relay addresses from the start, until it is reloaded.",
           "To add the relay, the browsers start the connection setup again, with a new offer and answer, encrypted just like the first. A direct route can still win after that. So a connection that needs the relay starts about 3 seconds later. A direct route that is still connecting 3 seconds after the recipient answers, for example on a network that loses many packets, may end up on the relay when the sender allowed it.",
           "The relay forwards encrypted packets. It can't decrypt them and doesn't store them.",
           "To use the relay a browser needs credentials, which our server creates only while the sender allows the relay: each time it pairs two pages, and again each time a recipient's page asks after a dropped route, and gives only to the two paired pages. A relay connection can start with them for 5 minutes, and can then run longer. Our server checks every minute that the relay can carry traffic, and offers it once a check passes. The server stops offering it after two failed checks in a row. The relay gets the secret behind the credentials from our server, through the CDN and the load balancer, sealed so that only the relay can open it.",
@@ -246,12 +439,12 @@ export const en = {
       secret: {
         heading: "Sharing a secret",
         body: [
-          "The Share a secret page sends a secret that the sender types or pastes. The shared secret is sent the same way as a file: the same keys, frames, checks and one-time links. The shared secret isn't stored along the way, so the sender's page must stay open until each recipient has it.",
-          "The sender's browser turns the shared secret into a file that exists only in memory, with a fixed name and a type that marks it as a shared secret. Like any file's, the name and type travel only inside the encrypted META. A shared secret can have up to 10,000 characters, which is at most 30,000 bytes.",
+          "The send page sends a secret that the sender types or pastes after Add secret. The shared secret is sent the same way as a file: the same keys, frames, checks and one-time links. The shared secret isn't stored along the way, so the sender's page must stay open until each recipient has it.",
+          "The sender's browser turns the shared secret into a file that exists only in memory, with a fixed name and a type that marks it as a shared secret. META says only that it is a bundle, and the name and type travel in the list inside the first encrypted chunk. A shared secret can have up to 10,000 characters, which is at most 30,000 bytes.",
           "The text box tells the browser to turn off spell checking, autocorrect, automatic capitals, autocomplete, writing suggestions and translation for it.",
-          "The recipient's browser treats an offer as a shared secret only if it has exactly that type and is at most 32 KiB. Anything else is offered as a file. For a shared secret, the recipient sees the sender's typed name but not the size, and chooses Show or Decline. After Decline the link still works.",
-          "Show keeps the shared secret in the browser's memory, never in a save dialog or a download. Only once the checks against END pass is it decoded and shown, as plain text with translation off. The page inserts it as text and never reads it as HTML. It isn't in a form field, whose contents a browser can save with the session. The Copy secret button puts it on the clipboard.",
-          "Our server and relay handle a shared secret like any file. When the Share a secret page is loaded, by typing its address, reloading or following a link, the CDN that delivers it sees that someone opened it, and from which IP address. Our server sees no page loads. The page then opens a signaling connection to our server like every sender page, and moving to it inside the app opens one too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say which page opened it. But AWS runs both the CDN and our load balancer, and sees both. After a full load, it could tie the connection that follows from the same address to the visit, and infer that this visitor shares a secret, and with how many links. Each sender page connects when it is first shown and stays connected while the tab is open. So when two sender connections are open at once from the same address, the visitor most likely opened both the Send a file page and the Share a secret page in one tab. The CDN, its firewall and our load balancer have their request logs off, AWS's security analytics included, but CloudFront's own reports keep each day's most requested page addresses, which can include this page's, with no IP addresses. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
+          "The send page sends a shared secret with the list in front of it, like a file, so the recipient first sees only the sender's typed name and a size, and chooses Receive or Decline. After Receive the list says it is a shared secret, which the recipient's browser accepts only with exactly that type and at most 32 KiB. A shared secret that answers a request comes with the list too. After Decline the link still works.",
+          "Receive keeps the shared secret in the browser's memory, never in a save dialog or a download. Only once the checks against END pass is it decoded and shown, as plain text with translation off. The page inserts it as text and never reads it as HTML. It isn't in a form field, whose contents a browser can save with the session. The Copy secret button puts it on the clipboard.",
+          "Our server and relay handle a shared secret like any file. The send page has one address, /send, for a file and for a secret. A link that opens it for a secret adds #secret, which browsers never send. So when the page is loaded, by typing its address, reloading or following a link, the CDN that delivers it sees that someone opened the send page, and from which IP address, but not whether they send a file or a secret. Our server sees no page loads. The page then opens one signaling connection to our server, whatever it sends, and moving to it inside the app opens it too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say whether it carries a file or a secret, and neither does the page's address, so AWS, which runs both the CDN and our load balancer and sees both, can't tell from them which the visitor sends. The CDN, its firewall and our load balancer have their request logs off, AWS's security analytics included, but CloudFront's own reports keep each day's most requested page addresses, which can include this page's, with no IP addresses. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
         ],
         subheads: [
           "How it is sent",
@@ -265,7 +458,7 @@ export const en = {
       slack: {
         heading: "Starting from Slack",
         body: [
-          "Our Slack app has three commands: /fidant and /fidant-secret open the Share a secret page, and /fidant-file the Send a file page. The app asks Slack only for its commands: it can't read messages and has no buttons. Its bot user, which Slack requires for commands, only gives it a name in Slack, and nobody can send it messages there. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, your Slack user ID, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, your user ID, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
+          "Our Slack app has three commands: /fidant and /fidant-secret open the send page with the secret box shown, and /fidant-file the send page ready for a file. The app asks Slack only for its commands: it can't read messages and has no buttons. Its bot user, which Slack requires for commands, only gives it a name in Slack, and nobody can send it messages there. Slack sends each command to our server at sto.signal.fidant.se, in Stockholm, which first checks Slack's signature and logs nothing about the request. It reads only which command it was, the channel and workspace names, your Slack user ID, and Slack's address for replying there. Its reply, which only you see, links to the page with those names, your user ID, that address and the time after the # sign, signed by our server. Browsers never send that part to us, but the address bar and history keep it.",
           "Slack also sends the names and IDs of the user, channel and workspace, and whatever was typed after the command. A secret, a file name or a link typed there by mistake reaches our load balancer and server inside Slack's request. The server never uses it, logs it or sends it back, but Slack keeps it, so the reply says never to type one there.",
           "When the page opens from the reply, it checks the signature with our server's public key, that the link is less than 30 minutes old and that Slack's address is on hooks.slack.com. You then create a link for the channel for each person who should get it, and each link's card offers “Post in #channel”, naming the channel and the workspace, unless the channel's name is directmessage, the name Slack gives a direct message, or privategroup, the name Slack is reported to give some private channels, because those names don't tell you where the post would go. Then you copy the link instead. The button sends that link, after a line that mentions you and a line saying it works once and only while your page is open, from your browser straight to Slack, which posts it in the conversation for everyone there. The post never passes through our servers, but Slack keeps it, key included. Never the file, its name or the secret: they leave your browser only encrypted. Slack takes five posts per command within 30 minutes, so after that, or when a post fails, the card offers copying only.",
           "Anyone can add the app to a workspace from fidant.se/apps/slack. The app isn't listed in Slack's Marketplace, so Slack shows “App not approved by Slack”. After you allow it, Slack sends your browser to our server with a one-time code, and your browser's history can keep that address. Our server sends the code back to Slack once, with the app's own secret, to finish the install. This is the only call our servers make to Slack. Slack answers with a token for the workspace, the workspace's name and ID (and its enterprise's, on Enterprise Grid), the Slack user ID of the person who added the app, the bot user's ID and the app's ID. Our server reads none of it except whether the install worked, and drops all of it without using, keeping or logging it, so we keep no Slack token. Our server logs only whether the app was added, and then sends your browser to a page that says so. Slack keeps who added the app to which workspace, and when.",
@@ -275,7 +468,7 @@ export const en = {
         heading: "The site itself",
         body: [
           "The site is served only over HTTPS, and browsers are told never to use plain HTTP for it. Sending and receiving refuse to run without a secure connection.",
-          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The Send a file page, in English or Swedish, when it is opened by loading the page (the address the fidant command opens, or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to read a file the command hands it and to tell the command when you chose something else instead, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
+          "A Content Security Policy lets the pages load code, styles and fonts only from our own site, and connect only to our own site and our server's own address, and stops other sites from showing them in a frame. The send page, in English or Swedish, may also connect to hooks.slack.com, for “Post in #channel”. The send page, in English or Swedish, when it is opened by loading the address the CLI opens (or the Swedish one a Swedish browser is sent on to), may also connect to 127.0.0.1 on your own computer, and a page you move to from it without reloading keeps that. It uses 127.0.0.1 only to read a file the CLI hands it and to tell the CLI when you chose something else instead, but the policy would let our code on that page reach any service on your own computer that answers such requests. There are no cookies, no third-party scripts and no trackers.",
           "The setup WebSocket refuses connections opened from other sites. Limits protect the server from overload: connections in total and per address, messages per connection, pairings per link, links per sender and the size of each setup message.",
         ],
       },
@@ -285,8 +478,8 @@ export const en = {
           "The link is the key. Anyone who gets a link can open the file or shared secret behind it until the link has been used. Send each link only to the person it is for, over a channel you trust.",
           "Your browser runs the code we serve it, from our storage at AWS through its CDN. We can change that code, and so can AWS, the automated jobs that release our code and set up our AWS services, and GitHub, which runs those jobs. Different code could read files, and could skip the safety number. The code is public, but browsers can't yet check that what they got matches it.",
           "The sender's name is typed by the sender and not verified.",
-          "A request link from the Ask for a file page holds no key, but anyone who reads it can send you a file of their own, and the first sender to connect learns your IP addresses and that the page is open. A hostile server can do the same by swapping the sender's key. Only the optional key fingerprint shows whether the sender is the one you expect.",
-          "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page. So our server learns who sends to whom, though not what.",
+          "A request link from the Request a file page holds no key, but anyone who reads it can send you a file of their own, and every sender that connects before you press Receive learns your IP addresses, that the page is open and the labels and options of what you asked for. A hostile server can do the same by swapping the sender's key. Only the optional key fingerprint shows whether the sender is the one you expect. On a group request, which has no fingerprint, anyone with the link can submit as often as they like, and every sender that connects learns the same, each time.",
+          "The other browser sees your IP address. Each browser asks our relay for its public address, so the relay sees both IP addresses and can usually tell that they belong together. The networks on the way, and our relay when the file goes through it, also see when the transfer happens and roughly how big the file is. Our server sees both IP addresses, which recipient connects to which sender and when, and how many recipients a sender has. If a transfer's connection drops and the recipient's page asks our server again, it sees that too, and when. If a page's connection to our server drops and the page takes its place back, it sees that the new IP address belongs to the same transfer. AWS's load balancer in front of our server sees all of this as well, because it decrypts the connection. The CDN sees which pages each IP address loads, including the link ID in the address of a recipient's page or of a request link's page. So our server learns who sends to whom, though not what.",
           "Malware on either computer can read the file before it is encrypted or after it is decrypted.",
           "When the recipient copies a shared secret, it goes to the device's clipboard, where clipboard history, clipboard sync to other devices and other apps can read it. Once a shared secret has been shown, Fidant can't reach it: it can't take it back or delete it.",
           "Fidant has not been independently audited yet.",
@@ -304,29 +497,6 @@ export const en = {
         ],
       },
     } satisfies Record<string, Section>,
-    modes: {
-      route: {
-        heading: "The route the traffic takes",
-        items: {
-          local: {
-            heading: "Direct, on the same network",
-            body: "When both browsers are on the same local network, they connect over their local addresses. The file goes straight between them, and our server and relay see none of it. Each browser still asks our STUN service for its public address. A test in our suite puts both browsers on one simulated network and checks that they connect over their local addresses and that nothing leaves that network but the browsers' connections to our server and their STUN requests.",
-          },
-          stun: {
-            heading: "Direct, through public addresses",
-            body: "Each browser asks our STUN service for its public address. The file then goes straight between the browsers over the internet.",
-          },
-          relay: {
-            heading: "Through our relay",
-            body: "When the sender allowed it, the relay is available and nothing has connected 3 seconds after the recipient answers, the browsers add our TURN relay in Stockholm. Unless a direct route still wins, the encrypted traffic then goes through the relay, over UDP or over TLS on port 443. The relay forwards packets it can't decrypt and doesn't store them.",
-          },
-          norelay: {
-            heading: "Relay not allowed",
-            body: "The relay is off unless the sender allows it, for the whole send or for one link when asked. Until then our server gives no relay credentials. A connection with no direct route then waits for the sender to allow the relay if it is available, and fails if not.",
-          },
-        },
-      },
-    },
     how: {
       title: "How it works",
       lede: "What happens to your file, step by step. In short: it is locked on your computer, and only someone with the link can unlock it.",
@@ -341,7 +511,7 @@ export const en = {
         secret: {
           heading: "A secret is sent like a file",
           body: [
-            "Share a secret sends up to 10,000 characters, such as a password, locked in your browser like a file.",
+            "Add secret on the send page takes up to 10,000 characters, such as a password, and sends them locked in your browser like a file.",
             "The recipient's page shows it as text. It never becomes a download.",
           ],
         },
@@ -358,7 +528,7 @@ export const en = {
           body: [
             "The file isn't stored along the way, so your page must stay open until they have it.",
             "Our server helps the two browsers find each other, like an operator connecting a phone call. It passes on a few small messages. Those that set up the connection are locked, so it can't read them.",
-            "They see the file's name and size and choose whether to download it.",
+            "They see the file's size and choose whether to receive it. Only then do they see its name.",
           ],
         },
         direct: {
@@ -382,7 +552,7 @@ export const en = {
           heading: "What is left behind",
           body: [
             "We never see your file, its name or the key that unlocks it, unless you type them after one of our Slack commands or put them in a mail to limit@relay.fidant.se. Our relay never sees the key at all.",
-            "What our server and relay do see, they keep in memory or in short logs, apart from monthly traffic totals. The CDN that delivers our pages and the load balancer in front of our server have their request logs off, and the CDN's firewall has AWS's security analytics off, which AWS turns on by default and which keeps full request logs. Requests to our pages in the minutes of our move to the CDN, on 1 December 2026, may still be in security analytics' logs until AWS deletes them after 30 days. AWS keeps counts of the CDN's and the load balancer's requests. The CDN's own reports keep summaries of page loads for 60 days, such as the most requested page addresses, with no IP addresses. The CDN's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details. The two browsers keep a few traces too, and the recipient keeps the file.",
+            "Our server, our relay, AWS and the two browsers keep a few traces, and the recipient keeps the file.",
           ],
         },
         encryption: {
@@ -392,38 +562,11 @@ export const en = {
             "The connection between the two browsers is locked as well, so the file is locked twice on its way.",
           ],
         },
-        transfer: {
-          heading: "It goes in small numbered pieces",
-          body: [
-            "Your browser sends the file in pieces of the same size, each locked and numbered.",
-            "No piece is sent until the recipient has said yes to the file.",
-          ],
-        },
-        verification: {
-          heading: "The recipient's browser checks it",
-          body: [
-            "When the last piece has arrived, the recipient's browser checks that the file is exactly the one you sent.",
-            "If anything is missing or changed, the recipient's browser throws the file away. You see that it arrived only when the check has passed.",
-          ],
-        },
-        masking: {
-          heading: "Its size is blurred",
-          body: [
-            "Anyone watching the traffic can see roughly how much is sent, but not the exact size of your file.",
-            "A shared secret always looks the same size, however long it is.",
-          ],
-        },
         protection: {
           heading: "What protects you, and what doesn't",
           body: [
             "Each risk, and what in Fidant stands against it.",
             "And the risks Fidant can't protect you from, such as someone else getting hold of the link.",
-          ],
-        },
-        tech: {
-          heading: "The words, explained",
-          body: [
-            "Fidant is built on WebRTC, the technology browsers use for video calls. This page explains it and the other technical words on these pages, such as STUN and TURN.",
           ],
         },
       },
@@ -489,6 +632,38 @@ export const en = {
       },
       /** The Details pages (DETAILS in how/step-list.ts): the full technical text behind the steps. */
       detailPages: {
+        tech: {
+          title: "The words, explained",
+          lede: "Fidant is built on WebRTC, the technology browsers use for video calls. This page explains it and the other technical words on these pages, such as STUN and TURN.",
+        },
+        risks: {
+          title: "Risks and protections",
+          lede: "Each risk, what in Fidant stands against it, what it can't protect you from, and what is planned.",
+        },
+        verification: {
+          title: "Verification",
+          lede: "How the recipient's browser checks every piece and the whole file, what it keeps after a lost connection, and how it saves the file.",
+        },
+        masking: {
+          title: "Masking",
+          lede: "How Fidant hides a file's exact size and a secret's length from anyone who sees the encrypted traffic.",
+        },
+        transfer: {
+          title: "Frames",
+          lede: "Each frame the two browsers send, in order, from the first setup to the receipt.",
+        },
+        relaying: {
+          title: "Using the relay",
+          lede: "When the browsers add our relay, how the sender allows it, what the relay can and can't do, and when it switches off.",
+        },
+        routes: {
+          title: "Routes",
+          lede: "The routes a file can take straight between the two browsers, and what our STUN service learns from them.",
+        },
+        connecting: {
+          title: "Connecting the browsers",
+          lede: "How our server pairs the two pages, what it sees of their setup messages, how the safety number works, and what happens when a connection drops.",
+        },
         recipients: {
           title: "Links and recipients",
           lede: "What a link is made of, what sees which part of it, and when a link can be opened again or is used up.",
@@ -503,7 +678,7 @@ export const en = {
         },
         "sharing-secrets": {
           title: "Shared secrets",
-          lede: "How Share a secret sends a password or other text, how the recipient's page shows it, and what our servers and AWS can see.",
+          lede: "How the send page shares a password or other text, how the recipient's page shows it, and what our servers and AWS can see.",
         },
       },
       /** /how/slack and /how/cli: how the apps work, with the apps' own pages at /apps. */
@@ -513,20 +688,21 @@ export const en = {
           lede: "How the Slack app's commands work, and what Slack and we see when you use them.",
         },
         cli: {
-          title: "The fidant command",
-          lede: "fidant sends a file or a secret from a terminal on your own computer, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
+          title: "The CLI",
+          lede: "fidant sends a file or a secret from a terminal on your own computer, or from a CI job you run, with the same code as the send page. This page covers what it does differently from the web app and what it leaves behind.",
         },
       },
-      /** /how/request: how to ask someone for a file on the Ask for a file page (/a). */
+      /** /how/request: how to request a file on the Request a file page (/request). */
       request: {
         title: "Request a file or secret",
-        lede: "Make a link that asks someone to send you a file, for example from a CI job, and wait for it with the page open. Nothing we have released answers a request yet: the fidant command will.",
+        lede: "Make a link that asks someone to send you files or texts you name, for example from a CI job, and wait for it with the page open. Whoever has the link submits to it on the link's own page, or, for a single file or text, with fidant submit.",
+        cta: "Request a file",
         sections: [
           {
             id: "make",
             heading: "Make a request link",
             body: [
-              "Open Ask for a file. The page makes a request link and waits on it.",
+              "Open Request a file. Add what you ask for, up to 10 files, texts and choices from a list of options, and give each a label the sender will see, then press Continue. In the next step, pick who submits and, if you like, a name only you see, then press Add link: the page makes that request link and waits on it. Add a link for each person or group you ask, up to 8 waiting at a time, then press Continue to see them. Remove ends a link's wait, and the link no longer works.",
               "The part after the # sign holds only a public key, so the request link holds no secret.",
             ],
           },
@@ -535,7 +711,7 @@ export const en = {
             heading: "Give it to the sender",
             body: [
               "Send the request link to whoever should send you the file.",
-              "Anyone who has the link can send you a file of their own, and the first sender to connect learns your IP addresses and that your page is open. Download and Show still need your click.",
+              "Anyone who has the link can send you a file of their own, and every sender that connects before you press Receive sees your labels and options and learns your IP addresses and that your page is open. Receive still needs your click.",
             ],
           },
           {
@@ -543,15 +719,24 @@ export const en = {
             heading: "Keep the tab open",
             body: [
               "The request lives only in the tab. Closing or reloading it ends the request, and so does the browser putting the tab to sleep in the background.",
-              "Once the file or secret has arrived, the page stops waiting, and the request link no longer works.",
+              "On a request for one person, once what you asked for has arrived, the page stops waiting, and the request link no longer works.",
             ],
           },
           {
             id: "check",
-            heading: "Check who answered",
+            heading: "Check who connected",
             body: [
-              "A sending job can give you a fingerprint of its key. Paste it into the page: until it matches the sender the page is connected to, Download and Show stay off.",
+              "A sending job can give you a fingerprint of its key. Paste it into the page: until it matches the sender the page is connected to, Receive stays off.",
               "The name the sender gives itself isn't verified.",
+            ],
+          },
+          {
+            id: "group",
+            heading: "Collect from a group",
+            body: [
+              "To collect texts from many people with one link, such as a lunch order, pick A group under Who submits before you press Add link. A group request asks for texts and choices only.",
+              "Anyone with the link can submit, as often as they like. The page takes each submission without your click and lists it with the sender's name, which isn't verified. There is no key fingerprint to check.",
+              "Keep the tab open while you collect. The request ends, and the link stops working, when you press Stop collecting, when it has 100 submissions or when you close the tab.",
             ],
           },
         ],
@@ -565,7 +750,7 @@ export const en = {
             id: "choose",
             heading: "Choose a file or write a secret",
             body: [
-              "Open Send a file and choose a file, or Share a secret and type the text. It stays on your computer and is encrypted in your browser.",
+              "Open the send page and add a file, or add a secret and type the text. It stays on your computer and is encrypted in your browser.",
             ],
           },
           {
@@ -604,12 +789,8 @@ export const en = {
         open: "Connecting",
         direct: "Direct",
         relay: "Relay",
-        transfer: "Transfer",
-        verification: "Verification",
-        masking: "Masking",
         never: "Traces",
         protection: "Protection",
-        tech: "Words",
       },
     },
   },

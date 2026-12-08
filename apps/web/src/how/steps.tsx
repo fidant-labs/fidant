@@ -9,11 +9,9 @@ import type { Lang } from "../i18n/language.ts";
 import type { Section } from "../i18n/site-en.ts";
 import { glossaryText, protectText, technicalText, tracesText } from "../i18n/texts.ts";
 import { SectionLink } from "../ui.tsx";
-import { type ArtId, Drawing, DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
-import type { Block, Step } from "./step-list.ts";
+import { DrawnSection, Heading, Paragraphs, Terms } from "./Drawing.tsx";
+import type { Block } from "./step-list.ts";
 import { TraceExplorer } from "./TraceExplorer.tsx";
-
-type Modes = Technical["modes"];
 
 /**
  * A table that never scrolls sideways: from md up its columns share the width, below md each row
@@ -66,29 +64,6 @@ function Table({
   );
 }
 
-function ModeCards({ group, cards }: { group: keyof Modes; cards: ReadonlyArray<ArtId> }) {
-  const { heading, items } = technicalText(useI18n().lang).modes[group];
-  // STEPS checks that every card names an item of its group.
-  const text: Partial<Record<ArtId, { heading: string; body: string }>> = items;
-  return (
-    <DrawnSection id={`modes-${cards[0]}`} heading={heading}>
-      <div class="mt-6 grid gap-6 sm:grid-cols-2">
-        {cards.map((card) => (
-          <div key={card} class="rounded-lg border border-border p-5">
-            <div class="mb-4 flex h-40 items-center justify-center [&>svg]:mb-0">
-              <Drawing id={card} />
-            </div>
-            <h3 class="m-0 mb-2 text-[1.05rem] font-bold">{text[card]?.heading}</h3>
-            <p class="mb-0 text-[0.95rem]">
-              <Terms text={text[card]?.body ?? ""} />
-            </p>
-          </div>
-        ))}
-      </div>
-    </DrawnSection>
-  );
-}
-
 /** Paragraphs where a frame's name ("INIT: ...") becomes a bold term above its explanation. */
 function Frames({ body }: { body: readonly string[] }) {
   const terms = body.map((paragraph) => /^([A-Z]+(?: [a-z]+ [A-Z]+)?): (.+)$/.exec(paragraph));
@@ -114,16 +89,13 @@ function Frames({ body }: { body: readonly string[] }) {
   );
 }
 
-/** The id and heading of each section that Detail renders for a step, in page order, for the menu. */
+/** The id and heading of each section that Detail renders for a step or Details page, in page order, for the menu. */
 export function detailHeadings(
-  step: Step,
+  blocks: ReadonlyArray<Block>,
   technical: Technical,
   lang: Lang,
 ): ReadonlyArray<{ id: string; heading: string }> {
-  return step.detail.flatMap((block: Block) => {
-    if ("modes" in block) {
-      return [{ id: `modes-${block.cards[0]}`, heading: technical.modes[block.modes].heading }];
-    }
+  return blocks.flatMap((block) => {
     if ("explorer" in block) {
       return [{ id: "explorer", heading: tracesText(lang).explorer.heading }];
     }
@@ -137,7 +109,7 @@ export function detailHeadings(
       return [
         {
           id: block.table,
-          heading: (block.table === "data" ? tracesText(lang).data : protectText(lang)).heading,
+          heading: protectText(lang).heading,
         },
       ];
     }
@@ -183,21 +155,18 @@ export function FullText({
   );
 }
 
-/** The technical sections that explain one /how step. */
-export function Detail({ step }: { step: Step }) {
+/** The blocks of one /how step or Details page. */
+export function Detail({ blocks }: { blocks: ReadonlyArray<Block> }) {
   const { lang } = useI18n();
   const technical = technicalText(lang);
   const { sections } = technical;
-  return step.detail.map((block: Block) => {
-    if ("modes" in block) {
-      return <ModeCards key={`modes-${block.cards[0]}`} group={block.modes} cards={block.cards} />;
-    }
+  return blocks.map((block) => {
     if ("explorer" in block) {
       return <TraceExplorer key="explorer" />;
     }
     if ("glossary" in block) {
       return Object.entries(glossaryText(lang)).map(([id, [term, body]]) => (
-        <section key={id} id={id} aria-labelledby={`${id}-heading`} class="mt-8 scroll-mt-20">
+        <section key={id} id={id} aria-labelledby={`${id}-heading`} class="mt-8 scroll-mt-4">
           <Heading id={id} class="m-0 mb-1 text-[1.15rem] font-bold">
             {term}
           </Heading>
@@ -208,7 +177,7 @@ export function Detail({ step }: { step: Step }) {
       ));
     }
     if ("table" in block) {
-      const table = block.table === "data" ? tracesText(lang).data : protectText(lang);
+      const table = protectText(lang);
       return (
         <DrawnSection key={block.table} id={block.table} heading={table.heading}>
           <Paragraphs body={table.body} />
