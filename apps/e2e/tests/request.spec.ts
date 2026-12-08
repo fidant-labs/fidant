@@ -99,8 +99,12 @@ async function addField(
   await page.getByLabel("Label", { exact: true }).nth(index).fill(label);
 }
 
-/** Clicks Create link on /request and returns the link once the page waits for a sender. */
-async function createLink(page: Page): Promise<string> {
+/** Clicks Continue and Create link on /request, for a group if `group`, and returns the link once the page waits for a sender. */
+async function createLink(page: Page, group = false): Promise<string> {
+  await page.getByRole("button", { name: "Continue" }).click();
+  if (group) {
+    await page.getByRole("radio", { name: "A group" }).check();
+  }
   await page.getByRole("button", { name: "Create link" }).click();
   const shown = page.getByRole("status", { name: "Your request link" });
   await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
@@ -511,9 +515,8 @@ test("the send page's request field refuses a group request's link", async ({
   const label = makeLabel(leaks, canary, "Lunch order");
   const page = await demo.open("recipient");
   await page.goto("/request");
-  await page.getByRole("radio", { name: "A group" }).check();
   await addField(page, "text", label);
-  const link = await createLink(page);
+  const link = await createLink(page, true);
 
   // A text, the kind the group asks for: the refusal is for the group, not the kind.
   const sender = await demo.open("sender");
@@ -1127,9 +1130,8 @@ test("two senders submit to one group request in turn", async ({
   // Each page's 5 s waits (parking again, hosting again) run on its faked clock: no real waits.
   await page.clock.install();
   await page.goto("/request");
-  await page.getByRole("radio", { name: "A group" }).check();
   await addField(page, "text", label);
-  const link = await createLink(page);
+  const link = await createLink(page, true);
   const submissions = page.getByRole("listitem").filter({ hasText: "not verified" });
 
   // Both open the link before either submits. Each lets go of it once it has the form.
@@ -1247,6 +1249,7 @@ harness("a group request's form takes text fields only", async ({ actor }) => {
   await page.goto("/request");
   // A file field added for one person keeps Create link off once the request is a group's.
   await addField(page, "file", "Signed contract");
+  await page.getByRole("button", { name: "Continue" }).click();
   const create = page.getByRole("button", { name: "Create link" });
   await expect(create).toBeEnabled();
   await page.getByRole("radio", { name: "A group" }).check();
@@ -1285,6 +1288,8 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await choose(page, "Language", "Svenska");
   await expect(page.getByRole("heading", { level: 1, name: "Be om en fil" })).toBeVisible();
   await fits(page, "/sv/be-om with a field");
+  await page.getByRole("button", { name: "Fortsätt" }).click();
+  await fits(page, "/sv/be-om at Skapa länken");
   await page.getByRole("button", { name: "Skapa länk" }).click();
   const shown = page.getByRole("status", { name: "Din förfrågningslänk" });
   await expect(shown).toHaveText(/\/s\//);

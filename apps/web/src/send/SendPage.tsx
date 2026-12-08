@@ -71,6 +71,7 @@ import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/t
 import {
   field,
   formRows,
+  glideTo,
   Icon,
   Link,
   lede,
@@ -109,44 +110,8 @@ const LOST_AFTER_MS = 10_000;
 const fieldError = "m-0 text-destructive";
 const hint = "text-[0.9rem] text-muted-foreground";
 const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
-const GLIDE_MS = 450;
 /** On the last step shown, and on step 2 until the sender reaches step 3: tall enough to the page's end that a glide always brings its top to its scroll margin. */
 const lastStep = "min-h-[calc(100dvh-4rem)]";
-
-/** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls, jumps if they prefer less motion. */
-function glideTo(el: HTMLElement) {
-  const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
-  const goal = () => el.getBoundingClientRect().top + scrollY - offset;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    scrollTo({ top: goal(), behavior: "instant" });
-    return;
-  }
-  const from = scrollY;
-  const start = performance.now();
-  let stopped = false;
-  const stop = () => {
-    stopped = true;
-  };
-  const events = ["wheel", "touchstart", "keydown"] as const;
-  for (const name of events) {
-    addEventListener(name, stop, { once: true, passive: true });
-  }
-  const step = (now: number) => {
-    const t = Math.min((now - start) / GLIDE_MS, 1);
-    const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
-    if (!stopped) {
-      scrollTo({ top: from + (goal() - from) * eased, behavior: "instant" });
-    }
-    if (t < 1 && !stopped) {
-      requestAnimationFrame(step);
-    } else {
-      for (const name of events) {
-        removeEventListener(name, stop);
-      }
-    }
-  };
-  requestAnimationFrame(step);
-}
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,

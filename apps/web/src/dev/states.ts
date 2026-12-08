@@ -160,16 +160,15 @@ const receive = (group: string, name: string, preview: ReceivePreview): DevState
   preview: () => preview,
 });
 
-const ask = (name: string, preview: RequestPreview): DevState => ({
-  group: preview.building
-    ? "Building the form"
-    : preview.group
-      ? "Group request"
-      : preview.typed !== undefined
-        ? "Key fingerprint"
-        : preview.fields
-          ? "Several fields"
-          : "One file",
+/** The Request a file page's steps, which head its states in the panel. */
+const STEPS = {
+  1: "Step 1 · What to ask for",
+  2: "Step 2 · Create the link",
+  3: "Step 3 · Waiting",
+  4: "Step 4 · Receive",
+} as const;
+const ask = (step: keyof typeof STEPS, name: string, preview: RequestPreview): DevState => ({
+  group: STEPS[step],
   name,
   page: "request",
   preview: () => preview,
@@ -500,15 +499,15 @@ export const STATES: readonly DevState[] = [
   }),
   receive("Receive", "Secret declined", { view: { s: "declined", text: true } }),
 
-  ask("Empty form", { building: { fields: [] } }),
-  ask("Form with fields", { building: { fields: SEVERAL } }),
-  ask("Label missing", {
+  ask(1, "Empty form", { building: { fields: [] } }),
+  ask(1, "Form with fields", { building: { fields: SEVERAL } }),
+  ask(1, "Label missing", {
     building: { fields: [{ kind: "file", label: "" }], touched: true },
   }),
-  ask("Label not allowed", {
+  ask(1, "Label not allowed", {
     building: { fields: [{ kind: "text", label: "API   key" }] },
   }),
-  ask("Form full", {
+  ask(1, "Form full", {
     building: {
       fields: Array.from({ length: MAX_FIELDS }, (_, i) => ({
         kind: i % 2 ? "text" : "file",
@@ -516,43 +515,46 @@ export const STATES: readonly DevState[] = [
       })),
     },
   }),
-  ask("Group with a file field", { building: { fields: SEVERAL, group: true } }),
-  ask("Waiting for a sender", { view: WAITING }),
-  ask("Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
-  ask("Fingerprint, part of it", {
+  ask(2, "Create the link", { building: { fields: SEVERAL, continued: true } }),
+  ask(2, "Group with a file field", {
+    building: { fields: SEVERAL, continued: true, group: true },
+  }),
+  ask(3, "Waiting for a sender", { view: WAITING }),
+  ask(2, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
+  ask(2, "Fingerprint, part of it", {
     view: WAITING,
     typed: FINGERPRINT.slice(0, 9),
     sender: FINGERPRINT,
   }),
-  ask("Fingerprint matches", {
+  ask(2, "Fingerprint matches", {
     view: { s: "offer", offer: FILE_OFFER },
     path: "direct",
     typed: FINGERPRINT,
     sender: FINGERPRINT,
   }),
-  ask("Fingerprint doesn't match", {
+  ask(2, "Fingerprint doesn't match", {
     view: { s: "offer", offer: FILE_OFFER },
     path: "direct",
     typed: `X${FINGERPRINT.slice(1)}`,
     sender: FINGERPRINT,
   }),
-  ask("File offered", { view: { s: "offer", offer: FILE_OFFER }, path: "direct" }),
-  ask("File received", {
+  ask(4, "File offered", { view: { s: "offer", offer: FILE_OFFER }, path: "direct" }),
+  ask(4, "File received", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",
   }),
-  ask("Several, waiting", { view: WAITING, fields: SEVERAL }),
-  ask("Several, offered", {
+  ask(3, "Several, waiting", { view: WAITING, fields: SEVERAL }),
+  ask(4, "Several, offered", {
     view: { s: "offer", offer: BUNDLE_OFFER },
     path: "direct",
     fields: SEVERAL,
   }),
-  ask("Several, receiving", {
+  ask(4, "Several, receiving", {
     view: { s: "receiving", offer: BUNDLE_OFFER, bytes: BUNDLE_OFFER.size / 3, left: 12 },
     path: "relay",
     fields: SEVERAL,
   }),
-  ask("Several, received", {
+  ask(4, "Several, received", {
     view: {
       s: "done",
       offer: BUNDLE_OFFER,
@@ -580,22 +582,22 @@ export const STATES: readonly DevState[] = [
     path: "direct",
     fields: SEVERAL,
   }),
-  ask("Another sender connected", problem("taken", false)),
-  ask("Group, waiting", { view: WAITING, fields: LUNCH, group: true }),
-  ask("Group, submissions", {
+  ask(3, "Another sender connected", problem("taken", false)),
+  ask(3, "Group, waiting", { view: WAITING, fields: LUNCH, group: true }),
+  ask(4, "Group, submissions", {
     view: WAITING,
     fields: LUNCH,
     group: true,
     submissions: SUBMISSIONS,
   }),
-  ask("Group, confirm stop", {
+  ask(4, "Group, confirm stop", {
     view: WAITING,
     fields: LUNCH,
     group: true,
     submissions: SUBMISSIONS,
     confirming: true,
   }),
-  ask("Group, stopped", { fields: LUNCH, group: true, submissions: SUBMISSIONS, stopped: true }),
+  ask(4, "Group, stopped", { fields: LUNCH, group: true, submissions: SUBMISSIONS, stopped: true }),
 
   submit("Waiting for the requester's page", () => ({})),
   submit("One file asked", () => ({ form: [{ kind: "file", label: "Signed contract" }] })),

@@ -1,10 +1,10 @@
 // Step 1 of the Request a file page (decision 0107): the form the request asks for, made of labelled
-// fields. Two large + buttons add a File or a Text field; each needs a label and can be removed. Create
-// link hands the fields to the page, in the order shown, which makes the request; from then on the
-// form is locked and shown as a list. The arrow buttons reorder the fields. The + buttons turn off at
-// MAX_FIELDS fields. A radio group picks who submits, One person or A group (decision 0108); a group
-// takes text fields only, so it offers only + Text and Create link stays off while a file field is
-// in it.
+// fields. Two large + buttons add a File or a Text field; each needs a label and can be removed. The
+// page gets the fields, in the order shown, and why they can't go yet; its step 2 picks who submits,
+// One person or A group (decision 0108), and holds Create link. From then on the form is locked and
+// shown as a list. The arrow buttons reorder the fields. The + buttons turn off at MAX_FIELDS fields.
+// A group takes text fields only, so it offers only + Text, and Create link stays off while a file
+// field is in it.
 
 import {
   type Field,
@@ -30,17 +30,29 @@ function labelProblem(label: string): "missing" | "unsafe" | "" {
 }
 
 /** A state the dev panel puts step 1 in: these fields, already labelled, and left once if touched. */
-export type BuilderPreview = { fields: Field[]; group?: boolean; touched?: boolean };
+export type BuilderPreview = {
+  fields: Field[];
+  touched?: boolean;
+  /** Continue was pressed, so step 2 shows, with this pick of who submits. */
+  continued?: boolean;
+  group?: boolean;
+};
+
+/** The fields as they would go, and why Create link can't make them a request yet, or "". */
+export type Draft = { fields: Field[]; why: "" | "needField" | "groupFile" | "needLabel" };
 
 export function FormBuilder({
   locked,
-  onCreate,
+  group,
+  onChange,
   preview,
 }: {
   preview?: BuilderPreview | undefined;
   /** The form of the request once it is made: the form shows it and can't change. */
   locked: Form | undefined;
-  onCreate(fields: Field[], group: boolean): void;
+  /** Who submits, picked in step 2: a group takes text fields only (decision 0108). */
+  group: boolean;
+  onChange(draft: Draft): void;
 }) {
   const { t } = useI18n();
   const a = t.request.form;
@@ -50,7 +62,6 @@ export function FormBuilder({
   >([]);
   // Each field keeps its key, and the element IDs made from it, when the fields move.
   const nextKey = useRef(0);
-  const [group, setGroup] = useState(false);
   // Where focus goes once a field is added, removed or moved: the new field's label, + Text in place of
   // the Remove button that is gone, or the moved field's move button, its other one when the
   // pressed one turned off at an end. Before paint, since the button that was pressed has just
@@ -58,7 +69,6 @@ export function FormBuilder({
   const focusNext = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (preview) {
-      setGroup(preview.group ?? false);
       setItems(
         preview.fields.map((f) => ({ key: nextKey.current++, ...f, touched: !!preview.touched })),
       );
@@ -70,13 +80,27 @@ export function FormBuilder({
       focusNext.current = undefined;
     }
   }, [items]);
+  const hasFile = group && items.some((item) => item.kind === "file");
+  const why =
+    items.length === 0
+      ? "needField"
+      : hasFile
+        ? "groupFile"
+        : items.every((item) => labelProblem(item.label) === "")
+          ? ""
+          : "needLabel";
+  useEffect(
+    () =>
+      onChange({
+        fields: items.map((item) => ({ kind: item.kind, label: item.label.trim() })),
+        why,
+      }),
+    [items, why],
+  );
 
   if (locked) {
     return (
       <>
-        <p class="mt-0 mb-2">
-          <span class="text-muted-foreground">{a.who}:</span> {locked.group ? a.whoGroup : a.whoOne}
-        </p>
         <ul class="m-0 flex list-none flex-col gap-2 p-0">
           {locked.fields.map((f, i) => (
             <li key={i} class="wrap-anywhere">
@@ -89,9 +113,6 @@ export function FormBuilder({
   }
 
   const full = items.length >= MAX_FIELDS;
-  const hasFile = group && items.some((item) => item.kind === "file");
-  const ready =
-    items.length > 0 && !hasFile && items.every((item) => labelProblem(item.label) === "");
   const add = (kind: FieldKind) => {
     const key = nextKey.current++;
     focusNext.current = `${id}-label-${key}`;
@@ -115,35 +136,7 @@ export function FormBuilder({
   };
 
   return (
-    <form
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (ready) {
-          onCreate(
-            items.map((item) => ({ kind: item.kind, label: item.label.trim() })),
-            group,
-          );
-        }
-      }}
-    >
-      <fieldset class="m-0 mb-4 flex flex-wrap items-center gap-x-6 border-0 p-0">
-        <legend class="float-left mr-2 p-0 text-muted-foreground">{a.who}</legend>
-        <div class="contents">
-          {([false, true] as const).map((value) => (
-            <label key={String(value)} class="flex items-center gap-2 py-2">
-              <input
-                type="radio"
-                name={`${id}-who`}
-                class="size-4 accent-primary"
-                checked={group === value}
-                onChange={() => setGroup(value)}
-              />
-              {value ? a.whoGroup : a.whoOne}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+    <>
       {items.map((item, i) => {
         const problem = labelProblem(item.label);
         // "Missing" waits until the field was left; a refused character shows as it's typed.
@@ -167,12 +160,9 @@ export function FormBuilder({
                   value={item.label}
                   onInput={(event) => update(i, { label: event.currentTarget.value })}
                   onBlur={() => update(i, { touched: true })}
+                  placeholder={a.placeholder[item.kind]}
                   aria-invalid={shown ? "true" : "false"}
-                  aria-describedby={
-                    shown
-                      ? `${id}-label-hint-${item.key} ${id}-label-error-${item.key}`
-                      : `${id}-label-hint-${item.key}`
-                  }
+                  aria-describedby={shown ? `${id}-label-error-${item.key}` : undefined}
                 />
                 <Button
                   id={`${id}-up-${item.key}`}
@@ -206,9 +196,6 @@ export function FormBuilder({
                   <Icon name="x" />
                 </Button>
               </div>
-              <p id={`${id}-label-hint-${item.key}`} class={caption}>
-                {a.labelHint[item.kind]}
-              </p>
               {shown && (
                 <p id={`${id}-label-error-${item.key}`} class="m-0 text-destructive">
                   {a.labelError[shown]}
@@ -245,20 +232,6 @@ export function FormBuilder({
           {a.full}
         </p>
       )}
-      {group && <p class={`mt-6 mb-0 ${caption}`}>{a.groupNote}</p>}
-      <Button
-        type="submit"
-        size="lg"
-        className="mt-6"
-        disabled={!ready}
-        aria-describedby={ready ? undefined : `${id}-why`}
-      >
-        {a.create}
-      </Button>
-      {/* Always there, so a screen reader announces why Create link turned off, as when A group is picked with a file field in the form. */}
-      <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
-        {ready ? "" : items.length === 0 ? a.needField : hasFile ? a.groupFile : a.needLabel}
-      </p>
-    </form>
+    </>
   );
 }

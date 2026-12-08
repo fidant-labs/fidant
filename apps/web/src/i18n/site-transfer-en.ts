@@ -698,14 +698,14 @@ export const transfer = {
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
+      /** Step 2's heading until Create link makes the link. */
+      createHeading: "Create the link",
       /** The accessible names of the two add buttons, whose visible text is the kind. */
       add: { file: "Add a file field", text: "Add a text field" },
       kinds: { file: "File", text: "Text" },
       label: "Label",
-      labelHint: {
-        file: "Shown to the sender, for example Signed contract.",
-        text: "Shown to the sender, for example API key.",
-      },
+      /** The label input's placeholder: an example of a label. */
+      placeholder: { file: "For example Signed contract", text: "For example API key" },
       labelError: {
         missing: "Give the field a label.",
         unsafe:

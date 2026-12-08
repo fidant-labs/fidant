@@ -46,8 +46,8 @@ import {
   type ReceiveRequest,
   type Submission,
 } from "../receive/ReceivePage.tsx";
-import { field, lede, Page, Problem, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
-import { type BuilderPreview, FormBuilder } from "./FormBuilder.tsx";
+import { field, glideTo, lede, Page, Problem, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
+import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
 // ponytail: copies of the send page's step classes (SendPage.tsx); share them in ui.tsx if a third page needs them.
@@ -113,6 +113,10 @@ export function RequestPage({
   const [count, setCount] = useState(0);
   // The form, from Create link on; the request follows once its keys are made.
   const [form, setForm] = useState<Form | undefined>(undefined);
+  // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
+  const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
+  const [continued, setContinued] = useState(false);
+  const [pick, setPick] = useState(false);
   // A group request's submissions, in the order they came, and whether it stopped collecting.
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [stopped, setStopped] = useState(false);
@@ -146,6 +150,8 @@ export function RequestPage({
     const fields = preview.fields ?? PREVIEW_FIELDS;
     const group = preview.group ?? false;
     setForm(preview.building ? undefined : { fields, group });
+    setContinued(preview.building?.continued ?? !preview.building);
+    setPick(preview.building?.group ?? group);
     setMade(preview.building ? undefined : { ...PREVIEW_REQUEST, fields, group });
     setSubmissions(preview.submissions ?? []);
     setStopped(preview.stopped ?? false);
@@ -248,6 +254,8 @@ export function RequestPage({
     setComputed(undefined);
     setTyped("");
     setForm(undefined);
+    setContinued(false);
+    setPick(false);
     setMade(undefined);
     setSubmissions([]);
     setStopped(false);
@@ -307,8 +315,83 @@ export function RequestPage({
         <h2 ref={formHeading} class="mt-0 mb-2 text-base font-semibold">
           {a.form.heading}
         </h2>
-        <FormBuilder key={count} locked={form} onCreate={create} preview={preview?.building} />
+        <FormBuilder
+          key={count}
+          locked={form}
+          group={pick}
+          onChange={setDraft}
+          preview={preview?.building}
+        />
+        {!continued && (
+          <>
+            <Button
+              type="button"
+              size="lg"
+              className="mt-6"
+              disabled={draft.why !== ""}
+              aria-describedby={draft.why ? `${id}-why` : undefined}
+              onClick={() => {
+                setContinued(true);
+                // The frame comes after the render that adds step 2.
+                requestAnimationFrame(() => {
+                  const heading = linkHeading.current;
+                  if (heading) {
+                    glideTo(heading.parentElement ?? heading);
+                    heading.tabIndex = -1;
+                    heading.focus({ preventScroll: true });
+                  }
+                });
+              }}
+            >
+              {t.send.continue}
+            </Button>
+            {/* Always there, so a screen reader announces why Continue is off. */}
+            <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+              {draft.why && a.form[draft.why]}
+            </p>
+          </>
+        )}
       </section>
+      {continued && !form && (
+        <section class={`${stepSection} ${lastStep}`} aria-labelledby={`${id}-link`}>
+          <p class={stepLabel}>{step(2)}</p>
+          <h2 ref={linkHeading} id={`${id}-link`} class={stepHeading}>
+            {a.form.createHeading}
+          </h2>
+          <fieldset class="m-0 mt-4 border-0 p-0">
+            <legend class="mb-1 p-0 font-semibold">{a.form.who}</legend>
+            <div class="flex flex-wrap gap-x-6">
+              {([false, true] as const).map((value) => (
+                <label key={String(value)} class="flex items-center gap-2 py-2">
+                  <input
+                    type="radio"
+                    name={`${id}-who`}
+                    class="size-4 accent-primary"
+                    checked={pick === value}
+                    onChange={() => setPick(value)}
+                  />
+                  {value ? a.form.whoGroup : a.form.whoOne}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
+          <Button
+            type="button"
+            size="lg"
+            className="mt-6"
+            disabled={draft.why !== ""}
+            aria-describedby={draft.why ? `${id}-create-why` : undefined}
+            onClick={() => draft.why === "" && create(draft.fields, pick)}
+          >
+            {a.form.create}
+          </Button>
+          {/* Always there, so a screen reader announces why Create link turned off, as when A group is picked with a file field in the form. */}
+          <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+            {draft.why && a.form[draft.why]}
+          </p>
+        </section>
+      )}
       {form && (
         <section class={stepSection} aria-labelledby={`${id}-link`}>
           <p class={stepLabel}>{step(2)}</p>
@@ -321,6 +404,10 @@ export function RequestPage({
           >
             {a.linkLabel}
           </h2>
+          <p class="mt-2 mb-0">
+            <span class="text-muted-foreground">{a.form.who}:</span>{" "}
+            {form.group ? a.form.whoGroup : a.form.whoOne}
+          </p>
           {done ? (
             <>
               <p id={`${id}-ended`} class="mt-2 mb-4 text-muted-foreground">

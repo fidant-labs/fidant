@@ -642,13 +642,11 @@ export const transfer: TransferText = {
     },
     form: {
       heading: "Vad du ber om",
+      createHeading: "Skapa länken",
       add: { file: "Lägg till ett filfält", text: "Lägg till ett textfält" },
       kinds: { file: "Fil", text: "Text" },
       label: "Etikett",
-      labelHint: {
-        file: "Visas för avsändaren, till exempel Påskrivet avtal.",
-        text: "Visas för avsändaren, till exempel API-nyckel.",
-      },
+      placeholder: { file: "Till exempel Påskrivet avtal", text: "Till exempel API-nyckel" },
       labelError: {
         missing: "Ge fältet en etikett.",
         unsafe:
