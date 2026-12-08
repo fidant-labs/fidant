@@ -298,6 +298,11 @@ export const STATES: readonly DevState[] = [
     hash: { status: "preparing" },
   })),
   send(1, "File chosen", () => ({ file: FILE, hash: { status: "ready", hex: SHA256 } })),
+  send(1, "Your name given", () => ({
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+    from: "Peter",
+  })),
   send(1, "File could not be read", () => ({ file: FILE, hash: { status: "failed" } })),
   send(1, "File name not allowed", () => ({ fileError: "unsafe" })),
   send(1, "File name too long", () => ({ fileError: "tooLong" })),
@@ -321,6 +326,17 @@ export const STATES: readonly DevState[] = [
     continued: true,
   })),
   send(2, "Name already on the list", () => sending([{ name: "Anna" }], { nameError: "taken" })),
+  send(2, "Empty", () => ({
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+    continued: true,
+  })),
+  send(2, "Safety number chosen", () => ({
+    file: FILE,
+    hash: { status: "ready", hex: SHA256 },
+    continued: true,
+    linkKind: "check",
+  })),
   send(2, "Email offered", () => ({
     file: FILE,
     hash: { status: "ready", hex: SHA256 },
@@ -466,6 +482,8 @@ export const STATES: readonly DevState[] = [
     page: "send",
     preview: () => ({ file: textFile(LONG_SECRET), text: LONG_SECRET }),
   },
+  secret(2, "Empty", () => ({ continued: true })),
+  secret(2, "Safety number chosen", () => ({ continued: true, linkKind: "check" })),
   secret(3, "Waiting for the recipient", () => ({ sender: build([{ name: "Anna" }]) })),
   secret(3, "Every link status", () => ({
     sender: build([
