@@ -862,6 +862,71 @@ test("a Safety-number link holds the file until the requester says the numbers m
   await expect(delivered(sender, "Request")).toBeVisible();
 });
 
+test("a received text is hidden again while a pasted fingerprint is wrong", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "API key");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "text", label, "number");
+
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const shown = await submittedFingerprint(sender);
+  await requesterNumber(page, "Person 1");
+  await checkDialog(page, "Person 1")
+    .getByRole("button", { name: "It matches for Person 1" })
+    .click();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+
+  await fingerprint(page).fill(wrong(shown));
+  await expect(secret).toHaveCount(0);
+  await expect(page.getByText(text)).toHaveCount(0);
+  await fingerprint(page).fill("");
+  await expect(secret).toBeVisible();
+});
+
+test("a sender whose number the requester answered stays pinned until it waits for a new one", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+
+  const a = await openSubmit(demo, link, "sender");
+  await chooseFor(a, label, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await submittedFingerprint(a);
+  const dialog = checkDialog(page, "Person 1");
+  await requesterNumber(page, "Person 1");
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await expect(dialog).toBeHidden();
+  await a.close();
+
+  // B, with another key, is turned away without a new dialog.
+  const b = await openSubmit(demo, link, "sender-b");
+  await expect(
+    page.getByRole("heading", { name: "Another sender connected to this request" }),
+  ).toBeVisible();
+  await expect(dialog).toBeHidden();
+
+  // Waiting for a new sender frees the pin, and B asks anew.
+  await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  await chooseFor(b, label, file);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  await requesterNumber(page, "Person 1");
+  await expect(dialog).toBeVisible();
+});
+
 test("Remove drops a waiting request link, and the other one still receives", async ({
   demo,
   leaks,

@@ -608,7 +608,7 @@ export const transfer: TransferText = {
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
-        body: "Det var inte avsändaren som du tog emot en fil eller text från, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
+        body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",

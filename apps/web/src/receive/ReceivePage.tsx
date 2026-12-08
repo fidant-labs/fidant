@@ -2086,14 +2086,18 @@ export function ReceivePage({
             {status && <span class="sr-only">: {status}</span>}
           </Heading>
           {textBlob ? (
-            <>
-              <ShownText
-                blob={textBlob}
-                // RECEIPT already went out, so the link is spent: no Try again.
-                onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
-              />
-              <p class={caption}>{t.secret.notSaved}</p>
-            </>
+            holdFile ? (
+              <p class="m-0 text-muted-foreground">{t.receive.held}</p>
+            ) : (
+              <>
+                <ShownText
+                  blob={textBlob}
+                  // RECEIPT already went out, so the link is spent: no Try again.
+                  onUnreadable={() => setView({ s: "refused", problem: "save", text: true })}
+                />
+                <p class={caption}>{t.secret.notSaved}</p>
+              </>
+            )
           ) : (
             <>
               <FileBox offer={offer} bare={request !== undefined} head={requestHead}>

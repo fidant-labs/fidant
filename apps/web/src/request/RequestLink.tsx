@@ -243,6 +243,14 @@ export function RequestLink({
   const comparable =
     mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
 
+  // Answering the number pins its sender key, so only Wait for a new sender lets another in (0120).
+  const answered = check && numbers?.said !== undefined ? numbers.key : undefined;
+  useEffect(() => {
+    if (answered !== undefined) {
+      pinned.current ??= answered;
+    }
+  }, [answered]);
+
   const latest = submissions.at(-1);
   const fullBy = groupFull(submissions);
   const full = fullBy !== "";
