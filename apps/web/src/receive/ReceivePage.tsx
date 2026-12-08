@@ -143,10 +143,11 @@
 // page's own or `accept` refuses (the pin) ends the attempt with no answer and no candidates.
 //
 // Every request answer is a bundle (decision 0114), and its offer lists the form's labels. A
-// one-to-one request of one field takes it as a sent bundle: Receive, then openBundle, which fails
-// an item that isn't its field's kind as "mismatch" before anything is written, and a choice
-// field's text is checked before RECEIPT. A form of several fields, and a group request, take it
-// into memory and check it with readBundle, and its choices, before RECEIPT.
+// one-to-one request of one field takes it as a sent bundle: the page's first take (its own under
+// the cap below, or Receive), then openBundle, which fails an item that isn't its field's kind
+// as "mismatch" before anything is written, and a choice field's text is checked before RECEIPT.
+// A form of several fields, and a group request, take it into memory and check it with
+// readBundle, and its choices, before RECEIPT.
 //
 // A one-to-one request takes an answer no larger than maxGroupBundleBytes at its offer without a
 // click (takesOffer, decision 0121), pinning its sender then, unless `holdFile` holds it: then the
@@ -417,7 +418,7 @@ type Attempt = {
   peer?: Peer;
   /** A group request's sender offered a bundle larger than its texts can be, so the offer was declined. */
   mismatch?: boolean;
-  /** A request's sender key for this attempt, which the recipient's first Receive pins. */
+  /** A request's sender key for this attempt, which the page's first take (its own under the cap, or Receive) pins. */
   senderKey?: string;
   /** Set once the data channel opened; signaling problems no longer matter then. */
   channelOpen: boolean;
@@ -463,7 +464,7 @@ type Attempt = {
   openBundle?: (entries: BundleEntry[]) => Promise<Sink[]>;
   /** In the save view: opens the save dialog again. */
   save?: (() => void) | undefined;
-  /** Ends the attempt after Receive as a failure, which the sender sees as one (decision 0111 point 6). */
+  /** Ends the attempt after the take as a failure, which the sender sees as one (decision 0111 point 6). */
   stop?: () => void;
   /** Resolves the offer: a Sink to accept, undefined to decline. */
   decide?: ((sink: Sink | undefined) => void) | undefined;
@@ -518,7 +519,7 @@ type OneToOneRequest = {
   accept(key: string): boolean;
   /** Called with a key once `accept` took it, for the fingerprint check. */
   onSenderKey(key: string): void;
-  /** Called with the sender key each time the recipient takes an offer; the first one is pinned. */
+  /** Called with the sender key each time the page takes an offer (its own or Receive); the first is pinned. */
   pin(key: string): void;
   /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
   unpin(): void;
@@ -582,7 +583,8 @@ export function ReceivePage({
   const group = request?.onSubmission !== undefined;
   // Every request answer is a bundle (decision 0114). A form of several fields, or a group's, is
   // held in memory and checked by readBundle before RECEIPT (decision 0109); a one-to-one request
-  // of one field streams after Receive, as a sent bundle does (decision 0114 point 4).
+  // of one field streams after the page's first take (its own under the cap, or Receive), as a sent
+  // bundle does (decision 0114 point 4).
   const memory = request !== undefined && (request.fields.length > 1 || group);
   const oneToOne = request?.onSubmission ? undefined : request;
   const problemFor = (view: {
@@ -1438,7 +1440,7 @@ export function ReceivePage({
           }
           signal.addEventListener("abort", end, { once: true });
           // `picked` holds the files' sinks in order; every text, and every file without one, goes to memory.
-          const take = (picked: Sink[]) => {
+          const settle = (picked: Sink[]) => {
             signal.removeEventListener("abort", end);
             attempt.save = undefined;
             startReceiving(item, 0);
@@ -1447,7 +1449,7 @@ export function ReceivePage({
           };
           const file = files[0];
           if (!file || unasked || (files.length === 1 ? !canPickSaveFile() : !folder)) {
-            take([]);
+            settle([]);
             return;
           }
           const pick = () => {
@@ -1465,7 +1467,7 @@ export function ReceivePage({
                     void sink.abort();
                   }
                 } else {
-                  take(sinks);
+                  settle(sinks);
                 }
               },
               (error: unknown) => {
@@ -1566,7 +1568,7 @@ export function ReceivePage({
             attempt.decide = (sink) => {
               attempt.decide = undefined;
               if (sink) {
-                // The first Receive pins this sender (decisions 0107 and 0114).
+                // The page's first take (its own under the cap, or Receive) pins this sender (0107, 0114, 0121).
                 if (attempt.senderKey !== undefined) {
                   oneToOne?.pin(attempt.senderKey);
                 }
@@ -1822,7 +1824,7 @@ export function ReceivePage({
       return;
     }
     userStep.current = true;
-    take(attempt, view.offer.size);
+    take(attempt, view.offer.size, attempt.unasked ? true : undefined);
   };
 
   // A held one-to-one answer under the cap is taken once holdFile lets it go (decision 0121).

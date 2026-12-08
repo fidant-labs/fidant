@@ -637,7 +637,7 @@ export const transfer: TransferText = {
       "Håll fliken öppen tills det har kommit fram. Om du stänger eller laddar om fliken upphör förfrågan, och det kan också hända om webbläsaren söver den i bakgrunden.",
     fingerprint: {
       label: "Nyckelns fingeravtryck (valfritt)",
-      help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den.",
+      help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den. Klistra in det innan avsändaren svarar: utan det tar sidan emot ett svar med upp till 32 MiB filer direkt.",
       results: {
         "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare ansluter.",
         incomplete:

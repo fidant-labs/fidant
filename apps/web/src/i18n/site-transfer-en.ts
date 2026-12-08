@@ -702,7 +702,7 @@ export const transfer = {
       "Keep this tab open until it has arrived. Closing or reloading the tab ends the request, and so can the browser putting it to sleep in the background.",
     fingerprint: {
       label: "Key fingerprint (optional)",
-      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one.",
+      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one. Paste it before the sender replies: without it, the page takes a reply with up to 32 MiB of files at once.",
       results: {
         "no-sender": "No sender yet. The fingerprint is checked once a sender connects.",
         incomplete:

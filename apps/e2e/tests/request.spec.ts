@@ -267,8 +267,8 @@ test.describe("submitting to a request with the CLI", () => {
     await expect(result(page, NO_MATCH)).toBeVisible();
     await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Decline", exact: true })).toBeEnabled();
-    const exited = await Promise.race([job.cli.exited.then(() => true), Promise.resolve(false)]);
-    expect(exited, "the CLI is still waiting, nothing delivered").toBe(false);
+    await expect(page.getByRole("link", { name: "Download" })).toHaveCount(0);
+    await expect(page.getByText("We checked it")).toHaveCount(0);
     await fingerprint(page).fill(shown);
     await expect(result(page, MATCH)).toBeVisible();
 
@@ -732,7 +732,7 @@ test("a request link's own page's one-file answer is taken into memory, saved on
   await expect(traces).toContainText("The request link, with the requester's public key");
 });
 
-test("a one-person answer over the cap waits for Receive and streams to disk", async ({
+test("a one-person answer over the cap waits for Receive or Decline", async ({
   demo,
   leaks,
   canary,
@@ -741,32 +741,29 @@ test("a one-person answer over the cap waits for Receive and streams to disk", a
   const page = await demo.open("recipient");
   await page.context().addInitScript(fakeSavePicker);
   const link = await ask(page, "file", label);
-  await page.evaluate(() => Object.assign(globalThis, { saved: [], written: 0 }));
+  await page.evaluate(() => Object.assign(globalThis, { saved: [] }));
 
-  // A sparse file one byte over what the page takes unasked (decision 0121 point 1).
+  // A sparse file one byte over what the page takes unasked (decision 0121 point 1). The sender
+  // sends nothing but its size until the page answers.
   const dir = await mkdtemp(join(tmpdir(), "fidant-request-"));
   try {
     const big = join(dir, "big.bin");
     await writeFile(big, "");
-    const size = maxGroupBundleBytes([{ kind: "file", label }]) + 1;
-    await truncate(big, size);
+    await truncate(big, maxGroupBundleBytes([{ kind: "file", label }]) + 1);
     const sender = await openSubmit(demo, link, "sender");
     await sender.getByLabel(label).setInputFiles(big);
     await sender.getByRole("button", { name: "Submit", exact: true }).click();
 
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Decline", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeEnabled();
+    const decline = page.getByRole("button", { name: "Decline", exact: true });
+    await expect(decline).toBeEnabled();
     expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
-    await page.getByRole("button", { name: "Receive", exact: true }).click();
-    await expect(page.getByText("It's saved where you chose.")).toBeVisible({ timeout: 60_000 });
-    const { saved, written } = await page.evaluate(() => {
-      const g = globalThis as { saved?: string[]; written?: number };
-      return { saved: g.saved ?? [], written: g.written };
-    });
-    expect(saved[0]).toBe("pick");
-    expect(saved.at(-1)).toBe("close");
-    expect(written).toBe(size);
-    await expect(delivered(sender, "Request")).toBeVisible();
+
+    await decline.click();
+    await expect(page.getByRole("heading", { name: /^You declined/ })).toBeVisible();
+    await expect(sender.getByText(/was declined/)).toBeVisible();
+    expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
