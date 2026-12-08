@@ -232,7 +232,7 @@ export const transfer: TransferText = {
         "Ditt namn och filnamnet är för långa tillsammans. Korta ditt namn eller byt namn på filen.",
     },
     chooseFile: "Välj en fil",
-    orDrop: "eller släpp den här",
+    orDrop: "eller släpp här",
     fileError: {
       unsafe:
         "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
@@ -259,7 +259,7 @@ export const transfer: TransferText = {
     readFailed: "Det gick inte att läsa filen. Välj den igen.",
     lostLink: "Filen kan inte skickas längre, så den här länken fungerar inte längre.",
     hashPending: "Inte klar än",
-    locked: "Ta bort alla mottagare för att ändra ditt namn eller din fil.",
+    locked: "Ta bort alla mottagare för att ändra ditt namn eller det du skickar.",
     newSend: "Skicka ny fil eller hemlighet",
     recipientLabel: "Vem ska få den?",
     recipientPlaceholder: "Mottagarens namn",
@@ -438,7 +438,7 @@ export const transfer: TransferText = {
     },
     sent: {
       title: "Du har fått något",
-      what: "En fil eller en hemlighet",
+      what: "En eller flera filer, en hemlighet eller båda",
       save: (name: string) => `Spara ${name}`,
       saveBody: "Välj var filen ska sparas. Den kommer när du har gjort det.",
       chooseFolder: "Välj en mapp",

@@ -167,7 +167,7 @@ export const sv: BaseMessages = {
       ],
       [
         "Din hemlighet",
-        "Varken hemligheten du delar från Skicka-sidan, om du inte skriver den efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, eller dess längd: varje delad hemlighet fylls ut till samma storlek innan den lämnar din webbläsare.",
+        "Varken hemligheten du delar från Skicka-sidan, om du inte skriver den efter ett av våra Slack-kommandon eller i ett mejl till limit@relay.fidant.se, eller dess längd: innan den lämnar din webbläsare fylls en delad hemlighet som skickas ensam ut till samma storlek som alla andra, och en som skickas med filer fylls ut tillsammans med dem.",
       ],
       [
         "Nyckeln",

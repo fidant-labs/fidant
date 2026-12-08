@@ -279,7 +279,7 @@ export const transfer = {
         "Your name and the file name are too long together. Shorten your name or rename the file.",
     },
     chooseFile: "Choose a file",
-    orDrop: "or drop it here",
+    orDrop: "or drop here",
     fileError: {
       unsafe:
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
@@ -306,7 +306,7 @@ export const transfer = {
     readFailed: "Couldn't read the file. Choose it again.",
     lostLink: "The file can't be sent any more, so this link no longer works.",
     hashPending: "Not ready yet",
-    locked: "Remove everyone to change your name or file.",
+    locked: "Remove everyone to change your name or what you send.",
     newSend: "Send a new file or secret",
     recipientLabel: "Who is it for?",
     recipientPlaceholder: "Their name",
@@ -498,7 +498,7 @@ export const transfer = {
      */
     sent: {
       title: "You've been sent something",
-      what: "A file or a secret",
+      what: "One or more files, a secret, or both",
       /** When the save dialog couldn't open by itself after Receive, or was closed. */
       save: (name: string) => `Save ${name}`,
       saveBody: "Choose where to save the file. It arrives once you have.",
