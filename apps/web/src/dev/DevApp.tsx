@@ -100,7 +100,15 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
   }, []);
-  const groups = [...new Set(STATES.filter((s) => s.page === page).map((s) => s.group))];
+  // Groups headed "Step n" in step order, the rest as listed; a stable sort keeps a step's groups in order.
+  const stepOf = (group: string) => Number(/^Step (\d+)/.exec(group)?.[1] ?? 0);
+  const groups = [...new Set(STATES.filter((s) => s.page === page).map((s) => s.group))].sort(
+    (a, b) => stepOf(a) - stepOf(b),
+  );
+  // The shown page's states, in the order the panel lists them.
+  const order = groups.flatMap((g) =>
+    STATES.flatMap((s, i) => (s.page === page && s.group === g ? [i] : [])),
+  );
   // A page keeps its last state while another page is picked, so it never goes back to connecting.
   const previews = useRef<NonNullable<Parameters<typeof App>[0]["preview"]>>({});
   // Built once per pick, so the page gets each state once.
@@ -120,11 +128,10 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
   };
   // Steps through the shown page's states only.
   const step = (by: number) => {
-    const mine = STATES.flatMap((s, i) => (s.page === page ? [i] : []));
-    const at = mine.indexOf(index);
-    const next = mine[(at + by + mine.length) % mine.length];
+    const at = order.indexOf(index);
+    const next = order[(at + by + order.length) % order.length];
     if (next !== undefined) {
-      pick(at === -1 && by < 0 ? (mine.at(-1) ?? next) : next);
+      pick(at === -1 && by < 0 ? (order.at(-1) ?? next) : next);
     }
   };
   const showBanner = (banner: Banner, show: boolean) => {
@@ -161,11 +168,12 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
     if (!playing) {
       return;
     }
-    if (STATES[index + 1]?.group !== state?.group) {
+    const next = order[order.indexOf(index) + 1];
+    if (next === undefined || STATES[next]?.group !== state?.group) {
       setPlaying(false);
       return;
     }
-    const timer = setTimeout(() => pick(index + 1), PLAY_MS);
+    const timer = setTimeout(() => pick(next), PLAY_MS);
     return () => clearTimeout(timer);
   }, [playing, index]);
 
