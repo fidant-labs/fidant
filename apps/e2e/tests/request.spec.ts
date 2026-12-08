@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, readFile, realpath, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
+import { MAX_GROUP_FILES_BYTES, maxGroupBundleBytes } from "@fidant/transfer/bundle";
 import { createRequest } from "@fidant/transfer/request";
 import type { Locator, Page } from "@playwright/test";
 // ponytail: a relative import, as in networks.spec.ts, for one limit.
@@ -31,7 +31,7 @@ import {
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
-import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
+import { makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
 // The Request a file page at /request (decisions 0063, 0074, 0084, 0107 and 0109) and the senders that submit to it:
 // the real CLI, `fidant submit` (FID-645), and the request link's own page, /s/<link ID>, which is
@@ -154,6 +154,22 @@ const wrong = (actual: string) => `${actual.slice(0, -1)}${actual.endsWith("A") 
 /** A raw public key, as the job sends it unsealed in its first relay of each attempt. */
 const RAW_KEY = /^[A-Za-z0-9_-]{87}$/;
 
+/**
+ * Waits for a one-person answer the page took without a click (decision 0121), then presses its
+ * Download and returns the saved bytes: until then nothing reached the disk.
+ */
+async function downloadItem(page: Page, file: { name: string }): Promise<Buffer> {
+  await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByText(file.name, { exact: true })).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download", exact: true }).click();
+  const saved = await downloading;
+  expect(saved.suggestedFilename().normalize()).toBe(file.name);
+  return readFile(await saved.path());
+}
+
 /** Resolves with the fingerprint the CLI prints on stderr, or rejects if it exits first. */
 function fingerprintOf(cli: Cli): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -237,7 +253,7 @@ test.describe("submitting to a request with the CLI", () => {
     const shown = await job.fingerprint;
 
     // The offer is headed with the request's label and names the CLI's typed name, marked as not
-    // verified. The file's name comes with the bundle's manifest, after Receive (decision 0114).
+    // verified. The file's name comes with the bundle's manifest, once the page takes it (decision 0114).
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
     // A one-field form's label shows once, as the heading, and the offer shows the total size.
@@ -245,15 +261,18 @@ test.describe("submitting to a request with the CLI", () => {
     await expect(page.getByText(/^\d+(\.\d+)? ?[kKM]i?B$/)).toBeVisible();
     await expect(page.getByText("not verified", { exact: true })).toBeVisible();
 
-    // A wrong fingerprint holds the file back; the one the CLI printed lets it through.
+    // A wrong fingerprint holds the file back: Receive is off and nothing is taken. The one the
+    // CLI printed lets it through with no click (decision 0121).
     await fingerprint(page).fill(wrong(shown));
     await expect(result(page, NO_MATCH)).toBeVisible();
     await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Decline", exact: true })).toBeEnabled();
+    const exited = await Promise.race([job.cli.exited.then(() => true), Promise.resolve(false)]);
+    expect(exited, "the CLI is still waiting, nothing delivered").toBe(false);
     await fingerprint(page).fill(shown);
     await expect(result(page, MATCH)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeEnabled();
 
-    const bytes = await download(page, file);
+    const bytes = await downloadItem(page, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
     const ended = await job.cli.exited;
@@ -308,20 +327,21 @@ test.describe("submitting to a request with the CLI", () => {
     const label = makeLabel(leaks, canary, "Build log");
     const page = await demo.open("recipient");
     const link = await ask(page, "file", label);
+    // A typed fingerprint that matches no sender holds every offer (decision 0121).
+    await fingerprint(page).fill("A".repeat(22));
 
-    // CLI A is offered; its fingerprint matches the current sender's key.
+    // CLI A is offered, and held.
     const proxyA = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
     const a = await submit(proxyA, link, file, from);
     const fingerprintA = await a.fingerprint;
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
-    await fingerprint(page).fill(fingerprintA);
-    await expect(result(page, MATCH)).toBeVisible();
-    // A stops before Receive: the page waits for its sender again, with no sender pinned.
+    await expect(result(page, NO_MATCH)).toBeVisible();
+    // A stops before the page takes it: the page waits for its sender again, with no sender pinned.
     a.cli.child.kill("SIGTERM");
     expect((await a.cli.exited).code, "SIGTERM's exit code").toBe(143);
     await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
 
-    // CLI B, with another key, is served (decision 0107: the pin comes with the first Receive).
+    // CLI B, with another key, is served (decisions 0107 and 0121: the pin comes with the take).
     const proxyB = await recordingProxy("cli-b", {
       sends: ["host", "relay", "refuse", "path"],
     });
@@ -329,11 +349,11 @@ test.describe("submitting to a request with the CLI", () => {
     const fingerprintB = await b.fingerprint;
     expect(fingerprintB).not.toBe(fingerprintA);
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
-    // A's fingerprint, still in the field, is no match for B.
+    // The typed fingerprint, still in the field, is no match for B.
     await expect(result(page, NO_MATCH)).toBeVisible();
     await fingerprint(page).fill(fingerprintB);
     await expect(result(page, MATCH)).toBeVisible();
-    const bytes = await download(page, file);
+    const bytes = await downloadItem(page, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     const ended = await b.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
@@ -632,7 +652,7 @@ function swapInForm([was, now]: string[]) {
 /** Shows the page a request's text field as a file field, so it answers a text request with a file. */
 const fileForText = ['"fields":[["text",', '"fields":[["file",'];
 
-test("a request link's own page streams a one-file form to disk under its label", async ({
+test("a request link's own page's one-file answer is taken into memory, saved only on Download", async ({
   demo,
   leaks,
   canary,
@@ -641,9 +661,12 @@ test("a request link's own page streams a one-file form to disk under its label"
   const from = makeName(leaks, canary, "Anna");
   const label = makeLabel(leaks, canary, "Annual report");
   const page = await demo.open("recipient");
-  // Registered after the fixture's script, which deletes the browser's own picker.
+  // Registered after the fixture's script, which deletes the browser's own picker, to see that it never runs.
   await page.context().addInitScript(fakeSavePicker);
   const link = await ask(page, "file", label);
+  await page.evaluate(() => Object.assign(globalThis, { saved: [] }));
+  let downloads = 0;
+  page.on("download", () => downloads++);
 
   const sender = await openSubmit(demo, link, "sender");
   await expect(sender).toHaveTitle("Submit a file – Fidant");
@@ -670,31 +693,83 @@ test("a request link's own page streams a one-file form to disk under its label"
   const row = recipientRow(sender, "Request");
   await expect(row.getByRole("button", { name: /Copy|Share|Post/ })).toHaveCount(0);
 
-  // The offer is headed with the label, and the file streams to where the requester picks.
+  // The page takes it with no click, under its label, into memory (decision 0121): the save
+  // picker never runs and nothing is downloaded until Download.
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
-  await fingerprint(page).fill(shown);
-  await expect(result(page, MATCH)).toBeVisible();
-  await page.evaluate(() => Object.assign(globalThis, { saved: [], written: 0 }));
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Download complete" })).toBeFocused({
+  await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByText("It's saved where you chose.")).toBeVisible();
-  const { saved, written } = await page.evaluate(() => {
-    const g = globalThis as { saved?: string[]; written?: number };
-    return { saved: g.saved ?? [], written: g.written };
-  });
-  expect(saved[0]).toBe("pick");
-  expect(saved.at(-1)).toBe("close");
-  expect(written).toBe(file.bytes.length);
   await expect(delivered(sender, "Request")).toBeVisible();
+  await fingerprint(page).fill(shown);
+  await expect(result(page, MATCH)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Receive", exact: true })).toHaveCount(0);
+  expect(downloads, "downloads before Download").toBe(0);
+  expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
+
+  // Until its file is downloaded, the page asks before the tab closes.
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    dialogs.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => dialogs).toEqual(["beforeunload"]);
+  expect(page.isClosed()).toBe(false);
+  const bytes = await downloadItem(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  expect(downloads).toBe(1);
+  // Preact runs effects, which drop the question, after the next frame: let that frame pass.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => page.isClosed() || dialogs.length > 1).toBe(true);
+  expect(dialogs, "no question once downloaded").toEqual(["beforeunload"]);
   // A request link is used once: no new send to start from here.
   await expect(sender.getByRole("button", { name: "Send a new file or secret" })).toHaveCount(0);
 
   // The address bar holds the request link, which holds no secret, and the CDN saw its link ID.
   const traces = await openTraces(sender);
   await expect(traces).toContainText("The request link, with the requester's public key");
+});
+
+test("a one-person answer over the cap waits for Receive and streams to disk", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Disk image");
+  const page = await demo.open("recipient");
+  await page.context().addInitScript(fakeSavePicker);
+  const link = await ask(page, "file", label);
+  await page.evaluate(() => Object.assign(globalThis, { saved: [], written: 0 }));
+
+  // A sparse file one byte over what the page takes unasked (decision 0121 point 1).
+  const dir = await mkdtemp(join(tmpdir(), "fidant-request-"));
+  try {
+    const big = join(dir, "big.bin");
+    await writeFile(big, "");
+    const size = maxGroupBundleBytes([{ kind: "file", label }]) + 1;
+    await truncate(big, size);
+    const sender = await openSubmit(demo, link, "sender");
+    await sender.getByLabel(label).setInputFiles(big);
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+
+    await expect(page.getByRole("heading", { name: label })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Decline", exact: true })).toBeEnabled();
+    expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
+    await page.getByRole("button", { name: "Receive", exact: true }).click();
+    await expect(page.getByText("It's saved where you chose.")).toBeVisible({ timeout: 60_000 });
+    const { saved, written } = await page.evaluate(() => {
+      const g = globalThis as { saved?: string[]; written?: number };
+      return { saved: g.saved ?? [], written: g.written };
+    });
+    expect(saved[0]).toBe("pick");
+    expect(saved.at(-1)).toBe("close");
+    expect(written).toBe(size);
+    await expect(delivered(sender, "Request")).toBeVisible();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("a request link's own page shows a one-text form under its label", async ({
@@ -727,7 +802,6 @@ test("a request link's own page shows a one-text form under its label", async ({
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await fingerprint(page).fill(shown);
   await expect(result(page, MATCH)).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
@@ -762,7 +836,6 @@ test("Remove drops a waiting request link, and the other one still receives", as
   const sender = await openSubmit(demo, link, "sender");
   await sender.getByLabel(label).fill(text);
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
@@ -877,7 +950,6 @@ test("two links of each kind on one form wait and receive apart", async ({
     { own: one, sender: a },
     { own: two, sender: b },
   ].entries()) {
-    await own.getByRole("button", { name: "Receive", exact: true }).click();
     const secret = own.getByRole("region", { name: "The secret", exact: true });
     await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(texts[i]);
     await expect(delivered(sender, "Request")).toBeVisible();
@@ -975,7 +1047,6 @@ test("a request link's own page keeps what was typed when the connection drops b
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
@@ -1000,7 +1071,6 @@ test("a submit page reloaded before the requester takes anything is served", asy
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
@@ -1029,7 +1099,6 @@ test("a reply that doesn't match the form is refused, and pins nothing", async (
   await chooseFor(a, label, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
   ).toBeVisible();
@@ -1043,7 +1112,6 @@ test("a reply that doesn't match the form is refused, and pins nothing", async (
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(b, "Request")).toBeVisible();
@@ -1089,6 +1157,8 @@ test("a request of several fields is filled, submitted and received under each l
   await page.getByRole("button", { name: "Remove, field 3" }).click();
   const link = await createLink(page);
   const order = [codeLabel, contractLabel, planLabel];
+  // A typed fingerprint that matches no key holds the offer until the right one (decision 0121).
+  await fingerprint(page).fill("A".repeat(22));
 
   // The submit page shows each field under its label, in the requester's order.
   const sender = await openSubmit(demo, link, "sender");
@@ -1124,9 +1194,10 @@ test("a request of several fields is filled, submitted and received under each l
     await expect(input).toBeDisabled();
   }
   expect(await Promise.all((await locked.all()).map((input) => input.inputValue()))).toEqual(order);
+  await expect(result(page, NO_MATCH)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeDisabled();
   await fingerprint(page).fill(shown);
   await expect(result(page, MATCH)).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible({
     timeout: 60_000,
   });
@@ -1184,8 +1255,6 @@ test("a bundle that doesn't answer the request's fields is refused, keeps nothin
   await chooseFor(a, planLabel, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();
   const fingerprintA = await submittedFingerprint(a);
-  await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
   ).toBeVisible();
@@ -1201,7 +1270,8 @@ test("a bundle that doesn't answer the request's fields is refused, keeps nothin
   await chooseFor(b, planLabel, file);
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
-  await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
+  await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible();
+  await expect(delivered(b, "Request")).toBeVisible();
 });
 
 /** A watched string of `label`'s length, one character off, which the form doesn't offer. */
@@ -1252,8 +1322,7 @@ test("a choice of one is built, picked with a radio and shown, and a pick it doe
   await a.getByRole("radio", { name: forged }).check();
   await a.getByRole("button", { name: "Submit", exact: true }).click();
   const fingerprintA = await submittedFingerprint(a);
-  // Every answer is a bundle (decision 0114): the forged pick is refused after Receive, before RECEIPT.
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
+  // Every answer is a bundle (decision 0114): the forged pick is refused once taken, before RECEIPT.
   await expect(
     page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
   ).toBeVisible();
@@ -1275,7 +1344,6 @@ test("a choice of one is built, picked with a radio and shown, and a pick it doe
   await submit.click();
   expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => textOf(secret)).toBe(large);
   await expect(delivered(b, "Request")).toBeVisible();
@@ -1312,8 +1380,6 @@ test("a choice of several arrives with a text in one bundle, one pick per line i
   await picks.getByRole("checkbox", { name: monday }).check();
   await submit.click();
 
-  await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible();
   await expect
     .poll(() => textOf(page.getByRole("region", { name: label, exact: true })))
@@ -1372,7 +1438,6 @@ test("the sender the requester took a file from is pinned until it waits for a n
   await chooseFor(a, label, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Receive", exact: true }).click();
   await expect
     .poll(() => a.evaluate(() => (globalThis as { stalled?: boolean }).stalled))
     .toBe(true);
@@ -1393,8 +1458,7 @@ test("the sender the requester took a file from is pinned until it waits for a n
   await page.getByRole("button", { name: "Wait for a new sender" }).click();
   await chooseFor(b, label, file);
   await b.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  const bytes = await download(page, file);
+  const bytes = await downloadItem(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(b, "Request")).toBeVisible();
 });
@@ -1408,6 +1472,8 @@ test("a request link's own page offers one key again after Remove", async ({
   const label = makeLabel(leaks, canary, "Signed contract");
   const page = await demo.open("recipient");
   const link = await ask(page, "file", label);
+  // A fingerprint that matches no key holds the offer, so Remove comes before the take.
+  await fingerprint(page).fill("A".repeat(22));
 
   const sender = await openSubmit(demo, link, "sender");
   await chooseFor(sender, label, file);
@@ -1426,7 +1492,7 @@ test("a request link's own page offers one key again after Remove", async ({
   expect(await submittedFingerprint(sender)).toBe(first);
   await fingerprint(page).fill(first);
   await expect(result(page, MATCH)).toBeVisible();
-  const bytes = await download(page, file);
+  const bytes = await downloadItem(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 });
 
@@ -1654,6 +1720,8 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   // Two steps (FID-775): the link is step 3, and its card holds the wait and what arrives.
   await expect(page.getByText("Steg 3 av 3", { exact: true })).toBeVisible();
   await fits(page, "/sv/be-om with its link");
+  // A fingerprint that matches no key holds the offer, to show it (decision 0121).
+  await page.getByLabel("Nyckelns fingeravtryck (valfritt)").fill("A".repeat(22));
 
   // Until the requester's page sends its form, the submit page says it waits.
   const sender = await openSubmit(demo, (await shown.textContent()) ?? "", "sender");
