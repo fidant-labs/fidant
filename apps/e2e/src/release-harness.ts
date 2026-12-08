@@ -35,7 +35,7 @@ export function run(name: string): string {
 
 export const imageInputs = workflow.match(/\n +IMAGE_INPUTS: (.+)\n/)?.[1]?.split(" ") ?? [];
 
-export const env = {
+const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
@@ -89,7 +89,7 @@ export function tipCheck(sha: string, remote: string) {
   return result;
 }
 
-export const fake = `
+const fake = `
 const fs = require("node:fs");
 const tool = require("node:path").basename(process.argv[1]);
 const args = process.argv.slice(2);
@@ -180,7 +180,7 @@ export const sha = "a".repeat(40);
 export const key = "b".repeat(64);
 export const invalidation = "I2J0I21PCUYOIK";
 
-export type Deployment = [id: string, status: string, rolloutState: string];
+type Deployment = [id: string, status: string, rolloutState: string];
 export const service = (...deployments: Deployment[]) => ({
   services: [
     {
@@ -207,8 +207,8 @@ export const releaseSteps = releaseJob
       ([, name]) => name ?? "",
     ),
   }));
-export const emptyTar = createHash("sha256").update("").digest("hex");
-export const stepInputs: Record<string, string> = {
+const emptyTar = createHash("sha256").update("").digest("hex");
+const stepInputs: Record<string, string> = {
   SHA: sha,
   KEY: key,
   ACCOUNT: "123456789012",
@@ -312,7 +312,7 @@ export function release(start: {
   return result;
 }
 
-export const bucket = euPagesBucket(stepInputs.ACCOUNT ?? "");
+const bucket = euPagesBucket(stepInputs.ACCOUNT ?? "");
 export const uploaded = [
   [
     "$RUNNER_TEMP/web/assets",
