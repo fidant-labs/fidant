@@ -233,18 +233,20 @@ export function RequestLink({
     <li class="min-w-0" aria-labelledby={`${id}-name`}>
       <Card>
         <CardContent className="flex flex-col">
-          <p
-            ref={nameRef}
-            id={`${id}-name`}
-            class="m-0 text-[1.05rem] font-semibold wrap-anywhere"
-            translate={false}
-            aria-describedby={done ? `${id}-ended` : undefined}
-          >
-            {name}
-          </p>
-          <p class="mt-0.5 mb-0 text-[0.85rem] text-muted-foreground">
-            {group ? a.form.whoGroup : a.form.whoOne}
-          </p>
+          {/* The kind as an icon; screen readers get its text after the name. */}
+          <div class="flex items-center gap-2">
+            <KindIcon group={group} />
+            <p
+              ref={nameRef}
+              id={`${id}-name`}
+              class="m-0 min-w-0 text-[1.05rem] font-semibold wrap-anywhere"
+              translate={false}
+              aria-describedby={done ? `${id}-ended` : undefined}
+            >
+              {name}
+            </p>
+            <span class="sr-only">{group ? a.form.whoGroup : a.form.whoOne}</span>
+          </div>
           {!done && (
             // Text, not a link: following it would leave this page and end the request.
             <output
@@ -407,5 +409,36 @@ export function RequestLink({
         </CardContent>
       </Card>
     </li>
+  );
+}
+
+/** Lucide's user and users icons: one person or a group. Decorative: the card says the kind in text. */
+function KindIcon({ group }: { group: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      class="size-5 shrink-0 text-muted-foreground"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      {group ? (
+        <>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </>
+      ) : (
+        <>
+          <circle cx="12" cy="8" r="5" />
+          <path d="M20 21a8 8 0 0 0-16 0" />
+        </>
+      )}
+    </svg>
   );
 }
