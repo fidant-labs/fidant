@@ -693,9 +693,9 @@ export const transfer = {
       stopYes: "Stop collecting",
       keep: "Keep collecting",
       stopped:
-        "You stopped collecting, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.",
+        "You stopped collecting, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.",
       full: (max: number) =>
-        `This request has ${max} submissions, the most it takes, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.`,
+        `This request has ${max} submissions, the most it takes, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
       again: "Make a new request",
     },
     /** Step 1: the form the request asks for (decision 0107). */
