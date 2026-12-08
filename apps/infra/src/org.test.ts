@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { App } from "aws-cdk-lib";
+import { App, Stack } from "aws-cdk-lib";
+import * as iam from "aws-cdk-lib/aws-iam";
 import { addStacks } from "./app.ts";
 import { githubIssuer } from "./config.ts";
 
@@ -32,7 +33,7 @@ function perimeter(env: Record<string, string> = {}) {
   return policy?.Properties.Content;
 }
 
-test("FidantOrg is the management account's only stack, in eu-north-1, and joins only with both values set", () => {
+test("FidantOrg and FidantWatch are the management account's only stacks, in eu-north-1, and join only with both values set", () => {
   const assembly = synth({ CDK_DEFAULT_ACCOUNT: mgmtAccount, ...members, ...mgmt });
   assert.deepEqual(
     assembly.stacks.map((stack) => [
@@ -40,7 +41,10 @@ test("FidantOrg is the management account's only stack, in eu-north-1, and joins
       stack.environment.account,
       stack.environment.region,
     ]),
-    [["FidantOrg", mgmtAccount, "eu-north-1"]],
+    [
+      ["FidantOrg", mgmtAccount, "eu-north-1"],
+      ["FidantWatch", mgmtAccount, "eu-north-1"],
+    ],
   );
   for (const unset of ["FIDANT_MGMT_ACCOUNT", "FIDANT_ORG_ID"]) {
     assert.throws(
@@ -58,9 +62,37 @@ test("the member accounts synthesize the same stacks and templates with or witho
     const named = (stacks: typeof without.stacks) =>
       stacks.map((stack) => [stack.stackName, stack.template]);
     assert.ok(without.stacks.length > 0, account);
-    assert.ok(!without.stacks.some((stack) => stack.stackName === "FidantOrg"), account);
+    assert.ok(
+      !without.stacks.some((stack) => ["FidantOrg", "FidantWatch"].includes(stack.stackName)),
+      account,
+    );
     assert.deepEqual(named(withMgmt.stacks), named(without.stacks), account);
   }
+});
+
+test("a role added to FidantOrg or FidantWatch gets no permissions boundary, which the management account doesn't have", () => {
+  const app = new App();
+  addStacks(app, { CDK_DEFAULT_ACCOUNT: mgmtAccount, ...members, ...mgmt });
+  const stacks = app.node.children.filter((child) => child instanceof Stack);
+  for (const stack of stacks) {
+    new iam.Role(stack, "Probe", { assumedBy: new iam.AccountRootPrincipal() });
+  }
+  const assembly = app.synth();
+  assert.deepEqual(
+    stacks.map((stack) => {
+      const resources = assembly.getStackByName(stack.stackName).template.Resources as Record<
+        string,
+        { Properties: { PermissionsBoundary?: unknown } }
+      >;
+      const [probe] = Object.entries(resources).filter(([id]) => id.startsWith("Probe"));
+      assert.ok(probe, stack.stackName);
+      return [stack.stackName, probe[1].Properties.PermissionsBoundary];
+    }),
+    [
+      ["FidantOrg", undefined],
+      ["FidantWatch", undefined],
+    ],
+  );
 });
 
 test("FidantOrg needs no bootstrap: it deploys with the CLI's sign-in, names no bootstrap version and has no assets", () => {
