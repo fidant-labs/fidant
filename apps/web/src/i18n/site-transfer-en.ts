@@ -498,6 +498,11 @@ export const transfer = {
       /** When the save dialog couldn't open by itself after Receive, or was closed. */
       save: (name: string) => `Save ${name}`,
       saveBody: "Choose where to save the file. It arrives once you have.",
+      /** Several files arrive into one folder the recipient picks, never over a file already in it. */
+      chooseFolder: "Choose a folder",
+      folderBody: "Choose a folder to save the files in. They arrive once you have.",
+      savedInFolder: "Saved in the folder you chose",
+      verified: "We checked it: this is exactly what was sent.",
       stop: "Stop",
       declinedTitle: "You declined",
       showAgain: "Show it again",
