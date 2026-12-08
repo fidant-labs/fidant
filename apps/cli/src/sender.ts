@@ -54,6 +54,10 @@
 // `check` only after both confirmed (`too-small` from sendFile, as on the page
 // with its check on). It passes `minChunkBytes` so sendFile refuses one too.
 //
+// A send to a link sends the file or the secret as a one-item bundle (bundle.ts,
+// 0111), as the page does; an answer to a request (fidant submit) sends it plain.
+// Each form is hashed once, when it is first sent.
+//
 // A file that changes or goes away while the CLI runs can't be read any
 // more: Node rejects every later read of it. The first failed read, a chunk
 // or the checksum, logs one line and calls the controller's `fileLost`, which
@@ -72,6 +76,7 @@
 
 import { openAsBlob } from "node:fs";
 import { basename } from "node:path";
+import { bundleOf } from "@fidant/transfer/bundle";
 import { type Field, sameFields, singleField } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
@@ -277,35 +282,52 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     controller.fileLost();
   };
   const hashing = new AbortController();
-  // Hashes the same File that sendFile reads, so END carries the hash of the bytes sent.
-  const sha256 = hashBlob(file, hashing.signal);
-  // Rejections also surface through sendFile; this keeps an early one from being unhandled.
-  sha256.catch(() => {
-    if (!hashing.signal.aborted) {
-      lose();
-    }
-  });
-  const source: FileSource = {
-    name: file.name,
-    type: file.type,
-    size: file.size,
-    slice: (start, end) => ({
-      arrayBuffer: () =>
-        file
-          .slice(start, end)
-          .arrayBuffer()
-          .catch((error: unknown) => {
-            lose();
-            throw error;
-          }),
-    }),
+  const from = options.from ?? "";
+  /**
+   * The payload that sends `blob`, made and hashed once, when first sent: a send to a link
+   * sends a one-item bundle, a request's answer the plain item (0111).
+   */
+  const sending = (blob: File): (() => SendPayload) => {
+    let payload: SendPayload | undefined;
+    return () => {
+      if (payload) {
+        return payload;
+      }
+      // Hashes the same File that sendFile reads, so END carries the hash of the bytes sent.
+      const sha256 = hashBlob(blob, hashing.signal);
+      // Rejections also surface through sendFile; this keeps an early one from being unhandled.
+      sha256.catch(() => {
+        if (!hashing.signal.aborted) {
+          lose();
+        }
+      });
+      const source: FileSource = {
+        name: blob.name,
+        type: blob.type,
+        size: blob.size,
+        slice: (start, end) => ({
+          arrayBuffer: () =>
+            blob
+              .slice(start, end)
+              .arrayBuffer()
+              .catch((error: unknown) => {
+                lose();
+                throw error;
+              }),
+        }),
+      };
+      payload = {
+        file: source,
+        sha256,
+        from,
+        ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+      };
+      return payload;
+    };
   };
-  const payload = {
-    file: source,
-    sha256,
-    from: options.from ?? "",
-    ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
-  };
+  // The bundle reads the file through its own slices, so a lost file still fails its reads.
+  const bundled = sending(bundleOf([file]));
+  const plain = sending(file);
 
   // Each request link's form as first answered: a later attempt must bring the same one.
   const answered = new Map<string, Field[]>();
@@ -327,7 +349,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       answered.set(linkId, fields);
       options.onLabel?.(fields[0]?.label ?? "");
     }
-    return Promise.resolve(payload);
+    return Promise.resolve(plain());
   };
 
   const connect = options.connect ?? connectSignaling;
@@ -382,7 +404,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const controller = createSenderController({
     signaling,
     origin,
-    payload: () => payload,
+    payload: bundled,
     onForm,
     // As the page with its relay box unticked; the run's choice answers the ask at a stall.
     relay: relay ? "on-stall" : "refused",

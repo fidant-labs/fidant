@@ -4,14 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ServerMessage } from "@fidant/protocol";
+import { BUNDLE_NAME, BUNDLE_TYPE } from "@fidant/transfer/bundle";
+import { encodeFields } from "@fidant/transfer/form";
 import {
   decodeInit,
   decodeMeta,
   FRAME_OVERHEAD_BYTES,
   FrameReader,
+  ReceiveVerifier,
   SenderKind,
 } from "@fidant/transfer/frames";
 import { deriveFileKey } from "@fidant/transfer/keys";
+import { createRequest, joinRequest, parseRequestLink } from "@fidant/transfer/request";
 import {
   acceptingChannel,
   type Fakes,
@@ -491,7 +495,7 @@ test("connects to the signaling address it was given and builds links on the ori
   }
 });
 
-test("META carries the type guessed from the file's extension and the sender's name", async () => {
+test("META carries the bundle's name and type, and the sender's name", async () => {
   const h = await start(false, undefined, undefined, "Anna");
   h.open();
   const linkId = h.sender.add("Anna");
@@ -523,8 +527,8 @@ test("META carries the type guessed from the file's extension and the sender's n
   const frame = await new FrameReader(key, "s").decrypt(meta);
   assert.equal(frame.kind, SenderKind.META);
   const decoded = decodeMeta(frame.body);
-  assert.equal(decoded.name, "file.txt");
-  assert.equal(decoded.type, "text/plain");
+  assert.equal(decoded.name, BUNDLE_NAME);
+  assert.equal(decoded.type, BUNDLE_TYPE);
   assert.equal(decoded.from, "Anna");
 });
 
@@ -989,7 +993,7 @@ async function openText(h: Harness, maxMessageSize: number) {
   return { linkId, secret, peer, before, ...recorded };
 }
 
-test("a secret text goes as the page's: secret.txt, its type, its UTF-8 size and a chunk that holds any text", async () => {
+test("a secret text goes as the page's: a bundle of secret.txt, its type and UTF-8 size, in a chunk that holds any text", async () => {
   const text = "line one\r\nrad två 🔑\n";
   const h = await startText(text, "Anna");
   assert.deepEqual(h.sender.file, { name: TEXT_NAME, size: new TextEncoder().encode(text).length });
@@ -1000,9 +1004,11 @@ test("a secret text goes as the page's: secret.txt, its type, its UTF-8 size and
   const frame = await new FrameReader(key, "s").decrypt(meta);
   assert.equal(frame.kind, SenderKind.META);
   const decoded = decodeMeta(frame.body);
-  assert.equal(decoded.name, TEXT_NAME);
-  assert.equal(decoded.type, TEXT_TYPE);
-  assert.equal(decoded.size, new TextEncoder().encode(text).length);
+  assert.equal(decoded.name, BUNDLE_NAME);
+  assert.equal(decoded.type, BUNDLE_TYPE);
+  const size = new TextEncoder().encode(text).length;
+  const manifest = JSON.stringify([[TEXT_NAME, TEXT_TYPE, size]]);
+  assert.equal(decoded.size, 4 + new TextEncoder().encode(manifest).length + size);
   assert.equal(decoded.from, "Anna");
   assert.ok(decoded.chunkSize >= MAX_TEXT_BYTES, "the whole text goes in one chunk");
 });
@@ -1329,4 +1335,113 @@ test("formProblem answers only a one-field form of the kind the run sends", () =
   assert.match(two ?? "", /asks for 2 fields \(file, text\).*in a browser/);
   // Labels are the requester's text: never part of the problem.
   assert.doesNotMatch(two ?? "", /Contract|Code/);
+});
+
+/** acceptingChannel that also keeps every frame the sender sends it. */
+function keeping(secret: string, form?: Uint8Array<ArrayBuffer>) {
+  const channel = acceptingChannel(secret, ATTEMPT, 128, 0, "accept", undefined, form);
+  const frames: Uint8Array[] = [];
+  const send = channel.send.bind(channel) as (data: Uint8Array) => void;
+  Object.assign(channel, {
+    send(data: Uint8Array) {
+      frames.push(data.slice());
+      send(data);
+    },
+  });
+  return { channel, frames };
+}
+
+/** What the sender sent through `frames`, read as a recipient would, once END went out. */
+async function sentThrough(secret: string, frames: Uint8Array[]) {
+  const deadline = performance.now() + 5000;
+  for (;;) {
+    assert.ok(performance.now() < deadline, "END never went out");
+    const [init, ...rest] = frames;
+    if (init && rest.length > 0) {
+      const reader = new FrameReader(await deriveFileKey(secret, decodeInit(init), ATTEMPT), "s");
+      const decrypted = [];
+      for (const frame of rest) {
+        decrypted.push(await reader.decrypt(frame));
+      }
+      if (decrypted.at(-1)?.kind === SenderKind.END) {
+        const meta = decodeMeta((decrypted[0] as { body: Uint8Array }).body);
+        const verifier = new ReceiveVerifier();
+        verifier.meta(meta);
+        const parts = decrypted
+          .filter((frame) => frame.kind === SenderKind.CHUNK)
+          .map((frame) => verifier.chunk(frame.body).slice());
+        verifier.end((decrypted.at(-1) as { body: Uint8Array }).body);
+        return {
+          meta,
+          chunks: parts.length,
+          bytes: new Uint8Array(await new Blob(parts).arrayBuffer()),
+        };
+      }
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/** The one item of a bundle's bytes: its manifest entry and its bytes. */
+function onlyItem(bytes: Uint8Array) {
+  const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
+  const manifest = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length)));
+  return { manifest, item: bytes.subarray(4 + length) };
+}
+
+test("a file goes to a link as a one-item bundle that holds exactly the file", async () => {
+  const h = await start(false);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  const { channel, frames } = keeping(secret);
+  peer.onOpen?.(channel, openInfo("direct"));
+  const { meta, bytes } = await sentThrough(secret, frames);
+  assert.equal(meta.name, BUNDLE_NAME);
+  assert.equal(meta.type, BUNDLE_TYPE);
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [["file.txt", "text/plain", 5]]);
+  assert.equal(new TextDecoder().decode(item), "hello");
+});
+
+test("a secret goes to a link as a one-item bundle in one chunk that holds any text", async () => {
+  const text = "€".repeat(10_000);
+  const h = await startText(text);
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  const { channel, frames } = keeping(secret);
+  peer.onOpen?.(channel, openInfo("direct", 65536));
+  const { meta, bytes, chunks } = await sentThrough(secret, frames);
+  assert.equal(meta.name, BUNDLE_NAME);
+  assert.equal(meta.type, BUNDLE_TYPE);
+  assert.ok(meta.chunkSize >= MAX_TEXT_BYTES, "a chunk holds the longest text");
+  assert.equal(chunks, 1, "the whole bundle goes in one chunk");
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [[TEXT_NAME, TEXT_TYPE, item.length]]);
+  assert.equal(new TextDecoder().decode(item), text);
+});
+
+test("an answer to a request goes plain, not as a bundle", async () => {
+  const h = await start(false);
+  h.open();
+  const request = parseRequestLink((await createRequest("https://fidant.test")).url);
+  assert.ok(request);
+  const target = await joinRequest(request);
+  const linkId = h.sender.add("Anna", target);
+  assert.ok(linkId);
+  const peer = await h.join(linkId, ATTEMPT);
+  const { channel, frames } = keeping(
+    target.link.secret,
+    encodeFields([{ kind: "file", label: "Contract" }]),
+  );
+  peer.onOpen?.(channel, openInfo("direct"));
+  const { meta, bytes } = await sentThrough(target.link.secret, frames);
+  assert.equal(meta.name, "file.txt");
+  assert.equal(meta.type, "text/plain");
+  assert.equal(new TextDecoder().decode(bytes), "hello");
 });

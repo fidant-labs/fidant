@@ -7,6 +7,7 @@ import {
   ownScripts,
   test,
 } from "../src/fixtures.ts";
+import { showButton } from "../src/transfer.ts";
 
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
@@ -370,7 +371,7 @@ test("switching language while sharing keeps the share, and the recipient still 
 
   const { page: recipient } = await actor("recipient");
   await recipient.goto(link);
-  await recipient.getByRole("button", { name: "Show", exact: true }).click();
+  await showButton(recipient).click();
   await expect(recipient.getByRole("region", { name: "The secret", exact: true })).toHaveText(text);
 });
 

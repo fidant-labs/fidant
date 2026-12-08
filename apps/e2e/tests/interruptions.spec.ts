@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import {
   breakableSender,
+  canaryFile,
   canaryKey,
   delivered,
   expect,
@@ -23,6 +24,7 @@ import {
   makeFile,
   openSender,
   sha256Hex,
+  takeButton,
   test,
 } from "../src/transfer.ts";
 
@@ -88,7 +90,8 @@ test("a declined offer shows as declined, and the link can be reopened", async (
   // From the keyboard, so the browser would show a focus ring on the next focused element.
   await decline.focus();
   await recipient.keyboard.press("Enter");
-  const declined = recipient.getByRole("heading", { name: "You declined the file" });
+  // A sent bundle is declined before it says whether it holds a file or a secret (0111).
+  const declined = recipient.getByRole("heading", { name: "You declined", exact: true });
   await expect(declined).toBeFocused();
   // Script moved focus there to announce the step; a heading isn't a control, so no ring.
   await expect(declined).toHaveCSS("outline-style", "none");
@@ -101,8 +104,8 @@ test("a declined offer shows as declined, and the link can be reopened", async (
   ).toBeVisible();
   await expect(sender.getByRole("button", { name: `Copy link for ${name}` })).toBeVisible();
 
-  await recipient.getByRole("button", { name: "Show the file again" }).click();
-  await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
+  await recipient.getByRole("button", { name: "Show it again" }).click();
+  await expect(takeButton(recipient)).toBeVisible();
   await expect(opened).toBeVisible();
 });
 
@@ -230,7 +233,7 @@ test("a waiting recipient sees when the sender goes offline", async ({ demo, lea
 
   const recipient = await demo.open("recipient");
   await recipient.goto(link);
-  await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
+  await expect(takeButton(recipient)).toBeVisible();
   await sender.close();
   await expect(recipient.getByText("The sender is no longer connected")).toBeVisible();
   await expect(await openTraces(recipient)).toContainText(
@@ -253,10 +256,10 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
     await stall(false);
     const page = await demo.open(first.toLowerCase());
     await page.goto(link);
-    await expect(page.getByRole("button", { name: "Download" })).toBeVisible();
+    await expect(takeButton(page)).toBeVisible();
     if (download) {
       await stall(true);
-      await page.getByRole("button", { name: "Download" }).click();
+      await takeButton(page).click();
       await expect(page.getByRole("heading", { name: "Downloading…" })).toBeVisible();
     }
     return page;
@@ -292,8 +295,11 @@ for (const dialog of [false, true]) {
   }) => {
     const CHUNK = 2;
     const CREDIT = 19;
-    // Its own padded length, so exactly 128 CHUNKs of 48 KiB and no padding.
-    const file = makeFile(leaks, canary, 6 * MiB);
+    // With the header of the bundle it goes in (0111), exactly 128 CHUNKs of 48 KiB and no
+    // padding. The header names the file's size, which has as many digits either way.
+    const { name: fileName, mime } = canaryFile(canary.fork("file"), { size: 0 });
+    const head = 4 + Buffer.byteLength(JSON.stringify([[fileName, mime, 6 * MiB]]));
+    const file = makeFile(leaks, canary, 6 * MiB - head);
     const sender = await openSender(demo, file, "", (page) => page.addInitScript(breakableSender));
     const name = makeName(leaks, canary, "Anna");
     const link = await addRecipient(leaks, sender, name);
@@ -312,7 +318,7 @@ for (const dialog of [false, true]) {
       }, values);
     const sent = (page: Page, kind: number) =>
       page.evaluate((k) => (globalThis as { sent?: Record<number, number> }).sent?.[k] ?? 0, kind);
-    const download = recipient.getByRole("button", { name: "Download" });
+    const download = takeButton(recipient);
     const downloading = recipient.getByRole("heading", { name: "Downloading…" });
 
     await recipient.goto(link);
@@ -347,7 +353,7 @@ for (const dialog of [false, true]) {
           .getByRole("progressbar")
           .evaluate((progress) => (progress as HTMLProgressElement).value),
       )
-      .toBe(3 * MiB);
+      .toBe(3 * MiB - head);
     await recipient.evaluate(() => (globalThis as { release?: () => void }).release?.());
 
     await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible({
@@ -387,9 +393,9 @@ test("a recipient who leaves mid-download shows the sender's card as interrupted
 
   const first = await demo.open("recipient-1");
   await first.goto(link);
-  await expect(first.getByRole("button", { name: "Download" })).toBeVisible();
+  await expect(takeButton(first)).toBeVisible();
   await stall(true);
-  await first.getByRole("button", { name: "Download" }).click();
+  await takeButton(first).click();
   await expect(first.getByRole("heading", { name: "Downloading…" })).toBeVisible();
   await expect(card.getByText(`Sending through ${name}'s link`)).toBeVisible();
 
@@ -430,14 +436,13 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
   let downloads = 0;
   recipient.on("download", () => downloads++);
   await recipient.goto(link);
-  const button = recipient.getByRole("button", { name: "Download" });
+  const button = takeButton(recipient);
   const tryAgain = recipient.getByRole("button", { name: "Try again" });
   const opened = card.getByText(`${name}'s link has been opened`);
-  const waiting = card.getByText(`Waiting for ${name}'s link to be opened`);
   const interrupted = card.getByText(
     `The transfer through ${name}'s link was interrupted. The link can be opened again to retry.`,
   );
-  /** Clicks Download on the open offer with the dialog doing `mode`, after clearing the log. */
+  /** Clicks Receive on the open offer with the dialog doing `mode`, after clearing the log. */
   const pick = async (mode: string) => {
     await expect(opened).toBeVisible();
     await recipient.evaluate((m) => {
@@ -453,19 +458,27 @@ test("a recipient's save dialog can be cancelled, refused or fail without saving
       expect(tryAgain).toBeVisible(),
     ]);
 
-  // Cancelled: the dialog opened and closed without a file, and the offer stays open.
+  // After Receive the transfer has begun (0111): a dialog cancelled, or refused as one whose
+  // click came too long ago, waits for Save or Stop, and nothing is saved meanwhile.
+  const save = recipient.getByRole("button", { name: `Save ${file.name}` });
   await pick("cancel");
-  await expect.poll(saved).toEqual(["pick"]);
-  await expect(button).toBeEnabled();
-  await expect(opened).toBeVisible();
+  await expect(save).toBeEnabled();
+  expect(await saved()).toEqual(["pick"]);
+  await recipient.evaluate(() => Object.assign(globalThis, { pick: "refuse" }));
+  await save.click();
+  await expect.poll(saved).toEqual(["pick", "pick"]);
+  await expect(save).toBeEnabled();
   await expect(tryAgain).toHaveCount(0);
 
-  // Refused: nothing was created, and the link is free again.
-  await pick("refuse");
-  await problem("The file couldn't be created", "Try again, or choose another place to save it.");
-  expect(await saved()).toEqual(["pick"]);
+  // Stopped: the attempt ends as a failure, which the sender sees as an interrupted transfer.
+  await recipient.getByRole("button", { name: "Stop", exact: true }).click();
+  await problem(
+    "You stopped the download",
+    "Nothing was saved, and the sender sees that it didn't arrive.",
+  );
+  expect(await saved()).toEqual(["pick", "pick"]);
   // Retrying before the sender sees the drop would find the link still busy.
-  await expect(waiting).toBeVisible();
+  await expect(interrupted).toBeVisible();
   await tryAgain.click();
 
   // Out of space on the second write: the file is aborted and removed, never closed.

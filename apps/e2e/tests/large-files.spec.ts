@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { chooseFile, delivered, expect, fakeSavePicker, makeName, test } from "../src/fixtures.ts";
 import { writeLargeCanary } from "../src/leaks/canary.ts";
 import { sampleRss } from "../src/rss.ts";
+import { takeButton } from "../src/transfer.ts";
 
 test.skip(
   ({ browserName }) => process.env.FIDANT_E2E_LARGE !== "1" || browserName !== "chromium",
@@ -47,7 +48,7 @@ for (const { gb, minutes } of [
       const { context, page: recipient } = await actor("recipient");
       await context.addInitScript(fakeSavePicker);
       await recipient.goto(link);
-      const download = recipient.getByRole("button", { name: "Download" });
+      const download = takeButton(recipient);
       await expect(download).toBeVisible({ timeout: 30_000 });
       const rss = await sampleRss();
       const started = performance.now();

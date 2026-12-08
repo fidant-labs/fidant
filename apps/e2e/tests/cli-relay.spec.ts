@@ -6,7 +6,7 @@ import { canaryFile, expect } from "../src/fixtures.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { coturnLog, serverStdoutLog } from "../src/paths.ts";
 import { allocations, peerList, relayOnly, relayUp, since, sizeOf } from "../src/relay.ts";
-import { download, sha256Hex, test } from "../src/transfer.ts";
+import { download, sha256Hex, takeButton, test } from "../src/transfer.ts";
 
 // The CLI (`fidant <file> --relay`) as a sender to a recipient that can use only the relay
 // (decisions 0036, 0041 and 0097). The CLI's test-only hooks (apps/cli/src/test-hooks.ts)
@@ -83,7 +83,7 @@ test("a recipient that can use only the relay gets the file from the CLI", async
     const stopped = recipient.getByRole("heading", {
       name: "Couldn't connect to the sender's computer",
     });
-    const offered = recipient.getByRole("button", { name: "Download" });
+    const offered = takeButton(recipient);
     await expect(offered.or(stopped)).toBeVisible({ timeout: 15_000 });
     const records = async () => {
       const recorded = await observed("cli").records();
@@ -186,7 +186,7 @@ test("a relay-only recipient that reloads after the grant still gets the file", 
 
     const recipient = await relayOnly(actor, "recipient", "udp");
     await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
-    await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+    await expect(takeButton(recipient)).toBeVisible({
       timeout: 15_000,
     });
     await recipient.reload();

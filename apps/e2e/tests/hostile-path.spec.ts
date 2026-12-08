@@ -17,6 +17,7 @@ import {
   recipientNumber,
   requestCode,
   senderNumber,
+  takeButton,
   test,
 } from "../src/transfer.ts";
 
@@ -93,7 +94,7 @@ function expectNoConnection(page: Page) {
     await expect(page.getByText("Couldn't connect to the sender's computer")).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(page)).toHaveCount(0);
     expect(downloads, "downloads").toBe(0);
     await expect(delivered(sender, name)).toHaveCount(0);
   };
@@ -116,7 +117,7 @@ test.describe("a hostile path", () => {
     const recipient = await demo.open("recipient");
     const refused = expectRefusal(recipient);
     await recipient.goto(link);
-    const downloadButton = recipient.getByRole("button", { name: "Download" });
+    const downloadButton = takeButton(recipient);
     await expect(downloadButton).toBeVisible({ timeout: 30_000 });
     await downloadButton.click();
     await refused(sender, name);
@@ -137,7 +138,7 @@ test.describe("a hostile path", () => {
     // Attempt 1 is recorded, and the sender closes the channel instead of sending END.
     const recipient = await demo.open("recipient");
     await recipient.goto(link);
-    const downloadButton = recipient.getByRole("button", { name: "Download" });
+    const downloadButton = takeButton(recipient);
     await expect(downloadButton).toBeVisible({ timeout: 30_000 });
     await downloadButton.click();
     await expect(recipient.getByText("The connection to the sender was lost")).toBeVisible();
@@ -306,7 +307,7 @@ test.describe("a hostile path", () => {
       recipient.getByRole("heading", { name: "The numbers didn't match" }),
     ).toBeVisible();
     for (const page of [sender, recipient]) {
-      await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
+      await expect(takeButton(page)).toHaveCount(0);
     }
     const fromSender = (await middle.frames()).filter((f) => f.from === "sender");
     expect(

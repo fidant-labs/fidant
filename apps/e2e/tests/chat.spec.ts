@@ -10,7 +10,7 @@ import {
   test,
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
-import { makeFile } from "../src/transfer.ts";
+import { makeFile, showButton } from "../src/transfer.ts";
 
 const WORDS = {
   en: {
@@ -288,7 +288,7 @@ test("a new send keeps the marker, and starts on the safety number again", async
 
   const { page: recipient } = await actor("recipient");
   await recipient.goto(link);
-  await recipient.getByRole("button", { name: "Show", exact: true }).click();
+  await showButton(recipient).click();
   await expect(delivered(sender, name)).toBeAttached();
 
   await sender.getByRole("button", { name: "Send a new file or secret" }).click();

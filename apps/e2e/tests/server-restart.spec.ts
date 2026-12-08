@@ -16,6 +16,7 @@ import {
   openSender,
   receive,
   sha256Hex,
+  takeButton,
   test,
 } from "../src/transfer.ts";
 
@@ -135,7 +136,7 @@ test.describe("through a server restart", () => {
     const link = await addRecipient(leaks, sender, name);
     const recipient = await demo.open("recipient");
     await recipient.goto(link);
-    await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
+    await expect(takeButton(recipient)).toBeVisible();
 
     await restartServer();
     const bytes = await download(recipient, file);
@@ -167,7 +168,7 @@ test.describe("through a server restart", () => {
     );
 
     await restartServer();
-    await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+    await expect(takeButton(recipient)).toBeVisible({
       timeout: 60_000,
     });
     const bytes = await download(recipient, file);
@@ -234,7 +235,7 @@ test.describe("through a server restart", () => {
 
     await sender.evaluate(() => (globalThis as HostHold).releaseHost?.());
     for (const page of [waiting, opener]) {
-      await expect(page.getByRole("button", { name: "Download" })).toBeVisible({
+      await expect(takeButton(page)).toBeVisible({
         timeout: 30_000,
       });
       expect(sha256Hex(await download(page, file))).toBe(sha256Hex(file.bytes));

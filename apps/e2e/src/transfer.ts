@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { openAsBlob } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { maskAddress } from "@fidant/protocol";
+import { bundleOf } from "@fidant/transfer/bundle";
 import type { Download, Page } from "@playwright/test";
 import {
   canaryFile,
@@ -22,6 +24,38 @@ export const MiB = 1024 * 1024;
 const sdpMarkers = ["v=0", "a=fingerprint", "a=ice-ufrag"];
 
 export const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
+
+/**
+ * The checksum both pages show for `file` sent to a link: the SHA-256 of the one-item bundle it
+ * goes in (0111), as hex. A request's answer goes plain, so its checksum is the file's own.
+ */
+export async function bundleHash(
+  file: Pick<CanaryFile, "name" | "mime"> & ({ bytes: Uint8Array } | { path: string }),
+): Promise<string> {
+  const item =
+    "bytes" in file ? new Blob([new Uint8Array(file.bytes)]) : await openAsBlob(file.path);
+  const hash = createHash("sha256");
+  for await (const chunk of bundleOf([new File([item], file.name, { type: file.mime })]).stream()) {
+    hash.update(chunk);
+  }
+  return hash.digest("hex");
+}
+
+/**
+ * The offer's button that takes a file: Download for one sent plain, as released CLIs send it,
+ * Receive for one sent as a bundle (0111), whose offer says what it is only after the click.
+ */
+export const takeButton = (page: Page) =>
+  page.getByRole("button", { name: /^(Download|Receive)$/ });
+
+/** The offer's button that shows a secret: Show for one sent plain, Receive for a sent bundle. */
+export const showButton = (page: Page) => page.getByRole("button", { name: /^(Show|Receive)$/ });
+
+/** The offer's heading for a file: plain, or a sent bundle's, which doesn't say what it holds. */
+export const FILE_OFFER = /^You've been sent (a file|something)$/;
+
+/** The offer's heading for a secret: plain, or a sent bundle's. */
+export const SECRET_OFFER = /^You've been sent (a secret|something)$/;
 
 export interface Demo {
   /** A recorded browser context named `name`, whose page saves files as Blob downloads. */
@@ -129,7 +163,7 @@ export async function openSender(
     buffer: file.bytes,
   });
   await page.getByRole("button", { name: /^Traces/ }).click();
-  await expect(page.getByText(sha256Hex(file.bytes))).toBeVisible();
+  await expect(page.getByText(await bundleHash(file))).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
   return page;
 }
@@ -172,14 +206,10 @@ export async function receive(
 ) {
   const page = await demo.open(actor);
   await page.goto(link);
-  await expect(page.getByRole("heading", { name: "You've been sent a file" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: FILE_OFFER })).toBeFocused();
   // The sender's typed name is above the heading; without one, its line keeps its place, hidden.
   const fromLine = page.getByText(`From ${from || "Sender"}`, { exact: true });
   await (from ? expect(fromLine).toBeVisible() : expect(fromLine).toBeHidden());
-  await expect(page.getByText(file.name)).toBeVisible();
-  await expect(page.getByText(sizeText, { exact: true })).toBeVisible();
-  // The file's card names its type too.
-  await expect(page.getByText(file.mime, { exact: true })).toBeVisible();
   await expect(await openTraces(page)).toContainText(
     /Server, Memory, [^:]*: Paired this page with the sender's on link ID/,
   );
@@ -188,7 +218,7 @@ export async function receive(
       /Server, Memory, [^:]*: Paired a recipient's page with link ID/,
     );
   }
-  const bytes = await download(page, file);
+  const bytes = await download(page, file, sizeText);
   // The typed name stays at the top on every step, through done, marked as not verified.
   if (from) {
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
@@ -206,13 +236,23 @@ function downloadName(page: Page, saved: Download): string {
   return page.context().browser()?.browserType().name() === "webkit" ? name.normalize() : name;
 }
 
-/** Clicks Download on the offer screen, waits for the verified file and returns its bytes. */
-export async function download(page: Page, file: CanaryFile): Promise<Buffer> {
+/**
+ * Takes the file on the offer screen (takeButton), waits for the verified file and returns its
+ * bytes. Checks the file's card once it arrived, as a sent bundle's names the file only after
+ * Receive: its name, and with `sizeText` its size and type.
+ */
+export async function download(page: Page, file: CanaryFile, sizeText?: string): Promise<Buffer> {
   const downloading = page.waitForEvent("download", { timeout: 60_000 });
-  await page.getByRole("button", { name: "Download" }).click();
+  await takeButton(page).click();
   await expect(page.getByText("this is exactly the file that was sent")).toBeVisible({
     timeout: 60_000,
   });
+  await expect(page.getByText(file.name)).toBeVisible();
+  if (sizeText) {
+    await expect(page.getByText(sizeText, { exact: true })).toBeVisible();
+    // The file's card names its type too.
+    await expect(page.getByText(file.mime, { exact: true })).toBeVisible();
+  }
   const saved = await downloading;
   expect(downloadName(page, saved)).toBe(file.name);
   await expect(page.getByRole("heading", { name: "Download complete" })).toBeFocused();
