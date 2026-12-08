@@ -613,18 +613,18 @@ export const STATES: readonly DevState[] = [
     sender: FINGERPRINT,
   }),
   ask(4, "Fingerprint matches", {
-    view: { s: "offer", offer: FILE_OFFER },
+    view: { s: "offer", offer: SENT_OFFER },
     path: "direct",
     typed: FINGERPRINT,
     sender: FINGERPRINT,
   }),
   ask(3, "Fingerprint doesn't match", {
-    view: { s: "offer", offer: FILE_OFFER },
+    view: { s: "offer", offer: SENT_OFFER },
     path: "direct",
     typed: `X${FINGERPRINT.slice(1)}`,
     sender: FINGERPRINT,
   }),
-  ask(4, "File offered", { view: { s: "offer", offer: FILE_OFFER }, path: "direct" }),
+  ask(4, "File offered", { view: { s: "offer", offer: SENT_OFFER }, path: "direct" }),
   ask(4, "File received", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",

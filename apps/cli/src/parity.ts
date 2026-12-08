@@ -46,7 +46,7 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-754",
-    why: "fidant request saves the file without asking; the request page shows the offer and waits for the requester's Download click.",
+    why: "fidant request saves the file without asking; the request page shows the offer and waits for the requester's Receive click.",
   },
   {
     issue: "FID-759",
