@@ -20,6 +20,6 @@ Status: **shipped** (on fidant.se), **partial** (shipped in part, or on one send
 | CLI install, release and version floor | shipped | 0055, 0056, 0068, 0075, 0076, 0077, 0092, 0111, 0114 | CLI | `apps/cli/src/floor.ts`, `packages/transfer/src/cli-floor.ts`, `.github/workflows/cli-release.yml` | `cli-floor`, `version` |
 | Slack and Mattermost commands | partial | 0032, 0072, 0110 | Secrets from Slack | `apps/server/src/slack.ts`, `apps/web/src/slack/`, `packages/protocol/src/slack.ts` | `slack`, `slack-install`, `slack-post`, `chat` |
 | Leak checks and the end-to-end harness | shipped | 0001, 0027, 0037, 0049, 0051, 0071, 0079 | Free version | `apps/e2e/` | `leaks`, and every spec through its recorded traffic |
-| Hosting, release and deploys of fidant.se | shipped | 0020, 0023, 0026, 0032, 0044, 0045, 0046, 0053, 0060, 0086 | Off the box, Path to production | `apps/infra/`, `.github/workflows/release.yml`, `.github/workflows/promote.yml` | `pages` |
+| Hosting, release and deploys of fidant.se | shipped | 0020, 0023, 0026, 0032, 0044, 0045, 0046, 0053, 0060, 0086, 0091 | Off the box, Path to production | `apps/infra/`, `.github/workflows/release.yml`, `.github/workflows/promote.yml` | `pages` |
 | Pages, look and names | shipped | 0005, 0023, 0029, 0035, 0044, 0059, 0066 | Brand, Free version | `apps/web/src/landing/`, `apps/web/src/how/`, `apps/web/src/components/` | `pages`, `how`, `menu` |
 | Agent tooling | partial | 0083, 0086, 0088 | Next issue factory | `.claude/`, `AGENTS.md` | none |

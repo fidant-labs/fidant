@@ -3,17 +3,18 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
 import {
   deployBoundary,
+  deploySubject,
   euPagesBucket,
+  githubIssuer,
   imageRepository,
   releaseRoleName,
   releaseSessionSeconds,
+  releaseSubject,
   releaseWorkflow,
   signalCluster,
   signalService,
   siteDistributionId,
 } from "./config.ts";
-
-const issuer = "token.actions.githubusercontent.com";
 
 export type CiStackProps = StackProps & { release?: boolean };
 
@@ -25,7 +26,7 @@ export class CiStack extends Stack {
     });
 
     const github = new iam.OidcProviderNative(this, "GitHub", {
-      url: `https://${issuer}`,
+      url: `https://${githubIssuer}`,
       clientIds: ["sts.amazonaws.com"],
     });
 
@@ -33,9 +34,8 @@ export class CiStack extends Stack {
       roleName: "fidant-ci-deploy",
       assumedBy: new iam.WebIdentityPrincipal(github.oidcProviderArn, {
         StringEquals: {
-          [`${issuer}:aud`]: "sts.amazonaws.com",
-          // GitHub's immutable subject format: owner and repository carry their numeric IDs.
-          [`${issuer}:sub`]: "repo:fidant-labs@360211033/fidant@1468787132:environment:production",
+          [`${githubIssuer}:aud`]: "sts.amazonaws.com",
+          [`${githubIssuer}:sub`]: deploySubject,
         },
       }),
     });
@@ -58,9 +58,9 @@ export class CiStack extends Stack {
         maxSessionDuration: Duration.seconds(releaseSessionSeconds),
         assumedBy: new iam.WebIdentityPrincipal(github.oidcProviderArn, {
           StringEquals: {
-            [`${issuer}:aud`]: "sts.amazonaws.com",
-            [`${issuer}:sub`]: "repo:fidant-labs@360211033/fidant@1468787132:environment:app",
-            [`${issuer}:job_workflow_ref`]: `${releaseWorkflow}@refs/heads/main`,
+            [`${githubIssuer}:aud`]: "sts.amazonaws.com",
+            [`${githubIssuer}:sub`]: releaseSubject,
+            [`${githubIssuer}:job_workflow_ref`]: `${releaseWorkflow}@refs/heads/main`,
           },
         }),
       });
