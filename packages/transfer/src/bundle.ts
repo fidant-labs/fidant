@@ -1,6 +1,6 @@
-// A bundle: the answer to a request form of two or more fields, sent as one
-// plain transfer (docs/decisions/0109-request-bundles.md), and every send to a
-// recipient link, one item included (0111).
+// A bundle: every transfer (0112), the answer to a request form
+// (docs/decisions/0109-request-bundles.md) and every send to a recipient link
+// (0111), one item included.
 //
 // Bytes: the manifest's byte length as a u32 big-endian, the UTF-8 JSON
 // manifest [[name, type, size], ...] with one entry per field in the form's

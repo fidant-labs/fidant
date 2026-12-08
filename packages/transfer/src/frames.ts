@@ -37,7 +37,7 @@
 // FORM: in a request transfer the recipient (the requester) sends FORM after
 // CHECK, or as its first frame without the check, on every attempt, and the
 // sender waits for it before META (docs/decisions/0107-request-forms.md). A
-// plain transfer never has one.
+// transfer to a recipient link never has one.
 //
 // Padding: anyone who can see frame sizes (the network, a TURN relay) learns
 // only paddedLength(size, chunkSize) of the file, never its exact size, and

@@ -30,7 +30,7 @@ export async function runRequest(options: {
   signalingUrl: string;
   /** An existing, writable folder, as realpath gave it. */
   folder: string;
-  /** How long to wait for a file to start arriving, validated by waitMilliseconds. */
+  /** How long to wait for a sender to be accepted, validated by waitMilliseconds. */
   waitMs: number;
   /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
   upgrade?: string;

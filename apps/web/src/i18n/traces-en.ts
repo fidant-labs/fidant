@@ -388,7 +388,7 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open and the request's labels, whoever it is. Until they press Download, Show or Receive, so does every sender that connects after it. On a group request, every sender that connects learns this, each time.",
+            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open and the request's labels, whoever it is. Until they press Receive, so does every sender that connects after it. On a group request, every sender that connects learns this, each time.",
           ],
           ["", "Their theme and language choice, in the browser's local storage, until cleared."],
         ],

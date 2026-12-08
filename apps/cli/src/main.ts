@@ -181,7 +181,7 @@ Options:
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The sender's page must use the same server
-  --wait <min>         Minutes to wait for a file to start arriving (default
+  --wait <min>         Minutes to wait for a sender's offer (default
                        ${WAIT_MINUTES}; at most 35791)
 ${HELP_HELP}
 

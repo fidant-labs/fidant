@@ -163,7 +163,7 @@ export type SenderSeams = Pick<
 export const CLOSE_WAIT_MS = 1000;
 
 /**
- * What the CLI asks the shared controller for beyond the plain transfer: the safety
+ * What the CLI asks the shared controller for beyond the basic transfer: the safety
  * number, and the refusal of an outdated recipient's joiner at its join deadline, which
  * unbinds it while the menu keeps the link hosted. No "restarts": node-datachannel can't
  * restart ICE (rtc.ts), so a drop is a new attempt (0050).

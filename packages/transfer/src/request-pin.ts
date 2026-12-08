@@ -3,7 +3,7 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 // The request page's two checks on its sender's public key (decisions 0063 and 0074).
 //
 // The pin (decision 0107, amending 0084): the sender key of the pairing in which the recipient
-// first presses Download, Show or Receive is the only one the page pairs with for that request,
+// first presses Receive is the only one the page pairs with for that request,
 // across rejoins (0031) and takeovers (0033), so a key swapped at a later pairing, by a racing
 // sender or a hostile server, gets no answer. Before that every pairing's key is taken, so a submit
 // page opened and closed by mistake pins nothing. The page keeps the pin in memory only, and clears
