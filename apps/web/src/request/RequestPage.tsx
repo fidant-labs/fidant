@@ -16,8 +16,9 @@
 //   the template's fields again.
 // - Opened from a template link, /request#t=… (decision 0118), step 1 starts with the template's
 //   fields, read once at load. The fragment stays in the address, so a reload reads it again.
+//   Copy template link in step 1 copies the form's fields as such a link, only to the clipboard.
 
-import { type Field, parseTemplate } from "@fidant/transfer/form";
+import { type Field, parseTemplate, templateFragment } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
@@ -26,7 +27,7 @@ import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
-import { field, glideTo, lede, Page, Problem } from "../ui.tsx";
+import { field, glideTo, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 import { RequestLink } from "./RequestLink.tsx";
 
@@ -119,6 +120,7 @@ export function RequestPage({
   const linksHeading = useRef<HTMLHeadingElement>(null);
   const createHeading = useRef<HTMLHeadingElement>(null);
   const formHeading = useRef<HTMLHeadingElement>(null);
+  const { note, copy } = useCopyNote();
 
   const names = links.map((link) => link.name);
   const nextNumber = (group: boolean) => {
@@ -198,6 +200,12 @@ export function RequestPage({
       setCue(true);
     }
   };
+
+  // Always /request, also on /sv/be-om: prepaint.js sends a Swedish browser on with the fragment.
+  const templateFields = form ?? (draft.why === "" ? draft.fields : undefined);
+  // A function, since the prerender has no location.
+  const templateUrl = (fields: readonly Field[]) =>
+    `${location.origin}/request${templateFragment(fields)}`;
 
   const allDone = links.length > 0 && open.length === 0;
   useEffect(
@@ -296,20 +304,47 @@ export function RequestPage({
           onChange={setDraft}
           preview={preview ? preview.building : template === "invalid" ? undefined : template}
         />
-        <Button
-          type="button"
-          size="lg"
-          className="mt-6"
-          disabled={draft.why !== "" || form !== undefined}
-          aria-describedby={draft.why && !form ? `${id}-why` : undefined}
-          onClick={() => {
-            setContinued(true);
-            // The frame comes after the render that adds step 2.
-            requestAnimationFrame(() => goTo(createHeading.current));
-          }}
-        >
-          {t.send.continue}
-        </Button>
+        <div class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Button
+            type="button"
+            size="lg"
+            disabled={draft.why !== "" || form !== undefined}
+            aria-describedby={draft.why && !form ? `${id}-why` : undefined}
+            onClick={() => {
+              setContinued(true);
+              // The frame comes after the render that adds step 2.
+              requestAnimationFrame(() => goTo(createHeading.current));
+            }}
+          >
+            {t.send.continue}
+          </Button>
+          <Button
+            type="button"
+            size="lg"
+            variant="outline"
+            disabled={!templateFields}
+            aria-describedby={templateFields ? undefined : `${id}-why`}
+            onClick={() => templateFields && copy(templateUrl(templateFields))}
+          >
+            <SwapLabel
+              idle={a.form.copyTemplate}
+              active={a.form.templateNote.copied}
+              on={note === "copied"}
+            />
+          </Button>
+          <span
+            class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
+            role="status"
+          >
+            {note && a.form.templateNote[note]}
+          </span>
+        </div>
+        {/* Only when the copy failed, so the requester can copy it by hand. Text, not a link. */}
+        {note === "failed" && templateFields && (
+          <output class="mt-2 block font-mono text-[0.7rem] wrap-anywhere text-muted-foreground select-all">
+            {templateUrl(templateFields)}
+          </output>
+        )}
         {/* Always there, so a screen reader announces why Continue is off. */}
         <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
           {!form && draft.why && a.form[draft.why]}
