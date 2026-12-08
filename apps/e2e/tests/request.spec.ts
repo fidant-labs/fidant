@@ -222,7 +222,7 @@ test.describe("submitting to a request with the CLI", () => {
     await expect(result(page, MATCH)).toBeVisible();
     await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeEnabled();
 
-    const bytes = await download(page, file, undefined, false);
+    const bytes = await download(page, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
     const ended = await job.cli.exited;
@@ -302,7 +302,7 @@ test.describe("submitting to a request with the CLI", () => {
     await expect(result(page, NO_MATCH)).toBeVisible();
     await fingerprint(page).fill(fingerprintB);
     await expect(result(page, MATCH)).toBeVisible();
-    const bytes = await download(page, file, undefined, false);
+    const bytes = await download(page, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     const ended = await b.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
@@ -467,7 +467,7 @@ test("the send page submits to the Request a file page", async ({
   await expect(result(page, NO_MATCH)).toBeVisible();
   await fingerprint(page).fill(shown ?? "");
   await expect(result(page, MATCH)).toBeVisible();
-  const bytes = await download(page, file, undefined, false);
+  const bytes = await download(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(sender, "Request 1")).toBeVisible();
   await expect(page.getByRole("button", { name: "Request another file" })).toBeVisible();
@@ -1012,7 +1012,7 @@ test("the sender the requester took a file from is pinned until it waits for a n
   await chooseFor(b, label, file);
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  const bytes = await download(page, file, undefined, false);
+  const bytes = await download(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(b, "Request")).toBeVisible();
 });
@@ -1044,7 +1044,7 @@ test("a request link's own page offers one key again after Remove", async ({
   expect(await submittedFingerprint(sender)).toBe(first);
   await fingerprint(page).fill(first);
   await expect(result(page, MATCH)).toBeVisible();
-  const bytes = await download(page, file, undefined, false);
+  const bytes = await download(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 });
 

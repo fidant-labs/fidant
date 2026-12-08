@@ -1966,21 +1966,20 @@ export function ReceivePage({
                 offer={offer}
                 bare={request !== undefined}
                 head={
-                  // Every request's offer lists its form (decision 0112 point 4).
-                  request
-                    ? view.s !== "done" && (
-                        <ul class="m-0 flex list-none flex-col gap-2 p-0">
-                          {request.fields.map((f, i) => (
-                            <li key={i} class="wrap-anywhere">
-                              <span class="text-muted-foreground">
-                                {t.request.form.kinds[f.kind]}:
-                              </span>{" "}
-                              {f.label}
-                            </li>
-                          ))}
-                        </ul>
-                      )
-                    : undefined
+                  // Every request's offer lists its form (decision 0112 point 4). Once done, a
+                  // streamed answer names its file as a send does; a bundle in memory lists its items.
+                  !request || (view.s === "done" && !memory) ? undefined : view.s === "done" ? (
+                    false
+                  ) : (
+                    <ul class="m-0 flex list-none flex-col gap-2 p-0">
+                      {request.fields.map((f, i) => (
+                        <li key={i} class="wrap-anywhere">
+                          <span class="text-muted-foreground">{t.request.form.kinds[f.kind]}:</span>{" "}
+                          {f.label}
+                        </li>
+                      ))}
+                    </ul>
+                  )
                 }
               >
                 {view.s === "offer" && (

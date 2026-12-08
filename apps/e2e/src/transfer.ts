@@ -239,23 +239,15 @@ function downloadName(page: Page, saved: Download): string {
 /**
  * Takes the file on the offer screen (takeButton), waits for the verified file and returns its
  * bytes. Checks the file's card once it arrived, as a sent bundle's names the file only after
- * Receive: its name, and with `sizeText` its size and type. A request's page heads the file with
- * its field's label instead, so `named` false skips the name; the download's name is checked anyway.
+ * Receive: its name, and with `sizeText` its size and type.
  */
-export async function download(
-  page: Page,
-  file: CanaryFile,
-  sizeText?: string,
-  named = true,
-): Promise<Buffer> {
+export async function download(page: Page, file: CanaryFile, sizeText?: string): Promise<Buffer> {
   const downloading = page.waitForEvent("download", { timeout: 60_000 });
   await takeButton(page).click();
   await expect(page.getByText("this is exactly the file that was sent")).toBeVisible({
     timeout: 60_000,
   });
-  if (named) {
-    await expect(page.getByText(file.name)).toBeVisible();
-  }
+  await expect(page.getByText(file.name)).toBeVisible();
   if (sizeText) {
     await expect(page.getByText(sizeText, { exact: true })).toBeVisible();
     // The file's card names its type too.
