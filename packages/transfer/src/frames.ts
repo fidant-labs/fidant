@@ -71,7 +71,7 @@
 // first whose FORM says whether a request is a group's. A sender and recipient on different
 // versions (one on a cached old page) can't read each other's frames, so the
 // version is checked first: the two pages compare it before they connect (the
-// version marker in peer.ts), and a frame of another version still fails at
+// version marker in peer-signal.ts), and a frame of another version still fails at
 // INIT, on the recipient's side, before any key is derived, as a VersionError.
 // The recipient's page then says which page must reload; the sender sees only
 // the channel close.
@@ -85,7 +85,7 @@ import { Sha256 } from "./sha256.ts";
 
 export { hasForbiddenCharacters, MAX_FROM_LENGTH };
 
-/** Raise it for any change that breaks frames or signal payloads: peer.ts's version marker carries it. */
+/** Raise it for any change that breaks frames or signal payloads: the version marker in peer-signal.ts carries it. */
 export const FRAME_VERSION = 6;
 export const HEADER_BYTES = 10;
 export const TAG_BYTES = 16;

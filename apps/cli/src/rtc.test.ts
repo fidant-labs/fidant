@@ -8,8 +8,8 @@ import {
   createSenderPeer,
   type Peer,
   type PeerOpenInfo,
-  parseSignalPayload,
 } from "@fidant/transfer/peer";
+import { parseSignalPayload } from "@fidant/transfer/peer-signal";
 import { cleanup } from "node-datachannel";
 import { NodeRTC } from "./rtc.ts";
 
