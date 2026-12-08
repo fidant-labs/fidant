@@ -8,6 +8,7 @@ import {
   expectRecorded,
   framesOf,
   hasCliAfter,
+  needsCliAfter,
   startCli,
 } from "../src/cli.ts";
 import { canaryFile, expect, fakeSavePicker, makeName, type Observed } from "../src/fixtures.ts";
@@ -472,5 +473,87 @@ test("the CLI sends a secret text from stdin to the receive page", async ({
       // In memory only, never written to observations/; the link may appear once, on stdout.
       leaks.capture(cliOutputCaptures("cli", ended, printed));
     }
+  }
+});
+
+test("the CLI sends two files and a secret on one link", async ({
+  demo,
+  leaks,
+  canary,
+  baseURL,
+  observed,
+  recordingProxy,
+}) => {
+  // 0.11.0 sends several items on one link (0111).
+  needsCliAfter("0.10.0");
+  // Over a chunk, so the first file spans CHUNKs, and a small one.
+  const files = [
+    leaks.watch(canaryFile(canary.fork("first file"), { size: 48 * 1024 + 1 })),
+    leaks.watch(canaryFile(canary.fork("second file"), { size: 321 })),
+  ];
+  const random = canary.fork("text");
+  const text = `${base32Token(random, 40)}\n${base32Token(random, 40)} åäö €`;
+  leaks.watchContent("text", text);
+  const dir = await mkdtemp(join(tmpdir(), "fidant-cli-"));
+  let cli: Cli | undefined;
+  let printed: string | undefined;
+  try {
+    const [first, second] = files.map((file) => join(dir, file.name));
+    for (const file of files) {
+      await writeFile(join(dir, file.name), file.bytes);
+    }
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    cli = startCli(proxy.origin, proxy.cert, second ?? "", {
+      args: [first ?? "", "--secret"],
+      stdin: `${text}\n`,
+    });
+    printed = await cli.link;
+    const link = new URL(printed);
+    const secret = link.hash.slice(1);
+    expect(secret, "the link's secret").toMatch(/^[A-Za-z0-9_-]{43}$/);
+    leaks.watchKey("link secret from the CLI", secret);
+
+    // Without a folder picker, every item goes to memory: each file with its own Download.
+    const recipient = await demo.open("recipient");
+    await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
+    await takeButton(recipient).click();
+    await expect(recipient.getByText("We checked it: this is exactly what was sent.")).toBeVisible({
+      timeout: 60_000,
+    });
+    const downloads = recipient.getByRole("link", { name: "Download", exact: true });
+    await expect(downloads).toHaveCount(2);
+    const got: Record<string, string> = {};
+    for (const i of [0, 1]) {
+      const saving = recipient.waitForEvent("download");
+      await downloads.nth(i).click();
+      const saved = await saving;
+      got[saved.suggestedFilename().normalize()] = sha256Hex(await readFile(await saved.path()));
+    }
+    expect(got).toEqual(
+      Object.fromEntries(files.map((file) => [file.name, sha256Hex(file.bytes)])),
+    );
+    const shown = recipient.getByRole("region", { name: "The secret", exact: true });
+    await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
+    await expect(recipient.getByRole("button", { name: "Copy" })).toBeVisible();
+
+    const ended = await cli.exited;
+    expect(ended.code, ended.stderr).toBe(0);
+    expect(ended.stderr).toContain("Delivered");
+    // The link goes to stdout once, and nothing else does; the text goes nowhere on screen, and
+    // with a secret in the transfer the CLI shows no progress.
+    expect(ended.stdout.trim()).toBe(printed);
+    expect(ended.stderr).not.toContain(secret);
+    expect(ended.stdout).not.toContain(text);
+    expect(ended.stderr).not.toContain(text);
+    expect(ended.stderr).not.toMatch(/\d+%/);
+    expectRecorded(await observed("cli").records(), proxy.origin);
+  } finally {
+    if (cli) {
+      cli.child.kill();
+      const ended = await cli.exited;
+      // In memory only, never written to observations/; the link may appear once, on stdout.
+      leaks.capture(cliOutputCaptures("cli", ended, printed));
+    }
+    await rm(dir, { recursive: true, force: true });
   }
 });

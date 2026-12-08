@@ -32,7 +32,7 @@ export type Key =
 /** Longest name a recipient may get here, which is only shown to the sender. */
 export const MAX_NAME = 40;
 
-/** The file's META fields, which the sender's name must fit beside. */
+/** An item's META fields, which the sender's name must fit beside. */
 type FileMeta = { readonly name: string; readonly type: string; readonly size: number };
 
 export type MenuState = {
@@ -40,8 +40,8 @@ export type MenuState = {
   readonly relay: boolean;
   /** The sender's own name, checked by fromProblem; "" or absent for none. */
   readonly from?: string;
-  /** The file, to check the sender's name against while it can change. */
-  readonly file?: FileMeta;
+  /** Every item sent, to check the sender's name against while it can change. */
+  readonly files?: readonly FileMeta[];
   /** Recipients named before sending starts. */
   readonly names: readonly string[];
   /** The selected row. */
@@ -89,7 +89,7 @@ export type MenuUpdate = { state: MenuState; commands: MenuCommand[] };
 export function initialMenu(
   names: readonly string[] = [],
   relay = false,
-  sender: { from?: string; file?: FileMeta } = {},
+  sender: { from?: string; files?: readonly FileMeta[] } = {},
 ): MenuState {
   return {
     phase: "setup",
@@ -97,7 +97,7 @@ export function initialMenu(
     names,
     cursor: 0,
     ...(sender.from && { from: sender.from }),
-    ...(sender.file && { file: sender.file }),
+    ...(sender.files && { files: sender.files }),
   };
 }
 
@@ -140,7 +140,7 @@ function typing(state: MenuState, key: Key): MenuUpdate {
   if (key === "enter" && state.field === "from") {
     // Trimmed as on the send page, and refused, keeping the old name, where it refuses.
     const from = editing.trim();
-    const problem = state.file ? fromProblem(state.file, from) : undefined;
+    const problem = state.files?.map((file) => fromProblem(file, from)).find(Boolean);
     if (problem) {
       return { state: { ...rest, notice: problem }, commands: [] };
     }

@@ -19,7 +19,7 @@ export const protect = {
     ],
     [
       "The traffic gives away the file name, the exact size or a secret's length",
-      "Name, type and size travel only encrypted, in a frame of fixed size. A file is padded so its size shows only roughly, and every shared secret is padded to the same single chunk.",
+      "Name, type and size travel only encrypted, in a frame of fixed size. A file is padded so its size shows only roughly, and every shared secret sent alone is padded to the same single chunk.",
     ],
     [
       "A piece of the file is changed, dropped, repeated or reordered",

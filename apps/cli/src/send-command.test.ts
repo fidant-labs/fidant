@@ -41,7 +41,7 @@ for (const isTTY of [false, true]) {
       printed = resolve;
     });
     const code = runSend({
-      path: join(dir, "file.txt"),
+      paths: [join(dir, "file.txt")],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       waitMs: WAIT_MS,
@@ -156,7 +156,7 @@ for (const isTTY of [false, true]) {
 
 test("a declined file still says the file", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const run = await joined({ path: join(dir, "file.txt") }, false);
+  const run = await joined({ paths: [join(dir, "file.txt")] }, false);
   run.peer.onOpen?.(acceptingChannel(run.secret, ATTEMPT, 0, 0, "decline"), openInfo());
   assert.equal(await run.code, EXIT.declined);
   assert.match(run.err.text, /The recipient declined the file\.\n$/);
@@ -171,6 +171,41 @@ test("a secret nobody takes says the secret", async (t) => {
   assert.match(run.err.text, /Nobody took the secret in time\.\n$/);
   assertNoSecret(run.err.text);
 });
+
+for (const isTTY of [false, true]) {
+  test(`files with a secret show no progress, which would show its length${isTTY ? " (a terminal)" : ""}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const file = join(dir, "file.txt");
+    /** stderr once the whole bundle went out, and the run ended unreceipted. */
+    const sent = async (input: SenderInput) => {
+      const run = await joined(input, isTTY);
+      const channel = acceptingChannel(run.secret, ATTEMPT, 1);
+      let frames = 0;
+      const send = channel.send.bind(channel) as (data: Uint8Array) => void;
+      Object.assign(channel, {
+        send(data: Uint8Array) {
+          frames += 1;
+          send(data);
+        },
+      });
+      run.peer.onOpen?.(channel, openInfo());
+      // INIT, META, one CHUNK and END, then time for the progress the CHUNK would make.
+      const settled = performance.now() + 200;
+      while (frames < 4 || (performance.now() < settled && !run.err.text.includes("Sent"))) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      run.peer.onClose?.("channel-closed");
+      t.mock.timers.tick(WAIT_MS);
+      await run.code;
+      return run.err.text;
+    };
+    assert.match(await sent({ paths: [file, file] }), /Sent \d/, "files alone show progress");
+    const err = await sent({ paths: [file, file], text: SECRET });
+    assertNoSecret(err);
+    assert.doesNotMatch(err, /\d+%|\/s/, "no percentage and no speed");
+    assert.match(err, /Nobody took the transfer in time\.\n$/);
+  });
+}
 
 test("each ending without the menu has its own exit code (0057)", () => {
   const codes: Record<SendOutcome, number> = {
@@ -192,7 +227,7 @@ test("each ending without the menu has its own exit code (0057)", () => {
 
 test("a recipient page on an older frame version exits 21 and asks them to reload", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const run = await joined({ path: join(dir, "file.txt") }, false);
+  const run = await joined({ paths: [join(dir, "file.txt")] }, false);
   run.peer.onClose?.("peer-outdated", "", undefined);
   assert.equal(await run.code, EXIT.failed);
   assert.match(run.err.text, /The recipient's page is older; they should reload it\.\n$/);
@@ -201,7 +236,7 @@ test("a recipient page on an older frame version exits 21 and asks them to reloa
 
 test("a CLI older than the recipient's page exits 21 and names its upgrade", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const run = await joined({ path: join(dir, "file.txt") }, false, upgradeHow("brew"));
+  const run = await joined({ paths: [join(dir, "file.txt")] }, false, upgradeHow("brew"));
   run.peer.onClose?.("outdated", "", undefined);
   assert.equal(await run.code, EXIT.failed);
   assert.ok(
@@ -214,7 +249,7 @@ test("a CLI older than the recipient's page exits 21 and names its upgrade", asy
 
 test("without an upgrade given, the hint is for how this copy was installed (a checkout here)", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const run = await joined({ path: join(dir, "file.txt") }, false);
+  const run = await joined({ paths: [join(dir, "file.txt")] }, false);
   run.peer.onClose?.("outdated", "", undefined);
   assert.equal(await run.code, EXIT.failed);
   assert.ok(
@@ -306,7 +341,7 @@ function assertNoLinks(err: string, links: string[]) {
 for (const isTTY of [false, true]) {
   test(`--to names print one name<TAB>link line each, in order, and end one by one${isTTY ? " (a terminal)" : ""}`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    const run = await named({ path: join(dir, "file.txt") }, ["Anna", "Build box"], isTTY);
+    const run = await named({ paths: [join(dir, "file.txt")] }, ["Anna", "Build box"], isTTY);
     assert.equal(run.out.length, 2, "one line per name, before anyone joins");
     assert.match(run.out[0] as string, /^Anna\thttps:\/\/fidant\.test\/\S+#\S+$/);
     assert.match(run.out[1] as string, /^Build box\thttps:\/\/fidant\.test\/\S+#\S+$/);
@@ -340,7 +375,7 @@ for (const isTTY of [false, true]) {
 test("a frame version mismatch ends a named recipient with the menu's words after its name", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const run = await named(
-    { path: join(dir, "file.txt") },
+    { paths: [join(dir, "file.txt")] },
     ["Anna", "Bo"],
     false,
     upgradeHow("brew"),
@@ -362,7 +397,7 @@ test("a frame version mismatch ends a named recipient with the menu's words afte
 
 test("one --to name prints one name<TAB>link line and ends with its own code", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const run = await named({ path: join(dir, "file.txt") }, ["Anna"], false);
+  const run = await named({ paths: [join(dir, "file.txt")] }, ["Anna"], false);
   assert.equal(run.out.length, 1);
   assert.ok((run.out[0] as string).startsWith("Anna\thttps://fidant.test/"));
   t.mock.timers.tick(WAIT_MS);
@@ -408,7 +443,7 @@ async function linkedWith(events: Pick<NodeJS.Process, "on" | "once" | "off">) {
     printed = resolve;
   });
   const code = runSend({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -460,7 +495,7 @@ test("a signal before the link is out exits 128+N with no link", async () => {
   const out: string[] = [];
   let err = "";
   const code = runSend({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -490,7 +525,7 @@ test("a file that can't be opened exits 1 and says why, with nothing on stdout",
   const out: string[] = [];
   let err = "";
   const code = await runSend({
-    path: join(dir, "missing.txt"),
+    paths: [join(dir, "missing.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -533,7 +568,7 @@ test("a signal with several --to names closes the socket and exits 128+N with no
     printed = resolve;
   });
   const code = runSend({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -604,7 +639,7 @@ async function keyed(names: string[], rawFails = false) {
     printed = resolve;
   });
   const code = runSend({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -819,7 +854,7 @@ test("keys without --to names leave stdin untouched, and so does a run without k
   });
   const stdinListeners = process.stdin.listenerCount("data");
   const code = runSend({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -843,7 +878,7 @@ test("keys without --to names leave stdin untouched, and so does a run without k
   assert.ok(!err.includes("press +"));
   assert.equal(process.stdin.listenerCount("data"), stdinListeners);
 
-  const run = await named({ path: join(dir, "file.txt") }, ["Anna"], true);
+  const run = await named({ paths: [join(dir, "file.txt")] }, ["Anna"], true);
   assert.equal(process.stdin.listenerCount("data"), stdinListeners, "process.stdin is never read");
   assert.equal(run.err.text, "Send this link to the recipient. Waiting for them to open it…\n");
   t.mock.timers.tick(WAIT_MS);
@@ -864,7 +899,7 @@ async function submitting(t: import("node:test").TestContext, input?: SenderInpu
     connected = resolve;
   });
   const code = runSend({
-    ...(input ?? { path: join(dir, "file.txt") }),
+    ...(input ?? { paths: [join(dir, "file.txt")] }),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,

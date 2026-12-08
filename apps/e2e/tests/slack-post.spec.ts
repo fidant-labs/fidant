@@ -328,10 +328,11 @@ test("sv: a secret and then a file share the command's five posts, and the cards
     links.push(await create(page, "sv", leaks, label, true));
     await post(page, "sv", label);
   }
-  // Removing everyone unlocks step 1, so a file can replace the secret.
+  // Removing everyone unlocks step 1, so the secret can make way for a file.
   for (const label of first) {
     await page.getByRole("button", { name: words.removeChannel(label), exact: true }).click();
   }
+  await page.getByRole("button", { name: "Ta bort hemligheten", exact: true }).click();
   await fillAndContinue(page, "sv", "file", leaks, canary.fork("file"));
   for (const label of ["#general", "#general (2)"]) {
     links.push(await create(page, "sv", leaks, label, true));

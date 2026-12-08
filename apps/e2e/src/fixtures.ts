@@ -888,6 +888,42 @@ export function fakeSavePicker() {
   };
 }
 
+/**
+ * Runs in the recipient page through addInitScript, so it may use nothing from this module. A
+ * folder picker that picks `globalThis.folder`, an object of file name to the bytes written to it,
+ * which a test may fill before the pick so that a name is taken. Its files take every write.
+ */
+export function fakeFolderPicker() {
+  const g = globalThis as { folder?: Record<string, number[]>; showDirectoryPicker?: unknown };
+  g.folder = {};
+  g.showDirectoryPicker = async () => ({
+    getFileHandle: async (name: string, options?: { create?: boolean }) => {
+      const folder = g.folder ?? {};
+      if (!(name in folder)) {
+        if (!options?.create) {
+          throw new DOMException("No such file.", "NotFoundError");
+        }
+        folder[name] = [];
+      }
+      return {
+        createWritable: async () => ({
+          write: async (data: Uint8Array) => {
+            const bytes = folder[name] ?? [];
+            for (const byte of data) {
+              bytes.push(byte);
+            }
+          },
+          close: async () => {},
+          abort: async () => {},
+        }),
+        remove: async () => {
+          delete folder[name];
+        },
+      };
+    },
+  });
+}
+
 /** Lets `context`'s pages at `origin` read and write the clipboard, with the permissions each engine has. Playwright's Firefox needs none. */
 export async function allowClipboard(context: BrowserContext, origin: string): Promise<void> {
   const permissions: Record<string, string[]> = {
