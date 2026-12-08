@@ -36,7 +36,7 @@ import { LinkSteps as Steps } from "../components/LinkSteps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { formatProgress } from "../lib/format.ts";
-import { Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
+import { CheckNumber, Icon, PathNote, SwapLabel, useCopyNote } from "../ui.tsx";
 
 const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
@@ -311,14 +311,29 @@ function RecipientRow({
           <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere">{name}</p>
           {/* Always under the name, so the card keeps its shape. Not for a link that must not be
               passed on: one the server may still email, one whose email binding died, a locked one.
-              An answered request shows its key fingerprint there instead. */}
+              An answered request shows its key fingerprint there instead, and the connection's
+              safety number when the requester compares it (0120 point 4). */}
           {answers ? (
-            <p class="mt-1 mb-0 text-[0.85rem] text-muted-foreground">
-              {t.send.submit.fingerprint}{" "}
-              <span class="font-mono text-foreground select-all wrap-anywhere">{fingerprint}</span>
-              <br />
-              {t.send.submit.fingerprintHint}
-            </p>
+            <>
+              <p class="mt-1 mb-0 text-[0.85rem] text-muted-foreground">
+                {t.send.submit.fingerprint}{" "}
+                <span class="font-mono text-foreground select-all wrap-anywhere">
+                  {fingerprint}
+                </span>
+                <br />
+                {t.send.submit.fingerprintHint}
+              </p>
+              {check && (
+                <p class="mt-2 mb-0 text-[0.85rem] text-muted-foreground">{t.send.submit.number}</p>
+              )}
+              {/* Always there, so the number is heard when it arrives. */}
+              <CheckNumber number={check?.number} />
+              {check && (
+                <p class="mt-0.5 mb-0 text-[0.85rem] text-muted-foreground">
+                  {t.send.submit.numberHint}
+                </p>
+              )}
+            </>
           ) : (
             !unmarked(recipient) &&
             !unbound &&

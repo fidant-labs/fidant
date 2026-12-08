@@ -323,6 +323,8 @@ export const transfer = {
     submit: {
       fingerprint: "Key fingerprint:",
       fingerprintHint: "If they want to check that it's you, give them this.",
+      number: "Safety number:",
+      numberHint: "They should see the same number on their screen.",
     },
     emailChoice: "Email the link for me (less private)",
     emailMore: "What emailing a link means",
