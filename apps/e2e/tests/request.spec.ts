@@ -1770,3 +1770,22 @@ test("Copy template link copies step 1's fields as a link that opens them again"
   await expect(colleague.getByRole("group", { name: "Text", exact: true })).toHaveCount(1);
   await expect(colleague.getByLabel("Label", { exact: true })).toHaveValue(label);
 });
+
+test("a failed Copy template link keeps the link on the page after the note clears", async ({
+  actor,
+}) => {
+  const { page } = await actor("recipient");
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("denied")) },
+    });
+  });
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", "Phone number");
+  await page.getByRole("button", { name: "Copy template link" }).click();
+  const link = page.locator("output", { hasText: "/request#t=" });
+  await expect(link).toBeVisible();
+  await page.clock.runFor(5000);
+  await expect(link).toBeVisible();
+});

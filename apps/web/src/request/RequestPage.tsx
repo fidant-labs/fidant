@@ -16,7 +16,8 @@
 //   the template's fields again.
 // - Opened from a template link, /request#t=… (decision 0118), step 1 starts with the template's
 //   fields, read once at load. The fragment stays in the address, so a reload reads it again.
-//   Copy template link in step 1 copies the form's fields as such a link, only to the clipboard.
+//   Copy template link in step 1 copies the form's fields as such a link to the clipboard, and
+//   shows it on the page when the clipboard refuses.
 
 import { type Field, parseTemplate, templateFragment } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
@@ -121,6 +122,13 @@ export function RequestPage({
   const createHeading = useRef<HTMLHeadingElement>(null);
   const formHeading = useRef<HTMLHeadingElement>(null);
   const { note, copy } = useCopyNote();
+  // The note clears after 4 s; the fallback link stays until a copy works.
+  const [copyFailed, setCopyFailed] = useState(false);
+  useEffect(() => {
+    if (note) {
+      setCopyFailed(note === "failed");
+    }
+  }, [note]);
 
   const names = links.map((link) => link.name);
   const nextNumber = (group: boolean) => {
@@ -201,9 +209,9 @@ export function RequestPage({
     }
   };
 
-  // Always /request, also on /sv/be-om: prepaint.js sends a Swedish browser on with the fragment.
   const templateFields = form ?? (draft.why === "" ? draft.fields : undefined);
-  // A function, since the prerender has no location.
+  // A function, since the prerender has no location. Always /request, also on /sv/be-om:
+  // prepaint.js sends a Swedish browser on with the fragment.
   const templateUrl = (fields: readonly Field[]) =>
     `${location.origin}/request${templateFragment(fields)}`;
 
@@ -339,8 +347,8 @@ export function RequestPage({
             {note && a.form.templateNote[note]}
           </span>
         </div>
-        {/* Only when the copy failed, so the requester can copy it by hand. Text, not a link. */}
-        {note === "failed" && templateFields && (
+        {/* Once a copy has failed, so the requester can copy it by hand. Text, not a link. */}
+        {copyFailed && templateFields && (
           <output class="mt-2 block font-mono text-[0.7rem] wrap-anywhere text-muted-foreground select-all">
             {templateUrl(templateFields)}
           </output>
