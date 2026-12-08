@@ -698,7 +698,7 @@ export const transfer = {
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
-      /** Step 2's heading until Create link makes the link. */
+      /** Step 2's heading: who submits, the name, and Continue, which makes the link. */
       createHeading: "Create the link",
       /** The request's name, which stays on this page (FID-775). */
       name: "Name",
@@ -721,7 +721,6 @@ export const transfer = {
       moveUp: (n: number) => `Move up, field ${n}`,
       moveDown: (n: number) => `Move down, field ${n}`,
       full: "A request asks for up to 10 fields.",
-      create: "Create link",
       needField: "Add a field to create the link.",
       needLabel: "Give the field a label to create the link.",
       /** Who submits (decision 0108). */

@@ -1,9 +1,9 @@
 // Step 1 of the Request a file page (decision 0107): the form the request asks for, made of labelled
 // fields. Two large + buttons add a File or a Text field; each needs a label and can be removed. The
 // page gets the fields, in the order shown, and why they can't go yet; its step 2 picks who submits,
-// One person or A group (decision 0108), and holds Create link. From then on the form is locked and
+// One person or A group (decision 0108), and its Continue makes the link. From then on the form is locked and
 // shown as a list. The arrow buttons reorder the fields. The + buttons turn off at MAX_FIELDS fields.
-// A group takes text fields only, so it offers only + Text, and Create link stays off while a file
+// A group takes text fields only, so it offers only + Text, and step 2's Continue stays off while a file
 // field is in it.
 
 import {
@@ -38,7 +38,7 @@ export type BuilderPreview = {
   group?: boolean;
 };
 
-/** The fields as they would go, and why Create link can't make them a request yet, or "". */
+/** The fields as they would go, and why step 2's Continue can't make them a request yet, or "". */
 export type Draft = { fields: Field[]; why: "" | "needField" | "groupFile" | "needLabel" };
 
 export function FormBuilder({

@@ -702,7 +702,7 @@ export const en = {
             id: "make",
             heading: "Make a request link",
             body: [
-              "Open Request a file. Add what you ask for, up to 10 files and texts, and give each a label the sender will see. Create link makes the request link, and the page waits on it.",
+              "Open Request a file. Add what you ask for, up to 10 files and texts, and give each a label the sender will see, then press Continue. In the next step, pick who submits and, if you like, a name only you see; Continue makes the request link, and the page waits on it.",
               "The part after the # sign holds only a public key, so the request link holds no secret.",
             ],
           },
@@ -734,7 +734,7 @@ export const en = {
             id: "group",
             heading: "Collect from a group",
             body: [
-              "To collect texts from many people with one link, such as a lunch order, pick A group before Create link. A group request asks for texts only.",
+              "To collect texts from many people with one link, such as a lunch order, pick A group under Who submits before you make the link. A group request asks for texts only.",
               "Anyone with the link can submit, as often as they like. The page takes each submission without your click and lists it with the sender's name, which isn't verified. There is no key fingerprint to check.",
               "Keep the tab open while you collect. The request ends, and the link stops working, when you press Stop collecting, when it has 100 submissions or when you close the tab.",
             ],

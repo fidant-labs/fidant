@@ -659,7 +659,6 @@ export const transfer: TransferText = {
       moveUp: (n: number) => `Flytta upp, fält ${n}`,
       moveDown: (n: number) => `Flytta ner, fält ${n}`,
       full: "En förfrågan kan be om högst 10 fält.",
-      create: "Skapa länk",
       needField: "Lägg till ett fält för att skapa länken.",
       needLabel: "Ge fältet en etikett för att skapa länken.",
       /** Who submits (decision 0108). */

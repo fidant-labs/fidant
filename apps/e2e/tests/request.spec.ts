@@ -99,13 +99,13 @@ async function addField(
   await page.getByLabel("Label", { exact: true }).nth(index).fill(label);
 }
 
-/** Clicks Continue and Create link on /request, for a group if `group`, and returns the link once the page waits for a sender. */
+/** Clicks step 1's and step 2's Continue on /request, for a group if `group`, and returns the link once the page waits for a sender. */
 async function createLink(page: Page, group = false): Promise<string> {
   await page.getByRole("button", { name: "Continue" }).click();
   if (group) {
     await page.getByRole("radio", { name: "A group" }).check();
   }
-  await page.getByRole("button", { name: "Create link" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
   const shown = page.getByRole("status", { name: "Your request link" });
   await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
   await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
@@ -1251,10 +1251,10 @@ async function waitOut(pages: Page[], shown: Locator): Promise<void> {
 harness("a group request's form takes text fields only", async ({ actor }) => {
   const { page } = await actor("recipient");
   await page.goto("/request");
-  // A file field added for one person keeps Create link off once the request is a group's.
+  // A file field added for one person keeps step 2's Continue off once the request is a group's.
   await addField(page, "file", "Signed contract");
   await page.getByRole("button", { name: "Continue" }).click();
-  const create = page.getByRole("button", { name: "Create link" });
+  const create = page.getByRole("button", { name: "Continue" });
   await expect(create).toBeEnabled();
   await page.getByRole("radio", { name: "A group" }).check();
   await expect(create).toBeDisabled();
@@ -1294,7 +1294,7 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await fits(page, "/sv/be-om with a field");
   await page.getByRole("button", { name: "Fortsätt" }).click();
   await fits(page, "/sv/be-om at Skapa länken");
-  await page.getByRole("button", { name: "Skapa länk" }).click();
+  await page.getByRole("button", { name: "Fortsätt" }).click();
   const shown = page.getByRole("status", { name: "Din förfrågningslänk" });
   await expect(shown).toHaveText(/\/s\//);
   // Two steps (FID-775): the link is step 3, and its card holds the wait and what arrives.

@@ -1,13 +1,15 @@
-// The Request a file page (decisions 0063 and 0074): it makes a request, shows its link, and waits
-// on it for a sender with the receive page, which it holds in its own column.
+// The Request a file page (decisions 0063 and 0074), in the send page's three steps (FID-775): it
+// makes a request, shows its link in a card, and waits on it for a sender with the receive page,
+// which it holds in that card.
 //
-// - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Create link
-//   locks it and makes the request, so never during prerender: a fresh link ID and a
+// - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Step 2 picks
+//   who submits and a name that never leaves the page (Person n or Group n when left empty); its
+//   Continue locks both and makes the request, so never during prerender: a fresh link ID and a
 //   non-extractable ECDH key pair, whose public key is the link's fragment. The link holds no
 //   secret, and the fields aren't in it: they stay with the request. It lives only in this tab's
 //   memory, so closing or reloading the tab ends it, and the page asks before the tab goes while
 //   the request is unused.
-// - The link shows as text with a Copy button, not as a link: following it would leave this page
+// - Step 3's card shows the link as text with a Copy button, not as a link: following it would leave this page
 //   and lose the request.
 // - The page owns the pin (@fidant/transfer/request-pin, decision 0107): the sender key of the pairing in
 //   which the recipient first presses Download, Show or Receive is the only one it pairs with from
@@ -112,7 +114,7 @@ export function RequestPage({
   const id = useId();
   // Counts requests, so a new one remounts the receive page and a late one is dropped.
   const [count, setCount] = useState(0);
-  // The form, from Create link on; the request follows once its keys are made.
+  // The form, from step 2's Continue on; the request follows once its keys are made.
   const [form, setForm] = useState<Form | undefined>(undefined);
   // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
   const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
@@ -184,7 +186,7 @@ export function RequestPage({
     );
   };
 
-  // A dev panel state from step 1 or 2 has no receive view: once Create link is pressed there, the
+  // A dev panel state from step 1 or 2 has no receive view: once step 2's Continue is pressed there, the
   // receive page waits, as live.
   const receivePreview = useMemo(
     () =>
@@ -287,13 +289,16 @@ export function RequestPage({
     setStatus("idle");
     setCount((n) => n + 1);
   };
-  // The button that was pressed is gone: Create link moves focus to the link's heading, and
-  // Request another file to the new form's.
+  // The button that was pressed is gone: step 2's Continue, which makes the link, moves focus to
+  // step 3's heading and glides there, and Request another file to the new form's.
   useEffect(() => {
     const heading = made ? linkHeading.current : count > 0 ? formHeading.current : null;
     if (heading && !preview) {
+      if (made && heading.parentElement) {
+        glideTo(heading.parentElement);
+      }
       heading.tabIndex = -1;
-      heading.focus();
+      heading.focus({ preventScroll: made !== undefined });
     }
   }, [made, count]);
 
@@ -444,9 +449,9 @@ export function RequestPage({
             aria-describedby={draft.why ? `${id}-create-why` : undefined}
             onClick={() => draft.why === "" && create(draft.fields, pick)}
           >
-            {a.form.create}
+            {t.send.continue}
           </Button>
-          {/* Always there, so a screen reader announces why Create link turned off, as when A group is picked with a file field in the form. */}
+          {/* Always there, so a screen reader announces why step 2's Continue turned off, as when A group is picked with a file field in the form. */}
           <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
             {draft.why && a.form[draft.why]}
           </p>
