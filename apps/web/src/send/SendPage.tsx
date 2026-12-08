@@ -175,7 +175,7 @@ export type SendPreview = {
 };
 
 export function SendPage({
-  secret = false,
+  secret,
   chat,
   post,
   onStatus,
@@ -186,7 +186,7 @@ export function SendPage({
   request,
 }: {
   /** The address has `#secret` (0110): while nothing is added, the secret box shows and takes focus. */
-  secret?: boolean;
+  secret?: object | undefined;
   /**
    * Request mode, on a request link's own page (/s/<link ID>): that link's path and fragment. The
    * page then hosts it alone as soon as it opens, with no recipients, link kinds or relay box, and
@@ -230,7 +230,7 @@ export function SendPage({
   // A form of several fields, filled with FormFill and sent as one bundle (decision 0109).
   const several = form && form.length > 1 && form.length <= MAX_FIELDS ? form : undefined;
   // The secret box shows: the item is a secret, or will be once typed.
-  const [secretOpen, setSecretOpen] = useState(secret);
+  const [secretOpen, setSecretOpen] = useState(!!secret);
   const text = submitting ? asked?.kind === "text" : secretOpen;
   const textRef = useRef(text);
   textRef.current = text;
@@ -590,6 +590,10 @@ export function SendPage({
     if (fits && chosen && !submitting) {
       // One item at a time: the file replaces a secret.
       closeSecret();
+    }
+    if (!fits && secretOpen) {
+      // A refused file replaces nothing: the secret in the box stays the item.
+      return false;
     }
     prepare(fits ? chosen : undefined);
     setCue(fits && chosen ? { kind: "file", name: chosen.name, size: chosen.size } : null);
@@ -1001,11 +1005,19 @@ export function SendPage({
     submitting &&
     (sender.recipients[0]?.error === SENDER_OUTDATED || (form !== undefined && !asked && !several));
   // `#secret` in the address (a Slack reply or a link within the app) opens the box and focuses it,
-  // unless something is added already. After App has moved focus to the page's heading, as takeFocus.
+  // unless links exist already. After App has moved focus to the page's heading, as takeFocus.
   useEffect(() => {
-    if (secret && !fileRef.current && senderRef.current.recipients.length === 0) {
-      setSecretOpen(true);
-      requestAnimationFrame(() => setTimeout(() => document.getElementById(id("text"))?.focus()));
+    if (secret && senderRef.current.recipients.length === 0) {
+      // Each navigation to the anchor opens the box, replacing a file as Add secret does.
+      openSecret();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => document.getElementById(id("text"))?.focus());
+      });
+      return () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(timer);
+      };
     }
   }, [secret]);
   const delivered = sender.recipients.filter((r) => r.status === "delivered").length;

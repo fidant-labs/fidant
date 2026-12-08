@@ -145,7 +145,7 @@ export function slackAnswer(
   );
   const address = `${origin}/send`;
   // The item and the marker stay in the fragment, which never reaches the CDN or the server (0110 point 3).
-  const link = `<${address}#${page.item}&chat.${target}|${address}>`;
+  const link = `<${address}#${page.item}.chat.${target}|${address}>`;
   return {
     status: 200,
     json: JSON.stringify({

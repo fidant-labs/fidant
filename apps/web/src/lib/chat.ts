@@ -4,11 +4,11 @@ export function chatMarker(hash: string): string {
 }
 
 /**
- * A send page's fragment (decision 0110): `#file` or `#secret`, the item it opens with, then `&` and
+ * A send page's fragment (decision 0110): `#file` or `#secret`, the item it opens with, then `.` and
  * a `#chat` marker without its `#`; or a marker alone. `chat` is the marker, as chatMarker gives it.
  */
 export function sendFragment(hash: string): { item: "file" | "secret" | undefined; chat: string } {
-  const match = /^#(file|secret)(?:&(.*))?$/s.exec(hash);
+  const match = /^#(file|secret)(?:\.(.*))?$/s.exec(hash);
   if (!match) {
     return { item: undefined, chat: chatMarker(hash) };
   }

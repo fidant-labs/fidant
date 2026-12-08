@@ -219,6 +219,36 @@ test("the send page holds a file or a secret, one at a time, with Add file and A
   await expect(secret).toBeFocused();
   await expect(secret).toHaveValue("");
   await expect(fileRow).toHaveCount(0);
+  // A refused file replaces nothing: the secret stays, and so does Continue.
+  await secret.fill("a secret that stays");
+  await addFile.setInputFiles({
+    name: `${"a".repeat(5000)}.txt`,
+    mimeType: "text/plain",
+    buffer: Buffer.from("x"),
+  });
+  await expect(page.locator("[id$='file-error']")).toBeVisible();
+  await expect(secret).toHaveValue("a secret that stays");
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  // Back or Forward to an address with #secret never opens the box over a picked file: only a
+  // followed link or a load does.
+  await secret.fill("");
+  await page.getByRole("banner").getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page).toHaveURL(/\/send$/);
+  await addFile.setInputFiles({ name: file, mimeType: "text/plain", buffer: Buffer.from("x") });
+  await expect(fileRow).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/send#secret$/);
+  await expect(secret).toHaveCount(0);
+  await expect(fileRow).toBeVisible();
+  await page.locator("footer").getByRole("link", { name: "How it works" }).first().click();
+  await expect(page).toHaveURL(/\/how/);
+  await page.goBack();
+  await expect(secret).toHaveCount(0);
+  await expect(fileRow).toBeVisible();
+  // The footer's Share a secret link opens the box again, replacing the file (each click is a new place).
+  await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
+  await expect(secret).toBeFocused();
+  await addSecret.click();
   await expect(page).toHaveTitle("Send a file or secret – Fidant");
   await expect(barText(page, "Step 1 of 3: Send a file or secret")).toBeInViewport();
   await page.setViewportSize({ width: 360, height: 1600 });

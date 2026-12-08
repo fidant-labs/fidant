@@ -24,14 +24,14 @@ test("anything else is no marker", () => {
   }
 });
 
-test("a send fragment names the item before & and hands the rest on as the marker", () => {
+test("a send fragment names the item before . and hands the rest on as the marker", () => {
   for (const [hash, item, chat] of [
     ["#secret", "secret", ""],
     ["#file", "file", ""],
-    ["#secret&chat.2.a.b", "secret", "#chat.2.a.b"],
-    ["#file&chat", "file", "#chat"],
-    ["#file&chatty", "file", ""],
-    ["#secret&", "secret", ""],
+    ["#secret.chat.2.a.b", "secret", "#chat.2.a.b"],
+    ["#file.chat", "file", "#chat"],
+    ["#file.chatty", "file", ""],
+    ["#secret.", "secret", ""],
     ["#chat.x", undefined, "#chat.x"],
     ["#secrets", undefined, ""],
     ["#Secret", undefined, ""],

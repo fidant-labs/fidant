@@ -66,8 +66,8 @@ const WORDS = {
 type Lang = keyof typeof WORDS;
 type Mode = "file" | "secret";
 
-/** A send page's fragment (decision 0110): the item, then `&` and the marker without its `#`. */
-const sendHash = (mode: Mode, marker: string) => `#${mode}${marker ? `&${marker.slice(1)}` : ""}`;
+/** A send page's fragment (decision 0110): the item, then `.` and the marker without its `#`. */
+const sendHash = (mode: Mode, marker: string) => `#${mode}${marker ? `.${marker.slice(1)}` : ""}`;
 
 const testKey = createPrivateKey({
   key: Buffer.from(testTargetKey, "base64"),
@@ -287,8 +287,8 @@ for (const { lang, mode, sends, name } of [
     const words = WORDS[lang];
     const opened = await command(request, name);
     const hash = new URL(opened, "https://x").hash;
-    expect(hash.startsWith(`#${mode}&chat.`)).toBe(true);
-    leaks.watchText("chat target", hash.slice(`#${mode}&chat.`.length));
+    expect(hash.startsWith(`#${mode}.chat.`)).toBe(true);
+    leaks.watchText("chat target", hash.slice(`#${mode}.chat.`.length));
     const { page, posts } = await openSender(actor, lang, opened);
     await expect(page).toHaveURL((url) => url.pathname === words.path && url.hash === hash);
     // #secret opens the page with the secret box focused, #file with none.

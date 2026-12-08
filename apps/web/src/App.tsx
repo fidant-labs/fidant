@@ -376,13 +376,16 @@ export function App({
   }, [lang]);
   useLayoutEffect(() => {
     // Back or forward to an entry made before a language switch shows the page in the current language.
-    const onPop = () => {
+    const onPop = (event: PopStateEvent) => {
       const current = localizedPath(location.pathname, lang);
       if (current !== location.pathname) {
         history.replaceState(history.state, "", current + location.search + location.hash);
       }
       // The page shown stays until the next one's code loads, or the address loads in full or is restored; the last move wins.
-      const next = where();
+      // Back or Forward (a trusted event; `navigate` dispatches an untrusted one for a link) never
+      // opens the secret box, so a file picked since stays (0110).
+      const at = where();
+      const next = event.isTrusted && routeOf(at.path) === "send" ? { ...at, hash: "" } : at;
       const pop = ++pops.current;
       loadRoute(routeOf(next.path), lang, next.path).then(
         () => pop === pops.current && setPlace(next),
@@ -506,7 +509,7 @@ export function App({
           {secure && kept.current.has("send") && Send && (
             <div hidden={route !== "send"} inert={prerender !== undefined}>
               <Send
-                secret={place.hash === "#secret"}
+                secret={place.hash === "#secret" ? place : undefined}
                 chat={chat}
                 post={post}
                 onStatus={setSendReport}

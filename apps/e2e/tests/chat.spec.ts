@@ -49,8 +49,8 @@ type Lang = keyof typeof WORDS;
 type Mode = "file" | "secret";
 const other = (mode: Mode): Mode => (mode === "file" ? "secret" : "file");
 
-/** A send page's fragment (decision 0110): the item, then `&` and the marker without its `#`. */
-const sendHash = (mode: Mode, marker: string) => `#${mode}${marker ? `&${marker.slice(1)}` : ""}`;
+/** A send page's fragment (decision 0110): the item, then `.` and the marker without its `#`. */
+const sendHash = (mode: Mode, marker: string) => `#${mode}${marker ? `.${marker.slice(1)}` : ""}`;
 
 /** A target as long as a real one would be, watched, so the scan proves none of it leaves the browser. */
 function makeTarget(leaks: Leaks, canary: SeededRandom): string {
@@ -252,7 +252,7 @@ test("the marker counts only when a send page loads with it, and holds after the
   await expect(fromHow.getByRole("radio", { name: words.kinds.plain, exact: true })).toBeChecked();
 
   const { page: back } = await actor("back");
-  await back.goto("/send#secret&chat");
+  await back.goto("/send#secret.chat");
   await header(back, "How it works").click();
   await shown(back);
   await header(back, "Send").click();
