@@ -490,7 +490,7 @@ export function attachSignaling(
         relay(socket, peer, message.link, message.data);
         return;
       case "refuse":
-        refuse(socket, peer, message.link, message.attempt, message.reason);
+        refuse(socket, message.link, message.attempt, message.reason);
         return;
       case "path":
         reportPath(socket, peer, message.link, message.path);
@@ -935,13 +935,7 @@ export function attachSignaling(
     }
   }
 
-  function refuse(
-    socket: WebSocket,
-    peer: Peer,
-    link: string,
-    attempt: string,
-    reason: RefuseReason,
-  ): void {
+  function refuse(socket: WebSocket, link: string, attempt: string, reason: RefuseReason): void {
     const key = ownKey(socket, link);
     if (key === undefined) {
       error(socket, "not-on-link");
