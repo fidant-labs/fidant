@@ -176,6 +176,7 @@ import {
   takesRefusal,
 } from "@fidant/transfer/receive-guards";
 import { deriveRequestSecret, parseJobKey } from "@fidant/transfer/request";
+import type { RecipientStatus } from "@fidant/transfer/sender-state";
 import {
   connectSignaling,
   retryDelay,
@@ -188,6 +189,7 @@ import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/
 import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { LinkSteps } from "../components/LinkSteps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
@@ -2040,8 +2042,33 @@ export function ReceivePage({
       break;
     }
   }
+  // On a request's card, the send card's step bar (FID-775): where this request is on its way to done.
+  const linkStatus: RecipientStatus =
+    view.s === "connecting"
+      ? view.waiting
+        ? "waiting"
+        : "connecting"
+      : view.s === "verify" || view.s === "check"
+        ? "connecting"
+        : view.s === "offer"
+          ? "offered"
+          : view.s === "receiving"
+            ? "receiving"
+            : view.s === "done"
+              ? "delivered"
+              : view.s === "declined"
+                ? "declined"
+                : "failed";
   const content = (
     <>
+      {request && (
+        <LinkSteps
+          status={linkStatus}
+          check={false}
+          sent={view.s === "receiving" && view.offer.size > 0 ? view.bytes / view.offer.size : 0}
+          stopped={view.s === "declined" ? "opened" : undefined}
+        />
+      )}
       {/* A new key per step makes its heading a new node, so moving focus there is announced. */}
       <div ref={root} class="contents">
         <Fragment key={view.s}>{body}</Fragment>
