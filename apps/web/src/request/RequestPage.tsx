@@ -9,6 +9,8 @@
 //   Each request lives only in this tab's memory, so closing or reloading the tab ends it, and the
 //   page asks before the tab goes while any link is not done: unused, or a group's still
 //   collecting.
+// - Remove on a card drops that link, as on the send page. The form stays locked, even once no
+//   link is left.
 // - Once every link is done, this page offers a new request, with an empty form and no links.
 
 import type { Field } from "@fidant/transfer/form";
@@ -196,6 +198,20 @@ export function RequestPage({
     return () => removeEventListener("beforeunload", ask);
   }, [holds]);
 
+  const onRemove = (key: number) => {
+    const index = links.findIndex((link) => link.key === key);
+    const neighbour = links[index + 1] ?? links[index - 1];
+    setLinks((list) => list.filter((link) => link.key !== key));
+    setStatuses(({ [key]: _, ...rest }) => rest);
+    // The removed card held focus; refocus after the re-render.
+    requestAnimationFrame(() => {
+      const button = neighbour
+        ? document.querySelector<HTMLElement>(`[data-remove="${neighbour.key}"]`)
+        : null;
+      (button ?? document.getElementById(`${id}-name`))?.focus();
+    });
+  };
+
   const askAgain = () => {
     setForm(undefined);
     setContinued(false);
@@ -373,6 +389,7 @@ export function RequestPage({
                 preview={preview}
                 onStatus={report}
                 onBlocked={block}
+                onRemove={onRemove}
               />
             ))}
           </ul>

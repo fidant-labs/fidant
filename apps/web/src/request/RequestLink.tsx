@@ -22,6 +22,8 @@
 //   plain text, each sender's name marked as not verified. Stop, which asks first, or the
 //   MAX_SUBMISSIONS-th submission, unmounts the receive page, which closes its socket for good. The
 //   submissions live only in this tab's memory.
+// - Remove, on every card, waiting or done, drops the card with no confirm, as on the send page:
+//   its receive page unmounts and closes its socket, so the link stops working.
 //
 // The request link and the sender's key are never logged or sent anywhere by this card; the
 // receive page joins with the link ID only.
@@ -64,6 +66,7 @@ export function RequestLink({
   preview,
   onStatus,
   onBlocked,
+  onRemove,
 }: {
   /** The page's key for this link, passed back with each status. */
   linkKey: number;
@@ -83,6 +86,8 @@ export function RequestLink({
   onStatus(key: number, status: TransferStatus): void;
   /** Making the request failed: this browser can't. */
   onBlocked(): void;
+  /** Remove was pressed: the page drops this card. */
+  onRemove(key: number): void;
 }) {
   const { t } = useI18n();
   const a = t.request;
@@ -263,9 +268,9 @@ export function RequestLink({
               {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
             </p>
           )}
-          {/* Copy at the card's lower right, as on the send page. */}
-          {!done && (
-            <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
+          {/* Copy and Remove at the card's lower right, as on the send page. */}
+          <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
+            {!done && (
               <Button
                 type="button"
                 disabled={!made}
@@ -274,14 +279,31 @@ export function RequestLink({
               >
                 <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
               </Button>
+            )}
+            <Button
+              type="button"
+              variant="link"
+              aria-label={t.send.removeFor(name)}
+              data-remove={linkKey}
+              // Focus moves to the next Remove button, so a held Enter would remove it too.
+              onKeyDown={(event) => {
+                if (event.repeat) {
+                  event.preventDefault();
+                }
+              }}
+              onClick={() => onRemove(linkKey)}
+            >
+              {t.send.remove}
+            </Button>
+            {!done && (
               <span
                 class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
                 role="status"
               >
                 {note && a.copyNote[note]}
               </span>
-            </div>
-          )}
+            )}
+          </div>
           {/* A group request has no fingerprint field (decision 0108). */}
           {!group && (
             <div class={`mt-6 ${field}`}>

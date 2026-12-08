@@ -719,6 +719,46 @@ test("a request link's own page shows a one-text form under its label", async ({
   await expect(delivered(sender, "Request")).toBeVisible();
 });
 
+test("Remove drops a waiting request link, and the other one still receives", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "API key");
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "text", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add link" });
+  await add.click();
+  await add.click();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  const shown = (name: string) => page.getByRole("status", { name: `Request link for ${name}` });
+  await expect(shown("Person 1")).toHaveText(/\/s\//);
+  await expect(shown("Person 2")).toHaveText(/\/s\//);
+  const link = (await shown("Person 2").textContent()) ?? "";
+
+  // As on the send page: no confirm, and focus moves to the neighbour's Remove.
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await expect(shown("Person 1")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove Person 2" })).toBeFocused();
+
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(delivered(sender, "Request")).toBeVisible();
+
+  // A done card has Remove too; with no card left, focus goes back to step 2's name.
+  await page.getByRole("button", { name: "Remove Person 2" }).click();
+  await expect(page.getByRole("heading", { name: "Your request links" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
+});
+
 test("a request link's own page keeps what was typed when the connection drops before Submit", async ({
   demo,
   leaks,
