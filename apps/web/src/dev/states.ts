@@ -254,6 +254,7 @@ const FINGERPRINT = "q3J9xT2mVb7LkP0sWd4HfA";
 const SEVERAL: Field[] = [
   { kind: "file", label: "Signed contract" },
   { kind: "text", label: "API key" },
+  { kind: "choice", label: "Plan", multi: false, options: ["Small", "Medium", "Large"] },
 ];
 const BUNDLE_OFFER = { ...FILE_OFFER, name: "", size: SIZE + 64 };
 const LUNCH: Field[] = [
@@ -665,6 +666,14 @@ export const STATES: readonly DevState[] = [
           type: "",
           size: SECRET.length,
           blob: new Blob([SECRET]),
+        },
+        {
+          label: "Plan",
+          kind: "choice",
+          name: "",
+          type: "",
+          size: "Medium".length,
+          blob: new Blob(["Medium"]),
         },
       ],
     },

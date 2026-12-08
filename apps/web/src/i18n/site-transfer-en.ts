@@ -734,7 +734,7 @@ export const transfer = {
       /** The name's placeholder, used when the field is left empty: the nth request of this kind in the tab. */
       defaultName: (group: boolean, n: number) => `${group ? "Group" : "Person"} ${n}`,
       /** The accessible names of the two add buttons, whose visible text is the kind. */
-      add: { file: "Add a file field", text: "Add a text field" },
+      add: { file: "Add a file field", text: "Add a text field", choice: "Add a choice field" },
       kinds: { file: "File", text: "Text", choice: "Choice" },
       label: "Label",
       /** The label input's placeholder: an example of a label. */
@@ -752,9 +752,28 @@ export const transfer = {
       remove: (n: number) => `Remove, field ${n}`,
       moveUp: (n: number) => `Move up, field ${n}`,
       moveDown: (n: number) => `Move down, field ${n}`,
+      /** A choice field (decision 0114): its checkbox, its options' inputs and their buttons, with the option's place. */
+      several: "Let them pick several",
+      options: "Options",
+      option: (n: number) => `Option ${n}`,
+      addOption: "Add option",
+      removeOption: (n: number) => `Remove option ${n}`,
+      moveOptionUp: (n: number) => `Move option ${n} up`,
+      moveOptionDown: (n: number) => `Move option ${n} down`,
+      optionError: {
+        unsafe:
+          "The option contains characters that can't be sent, or three or more spaces in a row. Remove them.",
+        same: "Another option in this field says the same.",
+      },
+      optionsFull: "A choice field offers up to 50 options.",
       full: "A request asks for up to 10 fields.",
       needField: "Add a field to create the link.",
       needLabel: "Give the field a label to create the link.",
+      noOptions: "Add an option to each choice field to create the link.",
+      needOption: "Fill in or remove the empty options to create the link.",
+      badOption: "An option contains characters that can't be sent. Change it to create the link.",
+      sameOption: "Two options in a field are the same. Change one to create the link.",
+      tooBig: "The form is too long to send. Shorten or remove some options to create the link.",
       /** Who submits (decision 0108). */
       who: "Who submits",
       whoOne: "One person",
