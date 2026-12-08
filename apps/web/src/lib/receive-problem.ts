@@ -98,15 +98,21 @@ export function refusedProblem(
     : { s: "refused", problem: reason };
 }
 
-/** Whether an attempt may hold a kept part: until it ends, then only on a failure whose Try again continues it, and never once the recipient said the numbers differ. */
+/**
+ * Whether an attempt may hold a kept part: until it ends, then only on a failure whose Try again
+ * continues it, never once the recipient said the numbers differ, and never for a text, which a
+ * bundle's manifest can show only after its META (decision 0111 point 1).
+ */
 export function keepsPart(attempt: {
   ended: boolean;
+  text?: boolean | undefined;
   saidDiffers?: boolean | undefined;
   ending?: { s: string; problem?: keyof Messages["receive"]["problems"] } | undefined;
 }): boolean {
   const { ended, saidDiffers, ending } = attempt;
   return (
     !saidDiffers &&
+    !attempt.text &&
     (!ended ||
       (ending?.s === "failed" && ending.problem !== "browser" && ending.problem !== "differed"))
   );

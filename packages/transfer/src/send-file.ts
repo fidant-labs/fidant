@@ -42,7 +42,8 @@
 // writers and readers assign sequence numbers per call.
 //
 // No DOM or UI here beyond the data channel API, so tests can drive it with a
-// fake channel. The file name only travels inside the encrypted META frame.
+// fake channel. The file name only travels encrypted: in META, or, for a
+// bundle, in its manifest inside the first CHUNK (0111).
 
 import { sendWhenOpen, whenOpen } from "./channel-open.ts";
 import { decodeFields, type Field } from "./form.ts";

@@ -24,11 +24,15 @@ import {
   addressFor,
   download,
   enterCode,
+  FILE_OFFER,
   makeFile,
   messages,
   openSender,
   requestCode,
+  SECRET_OFFER,
   sha256Hex,
+  showButton,
+  takeButton,
   test,
   watchToken,
 } from "../src/transfer.ts";
@@ -121,7 +125,7 @@ test.describe("emailed links", () => {
     await enterCode(recipient, String((Number(code) + 1) % 1_000_000).padStart(6, "0"));
     await expect(recipient.getByText("That code is wrong. Try again.")).toBeVisible();
     await enterCode(recipient, code);
-    await expect(recipient.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+    await expect(recipient.getByRole("heading", { name: FILE_OFFER })).toBeVisible();
     await expect(recipient.getByText(`From ${from}`, { exact: true })).toBeVisible();
     const token = await watchToken(leaks, recipient, emailed, name);
     const verified = recipientRow(sender, name).getByText(
@@ -168,7 +172,7 @@ test.describe("emailed links", () => {
     const recipient = await demo.open("recipient");
     await recipient.goto(emailed.link);
     await enterCode(recipient, await requestCode(recipient, to));
-    await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
+    await expect(takeButton(recipient)).toBeVisible();
     await watchToken(leaks, recipient, emailed, name);
     await sender.close();
     await expect(recipient.getByText("The sender is no longer connected")).toBeVisible();
@@ -233,7 +237,7 @@ test.describe("emailed links", () => {
     await expect.poll(gates).toBeGreaterThan(gatesBefore);
     await expect(recipient.getByLabel("Code from the email")).toBeVisible();
     await enterCode(recipient, code);
-    await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
+    await expect(takeButton(recipient)).toBeVisible();
 
     const late = await demo.open("late");
     await late.goto(emailed.link);
@@ -300,10 +304,8 @@ test.describe("emailed links", () => {
     const recipient = await demo.open("recipient");
     await recipient.goto(emailed.link);
     await enterCode(recipient, await requestCode(recipient, to));
-    await expect(
-      recipient.getByRole("heading", { name: "You've been sent a secret" }),
-    ).toBeVisible();
-    await recipient.getByRole("button", { name: "Show", exact: true }).click();
+    await expect(recipient.getByRole("heading", { name: SECRET_OFFER })).toBeVisible();
+    await showButton(recipient).click();
     const shown = recipient.getByRole("region", { name: "The secret", exact: true });
     await expect(shown).toBeVisible();
     // Playwright's Firefox crashes the page on toHaveJSProperty after a role or label query.

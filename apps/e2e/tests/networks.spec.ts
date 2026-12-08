@@ -68,6 +68,7 @@ import {
   winningJournald,
 } from "../src/stack/networks.ts";
 import { maskError, type Terminal, withoutKey } from "../src/terminal.ts";
+import { showButton, takeButton } from "../src/transfer.ts";
 
 // Transfers between browsers in Docker networks behind NAT routers (networks/compose.yaml).
 // Run with `pnpm e2e:networks`. Sites: a1 and a2 share site A, b1 is alone in site B.
@@ -379,7 +380,7 @@ for (const row of scenarios) {
         await expect(
           recipient.page.getByText("Couldn't connect to the sender's computer", { exact: true }),
         ).toBeVisible({ timeout: 45_000 });
-        await expect(recipient.page.getByRole("button", { name: "Download" })).toHaveCount(0);
+        await expect(takeButton(recipient.page)).toHaveCount(0);
         expect(downloads).toBe(0);
         expect(await pathOf(sender.page)).toBe("none");
         expect(await pathOf(recipient.page)).toBe("none");
@@ -464,7 +465,7 @@ for (const row of scenarios) {
           // From here the recipient presses nothing before Download.
         }
         if (row.secret) {
-          const show = recipient.page.getByRole("button", { name: "Show", exact: true });
+          const show = showButton(recipient.page);
           await expect(show).toBeVisible({ timeout: 45_000 });
           await show.click();
           await expect(
@@ -473,7 +474,7 @@ for (const row of scenarios) {
           await expect(deliveredRow(sender.page, name)).toBeAttached();
         } else {
           const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
-          const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+          const downloadButton = takeButton(recipient.page);
           await expect(downloadButton).toBeVisible({ timeout: 45_000 });
           await downloadButton.click();
           if (row.progress) {
@@ -662,7 +663,7 @@ test.describe("a route cut mid-transfer", { tag: "@recovery" }, () => {
     await recordPeerConnections(recipient.context);
     await recipient.page.goto(link);
     const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
-    const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+    const downloadButton = takeButton(recipient.page);
     await expect(downloadButton).toBeVisible({ timeout: 45_000 });
     await downloadButton.click();
 
@@ -782,9 +783,8 @@ test.describe("the CLI", () => {
       const recipient = await actor("recipient");
       await recordPeerConnections(recipient.context);
       await recipient.page.goto(printed);
-      await expect(recipient.page.getByText(file.name)).toBeVisible({ timeout: 30_000 });
       const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
-      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      const downloadButton = takeButton(recipient.page);
       await expect(downloadButton).toBeVisible({ timeout: 45_000 });
       await downloadButton.click();
       await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
@@ -854,7 +854,7 @@ test.describe("the CLI", () => {
       await recordPeerConnections(recipient.context);
       await recipient.page.goto(printed);
       const downloading = recipient.page.waitForEvent("download", { timeout: 90_000 });
-      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      const downloadButton = takeButton(recipient.page);
       await expect(downloadButton).toBeVisible({ timeout: 60_000 });
       await downloadButton.click();
       await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
@@ -985,7 +985,7 @@ test.describe("the CLI", () => {
       // The cursor is still on bob.
       await menu.press("r");
       const downloading = recipient.page.waitForEvent("download", { timeout: 90_000 });
-      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      const downloadButton = takeButton(recipient.page);
       await expect(downloadButton).toBeVisible({ timeout: 60_000 });
       await downloadButton.click();
       await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });
@@ -1095,7 +1095,7 @@ test.describe("the CLI", () => {
       await recordPeerConnections(recipient.context);
       await recipient.page.goto(printed);
       const downloading = recipient.page.waitForEvent("download", { timeout: 90_000 });
-      const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+      const downloadButton = takeButton(recipient.page);
       await expect(downloadButton).toBeVisible({ timeout: 45_000 });
       await downloadButton.click();
 
@@ -1242,7 +1242,7 @@ test.describe("a public address that changes mid-transfer", { tag: "@recovery" }
     await recordPeerConnections(recipient.context);
     await recipient.page.goto(link);
     const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
-    const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+    const downloadButton = takeButton(recipient.page);
     await expect(downloadButton).toBeVisible({ timeout: 45_000 });
     await downloadButton.click();
 
@@ -2408,7 +2408,7 @@ test.describe("pages from the edge function", () => {
     await recordPeerConnections(recipient.context);
     await recipient.page.goto(link);
     const downloading = recipient.page.waitForEvent("download", { timeout: 60_000 });
-    const downloadButton = recipient.page.getByRole("button", { name: "Download" });
+    const downloadButton = takeButton(recipient.page);
     await expect(downloadButton).toBeVisible({ timeout: 45_000 });
     await downloadButton.click();
     await expect(recipient.page.getByText(verifiedText)).toBeVisible({ timeout: 60_000 });

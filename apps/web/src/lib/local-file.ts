@@ -237,7 +237,10 @@ export function startLocalHandoff(
     }
     try {
       const bytes = await win.bytes;
-      if (end === win.end) {
+      // Done once no read of this length can follow: a bundle's reads are shifted by its header,
+      // so they rarely end exactly on the window's end. A window to the file's end waits for the
+      // last, short read.
+      if (end === win.end || (win.end < size && win.end - end < end - start)) {
         unwindow(win);
       }
       return bytes.slice(start - win.start, end - win.start);

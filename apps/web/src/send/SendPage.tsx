@@ -17,6 +17,7 @@
 // name (decision 0012). Recipient names never leave this tab.
 
 import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
+import { bundleSource } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
 import {
   fileProblem,
@@ -89,6 +90,9 @@ type Hash =
   | { status: "preparing" }
   | { status: "ready"; hex: string }
   | { status: "failed" };
+
+/** A file or a secret ready to send, with its checksum on the way. */
+type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
 
 /** The kinds of link the sender can add, in the toggle's order. BankID joins as a third. */
 const LINK_KINDS = ["plain", "check"] as const;
@@ -272,9 +276,9 @@ export function SendPage({
   const senderRef = useRef<SenderState>(initialSenderState);
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
-  const fileRef = useRef<
-    { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number } | undefined
-  >(undefined);
+  // What a send sends: a one-item bundle to a link, the plain item to a request (0111). `plain`
+  // makes and hashes the plain item once, when first asked.
+  const fileRef = useRef<(Prepared & { plain(): Prepared }) | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   // None while a dev preview is set: the page then connects to nothing.
   const controllerRef = useRef<SenderController | undefined>(undefined);
@@ -429,7 +433,7 @@ export function SendPage({
           const only = singleField(fields);
           const payload = fileRef.current;
           if (payload && only && !group && (only.kind === "text") === textRef.current) {
-            return { ...payload, from: fromRef.current };
+            return { ...payload.plain(), from: fromRef.current };
           }
           controllerRef.current?.remove(linkId);
           // A group's request is answered on its own page, which lets go of the link (0108 point 5).
@@ -565,9 +569,27 @@ export function SendPage({
     }
     const controller = new AbortController();
     hashAbortRef.current = controller;
-    const sha256 = hashFile(chosen, controller.signal);
-    // Hashed once; every recipient's transfer awaits the same promise.
-    fileRef.current = { file: chosen, sha256, ...(secret && { minChunkBytes: MAX_TEXT_BYTES }) };
+    // Hashed once; every recipient's transfer awaits the same promise. A secret's bundle keeps
+    // to one CHUNK too.
+    const prepared = (file: FileSource): Prepared => ({
+      file,
+      sha256: hashFile(file, controller.signal),
+      ...(secret && { minChunkBytes: MAX_TEXT_BYTES }),
+    });
+    let plain: Prepared | undefined;
+    const plainOnce = () => {
+      if (!plain) {
+        plain = prepared(chosen);
+        // Its failure shows through the transfer that sends it, if any.
+        plain.sha256.catch(() => {});
+      }
+      return plain;
+    };
+    // The page shows the checksum of what it sends to its links: the bundle's, or in request
+    // mode the item's.
+    const shown = submitting ? plainOnce() : prepared(bundleSource([chosen]));
+    const { sha256 } = shown;
+    fileRef.current = { ...shown, plain: plainOnce };
     setHash({ status: "preparing" });
     sha256.then(
       (digest) => {
@@ -897,7 +919,7 @@ export function SendPage({
     armSound();
     submittedRef.current = true;
     setSubmitted(true);
-    answerRef.current.resolve({ ...payload, from: fromRef.current });
+    answerRef.current.resolve({ ...payload.plain(), from: fromRef.current });
     // A group's page let go of the link once it had the form: it hosts it again, reads the form
     // again on that pairing and sends only if it is unchanged (0108 point 5).
     if (groupRef.current) {
@@ -1042,7 +1064,7 @@ export function SendPage({
         (r.status === "delivered"
           ? 1
           : r.status === "receiving" && file?.size
-            ? r.bytesSent / file.size
+            ? Math.min(r.bytesSent / file.size, 1)
             : 0),
       0,
     ) / Math.max(sender.recipients.length, 1);

@@ -1,4 +1,4 @@
-// The Request a file page (decisions 0063, 0074 and 0111), in the send page's three steps (FID-775):
+// The Request a file page (decisions 0063, 0074 and 0112), in the send page's three steps (FID-775):
 // it builds one form, makes request links for it, and shows each link's card (RequestLink), which
 // waits on it for a sender.
 //
@@ -59,7 +59,7 @@ export type RequestPreview = ReceivePreview & {
 /**
  * Links that may wait at once. The server parks at most LIMITS.parkedPerAddress waiting joins per
  * client address (apps/server/src/signaling.ts), shared by every tab on it; a link past them
- * still works, but retries every few seconds (decision 0111).
+ * still works, but retries every few seconds (decision 0112).
  */
 export const MAX_REQUEST_LINKS = 8;
 

@@ -488,6 +488,36 @@ export const transfer = {
         "This page keeps everything the sender sends in memory until you save it, which can slow down or crash the tab.",
       verified: "We checked it: this is exactly what was sent, and it answers your request.",
     },
+    /**
+     * A file or a secret sent as a bundle (decision 0111): the offer says which only after
+     * Receive, once the bundle's list of items has arrived.
+     */
+    sent: {
+      title: "You've been sent something",
+      what: "A file or a secret",
+      /** When the save dialog couldn't open by itself after Receive, or was closed. */
+      save: (name: string) => `Save ${name}`,
+      saveBody: "Choose where to save the file. It arrives once you have.",
+      stop: "Stop",
+      declinedTitle: "You declined",
+      showAgain: "Show it again",
+      /** Problems that end the attempt before the list says whether it is a file or a secret. */
+      problems: {
+        offline: {
+          title: "The sender is no longer connected",
+          body: "It comes straight from the sender, so they have to stay connected until you have it. Ask them for a new link.",
+        },
+        lost: {
+          title: "The connection to the sender was lost",
+          body: "Nothing was received.",
+        },
+        invalid: {
+          title: "Something went wrong with the transfer",
+          body: "The sender sent data we couldn't read, so nothing was received.",
+          detail: "A frame from the sender failed to decrypt or broke the transfer format.",
+        },
+      },
+    },
     decline: "Decline",
     offerCaption: (from: string) =>
       `Sent from ${from ? `${from}'s` : "the sender's"} computer to yours. Encrypted, and never stored along the way.`,
@@ -523,6 +553,7 @@ export const transfer = {
       check: "Compare the safety number",
       checkWaiting: "Waiting for the sender",
       offer: "Ready when you are",
+      save: "Choose where to save",
       checked: "Checked, exactly as sent",
       stopped: "Not received",
     },
@@ -533,6 +564,9 @@ export const transfer = {
       offerTitle: "Ready when you are",
       offerBody: (secret: boolean): string =>
         secret ? "A secret is waiting for you." : "A file is waiting for you.",
+      sentBody: "Something is waiting for you.",
+      saveTitle: "Choose where to save",
+      saveBody: "The file arrives once you have.",
       doneBody: (secret: boolean): string =>
         secret
           ? "Open the tab to see it."
@@ -605,6 +639,10 @@ export const transfer = {
         title: "The file couldn't be saved",
         body: "Check that there's enough space on your disk.",
       },
+      stopped: {
+        title: "You stopped the download",
+        body: "Nothing was saved, and the sender sees that it didn't arrive.",
+      },
       create: {
         title: "The file couldn't be created",
         body: "Try again, or choose another place to save it.",
@@ -655,7 +693,7 @@ export const transfer = {
   request: {
     title: "Request a file",
     lede: "Make a link that asks someone for files or texts. What they send comes straight from their computer to this tab, encrypted the whole way and never stored along the way. A script can submit with fidant submit.",
-    /** Step 3's heading: the cards of the links made in step 2 (decision 0111). */
+    /** Step 3's heading: the cards of the links made in step 2 (decision 0112). */
     linksHeading: "Your request links",
     /** A card's link, by the link's name. */
     linkFor: (name: string) => `Request link for ${name}`,
@@ -701,7 +739,7 @@ export const transfer = {
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
-      /** Step 2's heading: who submits and the name of each link, which Add link makes (decision 0111). */
+      /** Step 2's heading: who submits and the name of each link, which Add link makes (decision 0112). */
       createHeading: "Create the links",
       addLink: "Add link",
       /** The request's name, which stays on this page (FID-775). */
@@ -736,7 +774,7 @@ export const transfer = {
       groupFile: "A group request asks for texts only. Remove the file fields to create the link.",
       /** Once the first link locked a form that has a file field, A group can't follow it. */
       groupLocked: "This form asks for a file, and a group link asks for texts only.",
-      /** Add link is off while this many links wait (decision 0111). */
+      /** Add link is off while this many links wait (decision 0112). */
       linksFull: (max: number) =>
         `You can have up to ${max} links waiting at a time. Our server holds at most ${max} waiting links from one network address, and everyone on that address shares them, such as your other tabs or other people on your network.`,
     },

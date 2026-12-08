@@ -1,4 +1,4 @@
-# 0111: Several request links for one form
+# 0112: Several request links for one form
 
 - Status: Accepted
 - Date: 2026-12-08
@@ -77,10 +77,10 @@ From FID-776's merge, read these points with these replacements.
 
 | Record | Where it says                                                                                                                                                                                                  | Read                                                                                                                                                   |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0084   | Point 1: "it makes one request once it is mounted"                                                                                                                                                             | It makes one request for each link its user adds in step 2, each with its own link ID, key pair and held `join` (0111 points 1 and 2).                 |
-| 0084   | Point 9: "Once the file or shared secret has arrived, the page closes its socket and never joins again", as 0108 amends it                                                                                     | The same for each link's card, which also closes its socket for good when its user removes it (0111 point 3). The page stays open for its other links. |
-| 0107   | Point 8, as 0108 and 0109 amend it: "Create link" locks the form, and "Request another file" starts over with an empty form                                                                                    | The first "Add link" in step 2 locks the form. "Request another file" is one button for the page, shown once every link is done (0111 points 1 and 5). |
-| 0108   | Point 1: the requester picks One person or A group, and "the choice is locked with the form at Create link"; and its replacement to 0107 point 8: "Step 1 also picks One person or A group, for every request" | Step 2 picks One person or A group for each link, at "Add link". A form with a file field gets no group link (0111 point 1).                           |
+| 0084   | Point 1: "it makes one request once it is mounted"                                                                                                                                                             | It makes one request for each link its user adds in step 2, each with its own link ID, key pair and held `join` (0112 points 1 and 2).                 |
+| 0084   | Point 9: "Once the file or shared secret has arrived, the page closes its socket and never joins again", as 0108 amends it                                                                                     | The same for each link's card, which also closes its socket for good when its user removes it (0112 point 3). The page stays open for its other links. |
+| 0107   | Point 8, as 0108 and 0109 amend it: "Create link" locks the form, and "Request another file" starts over with an empty form                                                                                    | The first "Add link" in step 2 locks the form. "Request another file" is one button for the page, shown once every link is done (0112 points 1 and 5). |
+| 0108   | Point 1: the requester picks One person or A group, and "the choice is locked with the form at Create link"; and its replacement to 0107 point 8: "Step 1 also picks One person or A group, for every request" | Step 2 picks One person or A group for each link, at "Add link". A form with a file field gets no group link (0112 point 1).                           |
 
 ## Consequences
 

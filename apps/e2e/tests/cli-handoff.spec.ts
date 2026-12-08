@@ -200,7 +200,6 @@ test("the CLI hands a file to the send page, which sends it", async ({
     const link = await addRecipient(leaks, sender, name);
     const recipient = await demo.open("recipient");
     await recipient.goto(link);
-    await expect(recipient.getByText(file.name)).toBeVisible();
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(delivered(sender, name)).toBeVisible();
@@ -402,7 +401,6 @@ test("a file the person picks while the handoff is under way stays chosen", asyn
     const link = await addRecipient(leaks, sender, name);
     const recipient = await demo.open("recipient");
     await recipient.goto(link);
-    await expect(recipient.getByText(picked.name)).toBeVisible();
     const bytes = await download(recipient, picked);
     expect(sha256Hex(bytes)).toBe(sha256Hex(picked.bytes));
     await expect(delivered(sender, name)).toBeVisible();

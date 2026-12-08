@@ -1,4 +1,4 @@
-// One request link's card on the Request a file page (decisions 0063, 0074 and 0111): it makes the
+// One request link's card on the Request a file page (decisions 0063, 0074 and 0112): it makes the
 // request, shows its link, and waits on it for a sender with the receive page, which it holds.
 //
 // - The card makes the request when it mounts, so never during prerender: a fresh link ID and a

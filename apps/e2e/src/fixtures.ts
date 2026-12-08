@@ -840,16 +840,19 @@ export async function cuttableSignal(page: Page): Promise<CuttableSignal> {
 
 /**
  * Runs in the recipient page through addInitScript, so it may use nothing from this module. A
- * save dialog that does what `globalThis.pick` says: `cancel` closes it, `refuse` is denied, `fail`
- * picks a file whose second write runs out of space, and anything else picks a file that takes
- * every write. Each write it takes adds its bytes to `globalThis.written`, and each call is logged
- * to `globalThis.saved`, starting with the dialog itself (`pick`).
+ * save dialog that does what `globalThis.pick` says: `cancel` closes it, `refuse` is denied, `lapse`
+ * is refused once as a dialog whose click came too long ago (SecurityError) and works after,
+ * `fail` picks a file whose second write runs out of space, and anything else picks a file that
+ * takes every write. Each write it takes adds its bytes to `globalThis.written`, and to
+ * `globalThis.chunks` when a test set that to an array, and each call is logged to
+ * `globalThis.saved`, starting with the dialog itself (`pick`).
  */
 export function fakeSavePicker() {
   const g = globalThis as {
     pick?: string;
     saved?: string[];
     written?: number;
+    chunks?: Uint8Array[];
     showSaveFilePicker?: unknown;
   };
   const log = (call: string) => g.saved?.push(call);
@@ -862,6 +865,10 @@ export function fakeSavePicker() {
     if (mode === "refuse") {
       throw new DOMException("Not allowed.", "NotAllowedError");
     }
+    if (mode === "lapse") {
+      g.pick = "ok";
+      throw new DOMException("Must be handling a user gesture.", "SecurityError");
+    }
     let writes = 0;
     return {
       createWritable: async () => ({
@@ -871,6 +878,7 @@ export function fakeSavePicker() {
             throw new DOMException("No space left.", "QuotaExceededError");
           }
           g.written = (g.written ?? 0) + data.byteLength;
+          g.chunks?.push(data.slice());
         },
         close: async () => log("close"),
         abort: async () => log("abort"),

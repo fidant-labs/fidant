@@ -14,7 +14,7 @@ import {
   test,
 } from "../src/fixtures.ts";
 import { writeLargeCanary } from "../src/leaks/canary.ts";
-import { addRecipient } from "../src/transfer.ts";
+import { addRecipient, bundleHash, takeButton } from "../src/transfer.ts";
 
 // Measures how fast the send page sends a file handed over by `fidant browser` (read from the
 // CLI range by range, decision 0085) next to the same file picked by hand, to 1 and to 3
@@ -70,7 +70,7 @@ for (const recipients of [1, 3]) {
         }
         // The checksum reads the whole file once before any recipient joins; it isn't timed.
         await sender.getByRole("button", { name: /^Traces/ }).click();
-        await expect(sender.getByText(file.sha256.toString("hex"))).toBeVisible(wait);
+        await expect(sender.getByText(await bundleHash(file))).toBeVisible(wait);
         await sender.getByRole("button", { name: "Close" }).click();
 
         const names = ["Anna", "Bo", "Cleo"]
@@ -84,14 +84,12 @@ for (const recipients of [1, 3]) {
           const { context: theirs, page } = await actor(`recipient-${i + 1}`);
           await theirs.addInitScript(fakeSavePicker);
           await page.goto(link);
-          await expect(page.getByRole("button", { name: "Download" })).toBeVisible(wait);
+          await expect(takeButton(page)).toBeVisible(wait);
           pages.push(page);
         }
 
         const started = performance.now();
-        await Promise.all(
-          pages.map((page) => page.getByRole("button", { name: "Download" }).click()),
-        );
+        await Promise.all(pages.map((page) => takeButton(page).click()));
         await Promise.all(
           pages.map((page) =>
             expect(page.getByText("this is exactly the file that was sent")).toBeVisible(wait),

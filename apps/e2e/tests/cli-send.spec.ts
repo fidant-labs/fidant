@@ -1,12 +1,28 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Cli, closeCodes, closed, expectRecorded, framesOf, startCli } from "../src/cli.ts";
-import { canaryFile, expect, makeName, type Observed } from "../src/fixtures.ts";
+import {
+  type Cli,
+  closeCodes,
+  closed,
+  expectRecorded,
+  framesOf,
+  hasCliAfter,
+  startCli,
+} from "../src/cli.ts";
+import { canaryFile, expect, fakeSavePicker, makeName, type Observed } from "../src/fixtures.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { serverStderrLog, serverStdoutLog } from "../src/paths.ts";
-import { download, MiB, sha256Hex, test } from "../src/transfer.ts";
+import {
+  download,
+  MiB,
+  SECRET_OFFER,
+  sha256Hex,
+  showButton,
+  takeButton,
+  test,
+} from "../src/transfer.ts";
 
 // The CLI (`fidant <file>`, apps/cli) is a sender itself: with -y --print-links it prints one
 // link on stdout, or one `name<TAB>link` line per --to name (decisions 0061 and 0070), and sends
@@ -88,7 +104,7 @@ for (const { what, size, cut = false } of cases) {
       const recipientFrames = (direction: "frame-sent" | "frame-received", until?: number) =>
         browserFrames(observed, "recipient", direction, until);
       await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
-      await expect(recipient.getByText(file.name)).toBeVisible();
+      await expect(takeButton(recipient)).toBeVisible();
       if (cut) {
         // The channel opened and the CLI reported its path, so the server gave it a token.
         await expect.poll(async () => (await tokens()).length).toBe(1);
@@ -246,7 +262,7 @@ test("the CLI drops an offer nobody takes within --wait", async ({
 
     const recipient = await demo.open("recipient");
     await recipient.goto(new URL(link.pathname + link.hash, baseURL).href);
-    await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible();
+    await expect(takeButton(recipient)).toBeVisible();
 
     const ended = await cli.exited;
     // 124: --wait ran out (docs/decisions/0057-command-exit-codes.md).
@@ -256,7 +272,7 @@ test("the CLI drops an offer nobody takes within --wait", async ({
     await expect(
       recipient.getByRole("heading", { name: "The sender is no longer connected" }),
     ).toBeVisible();
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
     await expect(recipient.getByText("Something went wrong with the transfer")).toHaveCount(0);
     await expect(recipient.getByText("The file didn't arrive intact")).toHaveCount(0);
 
@@ -338,7 +354,6 @@ test("the CLI sends to two named recipients and combines how they end", async ({
     // Anna then downloads the file, which ends the run.
     const recipient = await demo.open("anna");
     await recipient.goto(new URL(anna.link.pathname + anna.link.hash, baseURL).href);
-    await expect(recipient.getByText(file.name)).toBeVisible();
     const bytes = await download(recipient, file);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 
@@ -419,12 +434,22 @@ test("the CLI sends a secret text from stdin to the receive page", async ({
     leaks.watchKey("link secret from the CLI", secret);
 
     // The recipient opens the link at the stack itself, not through the CLI's proxy.
-    const { page } = await actor("recipient");
+    const { context, page } = await actor("recipient");
+    await context.addInitScript(fakeSavePicker);
     await page.goto(new URL(link.pathname + link.hash, baseURL).href);
-    await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeVisible();
-    await page.getByRole("button", { name: "Show", exact: true }).click();
+    await expect(page.getByRole("heading", { name: SECRET_OFFER })).toBeVisible();
+    if (hasCliAfter("0.9.0")) {
+      // A bundle's offer doesn't say it holds a secret before Receive (0111).
+      await expect(page.getByRole("heading", { name: "You've been sent something" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Show", exact: true })).toHaveCount(0);
+    }
+    await page.evaluate(() => Object.assign(globalThis, { saved: [] }));
+    await showButton(page).click();
     const shown = page.getByRole("region", { name: "The secret", exact: true });
     await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
+    await expect(page.getByRole("button", { name: "Copy secret" })).toBeVisible();
+    // A secret never opens the save dialog.
+    expect(await page.evaluate(() => (globalThis as { saved?: string[] }).saved)).toEqual([]);
 
     const ended = await cli.exited;
     expect(ended.code, ended.stderr).toBe(0);

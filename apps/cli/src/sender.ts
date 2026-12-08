@@ -54,8 +54,12 @@
 // `check` only after both confirmed (`too-small` from sendFile, as on the page
 // with its check on). It passes `minChunkBytes` so sendFile refuses one too.
 //
+// A send to a link sends the file or the secret as a one-item bundle (bundle.ts,
+// 0111), as the page does; an answer to a request (fidant submit) sends it plain.
+// Each form is hashed once, when it is first sent.
+//
 // A file that changes or goes away while the CLI runs can't be read any
-// more: Node rejects every later read of it. The first failed read, a chunk
+// more: path-source.ts rejects every later read of it. The first failed read, a chunk
 // or the checksum, logs one line and calls the controller's `fileLost`, which
 // fails every link that hasn't got the file and hosts none of them again
 // (0094). The aborts of close() are not a lost file.
@@ -70,8 +74,7 @@
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
 
-import { openAsBlob } from "node:fs";
-import { basename } from "node:path";
+import { bundleSource } from "@fidant/transfer/bundle";
 import { type Field, sameFields, singleField } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
@@ -84,8 +87,8 @@ import {
 import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
 import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, textFile } from "@fidant/transfer/text-secret";
-import { fileType } from "./file-type.ts";
-import { hashBlob } from "./hash.ts";
+import { hashSource } from "./hash.ts";
+import { openPathSource, type PathSource } from "./path-source.ts";
 import { NodeRTC } from "./rtc.ts";
 
 /** What to send: the file at `path`, or a secret `text` (at most MAX_TEXT_LENGTH UTF-16 units, not empty). */
@@ -218,13 +221,6 @@ function rtcFor(
   }) as unknown as typeof RTCPeerConnection;
 }
 
-async function fileAt(path: string): Promise<File> {
-  const blob = await openAsBlob(path);
-  const name = basename(path);
-  // As a browser's File.type: guessed from the extension, "" when unknown.
-  return new File([blob], name, { type: fileType(name) });
-}
-
 /** What the CLI logs when a request's form differs from the one it answered on an earlier attempt. */
 export const FORM_CHANGED =
   "The request's form changed since it was first shown, so nothing more was sent. Open the request link in a browser to submit.";
@@ -263,7 +259,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const asks = options.asks ?? false;
   const check = options.check ?? false;
   const text = options.text !== undefined;
-  const file = text ? secretFile(options.text) : await fileAt(options.path);
+  // A secret is the page's in-memory File; a file is read where it lies (path-source.ts).
+  const opened = text ? undefined : await openPathSource(options.path);
+  const file: FileSource = text ? secretFile(options.text) : (opened as PathSource);
   let closing: Promise<void> | undefined;
   let fileGone = false;
   const lose = () => {
@@ -277,35 +275,52 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     controller.fileLost();
   };
   const hashing = new AbortController();
-  // Hashes the same File that sendFile reads, so END carries the hash of the bytes sent.
-  const sha256 = hashBlob(file, hashing.signal);
-  // Rejections also surface through sendFile; this keeps an early one from being unhandled.
-  sha256.catch(() => {
-    if (!hashing.signal.aborted) {
-      lose();
-    }
-  });
-  const source: FileSource = {
-    name: file.name,
-    type: file.type,
-    size: file.size,
-    slice: (start, end) => ({
-      arrayBuffer: () =>
-        file
-          .slice(start, end)
-          .arrayBuffer()
-          .catch((error: unknown) => {
-            lose();
-            throw error;
-          }),
-    }),
+  const from = options.from ?? "";
+  /**
+   * The payload that sends `item`, made and hashed once, when first sent: a send to a link
+   * sends a one-item bundle, a request's answer the plain item (0111).
+   */
+  const sending = (item: FileSource): (() => SendPayload) => {
+    let payload: SendPayload | undefined;
+    return () => {
+      if (payload) {
+        return payload;
+      }
+      // Hashes the same source that sendFile reads, so END carries the hash of the bytes sent.
+      const sha256 = hashSource(item, hashing.signal);
+      // Rejections also surface through sendFile; this keeps an early one from being unhandled.
+      sha256.catch(() => {
+        if (!hashing.signal.aborted) {
+          lose();
+        }
+      });
+      const source: FileSource = {
+        name: item.name,
+        type: item.type,
+        size: item.size,
+        slice: (start, end) => ({
+          arrayBuffer: () =>
+            item
+              .slice(start, end)
+              .arrayBuffer()
+              .catch((error: unknown) => {
+                lose();
+                throw error;
+              }),
+        }),
+      };
+      payload = {
+        file: source,
+        sha256,
+        from,
+        ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+      };
+      return payload;
+    };
   };
-  const payload = {
-    file: source,
-    sha256,
-    from: options.from ?? "",
-    ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
-  };
+  // The bundle reads the file through its own slices, so a lost file still fails its reads.
+  const bundled = sending(bundleSource([file]));
+  const plain = sending(file);
 
   // Each request link's form as first answered: a later attempt must bring the same one.
   const answered = new Map<string, Field[]>();
@@ -327,7 +342,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       answered.set(linkId, fields);
       options.onLabel?.(fields[0]?.label ?? "");
     }
-    return Promise.resolve(payload);
+    return Promise.resolve(plain());
   };
 
   const connect = options.connect ?? connectSignaling;
@@ -382,7 +397,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const controller = createSenderController({
     signaling,
     origin,
-    payload: () => payload,
+    payload: bundled,
     onForm,
     // As the page with its relay box unticked; the run's choice answers the ask at a stall.
     relay: relay ? "on-stall" : "refused",
@@ -410,6 +425,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       }
       hashing.abort();
       const socketClosed = controller.close();
+      void opened?.close();
       closing = new Promise<void>((resolve) => {
         // Not unref'd: it is what keeps the process alive until the close frame is out.
         const cap = setTimeout(resolve, closeWaitMs);

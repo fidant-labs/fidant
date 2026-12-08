@@ -2,7 +2,7 @@
 // fields. Two large + buttons add a File or a Text field; each needs a label and can be removed. The
 // page gets the fields, in the order shown, and why they can't go yet; its step 2 picks who submits
 // for each link, One person or A group (decision 0108), and its first Add link locks the form
-// (decision 0111). From then on the form looks the same, with every control off. The arrow buttons
+// (decision 0112). From then on the form looks the same, with every control off. The arrow buttons
 // reorder the fields. The + buttons turn off at MAX_FIELDS fields. A group takes text fields only,
 // so it offers only + Text, and step 2's Add link for a group stays off while a file field is in it.
 

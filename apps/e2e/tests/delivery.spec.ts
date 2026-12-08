@@ -20,12 +20,14 @@ import {
   addressFor,
   type Demo,
   download,
+  FILE_OFFER,
   MiB,
   makeFile,
   messages,
   openSender,
   receive,
   sha256Hex,
+  takeButton,
   test,
 } from "../src/transfer.ts";
 
@@ -593,7 +595,7 @@ test("the sender's name must fit with the file name, and stray drops are ignored
 
   const recipient = await demo.open("recipient");
   await recipient.goto(link);
-  await expect(recipient.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  await expect(recipient.getByRole("heading", { name: FILE_OFFER })).toBeVisible();
   await expect(recipient.getByText(`From ${from}`, { exact: true })).toBeVisible();
 });
 
@@ -609,7 +611,7 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
 
   const recipient = await demo.open("recipient");
   await recipient.goto(link);
-  const download = recipient.getByRole("button", { name: "Download" });
+  const download = takeButton(recipient);
   await expect(download).toBeVisible();
   const card = recipientRow(sender, name);
   const opened = card.getByText(`${name}'s link has been opened`);
