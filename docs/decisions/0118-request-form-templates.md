@@ -1,6 +1,6 @@
 # 0118: Request form templates
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-745
 
@@ -53,3 +53,41 @@ This record amends 0115 (`0115-request-choice-fields.md`) point 9, which said th
 | ------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | In     | One link makes the same kind of request each time.                                 | One person or A group is picked per link in step 2 (0112 point 1), not per form, so the template would carry a step-2 choice. |
 | Out    | A template is a form, as step 1 builds it. The requester picks per link, as today. | The requester picks One person or A group each time.                                                                          |
+
+## Decision
+
+A template link. The link is the template: `/request#t=` followed by a percent-encoded JSON object with a version and the fields as named objects. The page reads it as untrusted input, all or nothing, and fills step 1 with its fields for the requester to check. Nothing is stored.
+
+1. **The link is the template.** The requester saves a form by copying its template link and keeping it: a bookmark, a note, a chat with a team. Opening it fills step 1 with the same fields. There is no list in the browser's storage.
+2. **The path.** `/request#t=<JSON>`. The Swedish page, `/sv/be-om`, reads it the same way, and the redirect to it keeps the fragment (`apps/web/src/prepaint.js`), so a copied link always uses `/request`. No new public path. The `/s` paths are submit pages and have nothing to do with templates.
+3. **The format.** `{"v":1,"fields":[...]}`, where each field is a named object:
+   - `{"kind":"file","label":"..."}` or `{"kind":"text","label":"..."}`;
+   - `{"kind":"choice","label":"...","options":["...", ...],"multi":true}`, where `multi` may be left out and defaults to false.
+
+   `options` belongs to a choice field only. A key the page doesn't know is ignored, so a writer that adds one still gets a working link. A `kind` the page doesn't know makes the link invalid.
+4. **The version.** `v` sits inside the JSON and must be 1. A change of meaning gets `v` 2, so links already made keep working.
+5. **The encoding.** Plain JSON, percent-encoded, not base64url. A browser percent-encodes quotes, spaces and non-ASCII in a typed fragment on its own, and the page decodes the fragment once with `decodeURIComponent`, so a link written by hand and one fully encoded read alike. A raw `%` not followed by two hex digits makes the decode fail, and the link is invalid.
+6. **The cap.** `MAX_TEMPLATE_LENGTH`, 8192 characters of the fragment, checked before anything is decoded.
+7. **All or nothing.** The page caps, decodes, parses, maps each object to the `Field` that FORM uses (`packages/transfer/src/form.ts`) and checks the fields with FORM's own rules: `isLabel` for each label and option, 1 to 50 options with no two the same, up to 10 fields, and `formFits` for the whole form. Any failure makes the whole link invalid. An invalid link leaves the form empty, and one line says the template link can't be read.
+8. **Fields only.** A template holds the fields, as step 1 builds them, not the One person or A group pick, which stays a choice per link in step 2 (0112 point 1).
+9. **Using it.** The fields fill step 1 for the requester to check before Continue. Request another file starts again from the template's fields. `#t=` stays in the address bar, so a reload or a bookmark keeps working.
+10. **Copying it.** Step 1 has a button that copies the current form as a template link: the page's origin, `/request#t=` and `encodeURIComponent` of the JSON. It writes `options` only for a choice field and `multi` only when it is true, so the link stays short.
+11. **Where the code lives.** The encoder and parser live in `packages/transfer`, beside FORM's rules, so FID-759, which lets `fidant request` compose a form, can take the same JSON later.
+12. **The public format.** FID-750 documents the format publicly, for an AI with no tools to write by hand, including that a `%` is written `%25` and a space `%20`.
+13. **The leak model.** No exception is added or widened. A template link carries labels and options, which are the requester's own text and none of 0001's classes: no file content, file name, file metadata or key. It holds no request secret, so it can't open a request. Its JSON is in the fragment, which a browser never sends to the CDN, the server or in a `Referer`, so it reaches no infrastructure, as 0107 point 13 requires of a label. 0107 point 13 says a label never reaches the request link, and that still holds: the template link is a separate link.
+
+### Replacements
+
+| Record | Where it says                                                                                                                   | Read                                                                                                                                                                                |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0115   | Point 9: "FID-750's template link describes a form with the same field tuple, so it can hold a choice field with no new format" | FID-745 builds the template link, and it describes a form with named objects, not FORM's tuples, so that an AI can write one by hand. It holds choice fields (0118 points 3 and 7). |
+
+## Consequences
+
+- A requester who asks for the same things again opens a saved link instead of building the form, and shares it with a team by sharing the link.
+- An AI, or anyone, can write a template link. The page can't tell it from one the requester saved, so the requester checks the fields before making a request link.
+- The labels and options sit in the address bar, the browser's history, bookmarks and wherever the link is shared or kept: a chat, a note, an agent's transcript. Anyone who reads the link reads them. A requester who doesn't want that builds the form by hand.
+- A template link stays readable, but a writer must encode a `%`, and the encoded link is longer.
+- A form changed after its link was copied needs a new copy; an old link keeps the old fields.
+- `fidant request` takes no template link until FID-759; `apps/cli/src/parity.ts` says so in FID-759's gap. It is a request-side gap, so `apps/cli`'s version and `MINIMUM_CLI` stay.
+- `docs/how-fidant-works.md`, the `technical` text and the traces explorer's text describe the template link and its traces.
