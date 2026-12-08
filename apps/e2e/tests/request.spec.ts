@@ -377,7 +377,7 @@ test.describe("submitting to a request with the CLI", () => {
     canary,
     recordingProxy,
   }) => {
-    // fidant submit says a choice needs a browser after 0.10.0, the newest release that calls the
+    // fidant submit says a choice needs a browser after 0.12.0, the newest release that calls the
     // form outdated (decision 0115).
     needsCliAfter("0.12.0");
     const file = makeFile(leaks, canary, 28);
