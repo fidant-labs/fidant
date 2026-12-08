@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bundleOf, readBundle } from "@fidant/transfer/bundle";
+import { bundleOf, MAX_GROUP_FILES_BYTES, readBundle } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { MAX_TEXT_LENGTH, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { fieldProblem, fill } from "./form-fill.ts";
@@ -27,6 +27,15 @@ test("fill waits until every field is filled and fits", () => {
   assert.equal(fill(fields, ["x".repeat(MAX_TEXT_LENGTH + 1), contract]), undefined);
   assert.equal(fill(fields, [contract, "hunter2"]), undefined);
   assert.equal(fill(fields, ["hunter2", new File(["x"], "a\u0000b")]), undefined);
+});
+
+test("fill refuses a group request's files over its cap, and a one-person form takes them", () => {
+  const form: Field[] = [...fields, { kind: "file", label: "Appendix" }];
+  const half = new File([new Uint8Array(MAX_GROUP_FILES_BYTES / 2)], "half.bin");
+  const over = new File([new Uint8Array(MAX_GROUP_FILES_BYTES / 2 + 1)], "over.bin");
+  assert.ok(Array.isArray(fill(form, ["x".repeat(MAX_TEXT_LENGTH), half, half], true)));
+  assert.equal(fill(form, ["hunter2", half, over], true), "groupTooBig");
+  assert.ok(Array.isArray(fill(form, ["hunter2", half, over])));
 });
 
 const size: Field = { kind: "choice", label: "Size", multi: false, options: ["S", "M", "L"] };

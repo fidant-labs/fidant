@@ -6,7 +6,8 @@
 // {"group": boolean, "fields": [[kind, label], ...]}, then zeros, so frame sizes
 // show nothing of the labels, their number or the kind of request. A choice
 // field is ["choice", label, multi, [option, ...]] (0115). A group request
-// (docs/decisions/0108-group-requests.md) takes no file fields.
+// (docs/decisions/0108-group-requests.md) takes any field kind, files capped per
+// submission (0116, maxGroupBundleBytes in bundle.ts).
 
 import { FORM_PADDED_BYTES, hasForbiddenCharacters, padJson, unpadJson } from "./frames.ts";
 
@@ -81,9 +82,9 @@ function tuple(f: Field): unknown[] {
 /** A decoded FORM: the fields, and whether anyone with the link may submit, as often as they like (0108). */
 export type Form = { fields: Field[]; group: boolean };
 
-/** Encodes a FORM body. Throws if a field is invalid, a group asks for a file, or the form doesn't fit. */
+/** Encodes a FORM body. Throws if a field is invalid or the form doesn't fit. */
 export function encodeFields(fields: readonly Field[], group = false): Uint8Array<ArrayBuffer> {
-  if (!validFields(fields) || (group && fields.some((f) => f.kind === "file"))) {
+  if (!validFields(fields)) {
     throw new Error("invalid form");
   }
   const body = padJson({ group, fields: fields.map(tuple) }, FORM_PADDED_BYTES);
@@ -148,9 +149,6 @@ export function decodeFields(body: Uint8Array): Form {
     } else {
       throw new Error("invalid form");
     }
-  }
-  if (group && fields.some((f) => f.kind === "file")) {
-    throw new Error("invalid form");
   }
   return { fields, group };
 }

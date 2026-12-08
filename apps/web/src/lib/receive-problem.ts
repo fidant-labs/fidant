@@ -1,5 +1,5 @@
 import type { RefuseReason } from "@fidant/protocol";
-import { isBundle, maxTextBundleBytes } from "@fidant/transfer/bundle";
+import { isBundle, maxGroupBundleBytes } from "@fidant/transfer/bundle";
 import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
 import { decodeText } from "@fidant/transfer/text-secret";
@@ -146,14 +146,15 @@ export async function answersChoices(
 
 /**
  * Whether a group request's page takes an offer without a click (decision 0108 point 2): a
- * bundle no larger than its form's texts can be, since it arrives in memory unasked. readBundle
- * checks it against the form before RECEIPT (decision 0114 point 5).
+ * bundle no larger than maxGroupBundleBytes, its texts plus at most 32 MiB of files, since it
+ * arrives in memory unasked (decision 0116 point 2). readBundle checks it against the form before
+ * RECEIPT (decision 0114 point 5).
  */
 export function takesGroupOffer(
   fields: readonly Field[],
   offer: { name: string; type: string; size: number },
 ): boolean {
-  return isBundle(offer) && offer.size <= maxTextBundleBytes(fields.length);
+  return isBundle(offer) && offer.size <= maxGroupBundleBytes(fields);
 }
 
 /**

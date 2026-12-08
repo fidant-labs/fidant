@@ -238,6 +238,8 @@ export const transfer: TransferText = {
         "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
       tooBig: "Filen är för stor för att kunna skickas. Fidant skickar filer upp till 4 PiB.",
+      groupTooBig:
+        "En gruppförfrågan tar emot upp till 32 MiB filer. Be den som frågade om en förfrågningslänk för en person om du vill skicka mer.",
       tooMany:
         "En sändning rymmer upp till 10 saker, och en av dem kan vara en hemlighet. Välj färre filer, eller ta bort några.",
       local: "Filen från CLI:t kom inte fram. Kör CLI:t igen, eller välj filen här.",
@@ -663,6 +665,8 @@ export const transfer: TransferText = {
         "Du har slutat samla in, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.",
       full: (max: number) =>
         `Förfrågan har fått ${max} svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
+      fullBytes: (size: string) =>
+        `Förfrågan har fått ${size} filer eller mer, så mycket den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
       again: "Gör en ny förfrågan",
     },
     form: {
@@ -720,10 +724,7 @@ export const transfer: TransferText = {
       whoOne: "En person",
       whoGroup: "En grupp",
       groupNote:
-        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan ber bara om texter och val och har inget nyckelfingeravtryck att kontrollera.",
-      groupFile:
-        "En gruppförfrågan ber bara om texter och val. Ta bort filfälten för att skapa länken.",
-      groupLocked: "Formuläret ber om en fil, och en grupplänk ber bara om texter och val.",
+        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan har inget nyckelfingeravtryck att kontrollera. Den tar emot upp till 32 MiB filer per svar och håller dem bara i den här fliken: inget hamnar på din disk förrän du trycker på Ladda ner, och tar du bort länken försvinner de.",
       linksFull: (max: number) =>
         `Du kan ha upp till ${max} länkar som väntar samtidigt. Vår server håller högst ${max} väntande länkar från en nätverksadress, och alla på den adressen delar på dem, till exempel dina andra flikar eller andra i ditt nätverk.`,
     },
@@ -748,7 +749,7 @@ export const transfer: TransferText = {
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
     groupNote:
-      "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Om någon annan skickar in samtidigt går ditt svar fram när hen är klar.",
+      "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer. Om någon annan skickar in samtidigt går ditt svar fram när hen är klar.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
     statusLede:

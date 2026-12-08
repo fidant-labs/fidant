@@ -68,14 +68,15 @@
 // Submitting to a request (fidant submit), the requester's page sends its form (FORM, 0107) on
 // every attempt. This file answers a one-field form whose kind matches what the run sends (a
 // file field with a file, a text field with --secret) and hands the field's label to `onLabel`
-// once, never to `log`: it is the requester's own text, class M (0001). Any other form, or one that changed since the
+// once, never to `log`: it is the requester's own text, class M (0001). A group request's file
+// field takes at most MAX_GROUP_FILES_BYTES (0116 point 5). Any other form, or one that changed since the
 // first attempt, is logged as a problem and handed to `onFormProblem`, and the attempt sends
 // nothing until it ends. Filling several fields is FID-760 (parity.ts).
 //
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
 
-import { BUNDLE_NAME, bundleSource } from "@fidant/transfer/bundle";
+import { BUNDLE_NAME, bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, sameFields, singleField } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
@@ -231,10 +232,17 @@ export const FORM_CHANGED =
   "The request's form changed since it was first shown, so nothing more was sent. Open the request link in a browser to submit.";
 
 /**
- * Why a request's form can't be answered with what this run sends (`text`: a secret), or
- * undefined when it can: one file or text field of the matching kind (0107). FID-760 fills several.
+ * Why a request's form can't be answered with what this run sends (`text`: a secret; `size`: the
+ * file's bytes), or undefined when it can: one file or text field of the matching kind (0107),
+ * and for a group request a file of at most MAX_GROUP_FILES_BYTES (0116 point 5). FID-760 fills
+ * several.
  */
-export function formProblem(fields: readonly Field[], text: boolean): string | undefined {
+export function formProblem(
+  fields: readonly Field[],
+  text: boolean,
+  group = false,
+  size = 0,
+): string | undefined {
   const field = singleField(fields);
   if (!field) {
     return `This request asks for ${fields.length} fields (${fields.map((f) => f.kind).join(", ")}), and the CLI fills only a request for one. Open the request link in a browser to submit.`;
@@ -247,6 +255,9 @@ export function formProblem(fields: readonly Field[], text: boolean): string | u
   }
   if (field.kind === "file" && text) {
     return "This request asks for a file, not a secret. Run fidant submit with the file, or open the request link in a browser.";
+  }
+  if (field.kind === "file" && group && size > MAX_GROUP_FILES_BYTES) {
+    return "This group request takes up to 32 MiB of files, and the file is bigger. To send it, ask the requester for a request link for one person.";
   }
   return undefined;
 }
@@ -346,9 +357,22 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
 
   // Each request link's form as first answered: a later attempt must bring the same one.
   const answered = new Map<string, Field[]>();
-  const onForm = (linkId: string, fields: Field[], signal: AbortSignal): Promise<SendPayload> => {
+  const onForm = (
+    linkId: string,
+    fields: Field[],
+    signal: AbortSignal,
+    group: boolean,
+  ): Promise<SendPayload> => {
     const first = answered.get(linkId);
-    const problem = first && !sameFields(first, fields) ? FORM_CHANGED : formProblem(fields, text);
+    const problem =
+      first && !sameFields(first, fields)
+        ? FORM_CHANGED
+        : formProblem(
+            fields,
+            text,
+            group,
+            opened.reduce((n, f) => n + f.size, 0),
+          );
     if (problem) {
       log(problem);
       options.onFormProblem?.(linkId);

@@ -384,7 +384,7 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels and options, the sender's public key and its fingerprint and, when it asks for several files, texts and choices, everything the sender sent, or, on a group request, every submission's texts with the sender's name, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /request, holds no link ID or key.",
+            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels and options, the sender's public key and its fingerprint and, when it asks for several files, texts and choices, everything the sender sent, or, on a group request, every submission's texts and files with the sender's name, only in the tab's memory, until the tab closes or reloads, they remove the link or they make a new request. A group's file reaches their disk only when they press Download, and then lands where the browser saves downloads. A request link they copied stays on their clipboard. The page's address, /request, holds no link ID or key.",
           ],
           [
             "",

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { MAX_LINKS } from "@fidant/protocol";
+import { MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { encodeFields, type Field } from "@fidant/transfer/form";
 import { FORM_PADDED_BYTES, padJson } from "@fidant/transfer/frames";
 import { parseRecipientLocation } from "@fidant/transfer/link";
@@ -1021,6 +1022,26 @@ test("fidant submit --secret fills a group form of one text field like any other
   assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Lunch order\n"));
   assert.doesNotMatch(run.err.text, /Nothing was sent/);
   assertNoSecret(run.err.text);
+});
+
+test("fidant submit sends nothing to a group form's file field over its cap and exits 21", async (t) => {
+  // A sparse file: nothing reads it, since nothing is sent.
+  const big = join(dir, "big.bin");
+  await writeFile(big, "");
+  await truncate(big, MAX_GROUP_FILES_BYTES + 1);
+  const run = await submitting(t, { paths: [big] });
+  await offerForm(run, encodeFields([{ kind: "file", label: "Photo" }], true));
+  assert.equal(await run.code, EXIT.failed);
+  assert.match(
+    run.err.text,
+    /group request takes up to 32 MiB.*one person\.\nNothing was sent\.\n$/,
+  );
+});
+
+test("fidant submit fills a group form's file field within its cap", async (t) => {
+  const run = await submitting(t);
+  await offerForm(run, encodeFields([{ kind: "file", label: "Photo" }], true));
+  assert.equal(await run.code, EXIT.declined);
 });
 
 for (const [input, field, said] of [

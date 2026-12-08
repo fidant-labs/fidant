@@ -17,7 +17,7 @@
 // name (decision 0012). Recipient names never leave this tab.
 
 import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
-import { bundleSource, MAX_ITEMS } from "@fidant/transfer/bundle";
+import { bundleSource, MAX_GROUP_FILES_BYTES, MAX_ITEMS } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
 import {
   fileProblem,
@@ -616,7 +616,12 @@ export function SendPage({
     const next = submitting ? chosen.slice(0, 1) : [...filesRef.current, ...chosen];
     const problem =
       chosen.map(fileProblem).find(Boolean) ??
-      (next.length + (secretOpen && !submitting ? 1 : 0) > MAX_ITEMS ? "tooMany" : "");
+      (next.length + (secretOpen && !submitting ? 1 : 0) > MAX_ITEMS
+        ? "tooMany"
+        : // A group request's one file (decision 0116, point 5).
+          submitting && groupRef.current && (next[0]?.size ?? 0) > MAX_GROUP_FILES_BYTES
+          ? "groupTooBig"
+          : "");
     setFileError(problem);
     if (problem) {
       if (submitting) {
@@ -1483,6 +1488,7 @@ export function SendPage({
             fields={several}
             id={id}
             disabled={inputLocked}
+            group={group}
             // A lone choice's text goes in one padded chunk, like a secret's, so its size doesn't
             // tell which option it is.
             onFill={(items) => prepare(items ?? [], several.length === 1)}

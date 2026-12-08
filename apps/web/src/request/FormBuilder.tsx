@@ -6,8 +6,7 @@
 // submits for each link, One person or A group (decision 0108), and its first Add link locks the
 // form (decision 0112). From then on the form looks the same, with every control off. The arrow
 // buttons reorder the fields. The + buttons turn off at MAX_FIELDS fields, and Add option at
-// MAX_OPTIONS options. A group takes no file fields, so it offers only + Text and + Choice, and
-// step 2's Add link for a group stays off while a file field is in it.
+// MAX_OPTIONS options. A group link takes any field kind (decision 0116).
 
 import {
   type Field,
@@ -87,15 +86,12 @@ export type Draft = { fields: Field[]; why: Why };
 
 export function FormBuilder({
   locked,
-  group,
   onChange,
   preview,
 }: {
   preview?: BuilderPreview | undefined;
   /** The form of the request once it is made: the form shows it and can't change. */
   locked: Form | undefined;
-  /** Who submits, picked in step 2: a group takes no file fields (decision 0108). */
-  group: boolean;
   onChange(draft: Draft): void;
 }) {
   const { t } = useI18n();
@@ -140,7 +136,7 @@ export function FormBuilder({
         }
       : { kind: item.kind, label: item.label.trim() },
   );
-  const why = formWhy(fields, group);
+  const why = formWhy(fields);
   useEffect(() => onChange({ fields, why }), [items, why]);
 
   // A made request keeps step 1 as it was, with every control off (FID-775); a dev panel state
@@ -365,26 +361,22 @@ export function FormBuilder({
         );
       })}
       <div class="flex flex-wrap gap-3">
-        {(["file", "text", "choice"] as const).map(
-          (kind) =>
-            // A group takes no file fields (decision 0108).
-            !(group && kind === "file") && (
-              <Button
-                key={kind}
-                id={`${id}-add-${kind}`}
-                type="button"
-                variant="outline"
-                className="h-14 flex-1 gap-2 rounded-2xl border-2 border-dashed text-base"
-                disabled={off || full}
-                aria-label={a.add[kind]}
-                aria-describedby={full ? `${id}-full` : undefined}
-                onClick={() => add(kind)}
-              >
-                <Icon name="plus" class="size-5" />
-                {a.kinds[kind]}
-              </Button>
-            ),
-        )}
+        {(["file", "text", "choice"] as const).map((kind) => (
+          <Button
+            key={kind}
+            id={`${id}-add-${kind}`}
+            type="button"
+            variant="outline"
+            className="h-14 flex-1 gap-2 rounded-2xl border-2 border-dashed text-base"
+            disabled={off || full}
+            aria-label={a.add[kind]}
+            aria-describedby={full ? `${id}-full` : undefined}
+            onClick={() => add(kind)}
+          >
+            <Icon name="plus" class="size-5" />
+            {a.kinds[kind]}
+          </Button>
+        ))}
       </div>
       {full && (
         <p id={`${id}-full`} class={`mt-2 ${caption}`}>
