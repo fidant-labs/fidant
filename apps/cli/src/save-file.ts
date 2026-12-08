@@ -1,6 +1,6 @@
 // Where `fidant request` saves a received file (0106, "Saving the file").
 //
-// The name comes from the sender's META, so it is untrusted: safeName makes it
+// The name comes from the sender's bundle manifest, so it is untrusted: safeName makes it
 // a plain file name in the chosen folder. createFileSink claims that name with
 // O_CREAT | O_EXCL, so it never replaces a file and never follows a symlink,
 // and tries "name (1).ext" up to "name (99).ext" when the name is taken.

@@ -55,9 +55,9 @@
 // with its check on). It passes `minChunkBytes` so sendFile refuses one too. A
 // secret sent with files has no such rule, as on the page (FID-774).
 //
-// A send to a link sends its files, in order, then the secret, as one bundle
-// (bundle.ts, 0111), as the page does; an answer to a request (fidant submit)
-// sends its one item plain. Each form is hashed once, when it is first sent.
+// Every send, an answer to a request (fidant submit) included, sends its files, in order,
+// then the secret, as one bundle (bundle.ts, 0111, 0114), as the page does. The bundle is
+// hashed once, when it is first sent.
 //
 // A file that changes or goes away while the CLI runs can't be read any
 // more: path-source.ts rejects every later read of it. The first failed read, a chunk
@@ -165,7 +165,7 @@ export type SenderSeams = Pick<
 export const CLOSE_WAIT_MS = 1000;
 
 /**
- * What the CLI asks the shared controller for beyond the plain transfer: the safety
+ * What the CLI asks the shared controller for beyond the basic transfer: the safety
  * number, and the refusal of an outdated recipient's joiner at its join deadline, which
  * unbinds it while the menu keeps the link hosted. No "restarts": node-datachannel can't
  * restart ICE (rtc.ts), so a drop is a new attempt (0050).
@@ -295,8 +295,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const hashing = new AbortController();
   const from = options.from ?? "";
   /**
-   * The payload that sends `item`, made and hashed once, when first sent: a send to a link
-   * sends a one-item bundle, a request's answer the plain item (0111).
+   * The payload that sends `item`, made and hashed once, when first sent: the bundle, to a
+   * link and to a request alike (0114).
    */
   const sending = (item: FileSource): (() => SendPayload) => {
     let payload: SendPayload | undefined;
@@ -340,8 +340,6 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const bundle = bundleSource(items);
   const bundled = sending(bundle);
   const only = items.length === 1 ? items[0] : undefined;
-  // Answers a request with the first item: fidant submit sends exactly one (main.ts).
-  const plain = sending(items[0] as FileSource);
 
   // Each request link's form as first answered: a later attempt must bring the same one.
   const answered = new Map<string, Field[]>();
@@ -363,7 +361,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       answered.set(linkId, fields);
       options.onLabel?.(fields[0]?.label ?? "");
     }
-    return Promise.resolve(plain());
+    return Promise.resolve(bundled());
   };
 
   const connect = options.connect ?? connectSignaling;

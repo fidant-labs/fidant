@@ -462,7 +462,6 @@ export const transfer = {
         tries: "Too many wrong tries. Ask for a new code.",
       },
     },
-    offerTitle: "You've been sent a file",
     /** Above each step's heading from the offer on, with the sender's typed name. */
     from: (name: string) => `From ${name}`,
     /** Beside the sender's typed name, which nobody checks. */
@@ -557,8 +556,6 @@ export const transfer = {
       checkTitle: "Safety number ready",
       checkBody: "Read it to the sender.",
       offerTitle: "Ready when you are",
-      offerBody: (secret: boolean): string =>
-        secret ? "A secret is waiting for you." : "A file is waiting for you.",
       sentBody: "Something is waiting for you.",
       saveTitle: "Choose where to save",
       saveBody: "The file arrives once you have.",
@@ -706,10 +703,10 @@ export const transfer = {
       results: {
         "no-sender": "No sender yet. The fingerprint is checked once a sender connects.",
         incomplete:
-          "That's only part of the fingerprint. Download, Show and Receive stay off until all of it is here.",
+          "That's only part of the fingerprint. Receive stays off until all of it is here.",
         match: "It matches: this page is connected to the sender this fingerprint belongs to.",
         "no-match":
-          "It doesn't match the sender this page is connected to. Download, Show and Receive stay off until you correct or clear it.",
+          "It doesn't match the sender this page is connected to. Receive stays off until you correct or clear it.",
       },
     },
     used: "This request link has been used. To get another file, make a new link.",
@@ -860,8 +857,6 @@ export const transfer = {
     },
     unsendable: (name: string, channel?: string) =>
       `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
-    offerTitle: "You've been sent a secret",
-    show: "Show",
     receivingTitle: "Opening the secret…",
     doneTitle: "Here's the secret",
     textLabel: "The secret",
@@ -871,8 +866,6 @@ export const transfer = {
       copied: "Copied",
       failed: "Couldn't copy. Select the secret in the box above and copy it yourself.",
     },
-    declinedTitle: "You declined the secret",
-    showAgain: "Show the secret again",
   },
   traces,
 };

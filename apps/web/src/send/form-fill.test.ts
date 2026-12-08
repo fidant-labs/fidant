@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BUNDLE_TYPE, readBundle } from "@fidant/transfer/bundle";
+import { bundleOf, readBundle } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
 import { fieldProblem, fill } from "./form-fill.ts";
@@ -11,11 +11,10 @@ const fields: Field[] = [
 ];
 const contract = new File(["signed"], "contract.pdf", { type: "application/pdf" });
 
-test("fill bundles every field in the form's order", async () => {
-  const bundle = fill(fields, ["hunter2", contract]);
-  assert.ok(bundle instanceof File);
-  assert.equal(bundle.type, BUNDLE_TYPE);
-  const items = await readBundle(bundle, fields);
+test("fill gives every field's item in the form's order", async () => {
+  const filled = fill(fields, ["hunter2", contract]);
+  assert.ok(Array.isArray(filled));
+  const items = await readBundle(bundleOf(filled), fields);
   assert.deepEqual(await Promise.all((items ?? []).map((item) => item.blob.text())), [
     "hunter2",
     "signed",

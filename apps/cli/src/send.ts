@@ -76,7 +76,7 @@ export type SendOptions = SenderInput & {
   onEnd?(name: string, outcome: SendOutcome): void;
   /**
    * Milliseconds to wait, for each recipient on its own, while nobody is on its link or it has
-   * yet to press Download, starting over once the file is offered; a download under way is
+   * yet to press Receive, starting over once the file is offered; a download under way is
    * never cut off.
    */
   waitMs?: number;
@@ -232,7 +232,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         }
         if (recipient.status !== t.status) {
           t.status = recipient.status;
-          // Idle while nobody is on the link or the recipient has yet to press Download. An idle
+          // Idle while nobody is on the link or the recipient has yet to press Receive. An idle
           // status gets a full new window, also right after another idle status (offered back
           // to waiting).
           t.timer?.update(t.status === "waiting" || t.status === "offered");

@@ -27,10 +27,9 @@ export const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data)
 type HashItem = Pick<CanaryFile, "name" | "mime"> & ({ bytes: Uint8Array } | { path: string });
 
 /**
- * The checksum both pages show for `files` sent to a link: the SHA-256 of the bundle they go in
- * (0111), in order, as hex. A request's answer goes plain, so its checksum is the file's own. A
- * file on disk is read through a handle, as Node's openAsBlob gives a file over 4 GiB its size
- * modulo 2^32 (Node 26.10).
+ * The checksum both pages show for `files` sent to a link or answering a request: the SHA-256 of
+ * the bundle they go in (0111, 0114), in order, as hex. A file on disk is read through a handle,
+ * as Node's openAsBlob gives a file over 4 GiB its size modulo 2^32 (Node 26.10).
  */
 export async function bundleHash(files: HashItem | HashItem[]): Promise<string> {
   const list = Array.isArray(files) ? files : [files];
@@ -80,20 +79,20 @@ export async function bundleHash(files: HashItem | HashItem[]): Promise<string> 
 }
 
 /**
- * The offer's button that takes a file: Download for one sent plain, as released CLIs send it,
- * Receive for one sent as a bundle (0111), whose offer says what it is only after the click.
+ * The offer's button that takes a file: Receive, since every transfer is a bundle (0114), whose
+ * offer says what it is only after the click.
  */
 export const takeButton = (page: Page) =>
-  page.getByRole("button", { name: /^(Download|Receive)$/ });
+  page.getByRole("button", { name: "Receive", exact: true });
 
-/** The offer's button that shows a secret: Show for one sent plain, Receive for a sent bundle. */
-export const showButton = (page: Page) => page.getByRole("button", { name: /^(Show|Receive)$/ });
+/** The offer's button that shows a secret: Receive too, as for a file. */
+export const showButton = takeButton;
 
-/** The offer's heading for a file: plain, or a sent bundle's, which doesn't say what it holds. */
-export const FILE_OFFER = /^You've been sent (a file|something)$/;
+/** The offer's heading for a file: a bundle's, which doesn't say what it holds (0114). */
+export const FILE_OFFER = /^You've been sent something$/;
 
-/** The offer's heading for a secret: plain, or a sent bundle's. */
-export const SECRET_OFFER = /^You've been sent (a secret|something)$/;
+/** The offer's heading for a secret: the same bundle heading as for a file. */
+export const SECRET_OFFER = FILE_OFFER;
 
 export interface Demo {
   /** A recorded browser context named `name`, whose page saves files as Blob downloads. */

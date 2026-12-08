@@ -1,7 +1,7 @@
-// What the submitter filled in for a form of several fields, and the bundle it makes
+// What the submitter filled in for a form of several fields, and the items its bundle holds
 // (docs/decisions/0109-request-bundles.md, point 8).
 
-import { bundleOf } from "@fidant/transfer/bundle";
+import { bundleSource } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { fileProblem } from "@fidant/transfer/frames";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
@@ -17,11 +17,11 @@ export function fieldProblem(value: Filled): ReturnType<typeof fileProblem> | "t
   return value ? fileProblem(value) : "";
 }
 
-/** The bundle of every field in order, "tooBig" when it can't go, or undefined until every field is filled and fits. */
+/** Every field's item in order, "tooBig" when their bundle can't go, or undefined until every field is filled and fits. */
 export function fill(
   fields: readonly Field[],
   values: readonly Filled[],
-): File | "tooBig" | undefined {
+): File[] | "tooBig" | undefined {
   const items: File[] = [];
   for (const [i, field] of fields.entries()) {
     const value = values[i];
@@ -38,6 +38,5 @@ export function fill(
     }
     items.push(item);
   }
-  const bundle = bundleOf(items);
-  return fileProblem(bundle) ? "tooBig" : bundle;
+  return fileProblem(bundleSource(items)) ? "tooBig" : items;
 }

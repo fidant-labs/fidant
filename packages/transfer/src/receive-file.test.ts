@@ -32,7 +32,6 @@ import {
   type Sink,
 } from "./receive-file.ts";
 import { type FileSource, type FrameChannel, type SendResult, sendFile } from "./send-file.ts";
-import { textFile } from "./text-secret.ts";
 
 type Transit = {
   /** Called for each sender → recipient frame. Return undefined to drop it, several to deliver them in order. */
@@ -209,11 +208,11 @@ function run(options: RunOptions) {
   const offers: FileOffer[] = [];
   const progress: number[] = [];
   const maxMessageSize = options.maxMessageSize ?? 65536;
+  // receiveFile passes a bundle's bytes through as they are, so the test's bytes go under a
+  // bundle's name and type; the tests of BundleSink send a real manifest.
   const file =
     options.file ??
-    new File([options.bytes as Uint8Array<ArrayBuffer>], "report.bin", {
-      type: "application/octet-stream",
-    });
+    new File([options.bytes as Uint8Array<ArrayBuffer>], BUNDLE_NAME, { type: BUNDLE_TYPE });
   const forms: Field[][] = [];
   const groups: boolean[] = [];
   const payload = {
@@ -303,7 +302,7 @@ test("receives a file, verifies it and sends a matching receipt", async () => {
   assert.deepEqual(new Uint8Array(await result.blob.arrayBuffer()), bytes);
   assert.deepEqual(await r.sending, { type: "receipt", match: true });
   assert.deepEqual(r.offers, [
-    { name: "report.bin", size: bytes.length, type: "application/octet-stream", from: "Anna" },
+    { name: BUNDLE_NAME, size: bytes.length, type: BUNDLE_TYPE, from: "Anna" },
   ]);
   assert.equal(r.progress.at(-1), bytes.length);
 });
@@ -397,6 +396,24 @@ test("declines an offer", async () => {
   assert.deepEqual(await r.receiving, { type: "declined" });
   assert.deepEqual(await r.sending, { type: "declined" });
   assert.equal(sink.writes, 0);
+});
+
+test("refuses a plain offer as peer-outdated, with no answer and nothing written", async () => {
+  const sink = new RecordingSink();
+  const answers: number[] = [];
+  const pair = channelPair({ afterToSender: (frame) => answers.push(frame[1] as number) });
+  const r = run({
+    bytes: new Uint8Array(1000),
+    file: new File([new Uint8Array(1000)], "report.bin", { type: "application/octet-stream" }),
+    pair,
+    sink,
+  });
+  await assert.rejects(r.receiving, failedWith("peer-outdated"));
+  pair.close();
+  await assert.rejects(r.sending);
+  assert.deepEqual(r.offers, []);
+  assert.equal(sink.writes, 0);
+  assert.deepEqual(answers, [], "neither ACCEPT nor DECLINE");
 });
 
 test("succeeds when the sender closes the channel after the receipt", async () => {
@@ -729,9 +746,9 @@ test("a lost connection keeps the sink, the checksum so far and the position", a
   assert.equal(kept.verifier.offset, 3 * MAX_CHUNK_BYTES);
   assert.equal(kept.verifier.canContinue, true);
   assert.deepEqual(kept.meta, {
-    name: "report.bin",
+    name: BUNDLE_NAME,
     size: bytes.length,
-    type: "application/octet-stream",
+    type: BUNDLE_TYPE,
     chunkSize: MAX_CHUNK_BYTES,
     from: "Anna",
   });
@@ -761,7 +778,7 @@ test("a new attempt of the same file continues without an offer and gets only th
   assert.deepEqual(new Uint8Array(await (result.blob as Blob).arrayBuffer()), bytes);
   assert.deepEqual(await r.sending, { type: "receipt", match: true });
   assert.deepEqual(r.offers, []);
-  const offer = { name: "report.bin", size: bytes.length, type: "application/octet-stream" };
+  const offer = { name: BUNDLE_NAME, size: bytes.length, type: BUNDLE_TYPE };
   assert.deepEqual(resumed, [[{ ...offer, from: "Anna" }, 3 * MAX_CHUNK_BYTES]]);
   const chunks = paddedLength(bytes.length) / MAX_CHUNK_BYTES;
   assert.equal(kinds.filter((kind) => kind === SenderKind.CHUNK).length, chunks - 3);
@@ -787,12 +804,9 @@ test("a sender whose file changed before resuming ends in a checksum mismatch", 
 
 test("a META that differs in any field discards the kept part and offers the file from zero", async () => {
   const bytes = new Uint8Array(randomBytes(300_000));
-  const file = (name: string, type: string) =>
-    new File([bytes as Uint8Array<ArrayBuffer>], name, { type });
+  // A bundle's name and type never change, so only these can.
   const changes: [string, Partial<RunOptions>][] = [
-    ["name", { file: file("other.bin", "application/octet-stream") }],
     ["size", { bytes: bytes.subarray(1) }],
-    ["type", { file: file("report.bin", "text/plain") }],
     ["chunkSize", { maxMessageSize: 32_768 }],
     ["from", { from: "Bo" }],
   ];
@@ -1007,22 +1021,6 @@ test("a kept part is discarded when the channel closes while the recipient's dif
   await assert.rejects(r.sending);
 });
 
-test("a shared secret is never kept after a lost connection", async () => {
-  const text = "a shared secret";
-  const file = textFile(text);
-  assert.ok(file);
-  const sink = new RecordingSink();
-  const pair = channelPair();
-  sink.onWrite = () => pair.close();
-  const r = run({ bytes: new TextEncoder().encode(text), file, pair, sink });
-  const error = await outcome(r.receiving);
-  assert.ok(failedWith("connection")(error), String(error));
-  assert.ok(!(error as ReceiveError).resumable, "nothing kept");
-  assert.equal(sink.writes, 1);
-  assert.equal(sink.aborts, 1);
-  await assert.rejects(r.sending);
-});
-
 test("aborts the sink when a chunk is tampered with", async () => {
   const sink = new RecordingSink();
   let chunks = 0;
@@ -1201,7 +1199,13 @@ for (const early of ["CHUNK", "END"] as const) {
     // A sender that does not wait for ACCEPT.
     const transferId = createTransferId();
     const writer = new FrameWriter(await deriveFileKey(secret, transferId, attempt), "s");
-    const meta = { name: "a.bin", size: 1, type: "", chunkSize: MAX_CHUNK_BYTES, from: "" };
+    const meta = {
+      name: BUNDLE_NAME,
+      size: 1,
+      type: BUNDLE_TYPE,
+      chunkSize: MAX_CHUNK_BYTES,
+      from: "",
+    };
     pair.sender.send(encodeInit(transferId));
     pair.sender.send(await writer.encrypt(SenderKind.META, encodeMeta(meta)));
     pair.sender.send(
@@ -1253,9 +1257,9 @@ test("aborts when the sender ignores the credit window", async () => {
   const writer = new FrameWriter(await deriveFileKey(secret, transferId, attempt), "s");
   const count = CREDIT_WINDOW_CHUNKS * 4;
   const meta = {
-    name: "a.bin",
+    name: BUNDLE_NAME,
     size: count * MIN_CHUNK_BYTES,
-    type: "",
+    type: BUNDLE_TYPE,
     chunkSize: MIN_CHUNK_BYTES,
     from: "",
   };
@@ -1301,7 +1305,13 @@ test("a replayed INIT does not make the recipient use one key and nonce twice (F
   const init = encodeInit(transferId);
   const meta = await new FrameWriter(key, "s").encrypt(
     SenderKind.META,
-    encodeMeta({ name: "report.pdf", size: 5, type: "", chunkSize: MAX_CHUNK_BYTES, from: "" }),
+    encodeMeta({
+      name: BUNDLE_NAME,
+      size: 5,
+      type: BUNDLE_TYPE,
+      chunkSize: MAX_CHUNK_BYTES,
+      from: "",
+    }),
   );
   /** Plays the recorded INIT and META to a recipient attempt; returns its first frame, if any. */
   const firstReply = async (accept: boolean, attempt: string) => {
@@ -1389,8 +1399,8 @@ function generated(start: number, end: number, out = new Uint8Array(end - start)
 /** A File-like input of `size` generated bytes that are made only when sliced. */
 function generatedFile(size: number, start = 0, end = size): FileSource {
   return {
-    name: "big.bin",
-    type: "application/octet-stream",
+    name: BUNDLE_NAME,
+    type: BUNDLE_TYPE,
     size: end - start,
     slice: (a = 0, b = end - start) =>
       generatedFile(size, start + a, Math.min(start + b, end)) as unknown as Blob,
