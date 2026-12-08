@@ -17,7 +17,7 @@ import {
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { transfer as en } from "../i18n/site-transfer-en.ts";
 import type { ReceivePreview, View } from "../receive/ReceivePage.tsx";
-import type { RequestPreview } from "../request/RequestPage.tsx";
+import { MAX_REQUEST_LINKS, type RequestPreview } from "../request/RequestPage.tsx";
 import type { SendPreview } from "../send/SendPage.tsx";
 
 export type DevState = { group: string; name: string } & (
@@ -192,7 +192,7 @@ const receive = (group: string, name: string, preview: ReceivePreview): DevState
 /** The Request a file page's steps, which head its states in the panel. */
 const STEPS = {
   1: "Step 1 · What to ask for",
-  2: "Step 2 · Create the link",
+  2: "Step 2 · Create the links",
   3: "Step 3 · Waiting",
   4: "Step 3 · Received",
 } as const;
@@ -202,6 +202,7 @@ const REQUEST_ERRORS = new Set([
   "Label not allowed",
   "Form full",
   "Group with a file field",
+  "Link cap reached",
   "Another sender connected",
   "Fingerprint doesn't match",
 ]);
@@ -601,11 +602,13 @@ export const STATES: readonly DevState[] = [
       })),
     },
   }),
-  ask(2, "Create the link", { building: { fields: SEVERAL, continued: true } }),
+  ask(2, "Create the links", { building: { fields: SEVERAL, continued: true } }),
   ask(2, "Group with a file field", {
     building: { fields: SEVERAL, continued: true, group: true },
   }),
   ask(3, "Waiting for a sender", { view: WAITING }),
+  ask(3, "Two links", { view: WAITING, links: 2 }),
+  ask(3, "Link cap reached", { view: WAITING, links: MAX_REQUEST_LINKS }),
   ask(3, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
   ask(3, "Fingerprint, part of it", {
     view: WAITING,

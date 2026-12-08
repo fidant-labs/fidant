@@ -265,7 +265,7 @@ export const transfer: TransferText = {
       missing: "Skriv ett namn.",
       taken: "Det namnet finns redan på listan.",
     },
-    /** Skicka in-sidans kort för förfrågan som den svarar på (beslut 0063, 0105, 0112). */
+    /** Skicka in-sidans kort för förfrågan som den svarar på (beslut 0063, 0105, 0113). */
     submit: {
       fingerprint: "Nyckelns fingeravtryck:",
       fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
@@ -618,7 +618,8 @@ export const transfer: TransferText = {
   request: {
     title: "Be om en fil",
     lede: "Gör en länk som ber någon om filer eller texter. Det de skickar går direkt från deras dator till den här fliken, krypterat hela vägen och utan att sparas på vägen. Ett skript kan skicka in med fidant submit.",
-    linkLabel: "Din förfrågningslänk",
+    linksHeading: "Dina förfrågningslänkar",
+    linkFor: (name: string) => `Förfrågningslänk för ${name}`,
     copy: "Kopiera länk",
     copyNote: {
       copied: "Kopierad",
@@ -654,14 +655,15 @@ export const transfer: TransferText = {
       stopYes: "Sluta samla in",
       keep: "Fortsätt samla in",
       stopped:
-        "Du har slutat samla in, så länken fungerar inte längre. Svaren finns kvar på sidan tills du stänger fliken eller gör en ny förfrågan.",
+        "Du har slutat samla in, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.",
       full: (max: number) =>
-        `Förfrågan har fått ${max} svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du stänger fliken eller gör en ny förfrågan.`,
+        `Förfrågan har fått ${max} svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
       again: "Gör en ny förfrågan",
     },
     form: {
       heading: "Vad du ber om",
-      createHeading: "Skapa länken",
+      createHeading: "Skapa länkarna",
+      addLink: "Lägg till länk",
       name: "Namn",
       nameHint: "Bara du ser det, på den här sidan.",
       defaultName: (group: boolean, n: number) => `${group ? "Grupp" : "Person"} ${n}`,
@@ -687,6 +689,9 @@ export const transfer: TransferText = {
       groupNote:
         "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan ber bara om texter och har inget nyckelfingeravtryck att kontrollera.",
       groupFile: "En gruppförfrågan ber bara om texter. Ta bort filfälten för att skapa länken.",
+      groupLocked: "Formuläret ber om en fil, och en grupplänk ber bara om texter.",
+      linksFull: (max: number) =>
+        `Du kan ha upp till ${max} länkar som väntar samtidigt. Vår server håller högst ${max} väntande länkar från en nätverksadress, och alla på den adressen delar på dem, till exempel dina andra flikar eller andra i ditt nätverk.`,
     },
   },
   /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */

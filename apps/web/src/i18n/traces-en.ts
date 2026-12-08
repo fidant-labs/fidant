@@ -170,7 +170,7 @@ export const traces = {
           ],
           [
             "",
-            "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many pages wait from its address. The sender's public key, which passes through unencrypted before the setup messages.",
+            "If the recipient requested the file on the Request a file page: the page's request to wait until a sender connects, with the link ID and the page's attempt ID, while its connection is open, and how many links wait from its address. The sender's public key, which passes through unencrypted before the setup messages.",
           ],
         ],
       },

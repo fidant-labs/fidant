@@ -312,7 +312,7 @@ export const transfer = {
       missing: "Enter a name.",
       taken: "That name is already on the list.",
     },
-    /** The submit page's card for the request it answers (decisions 0063, 0105, 0112). */
+    /** The submit page's card for the request it answers (decisions 0063, 0105, 0113). */
     submit: {
       fingerprint: "Key fingerprint:",
       fingerprintHint: "If they want to check that it's you, give them this.",
@@ -679,7 +679,10 @@ export const transfer = {
   request: {
     title: "Request a file",
     lede: "Make a link that asks someone for files or texts. What they send comes straight from their computer to this tab, encrypted the whole way and never stored along the way. A script can submit with fidant submit.",
-    linkLabel: "Your request link",
+    /** Step 3's heading: the cards of the links made in step 2 (decision 0112). */
+    linksHeading: "Your request links",
+    /** A card's link, by the link's name. */
+    linkFor: (name: string) => `Request link for ${name}`,
     copy: "Copy link",
     copyNote: {
       copied: "Copied",
@@ -714,16 +717,17 @@ export const transfer = {
       stopYes: "Stop collecting",
       keep: "Keep collecting",
       stopped:
-        "You stopped collecting, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.",
+        "You stopped collecting, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.",
       full: (max: number) =>
-        `This request has ${max} submissions, the most it takes, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.`,
+        `This request has ${max} submissions, the most it takes, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
       again: "Make a new request",
     },
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
-      /** Step 2's heading: who submits, the name, and Continue, which makes the link. */
-      createHeading: "Create the link",
+      /** Step 2's heading: who submits and the name of each link, which Add link makes (decision 0112). */
+      createHeading: "Create the links",
+      addLink: "Add link",
       /** The request's name, which stays on this page (FID-775). */
       name: "Name",
       nameHint: "Only you see it, on this page.",
@@ -754,6 +758,11 @@ export const transfer = {
       groupNote:
         "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request asks for texts only, and has no key fingerprint to check.",
       groupFile: "A group request asks for texts only. Remove the file fields to create the link.",
+      /** Once the first link locked a form that has a file field, A group can't follow it. */
+      groupLocked: "This form asks for a file, and a group link asks for texts only.",
+      /** Add link is off while this many links wait (decision 0112). */
+      linksFull: (max: number) =>
+        `You can have up to ${max} links waiting at a time. Our server holds at most ${max} waiting links from one network address, and everyone on that address shares them, such as your other tabs or other people on your network.`,
     },
   },
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
