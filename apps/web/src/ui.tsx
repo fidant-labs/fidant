@@ -186,10 +186,6 @@ export type Route =
 /** The send page with the secret box shown and focused (decision 0110). */
 export const SECRET_HREF = "/send#secret";
 
-/**
- * Changes the page without reloading it, so a transfer held in memory survives. A link that
- * leads to the address already shown makes no new history entry, so Back never stays put.
- */
 const GLIDE_MS = 450;
 
 /** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls, jumps if they prefer less motion. */
@@ -227,6 +223,10 @@ export function glideTo(el: HTMLElement) {
   requestAnimationFrame(step);
 }
 
+/**
+ * Changes the page without reloading it, so a transfer held in memory survives. A link that
+ * leads to the address already shown makes no new history entry, so Back never stays put.
+ */
 export function navigate(href: string) {
   const target = new URL(href, location.href).href;
   if (target === location.href) {

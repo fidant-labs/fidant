@@ -520,8 +520,8 @@ export function RequestPage({
           {!done && (
             <p class={`mt-3 mb-0 ${caption}`}>{form.group ? a.group.keepOpen : a.keepOpen}</p>
           )}
-          {/* A group request has no fingerprint field (decision 0108), and a used request needs none. */}
-          {!form.group && !done && (
+          {/* A group request has no fingerprint field (decision 0108). */}
+          {!form.group && (
             <div class={`mt-6 ${field}`}>
               <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
               <Input
