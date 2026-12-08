@@ -14,7 +14,7 @@
 //   taken. The pin lives only in memory.
 // - The optional fingerprint field compares what the recipient pastes with the fingerprint of the
 //   current sender's key, the pinned one once there is a pin, and while it is typed but isn't the
-//   whole right one, Download and Show stay off.
+//   whole right one, Receive stays off.
 // - Once the file or text has arrived, the request is used: the receive page closes its socket and
 //   never joins again.
 // - A group request (decision 0108) has no pin and no fingerprint field: the receive page takes
