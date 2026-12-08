@@ -256,7 +256,6 @@ import {
   PathLine,
   Problem,
   SwapLabel,
-  subHeading,
   TraceDrawer,
   useCopyNote,
 } from "../ui.tsx";
