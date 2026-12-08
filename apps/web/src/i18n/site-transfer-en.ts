@@ -474,6 +474,8 @@ export const transfer = {
     memoryWarning:
       "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
+    /** In place of a received text while the request page holds it back (decisions 0084 and 0120). */
+    held: "Shown once you have checked who sent it.",
     /** A request of several fields, answered by one bundle (decision 0109). */
     bundle: {
       title: "The sender answered your request",
@@ -713,6 +715,15 @@ export const transfer = {
         "no-match":
           "It doesn't match the sender this page is connected to. Receive stays off until you correct or clear it.",
       },
+    },
+    /** A Safety-number link's check of its sender (decision 0120); the dialog's other texts are send.check's. */
+    number: {
+      ask: (name: string) =>
+        `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
+      unanswered: "Compare the safety number with the sender before you take what they send.",
+      matched: "You said the safety number matches.",
+      differed:
+        "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
     },
     used: "This request link has been used. To get another file, make a new link.",
     askAgain: "Request another file",

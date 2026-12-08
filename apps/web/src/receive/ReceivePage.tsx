@@ -512,6 +512,11 @@ type OneToOneRequest = {
   unpin(): void;
   /** FORM asks the sender to show the connection's safety number (decision 0120). */
   number?: boolean;
+  /**
+   * With `number`: called with the sender key and the connection's safety number once the data
+   * channel opens, and with undefined once that connection ends.
+   */
+  onNumber?(key: string, number: string | undefined): void;
   onSubmission?: undefined;
 };
 
@@ -561,7 +566,10 @@ export function ReceivePage({
   shown: boolean;
   /** Wait for this request's sender instead of opening the link in the address bar. */
   request?: ReceiveRequest | undefined;
-  /** Keeps Receive off, as while a typed key fingerprint doesn't match. */
+  /**
+   * Keeps Receive and Show off, and a received item's Download and text hidden, as while a typed
+   * key fingerprint doesn't match or the safety number isn't confirmed.
+   */
   holdFile?: boolean;
 }) {
   const { t, lang } = useI18n();
@@ -1346,6 +1354,17 @@ export function ReceivePage({
       }
       attempt.channelOpen = true;
       attempt.check = info.check;
+      // A Safety-number request's page compares this connection's number (decision 0120).
+      const senderKey = attempt.senderKey;
+      if (oneToOne?.number && oneToOne.onNumber && senderKey !== undefined) {
+        const { onNumber } = oneToOne;
+        const { signal } = attempt.abort;
+        void info.checkNumber.then(
+          (number) => !signal.aborted && onNumber(senderKey, number),
+          () => {},
+        );
+        signal.addEventListener("abort", () => onNumber(senderKey, undefined), { once: true });
+      }
       if (attempt.asking) {
         // ICE connected after the waiting view went up: drop the waiting text.
         setView({ s: "connecting" });
@@ -2167,7 +2186,9 @@ export function ReceivePage({
                         {item.label && (
                           <h3 class="m-0 text-base font-semibold wrap-anywhere">{item.label}</h3>
                         )}
-                        {item.kind !== "file" && item.blob ? (
+                        {item.kind !== "file" && item.blob && holdFile ? (
+                          <p class="m-0 text-muted-foreground">{t.receive.held}</p>
+                        ) : item.kind !== "file" && item.blob ? (
                           <ShownText
                             blob={item.blob}
                             {...(item.label && { label: item.label })}
@@ -2182,7 +2203,11 @@ export function ReceivePage({
                                 {formatBytes(item.size, lang)}
                               </span>
                             </p>
-                            {item.blob ? (
+                            {item.blob && holdFile ? (
+                              <Button type="button" variant="outline" disabled>
+                                {t.receive.download}
+                              </Button>
+                            ) : item.blob ? (
                               <SaveLink
                                 blob={item.blob}
                                 name={item.name}
@@ -2213,9 +2238,14 @@ export function ReceivePage({
                         {view.blob ? t.receive.autoDownload : t.receive.savedWhereChosen}
                       </p>
                     </div>
-                    {view.blob && (
-                      <SaveLink blob={view.blob} name={offer.name} label={t.receive.saveFile} />
-                    )}
+                    {view.blob &&
+                      (holdFile ? (
+                        <Button type="button" variant="outline" disabled>
+                          {t.receive.saveFile}
+                        </Button>
+                      ) : (
+                        <SaveLink blob={view.blob} name={offer.name} label={t.receive.saveFile} />
+                      ))}
                   </div>
                 )}
               </FileBox>

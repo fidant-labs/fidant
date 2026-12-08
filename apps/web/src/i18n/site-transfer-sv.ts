@@ -417,6 +417,7 @@ export const transfer: TransferText = {
     memoryWarning:
       "Den här webbläsaren håller hela filen i minnet tills du sparar den, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
+    held: "Visas när du har kontrollerat vem som skickade det.",
     bundle: {
       title: "Avsändaren har svarat på din förfrågan",
       receive: "Ta emot",
@@ -649,6 +650,14 @@ export const transfer: TransferText = {
         "no-match":
           "Det stämmer inte med avsändaren som sidan är ansluten till. Ta emot är avstängt tills du rättar eller tömmer fältet.",
       },
+    },
+    number: {
+      ask: (name: string) =>
+        `Be ${name} läsa upp kontrollnumret som deras sida eller fidant submit visar. Stämmer det?`,
+      unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
+      matched: "Du sa att kontrollnumret stämmer.",
+      differed:
+        "Kontrollnumren skiljer sig, så det de skickar hålls kvar. Någon kan vara emellan. Avböj det, eller vänta på en ny avsändare.",
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
     askAgain: "Be om en fil till",

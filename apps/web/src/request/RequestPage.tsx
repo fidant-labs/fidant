@@ -7,7 +7,8 @@
 //   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
 //   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
 //   A one-person link also picks its verification, Link or Safety number (decision 0120), which
-//   keeps its value between adds; each card keeps the kind it was added with.
+//   keeps its value between adds; each card keeps the kind it was added with. The page keeps each
+//   Safety-number card's check and asks in one dialog for all of them, in card order.
 //   At most MAX_REQUEST_LINKS links wait at once; a done one no longer counts.
 //   Each request lives only in this tab's memory, so closing or reloading the tab ends it, and the
 //   page asks before the tab goes while any link is not done: unused, or a group's still
@@ -18,16 +19,18 @@
 
 import type { Field } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
+import { type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { CheckDialog } from "../components/CheckDialog.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { field, glideTo, lede, Page, Problem } from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
-import { RequestLink } from "./RequestLink.tsx";
+import { checkId, RequestLink } from "./RequestLink.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
 // ponytail: copies of the send page's step classes (SendPage.tsx); share them in ui.tsx if a third page needs them.
@@ -114,6 +117,22 @@ export function RequestPage({
     (key: number, status: TransferStatus) => setStatuses((all) => ({ ...all, [key]: status })),
     [],
   );
+  // Each Safety-number card's check, by its key (decision 0120).
+  const [checks, setChecks] = useState<Record<number, NumberCheck | undefined>>({});
+  const onNumber = useCallback(
+    (link: number, key: string, number: string | undefined) =>
+      setChecks((all) => {
+        const next = numberCheck(all[link], key, number);
+        return next === all[link] ? all : { ...all, [link]: next };
+      }),
+    [],
+  );
+  const changeCheck = (link: number, change: Partial<NumberCheck>) =>
+    setChecks((all) => {
+      const check = all[link];
+      return check ? { ...all, [link]: { ...check, ...change } } : all;
+    });
+  const linkOf = (checkKey: string) => links.find((link) => checkId(link.key) === checkKey)?.key;
   const [blocked, setBlocked] = useState(false);
   const block = useCallback(() => setBlocked(true), []);
   // Screen readers hear it when the first link's card appears, since focus stays in step 2.
@@ -220,6 +239,7 @@ export function RequestPage({
     const neighbour = links[index + 1] ?? links[index - 1];
     setLinks((list) => list.filter((link) => link.key !== key));
     setStatuses(({ [key]: _, ...rest }) => rest);
+    setChecks(({ [key]: _, ...rest }) => rest);
     // The removed card held focus; refocus after the re-render.
     requestAnimationFrame(() => {
       const button = neighbour
@@ -238,6 +258,7 @@ export function RequestPage({
     setNameError("");
     setLinks([]);
     setStatuses({});
+    setChecks({});
     setCue(false);
     setCount((n) => n + 1);
   };
@@ -437,9 +458,12 @@ export function RequestPage({
                 name={link.name}
                 group={link.group}
                 check={link.check}
+                numbers={checks[link.key]}
                 fields={form}
                 shown={shown}
                 preview={preview}
+                onNumber={onNumber}
+                onCompare={(key) => changeCheck(key, { said: undefined, later: false })}
                 onStatus={report}
                 onBlocked={block}
                 onRemove={onRemove}
@@ -457,6 +481,28 @@ export function RequestPage({
           )}
         </section>
       )}
+      <CheckDialog
+        items={links.flatMap((link) => {
+          const check = checks[link.key];
+          return check?.number !== undefined && check.said === undefined
+            ? [{ id: checkId(link.key), name: link.name, number: check.number, later: check.later }]
+            : [];
+        })}
+        onAnswer={(checkKey, same) => {
+          const key = linkOf(checkKey);
+          if (key !== undefined) {
+            changeCheck(key, { said: same, later: false });
+          }
+        }}
+        onLater={(checkKey) => {
+          const key = linkOf(checkKey);
+          if (key !== undefined) {
+            changeCheck(key, { later: true });
+          }
+        }}
+        visible={shown}
+        texts={{ ...t.send.check, ask: (_, name) => a.number.ask(name) }}
+      />
       <p class="sr-only" role="status">
         {cue && links.length > 0 && `${step(3)}: ${a.linksHeading}`}
       </p>

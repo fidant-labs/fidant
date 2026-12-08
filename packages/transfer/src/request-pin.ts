@@ -13,6 +13,10 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 // compares with the fingerprint of the current sender's key, which is the pinned one once there is
 // a pin. Only the full fingerprint matches: it is long because nothing else stops a hostile server
 // from grinding keys (0063), so a prefix of it, however long, is never a match.
+//
+// The safety number (decision 0120): on a Safety-number link the requester compares the
+// connection's number with the sender and says whether it matches. The verdict belongs to the
+// sender key, since every later connection with that key is with the same sender.
 
 /** Whether the page pairs with a sender's public key: any before the pin, only the pinned one after. */
 export function takesSender(pinned: string | undefined, offered: string): boolean {
@@ -48,10 +52,46 @@ export function fingerprintResult(typed: string, actual: string | undefined): Fi
 }
 
 /**
- * Whether the page holds back the file (Download and Show) for a fingerprint result. A typed
- * fingerprint that isn't the whole right one is no match, so an incomplete one holds the file back
- * too; an empty field compares nothing and holds back nothing.
+ * Whether the page holds back the file (Download and Show, and Receive while the page has it). A
+ * typed fingerprint that isn't the whole right one is no match, so an incomplete one holds the file
+ * back too; an empty field compares nothing and holds back nothing. On a Safety-number link,
+ * `numberMatched` is false until the requester says "It matches" for the current sender key, which
+ * holds the file back too, unless the typed fingerprint matches (decision 0120 point 6).
  */
-export function holdsFile(result: FingerprintResult): boolean {
-  return result === "no-match" || result === "incomplete";
+export function holdsFile(result: FingerprintResult, numberMatched = true): boolean {
+  return result === "no-match" || result === "incomplete" || (!numberMatched && result !== "match");
+}
+
+/**
+ * A Safety-number link's check: the sender key its verdict belongs to, the number of that key's
+ * current connection (undefined between connections), the requester's verdict (undefined until
+ * answered), and whether the requester put the question off with "Not now".
+ */
+export type NumberCheck = {
+  key: string;
+  number: string | undefined;
+  said: boolean | undefined;
+  later: boolean;
+};
+
+/**
+ * The check once the connection with sender key `key` reports its number, or undefined when that
+ * connection ended. Another key asks again from scratch; the same key keeps its verdict, and a new
+ * number asks again if it was put off. The end of a connection whose key the check no longer
+ * follows changes nothing.
+ */
+export function numberCheck(
+  check: NumberCheck | undefined,
+  key: string,
+  number: string | undefined,
+): NumberCheck | undefined {
+  if (check?.key !== key) {
+    return number === undefined ? check : { key, number, said: undefined, later: false };
+  }
+  return { ...check, number, later: false };
+}
+
+/** Whether the requester said "It matches" for the sender key `key`. */
+export function numberMatched(check: NumberCheck | undefined, key: string | undefined): boolean {
+  return check !== undefined && check.key === key && check.said === true;
 }

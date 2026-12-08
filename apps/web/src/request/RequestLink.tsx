@@ -15,6 +15,10 @@
 // - The optional fingerprint field compares what the recipient pastes with the fingerprint of the
 //   current sender's key, the pinned one once there is a pin, and while it is typed but isn't the
 //   whole right one, Receive stays off.
+// - A Safety-number link (decision 0120) reports each connection's number to the page, which asks
+//   in its one dialog whether the sender sees the same. Until the requester says "It matches" for
+//   the current sender key, or the typed fingerprint matches, Receive, Download and Show stay off.
+//   The card says what was answered, and Compare number asks again.
 // - Once the file or text has arrived, the request is used: the receive page closes its socket and
 //   never joins again.
 // - A group request (decision 0108) has no pin and no fingerprint field: the receive page takes
@@ -32,7 +36,13 @@
 
 import type { Field } from "@fidant/transfer/form";
 import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
-import { fingerprintResult, holdsFile, takesSender } from "@fidant/transfer/request-pin";
+import {
+  fingerprintResult,
+  holdsFile,
+  type NumberCheck,
+  numberMatched,
+  takesSender,
+} from "@fidant/transfer/request-pin";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
@@ -63,14 +73,20 @@ const PREVIEW_REQUEST: Request = {
   url: `https://fidant.se/s/preview#${"B".repeat(87)}`,
 };
 
+/** The ID of a card's safety-number check in the page's dialog, and of its status line, which takes focus after an answer. */
+export const checkId = (key: number) => `request-${key}`;
+
 export function RequestLink({
   linkKey,
   name,
   group,
   check,
+  numbers,
   fields,
   shown,
   preview,
+  onNumber,
+  onCompare,
   onStatus,
   onBlocked,
   onRemove,
@@ -82,12 +98,18 @@ export function RequestLink({
   group: boolean;
   /** A one-person link that asks for the safety number (decision 0120). */
   check: boolean;
+  /** A Safety-number link's check, which the page keeps. */
+  numbers: NumberCheck | undefined;
   /** The form's fields, which travel only over the channel, never in the link. */
   fields: Field[];
   /** False while another page is showing and this one is kept hidden. */
   shown: boolean;
   /** The card's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
   preview?: RequestPreview | undefined;
+  /** A Safety-number link's connection reports its number, or undefined once it ended. */
+  onNumber(link: number, key: string, number: string | undefined): void;
+  /** Compare number: asks again in the page's dialog. */
+  onCompare(link: number): void;
   /**
    * "active" from the moment the card holds a request until its file or text has arrived, or a
    * group's collecting ended, since closing the tab loses the request; "done" after that.
@@ -176,6 +198,7 @@ export function RequestLink({
       : {
           ...base,
           number: check,
+          onNumber: (key, number) => onNumber(linkKey, key, number),
           accept: (key) => takesSender(pinned.current, key),
           onSenderKey: setSenderKey,
           pin(key) {
@@ -186,7 +209,7 @@ export function RequestLink({
             setSenderKey(undefined);
           },
         };
-  }, [made, group, check, fields]);
+  }, [made, group, check, fields, onNumber, linkKey]);
 
   useEffect(() => {
     if (senderKey === undefined || preview) {
@@ -205,7 +228,20 @@ export function RequestLink({
   const result = fingerprintResult(typed, actual);
   // A typed fingerprint holds the file back while the sender key's own is still being computed.
   const checking = senderKey !== undefined && actual === undefined && result !== "empty";
-  const holdFile = holdsFile(result) || checking;
+  const holdFile = holdsFile(result, !check || numberMatched(numbers, senderKey)) || checking;
+  // The check's line speaks only of the current sender key's verdict.
+  const mine = check && numbers?.key === senderKey ? numbers : undefined;
+  const numberText =
+    mine?.said === true
+      ? a.number.matched
+      : mine?.said === false
+        ? a.number.differed
+        : mine?.number !== undefined
+          ? a.number.unanswered
+          : "";
+  // Put off, or said to differ, while a connection is there to compare.
+  const comparable =
+    mine?.number !== undefined && (mine.said === false || (mine.said === undefined && mine.later));
 
   const latest = submissions.at(-1);
   const fullBy = groupFull(submissions);
@@ -282,6 +318,17 @@ export function RequestLink({
               shown={shown}
             />
           )}
+          {check && (
+            // Always there, so a screen reader hears each answer, and focus has a place after one.
+            <p
+              data-status={checkId(linkKey)}
+              tabIndex={-1}
+              class={`mt-3 mb-0 text-[0.9rem] outline-none empty:sr-only ${mine?.said === false ? "text-destructive" : mine?.said ? matchColor : "text-muted-foreground"}`}
+              aria-live="polite"
+            >
+              {numberText}
+            </p>
+          )}
           {done && (
             <p id={`${id}-ended`} class="mt-3 mb-0 text-[0.9rem] text-muted-foreground">
               {group
@@ -295,6 +342,15 @@ export function RequestLink({
           )}
           {/* Copy and Remove at the card's lower right, as on the send page. */}
           <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
+            {comparable && (
+              <Button
+                type="button"
+                aria-label={t.send.check.compareFor(name)}
+                onClick={() => onCompare(linkKey)}
+              >
+                {t.send.check.compare}
+              </Button>
+            )}
             {!done && (
               <Button
                 type="button"
