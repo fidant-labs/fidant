@@ -405,8 +405,11 @@ export type View =
   | { s: "declined"; bundle?: true }
   | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
 
-/** A received bundle's item; a sent bundle's file saved by the browser has no blob. */
-type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob };
+/**
+ * A received bundle's item; a sent bundle's file saved by the browser has no blob. `saved`: its
+ * Download was pressed.
+ */
+type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob; saved?: true };
 
 type Attempt = {
   abort: AbortController;
@@ -612,13 +615,19 @@ export function ReceivePage({
         ? "done"
         : "idle";
   useEffect(() => onStatus(status), [onStatus, status]);
-  // A request page waits for its sender too, and its link stops working once the tab goes.
+  // A request page waits for its sender too, and its link stops working once the tab goes. Once
+  // done, it still asks while a file it holds in memory was never downloaded (decision 0121 point 6).
   const downloading =
     !preview &&
     (view.s === "receiving" ||
       view.s === "save" ||
       (request !== undefined &&
-        (view.s === "connecting" || view.s === "check" || view.s === "offer")));
+        (view.s === "connecting" ||
+          view.s === "check" ||
+          view.s === "offer" ||
+          (view.s === "done" &&
+            view.items?.some((item) => item.kind === "file" && item.blob && !item.saved) ===
+              true))));
   useEffect(() => {
     if (!downloading) {
       return;
@@ -2211,6 +2220,18 @@ export function ReceivePage({
                                 name={item.name}
                                 label={t.receive.download}
                                 auto={false}
+                                onSave={() =>
+                                  setView((v) =>
+                                    v.s === "done" && v.items
+                                      ? {
+                                          ...v,
+                                          items: v.items.map((it, j) =>
+                                            j === i ? { ...it, saved: true } : it,
+                                          ),
+                                        }
+                                      : v,
+                                  )
+                                }
                               />
                             ) : (
                               <p class="m-0 text-muted-foreground">
@@ -2655,11 +2676,14 @@ export function SaveLink({
   name,
   label,
   auto = true,
+  onSave,
 }: {
   blob: Blob;
   name: string;
   label: string;
   auto?: boolean;
+  /** The button was pressed. */
+  onSave?: () => void;
 }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob]);
   const anchor = useRef<HTMLAnchorElement>(null);
@@ -2671,7 +2695,13 @@ export function SaveLink({
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   return (
     // cn drops the base `border-transparent`, which would otherwise hide the outline's border.
-    <a ref={anchor} class={cn(buttonVariants({ variant: "outline" }))} href={url} download={name}>
+    <a
+      ref={anchor}
+      class={cn(buttonVariants({ variant: "outline" }))}
+      href={url}
+      download={name}
+      onClick={onSave}
+    >
       {label}
     </a>
   );

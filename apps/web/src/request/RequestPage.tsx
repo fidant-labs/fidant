@@ -191,8 +191,8 @@ export function RequestPage({
     [onStatus, links, statuses],
   );
   // Closing or reloading the tab ends every request, so ask first while any link is not done. The
-  // receive page asks too while it waits or receives; this also covers its problem views, from
-  // which the same request can still wait again.
+  // receive page asks too while it waits or receives, or, once done, while it holds a file never
+  // downloaded; this also covers its problem views, from which the same request can still wait again.
   const holds = open.length > 0 && !preview;
   useEffect(() => {
     if (!holds) {
