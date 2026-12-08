@@ -68,7 +68,8 @@ Server stdout is one JSON object per line, with allowlisted fields only: the eve
 
 ## Development
 
-- `pnpm check`: lint, typecheck, unit tests and build. Run it before every commit.
+- `pnpm check`: lint, typecheck, unit tests and build. The pre-push hook runs it.
+- `pnpm check:quick`: lint, typecheck and only the tests your changes can affect. Run it before each commit.
 - `pnpm format`: fixes formatting and safe lint issues.
 - `pnpm build`: builds the web client into `apps/web/dist`.
 - `pnpm e2e`: builds the web client and runs the end-to-end tests, including the first demo, in headless Chromium against the real server, with leak checks. Once per machine, install the browser with `pnpm --filter @fidant/e2e exec playwright install chromium`. `pnpm check` does not run it.
