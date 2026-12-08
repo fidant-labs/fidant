@@ -16,7 +16,7 @@ import {
 } from "@fidant/transfer/sender-state";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 import { transfer as en } from "../i18n/site-transfer-en.ts";
-import type { ReceivePreview, View } from "../receive/ReceivePage.tsx";
+import type { ReceivePreview, Submission, View } from "../receive/ReceivePage.tsx";
 import { MAX_REQUEST_LINKS, type RequestPreview } from "../request/RequestPage.tsx";
 import type { SendPreview } from "../send/SendPage.tsx";
 
@@ -260,27 +260,33 @@ const BUNDLE_OFFER = { ...FILE_OFFER, name: "", size: SIZE + 64 };
 const LUNCH: Field[] = [
   { kind: "text", label: "Main course" },
   { kind: "text", label: "Allergies" },
+  { kind: "file", label: "Receipt" },
 ];
-const SUBMISSIONS = [
+/** A group's file, held in memory until Download (decision 0116). */
+const groupFile = (name: string, size: number) => ({ label: "Receipt", name, size, blob: FILE });
+const SUBMISSIONS: Submission[] = [
   {
     from: "Anna Lind",
-    texts: [
+    items: [
       { label: "Main course", text: "Fish" },
       { label: "Allergies", text: "None" },
+      groupFile("Receipt Anna.pdf", 180 * 1024),
     ],
   },
   {
     from: "",
-    texts: [
+    items: [
       { label: "Main course", text: "Vegetarian" },
       { label: "Allergies", text: "Nuts" },
+      groupFile("IMG_2041.jpg", 3 * MB),
     ],
   },
   {
     from: "Erik",
-    texts: [
+    items: [
       { label: "Main course", text: "Meat" },
       { label: "Allergies", text: "" },
+      groupFile("kvitto.png", 640 * 1024),
     ],
   },
 ];

@@ -663,6 +663,8 @@ export const transfer: TransferText = {
         "Du har slutat samla in, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.",
       full: (max: number) =>
         `Förfrågan har fått ${max} svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
+      fullBytes: (size: string) =>
+        `Förfrågan håller ${size} filer, det mesta den sparar i fliken, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
       again: "Gör en ny förfrågan",
     },
     form: {
@@ -720,10 +722,7 @@ export const transfer: TransferText = {
       whoOne: "En person",
       whoGroup: "En grupp",
       groupNote:
-        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan ber bara om texter och val och har inget nyckelfingeravtryck att kontrollera.",
-      groupFile:
-        "En gruppförfrågan ber bara om texter och val. Ta bort filfälten för att skapa länken.",
-      groupLocked: "Formuläret ber om en fil, och en grupplänk ber bara om texter och val.",
+        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan har inget nyckelfingeravtryck att kontrollera. Den tar emot upp till 32 MiB filer per svar och håller dem i den här fliken tills du laddar ned dem.",
       linksFull: (max: number) =>
         `Du kan ha upp till ${max} länkar som väntar samtidigt. Vår server håller högst ${max} väntande länkar från en nätverksadress, och alla på den adressen delar på dem, till exempel dina andra flikar eller andra i ditt nätverk.`,
     },
@@ -748,7 +747,7 @@ export const transfer: TransferText = {
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
     groupNote:
-      "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Om någon annan skickar in samtidigt går ditt svar fram när hen är klar.",
+      "Den här förfrågan är öppen för alla som har länken. Den som frågade ser ditt namn märkt som inte verifierat. Den tar emot upp till 32 MiB filer. Om någon annan skickar in samtidigt går ditt svar fram när hen är klar.",
     submit: "Skicka in",
     statusHeading: "Det du skickar in",
     statusLede:
