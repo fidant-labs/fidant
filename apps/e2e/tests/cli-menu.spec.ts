@@ -22,7 +22,7 @@ import {
   type TerminalEnded,
   withoutKey,
 } from "../src/terminal.ts";
-import { download, recipientNumber, sha256Hex, test } from "../src/transfer.ts";
+import { download, recipientNumber, sha256Hex, takeButton, test } from "../src/transfer.ts";
 
 // The CLI's menu (`fidant <file>`), run in a pseudo-terminal (src/terminal.ts), over the direct
 // route on this loopback stack, with no test hooks (decision 0041). The spec starts sending from
@@ -317,7 +317,7 @@ test("+ adds a recipient while --print-links runs in a terminal", async ({
     await keys.waitFor(new RegExp(`${bo}: delivered`));
     const waiting = await demo.open("anna");
     await waiting.goto(new URL(annaLink.pathname + annaLink.hash, baseURL).href);
-    await expect(waiting.getByText(file.name)).toBeVisible();
+    await expect(takeButton(waiting)).toBeVisible();
 
     // Ctrl-C ends the run as SIGINT does: 128 + 2.
     await keys.press("\x03");

@@ -167,3 +167,14 @@ export function createSink(suggestedName: string): Promise<Sink> {
 export function isPickerCancel(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
+
+/**
+ * True if `error` means the save dialog may not open now: the click's activation has lapsed, as
+ * after Receive when a bundle's manifest arrives late (decision 0111 point 1). Another click opens it.
+ */
+export function isPickerLapsed(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    (error.name === "SecurityError" || error.name === "NotAllowedError")
+  );
+}

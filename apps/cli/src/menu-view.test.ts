@@ -361,3 +361,16 @@ test("the footer names s only where the share menu is offered", () => {
     assert.match(text, /c copy link · v view link · r allow relay/);
   }
 });
+
+test("progress never passes 100%, as the bundle's header counts in bytesSent", () => {
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  for (const [shownFile, bytesSent] of [
+    [file, 2_000_100],
+    [secret, 1234 + 40],
+  ] as const) {
+    const sender = { recipients: [recipient("Anna", { status: "receiving", bytesSent })] };
+    const text = render({ menu, file: shownFile, sender, style: plain, upgrade }).join("\n");
+    assert.match(text, /Anna\s+█{20} 100%/);
+    assert.doesNotMatch(text, /\d{4,}%|[2-9]\d\d%|1[1-9]\d%|10[1-9]%/);
+  }
+});

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { encodeBase64url } from "./base64url.ts";
+import { BUNDLE_NAME, BUNDLE_TYPE, BundleSink } from "./bundle.ts";
 import type { Field } from "./form.ts";
 import {
   encodeEnd,
@@ -665,6 +666,49 @@ test("failures say whether the sender, the connection or the sink failed", async
   assert.equal(broken.aborted, true);
   unsaved.pair.close();
   await assert.rejects(unsaved.sending);
+});
+
+test("a BundleSink's invalid bundle fails as invalid, not as a save failure", async () => {
+  /** A one-item bundle of "abc" whose manifest says `size`. */
+  const bundle = (size: number) => {
+    const json = new TextEncoder().encode(JSON.stringify([["a.pdf", "application/pdf", size]]));
+    const bytes = new Uint8Array([
+      0,
+      0,
+      0,
+      json.length,
+      ...json,
+      ...new TextEncoder().encode("abc"),
+    ]);
+    const file = new File([bytes], BUNDLE_NAME, { type: BUNDLE_TYPE });
+    return { bytes, file };
+  };
+  const item = new RecordingSink();
+  let opened = 0;
+  const sinkOf = (size: number) =>
+    new BundleSink({
+      size,
+      maxItems: 1,
+      open: async () => {
+        opened++;
+        return [item];
+      },
+    });
+
+  const good = bundle(3);
+  const ok = run({ ...good, sink: sinkOf(good.bytes.length) });
+  const result = await ok.receiving;
+  assert.equal(result.type === "received" && (await result.blob?.text()), "abc");
+  assert.deepEqual(await ok.sending, { type: "receipt", match: true });
+  assert.equal(item.closed, true);
+
+  opened = 0;
+  const bad = bundle(2);
+  const r = run({ ...bad, sink: sinkOf(bad.bytes.length) });
+  await assert.rejects(r.receiving, failedWith("invalid"));
+  assert.equal(opened, 0);
+  r.pair.close();
+  await assert.rejects(r.sending, "no RECEIPT");
 });
 
 test("a lost connection keeps the sink, the checksum so far and the position", async () => {

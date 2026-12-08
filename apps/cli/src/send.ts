@@ -240,9 +240,11 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
           }
         }
         // Only forward: a drop puts bytesSent back to 0, and the new attempt continues from the
-        // offset the recipient kept, which can be behind what this run already reported.
-        if (recipient.bytesSent > t.sent) {
-          t.sent = recipient.bytesSent;
+        // offset the recipient kept, which can be behind what this run already reported. It counts
+        // the bundle's header too (0111), so it stops at the file's size.
+        const sent = Math.min(recipient.bytesSent, sender.file.size);
+        if (sent > t.sent) {
+          t.sent = sent;
           options.onProgress?.(t.name, t.sent, sender.file.size);
         }
         const outcome = outcomeOf(recipient);

@@ -13,6 +13,7 @@ import {
   test,
 } from "../src/fixtures.ts";
 import { base32Token, type SeededRandom } from "../src/leaks/canary.ts";
+import { SECRET_OFFER, showButton } from "../src/transfer.ts";
 
 /** A watched text, unique to this run, long enough that any 16 bytes of it count. */
 function makeText(leaks: Leaks, canary: SeededRandom): string {
@@ -129,14 +130,17 @@ test("a text goes from the send page to the recipient, who shows and copies it",
   await expect(senderTraces).not.toContainText(/\bfiles?\b/i);
 
   const { page, downloads } = await openRecipient(actor, link);
-  await expect(page.getByRole("heading", { name: "You've been sent a secret" })).toBeFocused();
+  await expect(page.getByRole("heading", { name: SECRET_OFFER })).toBeFocused();
   await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
   await expect(page.getByText("not verified", { exact: true })).toBeVisible();
   const recipientTraces = await openTraces(page);
   await expect(recipientTraces).toContainText(/Connection, [^:]*: Route: direct, /);
   await expect(recipientTraces).not.toContainText(/\bfiles?\b/i);
-  const show = page.getByRole("button", { name: "Show", exact: true });
+  const show = showButton(page);
   await expect(show).toBeVisible();
+  // The page sends a bundle, whose offer doesn't say it holds a secret before Receive (0111).
+  await expect(page.getByRole("heading", { name: "You've been sent something" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText("secret.txt");
   await show.click();
@@ -294,7 +298,7 @@ test("a long text grows both boxes to two thirds of the window, and a short one 
 
   const { page } = await openRecipient(actor, link);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await showButton(page).click();
   const shown = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(long);
   const received = await box(shown);
@@ -314,20 +318,21 @@ test("declining a text keeps the link working until a new send drops it", async 
   const link = await share(leaks, sender, text, "", name);
 
   const { page } = await openRecipient(actor, link);
-  const offer = page.getByRole("heading", { name: "You've been sent a secret" });
+  const offer = page.getByRole("heading", { name: SECRET_OFFER });
   await expect(offer).toBeFocused();
   await expect(page.getByText("From Sender", { exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Decline" }).click();
-  await expect(page.getByRole("heading", { name: "You declined the secret" })).toBeFocused();
+  // A sent bundle is declined before it says whether it holds a file or a secret (0111).
+  await expect(page.getByRole("heading", { name: "You declined", exact: true })).toBeFocused();
   await expect(
     recipientRow(sender, name).getByText(
       `${name}'s link was opened and the secret was declined. The link still works.`,
     ),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Show the secret again" }).click();
+  await page.getByRole("button", { name: "Show it again" }).click();
   await expect(offer).toBeVisible();
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await showButton(page).click();
   const shown = page.getByRole("region", { name: "The secret", exact: true });
   await expect(shown).toBeVisible();
   await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
@@ -345,7 +350,7 @@ test("declining a text keeps the link working until a new send drops it", async 
   await expect(late.page.getByText("This link isn't active")).toBeVisible();
 });
 
-test("a recipient who loses the sender during the offer sees the text wording", async ({
+test("a recipient who loses the sender during a secret's offer isn't told it was a secret", async ({
   actor,
   leaks,
   canary,
@@ -357,19 +362,23 @@ test("a recipient who loses the sender during the offer sees the text wording", 
 
   const ida = await share(leaks, sender, text, "", makeName(leaks, canary, "Ida"));
   const { page: cut } = await openRecipient(actor, ida, "ida");
-  await expect(cut.getByRole("button", { name: "Show", exact: true })).toBeVisible();
+  await expect(showButton(cut)).toBeVisible();
   await sender.evaluate(() => (globalThis as { cut?: () => void }).cut?.());
   await expect(cut.getByText("The connection to the sender was lost")).toBeVisible();
-  await expect(cut.getByText("The secret wasn't shown.", { exact: true })).toBeVisible();
-  await expect(cut.getByText("Nothing was saved.")).toHaveCount(0);
+  // The bundle's list of items, which says it is a secret, comes only after Receive (0111).
+  await expect(cut.getByText("The secret wasn't shown.", { exact: true })).toHaveCount(0);
+  await expect(cut.getByText("Nothing was received.", { exact: true })).toBeVisible();
 
   const greta = await addLink(leaks, sender, makeName(leaks, canary, "Greta"));
   const { page: closed } = await openRecipient(actor, greta, "greta");
-  await expect(closed.getByRole("button", { name: "Show", exact: true })).toBeVisible();
+  await expect(showButton(closed)).toBeVisible();
   await sender.close();
-  await expect(closed.getByText("The sender's page is closed")).toBeVisible();
-  await expect(closed.getByText("The secret comes straight from their browser")).toBeVisible();
+  await expect(
+    closed.getByRole("heading", { name: "The sender is no longer connected" }),
+  ).toBeVisible();
+  await expect(closed.getByText("The secret comes straight from their browser")).toHaveCount(0);
   await expect(closed.getByText("The file comes straight from the sender")).toHaveCount(0);
+  await expect(closed.getByText(/^It comes straight from the sender/)).toBeVisible();
 });
 
 for (const check of [false, true]) {
@@ -412,7 +421,7 @@ for (const check of [false, true]) {
       ),
     ).toBeVisible();
     expect(await sender.evaluate(() => (globalThis as { sent?: number }).sent)).toBe(check ? 2 : 0);
-    await expect(page.getByRole("button", { name: "Show", exact: true })).toHaveCount(0);
+    await expect(showButton(page)).toHaveCount(0);
   });
 }
 
@@ -500,7 +509,7 @@ test("a recipient whose browser can't read the received text is told so, with no
   const link = await share(leaks, sender, text, "", name);
 
   const { page } = await openRecipient(actor, link);
-  const show = page.getByRole("button", { name: "Show", exact: true });
+  const show = showButton(page);
   await expect(show).toBeVisible();
   // decodeText is the only Blob.arrayBuffer() caller on the recipient's side.
   await page.evaluate(() => {

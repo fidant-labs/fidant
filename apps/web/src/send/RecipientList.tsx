@@ -322,21 +322,10 @@ function RecipientRow({
   channel,
   postLead,
 }: RowProps) {
-  const {
-    name,
-    url,
-    status,
-    bytesSent,
-    linkId,
-    path,
-    ask,
-    noRelay,
-    noConnect,
-    error,
-    email,
-    mail,
-    unbound,
-  } = recipient;
+  const { name, url, status, linkId, path, ask, noRelay, noConnect, error, email, mail, unbound } =
+    recipient;
+  // Bytes of the bundle the file goes in, its header included (0111): never shown past the file.
+  const bytesSent = Math.min(recipient.bytesSent, fileSize);
   const { t, lang } = useI18n();
   const { note, copy } = useCopyNote();
 

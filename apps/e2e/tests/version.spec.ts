@@ -13,6 +13,7 @@ import {
 } from "../src/fixtures.ts";
 import { type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
 import type { CanaryFile } from "../src/leaks/canary.ts";
+import { takeButton } from "../src/transfer.ts";
 
 // Each page gets the other's version marker (packages/transfer/src/peer.ts) resealed one version off, as a page of another release would send it.
 
@@ -219,7 +220,7 @@ test.describe("pages of different versions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(recipient.getByText(/couldn't read/)).toHaveCount(0);
     await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
 
     expect(senderSide.seen, "the recipient's marker").toHaveLength(1);
     expect(recipientSide.seen, "the sender's marker").toEqual(senderSide.seen);
@@ -257,7 +258,7 @@ test.describe("pages of different versions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(recipient.getByText(/couldn't read/)).toHaveCount(0);
     await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
 
     expect(senderSide.seen, "the recipient's marker").toHaveLength(1);
     expect(recipientSide.seen, "the sender's marker").toEqual(senderSide.seen);
@@ -357,7 +358,7 @@ test.describe("pages of different versions", () => {
         `${name}'s link was opened on an older version of Fidant. Nothing is wrong with the file. Ask them to reload that page.`,
       ),
     ).toBeVisible({ timeout: 15_000 });
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
     const first = await recipientSide.first();
     expect(first && markerVersion(first), "the recipient's first signal is its marker").toBe(
       FRAME_VERSION,

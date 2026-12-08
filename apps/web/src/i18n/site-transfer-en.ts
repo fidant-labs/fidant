@@ -488,6 +488,36 @@ export const transfer = {
         "This page keeps everything the sender sends in memory until you save it, which can slow down or crash the tab.",
       verified: "We checked it: this is exactly what was sent, and it answers your request.",
     },
+    /**
+     * A file or a secret sent as a bundle (decision 0111): the offer says which only after
+     * Receive, once the bundle's list of items has arrived.
+     */
+    sent: {
+      title: "You've been sent something",
+      what: "A file or a secret",
+      /** When the save dialog couldn't open by itself after Receive, or was closed. */
+      save: (name: string) => `Save ${name}`,
+      saveBody: "Choose where to save the file. It arrives once you have.",
+      stop: "Stop",
+      declinedTitle: "You declined",
+      showAgain: "Show it again",
+      /** Problems that end the attempt before the list says whether it is a file or a secret. */
+      problems: {
+        offline: {
+          title: "The sender is no longer connected",
+          body: "It comes straight from the sender, so they have to stay connected until you have it. Ask them for a new link.",
+        },
+        lost: {
+          title: "The connection to the sender was lost",
+          body: "Nothing was received.",
+        },
+        invalid: {
+          title: "Something went wrong with the transfer",
+          body: "The sender sent data we couldn't read, so nothing was received.",
+          detail: "A frame from the sender failed to decrypt or broke the transfer format.",
+        },
+      },
+    },
     decline: "Decline",
     offerCaption: (from: string) =>
       `Sent from ${from ? `${from}'s` : "the sender's"} computer to yours. Encrypted, and never stored along the way.`,
@@ -523,6 +553,7 @@ export const transfer = {
       check: "Compare the safety number",
       checkWaiting: "Waiting for the sender",
       offer: "Ready when you are",
+      save: "Choose where to save",
       checked: "Checked, exactly as sent",
       stopped: "Not received",
     },
@@ -533,6 +564,9 @@ export const transfer = {
       offerTitle: "Ready when you are",
       offerBody: (secret: boolean): string =>
         secret ? "A secret is waiting for you." : "A file is waiting for you.",
+      sentBody: "Something is waiting for you.",
+      saveTitle: "Choose where to save",
+      saveBody: "The file arrives once you have.",
       doneBody: (secret: boolean): string =>
         secret
           ? "Open the tab to see it."
@@ -604,6 +638,10 @@ export const transfer = {
       save: {
         title: "The file couldn't be saved",
         body: "Check that there's enough space on your disk.",
+      },
+      stopped: {
+        title: "You stopped the download",
+        body: "Nothing was saved, and the sender sees that it didn't arrive.",
       },
       create: {
         title: "The file couldn't be created",
