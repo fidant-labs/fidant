@@ -631,7 +631,7 @@ export const transfer: TransferText = {
   /** Sidan Be om en fil, som gör en förfrågningslänk och väntar på en avsändare (beslut 0063). */
   request: {
     title: "Be om en fil",
-    lede: "Säg vad du ber om, upp till 10 filer och texter, var och en med en etikett som avsändaren ser, så gör den här sidan en länk som ber om det, till exempel från ett CI-jobb. Den som har länken skickar in till den på länkens egen sida, eller, för en enda fil eller text, med fidant submit eller genom att klistra in den i fältet Skicka in till en förfrågningslänk på skicka-sidan. När en avsändare ansluter till länken skickar sidan dina etiketter till den, och det avsändaren skickar går från deras dator till den här fliken, båda krypterade hela vägen och utan att sparas någonstans på vägen.",
+    lede: "Gör en länk som ber någon om filer eller texter. Det de skickar går direkt från deras dator till den här fliken, krypterat hela vägen och utan att sparas på vägen. Ett skript kan skicka in med fidant submit.",
     linkLabel: "Din förfrågningslänk",
     copy: "Kopiera länk",
     copyNote: {
@@ -640,7 +640,7 @@ export const transfer: TransferText = {
     },
     making: "Gör länken…",
     keepOpen:
-      "Håll fliken öppen tills filen har kommit fram. Länken fungerar bara så länge fliken är öppen: om du stänger eller laddar om den slutar länken att fungera, och likaså om webbläsaren söver fliken för att spara minne medan den ligger i bakgrunden.",
+      "Håll fliken öppen tills det har kommit fram. Om du stänger eller laddar om fliken upphör förfrågan, och det kan också hända om webbläsaren söver den i bakgrunden.",
     fingerprint: {
       label: "Nyckelns fingeravtryck (valfritt)",
       help: "Om avsändaren ger dig fingeravtrycket för sin nyckel, klistra in det här för att kontrollera att avsändaren som sidan ansluter till är just den.",
@@ -659,7 +659,7 @@ export const transfer: TransferText = {
     /** A group request's collecting (decision 0108). */
     group: {
       keepOpen:
-        "Håll fliken öppen medan du samlar in. Länken fungerar bara så länge fliken är öppen: om du stänger eller laddar om den slutar länken att fungera, och likaså om webbläsaren söver fliken för att spara minne medan den ligger i bakgrunden. Svaren finns bara i den här fliken.",
+        "Håll fliken öppen medan du samlar in. Om du stänger eller laddar om fliken upphör förfrågan, och det kan också hända om webbläsaren söver den i bakgrunden. Svaren finns bara i den här fliken.",
       heading: "Svar",
       count: (n: number, max: number) => `${n} av högst ${max} svar`,
       latest: (name: string) => `Nytt svar från ${name}.`,
@@ -675,27 +675,23 @@ export const transfer: TransferText = {
     },
     form: {
       heading: "Vad du ber om",
-      hint: "Lägg till det avsändaren ska skicka dig, filer eller texter, och ge var och en en etikett som avsändaren ser.",
-      add: "Lägg till ett fält",
+      createHeading: "Skapa länken",
+      name: "Namn",
+      nameHint: "Bara du ser det, på den här sidan.",
+      defaultName: (group: boolean, n: number) => `${group ? "Grupp" : "Person"} ${n}`,
+      add: { file: "Lägg till ett filfält", text: "Lägg till ett textfält" },
       kinds: { file: "Fil", text: "Text" },
       label: "Etikett",
-      labelHint: {
-        file: "Visas för avsändaren, till exempel Påskrivet avtal.",
-        text: "Visas för avsändaren, till exempel API-nyckel.",
-      },
+      placeholder: { file: "Till exempel Påskrivet avtal", text: "Till exempel API-nyckel" },
       labelError: {
         missing: "Ge fältet en etikett.",
         unsafe:
           "Etiketten innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem.",
       },
-      remove: "Ta bort",
-      up: "Flytta upp",
-      down: "Flytta ner",
-      /** The accessible names, which start with the visible text and add the field's place. */
+      remove: (n: number) => `Ta bort, fält ${n}`,
       moveUp: (n: number) => `Flytta upp, fält ${n}`,
       moveDown: (n: number) => `Flytta ner, fält ${n}`,
       full: "En förfrågan kan be om högst 10 fält.",
-      create: "Skapa länk",
       needField: "Lägg till ett fält för att skapa länken.",
       needLabel: "Ge fältet en etikett för att skapa länken.",
       /** Who submits (decision 0108). */

@@ -72,6 +72,7 @@ import { createTraceLog, fromMessage, recordAt, type TraceEvent } from "../lib/t
 import {
   field,
   formRows,
+  glideTo,
   Icon,
   Link,
   lede,
@@ -113,44 +114,8 @@ const LOST_AFTER_MS = 10_000;
 const fieldError = "m-0 text-destructive";
 const hint = "text-[0.9rem] text-muted-foreground";
 const stepLabel = "m-0 mb-1 text-[0.85rem] font-medium text-muted-foreground";
-const GLIDE_MS = 450;
 /** On the last step shown, and on step 2 until the sender reaches step 3: tall enough to the page's end that a glide always brings its top to its scroll margin. */
 const lastStep = "min-h-[calc(100dvh-4rem)]";
-
-/** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls, jumps if they prefer less motion. */
-function glideTo(el: HTMLElement) {
-  const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
-  const goal = () => el.getBoundingClientRect().top + scrollY - offset;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    scrollTo({ top: goal(), behavior: "instant" });
-    return;
-  }
-  const from = scrollY;
-  const start = performance.now();
-  let stopped = false;
-  const stop = () => {
-    stopped = true;
-  };
-  const events = ["wheel", "touchstart", "keydown"] as const;
-  for (const name of events) {
-    addEventListener(name, stop, { once: true, passive: true });
-  }
-  const step = (now: number) => {
-    const t = Math.min((now - start) / GLIDE_MS, 1);
-    const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
-    if (!stopped) {
-      scrollTo({ top: from + (goal() - from) * eased, behavior: "instant" });
-    }
-    if (t < 1 && !stopped) {
-      requestAnimationFrame(step);
-    } else {
-      for (const name of events) {
-        removeEventListener(name, stop);
-      }
-    }
-  };
-  requestAnimationFrame(step);
-}
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,
@@ -176,6 +141,14 @@ export type SendPreview = {
   emailError?: boolean;
   /** The sender clicked Continue, so step 2 shows. Defaults to whether the list has a link. */
   continued?: boolean;
+  /** The sender reached step 3. Defaults to whether the list has a link; false keeps step 2's Continue on. */
+  atLinks?: boolean;
+  /** Request mode only: the form the requester's page sent, none yet when left out. */
+  form?: Field[];
+  group?: boolean;
+  formChanged?: boolean;
+  submitted?: boolean;
+  broken?: boolean;
 };
 
 export function SendPage({
@@ -553,7 +526,17 @@ export function SendPage({
       setSecretOpen(preview.text !== undefined);
     }
     setContinued(preview.continued ?? state.recipients.length > 0);
-    setAtLinks(state.recipients.length > 0);
+    setAtLinks(preview.atLinks ?? state.recipients.length > 0);
+    if (submitting) {
+      formRef.current = preview.form;
+      setForm(preview.form);
+      groupRef.current = preview.group ?? false;
+      setGroup(groupRef.current);
+      setFormChanged(preview.formChanged ?? false);
+      submittedRef.current = preview.submitted ?? false;
+      setSubmitted(submittedRef.current);
+      setBroken(preview.broken ?? false);
+    }
     // The box is not a controlled field, so its text is set here, or as it mounts (defaultValue).
     const box = document.getElementById(id("text"));
     if (box instanceof HTMLTextAreaElement) {
@@ -652,16 +635,21 @@ export function SendPage({
     setTextLength(0);
   };
 
+  // No file, an empty picker and no file error.
+  const clearFile = () => {
+    prepare(undefined);
+    const input = document.getElementById(id("file"));
+    if (input instanceof HTMLInputElement) {
+      input.value = "";
+    }
+    setFileError("");
+  };
+
   // Add secret: one item at a time, so the secret replaces a file. Pressed again, it only moves focus.
   const openSecret = () => {
     if (!secretOpen) {
       dropHandoff();
-      prepare(undefined);
-      const input = document.getElementById(id("file"));
-      if (input instanceof HTMLInputElement) {
-        input.value = "";
-      }
-      setFileError("");
+      clearFile();
       setCue(null);
       setSecretOpen(true);
     }
@@ -990,12 +978,7 @@ export function SendPage({
       trace({ t: "new-transfer" });
     }
     setChecks({});
-    prepare(undefined);
-    const input = document.getElementById(id("file"));
-    if (input instanceof HTMLInputElement) {
-      input.value = "";
-    }
-    setFileError("");
+    clearFile();
     setNameError("");
     setFromError("");
     setEmailError(false);
