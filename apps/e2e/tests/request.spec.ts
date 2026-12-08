@@ -1142,7 +1142,10 @@ test("two senders submit to one group request in turn", async ({
   await page.goto("/request");
   await addField(page, "text", label);
   const link = await createLink(page, true);
-  const submissions = page.getByRole("listitem").filter({ hasText: "not verified" });
+  const submissions = page
+    .getByRole("list", { name: "Submissions" })
+    .getByRole("listitem")
+    .filter({ hasText: "not verified" });
 
   // Both open the link before either submits. Each lets go of it once it has the form.
   const a = await openSubmit(demo, link, "sender", (p) => p.clock.install());
