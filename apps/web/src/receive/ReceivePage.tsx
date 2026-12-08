@@ -216,6 +216,7 @@ import {
 } from "../lib/format.ts";
 import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
 import {
+  answersChoices,
   answersForm,
   certificateProblem,
   endsGroup,
@@ -1429,15 +1430,18 @@ export function ReceivePage({
         ...(resumable && { resumable }),
         ...(request && { fields: request.fields, group }),
         // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses,
-        // or for a group's submission the page couldn't list.
+        // for a group's submission the page couldn't list, or for a pick its choice field doesn't offer.
         ...(request &&
-          (bundle || group) && {
+          (bundle || group || request.fields.some((f) => f.kind === "choice")) && {
             check: async (blob: Blob) => {
               if (bundle) {
                 items = await readBundle(blob, request.fields);
                 if (!items) {
                   return false;
                 }
+              }
+              if (!(await answersChoices(request.fields, items?.map((i) => i.blob) ?? [blob]))) {
+                return false;
               }
               if (group) {
                 const label = singleField(request.fields)?.label ?? "";
@@ -1837,7 +1841,7 @@ export function ReceivePage({
             {request.fields.map((f, i) => (
               <li key={i} class="flex items-center gap-2 wrap-anywhere">
                 <Icon
-                  name={f.kind === "file" ? "file" : "tag"}
+                  name={f.kind === "file" ? "file" : f.kind === "choice" ? "check" : "tag"}
                   class="size-4 text-muted-foreground"
                 />
                 {f.label}

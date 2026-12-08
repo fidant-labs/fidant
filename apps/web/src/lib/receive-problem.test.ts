@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BUNDLE_NAME, BUNDLE_TYPE } from "@fidant/transfer/bundle";
+import type { Field } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import {
+  answersChoices,
   answersForm,
   certificateProblem,
   endsGroup,
@@ -200,4 +202,19 @@ test("endsGroup ends collecting only on a problem every later pairing would meet
   for (const problem of ["used", "busy", "offline", "lost", "mismatch", "server"] as const) {
     assert.equal(endsGroup(problem), false);
   }
+});
+
+test("answersChoices refuses a choice answer its field doesn't allow, and checks only choices", async () => {
+  const one: Field = { kind: "choice", label: "Size", multi: false, options: ["S", "M", "L"] };
+  const several: Field = { ...one, label: "Extras", multi: true };
+  const note: Field = { kind: "text", label: "Note" };
+  const text = (s: string) => new Blob([s]);
+  assert.equal(await answersChoices([one], [text("M")]), true);
+  assert.equal(await answersChoices([one], [text("S\nM")]), false);
+  assert.equal(await answersChoices([one], [text("XL")]), false);
+  assert.equal(await answersChoices([one], [text("")]), false);
+  assert.equal(await answersChoices([one], []), false);
+  assert.equal(await answersChoices([note, several], [text("anything"), text("S\nL")]), true);
+  assert.equal(await answersChoices([note, several], [text("anything"), text("L\nS")]), false);
+  assert.equal(await answersChoices([note], [text("S\nS\nS")]), true);
 });

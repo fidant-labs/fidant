@@ -1,8 +1,8 @@
 import type { RefuseReason } from "@fidant/protocol";
 import { BUNDLE_NAME, BUNDLE_TYPE, maxTextBundleBytes } from "@fidant/transfer/bundle";
-import { type Field, singleField } from "@fidant/transfer/form";
+import { type Field, isChoiceAnswer, singleField } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
-import { isTextOffer } from "@fidant/transfer/text-secret";
+import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
 import type { Messages } from "../i18n/site-en.ts";
 
 /**
@@ -146,6 +146,23 @@ export function answersForm(
     offer.type !== BUNDLE_TYPE &&
     (field.kind !== "file") === isTextOffer(offer)
   );
+}
+
+/**
+ * Whether every choice field's answer is one its field allows (0114), with `blobs` the answers in
+ * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
+ */
+export async function answersChoices(
+  fields: readonly Field[],
+  blobs: readonly Blob[],
+): Promise<boolean> {
+  for (const [i, field] of fields.entries()) {
+    const blob = blobs[i];
+    if (field.kind === "choice" && !(blob && isChoiceAnswer(field, await decodeText(blob)))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
