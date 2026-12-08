@@ -47,7 +47,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du skickade in till en förfrågningslänk i fältet Skicka in till en förfrågningslänk: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck på kortet och det förfrågan ber om, med sina etiketter, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
+            "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck på kortet och det förfrågan ber om, med sina etiketter, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
           ],
           [
             "",

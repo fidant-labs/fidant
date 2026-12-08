@@ -76,7 +76,7 @@ export async function createRequest(origin: string): Promise<Request> {
 export type RequestLink = { origin: string; linkId: string; publicKey: string; url: string };
 
 /**
- * Reads a pasted or typed request link (`<origin>/s/<linkId>#<public key>`), trimmed. Returns
+ * Reads a request link (`<origin>/s/<linkId>#<public key>`), trimmed. Returns
  * undefined unless it is exactly that, with no user, password or query. The caller compares
  * `origin` with its own, so a link for another origin can get its own message.
  */
