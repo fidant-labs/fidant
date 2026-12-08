@@ -1034,7 +1034,17 @@ for (const [input, field, said] of [
     { kind: "file", label: "Signed contract" },
     /asks for a file, not a secret\. Run fidant submit with the file/,
   ],
-] as const) {
+  [
+    undefined,
+    { kind: "choice", label: "Size", multi: false, options: ["S", "M"] },
+    /a pick from a list/,
+  ],
+  [
+    { text: "M" },
+    { kind: "choice", label: "Size", multi: true, options: ["S", "M"] },
+    /a pick from a list/,
+  ],
+] satisfies [SenderInput | undefined, Field, RegExp][]) {
   test(`fidant submit ${input ? "--secret" : "<file>"} sends nothing to a ${field.kind} field and exits 21`, async (t) => {
     const run = await submitting(t, input);
     await offerForm(run, encodeFields([field]));
@@ -1048,7 +1058,7 @@ for (const [input, field, said] of [
 test("fidant submit says to upgrade for a field kind it doesn't know", async (t) => {
   const run = await submitting(t);
   const form = padJson(
-    { group: false, fields: [["choice", "Colour", ["red"]]] },
+    { group: false, fields: [["date", "Pick a day", "2026-12-08"]] },
     FORM_PADDED_BYTES,
   );
   assert.ok(form);

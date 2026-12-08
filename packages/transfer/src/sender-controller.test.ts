@@ -1017,7 +1017,7 @@ test("a form with a field kind this release doesn't know fails the link as SENDE
   const linkId = await requested(h);
   const peer = await h.join(linkId, A1);
   const body = padJson(
-    { group: false, fields: [["choice", "Pick one", ["a", "b"]]] },
+    { group: false, fields: [["date", "Pick a day", "2026-12-08"]] },
     FORM_PADDED_BYTES,
   );
   assert.ok(body);

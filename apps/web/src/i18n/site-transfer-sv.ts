@@ -672,10 +672,18 @@ export const transfer: TransferText = {
       name: "Namn",
       nameHint: "Bara du ser det, på den här sidan.",
       defaultName: (group: boolean, n: number) => `${group ? "Grupp" : "Person"} ${n}`,
-      add: { file: "Lägg till ett filfält", text: "Lägg till ett textfält" },
-      kinds: { file: "Fil", text: "Text" },
+      add: {
+        file: "Lägg till ett filfält",
+        text: "Lägg till ett textfält",
+        choice: "Lägg till ett valfält",
+      },
+      kinds: { file: "Fil", text: "Text", choice: "Val" },
       label: "Etikett",
-      placeholder: { file: "Till exempel Påskrivet avtal", text: "Till exempel API-nyckel" },
+      placeholder: {
+        file: "Till exempel Påskrivet avtal",
+        text: "Till exempel API-nyckel",
+        choice: "Till exempel T-shirtstorlek",
+      },
       labelError: {
         missing: "Ge fältet en etikett.",
         unsafe:
@@ -684,17 +692,38 @@ export const transfer: TransferText = {
       remove: (n: number) => `Ta bort, fält ${n}`,
       moveUp: (n: number) => `Flytta upp, fält ${n}`,
       moveDown: (n: number) => `Flytta ner, fält ${n}`,
+      several: "Låt dem välja flera",
+      options: "Alternativ",
+      option: (n: number) => `Alternativ ${n}`,
+      addOption: "Lägg till alternativ",
+      removeOption: (n: number) => `Ta bort alternativ ${n}`,
+      moveOptionUp: (n: number) => `Flytta upp alternativ ${n}`,
+      moveOptionDown: (n: number) => `Flytta ner alternativ ${n}`,
+      optionError: {
+        unsafe:
+          "Alternativet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Ta bort dem.",
+        same: "Ett annat alternativ i fältet säger samma sak.",
+      },
+      optionsFull: "Ett valfält kan ha högst 50 alternativ.",
       full: "En förfrågan kan be om högst 10 fält.",
       needField: "Lägg till ett fält för att skapa länken.",
       needLabel: "Ge fältet en etikett för att skapa länken.",
+      noOptions: "Lägg till ett alternativ i varje valfält för att skapa länken.",
+      needOption: "Fyll i eller ta bort de tomma alternativen för att skapa länken.",
+      badOption:
+        "Ett alternativ innehåller tecken som inte kan skickas. Ändra det för att skapa länken.",
+      sameOption: "Två alternativ i ett fält är likadana. Ändra ett av dem för att skapa länken.",
+      tooBig:
+        "Formuläret är för långt för att skickas. Korta eller ta bort några alternativ för att skapa länken.",
       /** Who submits (decision 0108). */
       who: "Vem som skickar in",
       whoOne: "En person",
       whoGroup: "En grupp",
       groupNote:
-        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan ber bara om texter och har inget nyckelfingeravtryck att kontrollera.",
-      groupFile: "En gruppförfrågan ber bara om texter. Ta bort filfälten för att skapa länken.",
-      groupLocked: "Formuläret ber om en fil, och en grupplänk ber bara om texter.",
+        "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan ber bara om texter och val och har inget nyckelfingeravtryck att kontrollera.",
+      groupFile:
+        "En gruppförfrågan ber bara om texter och val. Ta bort filfälten för att skapa länken.",
+      groupLocked: "Formuläret ber om en fil, och en grupplänk ber bara om texter och val.",
       linksFull: (max: number) =>
         `Du kan ha upp till ${max} länkar som väntar samtidigt. Vår server håller högst ${max} väntande länkar från en nätverksadress, och alla på den adressen delar på dem, till exempel dina andra flikar eller andra i ditt nätverk.`,
     },
@@ -715,6 +744,7 @@ export const transfer: TransferText = {
     outdated: "Förfrågan behöver en nyare version av sidan. Ladda om sidan för att fylla i den.",
     tooBig:
       "Tillsammans är det här för stort för att kunna skickas. Fidant skickar upp till 4 PiB.",
+    pickSeveral: "Välj ett eller flera.",
     formChanged:
       "Förfrågan ändrades medan sidan visade den, så inget skickades. Ladda om sidan för att se den nya förfrågan.",
     groupNote:

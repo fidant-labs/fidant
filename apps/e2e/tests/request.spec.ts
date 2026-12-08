@@ -46,9 +46,9 @@ import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer
 // derived secrets and ECDH shared bits, on the requester's page, and watches them as class K
 // (decision 0108); elsewhere the CLI and the send page keep them in memory and say nothing of
 // them. That is 0071's "Key capture" gap, which FID-645 accepts (decision 0063).
-// The file, the text and the sender's typed name are watched as canaries, and so is each field's
-// label, the requester's own text (class M, decision 0107), which travels only inside the encrypted
-// FORM frame. The public keys and the fingerprint are not secret (0071).
+// The file, the text, a choice's picks and the sender's typed name are watched as canaries, and so
+// is each field's label and each choice's options, the requester's own text (class M, decisions 0107
+// and 0115), which travels only inside the encrypted FORM frame. The public keys and the fingerprint are not secret (0071).
 
 type Message = Record<string, unknown> & { t: string };
 
@@ -92,12 +92,35 @@ async function ask(page: Page, kind: "file" | "text", label: string): Promise<st
 /** Adds a field of `kind` as the `index`th field and labels it. */
 async function addField(
   page: Page,
-  kind: "file" | "text",
+  kind: "file" | "text" | "choice",
   label: string,
   index = 0,
 ): Promise<void> {
   await page.getByRole("button", { name: `Add a ${kind} field` }).click();
   await page.getByLabel("Label", { exact: true }).nth(index).fill(label);
+}
+
+/**
+ * Adds a choice field as the `index`th field, labelled `label`, with `options` in order, which the
+ * sender may pick several of if `several` (decision 0115). A new choice starts with two options.
+ */
+async function addChoice(
+  page: Page,
+  label: string,
+  options: string[],
+  { index = 0, several = false } = {},
+): Promise<void> {
+  await addField(page, "choice", label, index);
+  const choice = page.getByRole("group", { name: "Choice", exact: true }).last();
+  for (const [j, option] of options.entries()) {
+    if (j >= 2) {
+      await choice.getByRole("button", { name: "Add option" }).click();
+    }
+    await choice.getByRole("textbox", { name: `Option ${j + 1}` }).fill(option);
+  }
+  if (several) {
+    await choice.getByLabel("Let them pick several").check();
+  }
 }
 
 /** Clicks step 1's Continue on /request, adds one link, for a group if `group`, clicks step 2's Continue, and returns the link once the page waits for a sender. */
@@ -348,6 +371,35 @@ test.describe("submitting to a request with the CLI", () => {
     await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
   });
 
+  test("fidant submit sends nothing to a request for a choice", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    // fidant submit says a choice needs a browser after 0.12.0, the newest release that calls the
+    // form outdated (decision 0115).
+    needsCliAfter("0.12.0");
+    const file = makeFile(leaks, canary, 28);
+    const from = makeName(leaks, canary, "Build");
+    const label = makeLabel(leaks, canary, "Shirt size");
+    const page = await demo.open("recipient");
+    await page.goto("/request");
+    await addChoice(page, label, [
+      makeLabel(leaks, canary, "Small"),
+      makeLabel(leaks, canary, "Large"),
+    ]);
+    const link = await createLink(page);
+
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const job = await submit(proxy, link, file, from);
+    const ended = await job.cli.exited;
+    expect(ended.code, ended.stderr).toBe(21);
+    expect(ended.stderr).toContain("open the request link in a browser");
+    expect(ended.stdout, "nothing on stdout").toBe("");
+    await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
+  });
+
   test.describe("requesting with the CLI", () => {
     /**
      * Starts `fidant request --origin <proxy> <folder>` into a new folder, which the CLI names by
@@ -485,14 +537,13 @@ async function chooseFor(sender: Page, label: string, file: CanaryFile): Promise
 
 /**
  * Runs in the page through addInitScript, so it may use nothing from this module: shows the page
- * a request's text field as a file field, by swapping the kind in each decrypted FORM ("text" and
- * "file" are the same length), so the page answers a text request with a file, as a hostile or
- * broken sender could.
+ * a different form, by swapping `from` for `to`, of the same length, in each decrypted FORM, so the
+ * page answers what the requester didn't ask, as a hostile or broken sender could.
  */
-function fileForText() {
+function swapInForm([was, now]: string[]) {
   const decrypt = SubtleCrypto.prototype.decrypt;
-  const from = new TextEncoder().encode('"fields":[["text",');
-  const to = new TextEncoder().encode('"fields":[["file",');
+  const from = new TextEncoder().encode(was);
+  const to = new TextEncoder().encode(now);
   SubtleCrypto.prototype.decrypt = async function (
     this: SubtleCrypto,
     ...args: Parameters<SubtleCrypto["decrypt"]>
@@ -507,6 +558,9 @@ function fileForText() {
     return plain.buffer;
   } as SubtleCrypto["decrypt"];
 }
+
+/** Shows the page a request's text field as a file field, so it answers a text request with a file. */
+const fileForText = ['"fields":[["text",', '"fields":[["file",'];
 
 test("a request link's own page streams a one-file form to disk under its label", async ({
   demo,
@@ -899,7 +953,9 @@ test("a reply that doesn't match the form is refused, and pins nothing", async (
 
   // A sends a file to a request that asks for a text: once the manifest shows a file, the
   // requester turns it away, keeping nothing (decision 0114 point 4).
-  const a = await openSubmit(demo, link, "sender", (p) => p.context().addInitScript(fileForText));
+  const a = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(swapInForm, fileForText),
+  );
   await chooseFor(a, label, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
@@ -1051,7 +1107,9 @@ test("a bundle that doesn't answer the request's fields is refused, keeps nothin
   const link = await createLink(page);
 
   // A's page sees the text field as a file field, so its bundle holds two files.
-  const a = await openSubmit(demo, link, "sender", (p) => p.context().addInitScript(fileForText));
+  const a = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(swapInForm, fileForText),
+  );
   await chooseFor(a, codeLabel, other);
   await chooseFor(a, planLabel, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();
@@ -1074,6 +1132,156 @@ test("a bundle that doesn't answer the request's fields is refused, keeps nothin
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
   await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
+});
+
+/** A watched string of `label`'s length, one character off, which the form doesn't offer. */
+const notOffered = (leaks: Leaks, label: string) => {
+  const forged = wrong(label);
+  leaks.watchContent("forged pick", forged);
+  return forged;
+};
+
+/** The text a requester's region or definition holds, newlines kept. */
+const textOf = (shown: Locator) => shown.evaluate((el) => el.textContent);
+
+test("a choice of one is built, picked with a radio and shown, and a pick it doesn't offer is refused", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Shirt size");
+  const [small, medium, large] = ["Small", "Medium", "Large"].map((words) =>
+    makeLabel(leaks, canary, words),
+  ) as [string, string, string];
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "choice", label);
+  // A new choice's two options are empty, so Continue waits for them.
+  const next = page.getByRole("button", { name: "Continue" });
+  await expect(next).toBeDisabled();
+  await expect(next).toHaveAccessibleDescription(
+    "Fill in or remove the empty options to create the link.",
+  );
+  const choice = page.getByRole("group", { name: "Choice", exact: true });
+  await choice.getByRole("textbox", { name: "Option 1" }).fill(small);
+  await choice.getByRole("textbox", { name: "Option 2" }).fill(medium);
+  await choice.getByRole("button", { name: "Add option" }).click();
+  await expect(choice.getByRole("textbox", { name: "Option 3" })).toBeFocused();
+  await choice.getByRole("textbox", { name: "Option 3" }).fill(large);
+  // Large moves above Medium, and Small goes.
+  await choice.getByRole("button", { name: "Move option 3 up" }).click();
+  await choice.getByRole("button", { name: "Remove option 1" }).click();
+  const link = await createLink(page);
+  const offered = [large, medium];
+
+  // A's page offers a pick the requester's list doesn't hold: the requester refuses it unkept.
+  const forged = notOffered(leaks, large);
+  const a = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(swapInForm, [`"${large}"`, `"${forged}"`]),
+  );
+  await a.getByRole("radio", { name: forged }).check();
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  const fingerprintA = await submittedFingerprint(a);
+  // Every answer is a bundle (decision 0114): the forged pick is refused after Receive, before RECEIPT.
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "The secret", exact: true })).toHaveCount(0);
+  await a.close();
+  await page.getByRole("button", { name: "Try again" }).click();
+
+  // B, with another key, sees the options under their legend in the requester's order.
+  const b = await openSubmit(demo, link, "sender-b");
+  await expect(b.getByRole("heading", { level: 1, name: "Submit to a request" })).toBeVisible();
+  const picks = b.getByRole("group", { name: label });
+  await expect(picks.getByRole("radio")).toHaveCount(2);
+  expect(await picks.locator("label").allTextContents()).toEqual(offered);
+  const submit = b.getByRole("button", { name: "Submit", exact: true });
+  await expect(submit).toBeDisabled();
+  await picks.getByRole("radio", { name: medium }).check();
+  await picks.getByRole("radio", { name: large }).check();
+  await expect(picks.getByRole("radio", { name: medium })).not.toBeChecked();
+  await submit.click();
+  expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => textOf(secret)).toBe(large);
+  await expect(delivered(b, "Request")).toBeVisible();
+});
+
+test("a choice of several arrives with a text in one bundle, one pick per line in the form's order", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const codeLabel = makeLabel(leaks, canary, "Door code");
+  const label = makeLabel(leaks, canary, "Days free");
+  const days = ["Monday", "Tuesday", "Friday"].map((words) => makeLabel(leaks, canary, words));
+  const [monday, , friday] = days as [string, string, string];
+  const answer = `${monday}\n${friday}`;
+  leaks.watchContent("picks", answer);
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addChoice(page, label, days, { several: true });
+  await addField(page, "text", codeLabel, 1);
+  const link = await createLink(page);
+
+  const sender = await openSubmit(demo, link, "sender");
+  const picks = sender.getByRole("group", { name: label });
+  await expect(picks.getByRole("checkbox")).toHaveCount(3);
+  await expect(picks).toHaveAccessibleDescription("Pick one or more.");
+  await sender.getByLabel(codeLabel).fill(text);
+  const submit = sender.getByRole("button", { name: "Submit", exact: true });
+  await expect(submit).toBeDisabled();
+  // Picked out of order: they go in the form's.
+  await picks.getByRole("checkbox", { name: friday }).check();
+  await picks.getByRole("checkbox", { name: monday }).check();
+  await submit.click();
+
+  await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
+  await expect(page.getByText("We checked it: this is exactly what was sent")).toBeVisible();
+  await expect
+    .poll(() => textOf(page.getByRole("region", { name: label, exact: true })))
+    .toBe(answer);
+  await expect
+    .poll(() => textOf(page.getByRole("region", { name: codeLabel, exact: true })))
+    .toBe(text);
+  await expect(delivered(sender, "Request")).toBeVisible();
+});
+
+test("a group request's submission lists a choice's label and picks", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const [soup, salad] = ["Soup", "Salad"].map((words) => makeLabel(leaks, canary, words)) as [
+    string,
+    string,
+  ];
+  leaks.watchContent("picks", `${soup}\n${salad}`);
+  const page = await demo.open("recipient");
+  // The requester's 5 s wait after the sender lets go runs on its faked clock.
+  await page.clock.install();
+  await page.goto("/request");
+  await addChoice(page, label, [soup, salad], { several: true });
+  const link = await createLink(page, true);
+
+  const sender = await openSubmit(demo, link, "sender", (p) => p.clock.install());
+  const picks = sender.getByRole("group", { name: label });
+  await picks.getByRole("checkbox", { name: soup }).check();
+  await picks.getByRole("checkbox", { name: salad }).check();
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const listed = page.getByRole("list", { name: "Submissions" }).getByRole("listitem");
+  await waitOut([page, sender], listed.first());
+  await expect(listed.getByRole("term")).toHaveText(label);
+  await expect.poll(() => textOf(listed.getByRole("definition"))).toBe(`${soup}\n${salad}`);
+  await expect(delivered(sender, "Request")).toBeVisible();
 });
 
 test("the sender the requester took a file from is pinned until it waits for a new one", async ({
@@ -1326,7 +1534,7 @@ async function waitOut(pages: Page[], shown: Locator): Promise<void> {
   }).toPass();
 }
 
-harness("a group request's form takes text fields only", async ({ actor }) => {
+harness("a group request's form takes text and choice fields only", async ({ actor }) => {
   const { page } = await actor("recipient");
   await page.goto("/request");
   // A file field added for one person keeps Add link off once the link is a group's.
@@ -1336,11 +1544,13 @@ harness("a group request's form takes text fields only", async ({ actor }) => {
   await expect(create).toBeEnabled();
   await page.getByRole("radio", { name: "A group" }).check();
   await expect(create).toBeDisabled();
-  const why = "A group request asks for texts only. Remove the file fields to create the link.";
+  const why =
+    "A group request asks for texts and choices only. Remove the file fields to create the link.";
   await expect(page.getByRole("status").filter({ hasText: why })).toBeVisible();
   await expect(create).toHaveAccessibleDescription(why);
-  // Only + Text is offered.
+  // Only + Text and + Choice are offered.
   await expect(page.getByRole("button", { name: "Add a file field" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add a choice field" })).toBeVisible();
   await page.getByRole("button", { name: "Add a text field" }).click();
   await page.getByLabel("Label", { exact: true }).nth(1).fill("Lunch order");
   await expect(create).toBeDisabled();
@@ -1354,7 +1564,7 @@ harness("a group request's form takes text fields only", async ({ actor }) => {
   await expect(page.getByRole("status", { name: "Request link for Person 1" })).toBeVisible();
   await page.getByRole("radio", { name: "A group" }).check();
   await expect(create).toBeDisabled();
-  const locked = "This form asks for a file, and a group link asks for texts only.";
+  const locked = "This form asks for a file, and a group link asks for texts and choices only.";
   await expect(page.getByRole("status").filter({ hasText: locked })).toBeVisible();
   await expect(create).toHaveAccessibleDescription(locked);
 });
@@ -1364,8 +1574,10 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   leaks,
   canary,
 }) => {
-  // A long label, to show it wraps.
+  // A long label and a long option, to show they wrap.
   const label = makeLabel(leaks, canary, "Signed and dated copy of the rental agreement");
+  const choiceLabel = makeLabel(leaks, canary, "Best time");
+  const option = makeLabel(leaks, canary, "Weekend afternoons after the first of the month");
   const fits = async (page: Page, what: string) =>
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -1376,11 +1588,15 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/request");
   await addField(page, "file", label);
+  await addChoice(page, choiceLabel, [option, makeLabel(leaks, canary, "Mornings")], {
+    index: 1,
+    several: true,
+  });
   await expect(page.getByText("Step 1 of 3")).toBeVisible();
-  await fits(page, "/request with a field");
+  await fits(page, "/request with a file and a choice");
   await choose(page, "Language", "Svenska");
   await expect(page.getByRole("heading", { level: 1, name: "Be om en fil" })).toBeVisible();
-  await fits(page, "/sv/be-om with a field");
+  await fits(page, "/sv/be-om with a file and a choice");
   await page.getByRole("button", { name: "Fortsätt" }).click();
   await fits(page, "/sv/be-om at Skapa länkarna");
   await page.getByRole("button", { name: "Lägg till länk" }).click();
@@ -1395,22 +1611,30 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   const sender = await openSubmit(demo, (await shown.textContent()) ?? "", "sender");
   await sender.setViewportSize({ width: 320, height: 700 });
   await expect(sender.getByLabel(label)).toBeAttached();
-  await expect(sender.getByRole("heading", { level: 1, name: "Submit a file" })).toBeVisible();
-  await fits(sender, "/s/ with its field");
+  await expect(
+    sender.getByRole("heading", { level: 1, name: "Submit to a request" }),
+  ).toBeVisible();
+  await expect(sender.getByRole("checkbox", { name: option })).toBeVisible();
+  await fits(sender, "/s/ with its fields");
   await choose(sender, "Language", "Svenska");
-  await expect(sender.getByRole("heading", { level: 1, name: "Skicka in en fil" })).toBeVisible();
-  await fits(sender, "/s/ in Swedish with its field");
+  await expect(
+    sender.getByRole("heading", { level: 1, name: "Skicka in till en förfrågan" }),
+  ).toBeVisible();
+  await fits(sender, "/s/ in Swedish with its fields");
 
   // A connected sender leaves the requester's card waiting; its offer shows in the card.
   await fits(page, "/sv/be-om with a sender");
   await choose(sender, "Språk", "English");
   await chooseFor(sender, label, makeFile(leaks, canary, 1_000));
+  await sender.getByRole("checkbox", { name: option }).check();
   await sender.getByLabel("Your name").fill(makeName(leaks, canary, "Anna"));
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Avsändaren har svarat på din förfrågan" }),
+  ).toBeVisible();
   await fits(page, "/sv/be-om with an offer");
   await choose(page, "Språk", "English");
-  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
   await fits(page, "/request with an offer");
 });
 

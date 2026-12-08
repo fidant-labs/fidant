@@ -1325,6 +1325,12 @@ test("formProblem answers only a one-field form of the kind the run sends", () =
   assert.equal(formProblem([{ kind: "text", label: "Code" }], true), undefined);
   assert.match(formProblem([{ kind: "text", label: "Code" }], false) ?? "", /--secret/);
   assert.match(formProblem([{ kind: "file", label: "Contract" }], true) ?? "", /with the file/);
+  for (const text of [false, true]) {
+    assert.match(
+      formProblem([{ kind: "choice", label: "Size", multi: false, options: ["S"] }], text) ?? "",
+      /a pick from a list, .*open the request link in a browser/,
+    );
+  }
   const two = formProblem(
     [
       { kind: "file", label: "Contract" },

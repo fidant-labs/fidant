@@ -1,12 +1,12 @@
-// What the submitter filled in for a form of several fields, and the items its bundle holds
+// What the submitter filled in for a form, and the items its bundle holds
 // (docs/decisions/0109-request-bundles.md, point 8).
 
 import { bundleSource } from "@fidant/transfer/bundle";
-import type { Field } from "@fidant/transfer/form";
+import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
 import { fileProblem } from "@fidant/transfer/frames";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
 
-/** A file field's chosen file, a text field's text, or nothing yet. */
+/** A file field's chosen file, a text field's text, a choice field's picks one per line, or nothing yet. */
 export type Filled = File | string | undefined;
 
 /** Why one filled field can't go: a file's problem, or a text that is too long. */
@@ -26,12 +26,12 @@ export function fill(
   for (const [i, field] of fields.entries()) {
     const value = values[i];
     const item =
-      field.kind === "text"
-        ? typeof value === "string"
-          ? textFile(value)
-          : undefined
-        : value instanceof File && !fileProblem(value)
+      field.kind === "file"
+        ? value instanceof File && !fileProblem(value)
           ? value
+          : undefined
+        : typeof value === "string" && (field.kind !== "choice" || isChoiceAnswer(field, value))
+          ? textFile(value)
           : undefined;
     if (!item) {
       return undefined;

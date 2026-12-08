@@ -4,8 +4,11 @@ import {
   decodeFields,
   encodeFields,
   type Field,
+  formFits,
+  isChoiceAnswer,
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
+  MAX_OPTIONS,
   sameFields,
   singleField,
   UnknownFieldKindError,
@@ -36,7 +39,7 @@ test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
   assert.deepEqual(decodeFields(encodeFields(text, true)), { fields: text, group: true });
 });
 
-test("a group request takes text fields only", () => {
+test("a group request takes no file fields", () => {
   const withFile: Field[] = [
     { kind: "text", label: "Name" },
     { kind: "file", label: "Photo" },
@@ -65,7 +68,7 @@ test("encodeFields refuses invalid forms", () => {
     [{ kind: "file", label: "a\ud800b" }],
     [{ kind: "file", label: "x".repeat(MAX_LABEL_LENGTH + 1) }],
     [{ kind: "file", label: "a‮b" }],
-    [{ kind: "choice" as Field["kind"], label: "a" }],
+    [{ kind: "date", label: "a" } as unknown as Field],
   ];
   for (const fields of bad) {
     assert.throws(() => encodeFields(fields), /invalid form/);
@@ -139,7 +142,7 @@ test("decodeFields takes more fields than MAX_FIELDS, for the caller to refuse",
 
 test("decodeFields says a kind it doesn't know needs a newer version", () => {
   assert.throws(
-    () => decodeFields(fieldsBody([["choice", "Size", ["S", "M"]]])),
+    () => decodeFields(fieldsBody([["date", "Day", "2026-12-08"]])),
     UnknownFieldKindError,
   );
 });
@@ -152,4 +155,107 @@ test("singleField and sameFields", () => {
   assert.equal(sameFields([a], [{ ...a, kind: "text" }]), false);
   assert.equal(sameFields([a], [{ ...a, label: "Other" }]), false);
   assert.equal(sameFields([a], [a, a]), false);
+  const c: Field = { kind: "choice", label: "Size", multi: false, options: ["S", "M"] };
+  assert.equal(sameFields([c], [{ ...c, options: ["S", "M"] }]), true);
+  assert.equal(sameFields([c], [{ ...c, multi: true }]), false);
+  assert.equal(sameFields([c], [{ ...c, options: ["M", "S"] }]), false);
+  assert.equal(sameFields([c], [{ ...c, options: ["S"] }]), false);
+});
+
+const size: Field = { kind: "choice", label: "Size", multi: false, options: ["S", "M", "L"] };
+
+test("a choice field round-trips as [kind, label, multi, options], in a group too", () => {
+  const fields: Field[] = [
+    size,
+    { kind: "choice", label: "Toppings", multi: true, options: ["Cheese", "Ham"] },
+    { kind: "text", label: "Name" },
+  ];
+  const encoded = encodeFields(fields);
+  assert.equal(encoded.length, FORM_PADDED_BYTES);
+  assert.deepEqual(decodeFields(encoded), { fields, group: false });
+  assert.deepEqual(decodeFields(encodeFields(fields, true)), { fields, group: true });
+  assert.deepEqual(decodeFields(fieldsBody([["choice", "Size", false, ["S", "M", "L"]]])).fields, [
+    size,
+  ]);
+});
+
+test("encodeFields and decodeFields refuse invalid choice fields", () => {
+  const options = (list: unknown): Field => ({ ...size, options: list as string[] });
+  const bad: Field[] = [
+    options([]),
+    options(Array.from({ length: MAX_OPTIONS + 1 }, (_, i) => String(i))),
+    options(["S", "S"]),
+    options(["S", ""]),
+    options(["S", "a\nb"]),
+    options(["x".repeat(MAX_LABEL_LENGTH + 1)]),
+    options(["a\ud800"]),
+    options(["S", 5]),
+    { ...size, multi: "no" as unknown as boolean },
+    { ...size, label: "" },
+  ];
+  for (const field of bad) {
+    assert.throws(() => encodeFields([field]), /invalid form/, JSON.stringify(field));
+    assert.equal(formFits([field]), false);
+    const entry = [
+      "choice",
+      field.label,
+      (field as typeof size).multi,
+      (field as typeof size).options,
+    ];
+    assert.throws(
+      () => decodeFields(fieldsBody([entry])),
+      (e: unknown) => e instanceof Error && !(e instanceof UnknownFieldKindError),
+      JSON.stringify(entry),
+    );
+  }
+  for (const entry of [
+    ["choice", "Size", false],
+    ["choice", "Size", ["S"]],
+    ["choice", "Size", false, "S"],
+    ["choice", "Size", false, ["S"], "extra"],
+    ["text", "Name", false, ["S"]],
+  ]) {
+    assert.throws(
+      () => decodeFields(fieldsBody([entry])),
+      (e: unknown) => e instanceof Error && !(e instanceof UnknownFieldKindError),
+      JSON.stringify(entry),
+    );
+  }
+});
+
+test("formFits says whether a form fits FORM_PADDED_BYTES", () => {
+  const big = (n: number): Field[] =>
+    Array.from({ length: n }, (_, i) => ({
+      kind: "choice",
+      label: `Field ${i}`,
+      multi: true,
+      options: Array.from({ length: MAX_OPTIONS }, (_, j) => `${"€".repeat(20)}${j}`),
+    }));
+  assert.equal(formFits(big(1)), false);
+  assert.throws(() => encodeFields(big(1)), /does not fit/);
+  assert.equal(formFits([size]), true);
+  assert.equal(formFits([{ kind: "file", label: "Photo" }], true), false);
+  assert.equal(formFits([size], true), true);
+});
+
+test("isChoiceAnswer takes the field's options, one per line, in its order", () => {
+  const multi = { ...size, multi: true } as const;
+  assert.equal(isChoiceAnswer(size, "M"), true);
+  assert.equal(isChoiceAnswer(multi, "M"), true);
+  assert.equal(isChoiceAnswer(multi, "S\nL"), true);
+  assert.equal(isChoiceAnswer(multi, "S\nM\nL"), true);
+  for (const [field, text] of [
+    [size, ""],
+    [multi, ""],
+    [size, "XL"],
+    [multi, "S\nXL"],
+    [size, "S\nM"],
+    [multi, "S\nS"],
+    [multi, "L\nS"],
+    [multi, "S\n"],
+    [size, "s"],
+    [size, "M "],
+  ] as const) {
+    assert.equal(isChoiceAnswer(field, text), false, JSON.stringify([field.multi, text]));
+  }
 });

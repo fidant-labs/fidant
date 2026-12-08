@@ -836,7 +836,7 @@ test("a FORM with a field kind this release doesn't know rejects as UnknownField
   const o = formOptions(fake.channel, secret, new Uint8Array(10));
   const sending = sendFile(o.value);
   const body = padJson(
-    { group: false, fields: [["choice", "Pick one", ["a", "b"]]] },
+    { group: false, fields: [["date", "Pick a day", "2026-12-08"]] },
     FORM_PADDED_BYTES,
   );
   assert.ok(body);

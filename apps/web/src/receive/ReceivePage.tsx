@@ -143,8 +143,9 @@
 //
 // Every request answer is a bundle (decision 0114), and its offer lists the form's labels. A
 // one-to-one request of one field takes it as a sent bundle: Receive, then openBundle, which fails
-// an item that isn't its field's kind as "mismatch" before anything is written. A form of several
-// fields, and a group request, take it into memory and check it with readBundle before RECEIPT.
+// an item that isn't its field's kind as "mismatch" before anything is written, and a choice
+// field's text is checked before RECEIPT. A form of several fields, and a group request, take it
+// into memory and check it with readBundle, and its choices, before RECEIPT.
 //
 // A group request's page (decision 0108) passes `onSubmission`. It takes each text submission at
 // its offer without a click (takesGroupOffer), decodes its texts before RECEIPT, hands them to
@@ -223,6 +224,7 @@ import {
 } from "../lib/format.ts";
 import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
 import {
+  answersChoices,
   certificateProblem,
   endsGroup,
   keepsDeadPeer,
@@ -1373,10 +1375,10 @@ export function ReceivePage({
           const one = entries.length === 1;
           const files = entries.filter((entry) => !isTextOffer(entry));
           const entry = entries[0] as BundleEntry;
-          // A one-field request's item must be its field's kind, checked before anything is
-          // written (decision 0114 point 4).
+          // A one-field request's item must be its field's kind, a text for a text or choice field,
+          // checked before anything is written (decision 0114 point 4).
           const field = request && singleField(request.fields);
-          if (field && (field.kind === "text") !== isTextOffer(entry)) {
+          if (field && (field.kind !== "file") !== isTextOffer(entry)) {
             reject(new ReceiveError("mismatch", "the reply doesn't match what was asked for"));
             return;
           }
@@ -1481,15 +1483,21 @@ export function ReceivePage({
         ...(resumable && { resumable }),
         ...(request && { fields: request.fields, group }),
         // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses,
-        // or for a group's submission the page couldn't list.
+        // for a group's submission the page couldn't list, or for a pick its choice field doesn't offer.
         ...(request &&
-          memory && {
+          (memory || request.fields.some((f) => f.kind === "choice")) && {
             check: async (blob: Blob) => {
-              items = await readBundle(blob, request.fields);
-              if (!items) {
+              // A streamed one-field answer's `blob` is its lone item, a choice's text in memory.
+              if (memory) {
+                items = await readBundle(blob, request.fields);
+                if (!items) {
+                  return false;
+                }
+              }
+              if (!(await answersChoices(request.fields, items?.map((i) => i.blob) ?? [blob]))) {
                 return false;
               }
-              if (group) {
+              if (group && items) {
                 texts = await Promise.all(
                   items.map(async (item) => ({
                     label: item.label,
@@ -1859,7 +1867,7 @@ export function ReceivePage({
             {request.fields.map((f, i) => (
               <li key={i} class="flex items-center gap-2 wrap-anywhere">
                 <Icon
-                  name={f.kind === "file" ? "file" : "tag"}
+                  name={f.kind === "file" ? "file" : f.kind === "choice" ? "check" : "tag"}
                   class="size-4 text-muted-foreground"
                 />
                 {f.label}
@@ -2145,7 +2153,7 @@ export function ReceivePage({
                         {item.label && (
                           <h3 class="m-0 text-base font-semibold wrap-anywhere">{item.label}</h3>
                         )}
-                        {item.kind === "text" && item.blob ? (
+                        {item.kind !== "file" && item.blob ? (
                           <ShownText
                             blob={item.blob}
                             {...(item.label && { label: item.label })}

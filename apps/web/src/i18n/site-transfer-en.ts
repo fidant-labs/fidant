@@ -740,11 +740,15 @@ export const transfer = {
       /** The name's placeholder, used when the field is left empty: the nth request of this kind in the tab. */
       defaultName: (group: boolean, n: number) => `${group ? "Group" : "Person"} ${n}`,
       /** The accessible names of the two add buttons, whose visible text is the kind. */
-      add: { file: "Add a file field", text: "Add a text field" },
-      kinds: { file: "File", text: "Text" },
+      add: { file: "Add a file field", text: "Add a text field", choice: "Add a choice field" },
+      kinds: { file: "File", text: "Text", choice: "Choice" },
       label: "Label",
       /** The label input's placeholder: an example of a label. */
-      placeholder: { file: "For example Signed contract", text: "For example API key" },
+      placeholder: {
+        file: "For example Signed contract",
+        text: "For example API key",
+        choice: "For example T-shirt size",
+      },
       labelError: {
         missing: "Give the field a label.",
         unsafe:
@@ -754,18 +758,38 @@ export const transfer = {
       remove: (n: number) => `Remove, field ${n}`,
       moveUp: (n: number) => `Move up, field ${n}`,
       moveDown: (n: number) => `Move down, field ${n}`,
+      /** A choice field (decision 0115): its checkbox, its options' inputs and their buttons, with the option's place. */
+      several: "Let them pick several",
+      options: "Options",
+      option: (n: number) => `Option ${n}`,
+      addOption: "Add option",
+      removeOption: (n: number) => `Remove option ${n}`,
+      moveOptionUp: (n: number) => `Move option ${n} up`,
+      moveOptionDown: (n: number) => `Move option ${n} down`,
+      optionError: {
+        unsafe:
+          "The option contains characters that can't be sent, or three or more spaces in a row. Remove them.",
+        same: "Another option in this field says the same.",
+      },
+      optionsFull: "A choice field offers up to 50 options.",
       full: "A request asks for up to 10 fields.",
       needField: "Add a field to create the link.",
       needLabel: "Give the field a label to create the link.",
+      noOptions: "Add an option to each choice field to create the link.",
+      needOption: "Fill in or remove the empty options to create the link.",
+      badOption: "An option contains characters that can't be sent. Change it to create the link.",
+      sameOption: "Two options in a field are the same. Change one to create the link.",
+      tooBig: "The form is too long to send. Shorten or remove some options to create the link.",
       /** Who submits (decision 0108). */
       who: "Who submits",
       whoOne: "One person",
       whoGroup: "A group",
       groupNote:
-        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request asks for texts only, and has no key fingerprint to check.",
-      groupFile: "A group request asks for texts only. Remove the file fields to create the link.",
+        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request asks for texts and choices only, and has no key fingerprint to check.",
+      groupFile:
+        "A group request asks for texts and choices only. Remove the file fields to create the link.",
       /** Once the first link locked a form that has a file field, A group can't follow it. */
-      groupLocked: "This form asks for a file, and a group link asks for texts only.",
+      groupLocked: "This form asks for a file, and a group link asks for texts and choices only.",
       /** Add link is off while this many links wait (decision 0112). */
       linksFull: (max: number) =>
         `You can have up to ${max} links waiting at a time. Our server holds at most ${max} waiting links from one network address, and everyone on that address shares them, such as your other tabs or other people on your network.`,
@@ -784,6 +808,8 @@ export const transfer = {
     waiting: "Waiting for the requester's page…",
     outdated: "This request needs a newer version of this page. Reload the page to fill it in.",
     tooBig: "Together these are too big to send. Fidant sends up to 4 PiB.",
+    /** Under a choice field's legend when it takes several picks (decision 0115). */
+    pickSeveral: "Pick one or more.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     /** A group request's page (decision 0108). */

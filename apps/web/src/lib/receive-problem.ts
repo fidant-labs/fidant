@@ -1,7 +1,8 @@
 import type { RefuseReason } from "@fidant/protocol";
 import { isBundle, maxTextBundleBytes } from "@fidant/transfer/bundle";
-import type { Field } from "@fidant/transfer/form";
+import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
+import { decodeText } from "@fidant/transfer/text-secret";
 import type { Messages } from "../i18n/site-en.ts";
 
 /**
@@ -124,6 +125,23 @@ export function keepsPart(attempt: {
  */
 export function certificateProblem(error: unknown): "browser" | "connect" {
   return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
+}
+
+/**
+ * Whether every choice field's answer is one its field allows (0115), with `blobs` the answers in
+ * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
+ */
+export async function answersChoices(
+  fields: readonly Field[],
+  blobs: readonly Blob[],
+): Promise<boolean> {
+  for (const [i, field] of fields.entries()) {
+    const blob = blobs[i];
+    if (field.kind === "choice" && !(blob && isChoiceAnswer(field, await decodeText(blob)))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
