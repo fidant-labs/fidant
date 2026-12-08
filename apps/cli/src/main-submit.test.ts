@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { createRequest } from "@fidant/transfer/request";
+import { EXIT } from "./exit-codes.ts";
+import { main, NEEDS_FLAG, run, UNREACHABLE } from "./run-main.ts";
+
+test("fidant browser goes on when the floor check can't reach the origin", async () => {
+  const result = await run(["browser", "--no-open", "--wait", "0.02", ...UNREACHABLE, main]);
+  assert.match(result.stdout, /^Open this address in your browser:\n/);
+  assert.doesNotMatch(result.stderr, /Can't reach|Nothing answers/);
+});
+
+test("fidant submit refuses --to and --print-links before anything is read or sent", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  for (const [flag, name] of [
+    ["--to=Anna", "--to"],
+    ["--print-links", "--print-links"],
+  ] as const) {
+    const result = await run(["submit", url, flag, ...UNREACHABLE, main]);
+    assert.equal(result.code, EXIT.usage, flag);
+    assert.match(result.stderr, new RegExp(`${name} can't be used with fidant submit`), flag);
+    assert.doesNotMatch(result.stderr, /Can't reach/, flag);
+    assert.equal(result.stdout, "", flag);
+  }
+});
+
+test("fidant submit refuses a link that isn't a request link for --origin, before the server is checked", async () => {
+  const { url, linkId, publicKey } = await createRequest("https://127.0.0.1:9");
+  for (const [link, problem] of [
+    ["", /fidant submit takes a request link/],
+    [`https://127.0.0.1:9/r/${linkId}#${publicKey}`, /fidant submit takes a request link/],
+    [`https://127.0.0.1:9/a/${linkId}#${publicKey}`, /fidant submit takes a request link/],
+    [`https://127.0.0.1:9/s/${linkId}#${publicKey.slice(1)}`, /fidant submit takes a request link/],
+    // Not an uncompressed point: its first byte isn't 0x04.
+    [
+      `https://127.0.0.1:9/s/${linkId}#A${publicKey.slice(1)}`,
+      /fidant submit takes a request link/,
+    ],
+    // 65 bytes with a leading 0x04, but no point on P-256.
+    [`https://127.0.0.1:9/s/${linkId}#BA${"A".repeat(85)}`, /fidant submit takes a request link/],
+    [
+      url.replace("127.0.0.1:9", "fidant.se"),
+      /for https:\/\/fidant\.se, not https:\/\/127\.0\.0\.1:9: pass --origin https:\/\/fidant\.se/,
+    ],
+  ] as const) {
+    const result = await run(["submit", link, ...UNREACHABLE, main]);
+    assert.equal(result.code, EXIT.usage, link);
+    assert.match(result.stderr, problem, link);
+    assert.doesNotMatch(result.stderr, /Can't reach/, link);
+    assert.equal(result.stdout, "", link);
+  }
+});
+
+test("fidant submit takes a file or a piped secret, opens no menu, and goes on to the floor check", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  for (const [args, stdin] of [
+    [["submit", url, "-y", ...UNREACHABLE, main], undefined],
+    [["submit", url, "--secret", ...UNREACHABLE], "hunter2\n"],
+  ] as const) {
+    const result = await run([...args], stdin);
+    assert.equal(result.code, 1, args.join(" "));
+    assert.match(result.stderr, /Can't reach/, args.join(" "));
+    // The fingerprint comes only after the floor check.
+    assert.doesNotMatch(result.stderr, /Key fingerprint|hunter2/, args.join(" "));
+    assert.equal(result.stdout, "", args.join(" "));
+  }
+});
+
+test("fidant submit --help documents its link and its 2-minute wait", async () => {
+  const result = await run(["submit", "--help"]);
+  assert.match(result.stdout, /Usage: fidant submit \[options\] <request link> <file>/);
+  assert.match(result.stdout, /\(default\n\s+2;/);
+});
+
+test("--check without the menu is refused before anything is read or sent", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  const NEEDS_MENU = "fidant: --check needs the menu: you confirm each safety number there.\n";
+  for (const [args, stdin, stderr] of [
+    [["--print-links", ...UNREACHABLE, main], undefined, NEEDS_MENU],
+    [["-y", ...UNREACHABLE, main], undefined, NEEDS_MENU],
+    // The file is not read: a missing one gets the same refusal.
+    [["-y", "--print-links", ...UNREACHABLE, "/nonexistent/fidant-file"], undefined, NEEDS_MENU],
+    // A piped secret gets no menu, and is refused before it is read.
+    [["--secret", "--print-links", ...UNREACHABLE], "hunter2\n", NEEDS_MENU],
+    [["--secret", ...UNREACHABLE], "hunter2\n", NEEDS_FLAG],
+    [
+      ["submit", url, ...UNREACHABLE, main],
+      undefined,
+      "fidant: --check can't be used with fidant submit: it sends only to the page that made the request.\n",
+    ],
+    [
+      ["browser", "--no-open", ...UNREACHABLE, main],
+      undefined,
+      "fidant: --check can't be used with fidant browser: choose that on the send page.\n",
+    ],
+  ] as const) {
+    const result = await run(["--check", ...args], stdin);
+    assert.equal(result.code, EXIT.usage, args.join(" "));
+    assert.equal(result.stderr, stderr, args.join(" "));
+    assert.equal(result.stdout, "", args.join(" "));
+  }
+});
+
+test("--help lists --check and no longer lists the safety number as a gap", async () => {
+  const { stdout } = await run(["send", "--help"]);
+  assert.match(stdout, /--check {2,}Give each link a safety number/);
+  assert.doesNotMatch(stdout, /No safety number/);
+});
+
+test("fidant request refuses the sender's options and a second folder, before the server is checked", async () => {
+  for (const [flag, name] of [
+    ["--to=Anna", "--to"],
+    ["--from=Anna", "--from"],
+    ["--secret", "--secret"],
+    ["--relay", "--relay"],
+    ["--check", "--check"],
+    ["--print-links", "--print-links"],
+    ["--no-open", "--no-open"],
+    ["-y", "-y"],
+  ] as const) {
+    const result = await run(["request", flag, ...UNREACHABLE]);
+    assert.equal(result.code, EXIT.usage, flag);
+    assert.match(result.stderr, new RegExp(`${name} can't be used with fidant request`), flag);
+    assert.equal(result.stdout, "", flag);
+  }
+  const two = await run(["request", ".", ".", ...UNREACHABLE]);
+  assert.equal(two.code, EXIT.usage);
+  assert.match(two.stderr, /name one folder/);
+});
+
+test("fidant request needs an existing folder it can write to, and never makes one", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-request-"));
+  try {
+    const file = join(dir, "file.txt");
+    await writeFile(file, "x");
+    const locked = join(dir, "locked");
+    await mkdir(locked, 0o500);
+    for (const [folder, problem] of [
+      [join(dir, "missing"), /no such file or directory/],
+      [file, /is not a folder/],
+      // root can write anywhere, so the mode alone proves nothing there.
+      ...(process.getuid?.() === 0 ? [] : [[locked, /permission denied/] as const]),
+    ] as const) {
+      const result = await run(["request", folder, ...UNREACHABLE]);
+      assert.equal(result.code, EXIT.usage, folder);
+      assert.match(result.stderr, problem, folder);
+      assert.doesNotMatch(result.stderr, /Can't reach/, folder);
+      assert.equal(result.stdout, "", folder);
+    }
+    await assert.rejects(stat(join(dir, "missing")), "the folder is never made");
+    const ok = await run(["request", dir, ...UNREACHABLE]);
+    assert.equal(ok.code, EXIT.error);
+    assert.match(ok.stderr, /Can't reach/, "a good folder goes on to the floor check");
+    assert.equal(ok.stdout, "", "no request link before the floor check");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("--help lists fidant request, and its own --help its options", async () => {
+  const overview = await run(["--help"]);
+  assert.match(overview.stdout, /\n {2}request \[<folder>\] +/);
+  const { stdout } = await run(["request", "--help"]);
+  assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
+  for (const option of ["--origin", "--signaling", "--wait", "--help"]) {
+    assert.match(stdout, new RegExp(`\n {2}(-h, )?${option} `), option);
+  }
+  for (const option of ["--to", "--from", "--relay", "--secret", "--print-links"]) {
+    assert.doesNotMatch(stdout, new RegExp(`${option}\\b`), option);
+  }
+});
