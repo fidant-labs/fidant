@@ -150,9 +150,9 @@ function fingerprintOf(cli: Cli): Promise<string> {
 }
 
 test.describe("submitting to a request with the CLI", () => {
-  // fidant submit answers, and fidant request takes, every request with a bundle after 0.10.0, the
+  // fidant submit answers, and fidant request takes, every request with a bundle after 0.11.0, the
   // newest release that answers a one-field form plain (decision 0114).
-  needsCliAfter("0.10.0");
+  needsCliAfter("0.11.0");
 
   /** The CLIs a test started and the names it passed, for the scan once each has exited. */
   const started: { cli: Cli; names: string[] }[] = [];
