@@ -985,6 +985,33 @@ test("a group's form reaches onForm as a group, and a one-to-one form as not", a
   assert.deepEqual(groups, [true, false]);
 });
 
+test("a request's safety number is reported only when its FORM asks, with no click to wait for", async (t) => {
+  for (const number of [true, false]) {
+    const h = start(t, { onForm: async () => payload() });
+    h.open();
+    const linkId = await requested(h);
+    const peer = await h.join(linkId, A1);
+    peer.onOpen?.(
+      acceptingChannel(
+        secretOf(h),
+        A1,
+        0,
+        0,
+        "accept",
+        undefined,
+        encodeFields(FIELDS, false, number),
+      ),
+      { ...openInfo(), checkNumber: Promise.resolve("123 456") },
+    );
+    await dispatched(h, "accepted");
+    assert.deepEqual(
+      h.events().filter((e) => e.type === "check-number"),
+      number ? [{ type: "check-number", linkId, number: "123 456" }] : [],
+      String(number),
+    );
+  }
+});
+
 test("a plain link is sent payload() even with onForm", async (t) => {
   let asked = 0;
   const h = start(t, {
