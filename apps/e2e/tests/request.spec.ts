@@ -95,8 +95,7 @@ async function addField(
   label: string,
   index = 0,
 ): Promise<void> {
-  await page.getByRole("button", { name: "Add a field" }).click();
-  await page.getByRole("button", { name: kind === "file" ? "File" : "Text", exact: true }).click();
+  await page.getByRole("button", { name: `Add a ${kind} field` }).click();
   await page.getByLabel("Label", { exact: true }).nth(index).fill(label);
 }
 
@@ -853,7 +852,7 @@ test("a request of several fields is filled, submitted and received under each l
   ]);
   // The text moves to the top, and the spare photo goes.
   await page.getByRole("button", { name: "Move up, field 2" }).click();
-  await page.getByRole("button", { name: "Remove", exact: true }).nth(2).click();
+  await page.getByRole("button", { name: "Remove, field 3" }).click();
   const link = await createLink(page);
   const order = [codeLabel, contractLabel, planLabel];
 
@@ -1255,13 +1254,12 @@ harness("a group request's form takes text fields only", async ({ actor }) => {
   const why = "A group request asks for texts only. Remove the file fields to create the link.";
   await expect(page.getByRole("status").filter({ hasText: why })).toBeVisible();
   await expect(create).toHaveAccessibleDescription(why);
-  // + offers Text only.
-  await page.getByRole("button", { name: "Add a field" }).click();
-  await expect(page.getByRole("button", { name: "File", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Text", exact: true }).click();
+  // Only + Text is offered.
+  await expect(page.getByRole("button", { name: "Add a file field" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add a text field" }).click();
   await page.getByLabel("Label", { exact: true }).nth(1).fill("Lunch order");
   await expect(create).toBeDisabled();
-  await page.getByRole("button", { name: "Remove", exact: true }).first().click();
+  await page.getByRole("button", { name: "Remove, field 1" }).click();
   await expect(create).toBeEnabled();
 });
 

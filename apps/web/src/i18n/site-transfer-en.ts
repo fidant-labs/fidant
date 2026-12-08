@@ -654,7 +654,7 @@ export const transfer = {
   /** The Request a file page, which makes a request link and waits on it for a sender (decision 0063). */
   request: {
     title: "Request a file",
-    lede: "Say what you ask for, up to 10 files and texts, each with a label the sender will see, and this page makes a link that asks for it, for example from a CI job. Whoever has the link submits to it on the link's own page, or, for a single file or text, with fidant submit or by pasting it into the send page's Submit to a request link field. When a sender connects to the link, the page sends it your labels, and what they send comes from their computer to this tab, both encrypted the whole way and never stored along the way.",
+    lede: "Make a link that asks someone for files or texts. What they send comes straight from their computer to this tab, encrypted the whole way and never stored along the way. A script can submit with fidant submit.",
     linkLabel: "Your request link",
     copy: "Copy link",
     copyNote: {
@@ -663,7 +663,7 @@ export const transfer = {
     },
     making: "Making the link…",
     keepOpen:
-      "Keep this tab open until the file has arrived. The link works only while it is: closing or reloading the tab makes it stop working, and so does the browser putting the tab to sleep to save memory while it's in the background.",
+      "Keep this tab open until it has arrived. Closing or reloading the tab ends the request, and so can the browser putting it to sleep in the background.",
     fingerprint: {
       label: "Key fingerprint (optional)",
       help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one.",
@@ -681,7 +681,7 @@ export const transfer = {
     /** A group request's collecting (decision 0108). */
     group: {
       keepOpen:
-        "Keep this tab open while you collect. The link works only while it is: closing or reloading the tab makes it stop working, and so does the browser putting the tab to sleep to save memory while it's in the background. The submissions are kept only in this tab.",
+        "Keep this tab open while you collect. Closing or reloading the tab ends the request, and so can the browser putting it to sleep in the background. The submissions are kept only in this tab.",
       heading: "Submissions",
       count: (n: number, max: number) => `${n} of up to ${max} submissions`,
       latest: (name: string) => `New submission from ${name}.`,
@@ -698,8 +698,8 @@ export const transfer = {
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
-      hint: "Add what the sender should send you, files or texts, and give each a label they will see.",
-      add: "Add a field",
+      /** The accessible names of the two add buttons, whose visible text is the kind. */
+      add: { file: "Add a file field", text: "Add a text field" },
       kinds: { file: "File", text: "Text" },
       label: "Label",
       labelHint: {
@@ -711,10 +711,8 @@ export const transfer = {
         unsafe:
           "The label contains characters that can't be sent, or three or more spaces in a row. Remove them.",
       },
-      remove: "Remove",
-      up: "Move up",
-      down: "Move down",
-      /** The accessible names, which start with the visible text and add the field's place. */
+      /** The accessible names of a field's icon buttons, with the field's place. */
+      remove: (n: number) => `Remove, field ${n}`,
       moveUp: (n: number) => `Move up, field ${n}`,
       moveDown: (n: number) => `Move down, field ${n}`,
       full: "A request asks for up to 10 fields.",

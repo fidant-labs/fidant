@@ -47,7 +47,7 @@ import {
   type Submission,
 } from "../receive/ReceivePage.tsx";
 import { field, lede, Page, Problem, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
-import { FormBuilder } from "./FormBuilder.tsx";
+import { type BuilderPreview, FormBuilder } from "./FormBuilder.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
 // ponytail: copies of the send page's step classes (SendPage.tsx); share them in ui.tsx if a third page needs them.
@@ -68,6 +68,23 @@ const PREVIEW_REQUEST: Request = {
 };
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
+/**
+ * A state the dev panel (src/dev) puts the page in: the receive page's, plus the page's own. Left
+ * out, a field takes the default: a locked one-file form for one person, nothing typed.
+ */
+export type RequestPreview = ReceivePreview & {
+  /** Step 1 still open with these fields, and no link yet. */
+  building?: BuilderPreview;
+  fields?: Field[];
+  group?: boolean;
+  submissions?: Submission[];
+  stopped?: boolean;
+  confirming?: boolean;
+  /** The fingerprint typed into the field, and the current sender's. */
+  typed?: string;
+  sender?: string;
+};
+
 /** A request and the form it asks for, which travels only over the channel, never in the link. */
 type Made = Request & Form;
 
@@ -86,8 +103,8 @@ export function RequestPage({
   onStatus(status: TransferStatus): void;
   /** False while another page is showing and this one is kept hidden. */
   shown: boolean;
-  /** The receive page's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
-  preview?: ReceivePreview | undefined;
+  /** The page's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
+  preview?: RequestPreview | undefined;
 }) {
   const { t } = useI18n();
   const a = t.request;
@@ -116,16 +133,27 @@ export function RequestPage({
 
   // Never during prerender, where effects don't run.
   useEffect(() => {
-    if (preview) {
-      setForm({ fields: PREVIEW_FIELDS, group: false });
-      setMade({ ...PREVIEW_REQUEST, fields: PREVIEW_FIELDS, group: false });
-      return;
-    }
     // As on a receive link: a browser without WebRTC could never take the file.
-    if (!webRtcAvailable()) {
+    if (!preview && !webRtcAvailable()) {
       setBlocked(true);
     }
   }, []);
+  // Each dev panel state replaces the page's state in place.
+  useEffect(() => {
+    if (!preview) {
+      return;
+    }
+    const fields = preview.fields ?? PREVIEW_FIELDS;
+    const group = preview.group ?? false;
+    setForm(preview.building ? undefined : { fields, group });
+    setMade(preview.building ? undefined : { ...PREVIEW_REQUEST, fields, group });
+    setSubmissions(preview.submissions ?? []);
+    setStopped(preview.stopped ?? false);
+    setConfirming(preview.confirming ?? false);
+    setTyped(preview.typed ?? "");
+    setSenderKey(preview.sender && "preview");
+    setComputed(preview.sender ? { key: "preview", fingerprint: preview.sender } : undefined);
+  }, [preview]);
 
   const create = (fields: Field[], group: boolean) => {
     setForm({ fields, group });
@@ -175,7 +203,7 @@ export function RequestPage({
   }, [made]);
 
   useEffect(() => {
-    if (senderKey === undefined) {
+    if (senderKey === undefined || preview) {
       return;
     }
     let current = true;
@@ -279,7 +307,7 @@ export function RequestPage({
         <h2 ref={formHeading} class="mt-0 mb-2 text-base font-semibold">
           {a.form.heading}
         </h2>
-        <FormBuilder key={count} locked={form} onCreate={create} />
+        <FormBuilder key={count} locked={form} onCreate={create} preview={preview?.building} />
       </section>
       {form && (
         <section class={stepSection} aria-labelledby={`${id}-link`}>
@@ -305,16 +333,23 @@ export function RequestPage({
           ) : (
             <>
               {/* Text, not a link: following it would leave this page and end the request. */}
-              <output
-                class="mt-2 block font-mono text-[0.8rem] wrap-anywhere select-all"
-                aria-labelledby={`${id}-link`}
-              >
-                {made ? made.url : <span class="text-muted-foreground">{a.making}</span>}
-              </output>
-              <div class="mt-3 flex flex-wrap items-center gap-3">
-                <Button type="button" disabled={!made} onClick={() => made && copy(made.url)}>
+              <div class="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-border bg-card p-3 pl-4">
+                <output
+                  class="min-w-0 flex-[1_1_16rem] font-mono text-[0.8rem] wrap-anywhere select-all"
+                  aria-labelledby={`${id}-link`}
+                >
+                  {made ? made.url : <span class="text-muted-foreground">{a.making}</span>}
+                </output>
+                <Button
+                  type="button"
+                  size="lg"
+                  disabled={!made}
+                  onClick={() => made && copy(made.url)}
+                >
                   <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
                 </Button>
+              </div>
+              <div class="mt-2 empty:hidden">
                 <span
                   class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
                   role="status"
@@ -326,8 +361,8 @@ export function RequestPage({
               {form.group && <p class={`mt-3 mb-0 ${caption}`}>{a.form.groupNote}</p>}
             </>
           )}
-          {/* A group request has no fingerprint field (decision 0108). */}
-          {!form.group && (
+          {/* A group request has no fingerprint field (decision 0108), and a used request needs none. */}
+          {!form.group && !done && (
             <div class={`mt-6 ${field}`}>
               <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
               <Input
