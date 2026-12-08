@@ -432,6 +432,15 @@ export const transfer: TransferText = {
       verified:
         "Vi har kontrollerat det: det här är exakt det som skickades, och det svarar på din förfrågan.",
     },
+    sent: {
+      title: "Du har fått något",
+      what: "En fil eller en hemlighet",
+      save: (name: string) => `Spara ${name}`,
+      saveBody: "Välj var filen ska sparas. Den kommer när du har gjort det.",
+      stop: "Avbryt",
+      declinedTitle: "Du tackade nej",
+      showAgain: "Visa det igen",
+    },
     decline: "Tacka nej",
     offerCaption: (from: string) =>
       `Skickas från ${from ? `datorn hos ${from}` : "avsändarens dator"} till din. Krypterad, och sparas aldrig på vägen.`,
@@ -466,6 +475,7 @@ export const transfer: TransferText = {
       check: "Jämför kontrollnumret",
       checkWaiting: "Väntar på avsändaren",
       offer: "Redo när du är",
+      save: "Välj var den ska sparas",
       checked: "Kontrollerad, exakt som skickad",
       stopped: "Inte mottaget",
     },
@@ -475,6 +485,9 @@ export const transfer: TransferText = {
       offerTitle: "Redo när du är",
       offerBody: (secret: boolean) =>
         secret ? "En hemlighet väntar på dig." : "En fil väntar på dig.",
+      sentBody: "Något väntar på dig.",
+      saveTitle: "Välj var den ska sparas",
+      saveBody: "Filen kommer när du har gjort det.",
       doneBody: (secret: boolean) =>
         secret
           ? "Öppna fliken för att se den."
@@ -548,6 +561,10 @@ export const transfer: TransferText = {
       save: {
         title: "Filen kunde inte sparas",
         body: "Kontrollera att det finns tillräckligt med utrymme på disken.",
+      },
+      stopped: {
+        title: "Du avbröt nedladdningen",
+        body: "Inget sparades, och avsändaren ser att det inte kom fram.",
       },
       create: {
         title: "Filen kunde inte skapas",

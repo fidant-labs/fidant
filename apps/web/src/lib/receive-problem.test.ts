@@ -92,6 +92,13 @@ test("keepsPart keeps nothing once the recipient said the numbers differ", () =>
   assert.equal(keepsPart({ ended: true, saidDiffers: true, ending: lost }), false);
 });
 
+test("keepsPart keeps nothing once a bundle's manifest shows a text", () => {
+  const lost = { s: "failed", problem: "lostReceiving" } as const;
+  assert.equal(keepsPart({ ended: false, text: true }), false);
+  assert.equal(keepsPart({ ended: true, text: true, ending: lost }), false);
+  assert.equal(keepsPart({ ended: true, text: false, ending: lost }), true);
+});
+
 test("peerLostProblem says the numbers differed once the recipient said so", () => {
   const attempt = { channelOpen: true, receiving: false, resuming: true, relayRefused: false };
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: true }), "differed");

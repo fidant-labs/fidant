@@ -8,6 +8,7 @@ import {
   createSink,
   FileSystemSink,
   isPickerCancel,
+  isPickerLapsed,
   type SaveWritable,
   type ShowSaveFilePicker,
 } from "./sink.ts";
@@ -126,4 +127,26 @@ test("createSink opens the save picker synchronously", async (t) => {
   };
   const cancelled = await createSink("x").catch((error: unknown) => error);
   assert.equal(isPickerCancel(cancelled), true);
+});
+
+test("isPickerLapsed tells a lapsed activation from a cancel", async (t) => {
+  const g = globalThis as { showSaveFilePicker?: ShowSaveFilePicker };
+  t.after(() => {
+    delete g.showSaveFilePicker;
+  });
+  // Chromium throws at once, without the click's activation.
+  g.showSaveFilePicker = () => {
+    throw new DOMException(
+      "Must be handling a user gesture to show a file picker.",
+      "SecurityError",
+    );
+  };
+  const lapsed = await createSink("x").catch((error: unknown) => error);
+  assert.equal(isPickerLapsed(lapsed), true);
+  assert.equal(isPickerCancel(lapsed), false);
+  assert.equal(isPickerLapsed(new DOMException("not allowed", "NotAllowedError")), true);
+  const cancel = new DOMException("The user aborted a request.", "AbortError");
+  assert.equal(isPickerLapsed(cancel), false);
+  assert.equal(isPickerCancel(cancel), true);
+  assert.equal(isPickerLapsed(new TypeError("SecurityError")), false);
 });

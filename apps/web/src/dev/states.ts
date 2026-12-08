@@ -171,6 +171,15 @@ const FILE_OFFER = {
   from: "Anna Lind",
   text: false,
 };
+/** A file or a secret sent as a bundle, before Receive (decision 0111). */
+const SENT_OFFER = {
+  name: "bundle",
+  size: SIZE + 60,
+  type: "application/x-fidant-bundle",
+  from: "Anna Lind",
+  text: false,
+  bundle: true as const,
+};
 const TEXT_OFFER = { name: "", size: SECRET.length, type: "", from: "Anna Lind", text: true };
 const verify = (more: Partial<Extract<View, { s: "verify" }>>): ReceivePreview => ({
   view: {
@@ -426,6 +435,15 @@ export const STATES: readonly DevState[] = [
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",
   }),
+  receive("Receive", "Something offered", {
+    view: { s: "offer", offer: SENT_OFFER },
+    path: "direct",
+  }),
+  receive("Receive", "Save dialog didn't open, or was closed", {
+    view: { s: "save", offer: FILE_OFFER },
+    path: "direct",
+  }),
+  receive("Receive", "Something declined", { view: { s: "declined", text: false, bundle: true } }),
   receive("Receive", "File declined", { view: { s: "declined", text: false } }),
   receive("Receive", "Secret offered", { view: { s: "offer", offer: TEXT_OFFER }, path: "direct" }),
   receive("Receive", "Receiving a secret", {

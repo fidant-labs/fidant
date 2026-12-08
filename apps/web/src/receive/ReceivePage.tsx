@@ -113,6 +113,11 @@
 // - When the data channel opens, receiveFile runs the transfer. The offer
 //   screen resolves its decision with a Sink (Download or Show) or undefined
 //   (Decline). Show always collects a text in memory, never in a save dialog.
+//   A file or a secret sent as a bundle (decision 0111) is offered as neither: Receive accepts it
+//   with a BundleSink, and its list of items, in the first CHUNK, picks the item's sink
+//   (openBundle). Until then the first write waits, and credit with it; the attempt's end
+//   rejects that wait. A save dialog whose click activation lapsed, or that was closed, waits
+//   for Save or Stop, which ends the attempt as a failure. Decline gets a neutral title.
 //
 // When an attempt ends for any reason, its signaling socket is closed: the
 // server keeps a guest bound to its link until then, and a later opener would
@@ -146,7 +151,14 @@
 
 import { type CodeResult, isLinkId, type JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
-import { type BundleItem, readBundle } from "@fidant/transfer/bundle";
+import {
+  BUNDLE_NAME,
+  BUNDLE_TYPE,
+  type BundleEntry,
+  type BundleItem,
+  BundleSink,
+  readBundle,
+} from "@fidant/transfer/bundle";
 import { type Field, singleField } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES, parseRecipientLocation } from "@fidant/transfer/link";
@@ -220,6 +232,7 @@ import {
   canPickSaveFile,
   createSink,
   isPickerCancel,
+  isPickerLapsed,
 } from "../lib/sink.ts";
 import {
   createTraceLog,
@@ -281,11 +294,17 @@ function FileBox({
             <div class="flex min-w-0 items-center gap-3">
               <Icon name="file" class="size-8 flex-none text-muted-foreground" />
               <div class="min-w-0">
-                <h2 class="m-0 text-base font-semibold wrap-anywhere">{offer.name}</h2>
+                <h2 class="m-0 text-base font-semibold wrap-anywhere">
+                  {offer.bundle ? t.receive.sent.what : offer.name}
+                </h2>
                 <p class="m-0 flex flex-wrap gap-x-1.5 text-muted-foreground">
                   <span>{formatBytes(offer.size, lang)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span class="wrap-anywhere">{offer.type || t.common.typeMissing}</span>
+                  {!offer.bundle && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span class="wrap-anywhere">{offer.type || t.common.typeMissing}</span>
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -333,7 +352,8 @@ type ProblemKey = keyof Messages["receive"]["problems"];
 
 type ProblemText = { title: string; body: string; detail?: string };
 
-type Offer = FileOffer & { text: boolean };
+/** `bundle`: a file or a secret sent as a bundle, offered before its list of items arrives (decision 0111). */
+type Offer = FileOffer & { text: boolean; bundle?: true };
 
 export type View =
   | { s: "connecting"; asking?: true; waiting?: true }
@@ -342,6 +362,8 @@ export type View =
   | { s: "refused"; problem: ProblemKey; text?: boolean }
   | { s: "offer"; offer: Offer }
   | { s: "receiving"; offer: Offer; bytes: number; left?: number | undefined }
+  /** After Receive, a sent bundle's file waits for the save dialog: its activation lapsed, or the recipient closed it. */
+  | { s: "save"; offer: Offer }
   | {
       s: "done";
       offer: Offer;
@@ -350,7 +372,8 @@ export type View =
       /** A bundle's items, each under its field's label (decision 0109). */
       items?: BundleItem[];
     }
-  | { s: "declined"; text: boolean }
+  /** `bundle`: a sent bundle declined before its list of items said whether it was a file or a secret. */
+  | { s: "declined"; text: boolean; bundle?: true }
   | { s: "failed"; problem: ProblemKey; text?: boolean };
 
 type Attempt = {
@@ -396,6 +419,15 @@ type Attempt = {
   ended: boolean;
   /** The final view, set when finish() ends the attempt. */
   ending?: View;
+  /**
+   * Opens a sent bundle's item sink once its list of items arrived, on whichever attempt receives
+   * it then, a resumed one included. Rejects once this attempt ends (BundleSinkOptions.open).
+   */
+  openBundle?: (entries: BundleEntry[]) => Promise<Sink[]>;
+  /** In the save view: opens the save dialog again. */
+  save?: (() => void) | undefined;
+  /** Ends the attempt after Receive as a failure, which the sender sees as one (decision 0111 point 6). */
+  stop?: () => void;
   /** Resolves the offer: a Sink to accept, undefined to decline. */
   decide?: ((sink: Sink | undefined) => void) | undefined;
   /** With the safety number on: resolves the recipient's own verdict. */
@@ -520,12 +552,17 @@ export function ReceivePage({
   );
   const [view, setView] = useState<View>({ s: "connecting" });
   const status: TransferStatus =
-    view.s === "offer" || view.s === "receiving" ? "active" : view.s === "done" ? "done" : "idle";
+    view.s === "offer" || view.s === "receiving" || view.s === "save"
+      ? "active"
+      : view.s === "done"
+        ? "done"
+        : "idle";
   useEffect(() => onStatus(status), [onStatus, status]);
   // A request page waits for its sender too, and its link stops working once the tab goes.
   const downloading =
     !preview &&
     (view.s === "receiving" ||
+      view.s === "save" ||
       (request !== undefined &&
         (view.s === "connecting" || view.s === "check" || view.s === "offer")));
   useEffect(() => {
@@ -559,6 +596,8 @@ export function ReceivePage({
   const attemptRef = useRef<Attempt | undefined>(undefined);
   const codeAsked = useRef<string | undefined>(undefined);
   const keptRef = useRef<Resumable | undefined>(undefined);
+  // A sent bundle's item, once its list arrived, so a resumed attempt shows it instead of the bundle.
+  const itemRef = useRef<Offer | undefined>(undefined);
   // The sender granted our relay for this page's one link: kept through Try again, and in the
   // tab's session storage through a reload (FID-719).
   const grantedRef = useRef(false);
@@ -686,6 +725,7 @@ export function ReceivePage({
           : next,
       );
     };
+    attempt.stop = () => finish({ s: "failed", problem: "stopped" });
     // The peer dropped, or never connected (ICE failed). If the sender's tab
     // closed, `host-gone` arrives within moments of the drop, before or after
     // it; wait for it so the message says why.
@@ -1259,11 +1299,89 @@ export function ReceivePage({
       let items: BundleItem[] | undefined;
       let texts: Submission["texts"] | undefined;
       let timeLeft: ReturnType<typeof etaTracker> | undefined;
+      // A sent bundle's bytes count its header too; the item's progress leaves that out.
+      let bundleSize = 0;
+      let shift = 0;
       const offerOf = (received: FileOffer): Offer => {
-        offered = { ...received, from: displayName(received.from), text: isTextOffer(received) };
+        offered = {
+          ...received,
+          from: displayName(received.from),
+          text: isTextOffer(received),
+          // A request's bundle answers its form and is read once it has arrived (decision 0109).
+          ...(!request &&
+            received.name === BUNDLE_NAME &&
+            received.type === BUNDLE_TYPE && { bundle: true }),
+        };
         attempt.text = offered.text;
+        if (offered.bundle) {
+          bundleSize = offered.size;
+          const item = itemRef.current;
+          if (item) {
+            shift = bundleSize - item.size;
+          }
+        }
         return offered;
       };
+      // Decision 0111 point 1: a secret to memory; a file to the save dialog, opened at once inside
+      // what is left of Receive's activation, or from Save once it lapsed or was closed; a file
+      // without one to memory. Rejects when the attempt ends, which ends receiveFile's wait.
+      attempt.openBundle = (entries) =>
+        new Promise((resolve, reject) => {
+          const { signal } = attempt.abort;
+          const entry = entries[0] as BundleEntry;
+          const item = offerOf({ ...entry, from: offered?.from ?? "" });
+          itemRef.current = item;
+          shift = bundleSize - entry.size;
+          const end = () => {
+            attempt.save = undefined;
+            reject(signal.reason);
+          };
+          if (signal.aborted) {
+            end();
+            return;
+          }
+          signal.addEventListener("abort", end, { once: true });
+          const take = (sink: Sink) => {
+            signal.removeEventListener("abort", end);
+            attempt.save = undefined;
+            startReceiving(item, 0);
+            resolve([sink]);
+          };
+          if (item.text || !canPickSaveFile()) {
+            take(new BlobSink());
+            return;
+          }
+          const pick = () => {
+            attempt.save = undefined;
+            // First thing: the save dialog needs the click's activation.
+            const pending = createSink(entry.name);
+            setPicking(true);
+            pending.then(
+              (sink) => {
+                setPicking(false);
+                if (signal.aborted) {
+                  void sink.abort();
+                } else {
+                  take(sink);
+                }
+              },
+              (error: unknown) => {
+                setPicking(false);
+                if (signal.aborted) {
+                  return;
+                }
+                if (isPickerLapsed(error) || isPickerCancel(error)) {
+                  attempt.save = pick;
+                  setView({ s: "save", offer: item });
+                } else {
+                  signal.removeEventListener("abort", end);
+                  reject(error);
+                }
+              },
+            );
+          };
+          pick();
+        });
       const startReceiving = (offer: Offer, bytes: number) => {
         attempt.receiving = true;
         timeLeft = etaTracker(offer.size);
@@ -1316,6 +1434,7 @@ export function ReceivePage({
           }),
         onOffer(received) {
           attempt.resuming = false;
+          itemRef.current = undefined;
           return new Promise((resolve) => {
             if (!current()) {
               return;
@@ -1353,15 +1472,21 @@ export function ReceivePage({
         },
         onResume(received, bytes) {
           if (current()) {
-            startReceiving(offerOf(received), bytes);
+            const offer = offerOf(received);
+            const item = offer.bundle && itemRef.current;
+            if (item) {
+              offered = item;
+            }
+            startReceiving(item || offer, Math.max(0, bytes - shift));
           }
         },
         onProgress(bytes) {
           if (!current()) {
             return;
           }
-          const left = timeLeft?.(performance.now(), bytes);
-          setView((v) => (v.s === "receiving" ? { ...v, bytes, left } : v));
+          const shown = Math.max(0, bytes - shift);
+          const left = timeLeft?.(performance.now(), shown);
+          setView((v) => (v.s === "receiving" ? { ...v, bytes: shown, left } : v));
         },
       }).then(
         (result) => {
@@ -1370,7 +1495,10 @@ export function ReceivePage({
           } else if (attempt.mismatch) {
             finish({ s: "failed", problem: "mismatch" });
           } else if (result.type === "declined") {
-            finish({ s: "declined", text: attempt.text }, true);
+            finish(
+              { s: "declined", text: attempt.text, ...(offered?.bundle && { bundle: true }) },
+              true,
+            );
           } else if (result.type === "received" && offered && texts && request?.onSubmission) {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the page
             // stopped or the peer dropped meanwhile. After the last one the page doesn't park again.
@@ -1500,7 +1628,12 @@ export function ReceivePage({
       trace({ t: "received", secret: view.offer.text });
       notify((view.offer.text ? t.secret : t.receive).doneTitle, words.doneBody(view.offer.text));
     } else if (view.s === "offer") {
-      notify(words.offerTitle, words.offerBody(view.offer.text));
+      notify(
+        words.offerTitle,
+        view.offer.bundle ? words.sentBody : words.offerBody(view.offer.text),
+      );
+    } else if (view.s === "save") {
+      notify(words.saveTitle, words.saveBody);
     } else if (view.s === "failed" || view.s === "refused") {
       notify(words.stoppedTitle, words.stoppedBody);
     }
@@ -1558,6 +1691,31 @@ export function ReceivePage({
   };
 
   const onDecline = () => attemptRef.current?.decide?.(undefined);
+
+  /** Accepts a sent bundle; its list of items decides where the item goes (decision 0111 point 1). */
+  const onReceive = () => {
+    const attempt = attemptRef.current;
+    if (view.s !== "offer" || !attempt?.decide || attempt.ended || attempt.abort.signal.aborted) {
+      return;
+    }
+    attempt.decide(
+      new BundleSink({
+        size: view.offer.size,
+        maxItems: 1,
+        // A resumed attempt opens the item sink of a bundle an earlier one accepted.
+        open: (entries) =>
+          attemptRef.current?.openBundle?.(entries) ?? Promise.reject(new Error("attempt ended")),
+      }),
+    );
+  };
+
+  const onSave = () => {
+    if (view.s === "save") {
+      attemptRef.current?.save?.();
+    }
+  };
+
+  const onStop = () => attemptRef.current?.stop?.();
 
   const onCheck = (matches: boolean) => {
     const attempt = attemptRef.current;
@@ -1750,12 +1908,17 @@ export function ReceivePage({
       body = <Problem {...problemFor(view)} heading={Heading} />;
       break;
     case "offer":
+    case "save":
     case "receiving":
     case "done": {
       const { offer } = view;
       const textBlob = view.s === "done" && offer.text ? view.blob : undefined;
       const state: DirectState =
-        view.s === "offer" ? "ready" : view.s === "receiving" ? "active" : "done";
+        view.s === "offer" || view.s === "save"
+          ? "ready"
+          : view.s === "receiving"
+            ? "active"
+            : "done";
       const words = offer.text ? t.secret : t.receive;
       // The heading stays the same from the offer to done: the file's box and the bottom bar show
       // the status. Focus still moves to it on each step, so a screen reader hears the status too.
@@ -1777,7 +1940,11 @@ export function ReceivePage({
           {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
           <Heading class={headingClass}>
             {(request && singleField(request.fields)?.label) ??
-              (bundle ? t.receive.bundle.title : words.offerTitle)}
+              (bundle
+                ? t.receive.bundle.title
+                : offer.bundle
+                  ? t.receive.sent.title
+                  : words.offerTitle)}
             {status && <span class="sr-only">: {status}</span>}
           </Heading>
           {textBlob ? (
@@ -1823,12 +1990,12 @@ export function ReceivePage({
                         >
                           <Icon name="eye" class="size-4" /> {t.secret.show}
                         </Button>
-                      ) : bundle ? (
+                      ) : bundle || offer.bundle ? (
                         <Button
                           type="button"
                           size="lg"
                           className="w-full sm:w-auto"
-                          onClick={onShow}
+                          onClick={offer.bundle ? onReceive : onShow}
                           disabled={holdFile}
                         >
                           <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
@@ -1862,6 +2029,32 @@ export function ReceivePage({
                           {bundle ? t.receive.bundle.memoryWarning : t.receive.memoryWarning}
                         </p>
                       )}
+                  </div>
+                )}
+                {view.s === "save" && (
+                  <div class="flex flex-col gap-3">
+                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <Button
+                        type="button"
+                        size="lg"
+                        className="h-auto min-h-9 w-full py-1.5 whitespace-normal wrap-anywhere sm:w-auto"
+                        onClick={onSave}
+                        disabled={picking}
+                      >
+                        <Icon name="download" class="size-4" /> {t.receive.sent.save(offer.name)}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="lg"
+                        className="w-full sm:w-auto"
+                        onClick={onStop}
+                        disabled={picking}
+                      >
+                        {t.receive.sent.stop}
+                      </Button>
+                    </div>
+                    <p class="m-0 text-muted-foreground">{t.receive.sent.saveBody}</p>
                   </div>
                 )}
                 {view.s === "receiving" && offer.text && (
@@ -1945,7 +2138,7 @@ export function ReceivePage({
               via={path === "relay" ? t.connection.relay.place : undefined}
             />
             <p class={caption}>
-              {view.s === "offer"
+              {view.s === "offer" || view.s === "save"
                 ? t.receive.offerCaption(offer.from)
                 : view.s === "receiving"
                   ? t.receive.receivingCaption
@@ -1965,11 +2158,19 @@ export function ReceivePage({
       body = (
         <>
           <Heading class={headingClass}>
-            {view.text ? t.secret.declinedTitle : t.receive.declinedTitle}
+            {view.bundle
+              ? t.receive.sent.declinedTitle
+              : view.text
+                ? t.secret.declinedTitle
+                : t.receive.declinedTitle}
           </Heading>
           <p class={lede}>{t.receive.declinedBody}</p>
           <Button type="button" size="lg" variant="outline" onClick={startAgain}>
-            {view.text ? t.secret.showAgain : t.receive.showAgain}
+            {view.bundle
+              ? t.receive.sent.showAgain
+              : view.text
+                ? t.secret.showAgain
+                : t.receive.showAgain}
           </Button>
         </>
       );
@@ -2076,12 +2277,14 @@ function ReceiveBar({
         return [view.said ? bar.checkWaiting : bar.check, t.send.keepOpen];
       case "offer":
         return [bar.offer, undefined];
+      case "save":
+        return [bar.save, t.send.keepOpen];
       case "receiving":
         return [words.receivingTitle, t.send.keepOpen];
       case "done":
         return [words.doneTitle, bar.checked];
       case "declined":
-        return [words.declinedTitle, undefined];
+        return [view.bundle ? t.receive.sent.declinedTitle : words.declinedTitle, undefined];
       case "refused":
       case "failed":
         return [bar.stopped, undefined];
