@@ -12,9 +12,12 @@
 //   collecting.
 // - Remove on a card drops that link, as on the send page. The form stays locked, even once no
 //   link is left.
-// - Once every link is done, this page offers a new request, with an empty form and no links.
+// - Once every link is done, this page offers a new request, with an empty form and no links, or
+//   the template's fields again.
+// - Opened from a template link, /request#t=… (decision 0118), step 1 starts with the template's
+//   fields, read once at load. The fragment stays in the address, so a reload reads it again.
 
-import type { Field } from "@fidant/transfer/form";
+import { type Field, parseTemplate } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
@@ -87,6 +90,9 @@ export function RequestPage({
   const id = useId();
   // Counts start-overs, so a new one remounts the form.
   const [count, setCount] = useState(0);
+  // A template link's fields, held in state so the builder seeds from the same object on each
+  // remount (Request another file), or "invalid" when the link can't be read.
+  const [template, setTemplate] = useState<BuilderPreview | "invalid" | undefined>(undefined);
   // The form's fields, from the first Add link on; each link's card makes its own request.
   const [form, setForm] = useState<Field[] | undefined>(undefined);
   // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
@@ -129,6 +135,17 @@ export function RequestPage({
     if (!preview && !webRtcAvailable()) {
       setBlocked(true);
     }
+    if (!preview) {
+      const fields = parseTemplate(location.hash);
+      setTemplate(fields === "invalid" || !fields ? fields : { fields });
+    }
+    // A template link opened in a tab already on this page changes only the fragment, so load it
+    // afresh; the beforeunload prompt still guards live links.
+    const reload = () => location.hash.startsWith("#t=") && location.reload();
+    if (!preview) {
+      addEventListener("hashchange", reload);
+    }
+    return () => removeEventListener("hashchange", reload);
   }, []);
   // Each dev panel state replaces the page's state in place.
   useEffect(() => {
@@ -268,11 +285,16 @@ export function RequestPage({
         <h2 ref={formHeading} class="mt-0 mb-2 text-base font-semibold">
           {a.form.heading}
         </h2>
+        {template && !form && (
+          <p class={`mt-0 mb-2 ${template === "invalid" ? "text-destructive" : caption}`}>
+            {template === "invalid" ? a.form.badTemplate : a.form.fromTemplate}
+          </p>
+        )}
         <FormBuilder
           key={count}
           locked={form && { fields: form, group: pick }}
           onChange={setDraft}
-          preview={preview?.building}
+          preview={preview ? preview.building : template === "invalid" ? undefined : template}
         />
         <Button
           type="button"

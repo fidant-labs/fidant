@@ -737,6 +737,9 @@ export const transfer = {
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
+      /** Under the heading when the page opened from a template link, /request#t=… (decision 0118). */
+      fromTemplate: "These fields come from a template link. Check them before you create a link.",
+      badTemplate: "This template link can't be read, so the form starts empty.",
       /** Step 2's heading: who submits and the name of each link, which Add link makes (decision 0112). */
       createHeading: "Create the links",
       addLink: "Add link",
