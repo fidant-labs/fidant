@@ -91,3 +91,26 @@ Move frames, form, bundle, text-secret, link, request, keys, check, signaling-li
 ### D. Subfolders in transfer, or a new package for the wire forms
 
 For example `src/wire/`, `src/send/` and `src/receive/`, or a `@fidant/wire` package. About 187 import lines in apps and spikes and 118 relative imports change. A new package fails `AGENTS.md`'s rule that a package needs a second consumer, since it would have the same consumers as `transfer`. It moves a lot and draws no boundary the server rule doesn't already draw.
+
+## Decision
+
+Option B.
+
+1. **The rule.** `@fidant/protocol` holds what the server reads or serves: signaling messages and their limits, the handoff, Slack, the server's log vocabulary, the emailed-link fragment and the rules the server checks. `@fidant/transfer` holds what only the two ends of a transfer agree on, one module per wire form, and the client code both senders share. Code that one app alone uses stays in that app. A new feature's code goes where this rule puts it, and a new wire form gets a module of its own.
+2. **The list of forms a released CLI uses** lives in the header of `packages/transfer/src/cli-floor.ts`, next to `MINIMUM_CLI`, with the file of each form, so whoever changes a form or raises the floor finds it there. `AGENTS.md` points to it instead of naming forms itself, so the list changes without a maintainer's approval.
+3. **Four moves, one pull request each**, none of which changes bytes on the wire, `FRAME_VERSION`, the CLI's version or `MINIMUM_CLI`:
+   - FID-797: the peer signal format (`peer.ts` lines 252–378) moves to `packages/transfer/src/peer-signal.ts`.
+   - FID-798: the server's log vocabulary (`signaling.ts` lines 108–156) moves to `packages/protocol/src/server-log.ts`, re-exported by `index.ts`.
+   - FID-799: `assertFrameFits` moves to `frames.ts`, and `send-file.ts`'s copy of `equalBytes` goes, so the frame exchange no longer imports `peer.ts`.
+   - FID-800: protocol exports one link-secret check, and `link.ts` and `keys.ts` use it.
+4. **FID-801**, after the four moves: `AGENTS.md`'s Layout states the rule and replaces its module list, `cli-floor.ts` gets the list of forms, and this record is set to Accepted.
+
+Not done: splitting `startPeer`, `sender-state` or `sender-controller`; breaking the `bundle` and `receive-file` cycle; moving the helpers `receive-file` takes from `send-file`; moving `sender-fakes`; moving `cli-floor`, `signaling-list` or `handoff` across packages, since each already fits the rule.
+
+## Consequences
+
+- A reader finds each wire form in a file named for it, and the full list in one place next to the floor that guards it.
+- No step needs a new CLI release or a higher floor, and released CLIs keep working.
+- Accepted records that cite the old paths, such as `peer.ts` for the signal format, stay as they are, because records are never rewritten. The pull request of each move updates `docs/how-fidant-works.md` and the code comments that name the old path; readers of an older record find the code by its name.
+- `apps/cli/src/parity.test.ts` reads `sender-state.ts`, `signaling.ts`, `sender-controller.ts` and `peer.ts` by path. FID-797 and FID-798 keep the parts it reads in place, or change the test in the same pull request.
+- This record stays Proposed until FID-801 sets it to Accepted. Until then a pull request that changes the code it describes may correct it.
