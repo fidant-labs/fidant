@@ -192,6 +192,7 @@ type RunOptions = {
   /** A request's form: the recipient sends it, and the sender waits for it (0107). */
   fields?: Field[];
   group?: boolean;
+  number?: boolean;
   check?: ReceiveFileOptions["check"];
 };
 
@@ -215,6 +216,7 @@ function run(options: RunOptions) {
     new File([options.bytes as Uint8Array<ArrayBuffer>], BUNDLE_NAME, { type: BUNDLE_TYPE });
   const forms: Field[][] = [];
   const groups: boolean[] = [];
+  const numbers: boolean[] = [];
   const payload = {
     file,
     from: options.from ?? "Anna",
@@ -225,9 +227,10 @@ function run(options: RunOptions) {
     maxMessageSize,
     ...(options.fields
       ? {
-          form: async (fields: Field[], _signal: AbortSignal, group: boolean) => {
+          form: async (fields: Field[], _signal: AbortSignal, group: boolean, number: boolean) => {
             forms.push(fields);
             groups.push(group);
+            numbers.push(number);
             return payload;
           },
         }
@@ -251,6 +254,7 @@ function run(options: RunOptions) {
     ...(options.onResume ? { onResume: options.onResume } : {}),
     ...(options.fields ? { fields: options.fields } : {}),
     ...(options.group !== undefined ? { group: options.group } : {}),
+    ...(options.number !== undefined ? { number: options.number } : {}),
     ...(options.check ? { check: options.check } : {}),
     onOffer:
       options.onOffer ??
@@ -260,7 +264,7 @@ function run(options: RunOptions) {
       }),
     onProgress: (n) => progress.push(n),
   });
-  return { pair, sending, receiving, offers, progress, sink, forms, groups };
+  return { pair, sending, receiving, offers, progress, sink, forms, groups, numbers };
 }
 
 /** Runs a transfer that loses its channel during the sink's third write, and returns what the recipient kept. */
@@ -539,6 +543,14 @@ test("a group request's FORM tells the sender it is a group's", async () => {
   assert.equal((await r.receiving).type, "received");
   assert.deepEqual(r.forms, [fields]);
   assert.deepEqual(r.groups, [true]);
+  assert.deepEqual(r.numbers, [false], "no number unless the requester compares it");
+});
+
+test("a request's FORM tells the sender when the requester compares the safety number", async () => {
+  const fields: Field[] = [{ kind: "file", label: "Signed contract" }];
+  const r = run({ bytes: new Uint8Array(randomBytes(100)), fields, number: true });
+  assert.equal((await r.receiving).type, "received");
+  assert.deepEqual(r.numbers, [true]);
 });
 
 test("a flipped flag: a recipient without the check refuses a CHECK", async () => {

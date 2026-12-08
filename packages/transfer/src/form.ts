@@ -3,11 +3,12 @@
 //
 // FORM body: exactly FORM_PADDED_BYTES bytes, META's layout (padJson): the
 // JSON's byte length as a u16 big-endian, the UTF-8 JSON
-// {"group": boolean, "fields": [[kind, label], ...]}, then zeros, so frame sizes
+// {"group": boolean, "number"?: true, "fields": [[kind, label], ...]}, then zeros, so frame sizes
 // show nothing of the labels, their number or the kind of request. A choice
 // field is ["choice", label, multi, [option, ...]] (0115). A group request
 // (docs/decisions/0108-group-requests.md) takes any field kind, files capped per
-// submission (0116, maxGroupBundleBytes in bundle.ts).
+// submission (0116, maxGroupBundleBytes in bundle.ts). `number`, only when true, asks the
+// submitter to show the connection's safety number (docs/decisions/0120-request-safety-number.md).
 
 import { FORM_PADDED_BYTES, hasForbiddenCharacters, padJson, unpadJson } from "./frames.ts";
 
@@ -79,25 +80,41 @@ function tuple(f: Field): unknown[] {
   return f.kind === "choice" ? [f.kind, f.label, f.multi, f.options] : [f.kind, f.label];
 }
 
-/** A decoded FORM: the fields, and whether anyone with the link may submit, as often as they like (0108). */
-export type Form = { fields: Field[]; group: boolean };
+/**
+ * A decoded FORM: the fields, whether anyone with the link may submit, as often as they like (0108),
+ * and whether the requester compares the safety number (0120).
+ */
+export type Form = { fields: Field[]; group: boolean; number: boolean };
 
-/** Encodes a FORM body. Throws if a field is invalid or the form doesn't fit. */
-export function encodeFields(fields: readonly Field[], group = false): Uint8Array<ArrayBuffer> {
+/**
+ * Encodes a FORM body. Throws if a field is invalid or the form doesn't fit. `number` is written
+ * only when true, so any other FORM stays byte for byte as before 0120.
+ */
+export function encodeFields(
+  fields: readonly Field[],
+  group = false,
+  number = false,
+): Uint8Array<ArrayBuffer> {
   if (!validFields(fields)) {
     throw new Error("invalid form");
   }
-  const body = padJson({ group, fields: fields.map(tuple) }, FORM_PADDED_BYTES);
+  const body = padJson(
+    { group, ...(number && { number }), fields: fields.map(tuple) },
+    FORM_PADDED_BYTES,
+  );
   if (!body) {
     throw new Error("form does not fit in the FORM frame");
   }
   return body;
 }
 
-/** Whether encodeFields takes the form: every field valid, and all of it within FORM_PADDED_BYTES. */
-export function formFits(fields: readonly Field[], group = false): boolean {
+/**
+ * Whether encodeFields takes the form of any link: every field valid, and all of it within
+ * FORM_PADDED_BYTES as the longest FORM, one person's with `number` (0120 point 3).
+ */
+export function formFits(fields: readonly Field[]): boolean {
   try {
-    encodeFields(fields, group);
+    encodeFields(fields, false, true);
     return true;
   } catch {
     return false;
@@ -117,8 +134,14 @@ export function decodeFields(body: Uint8Array): Form {
     throw new Error("invalid form");
   }
   const group: unknown = Object.hasOwn(form, "group") ? Reflect.get(form, "group") : undefined;
+  const number: unknown = Object.hasOwn(form, "number") ? Reflect.get(form, "number") : false;
   const value: unknown = Object.hasOwn(form, "fields") ? Reflect.get(form, "fields") : undefined;
-  if (typeof group !== "boolean" || !Array.isArray(value) || value.length === 0) {
+  if (
+    typeof group !== "boolean" ||
+    typeof number !== "boolean" ||
+    !Array.isArray(value) ||
+    value.length === 0
+  ) {
     throw new Error("invalid form");
   }
   if (!value.every((entry) => Array.isArray(entry) && typeof entry[0] === "string")) {
@@ -150,7 +173,7 @@ export function decodeFields(body: Uint8Array): Form {
       throw new Error("invalid form");
     }
   }
-  return { fields, group };
+  return { fields, group, number };
 }
 
 /** The form's only field, or undefined when it has more than one. */

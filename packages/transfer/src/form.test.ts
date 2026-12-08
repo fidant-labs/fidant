@@ -33,10 +33,19 @@ test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
   ] satisfies Field[]) {
     const encoded = encodeFields([field]);
     assert.equal(encoded.length, FORM_PADDED_BYTES);
-    assert.deepEqual(decodeFields(encoded), { fields: [field], group: false });
+    assert.deepEqual(decodeFields(encoded), { fields: [field], group: false, number: false });
+    assert.deepEqual(decodeFields(encodeFields([field], false, true)), {
+      fields: [field],
+      group: false,
+      number: true,
+    });
   }
   const text: Field[] = [{ kind: "text", label: "Lunch" }];
-  assert.deepEqual(decodeFields(encodeFields(text, true)), { fields: text, group: true });
+  assert.deepEqual(decodeFields(encodeFields(text, true)), {
+    fields: text,
+    group: true,
+    number: false,
+  });
 });
 
 test("a group request may ask for files", () => {
@@ -44,7 +53,30 @@ test("a group request may ask for files", () => {
     { kind: "text", label: "Name" },
     { kind: "file", label: "Photo" },
   ];
-  assert.deepEqual(decodeFields(encodeFields(withFile, true)), { fields: withFile, group: true });
+  assert.deepEqual(decodeFields(encodeFields(withFile, true)), {
+    fields: withFile,
+    group: true,
+    number: false,
+  });
+});
+
+test("FORM has a number key only when the requester compares the number (0120)", () => {
+  const fields: Field[] = [{ kind: "file", label: "Photo" }];
+  // Without it, the body is byte for byte the FORM from before 0120.
+  assert.deepEqual(encodeFields(fields), fieldsBody([["file", "Photo"]]));
+  assert.deepEqual(encodeFields(fields, true), fieldsBody([["file", "Photo"]], true));
+  assert.deepEqual(
+    encodeFields(fields, false, true),
+    body({ group: false, number: true, fields: [["file", "Photo"]] }),
+  );
+  assert.equal(decodeFields(fieldsBody([["file", "Photo"]])).number, false, "missing is false");
+  for (const number of ["true", 1, null, {}]) {
+    assert.throws(
+      () => decodeFields(body({ group: false, number, fields: [["file", "Photo"]] })),
+      (e: unknown) => e instanceof Error && !(e instanceof UnknownFieldKindError),
+      JSON.stringify(number),
+    );
+  }
 });
 
 test("encodeFields refuses invalid forms", () => {
@@ -110,8 +142,16 @@ test("the worst form of MAX_FIELDS fields fits FORM_PADDED_BYTES", () => {
       kind: "text",
       label: char.repeat(MAX_LABEL_LENGTH),
     }));
-    for (const group of [false, true]) {
-      assert.deepEqual(decodeFields(encodeFields(fields, group)), { fields, group }, char);
+    for (const [group, number] of [
+      [false, false],
+      [true, false],
+      [false, true],
+    ]) {
+      assert.deepEqual(
+        decodeFields(encodeFields(fields, group, number)),
+        { fields, group, number },
+        char,
+      );
     }
   }
 });
@@ -124,6 +164,7 @@ test("decodeFields takes more fields than MAX_FIELDS, for the caller to refuse",
   assert.deepEqual(decodeFields(fieldsBody(fields.map((f) => [f.kind, f.label]))), {
     fields,
     group: false,
+    number: false,
   });
 });
 
@@ -159,8 +200,12 @@ test("a choice field round-trips as [kind, label, multi, options], in a group to
   ];
   const encoded = encodeFields(fields);
   assert.equal(encoded.length, FORM_PADDED_BYTES);
-  assert.deepEqual(decodeFields(encoded), { fields, group: false });
-  assert.deepEqual(decodeFields(encodeFields(fields, true)), { fields, group: true });
+  assert.deepEqual(decodeFields(encoded), { fields, group: false, number: false });
+  assert.deepEqual(decodeFields(encodeFields(fields, true)), {
+    fields,
+    group: true,
+    number: false,
+  });
   assert.deepEqual(decodeFields(fieldsBody([["choice", "Size", false, ["S", "M", "L"]]])).fields, [
     size,
   ]);
@@ -221,8 +266,28 @@ test("formFits says whether a form fits FORM_PADDED_BYTES", () => {
   assert.equal(formFits(big(1)), false);
   assert.throws(() => encodeFields(big(1)), /does not fit/);
   assert.equal(formFits([size]), true);
-  assert.equal(formFits([{ kind: "file", label: "Photo" }], true), true);
-  assert.equal(formFits([size], true), true);
+  assert.equal(formFits([{ kind: "file", label: "Photo" }]), true);
+});
+
+test("formFits measures the longest FORM, one person's with number (0120)", () => {
+  // A choice whose options fill one person's FORM without `number` to the last byte that fits.
+  const json = (options: string[]) =>
+    JSON.stringify({ group: false, fields: [["choice", "c", false, options]] }).length;
+  const room = FORM_PADDED_BYTES - 2;
+  const options: string[] = [];
+  while (json(options) < room) {
+    const i = String(options.length);
+    // Each option costs its length and 3 bytes: quotes and a comma.
+    const length = Math.min(MAX_LABEL_LENGTH, room - json(options) - 3);
+    options.push(i.padEnd(Math.max(length, i.length), "x"));
+  }
+  assert.equal(json(options), room);
+  const fields: Field[] = [{ kind: "choice", label: "c", multi: false, options }];
+  assert.ok(encodeFields(fields));
+  assert.ok(encodeFields(fields, true), "a group's FORM is one byte shorter");
+  assert.throws(() => encodeFields(fields, false, true), /does not fit/);
+  assert.equal(formFits(fields), false);
+  assert.equal(formFits([{ ...fields[0], options: options.slice(0, -1) } as Field]), true);
 });
 
 test("isChoiceAnswer takes the field's options, one per line, in its order", () => {

@@ -90,8 +90,8 @@ export function FormBuilder({
   preview,
 }: {
   preview?: BuilderPreview | undefined;
-  /** The form of the request once it is made: the form shows it and can't change. */
-  locked: Form | undefined;
+  /** The form of the request once it is made: the form shows it and can't change. Each link picks its own `number`. */
+  locked: Omit<Form, "number"> | undefined;
   onChange(draft: Draft): void;
 }) {
   const { t } = useI18n();
