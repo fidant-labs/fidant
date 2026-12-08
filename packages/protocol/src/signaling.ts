@@ -163,7 +163,9 @@ export type HostMessage = { t: "host"; links: string[]; turn: boolean; turnLinks
  * A bound recipient sends the same message again, on the same socket, to get fresh ICE servers
  * when its open connection dropped (decision 0031). `wait`, sent only by a request page and never
  * with `token`, asks the server to hold the join until a sender hosts the link, instead of
- * answering `unknown` or `starting` (decision 0074). It is not secret.
+ * answering `unknown` or `starting` (decision 0074). It is not secret. `group`, sent only with
+ * `wait` and only by a group link's card, lets the link pair several senders at once, each on its
+ * own socket (decision 0118). It is not secret.
  */
 export type JoinMessage = {
   t: "join";
@@ -171,6 +173,7 @@ export type JoinMessage = {
   attempt: string;
   token?: string;
   wait?: true;
+  group?: true;
 };
 /** An encrypted payload for the other end of a link. */
 export type RelayMessage = { t: "relay"; link: string; data: string };
@@ -523,13 +526,23 @@ export function parseClientMessage(raw: string): ClientMessage | undefined {
       return { t: "host", links: [...links], turn, turnLinks: [...turnLinks] };
     }
     case "join": {
-      const { link, attempt, token, wait } = value;
-      // `wait` is only ever `true`, and never comes with `token` (decision 0074).
+      const { link, attempt, token, wait, group } = value;
+      // `wait` is only ever `true`, and never comes with `token` (decision 0074). `group` is only
+      // ever `true`, and comes only with `wait` (decision 0118).
       if (wait !== undefined) {
-        if (wait !== true || !hasKeys(value, ["t", "link", "attempt", "wait"])) {
+        const keys =
+          group === undefined
+            ? ["t", "link", "attempt", "wait"]
+            : ["t", "link", "attempt", "wait", "group"];
+        if (wait !== true || (group !== undefined && group !== true) || !hasKeys(value, keys)) {
           return undefined;
         }
-        return isLinkId(link) && isLinkId(attempt) ? { t: "join", link, attempt, wait } : undefined;
+        if (!isLinkId(link) || !isLinkId(attempt)) {
+          return undefined;
+        }
+        return group
+          ? { t: "join", link, attempt, wait, group }
+          : { t: "join", link, attempt, wait };
       }
       const keys =
         token === undefined ? ["t", "link", "attempt"] : ["t", "link", "attempt", "token"];
