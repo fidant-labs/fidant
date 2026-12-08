@@ -374,3 +374,39 @@ test("progress never passes 100%, as the bundle's header counts in bytesSent", (
     assert.doesNotMatch(text, /\d{4,}%|[2-9]\d\d%|1[1-9]\d%|10[1-9]%/);
   }
 });
+
+test("several items are a transfer: the header lists each file, then Secret, and no speed shows", () => {
+  const several = {
+    name: "",
+    size: 3_001_234,
+    secret: true,
+    files: [file, { name: "notes.txt", size: 1_000_000 }],
+  };
+  const setup = render({
+    menu: initialMenu(["Anna"], false),
+    file: several,
+    style: plain,
+    upgrade,
+  });
+  assert.deepEqual(setup.slice(1, 5), [
+    "  dump.sql  2.0 MB",
+    "  notes.txt  1.0 MB",
+    "  Secret",
+    "",
+  ]);
+  assert.doesNotMatch(setup.join("\n"), /1234|3\.0 MB/);
+  const sender = {
+    recipients: [recipient("Anna", { status: "receiving", bytesSent: 1_500_000, path: "direct" })],
+  };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0, shown: "id-Anna" };
+  const speeds = new Map([["id-Anna", 41_000_000]]);
+  const text = render({ menu, file: several, sender, speeds, style: plain, upgrade }).join("\n");
+  assert.doesNotMatch(text, /\/s/, "no speed beside a secret");
+  assert.match(text, /This link holds the key to the transfer\. v hides it\./);
+  const files = { ...several, secret: false };
+  assert.match(
+    render({ menu, file: files, sender, speeds, style: plain, upgrade }).join("\n"),
+    /41 MB\/s/,
+    "files alone show their speed",
+  );
+});

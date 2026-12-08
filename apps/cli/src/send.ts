@@ -1,5 +1,6 @@
 // `fidant <file>` without the menu (--print-links, 0061): one plain link, or one per `--to` name
-// (0070), each sent to the first browser that opens it, with the file or a secret text. A view
+// (0070), each sent to the first browser that opens it, with its files, a secret text
+// or both. A view
 // of the sender in sender.ts. With `target` (fidant submit, 0063) it sends on a request link instead,
 // to the page that made the request, and hands out no link.
 
@@ -38,7 +39,7 @@ export type SendOutcome =
   | "taken"
   | "unfillable";
 
-/** The file at `path`, or a secret `text` (checked by secretProblem), and how to send it. */
+/** The files at `paths`, then a secret `text` (checked by secretProblem), and how to send them. */
 export type SendOptions = SenderInput & {
   /** Like https://fidant.se. The links are built on it. */
   origin: string;
@@ -64,7 +65,10 @@ export type SendOptions = SenderInput & {
   target?: Pick<RequestTarget, "link" | "jobKey">;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
-  /** File bytes a recipient has taken so far, out of `size`. A secret text's size is its length: never show it. */
+  /**
+   * Bytes a recipient has taken so far, out of `size`. With a secret in the send, `size` gives
+   * the secret's length away: never show it.
+   */
   onProgress?(name: string, sent: number, size: number): void;
   /** With `target`: the label of the field the run fills, once (sender.ts's onLabel). */
   onLabel?(label: string): void;
@@ -133,7 +137,7 @@ type Tracked = {
 };
 
 /**
- * Sends the file at `path`, or the secret `text`, on one link per name (or one unnamed link),
+ * Sends the files at `paths`, then the secret `text`, on one link per name (or one unnamed link),
  * each to the first browser that opens it, and to any recipient `onReady`'s `add` adds later.
  * Each recipient ends on its own; a link that ends other than delivered is removed while the
  * others go on (0070). Resolves once every recipient has ended, with their outcomes in `names`
@@ -187,8 +191,10 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   const said = (t: Tracked, named: string, unnamed: string) =>
     t.name ? `${t.name}: ${named}` : unnamed;
 
-  const input: SenderInput =
-    options.text !== undefined ? { text: options.text } : { path: options.path };
+  const input: SenderInput = {
+    ...(options.paths && { paths: options.paths }),
+    ...(options.text !== undefined && { text: options.text }),
+  };
   const sender = await createSender({
     ...options.sender,
     ...input,
@@ -241,7 +247,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         }
         // Only forward: a drop puts bytesSent back to 0, and the new attempt continues from the
         // offset the recipient kept, which can be behind what this run already reported. It counts
-        // the bundle's header too (0111), so it stops at the file's size.
+        // the bundle's header too (0111), so it stops at the size Sender.file gives.
         const sent = Math.min(recipient.bytesSent, sender.file.size);
         if (sent > t.sent) {
           t.sent = sent;

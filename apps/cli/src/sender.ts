@@ -48,21 +48,22 @@
 // recipient's page joins again as a new attempt (FID-718).
 //
 // A secret text goes as the page sends one (FID-536): this file makes an
-// in-memory File from textFile, whose size pads it to one chunk, and the
+// in-memory File from textFile, whose size pads it to one chunk. Sent alone, the
 // controller refuses a connection that can't carry the longest text in one chunk
 // with `unsendable`: before anything is sent with the check off, and with
 // `check` only after both confirmed (`too-small` from sendFile, as on the page
-// with its check on). It passes `minChunkBytes` so sendFile refuses one too.
+// with its check on). It passes `minChunkBytes` so sendFile refuses one too. A
+// secret sent with files has no such rule, as on the page (FID-774).
 //
-// A send to a link sends the file or the secret as a one-item bundle (bundle.ts,
-// 0111), as the page does; an answer to a request (fidant submit) sends it plain.
-// Each form is hashed once, when it is first sent.
+// A send to a link sends its files, in order, then the secret, as one bundle
+// (bundle.ts, 0111), as the page does; an answer to a request (fidant submit)
+// sends its one item plain. Each form is hashed once, when it is first sent.
 //
 // A file that changes or goes away while the CLI runs can't be read any
 // more: path-source.ts rejects every later read of it. The first failed read, a chunk
-// or the checksum, logs one line and calls the controller's `fileLost`, which
-// fails every link that hasn't got the file and hosts none of them again
-// (0094). The aborts of close() are not a lost file.
+// or the checksum, of any file in the send, logs one line and calls the controller's
+// `fileLost`, which fails every link that hasn't got the send and hosts none of them
+// again (0094). The aborts of close() are not a lost file.
 //
 // Submitting to a request (fidant submit), the requester's page sends its form (FORM, 0107) on
 // every attempt. This file answers a one-field form whose kind matches what the run sends (a
@@ -74,7 +75,7 @@
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
 
-import { bundleSource } from "@fidant/transfer/bundle";
+import { BUNDLE_NAME, bundleSource } from "@fidant/transfer/bundle";
 import { type Field, sameFields, singleField } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
@@ -91,8 +92,11 @@ import { hashSource } from "./hash.ts";
 import { openPathSource, type PathSource } from "./path-source.ts";
 import { NodeRTC } from "./rtc.ts";
 
-/** What to send: the file at `path`, or a secret `text` (at most MAX_TEXT_LENGTH UTF-16 units, not empty). */
-export type SenderInput = { path: string; text?: never } | { text: string; path?: never };
+/**
+ * What to send: the files at `paths`, in order, then a secret `text` (at most MAX_TEXT_LENGTH
+ * UTF-16 units, not empty), at least one item and at most MAX_ITEMS (main.ts checks).
+ */
+export type SenderInput = { paths?: readonly string[]; text?: string };
 
 export type SenderOptions = SenderInput & {
   /** Like https://fidant.se. Links are built on it. */
@@ -170,6 +174,7 @@ export const CLOSE_WAIT_MS = 1000;
 export const CLI_CAPABILITIES: readonly Capability[] = ["check", "outdated-refusal"];
 
 export type Sender = {
+  /** The one item, or with several the bundle that carries them. */
   readonly file: { name: string; size: number };
   state(): SenderState;
   /**
@@ -260,8 +265,21 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const check = options.check ?? false;
   const text = options.text !== undefined;
   // A secret is the page's in-memory File; a file is read where it lies (path-source.ts).
-  const opened = text ? undefined : await openPathSource(options.path);
-  const file: FileSource = text ? secretFile(options.text) : (opened as PathSource);
+  const opened: PathSource[] = [];
+  try {
+    for (const path of options.paths ?? []) {
+      opened.push(await openPathSource(path));
+    }
+  } catch (error) {
+    await Promise.all(opened.map((source) => source.close()));
+    throw error;
+  }
+  const items: FileSource[] = [...opened];
+  if (options.text !== undefined) {
+    items.push(secretFile(options.text));
+  }
+  // A lone secret keeps to one CHUNK, its bundle too, as on the page.
+  const loneSecret = text && items.length === 1;
   let closing: Promise<void> | undefined;
   let fileGone = false;
   const lose = () => {
@@ -313,14 +331,17 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         file: source,
         sha256,
         from,
-        ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+        ...(loneSecret && { minChunkBytes: MAX_TEXT_BYTES }),
       };
       return payload;
     };
   };
-  // The bundle reads the file through its own slices, so a lost file still fails its reads.
-  const bundled = sending(bundleSource([file]));
-  const plain = sending(file);
+  // The bundle reads each file through its own slices, so a lost file still fails its reads.
+  const bundle = bundleSource(items);
+  const bundled = sending(bundle);
+  const only = items.length === 1 ? items[0] : undefined;
+  // Answers a request with the first item: fidant submit sends exactly one (main.ts).
+  const plain = sending(items[0] as FileSource);
 
   // Each request link's form as first answered: a later attempt must bring the same one.
   const answered = new Map<string, Field[]>();
@@ -413,7 +434,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   });
 
   return {
-    file: { name: file.name, size: file.size },
+    file: only ? { name: only.name, size: only.size } : { name: BUNDLE_NAME, size: bundle.size },
     state: () => controller.state(),
     add: (name, request) => controller.add(name, request ? { request } : { check }),
     remove: (linkId) => controller.remove(linkId),
@@ -425,7 +446,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       }
       hashing.abort();
       const socketClosed = controller.close();
-      void opened?.close();
+      for (const source of opened) {
+        void source.close();
+      }
       closing = new Promise<void>((resolve) => {
         // Not unref'd: it is what keeps the process alive until the close frame is out.
         const cap = setTimeout(resolve, closeWaitMs);
