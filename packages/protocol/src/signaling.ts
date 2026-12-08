@@ -65,8 +65,6 @@ export type RefuseReason = (typeof REFUSE_REASONS)[number];
  */
 export const REFUSED_REASONS = [...REFUSE_REASONS, "starting"] as const;
 export type RefusedReason = (typeof REFUSED_REASONS)[number];
-/** A refusal reason the server writes to its log: every one but `turn` (decision 0036). */
-export type LoggedRefusal = Exclude<RefusedReason, "turn">;
 
 /**
  * How a sender's connection to a recipient ended up: directly, directly through a STUN-found
@@ -103,51 +101,6 @@ export const ERROR_CODES = [
   "not-on-link",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
-
-/** Why the server rejects a WebSocket upgrade. */
-export const UPGRADE_REJECT_REASONS = ["path", "origin", "full", "forwarded", "address"] as const;
-export type UpgradeRejectReason = (typeof UPGRADE_REJECT_REASONS)[number];
-
-/** Every value the server may write in a log line's `reason` field. Never `turn` (decision 0036). */
-export type LogReason = LoggedRefusal | UpgradeRejectReason | CodeResult | "unverified";
-
-/** The only events a log line may name. */
-export const LOG_EVENTS = [
-  "listening",
-  "upgrade-rejected",
-  "bad-message",
-  "error",
-  "host",
-  "host-gone",
-  "refused",
-  "joined",
-  "parked",
-  "relay-dropped",
-  "rate-limited",
-  "relay",
-  "path",
-  "host-closed",
-  "left",
-  "email",
-  "code",
-  "verified",
-  "resumed",
-  "resume-refused",
-  "slack-installed",
-  "slack-not-installed",
-] as const;
-export type LogEvent = (typeof LOG_EVENTS)[number];
-
-/** The only fields a log line may carry, besides `event`. `link` is cut to its first 6 characters. */
-export type LogFields = {
-  link?: string;
-  links?: number;
-  bytes?: number;
-  reason?: LogReason;
-  code?: ErrorCode;
-  port?: number;
-  path?: ConnectionPath;
-};
 
 /**
  * The sender announces its full list of link IDs, and in `turn` whether recipients who join from

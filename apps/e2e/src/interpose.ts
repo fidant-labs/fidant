@@ -8,7 +8,7 @@ import type { Page } from "@playwright/test";
 /** A signaling message as JSON; only a `relay` message has `data`, and `join` and `joined` carry the recipient's `attempt`. */
 export type Signal = { t: string; data: string; link?: string; attempt?: string; reason?: string };
 
-/** The plaintext of a relayed signal (see packages/transfer/src/peer.ts). */
+/** The plaintext of a relayed signal (see packages/transfer/src/peer-signal.ts). */
 type Payload = { kind: string; [field: string]: unknown };
 
 /** Who sealed a signal: "s" the sender, "r" the recipient. */
