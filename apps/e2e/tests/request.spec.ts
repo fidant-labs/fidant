@@ -18,7 +18,6 @@ import {
   breakableSender,
   canaryFile,
   choose,
-  continueToLinks,
   delivered,
   expect,
   fakeSavePicker,
@@ -34,8 +33,8 @@ import { cliOutputCaptures } from "../src/leaks/captures.ts";
 import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
 
 // The Request a file page at /request (decisions 0063, 0074, 0084, 0107 and 0109) and the senders that submit to it:
-// the real CLI, `fidant submit` (FID-645), the send page's "Submit to a request link" field and
-// the request link's own page, /s/<link ID>, which is the send page in request mode.
+// the real CLI, `fidant submit` (FID-645), and the request link's own page, /s/<link ID>, which is
+// the send page in request mode. The send page has no field for a request link (decision 0113).
 // The CLI is a Node process, so as in cli-send.spec.ts its `--origin` is a recording proxy in
 // front of the stack (decision 0049): its floor check and every signaling frame both ways are
 // recorded, leak-checked and shape-checked, and its stdout and stderr are scanned in memory once
@@ -446,123 +445,12 @@ test.describe("submitting to a request with the CLI", () => {
   });
 });
 
-test("the send page submits to the Request a file page", async ({
-  demo,
-  leaks,
-  canary,
-  observed,
-}) => {
-  const file = makeFile(leaks, canary, 300_001);
-  const from = makeName(leaks, canary, "Anna");
-  const label = makeLabel(leaks, canary, "Signed contract");
-  const page = await demo.open("recipient");
-  const link = await ask(page, "file", label);
-
-  const sender = await openSender(demo, file, from);
-  await sender.getByLabel("Submit to a request link").fill(link);
-  await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  const row = recipientRow(sender, "Request 1");
-  const line = row.getByText("Key fingerprint:");
-  await expect(line).toHaveText(/Key fingerprint: [A-Za-z0-9_-]{22}/);
-  const shown = /Key fingerprint: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1];
-  // A submitted request's link is the requester's own: nothing to copy, share or post.
-  await expect(sender.getByLabel("Link for Request 1", { exact: true })).toHaveCount(0);
-  await expect(row.getByRole("button", { name: /Copy|Share|Post/ })).toHaveCount(0);
-
-  await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
-  await fingerprint(page).fill(wrong(shown ?? ""));
-  await expect(result(page, NO_MATCH)).toBeVisible();
-  await fingerprint(page).fill(shown ?? "");
-  await expect(result(page, MATCH)).toBeVisible();
-  const bytes = await download(page, file);
-  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
-  await expect(delivered(sender, "Request 1")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Request another file" })).toBeVisible();
-
-  // The page's one join waited and was never refused.
-  const joins = (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join");
-  expect(joins, "the page's joins").toHaveLength(1);
-  expect(
-    (await pageFrames(observed, "frame-received")).filter((message) => message.t === "refused"),
-    "a waiting join is never refused",
-  ).toEqual([]);
-});
-
-test("the send page's request field removes a request that asks for another kind", async ({
-  demo,
-  leaks,
-  canary,
-}) => {
-  const file = makeFile(leaks, canary, 300_001);
-  const from = makeName(leaks, canary, "Anna");
-  const label = makeLabel(leaks, canary, "Wifi password");
-  const page = await demo.open("recipient");
-  const link = await ask(page, "text", label);
-
-  const sender = await openSender(demo, file, from);
-  await sender.getByLabel("Submit to a request link").fill(link);
-  await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  // The form arrives over the channel: the card goes, and nothing was offered.
-  await expect(
-    sender.getByText("This request asks for something else: open its link."),
-  ).toBeVisible();
-  await expect(recipientRow(sender, "Request 1")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
-});
-
-test("the send page's request field refuses a group request's link", async ({
-  demo,
-  leaks,
-  canary,
-}) => {
-  const text = `${base32Token(canary.fork("text"), 40)}`;
-  leaks.watchContent("text", text);
-  const label = makeLabel(leaks, canary, "Lunch order");
-  const page = await demo.open("recipient");
-  await page.goto("/request");
-  await addField(page, "text", label);
-  const link = await createLink(page, true);
-
-  // A text, the kind the group asks for: the refusal is for the group, not the kind.
-  const sender = await demo.open("sender");
-  await sender.goto("/send#secret");
-  await sender.getByLabel("Your secret").fill(text);
-  await continueToLinks(sender);
-  await sender.getByLabel("Submit to a request link").fill(link);
-  await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(
-    sender.getByText("This is a group request: answer it through its own link."),
-  ).toBeVisible();
-  await expect(recipientRow(sender, "Request 1")).toHaveCount(0);
-  await expect(page.getByRole("listitem").filter({ hasText: "not verified" })).toHaveCount(0);
-});
-
-test("two quick submissions to one request keep the one key the page sends", async ({
-  demo,
-  leaks,
-  canary,
-}) => {
-  const file = makeFile(leaks, canary, 300_001);
-  const from = makeName(leaks, canary, "Anna");
-  const label = makeLabel(leaks, canary, "Signed contract");
-  const page = await demo.open("recipient");
-  const link = await ask(page, "file", label);
-
-  const sender = await openSender(demo, file, from);
-  await sender.getByLabel("Submit to a request link").fill(link);
-  // Both submits run before the first key pair is made.
-  await sender.getByLabel("Submit to a request link").evaluate((input) => {
-    const form = (input as HTMLInputElement).form;
-    form?.requestSubmit();
-    form?.requestSubmit();
-  });
-  await expect(sender.getByText("That request is already on the list.")).toBeVisible();
-  const line = recipientRow(sender, "Request 1").getByText("Key fingerprint:");
-  const shown = /Key fingerprint: ([A-Za-z0-9_-]{22})/.exec((await line.textContent()) ?? "")?.[1];
-  await expect(sender.getByText("Key fingerprint:")).toHaveCount(1);
-  await fingerprint(page).fill(shown ?? "");
-  await expect(result(page, MATCH)).toBeVisible();
+test("the send page has no field for request links", async ({ demo, leaks, canary }) => {
+  // openSender continues to step 2, where the field was.
+  const sender = await openSender(demo, makeFile(leaks, canary, 1_001));
+  // A request link is answered on its own page or with `fidant submit` (decision 0113).
+  await expect(sender.getByRole("textbox", { name: "Who is it for?" })).toBeVisible();
+  await expect(sender.getByLabel(/request link/i)).toHaveCount(0);
 });
 
 /** Opens a request link on its own page, /s/<link ID>, as `name`, after `setup` if given. */
@@ -1259,41 +1147,6 @@ test("a request link's own page offers one key again after Remove", async ({
   await expect(result(page, MATCH)).toBeVisible();
   const bytes = await download(page, file);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
-});
-
-test("a pasted request link with another public key gets its own key pair", async ({
-  demo,
-  leaks,
-  canary,
-}) => {
-  const file = makeFile(leaks, canary, 300_001);
-  const from = makeName(leaks, canary, "Anna");
-  const label = makeLabel(leaks, canary, "Signed contract");
-  const page = await demo.open("recipient");
-  const link = await ask(page, "file", label);
-  const { origin, pathname } = new URL(link);
-  // The real link ID with another valid public key: its secret derives from that key, so the real
-  // link must not reuse the key pair made for it. This checks the card's fingerprint, not a
-  // transfer.
-  const other = await createRequest(origin);
-  // ponytail: with the requester's page joined to the first link, the re-paste added no card about
-  // 1 run in 10 (FID-752), so no page joins here. Join one again once FID-752 is fixed.
-  await page.close();
-
-  const sender = await openSender(demo, file, from);
-  const field = sender.getByLabel("Submit to a request link");
-  await field.fill(`${origin}${pathname}#${other.publicKey}`);
-  await field.press("Enter");
-  const first = await submittedFingerprint(sender);
-  await recipientRow(sender, "Request 1")
-    .getByRole("button", { name: /^Remove/ })
-    .click();
-  await expect(sender.getByText("Key fingerprint:")).toHaveCount(0);
-  await field.fill(link);
-  await field.press("Enter");
-  // Wait for the new card before comparing, so a reused key can't pass while the card is missing.
-  expect(await submittedFingerprint(sender)).not.toBe(first);
-  await expect(sender.getByText("Key fingerprint:")).toHaveCount(1);
 });
 
 harness("a broken request link says so and opens no socket", async ({ actor, observed }) => {

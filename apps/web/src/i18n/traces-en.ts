@@ -50,7 +50,7 @@ export const traces = {
           ],
           [
             "",
-            "If you submitted to a request link in the Submit to a request link field: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint on its card, and what the request asks for, with its labels, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
+            "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint on its card, and what the request asks for, with its labels, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
           ],
           [
             "",
