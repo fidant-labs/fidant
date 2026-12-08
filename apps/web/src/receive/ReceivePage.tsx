@@ -256,7 +256,6 @@ import {
   PathLine,
   Problem,
   SwapLabel,
-  subHeading,
   TraceDrawer,
   useCopyNote,
 } from "../ui.tsx";
@@ -1630,13 +1629,17 @@ export function ReceivePage({
   // Each step replaces the button that had focus, so focus moves to the new step's heading.
   const firstView = useRef(true);
   const root = useRef<HTMLDivElement>(null);
+  // The next view comes from a button the user pressed here, so it takes focus wherever focus is,
+  // such as the request card's fingerprint field outside `root`.
+  const userStep = useRef(false);
   useEffect(() => {
     // A group's views change by themselves, so focus stays where its user left it.
     if (firstView.current || group) {
       firstView.current = false;
       return;
     }
-    focusHeading(root.current, Heading);
+    focusHeading(root.current, Heading, userStep.current);
+    userStep.current = false;
   }, [view.s]);
   // Only fixed text: the system keeps a notification outside the page. notify() shows nothing
   // while the page has focus or without the recipient's permission.
@@ -1669,6 +1672,7 @@ export function ReceivePage({
   // Try again and Show again: the user starts a new attempt, which the log marks.
   const startAgain = () => {
     trace({ t: "new-transfer" });
+    userStep.current = true;
     start();
   };
 
@@ -1692,6 +1696,8 @@ export function ReceivePage({
           void sink.abort();
           return;
         }
+        // Only once the file is taken: a cancelled save dialog leaves the offer, and no step follows.
+        userStep.current = true;
         attempt.decide(sink);
       },
       (error: unknown) => {
@@ -1711,7 +1717,13 @@ export function ReceivePage({
     );
   };
 
-  const onDecline = () => attemptRef.current?.decide?.(undefined);
+  const onDecline = () => {
+    const decide = attemptRef.current?.decide;
+    if (decide) {
+      userStep.current = true;
+      decide(undefined);
+    }
+  };
 
   /** Accepts a sent bundle; its list of items decides where the item goes (decision 0111 point 1). */
   const onReceive = () => {
@@ -1750,7 +1762,7 @@ export function ReceivePage({
     attempt.confirm(matches);
     attempt.confirm = undefined;
     setView({ ...view, said: matches });
-    focusHeading(root.current, Heading);
+    focusHeading(root.current, Heading, true);
   };
 
   const onShow = () => {
@@ -1764,6 +1776,7 @@ export function ReceivePage({
     ) {
       return;
     }
+    userStep.current = true;
     attempt.decide(new BlobSink());
   };
 
@@ -2464,9 +2477,15 @@ function ReceiveBar({
 }
 
 /** Moves focus to the step's heading, an h1 or on a request an h2, under `root` so a screen reader announces it. */
-function focusHeading(root: HTMLElement | null, level: "h1" | "h2"): void {
+function focusHeading(root: HTMLElement | null, level: "h1" | "h2", userStep = false): void {
   const heading = root?.querySelector<HTMLElement>(level);
   if (!heading) {
+    return;
+  }
+  // A step that came by itself leaves focus elsewhere on the page where it is: the request page
+  // mounts several of these, one per card. Body means the old step's focused control unmounted.
+  const active = document.activeElement;
+  if (!userStep && active && active !== document.body && !root?.contains(active)) {
     return;
   }
   heading.tabIndex = -1;

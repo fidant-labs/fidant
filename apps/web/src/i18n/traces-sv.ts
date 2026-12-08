@@ -164,7 +164,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många sidor som väntar från dess adress. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
+            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många länkar som väntar från dess adress. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
           ],
         ],
       },
