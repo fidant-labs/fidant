@@ -147,13 +147,14 @@
 // field's text is checked before RECEIPT. A form of several fields, and a group request, take it
 // into memory and check it with readBundle, and its choices, before RECEIPT.
 //
-// A group request's page (decision 0108) passes `onSubmission`. It takes each submission at its
-// offer without a click (takesGroupOffer, up to maxGroupBundleBytes: decision 0116), decodes its
-// texts before RECEIPT, keeps its files in memory, hands them to `onSubmission` once RECEIPT went
-// out and parks again at once on a new attempt, unless that was the last submission; it never
-// keeps or resumes a part. Any other ending parks it again after
-// BUSY_RETRY_MS, `host-gone` and `refused` `used` included, unless every later pairing would end
-// the same way (endsGroup). Its view changes never move focus.
+// A group request's page (decision 0108) passes `onSubmission`. Its `join` carries `group`, and it
+// handles one pairing (decision 0118 point 4): it calls `onPaired` at its first `joined`, takes the
+// submission at its offer without a click (takesGroupOffer, up to maxGroupBundleBytes: decision
+// 0116), decodes its texts before RECEIPT, keeps its files in memory and hands them to
+// `onSubmission` once RECEIPT went out; it never keeps or resumes a part. Once paired, any ending,
+// `host-gone` and `refused` `used` included, calls `onEnded` and never parks again, unless every
+// later pairing would end the same way (endsGroup), which shows its problem. Before it pairs, an
+// ending parks it again after BUSY_RETRY_MS. Its view changes never move focus.
 //
 // The secret stays in this tab (it is never stripped from the address bar in
 // this demo). The file name and size, or the text, are shown, never logged or
@@ -516,10 +517,14 @@ type OneToOneRequest = {
 /** A group request (decision 0108) has no pin: each sender's key holds only for its own pairing. */
 type GroupRequest = {
   /**
-   * Called with each submission once RECEIPT went out, even if the page stopped meanwhile, since
-   * its sender heard "delivered". True waits for the next sender; false was the last one.
+   * Called with the submission once RECEIPT went out, even if the page stopped meanwhile, since
+   * its sender heard "delivered".
    */
-  onSubmission(submission: Submission): boolean;
+  onSubmission(submission: Submission): void;
+  /** Called at the page's first `joined`: the card parks another page for the next sender. */
+  onPaired(): void;
+  /** Called when the page's pairing ended, its submission taken or not: the card drops the page. */
+  onEnded(): void;
 };
 
 /**
@@ -639,6 +644,8 @@ export function ReceivePage({
   useEffect(() => setCanAskToNotify(notifyPermission() === "default"), []);
   const [path, setPath] = useState<OpenPath | undefined>(undefined);
   const attemptRef = useRef<Attempt | undefined>(undefined);
+  // A group's page paired once: it handles that one pairing (decision 0118 point 4).
+  const pairedRef = useRef(false);
   const codeAsked = useRef<string | undefined>(undefined);
   const keptRef = useRef<Resumable | undefined>(undefined);
   // A sent bundle's lone item, once its list arrived, so a resumed attempt shows it instead of the bundle.
@@ -752,17 +759,18 @@ export function ReceivePage({
       }
       release(attempt, linger);
       attempt.ending = next;
-      // A group request waits for its next sender: at once after a submission, otherwise after
-      // BUSY_RETRY_MS, so a sender that keeps failing gets no loop without a pause.
-      if (group && !("problem" in next && endsGroup(next.problem))) {
+      // A group's page that paired is done, and its card drops it. One that hasn't parks again
+      // after BUSY_RETRY_MS, so a server that keeps failing it gets no loop without a pause.
+      if (request?.onSubmission && !("problem" in next && endsGroup(next.problem))) {
         discardKept();
-        setView({ s: "connecting", waiting: true });
-        const again = () => attemptRef.current === attempt && start();
-        if (next.s === "done") {
-          again();
-        } else {
-          attempt.timers.push(setTimeout(again, BUSY_RETRY_MS));
+        if (pairedRef.current) {
+          request.onEnded();
+          return;
         }
+        setView({ s: "connecting", waiting: true });
+        attempt.timers.push(
+          setTimeout(() => attemptRef.current === attempt && start(), BUSY_RETRY_MS),
+        );
         return;
       }
       if (!keepsPart(attempt)) {
@@ -869,7 +877,7 @@ export function ReceivePage({
         token !== undefined
           ? { t: "join", link: linkId, attempt: attemptId, token }
           : attempt.parked
-            ? { t: "join", link: linkId, attempt: attemptId, wait: true }
+            ? { t: "join", link: linkId, attempt: attemptId, wait: true, ...(group && { group }) }
             : { t: "join", link: linkId, attempt: attemptId },
       );
     };
@@ -1171,6 +1179,10 @@ export function ReceivePage({
             awaitingKey = message;
             armConnectTimeout();
             setView({ s: "connecting" });
+            if (request.onSubmission && !pairedRef.current) {
+              pairedRef.current = true;
+              request.onPaired();
+            }
           } else if (signalKey) {
             pair(message, signalKey, certificate);
           }
@@ -1301,7 +1313,7 @@ export function ReceivePage({
             hostGoneAction({
               receiving: attempt.receiving,
               aborted: attempt.abort.signal.aborted,
-              // A group's page ends the attempt, and finish() parks it again after BUSY_RETRY_MS.
+              // A group's page ends the attempt, and finish() tells its card it ended.
               request: request !== undefined && !group,
             })
           ) {
@@ -1582,12 +1594,9 @@ export function ReceivePage({
             finish({ s: "declined", ...(offered?.bundle && { bundle: true }) }, true);
           } else if (result.type === "received" && offered && submitted && request?.onSubmission) {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the page
-            // stopped or the peer dropped meanwhile. After the last one the page doesn't park again.
-            if (request.onSubmission({ from: offered.from, items: submitted })) {
-              finish({ s: "done", offer: offered, blob: undefined, sha256: "" }, true);
-            } else if (current()) {
-              release(attempt, true);
-            }
+            // stopped or the peer dropped meanwhile.
+            request.onSubmission({ from: offered.from, items: submitted });
+            finish({ s: "done", offer: offered, blob: undefined, sha256: "" }, true);
           } else if (result.type === "received" && offered) {
             const sha256 = toHex(result.sha256);
             const sent = offered.bundle ? sentRef.current : undefined;
