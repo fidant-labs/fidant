@@ -345,14 +345,15 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   await expect(sender.locator("#from")).toBeEnabled();
   await expect(recipientRow(sender, anna)).toHaveCount(0);
   await expect(liveDot).toHaveCount(0);
-  // Add secret opens an empty box and focuses it; the next file replaces it (one item at a time).
+  // Add secret opens an empty box and focuses it; its Remove takes it away again.
   await addSecret.click();
   await expect(sender.getByLabel("Your secret")).toBeFocused();
   await expect(sender.getByLabel("Your secret")).toHaveValue("");
+  await sender.getByRole("button", { name: "Remove secret" }).click();
+  await expect(sender.getByLabel("Your secret")).toHaveCount(0);
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
-  await expect(sender.getByLabel("Your secret")).toHaveCount(0);
   // Each choice is back to its default.
   await expect(who).toHaveValue("");
   await expect(sender.getByRole("radio", { name: "Link", exact: true })).toBeChecked();

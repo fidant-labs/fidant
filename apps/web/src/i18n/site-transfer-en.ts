@@ -285,6 +285,8 @@ export const transfer = {
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
       tooLong: "This file name is too long to send. Rename the file and try again.",
       tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
+      tooMany:
+        "One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some.",
       local: "The file from the CLI didn't arrive. Run the CLI again, or choose the file here.",
       localBlocked:
         "This page couldn't reach the CLI on this computer. Your browser may have blocked it: if it asked whether this site may access other apps and services on this device and you chose Block, running the CLI again doesn't help until you allow it. In Chrome, click the icon to the left of the address and set Local network access to Allow. Firefox asks again on the next try, unless you told it to remember your choice; then remove that choice from the icon to the left of the address. Stop the CLI, then run it again, or choose the file here.",
@@ -296,6 +298,8 @@ export const transfer = {
         "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
     },
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
+    filesChosen: (count: number, size: string) => `${count} files chosen, ${size}`,
+    removeSecret: "Remove secret",
     fromCommand:
       "Getting the file from the CLI… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
     preparing: "Getting the file ready…",

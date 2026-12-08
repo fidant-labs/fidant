@@ -151,7 +151,7 @@ test("the not-found page says so and links home", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("the send page holds a file or a secret, one at a time, with Add file and Add secret below it", async ({
+test("the send page holds files and a secret together, with Add file and Add secret below them", async ({
   actor,
 }) => {
   const { page } = await actor("sender");
@@ -206,22 +206,16 @@ test("the send page holds a file or a secret, one at a time, with Add file and A
   // The file input lies inside its box's 2 px border, the button is the box itself.
   expect(Math.abs(secretButton.y - fileButton.y)).toBeLessThanOrEqual(2);
   expect(secretButton.x).toBeGreaterThan(fileButton.x + fileButton.width);
-  // A file replaces the secret, and shows above the buttons; the address stays.
-  const file = "replaces-the-secret.txt";
-  await secret.fill("a secret about to go");
+  // A file joins the secret, and shows above the buttons; the address stays.
+  const file = "joins-the-secret.txt";
+  await secret.fill("a secret that stays");
   await addFile.setInputFiles({ name: file, mimeType: "text/plain", buffer: Buffer.from("x") });
-  await expect(secret).toHaveCount(0);
+  await expect(secret).toHaveValue("a secret that stays");
   await expect(page).toHaveURL(/\/send#secret$/);
   const fileRow = page.getByText(file, { exact: true });
   await expect(fileRow).toBeVisible();
   expect((await box(fileRow)).y).toBeLessThan((await box(addFile)).y);
-  // Add secret replaces the file, with an empty box, and focuses it.
-  await addSecret.click();
-  await expect(secret).toBeFocused();
-  await expect(secret).toHaveValue("");
-  await expect(fileRow).toHaveCount(0);
-  // A refused file replaces nothing: the secret stays, and so does Continue.
-  await secret.fill("a secret that stays");
+  // A refused file changes nothing: the file and the secret stay, and so does Continue.
   await addFile.setInputFiles({
     name: `${"a".repeat(5000)}.txt`,
     mimeType: "text/plain",
@@ -229,10 +223,22 @@ test("the send page holds a file or a secret, one at a time, with Add file and A
   });
   await expect(page.locator("[id$='file-error']")).toBeVisible();
   await expect(secret).toHaveValue("a secret that stays");
+  await expect(fileRow).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  // The secret's Remove takes the box and leaves the file; Add secret brings back an empty box.
+  await page.getByRole("button", { name: "Remove secret" }).click();
+  await expect(secret).toHaveCount(0);
+  await expect(addSecret).toBeFocused();
+  await expect(fileRow).toBeVisible();
+  await addSecret.click();
+  await expect(secret).toBeFocused();
+  await expect(secret).toHaveValue("");
   // Back or Forward to an address with #secret never opens the box over a picked file: only a
   // followed link or a load does.
-  await secret.fill("");
+  await page.getByRole("button", { name: "Remove secret" }).click();
+  await page.getByRole("button", { name: `Remove ${file}` }).click();
+  await expect(fileRow).toHaveCount(0);
+  await expect(addFile).toBeFocused();
   await page.getByRole("banner").getByRole("link", { name: "Send", exact: true }).click();
   await expect(page).toHaveURL(/\/send$/);
   await addFile.setInputFiles({ name: file, mimeType: "text/plain", buffer: Buffer.from("x") });
