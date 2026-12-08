@@ -25,12 +25,7 @@ import {
   MAX_FROM_LENGTH,
   metaFits,
 } from "@fidant/transfer/frames";
-import {
-  joinRequest,
-  parseRequestLink,
-  type RequestLink,
-  type RequestTarget,
-} from "@fidant/transfer/request";
+import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
 import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
@@ -39,7 +34,6 @@ import {
   type SenderEvent,
 } from "@fidant/transfer/sender-controller";
 import {
-  findRecipient,
   initialSenderState,
   SENDER_OUTDATED,
   type SenderAction,
@@ -103,7 +97,6 @@ type Cue = { kind: "file"; name: string; size: number } | { kind: "links" } | nu
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
-type RequestError = keyof Messages["send"]["submit"]["error"] | "";
 
 /** Request mode's answer to the form: Submit resolves it, and every attempt awaits it. */
 const answer = () => Promise.withResolvers<SendPayload>();
@@ -230,7 +223,6 @@ export function SendPage({
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
   const [nameError, setNameError] = useState<ErrorOf<"nameError">>("");
-  const [requestError, setRequestError] = useState<RequestError>("");
   // Each answered request's key fingerprint, by link ID: shown on its card for the requester to compare.
   const [fingerprints, setFingerprints] = useState<Readonly<Record<string, string>>>({});
   const [mail, setMail] = useState(false);
@@ -789,52 +781,26 @@ export function SendPage({
     }
   };
 
-  // Submits to a request link (decision 0063): the request's own link, with this page's job key sent
-  // first on each new attempt. Its fingerprint is the check, so it has no safety number. Returns what
-  // went wrong, or "" once the request is listed. It hosts before the name is typed: Submit reads it.
-  const submitTo = async (request: RequestLink): Promise<RequestError | "invalid"> => {
-    if (findRecipient(senderRef.current, request.linkId)) {
-      return "taken";
-    }
-    // One job key pair for the page's request link: the requester's page pins the first key it
-    // sees, so a Remove and a new Submit offer the same one (request.ts: once per job). Concurrent
-    // submits share the promise.
-    targetRef.current ??= joinRequest(request);
-    let target: RequestTarget;
-    try {
-      target = await targetRef.current;
-    } catch {
-      // The key isn't a point on the curve. The rejected promise stays: the same key fails again.
-      return "invalid";
-    }
-    // A submit that ran while the key pair was made took the request, with this same key.
-    if (findRecipient(controllerRef.current?.state() ?? senderRef.current, request.linkId)) {
-      return "taken";
-    }
-    const { linkId } = target.link;
-    const controller = controllerRef.current;
-    controller?.add(t.submit.cardName, { request: target });
-    // Refused if the list filled up, or took the same request, while the key pair was made. The
-    // recipient that holds this target's key is the one the page sends, so only it gets a fingerprint.
-    if (!controller || findRecipient(controller.state(), linkId)?.jobKey !== target.jobKey) {
-      return "taken";
-    }
-    setFingerprints((all) => ({ ...all, [linkId]: target.fingerprint }));
-    return "";
-  };
-
   // Request mode hosts the page's own request link as soon as the page opens, so the requester's
-  // page can send its form (decision 0107). After the effect that makes the controller.
+  // page can send its form (decision 0107). After the effect that makes the controller. Submits to
+  // a request link (decision 0063): the request's own link, with this page's job key sent first on
+  // each new attempt. Its fingerprint is the check, so it has no safety number.
   const hostHere = async () => {
     if (!requestLink) {
       return;
     }
-    const problem = await submitTo(requestLink);
-    if (problem === "invalid") {
+    // One job key pair for the page's request link: the requester's page pins the first key it
+    // sees, so a Remove and a new Submit offer the same one (request.ts: once per job).
+    targetRef.current ??= joinRequest(requestLink);
+    // Undefined when the key isn't a point on the curve.
+    const target = await targetRef.current.catch(() => undefined);
+    if (!target) {
       void controllerRef.current?.close();
       setBroken(true);
-    } else {
-      setRequestError(problem);
+      return;
+    }
+    if (controllerRef.current?.add(t.submit.cardName, { request: target })) {
+      setFingerprints((all) => ({ ...all, [target.link.linkId]: target.fingerprint }));
     }
   };
   useEffect(() => {
@@ -1413,21 +1379,9 @@ export function SendPage({
             (submitting && ((!asked && !several) || formChanged || (text && textLength === 0)))
           }
           onClick={submitting ? onSubmitHere : goToRecipients}
-          aria-describedby={submitting && requestError ? id("request-error") : undefined}
         >
           {submitting ? t.submit.submit : t.send.continue}
         </Button>
-        {submitting && (
-          <p
-            id={id("request-error")}
-            // aria-live, not role="alert": the paragraph is always rendered, and an empty alert
-            // still counts as one.
-            aria-live="assertive"
-            class={requestError ? `mt-2 ${fieldError}` : "sr-only"}
-          >
-            {requestError && t.send.submit.error[requestError]}
-          </p>
-        )}
         {(file || text) && (
           // One line that is always there: the file's status, then the lock's hint. Both share a
           // grid cell and the hidden one keeps its space, so neither moves the page (see SwapLabel).

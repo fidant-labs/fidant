@@ -316,9 +316,6 @@ export const transfer = {
     submit: {
       fingerprint: "Key fingerprint:",
       fingerprintHint: "If they want to check that it's you, give them this.",
-      error: {
-        taken: "That request is already on the list.",
-      },
     },
     emailChoice: "Email the link for me (less private)",
     emailMore: "What emailing a link means",

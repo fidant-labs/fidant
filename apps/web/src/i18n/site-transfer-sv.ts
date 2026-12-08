@@ -269,9 +269,6 @@ export const transfer: TransferText = {
     submit: {
       fingerprint: "Nyckelns fingeravtryck:",
       fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
-      error: {
-        taken: "Den förfrågan finns redan på listan.",
-      },
     },
     emailChoice: "Mejla länken åt mig (mindre privat)",
     emailMore: "Vad det innebär att mejla en länk",
