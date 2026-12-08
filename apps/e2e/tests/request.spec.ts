@@ -375,7 +375,7 @@ test.describe("submitting to a request with the CLI", () => {
   }) => {
     // fidant submit says a choice needs a browser after 0.10.0, the newest release that calls the
     // form outdated (decision 0114).
-    needsCliAfter("0.11.0");
+    needsCliAfter("0.12.0");
     const file = makeFile(leaks, canary, 28);
     const from = makeName(leaks, canary, "Build");
     const label = makeLabel(leaks, canary, "Shirt size");
