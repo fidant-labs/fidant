@@ -62,6 +62,6 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-771",
-    why: "fidant request makes one-to-one requests only; the request page can also make a group request, which collects text submissions from anyone with the link (0108).",
+    why: "fidant request makes one-to-one requests only; the request page can also make a group request, which collects text, choice and file submissions from anyone with the link (0108, 0116).",
   },
 ];
