@@ -7,6 +7,7 @@ import {
   BundleSink,
   bundleOf,
   bundleSource,
+  isBundle,
   maxTextBundleBytes,
   readBundle,
 } from "./bundle.ts";
@@ -303,4 +304,11 @@ test("BundleSink.abort rejects a write waiting for the item sinks, and discards 
   resolve([late]);
   await new Promise((r) => setTimeout(r));
   assert.equal(late.aborted, true);
+});
+
+test("isBundle takes only a bundle's fixed name and type", () => {
+  assert.equal(isBundle({ name: BUNDLE_NAME, type: BUNDLE_TYPE }), true);
+  assert.equal(isBundle({ name: "a.pdf", type: BUNDLE_TYPE }), false);
+  assert.equal(isBundle({ name: BUNDLE_NAME, type: "application/pdf" }), false);
+  assert.equal(isBundle({ name: TEXT_NAME, type: TEXT_TYPE }), false);
 });

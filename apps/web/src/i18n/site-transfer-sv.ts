@@ -499,8 +499,6 @@ export const transfer: TransferText = {
       checkTitle: "Kontrollnumret är klart",
       checkBody: "Läs upp det för avsändaren.",
       offerTitle: "Redo när du är",
-      offerBody: (secret: boolean) =>
-        secret ? "En hemlighet väntar på dig." : "En fil väntar på dig.",
       sentBody: "Något väntar på dig.",
       saveTitle: "Välj var den ska sparas",
       saveBody: "Filen kommer när du har gjort det.",
@@ -792,7 +790,6 @@ export const transfer: TransferText = {
     unsendable: (name: string) =>
       `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
     offerTitle: "Du har fått en hemlighet",
-    show: "Visa",
     receivingTitle: "Öppnar hemligheten…",
     doneTitle: "Här är hemligheten",
     textLabel: "Hemligheten",
@@ -803,8 +800,6 @@ export const transfer: TransferText = {
       failed:
         "Det gick inte att kopiera. Markera hemligheten i rutan ovanför och kopiera den själv.",
     },
-    declinedTitle: "Du tackade nej till hemligheten",
-    showAgain: "Visa hemligheten igen",
   },
   traces,
 };

@@ -6,7 +6,6 @@ import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secr
 import {
   certificateProblem,
   endsGroup,
-  isBundle,
   keepsDeadPeer,
   keepsPart,
   peerLostProblem,
@@ -153,13 +152,6 @@ test("relayFromStart only after a grant, on this attempt or earlier on the page"
   assert.equal(relayFromStart({ turn: true, turnRestarts: 1, granted: false }), true);
   assert.equal(relayFromStart({ turn: true, turnRestarts: 0, granted: true }), true);
   assert.equal(relayFromStart({ turn: false, turnRestarts: 1, granted: true }), false);
-});
-
-test("isBundle takes only a bundle's fixed name and type", () => {
-  assert.equal(isBundle({ name: BUNDLE_NAME, type: BUNDLE_TYPE }), true);
-  assert.equal(isBundle({ name: "a.pdf", type: BUNDLE_TYPE }), false);
-  assert.equal(isBundle({ name: BUNDLE_NAME, type: "application/pdf" }), false);
-  assert.equal(isBundle({ name: TEXT_NAME, type: TEXT_TYPE }), false);
 });
 
 test("takesGroupOffer takes only a bundle no larger than its texts can be", () => {

@@ -15,6 +15,11 @@ import { isTextOffer, MAX_TEXT_BYTES, TEXT_TYPE } from "./text-secret.ts";
 
 export const BUNDLE_NAME = "bundle";
 export const BUNDLE_TYPE = "application/x-fidant-bundle";
+/** Whether an offer is a bundle: every transfer is one (decision 0112). */
+export function isBundle(offer: { name: string; type: string }): boolean {
+  return offer.name === BUNDLE_NAME && offer.type === BUNDLE_TYPE;
+}
+
 const MAX_MANIFEST_BYTES = 16 * 1024;
 
 export type BundleItem = {

@@ -42,14 +42,14 @@ export async function bundleHash(
 }
 
 /**
- * The offer's button that takes a file: Download for one sent plain, as released CLIs send it,
- * Receive for one sent as a bundle (0111), whose offer says what it is only after the click.
+ * The offer's button that takes a file: Receive, since every transfer is a bundle (0112), whose
+ * offer says what it is only after the click.
  */
 export const takeButton = (page: Page) =>
-  page.getByRole("button", { name: /^(Download|Receive)$/ });
+  page.getByRole("button", { name: "Receive", exact: true });
 
-/** The offer's button that shows a secret: Show for one sent plain, Receive for a sent bundle. */
-export const showButton = (page: Page) => page.getByRole("button", { name: /^(Show|Receive)$/ });
+/** The offer's button that shows a secret: Receive too, as for a file. */
+export const showButton = takeButton;
 
 /** The offer's heading for a file: plain, or a sent bundle's, which doesn't say what it holds. */
 export const FILE_OFFER = /^You've been sent (a file|something)$/;

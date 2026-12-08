@@ -1,5 +1,5 @@
 import type { RefuseReason } from "@fidant/protocol";
-import { BUNDLE_NAME, BUNDLE_TYPE, maxTextBundleBytes } from "@fidant/transfer/bundle";
+import { isBundle, maxTextBundleBytes } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
 import type { Messages } from "../i18n/site-en.ts";
@@ -124,11 +124,6 @@ export function keepsPart(attempt: {
  */
 export function certificateProblem(error: unknown): "browser" | "connect" {
   return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
-}
-
-/** Whether an offer is a bundle: every request answer is one (decision 0112 point 1). */
-export function isBundle(offer: { name: string; type: string }): boolean {
-  return offer.name === BUNDLE_NAME && offer.type === BUNDLE_TYPE;
 }
 
 /**

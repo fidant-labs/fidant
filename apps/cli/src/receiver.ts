@@ -29,7 +29,7 @@
 
 import type { JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
-import { BUNDLE_NAME, BUNDLE_TYPE, type BundleEntry, BundleSink } from "@fidant/transfer/bundle";
+import { type BundleEntry, BundleSink } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES } from "@fidant/transfer/link";
@@ -327,10 +327,6 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         return [made.sink];
       };
       const claim = (offer: FileOffer) => {
-        if (offer.name !== BUNDLE_NAME || offer.type !== BUNDLE_TYPE) {
-          // ponytail: until receiveFile refuses a plain offer itself (0112 point 2).
-          throw new ReceiveError("peer-outdated", "the sender sent a plain offer");
-        }
         // The accept: this attempt's sender is pinned (0107).
         pinned = a.senderKey;
         // Said once, for the sender whose file is saved, and for no one before.

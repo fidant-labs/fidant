@@ -22,15 +22,17 @@
 //
 // A lost connection keeps what arrived: the rejection carries a Resumable (the
 // META, the verifier with its running checksum, and the sink) if every frame so
-// far checked out and the last write to the sink finished, unless the offer is
-// a shared secret or the recipient said the safety numbers differ. Passed to
-// the next attempt, it continues only if that attempt's META is the same in
-// every field: then onOffer is skipped, ACCEPT carries the verifier's offset
-// and the sender sends only the rest, which END's checksum still covers with
-// the bytes kept.
+// far checked out and the last write to the sink finished, unless the
+// recipient said the safety numbers differ. Passed to the next attempt, it
+// continues only if that attempt's META is the same in every field: then
+// onOffer is skipped, ACCEPT carries the verifier's offset and the sender sends
+// only the rest, which END's checksum still covers with the bytes kept.
 // A different META discards it and the offer starts from zero. Any other ending
 // (a frame that does not decrypt, wrong order, too many bytes, a decline, a
 // differing check or checksum) aborts the sink, so no partial file is kept.
+//
+// Every transfer is a bundle (0112): a META that isn't one ends as
+// "peer-outdated" before onOffer, with neither ACCEPT nor DECLINE sent.
 //
 // With `check`, a file that arrived intact but fails it gets no RECEIPT, and
 // the receive rejects with "mismatch" (0109).
@@ -50,6 +52,7 @@
 // No DOM or UI here beyond the data channel API, so tests can drive it with a
 // fake channel. The file name only ever reaches onOffer or onResume.
 
+import { isBundle } from "./bundle.ts";
 import { sendWhenOpen, whenOpen } from "./channel-open.ts";
 import { encodeFields, type Field } from "./form.ts";
 import {
@@ -78,7 +81,6 @@ import {
   type FrameChannel,
   PROGRESS_INTERVAL_MS,
 } from "./send-file.ts";
-import { isTextOffer } from "./text-secret.ts";
 
 /** Where a received file goes while it arrives: the web client's sinks are in apps/web/src/lib/sink.ts. */
 export type Sink = {
@@ -165,7 +167,7 @@ export type ReceiveFailure =
   | "save"
   /** INIT named a newer frame version, so this page must reload. */
   | "outdated"
-  /** INIT named an older frame version, so the sender's page must reload. */
+  /** INIT named an older frame version, or META a plain transfer, so the sender's page must reload. */
   | "peer-outdated";
 
 /** Why receiveFile rejected. The message is the underlying error's. */
@@ -279,6 +281,10 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
       throw new Error("expected META");
     }
     const meta = decodeMeta(first.body);
+    // Every transfer is a bundle, so a plain offer comes from an older sender (0112 point 2).
+    if (!isBundle(meta)) {
+      throw new ReceiveError("peer-outdated", "the sender offered a plain transfer");
+    }
     const kept = part && sameMeta(part.meta, meta) ? part : undefined;
     if (part && !kept) {
       const replaced = part;
@@ -392,7 +398,6 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
     // A write still pending may yet fail and leave a hole the checksum can't show, so wait for it.
     if (
       part?.verifier.canContinue &&
-      !isTextOffer(part.meta) &&
       !saidDiffers &&
       failure.reason === "connection" &&
       (await lastWrite.then(

@@ -562,8 +562,6 @@ export const transfer = {
       checkTitle: "Safety number ready",
       checkBody: "Read it to the sender.",
       offerTitle: "Ready when you are",
-      offerBody: (secret: boolean): string =>
-        secret ? "A secret is waiting for you." : "A file is waiting for you.",
       sentBody: "Something is waiting for you.",
       saveTitle: "Choose where to save",
       saveBody: "The file arrives once you have.",
@@ -857,7 +855,6 @@ export const transfer = {
     unsendable: (name: string, channel?: string) =>
       `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
     offerTitle: "You've been sent a secret",
-    show: "Show",
     receivingTitle: "Opening the secret…",
     doneTitle: "Here's the secret",
     textLabel: "The secret",
@@ -867,8 +864,6 @@ export const transfer = {
       copied: "Copied",
       failed: "Couldn't copy. Select the secret in the box above and copy it yourself.",
     },
-    declinedTitle: "You declined the secret",
-    showAgain: "Show the secret again",
   },
   traces,
 };

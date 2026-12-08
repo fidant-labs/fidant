@@ -111,11 +111,11 @@
 //   makes a new connection with a new number. The recipient saying it
 //   differs discards any part a lost connection kept.
 // - When the data channel opens, receiveFile runs the transfer. The offer
-//   screen resolves its decision with a Sink (Download or Show) or undefined
-//   (Decline). Show always collects a text in memory, never in a save dialog.
-//   A file or a secret sent as a bundle (decision 0111) is offered as neither: Receive accepts it
-//   with a BundleSink, and its list of items, in the first CHUNK, picks the item's sink
-//   (openBundle). Until then the first write waits, and credit with it; the attempt's end
+//   screen resolves its decision with a Sink (Receive) or undefined (Decline).
+//   Every transfer is a bundle (decision 0112). A form of several fields or a
+//   group request takes it into memory and reads it once it has arrived;
+//   otherwise Receive accepts it with a BundleSink, and its list of items, in
+//   the first CHUNK, picks the item's sink (openBundle). Until then the first write waits, and credit with it; the attempt's end
 //   rejects that wait. A save dialog whose click activation lapsed, or that was closed, waits
 //   for Save or Stop, which ends the attempt as a failure. Decline gets a neutral title, and so
 //   does a problem that ends the attempt before the list arrives.
@@ -157,7 +157,13 @@
 
 import { type CodeResult, isLinkId, type JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
-import { type BundleEntry, type BundleItem, BundleSink, readBundle } from "@fidant/transfer/bundle";
+import {
+  type BundleEntry,
+  type BundleItem,
+  BundleSink,
+  isBundle,
+  readBundle,
+} from "@fidant/transfer/bundle";
 import { type Field, singleField } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES, parseRecipientLocation } from "@fidant/transfer/link";
@@ -216,7 +222,6 @@ import { askToNotify, notify, notifyPermission } from "../lib/notify.ts";
 import {
   certificateProblem,
   endsGroup,
-  isBundle,
   keepsDeadPeer,
   keepsPart,
   peerLostProblem,
@@ -254,7 +259,6 @@ import {
   PathLine,
   Problem,
   SwapLabel,
-  subHeading,
   TraceDrawer,
   useCopyNote,
 } from "../ui.tsx";
@@ -377,14 +381,14 @@ export type View =
       items?: BundleItem[];
     }
   /** `bundle`: a sent bundle declined before its list of items said whether it was a file or a secret. */
-  | { s: "declined"; text: boolean; bundle?: true }
+  | { s: "declined"; bundle?: true }
   | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
 
 type Attempt = {
   abort: AbortController;
   signaling: SignalingClient;
   peer?: Peer;
-  /** A request's sender offered something other than a bundle, so the offer was declined. */
+  /** A group request's sender offered a bundle larger than its texts can be, so the offer was declined. */
   mismatch?: boolean;
   /** A request's sender key for this attempt, which the recipient's first Receive pins. */
   senderKey?: string;
@@ -529,7 +533,7 @@ export function ReceivePage({
   shown: boolean;
   /** Wait for this request's sender instead of opening the link in the address bar. */
   request?: ReceiveRequest | undefined;
-  /** Keeps Download and Show off, as while a typed key fingerprint doesn't match. */
+  /** Keeps Receive off, as while a typed key fingerprint doesn't match. */
   holdFile?: boolean;
 }) {
   const { t, lang } = useI18n();
@@ -1472,13 +1476,6 @@ export function ReceivePage({
               resolve(new BlobSink());
               return;
             }
-            // ponytail: a plain answer is refused here until receiveFile refuses it as
-            // peer-outdated everywhere (decision 0112 point 2).
-            if (request && !isBundle(received)) {
-              attempt.mismatch = true;
-              resolve(undefined);
-              return;
-            }
             const offer = offerOf(received);
             attempt.decide = (sink) => {
               attempt.decide = undefined;
@@ -1520,10 +1517,7 @@ export function ReceivePage({
           } else if (attempt.mismatch) {
             finish({ s: "failed", problem: "mismatch" });
           } else if (result.type === "declined") {
-            finish(
-              { s: "declined", text: attempt.text, ...(offered?.bundle && { bundle: true }) },
-              true,
-            );
+            finish({ s: "declined", ...(offered?.bundle && { bundle: true }) }, true);
           } else if (result.type === "received" && offered && texts && request?.onSubmission) {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the page
             // stopped or the peer dropped meanwhile. After the last one the page doesn't park again.
@@ -1653,10 +1647,7 @@ export function ReceivePage({
       trace({ t: "received", secret: view.offer.text });
       notify((view.offer.text ? t.secret : t.receive).doneTitle, words.doneBody(view.offer.text));
     } else if (view.s === "offer") {
-      notify(
-        words.offerTitle,
-        view.offer.bundle ? words.sentBody : words.offerBody(view.offer.text),
-      );
+      notify(words.offerTitle, words.sentBody);
     } else if (view.s === "save") {
       notify(words.saveTitle, words.saveBody);
     } else if (view.s === "failed" || view.s === "refused") {
@@ -1674,45 +1665,6 @@ export function ReceivePage({
   const startAgain = () => {
     trace({ t: "new-transfer" });
     start();
-  };
-
-  const onAccept = () => {
-    const attempt = attemptRef.current;
-    if (view.s !== "offer" || !attempt?.decide || picking || holdFile) {
-      return;
-    }
-    // First thing in the click handler: the save dialog needs the user gesture.
-    const pending = createSink(view.offer.name);
-    setPicking(true);
-    pending.then(
-      (sink) => {
-        setPicking(false);
-        if (
-          attemptRef.current !== attempt ||
-          attempt.ended ||
-          attempt.abort.signal.aborted ||
-          !attempt.decide
-        ) {
-          void sink.abort();
-          return;
-        }
-        attempt.decide(sink);
-      },
-      (error: unknown) => {
-        setPicking(false);
-        // Cancelling the save dialog leaves the offer open.
-        if (
-          isPickerCancel(error) ||
-          attemptRef.current !== attempt ||
-          attempt.ended ||
-          attempt.abort.signal.aborted
-        ) {
-          return;
-        }
-        release(attempt);
-        setView({ s: "failed", problem: "create" });
-      },
-    );
   };
 
   const onDecline = () => attemptRef.current?.decide?.(undefined);
@@ -2034,37 +1986,15 @@ export function ReceivePage({
                 {view.s === "offer" && (
                   <div class="flex flex-col gap-3">
                     <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                      {offer.text ? (
-                        <Button
-                          type="button"
-                          size="lg"
-                          className="w-full sm:w-auto"
-                          onClick={onShow}
-                          disabled={holdFile}
-                        >
-                          <Icon name="eye" class="size-4" /> {t.secret.show}
-                        </Button>
-                      ) : memory || offer.bundle ? (
-                        <Button
-                          type="button"
-                          size="lg"
-                          className="w-full sm:w-auto"
-                          onClick={offer.bundle ? onReceive : onShow}
-                          disabled={holdFile}
-                        >
-                          <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="lg"
-                          className="w-full sm:w-auto"
-                          onClick={onAccept}
-                          disabled={picking || holdFile}
-                        >
-                          <Icon name="download" class="size-4" /> {t.receive.download}
-                        </Button>
-                      )}
+                      <Button
+                        type="button"
+                        size="lg"
+                        className="w-full sm:w-auto"
+                        onClick={memory ? onShow : onReceive}
+                        disabled={holdFile}
+                      >
+                        <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
+                      </Button>
                       <Button
                         type="button"
                         variant="ghost"
@@ -2076,13 +2006,11 @@ export function ReceivePage({
                         {t.receive.decline}
                       </Button>
                     </div>
-                    {!offer.text &&
-                      offer.size > BLOB_WARN_BYTES &&
-                      (memory || !canPickSaveFile()) && (
-                        <p class="m-0 text-muted-foreground">
-                          {memory ? t.receive.bundle.memoryWarning : t.receive.memoryWarning}
-                        </p>
-                      )}
+                    {offer.size > BLOB_WARN_BYTES && (memory || !canPickSaveFile()) && (
+                      <p class="m-0 text-muted-foreground">
+                        {memory ? t.receive.bundle.memoryWarning : t.receive.memoryWarning}
+                      </p>
+                    )}
                   </div>
                 )}
                 {view.s === "save" && (
@@ -2216,19 +2144,11 @@ export function ReceivePage({
       body = (
         <>
           <Heading class={headingClass}>
-            {view.bundle
-              ? t.receive.sent.declinedTitle
-              : view.text
-                ? t.secret.declinedTitle
-                : t.receive.declinedTitle}
+            {view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle}
           </Heading>
           <p class={lede}>{t.receive.declinedBody}</p>
           <Button type="button" size="lg" variant="outline" onClick={startAgain}>
-            {view.bundle
-              ? t.receive.sent.showAgain
-              : view.text
-                ? t.secret.showAgain
-                : t.receive.showAgain}
+            {view.bundle ? t.receive.sent.showAgain : t.receive.showAgain}
           </Button>
         </>
       );
@@ -2367,7 +2287,7 @@ function ReceiveBar({
       case "done":
         return [words.doneTitle, bar.checked];
       case "declined":
-        return [view.bundle ? t.receive.sent.declinedTitle : words.declinedTitle, undefined];
+        return [view.bundle ? t.receive.sent.declinedTitle : t.receive.declinedTitle, undefined];
       case "refused":
       case "failed":
         return [bar.stopped, undefined];
