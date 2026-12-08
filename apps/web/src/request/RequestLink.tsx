@@ -221,160 +221,169 @@ export function RequestLink({
   };
 
   const resultText = result === "empty" || checking ? "" : a.fingerprint.results[result];
-  // The send page's card (FID-775): the request's name, its link and Copy, and in it what the
-  // receive page shows, field by field, then the fingerprint field or the submissions.
+  // The send page's card (FID-775), as an item of step 3's list: the request's name, its link and
+  // Copy, and in it what the receive page shows, field by field, then the fingerprint field or the
+  // submissions.
   return (
-    <Card>
-      <CardContent className="flex flex-col">
-        <p
-          ref={nameRef}
-          class="m-0 text-[1.05rem] font-semibold wrap-anywhere"
-          translate={false}
-          aria-describedby={done ? `${id}-ended` : undefined}
-        >
-          {name}
-        </p>
-        <p class="mt-0.5 mb-0 text-[0.85rem] text-muted-foreground">
-          {group ? a.form.whoGroup : a.form.whoOne}
-        </p>
-        {!done && (
-          // Text, not a link: following it would leave this page and end the request.
-          <output
-            class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground select-all ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
-            aria-label={a.linkLabel}
+    <li class="min-w-0" aria-labelledby={`${id}-name`}>
+      <Card>
+        <CardContent className="flex flex-col">
+          <p
+            ref={nameRef}
+            id={`${id}-name`}
+            class="m-0 text-[1.05rem] font-semibold wrap-anywhere"
+            translate={false}
+            aria-describedby={done ? `${id}-ended` : undefined}
           >
-            {made ? made.url : a.making}
-          </output>
-        )}
-        {request && !ended && (
-          <ReceivePage
-            request={request}
-            holdFile={holdFile}
-            preview={receivePreview}
-            onStatus={setStatus}
-            shown={shown}
-          />
-        )}
-        {done && (
-          <p id={`${id}-ended`} class="mt-3 mb-0 text-[0.9rem] text-muted-foreground">
-            {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
+            {name}
           </p>
-        )}
-        {/* Copy at the card's lower right, as on the send page. */}
-        {!done && (
-          <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
-            <Button type="button" disabled={!made} onClick={() => made && copy(made.url)}>
-              <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
-            </Button>
-            <span
-              class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
-              role="status"
+          <p class="mt-0.5 mb-0 text-[0.85rem] text-muted-foreground">
+            {group ? a.form.whoGroup : a.form.whoOne}
+          </p>
+          {!done && (
+            // Text, not a link: following it would leave this page and end the request.
+            <output
+              class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground select-all ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+              aria-label={a.linkFor(name)}
             >
-              {note && a.copyNote[note]}
-            </span>
-          </div>
-        )}
-        {/* A group request has no fingerprint field (decision 0108). */}
-        {!group && (
-          <div class={`mt-6 ${field}`}>
-            <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
-            <Input
-              id={`${id}-fingerprint`}
-              name="fingerprint"
-              type="text"
-              autoComplete="off"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellcheck={false}
-              className="font-mono"
-              value={typed}
-              onInput={(event) => setTyped(event.currentTarget.value)}
-              aria-invalid={result === "no-match" ? "true" : "false"}
-              aria-describedby={`${id}-help ${id}-result`}
+              {made ? made.url : a.making}
+            </output>
+          )}
+          {request && !ended && (
+            <ReceivePage
+              request={request}
+              holdFile={holdFile}
+              preview={receivePreview}
+              onStatus={setStatus}
+              shown={shown}
             />
-            <p id={`${id}-help`} class={`m-0 ${caption}`}>
-              {a.fingerprint.help}
+          )}
+          {done && (
+            <p id={`${id}-ended`} class="mt-3 mb-0 text-[0.9rem] text-muted-foreground">
+              {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
             </p>
-            {/* Always there, so a screen reader announces each result as it changes. */}
-            <p
-              id={`${id}-result`}
-              class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? matchColor : "text-muted-foreground"}`}
-              aria-live="polite"
-            >
-              {resultText}
-            </p>
-          </div>
-        )}
-        {group && (
-          <section aria-labelledby={`${id}-submissions`} class="mt-6">
-            <h3 id={`${id}-submissions`} class={subHeading}>
-              {a.group.heading}
-            </h3>
-            <div class="flex flex-wrap items-center gap-3">
-              <p class="m-0" role="status">
-                {latest && (
-                  <span class="sr-only">{a.group.latest(latest.from || t.common.sender)} </span>
-                )}
-                {a.group.count(submissions.length, MAX_SUBMISSIONS)}
-              </p>
-              {!done && !confirming && (
-                <Button
-                  id={`${id}-stop`}
-                  type="button"
-                  variant="outline"
-                  onClick={() => confirm(true)}
-                >
-                  {a.group.stop}
-                </Button>
-              )}
+          )}
+          {/* Copy at the card's lower right, as on the send page. */}
+          {!done && (
+            <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
+              <Button
+                type="button"
+                disabled={!made}
+                aria-label={t.send.copyFor(name)}
+                onClick={() => made && copy(made.url)}
+              >
+                <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
+              </Button>
+              <span
+                class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
+                role="status"
+              >
+                {note && a.copyNote[note]}
+              </span>
             </div>
-            {!done && confirming && (
-              <fieldset class="m-0 mt-3 border-0 p-0">
-                <legend class="mb-3 p-0">{a.group.confirm}</legend>
-                <div class="flex flex-wrap items-center gap-3">
+          )}
+          {/* A group request has no fingerprint field (decision 0108). */}
+          {!group && (
+            <div class={`mt-6 ${field}`}>
+              <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
+              <Input
+                id={`${id}-fingerprint`}
+                name="fingerprint"
+                type="text"
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellcheck={false}
+                className="font-mono"
+                value={typed}
+                onInput={(event) => setTyped(event.currentTarget.value)}
+                aria-invalid={result === "no-match" ? "true" : "false"}
+                aria-describedby={`${id}-help ${id}-result`}
+              />
+              <p id={`${id}-help`} class={`m-0 ${caption}`}>
+                {a.fingerprint.help}
+              </p>
+              {/* Always there, so a screen reader announces each result as it changes. */}
+              <p
+                id={`${id}-result`}
+                class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? matchColor : "text-muted-foreground"}`}
+                aria-live="polite"
+              >
+                {resultText}
+              </p>
+            </div>
+          )}
+          {group && (
+            <section aria-labelledby={`${id}-submissions`} class="mt-6">
+              <h3 id={`${id}-submissions`} class={subHeading}>
+                {a.group.heading}
+              </h3>
+              <div class="flex flex-wrap items-center gap-3">
+                <p class="m-0" role="status">
+                  {latest && (
+                    <span class="sr-only">{a.group.latest(latest.from || t.common.sender)} </span>
+                  )}
+                  {a.group.count(submissions.length, MAX_SUBMISSIONS)}
+                </p>
+                {!done && !confirming && (
                   <Button
+                    id={`${id}-stop`}
                     type="button"
                     variant="outline"
-                    onClick={() => {
-                      setStopped(true);
-                      setConfirming(false);
-                    }}
+                    onClick={() => confirm(true)}
                   >
-                    {a.group.stopYes}
+                    {a.group.stop}
                   </Button>
-                  <Button id={`${id}-keep`} type="button" onClick={() => confirm(false)}>
-                    {a.group.keep}
-                  </Button>
-                </div>
-              </fieldset>
-            )}
-            {/* Plain text, never markup, and kept from the browser's translation service. */}
-            <ol
-              class="m-0 mt-4 flex list-none flex-col gap-4 p-0"
-              translate={false}
-              aria-labelledby={`${id}-submissions`}
-            >
-              {submissions.map((submission, i) => (
-                <li key={i} class="rounded-2xl border-2 border-border bg-card p-4">
-                  <p class="m-0 mb-2 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere">
-                    {t.receive.from(submission.from || t.common.sender)}
-                    <span aria-hidden="true"> · </span>
-                    {t.receive.notVerified}
-                  </p>
-                  <dl class="m-0 flex flex-col gap-2">
-                    {submission.texts.map((item, j) => (
-                      <div key={j}>
-                        <dt class="font-semibold wrap-anywhere">{item.label}</dt>
-                        <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{item.text}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
-      </CardContent>
-    </Card>
+                )}
+              </div>
+              {!done && confirming && (
+                <fieldset class="m-0 mt-3 border-0 p-0">
+                  <legend class="mb-3 p-0">{a.group.confirm}</legend>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setStopped(true);
+                        setConfirming(false);
+                      }}
+                    >
+                      {a.group.stopYes}
+                    </Button>
+                    <Button id={`${id}-keep`} type="button" onClick={() => confirm(false)}>
+                      {a.group.keep}
+                    </Button>
+                  </div>
+                </fieldset>
+              )}
+              {/* Plain text, never markup, and kept from the browser's translation service. */}
+              <ol
+                class="m-0 mt-4 flex list-none flex-col gap-4 p-0"
+                translate={false}
+                aria-labelledby={`${id}-submissions`}
+              >
+                {submissions.map((submission, i) => (
+                  <li key={i} class="rounded-2xl border-2 border-border bg-card p-4">
+                    <p class="m-0 mb-2 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere">
+                      {t.receive.from(submission.from || t.common.sender)}
+                      <span aria-hidden="true"> · </span>
+                      {t.receive.notVerified}
+                    </p>
+                    <dl class="m-0 flex flex-col gap-2">
+                      {submission.texts.map((item, j) => (
+                        <div key={j}>
+                          <dt class="font-semibold wrap-anywhere">{item.label}</dt>
+                          <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{item.text}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+        </CardContent>
+      </Card>
+    </li>
   );
 }

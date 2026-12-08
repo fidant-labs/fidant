@@ -599,7 +599,8 @@ export const transfer: TransferText = {
   request: {
     title: "Be om en fil",
     lede: "Gör en länk som ber någon om filer eller texter. Det de skickar går direkt från deras dator till den här fliken, krypterat hela vägen och utan att sparas på vägen. Ett skript kan skicka in med fidant submit.",
-    linkLabel: "Din förfrågningslänk",
+    linksHeading: "Dina förfrågningslänkar",
+    linkFor: (name: string) => `Förfrågningslänk för ${name}`,
     copy: "Kopiera länk",
     copyNote: {
       copied: "Kopierad",
@@ -642,7 +643,8 @@ export const transfer: TransferText = {
     },
     form: {
       heading: "Vad du ber om",
-      createHeading: "Skapa länken",
+      createHeading: "Skapa länkarna",
+      addLink: "Lägg till länk",
       name: "Namn",
       nameHint: "Bara du ser det, på den här sidan.",
       defaultName: (group: boolean, n: number) => `${group ? "Grupp" : "Person"} ${n}`,
@@ -668,6 +670,7 @@ export const transfer: TransferText = {
       groupNote:
         "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan ber bara om texter och har inget nyckelfingeravtryck att kontrollera.",
       groupFile: "En gruppförfrågan ber bara om texter. Ta bort filfälten för att skapa länken.",
+      groupLocked: "Formuläret ber om en fil, och en grupplänk ber bara om texter.",
     },
   },
   /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */

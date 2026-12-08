@@ -1,24 +1,24 @@
-// The Request a file page (decisions 0063 and 0074), in the send page's three steps (FID-775): it
-// builds the form, makes a request link for it, and shows the link's card (RequestLink), which
+// The Request a file page (decisions 0063, 0074 and 0111), in the send page's three steps (FID-775):
+// it builds one form, makes request links for it, and shows each link's card (RequestLink), which
 // waits on it for a sender.
 //
 // - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Step 2 picks
-//   who submits and a name that never leaves the page (Person n or Group n when left empty); its
-//   Continue locks both and adds the link's card in step 3, which makes the request (keys, link and
-//   pin: RequestLink). The request lives only in this tab's memory, so closing or reloading the tab
-//   ends it, and the page asks before the tab goes while the link is not done: unused, or a group's
-//   still collecting.
-// - Once the link is done, this page offers a new request, with new keys, a new link and a new
-//   card.
+//   who submits and a name that never leaves the page (Person n or Group n when left empty, the
+//   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
+//   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
+//   Each request lives only in this tab's memory, so closing or reloading the tab ends it, and the
+//   page asks before the tab goes while any link is not done: unused, or a group's still
+//   collecting.
+// - Once every link is done, this page offers a new request, with an empty form and no links.
 
-import type { Field, Form } from "@fidant/transfer/form";
+import type { Field } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
-import type { TransferStatus } from "../lib/favicon.ts";
+import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { field, glideTo, lede, Page, Problem } from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
@@ -49,6 +49,8 @@ export type RequestPreview = ReceivePreview & {
   /** The fingerprint typed into the field, and the current sender's. */
   typed?: string;
   sender?: string;
+  /** How many links of the same kind, each in this state; 1 when left out. */
+  links?: number;
 };
 
 /** A request link on the page: its card's key, its name and who submits. */
@@ -60,33 +62,34 @@ export function RequestPage({
   preview,
 }: {
   /**
-   * "active" from the moment the page holds a request until its file or text has arrived, waiting
-   * included, since closing the tab loses the request; "done" once it has arrived.
+   * "active" from the moment the page holds a request until every link's file or text has
+   * arrived, or a group's collecting ended, waiting included, since closing the tab loses the
+   * requests; "done" once every link is done.
    */
   onStatus(status: TransferStatus): void;
   /** False while another page is showing and this one is kept hidden. */
   shown: boolean;
-  /** The page's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
+  /** The page's state under example links that make no request. Only the dev panel (src/dev) passes it. */
   preview?: RequestPreview | undefined;
 }) {
   const { t } = useI18n();
   const a = t.request;
   const id = useId();
-  // Counts requests, so a new one remounts the form and the link's card.
+  // Counts start-overs, so a new one remounts the form.
   const [count, setCount] = useState(0);
-  // The form, from step 2's Continue on; the link's card makes the request.
-  const [form, setForm] = useState<Form | undefined>(undefined);
+  // The form's fields, from the first Add link on; each link's card makes its own request.
+  const [form, setForm] = useState<Field[] | undefined>(undefined);
   // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
   const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
   const [continued, setContinued] = useState(false);
   const [pick, setPick] = useState(false);
-  // The request's name, only ever on this page; left empty, it is the placeholder: the next
-  // Person n or Group n, counted per kind over this tab's requests.
+  // The next link's name, only ever on this page; left empty, it is the placeholder: the next
+  // Person n or Group n, counted per kind over this tab's links, skipping names in use.
   const [name, setName] = useState("");
+  const [nameError, setNameError] = useState<"" | "taken">("");
   const madeCount = useRef({ person: 0, group: 0 });
-  const defaultName = (group: boolean) =>
-    a.form.defaultName(group, madeCount.current[group ? "group" : "person"] + 1);
-  const [link, setLink] = useState<Link | undefined>(undefined);
+  const [links, setLinks] = useState<Link[]>([]);
+  const nextKey = useRef(0);
   // Each card's status, by its key.
   const [statuses, setStatuses] = useState<Record<number, TransferStatus>>({});
   const report = useCallback(
@@ -95,9 +98,20 @@ export function RequestPage({
   );
   const [blocked, setBlocked] = useState(false);
   const block = useCallback(() => setBlocked(true), []);
-  const linkHeading = useRef<HTMLHeadingElement>(null);
+  // Screen readers hear it when the first link's card appears, since focus stays in step 2.
+  const [cue, setCue] = useState(false);
+  const linksHeading = useRef<HTMLHeadingElement>(null);
   const createHeading = useRef<HTMLHeadingElement>(null);
   const formHeading = useRef<HTMLHeadingElement>(null);
+
+  const names = links.map((link) => link.name);
+  const nextNumber = (group: boolean) => {
+    let n = madeCount.current[group ? "group" : "person"] + 1;
+    while (names.includes(a.form.defaultName(group, n))) {
+      n++;
+    }
+    return n;
+  };
 
   // Never during prerender, where effects don't run.
   useEffect(() => {
@@ -113,26 +127,66 @@ export function RequestPage({
     }
     const fields = preview.fields ?? PREVIEW_FIELDS;
     const group = preview.group ?? false;
-    setForm(preview.building ? undefined : { fields, group });
+    setForm(preview.building ? undefined : fields);
     setContinued(preview.building?.continued ?? !preview.building);
     setPick(preview.building?.group ?? group);
-    setLink(preview.building ? undefined : { key: count, name: defaultName(group), group });
+    setLinks(
+      preview.building
+        ? []
+        : Array.from({ length: preview.links ?? 1 }, (_, i) => ({
+            key: i,
+            name: a.form.defaultName(group, i + 1),
+            group,
+          })),
+    );
   }, [preview]);
 
-  const create = (fields: Field[], group: boolean) => {
-    const named = name.trim() || defaultName(group);
-    madeCount.current[group ? "group" : "person"]++;
-    setForm({ fields, group });
-    setLink({ key: count, name: named, group });
+  // Why Add link is off, or "": the draft's reason until the form is locked, then only that the
+  // locked form has a file field, which a group link can't ask for.
+  const addWhy = form
+    ? pick && form.some((f) => f.kind === "file")
+      ? "groupLocked"
+      : ""
+    : draft.why;
+
+  const onAdd = (event: Event) => {
+    event.preventDefault();
+    if (addWhy) {
+      return;
+    }
+    const input = document.getElementById(`${id}-name`) as HTMLInputElement | null;
+    const n = nextNumber(pick);
+    const named = name.trim() || a.form.defaultName(pick, n);
+    if (names.includes(named)) {
+      setNameError("taken");
+      input?.focus();
+      return;
+    }
+    madeCount.current[pick ? "group" : "person"] = n;
+    setNameError("");
+    setForm(form ?? draft.fields);
+    setLinks((list) => [...list, { key: nextKey.current++, name: named, group: pick }]);
+    setName("");
+    // Focus stays for the next name, as on the send page.
+    input?.focus();
+    if (links.length === 0) {
+      setCue(true);
+    }
   };
 
-  // The link is done once its file or text has arrived, or a group's collecting ended.
-  const done = link !== undefined && statuses[link.key] === "done";
-  // Closing or reloading the tab ends the request, so ask first until it is done. The receive
-  // page asks too while it waits or receives; this also covers its problem views, from which the
-  // same request can still wait again.
-  const holds = link !== undefined && !done && !preview;
-  useEffect(() => onStatus(done ? "done" : holds ? "active" : "idle"), [onStatus, done, holds]);
+  const open = links.filter((link) => statuses[link.key] !== "done");
+  const allDone = links.length > 0 && open.length === 0;
+  useEffect(
+    () =>
+      onStatus(
+        overallStatus(links.map((link) => statuses[link.key] ?? (preview ? "idle" : "active"))),
+      ),
+    [onStatus, links, statuses],
+  );
+  // Closing or reloading the tab ends every request, so ask first while any link is not done. The
+  // receive page asks too while it waits or receives; this also covers its problem views, from
+  // which the same request can still wait again.
+  const holds = open.length > 0 && !preview;
   useEffect(() => {
     if (!holds) {
       return;
@@ -147,22 +201,28 @@ export function RequestPage({
     setContinued(false);
     setPick(false);
     setName("");
-    setLink(undefined);
+    setNameError("");
+    setLinks([]);
     setStatuses({});
+    setCue(false);
     setCount((n) => n + 1);
   };
-  // The button that was pressed is gone: step 2's Continue, which adds the link, moves focus to
-  // step 3's heading and glides there, and Request another file to the new form's.
+  // Request another file is gone once pressed: focus moves to the new form's heading.
   useEffect(() => {
-    const heading = link ? linkHeading.current : count > 0 ? formHeading.current : null;
-    if (heading && !preview) {
-      if (link && heading.parentElement) {
-        glideTo(heading.parentElement);
-      }
+    const heading = formHeading.current;
+    if (count > 0 && heading && !preview) {
       heading.tabIndex = -1;
-      heading.focus({ preventScroll: link !== undefined });
+      heading.focus();
     }
-  }, [link, count]);
+  }, [count]);
+  // Each Continue glides to the next step and moves focus to its heading.
+  const goTo = (heading: HTMLHeadingElement | null) => {
+    if (heading) {
+      glideTo(heading.parentElement ?? heading);
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  };
 
   if (blocked) {
     const problem = t.receive.problems.browser;
@@ -175,8 +235,8 @@ export function RequestPage({
 
   // Step 1's Continue looks at the fields alone: a group's file fields are step 2's to refuse.
   const fieldsWhy = draft.why === "groupFile" ? "" : draft.why;
-  // The send page's three steps (FID-775): what to ask for, create the link, then the link's card,
-  // which holds what arrives on it.
+  // The send page's three steps (FID-775): what to ask for, create the links, then the links'
+  // cards, which hold what arrives on each.
   const step = (n: number) => t.send.step(n, 3);
   return (
     <Page tall>
@@ -191,132 +251,145 @@ export function RequestPage({
         </h2>
         <FormBuilder
           key={count}
-          locked={form}
+          locked={form && { fields: form, group: pick }}
           group={pick}
           onChange={setDraft}
           preview={preview?.building}
         />
-        {
-          <>
-            <Button
-              type="button"
-              size="lg"
-              className="mt-6"
-              disabled={fieldsWhy !== "" || form !== undefined}
-              aria-describedby={fieldsWhy && !form ? `${id}-why` : undefined}
-              onClick={() => {
-                setContinued(true);
-                // The frame comes after the render that adds step 2.
-                requestAnimationFrame(() => {
-                  const heading = createHeading.current;
-                  if (heading) {
-                    glideTo(heading.parentElement ?? heading);
-                    heading.tabIndex = -1;
-                    heading.focus({ preventScroll: true });
-                  }
-                });
-              }}
-            >
-              {t.send.continue}
-            </Button>
-            {/* Always there, so a screen reader announces why Continue is off. */}
-            <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
-              {!form && fieldsWhy && a.form[fieldsWhy]}
-            </p>
-          </>
-        }
+        <Button
+          type="button"
+          size="lg"
+          className="mt-6"
+          disabled={fieldsWhy !== "" || form !== undefined}
+          aria-describedby={fieldsWhy && !form ? `${id}-why` : undefined}
+          onClick={() => {
+            setContinued(true);
+            // The frame comes after the render that adds step 2.
+            requestAnimationFrame(() => goTo(createHeading.current));
+          }}
+        >
+          {t.send.continue}
+        </Button>
+        {/* Always there, so a screen reader announces why Continue is off. */}
+        <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+          {!form && fieldsWhy && a.form[fieldsWhy]}
+        </p>
       </section>
       {continued && (
-        // Step 2 keeps its look once the link is made, with every control off (FID-775).
-        <section class={`${stepSection} ${form ? "" : lastStep}`} aria-labelledby={`${id}-create`}>
+        <section
+          class={`${stepSection} ${links.length > 0 ? "" : lastStep}`}
+          aria-labelledby={`${id}-create`}
+        >
           <p class={stepLabel}>{step(2)}</p>
           <h2 ref={createHeading} id={`${id}-create`} class={stepHeading}>
             {a.form.createHeading}
           </h2>
-          <fieldset class="m-0 mt-4 border-0 p-0">
-            <legend class="mb-1 p-0 font-semibold">{a.form.who}</legend>
-            <div class="flex flex-wrap gap-x-6">
-              {([false, true] as const).map((value) => (
-                <label key={String(value)} class="flex items-center gap-2 py-2">
-                  <input
-                    type="radio"
-                    name={`${id}-who`}
-                    class="size-4 accent-primary"
-                    checked={pick === value}
-                    disabled={form !== undefined}
-                    onChange={() => setPick(value)}
-                  />
-                  {value ? a.form.whoGroup : a.form.whoOne}
-                </label>
-              ))}
+          <form class="m-0" onSubmit={onAdd} noValidate>
+            <fieldset class="m-0 mt-4 border-0 p-0">
+              <legend class="mb-1 p-0 font-semibold">{a.form.who}</legend>
+              <div class="flex flex-wrap gap-x-6">
+                {([false, true] as const).map((value) => (
+                  <label key={String(value)} class="flex items-center gap-2 py-2">
+                    <input
+                      type="radio"
+                      name={`${id}-who`}
+                      class="size-4 accent-primary"
+                      checked={pick === value}
+                      onChange={() => setPick(value)}
+                    />
+                    {value ? a.form.whoGroup : a.form.whoOne}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
+            <div class={`mt-6 ${field}`}>
+              <Label htmlFor={`${id}-name`}>
+                {a.form.name}{" "}
+                <span class="font-normal text-muted-foreground">{t.send.optional}</span>
+              </Label>
+              <Input
+                id={`${id}-name`}
+                type="text"
+                autoComplete="off"
+                maxLength={100}
+                placeholder={a.form.defaultName(pick, nextNumber(pick))}
+                value={name}
+                onInput={(event) => {
+                  setName(event.currentTarget.value);
+                  setNameError("");
+                }}
+                aria-invalid={nameError ? "true" : "false"}
+                aria-describedby={`${nameError ? `${id}-name-error ` : ""}${id}-name-hint`}
+              />
+              {nameError && (
+                <p id={`${id}-name-error`} class="m-0 text-destructive">
+                  {t.send.nameError[nameError]}
+                </p>
+              )}
+              <p id={`${id}-name-hint`} class={`m-0 ${caption}`}>
+                {a.form.nameHint}
+              </p>
             </div>
-          </fieldset>
-          {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
-          <div class={`mt-6 ${field}`}>
-            <Label htmlFor={`${id}-name`}>
-              {a.form.name} <span class="font-normal text-muted-foreground">{t.send.optional}</span>
-            </Label>
-            <Input
-              id={`${id}-name`}
-              type="text"
-              autoComplete="off"
-              maxLength={100}
-              placeholder={defaultName(pick)}
-              value={form ? (link?.name ?? name) : name}
-              disabled={form !== undefined}
-              onInput={(event) => setName(event.currentTarget.value)}
-              aria-describedby={`${id}-name-hint`}
-            />
-            <p id={`${id}-name-hint`} class={`m-0 ${caption}`}>
-              {a.form.nameHint}
+            <Button
+              type="submit"
+              className="mt-6"
+              disabled={addWhy !== ""}
+              aria-describedby={addWhy ? `${id}-create-why` : undefined}
+            >
+              {a.form.addLink}
+            </Button>
+            {/* Always there, so a screen reader announces why Add link turned off, as when A group is picked with a file field in the form. */}
+            <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+              {addWhy && a.form[addWhy]}
             </p>
-          </div>
+          </form>
           <Button
             type="button"
             size="lg"
             className="mt-6"
-            disabled={draft.why !== "" || form !== undefined}
-            aria-describedby={draft.why && !form ? `${id}-create-why` : undefined}
-            onClick={() => draft.why === "" && create(draft.fields, pick)}
+            disabled={links.length === 0}
+            onClick={() => goTo(linksHeading.current)}
           >
             {t.send.continue}
           </Button>
-          {/* Always there, so a screen reader announces why step 2's Continue turned off, as when A group is picked with a file field in the form. */}
-          <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
-            {!form && draft.why && a.form[draft.why]}
-          </p>
         </section>
       )}
-      {form && link && (
-        <section class={`${stepSection} ${lastStep}`} aria-labelledby={`${id}-link`}>
+      {links.length > 0 && form && (
+        <section class={`${stepSection} ${lastStep}`} aria-labelledby={`${id}-links`}>
           <p class={stepLabel}>{step(3)}</p>
-          <h2 ref={linkHeading} id={`${id}-link`} class={stepHeading}>
-            {a.linkLabel}
+          <h2 ref={linksHeading} id={`${id}-links`} class={stepHeading}>
+            {a.linksHeading}
           </h2>
-          <ul class="m-0 mt-4 list-none p-0">
-            <li class="min-w-0">
+          <ul class="m-0 mt-4 grid list-none gap-3 p-0" aria-labelledby={`${id}-links`}>
+            {links.map((link) => (
               <RequestLink
                 key={link.key}
                 linkKey={link.key}
                 name={link.name}
                 group={link.group}
-                fields={form.fields}
+                fields={form}
                 shown={shown}
                 preview={preview}
                 onStatus={report}
                 onBlocked={block}
               />
-            </li>
+            ))}
           </ul>
-          {done ? (
+          {allDone ? (
             <Button type="button" className="mt-4" onClick={askAgain}>
-              {link.group ? a.group.again : a.askAgain}
+              {links.every((link) => link.group) ? a.group.again : a.askAgain}
             </Button>
           ) : (
-            <p class={`mt-3 mb-0 ${caption}`}>{link.group ? a.group.keepOpen : a.keepOpen}</p>
+            <p class={`mt-3 mb-0 ${caption}`}>
+              {open.some((link) => !link.group) ? a.keepOpen : a.group.keepOpen}
+            </p>
           )}
         </section>
       )}
+      <p class="sr-only" role="status">
+        {cue && links.length > 0 && `${step(3)}: ${a.linksHeading}`}
+      </p>
     </Page>
   );
 }

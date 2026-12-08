@@ -192,7 +192,7 @@ const receive = (group: string, name: string, preview: ReceivePreview): DevState
 /** The Request a file page's steps, which head its states in the panel. */
 const STEPS = {
   1: "Step 1 · What to ask for",
-  2: "Step 2 · Create the link",
+  2: "Step 2 · Create the links",
   3: "Step 3 · Waiting",
   4: "Step 3 · Received",
 } as const;
@@ -583,11 +583,12 @@ export const STATES: readonly DevState[] = [
       })),
     },
   }),
-  ask(2, "Create the link", { building: { fields: SEVERAL, continued: true } }),
+  ask(2, "Create the links", { building: { fields: SEVERAL, continued: true } }),
   ask(2, "Group with a file field", {
     building: { fields: SEVERAL, continued: true, group: true },
   }),
   ask(3, "Waiting for a sender", { view: WAITING }),
+  ask(3, "Two links", { view: WAITING, links: 2 }),
   ask(3, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
   ask(3, "Fingerprint, part of it", {
     view: WAITING,

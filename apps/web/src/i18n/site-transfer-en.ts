@@ -655,7 +655,10 @@ export const transfer = {
   request: {
     title: "Request a file",
     lede: "Make a link that asks someone for files or texts. What they send comes straight from their computer to this tab, encrypted the whole way and never stored along the way. A script can submit with fidant submit.",
-    linkLabel: "Your request link",
+    /** Step 3's heading: the cards of the links made in step 2 (decision 0111). */
+    linksHeading: "Your request links",
+    /** A card's link, by the link's name. */
+    linkFor: (name: string) => `Request link for ${name}`,
     copy: "Copy link",
     copyNote: {
       copied: "Copied",
@@ -698,8 +701,9 @@ export const transfer = {
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
-      /** Step 2's heading: who submits, the name, and Continue, which makes the link. */
-      createHeading: "Create the link",
+      /** Step 2's heading: who submits and the name of each link, which Add link makes (decision 0111). */
+      createHeading: "Create the links",
+      addLink: "Add link",
       /** The request's name, which stays on this page (FID-775). */
       name: "Name",
       nameHint: "Only you see it, on this page.",
@@ -730,6 +734,8 @@ export const transfer = {
       groupNote:
         "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request asks for texts only, and has no key fingerprint to check.",
       groupFile: "A group request asks for texts only. Remove the file fields to create the link.",
+      /** Once the first link locked a form that has a file field, A group can't follow it. */
+      groupLocked: "This form asks for a file, and a group link asks for texts only.",
     },
   },
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
