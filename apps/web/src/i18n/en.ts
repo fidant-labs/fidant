@@ -734,7 +734,7 @@ export const en = {
             id: "group",
             heading: "Collect from a group",
             body: [
-              "To collect from many people with one link, such as a lunch order or signed forms from a class, pick A group under Who submits before you press Add link. A group request takes up to 32 MiB of files from each submission and keeps them in the tab until you press Download.",
+              "To collect from many people with one link, such as a lunch order or signed forms from a class, pick A group under Who submits before you press Add link. A group request takes up to 32 MiB of files from each submission and keeps them only in the tab: nothing reaches your disk until you press Download.",
               "Anyone with the link can submit, as often as they like. The page takes each submission without your click and lists it with the sender's name, which isn't verified. There is no key fingerprint to check.",
               "Keep the tab open while you collect. The request ends, and the link stops working, when you press Stop collecting, when it has 100 submissions or when you close the tab.",
             ],

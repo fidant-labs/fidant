@@ -10,7 +10,7 @@ export const MAX_SUBMISSIONS = 100;
 export const MAX_GROUP_LINK_BYTES = BLOB_WARN_BYTES;
 
 /** The bytes of files a submission holds in memory. Its texts are small enough to leave out. */
-export function filesBytes(submission: Submission): number {
+function filesBytes(submission: Submission): number {
   return submission.items.reduce((sum, item) => sum + ("blob" in item ? item.size : 0), 0);
 }
 
