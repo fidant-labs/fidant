@@ -227,12 +227,15 @@ export const FORM_CHANGED =
 
 /**
  * Why a request's form can't be answered with what this run sends (`text`: a secret), or
- * undefined when it can: one field of the matching kind (0107). FID-760 fills several.
+ * undefined when it can: one file or text field of the matching kind (0107). FID-760 fills several.
  */
 export function formProblem(fields: readonly Field[], text: boolean): string | undefined {
   const field = singleField(fields);
   if (!field) {
     return `This request asks for ${fields.length} fields (${fields.map((f) => f.kind).join(", ")}), and the CLI fills only a request for one. Open the request link in a browser to submit.`;
+  }
+  if (field.kind === "choice") {
+    return "This request asks for a pick from a list, which the CLI can't make yet, so open the request link in a browser.";
   }
   if (field.kind === "text" && !text) {
     return "This request asks for a text, not a file. Run fidant submit with --secret, or open the request link in a browser.";

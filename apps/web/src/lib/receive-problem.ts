@@ -144,7 +144,7 @@ export function answersForm(
   return (
     field !== undefined &&
     offer.type !== BUNDLE_TYPE &&
-    (field.kind === "text") === isTextOffer(offer)
+    (field.kind !== "file") === isTextOffer(offer)
   );
 }
 

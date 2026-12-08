@@ -8,7 +8,6 @@
 
 import {
   type Field,
-  type FieldKind,
   type Form,
   isLabel,
   MAX_FIELDS,
@@ -58,7 +57,7 @@ export function FormBuilder({
   const a = t.request.form;
   const id = useId();
   const [items, setItems] = useState<
-    { key: number; kind: FieldKind; label: string; touched: boolean }[]
+    { key: number; kind: "file" | "text"; label: string; touched: boolean }[]
   >([]);
   // Each field keeps its key, and the element IDs made from it, when the fields move.
   const nextKey = useRef(0);
@@ -70,7 +69,19 @@ export function FormBuilder({
   useEffect(() => {
     if (preview) {
       setItems(
-        preview.fields.map((f) => ({ key: nextKey.current++, ...f, touched: !!preview.touched })),
+        // ponytail: the builder makes no choice fields yet (FID-749's builder commit adds them).
+        preview.fields.flatMap((f) =>
+          f.kind === "choice"
+            ? []
+            : [
+                {
+                  key: nextKey.current++,
+                  kind: f.kind,
+                  label: f.label,
+                  touched: !!preview.touched,
+                },
+              ],
+        ),
       );
     }
   }, [preview]);
@@ -106,7 +117,7 @@ export function FormBuilder({
       ? locked.fields.map((f, i) => ({ key: -1 - i, ...f, touched: false }))
       : items;
   const full = items.length >= MAX_FIELDS;
-  const add = (kind: FieldKind) => {
+  const add = (kind: "file" | "text") => {
     const key = nextKey.current++;
     focusNext.current = `${id}-label-${key}`;
     setItems((list) =>

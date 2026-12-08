@@ -4,18 +4,26 @@
 // FORM body: exactly FORM_PADDED_BYTES bytes, META's layout (padJson): the
 // JSON's byte length as a u16 big-endian, the UTF-8 JSON
 // {"group": boolean, "fields": [[kind, label], ...]}, then zeros, so frame sizes
-// show nothing of the labels, their number or the kind of request. A group
-// request (docs/decisions/0108-group-requests.md) takes text fields only.
+// show nothing of the labels, their number or the kind of request. A choice
+// field is ["choice", label, multi, [option, ...]] (0114). A group request
+// (docs/decisions/0108-group-requests.md) takes no file fields.
 
 import { FORM_PADDED_BYTES, hasForbiddenCharacters, padJson, unpadJson } from "./frames.ts";
 
-const FIELD_KINDS = ["file", "text"] as const;
+const FIELD_KINDS = ["file", "text", "choice"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
-export type Field = { kind: FieldKind; label: string };
+/** A choice field's answer is a text: the picked options, one per line, in the field's order (0114). */
+export type Field =
+  | { kind: "file" | "text"; label: string }
+  | { kind: "choice"; label: string; multi: boolean; options: string[] };
 
-/** The worst form, 10 labels of MAX_LABEL_LENGTH 3-byte characters, fits FORM_PADDED_BYTES (0109). */
+/**
+ * The worst form of file and text fields, 10 labels of MAX_LABEL_LENGTH 3-byte characters, fits
+ * FORM_PADDED_BYTES (0109). Options can overflow it, so a form with choices is checked with formFits.
+ */
 export const MAX_FIELDS = 10;
 export const MAX_LABEL_LENGTH = 60;
+export const MAX_OPTIONS = 50;
 
 /** A form with a field kind this release doesn't know: the page needs a reload, the CLI an upgrade. */
 export class UnknownFieldKindError extends Error {
@@ -42,12 +50,32 @@ function isKind(kind: string): kind is FieldKind {
   return (FIELD_KINDS as readonly string[]).includes(kind);
 }
 
+/** Whether a choice may offer `options`: 1 to MAX_OPTIONS labels, no two alike. */
+function validOptions(options: readonly unknown[]): options is string[] {
+  return (
+    options.length > 0 &&
+    options.length <= MAX_OPTIONS &&
+    options.every((o) => typeof o === "string" && isLabel(o)) &&
+    new Set(options).size === options.length
+  );
+}
+
 function validFields(fields: readonly Field[]): boolean {
   return (
     fields.length > 0 &&
     fields.length <= MAX_FIELDS &&
-    fields.every((f) => isKind(f.kind) && isLabel(f.label))
+    fields.every(
+      (f) =>
+        isKind(f.kind) &&
+        isLabel(f.label) &&
+        (f.kind !== "choice" || (typeof f.multi === "boolean" && validOptions(f.options))),
+    )
   );
+}
+
+/** A field as FORM carries it. */
+function tuple(f: Field): unknown[] {
+  return f.kind === "choice" ? [f.kind, f.label, f.multi, f.options] : [f.kind, f.label];
 }
 
 /** A decoded FORM: the fields, and whether anyone with the link may submit, as often as they like (0108). */
@@ -55,14 +83,24 @@ export type Form = { fields: Field[]; group: boolean };
 
 /** Encodes a FORM body. Throws if a field is invalid, a group asks for a file, or the form doesn't fit. */
 export function encodeFields(fields: readonly Field[], group = false): Uint8Array<ArrayBuffer> {
-  if (!validFields(fields) || (group && fields.some((f) => f.kind !== "text"))) {
+  if (!validFields(fields) || (group && fields.some((f) => f.kind === "file"))) {
     throw new Error("invalid form");
   }
-  const body = padJson({ group, fields: fields.map((f) => [f.kind, f.label]) }, FORM_PADDED_BYTES);
+  const body = padJson({ group, fields: fields.map(tuple) }, FORM_PADDED_BYTES);
   if (!body) {
     throw new Error("form does not fit in the FORM frame");
   }
   return body;
+}
+
+/** Whether encodeFields takes the form: every field valid, and all of it within FORM_PADDED_BYTES. */
+export function formFits(fields: readonly Field[], group = false): boolean {
+  try {
+    encodeFields(fields, group);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -91,13 +129,27 @@ export function decodeFields(body: Uint8Array): Form {
   }
   const fields: Field[] = [];
   for (const entry of entries) {
-    const [kind, label] = entry;
-    if (entry.length !== 2 || typeof label !== "string" || !isLabel(label)) {
+    const [kind, label, multi, options] = entry;
+    if (typeof label !== "string" || !isLabel(label)) {
       throw new Error("invalid form");
     }
-    fields.push({ kind: kind as FieldKind, label });
+    if (kind === "choice") {
+      if (
+        entry.length !== 4 ||
+        typeof multi !== "boolean" ||
+        !Array.isArray(options) ||
+        !validOptions(options)
+      ) {
+        throw new Error("invalid form");
+      }
+      fields.push({ kind, label, multi, options });
+    } else if (entry.length === 2) {
+      fields.push({ kind: kind as "file" | "text", label });
+    } else {
+      throw new Error("invalid form");
+    }
   }
-  if (group && fields.some((f) => f.kind !== "text")) {
+  if (group && fields.some((f) => f.kind === "file")) {
     throw new Error("invalid form");
   }
   return { fields, group };
@@ -110,7 +162,17 @@ export function singleField(fields: readonly Field[]): Field | undefined {
 
 /** Whether two forms ask for the same fields in the same order. */
 export function sameFields(a: readonly Field[], b: readonly Field[]): boolean {
+  return JSON.stringify(a.map(tuple)) === JSON.stringify(b.map(tuple));
+}
+
+/**
+ * Whether `text` answers a choice field: its options, one per line, each at most once and in the
+ * field's order, exactly one line for a single pick and at least one for several (0114).
+ */
+export function isChoiceAnswer(field: Field & { kind: "choice" }, text: string): boolean {
+  const picks = text.split("\n").map((line) => field.options.indexOf(line));
   return (
-    a.length === b.length && a.every((f, i) => f.kind === b[i]?.kind && f.label === b[i]?.label)
+    (field.multi || picks.length === 1) &&
+    picks.every((at, i) => at >= 0 && (i === 0 || at > (picks[i - 1] as number)))
   );
 }

@@ -2139,7 +2139,7 @@ export function ReceivePage({
                     {view.items.map((item, i) => (
                       <section key={i} class="flex flex-col gap-2 border-t border-border pt-4">
                         <h3 class="m-0 text-base font-semibold wrap-anywhere">{item.label}</h3>
-                        {item.kind === "text" ? (
+                        {item.kind !== "file" ? (
                           <ShownText
                             blob={item.blob}
                             label={item.label}

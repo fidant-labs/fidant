@@ -200,9 +200,13 @@ export function SendPage({
   const submittedRef = useRef(false);
   // Resolved by Submit; every attempt gets the same answer, built and hashed once, so a drop resumes.
   const answerRef = useRef(answer());
-  const asked = form && singleField(form);
+  // ponytail: this page can't fill a choice field yet (FID-749), so a form with one shows as
+  // outdated and sends nothing.
+  const fillable = form?.every((f) => f.kind !== "choice") ? form : undefined;
+  const asked = fillable && singleField(fillable);
   // A form of several fields, filled with FormFill and sent as one bundle (decision 0109).
-  const several = form && form.length > 1 && form.length <= MAX_FIELDS ? form : undefined;
+  const several =
+    fillable && fillable.length > 1 && fillable.length <= MAX_FIELDS ? fillable : undefined;
   // The secret box shows: the item is a secret, or will be once typed.
   const [secretOpen, setSecretOpen] = useState(!!secret);
   const text = submitting ? asked?.kind === "text" : secretOpen;

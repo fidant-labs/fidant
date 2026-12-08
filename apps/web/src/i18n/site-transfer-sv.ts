@@ -668,9 +668,13 @@ export const transfer: TransferText = {
       nameHint: "Bara du ser det, på den här sidan.",
       defaultName: (group: boolean, n: number) => `${group ? "Grupp" : "Person"} ${n}`,
       add: { file: "Lägg till ett filfält", text: "Lägg till ett textfält" },
-      kinds: { file: "Fil", text: "Text" },
+      kinds: { file: "Fil", text: "Text", choice: "Val" },
       label: "Etikett",
-      placeholder: { file: "Till exempel Påskrivet avtal", text: "Till exempel API-nyckel" },
+      placeholder: {
+        file: "Till exempel Påskrivet avtal",
+        text: "Till exempel API-nyckel",
+        choice: "Till exempel T-shirtstorlek",
+      },
       labelError: {
         missing: "Ge fältet en etikett.",
         unsafe:

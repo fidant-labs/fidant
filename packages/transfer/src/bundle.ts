@@ -134,7 +134,7 @@ export async function readBundle(
     const item = entries[i] as BundleEntry;
     const { size } = item;
     const fits =
-      field.kind === "text" ? isTextOffer(item) : !isTextOffer(item) && fileProblem(item) === "";
+      field.kind !== "file" ? isTextOffer(item) : !isTextOffer(item) && fileProblem(item) === "";
     if (!fits) {
       return undefined;
     }

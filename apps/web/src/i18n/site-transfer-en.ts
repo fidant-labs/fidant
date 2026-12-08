@@ -735,10 +735,14 @@ export const transfer = {
       defaultName: (group: boolean, n: number) => `${group ? "Group" : "Person"} ${n}`,
       /** The accessible names of the two add buttons, whose visible text is the kind. */
       add: { file: "Add a file field", text: "Add a text field" },
-      kinds: { file: "File", text: "Text" },
+      kinds: { file: "File", text: "Text", choice: "Choice" },
       label: "Label",
       /** The label input's placeholder: an example of a label. */
-      placeholder: { file: "For example Signed contract", text: "For example API key" },
+      placeholder: {
+        file: "For example Signed contract",
+        text: "For example API key",
+        choice: "For example T-shirt size",
+      },
       labelError: {
         missing: "Give the field a label.",
         unsafe:
