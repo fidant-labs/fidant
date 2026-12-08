@@ -119,8 +119,8 @@ async function createLink(page: Page, group = false): Promise<string> {
 }
 
 /** The fingerprint field and its result line. */
-const fingerprint = (page: Page) => page.getByLabel("Key fingerprint (optional)");
-const result = (page: Page, text: string) => page.getByText(text, { exact: false });
+const fingerprint = (page: Page | Locator) => page.getByLabel("Key fingerprint (optional)");
+const result = (page: Page | Locator, text: string) => page.getByText(text, { exact: false });
 const NO_SENDER = "No sender yet.";
 const MATCH = "It matches:";
 const NO_MATCH = "It doesn't match";
@@ -788,6 +788,118 @@ test("Add link is off while the server's most links wait, and on again after Rem
   await page.getByRole("button", { name: "Remove Person 1" }).click();
   await expect(add).toBeEnabled();
   await expect(page.getByRole("textbox", { name: "Name" })).toBeEnabled();
+});
+
+test("two links of each kind on one form wait and receive apart", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "API key");
+  const texts = ["A", "B", "C", "D"].map((who) => {
+    const text = base32Token(canary.fork(`text ${who}`), 40);
+    leaks.watchContent(`text ${who}`, text);
+    return text;
+  });
+  const page = await demo.open("recipient");
+  // A group card's 5 s waits (parking again after a sender lets go) run on faked clocks.
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add link" });
+  await add.click();
+  await add.click();
+  await page.getByRole("radio", { name: "A group" }).check();
+  await add.click();
+  await add.click();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  const names = ["Person 1", "Person 2", "Group 1", "Group 2"];
+  const card = (name: string) => page.getByRole("listitem", { name, exact: true });
+  const links: string[] = [];
+  for (const name of names) {
+    const shown = page.getByRole("status", { name: `Request link for ${name}` });
+    await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
+    links.push((await shown.textContent()) ?? "");
+  }
+  // Each link is its own request: its own link ID and key, and its own waiting join.
+  expect(new Set(links).size).toBe(4);
+  const ids = links.map((link) => new URL(link).pathname.split("/").at(-1));
+  expect(new Set(links.map((link) => new URL(link).hash)).size).toBe(4);
+  await expect
+    .poll(async () =>
+      [
+        ...new Set(
+          (await pageFrames(observed, "frame-sent")).flatMap((m) =>
+            m.t === "join" && m.wait ? [String(m.link)] : [],
+          ),
+        ),
+      ].sort(),
+    )
+    .toEqual([...ids].sort());
+
+  // A submits to Person 1 only: Person 2's card has no sender to compare with.
+  const one = card("Person 1");
+  const two = card("Person 2");
+  const a = await openSubmit(demo, links[0] ?? "", "sender", (p) => p.clock.install());
+  await a.getByLabel(label).fill(texts[0] ?? "");
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  const printA = await submittedFingerprint(a);
+  await expect(one.getByRole("heading", { name: label })).toBeVisible();
+  await fingerprint(one).fill(printA);
+  await expect(result(one, MATCH)).toBeVisible();
+  await fingerprint(two).fill(printA);
+  await expect(result(two, NO_SENDER)).toBeVisible();
+
+  // B submits to Person 2, whose card compares with B's key, not A's.
+  const b = await openSubmit(demo, links[1] ?? "", "sender-b", (p) => p.clock.install());
+  await b.getByLabel(label).fill(texts[1] ?? "");
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  const printB = await submittedFingerprint(b);
+  await expect(two.getByRole("heading", { name: label })).toBeVisible();
+  await expect(result(two, NO_MATCH)).toBeVisible();
+  await fingerprint(two).fill(printB);
+  await expect(result(two, MATCH)).toBeVisible();
+  for (const [i, { own, sender }] of [
+    { own: one, sender: a },
+    { own: two, sender: b },
+  ].entries()) {
+    await own.getByRole("button", { name: "Show", exact: true }).click();
+    const secret = own.getByRole("region", { name: "The secret", exact: true });
+    await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(texts[i]);
+    await expect(delivered(sender, "Request")).toBeVisible();
+  }
+
+  // C and D submit to one group link each: each card lists only its own.
+  for (const [i, name] of ["Group 1", "Group 2"].entries()) {
+    const own = card(name);
+    const sender = await openSubmit(demo, links[i + 2] ?? "", `sender-${"cd"[i]}`, (p) =>
+      p.clock.install(),
+    );
+    await expect(sender.getByLabel(label)).toBeVisible();
+    await sender.getByLabel(label).fill(texts[i + 2] ?? "");
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    const listed = own.getByRole("list", { name: "Submissions" }).getByRole("listitem");
+    await waitOut([page, sender], listed.first());
+    await expect(listed).toHaveCount(1);
+    await expect(listed.getByRole("definition")).toHaveText(texts[i + 2] ?? "");
+    await expect(own.getByText("1 of up to 100 submissions")).toBeVisible();
+    await expect(delivered(sender, "Request")).toBeVisible();
+  }
+
+  // Once both groups stop collecting, every link is done and the page offers a new request.
+  const again = page.getByRole("button", { name: "Request another file" });
+  for (const name of ["Group 1", "Group 2"]) {
+    await expect(again).toHaveCount(0);
+    const own = card(name);
+    await own.getByRole("button", { name: "Stop collecting" }).click();
+    await own
+      .getByRole("group", { name: /^Stop collecting\?/ })
+      .getByRole("button", { name: "Stop collecting" })
+      .click();
+  }
+  await expect(again).toBeVisible();
 });
 
 test("a request link's own page keeps what was typed when the connection drops before Submit", async ({
