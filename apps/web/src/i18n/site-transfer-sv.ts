@@ -641,11 +641,11 @@ export const transfer: TransferText = {
       results: {
         "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare ansluter.",
         incomplete:
-          "Det är bara en del av fingeravtrycket. Ta emot är avstängt tills hela finns här.",
+          "Det är bara en del av fingeravtrycket. Sidan tar inte emot något förrän hela finns här.",
         match:
           "Det stämmer: sidan är ansluten till avsändaren som det här fingeravtrycket hör till.",
         "no-match":
-          "Det stämmer inte med avsändaren som sidan är ansluten till. Ta emot är avstängt tills du rättar eller tömmer fältet.",
+          "Det stämmer inte med avsändaren som sidan är ansluten till. Sidan tar inte emot något förrän du rättar eller tömmer fältet.",
       },
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",

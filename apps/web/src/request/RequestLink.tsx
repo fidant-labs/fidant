@@ -8,13 +8,15 @@
 // - The card shows the link as text with a Copy button, not as a link: following it would leave
 //   the page and lose the request.
 // - The card owns the pin (@fidant/transfer/request-pin, decision 0107): the sender key of the
-//   pairing in which the recipient first presses Receive is the only one it pairs with from then
+//   pairing whose answer the page first accepts, by itself for one under the cap (decision 0121)
+//   or when the recipient presses Receive for a larger one, is the only one it pairs with from then
 //   on, across rejoins and takeovers; any other is refused unanswered, until the
 //   recipient asks to wait for a new sender, which clears it. Before that, every pairing's key is
 //   taken. The pin lives only in memory.
 // - The optional fingerprint field compares what the recipient pastes with the fingerprint of the
 //   current sender's key, the pinned one once there is a pin, and while it is typed but isn't the
-//   whole right one, Receive stays off.
+//   whole right one, the page takes nothing and Receive stays off; once it matches, an answer
+//   under the cap is taken without a click.
 // - Once the file or text has arrived, the request is used: the receive page closes its socket and
 //   never joins again.
 // - A group request (decision 0108) has no pin and no fingerprint field: the receive page takes

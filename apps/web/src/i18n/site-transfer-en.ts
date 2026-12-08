@@ -706,10 +706,10 @@ export const transfer = {
       results: {
         "no-sender": "No sender yet. The fingerprint is checked once a sender connects.",
         incomplete:
-          "That's only part of the fingerprint. Receive stays off until all of it is here.",
+          "That's only part of the fingerprint. The page takes nothing until all of it is here.",
         match: "It matches: this page is connected to the sender this fingerprint belongs to.",
         "no-match":
-          "It doesn't match the sender this page is connected to. Receive stays off until you correct or clear it.",
+          "It doesn't match the sender this page is connected to. The page takes nothing until you correct or clear it.",
       },
     },
     used: "This request link has been used. To get another file, make a new link.",
