@@ -333,6 +333,7 @@ export const transfer = {
           "That request link is for another Fidant site. Submit to it on the site that made it.",
         taken: "That request is already on the list.",
         otherKind: "This request asks for something else: open its link.",
+        group: "This is a group request: answer it through its own link.",
       },
     },
     emailChoice: "Email the link for me (less private)",
@@ -683,6 +684,23 @@ export const transfer = {
     },
     used: "This request link has been used. To get another file, make a new link.",
     askAgain: "Request another file",
+    /** A group request's collecting (decision 0108). */
+    group: {
+      keepOpen:
+        "Keep this tab open while you collect. The link works only while it is: closing or reloading the tab makes it stop working, and so does the browser putting the tab to sleep to save memory while it's in the background. The submissions are kept only in this tab.",
+      heading: "Submissions",
+      count: (n: number, max: number) => `${n} of up to ${max} submissions`,
+      latest: (name: string) => `New submission from ${name}.`,
+      stop: "Stop collecting",
+      confirm: "Stop collecting? The link stops working, and that can't be undone.",
+      stopYes: "Stop collecting",
+      keep: "Keep collecting",
+      stopped:
+        "You stopped collecting, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.",
+      full: (max: number) =>
+        `This request has ${max} submissions, the most it takes, so this link no longer works. The submissions stay on this page until you close the tab or make a new request.`,
+      again: "Make a new request",
+    },
     /** Step 1: the form the request asks for (decision 0107). */
     form: {
       heading: "What to ask for",
@@ -709,6 +727,13 @@ export const transfer = {
       create: "Create link",
       needField: "Add a field to create the link.",
       needLabel: "Give the field a label to create the link.",
+      /** Who submits (decision 0108). */
+      who: "Who submits",
+      whoOne: "One person",
+      whoGroup: "A group",
+      groupNote:
+        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request asks for texts only, and has no key fingerprint to check.",
+      groupFile: "A group request asks for texts only. Remove the file fields to create the link.",
     },
   },
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */
@@ -726,6 +751,9 @@ export const transfer = {
     tooBig: "Together these are too big to send. Fidant sends up to 4 PiB.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
+    /** A group request's page (decision 0108). */
+    groupNote:
+      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. If someone else is submitting, yours goes through when they are done.",
     submit: "Submit",
     statusHeading: "Your submission",
     statusLede:

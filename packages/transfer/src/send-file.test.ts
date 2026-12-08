@@ -758,12 +758,15 @@ function formOptions(channel: FrameChannel, secret: string, bytes: Uint8Array) {
   const { value } = options(channel, secret, bytes);
   const { file, from, sha256: hash, ...rest } = value;
   const forms: Field[][] = [];
+  const groups: boolean[] = [];
   return {
     forms,
+    groups,
     value: {
       ...rest,
-      form: async (fields: Field[]) => {
+      form: async (fields: Field[], _signal?: AbortSignal, group?: boolean) => {
         forms.push(fields);
+        groups.push(group ?? false);
         return { file, from, sha256: hash };
       },
     },
@@ -785,8 +788,21 @@ test("a request transfer waits for FORM, then sends what answers it", async () =
   await fake.frame(RecipientKind.FORM, encodeFields(FIELDS));
   assert.deepEqual(await sending, { type: "receipt", match: true });
   assert.deepEqual(o.forms, [FIELDS]);
+  assert.deepEqual(o.groups, [false]);
   assert.equal(fake.received.meta?.name, "report.bin");
   assert.deepEqual(fake.received.kinds.slice(0, 2), [SenderKind.INIT, SenderKind.META]);
+});
+
+test("a group request's FORM hands the form its group flag", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "accept");
+  const o = formOptions(fake.channel, secret, new Uint8Array(10));
+  const sending = sendFile(o.value);
+  const fields: Field[] = [{ kind: "text", label: "Lunch" }];
+  await fake.frame(RecipientKind.FORM, encodeFields(fields, true));
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+  assert.deepEqual(o.forms, [fields]);
+  assert.deepEqual(o.groups, [true]);
 });
 
 test("with the check on, FORM follows both CHECKs and META follows FORM", async () => {
@@ -819,7 +835,10 @@ test("a FORM with a field kind this release doesn't know rejects as UnknownField
   const fake = fakeChannel(secret, "accept");
   const o = formOptions(fake.channel, secret, new Uint8Array(10));
   const sending = sendFile(o.value);
-  const body = padJson([["choice", "Pick one", ["a", "b"]]], FORM_PADDED_BYTES);
+  const body = padJson(
+    { group: false, fields: [["choice", "Pick one", ["a", "b"]]] },
+    FORM_PADDED_BYTES,
+  );
   assert.ok(body);
   await fake.frame(RecipientKind.FORM, body);
   await assert.rejects(sending, UnknownFieldKindError);

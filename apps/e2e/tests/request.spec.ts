@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequest } from "@fidant/transfer/request";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   type Cli,
   closeCodes,
@@ -16,6 +16,7 @@ import {
   breakableSender,
   canaryFile,
   choose,
+  continueToLinks,
   delivered,
   expect,
   fakeSavePicker,
@@ -40,9 +41,10 @@ import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer
 // CLI the same path and key at the proxy's origin. The CLI prints its key fingerprint on
 // stderr, which the spec reads and types into the page's fingerprint field.
 //
-// No test here holds the job's private key or reads the request's derived secret or ECDH shared
-// bits, so neither is watched as class K: the CLI and the send page keep them in memory and
-// say nothing of them. That is 0071's "Key capture" gap, which FID-645 accepts (decision 0063).
+// No test here holds the job's private key. Only the group request's test reads the request's
+// derived secrets and ECDH shared bits, on the requester's page, and watches them as class K
+// (decision 0108); elsewhere the CLI and the send page keep them in memory and say nothing of
+// them. That is 0071's "Key capture" gap, which FID-645 accepts (decision 0063).
 // The file, the text and the sender's typed name are watched as canaries, and so is each field's
 // label, the requester's own text (class M, decision 0107), which travels only inside the encrypted
 // FORM frame. The public keys and the fingerprint are not secret (0071).
@@ -500,6 +502,34 @@ test("the send page's request field removes a request that asks for another kind
   await expect(page.getByRole("heading", { name: label })).toHaveCount(0);
 });
 
+test("the send page's request field refuses a group request's link", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = `${base32Token(canary.fork("text"), 40)}`;
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await page.getByRole("radio", { name: "A group" }).check();
+  await addField(page, "text", label);
+  const link = await createLink(page);
+
+  // A text, the kind the group asks for: the refusal is for the group, not the kind.
+  const sender = await demo.open("sender");
+  await sender.goto("/send/secret");
+  await sender.getByLabel("Your secret").fill(text);
+  await continueToLinks(sender);
+  await sender.getByLabel("Submit to a request link").fill(link);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(
+    sender.getByText("This is a group request: answer it through its own link."),
+  ).toBeVisible();
+  await expect(recipientRow(sender, "Request 1")).toHaveCount(0);
+  await expect(page.getByRole("listitem").filter({ hasText: "not verified" })).toHaveCount(0);
+});
+
 test("two quick submissions to one request keep the one key the page sends", async ({
   demo,
   leaks,
@@ -565,8 +595,8 @@ async function chooseFor(sender: Page, label: string, file: CanaryFile): Promise
  */
 function fileForText() {
   const decrypt = SubtleCrypto.prototype.decrypt;
-  const from = new TextEncoder().encode('[["text",');
-  const to = new TextEncoder().encode('[["file",');
+  const from = new TextEncoder().encode('"fields":[["text",');
+  const to = new TextEncoder().encode('"fields":[["file",');
   SubtleCrypto.prototype.decrypt = async function (
     this: SubtleCrypto,
     ...args: Parameters<SubtleCrypto["decrypt"]>
@@ -1057,6 +1087,182 @@ harness("a broken request link says so and opens no socket", async ({ actor, obs
 harness("the old request path /a/ is gone", async ({ request }) => {
   expect((await request.get("/a/AAAAAAAAAAAAAAAAAAAAAA")).status()).toBe(404);
   expect((await request.get("/a")).status()).toBe(404);
+});
+
+/**
+ * Runs in the page through addInitScript, so it may use nothing from this module: keeps each
+ * ECDH shared bits and HKDF output the page derives, base64, in `derived`, so the test can
+ * watch them as class K. Only request.ts calls deriveBits, once of each per pairing.
+ */
+function recordDerived() {
+  const derive = SubtleCrypto.prototype.deriveBits;
+  const derived: { name: string; bits: string }[] = [];
+  Object.assign(globalThis, { derived });
+  SubtleCrypto.prototype.deriveBits = async function (
+    this: SubtleCrypto,
+    ...args: Parameters<SubtleCrypto["deriveBits"]>
+  ) {
+    const bits = await Reflect.apply(derive, this, args);
+    const [algorithm] = args;
+    const name = typeof algorithm === "string" ? algorithm : algorithm.name;
+    derived.push({ name, bits: btoa(String.fromCharCode(...new Uint8Array(bits))) });
+    return bits;
+  } as SubtleCrypto["deriveBits"];
+}
+
+test("two senders submit to one group request in turn", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "Lunch order");
+  const texts = ["A", "B"].map((who) => {
+    const text = `${base32Token(canary.fork(`text ${who}`), 40)}`;
+    leaks.watchContent(`text ${who}`, text);
+    return text;
+  });
+  const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Bo")];
+  const page = await demo.open("recipient");
+  await page.context().addInitScript(recordDerived);
+  // Each page's 5 s waits (parking again, hosting again) run on its faked clock: no real waits.
+  await page.clock.install();
+  await page.goto("/request");
+  await page.getByRole("radio", { name: "A group" }).check();
+  await addField(page, "text", label);
+  const link = await createLink(page);
+  const submissions = page.getByRole("listitem").filter({ hasText: "not verified" });
+
+  // Both open the link before either submits. Each lets go of it once it has the form.
+  const a = await openSubmit(demo, link, "sender", (p) => p.clock.install());
+  await expect(a.getByLabel(label)).toBeVisible();
+  const b = await openSubmit(demo, link, "sender-b", (p) => p.clock.install());
+  const pages = [page, a, b];
+  const received = async (t: string) =>
+    (await pageFrames(observed, "frame-received")).filter((m) => m.t === t).length;
+  // The `host` frames A's page sent that name a link: one per time it took the link.
+  const hostsOfA = async () =>
+    (await observed("sender").records()).filter(
+      (record) =>
+        record.type === "frame-sent" &&
+        !record.base64 &&
+        record.url.endsWith("/signal") &&
+        (JSON.parse(record.payload) as { t: string; links?: string[] }).t === "host" &&
+        ((JSON.parse(record.payload) as { links?: string[] }).links?.length ?? 0) > 0,
+    ).length;
+  // A let go of the link, so the requester waits 5 s before it waits for a sender again: one step
+  // of its clock ends that wait. Its clock moves no more until B lets go too, so the wait that
+  // follows B's host-gone can't end before the pause below.
+  await expect.poll(() => received("host-gone")).toBe(1);
+  await page.clock.fastForward(5_000);
+  await waitOut([a, b], b.getByLabel(label));
+  await expect.poll(() => received("host-gone")).toBe(2);
+
+  // The requester is in its 5 s wait after B's host-gone. With its clock stopped, A's Submit waits
+  // as host, and Remove then unlocks the form but hosts nothing: a group's page holds the link only
+  // from Submit (0108 point 5), so A's page sends no `host` that names the link until its next
+  // Submit. (Counted on A's side: the requester may pair more than once per submission, as Firefox's
+  // pages do when a connection resumes.)
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  const submitA = a.getByRole("button", { name: "Submit", exact: true });
+  await a.getByLabel(label).fill(texts[1] ?? "");
+  const hostsBefore = (await hostsOfA()) + 1;
+  await submitA.click();
+  await expect(a.getByRole("heading", { name: "Your submission" })).toBeVisible();
+  await expect.poll(hostsOfA, "A's Submit takes the link").toBe(hostsBefore);
+  await recipientRow(a, "Request")
+    .getByRole("button", { name: /^Remove/ })
+    .click();
+  await expect(submitA).toBeEnabled();
+  await page.clock.resume();
+
+  for (const [i, sender] of [b, a].entries()) {
+    await sender.getByLabel(label).fill(texts[i] ?? "");
+    await sender.getByLabel("Your name").fill(names[i] ?? "");
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    // Listed without a click, under the sender's name, which nobody checked.
+    const listed = submissions.nth(i);
+    await waitOut(pages, listed);
+    if (sender === a) {
+      // Stop once the last submission is listed, before its sender hears back: unmount leaves the
+      // lingering peer to its timer, so RECEIPT still reaches A. Stop, once confirmed, also closes
+      // the requester's socket for good. The race isn't forced: locally RECEIPT lands before Stop.
+      await page.getByRole("button", { name: "Stop collecting" }).click();
+      await page
+        .getByRole("group", { name: /^Stop collecting\?/ })
+        .getByRole("button", { name: "Stop collecting" })
+        .click();
+    }
+    await expect(listed).toContainText(`From ${names[i]} · not verified`);
+    await expect(listed.getByRole("definition")).toHaveText(texts[i] ?? "");
+    await expect(listed.getByRole("term")).toHaveText(label);
+    await expect(delivered(sender, "Request")).toBeVisible();
+    if (i === 0) {
+      expect(await hostsOfA(), "A's hosts of the link since its Remove").toBe(hostsBefore);
+    }
+  }
+  await expect(submissions).toHaveCount(2);
+  await expect(page.getByText("2 of up to 100 submissions")).toBeVisible();
+
+  // Each sender has its own key pair, so each pairing its own shared bits and request secret. A
+  // pairing that ended before the form was answered derived its own too: every one is watched.
+  const derived = await page.evaluate(
+    () => (globalThis as { derived?: { name: string; bits: string }[] }).derived ?? [],
+  );
+  for (const name of ["ECDH", "HKDF"]) {
+    const distinct = [...new Set(derived.filter((d) => d.name === name).map((d) => d.bits))];
+    expect(distinct.length, name).toBeGreaterThanOrEqual(2);
+    for (const [i, bits] of distinct.entries()) {
+      const bytes = Buffer.from(bits, "base64");
+      if (name === "ECDH") {
+        leaks.watchKey(`shared bits ${i + 1}`, bytes);
+      } else {
+        leaks.watchKey(`request secret ${i + 1}`, bytes.toString("base64url"));
+      }
+    }
+  }
+
+  await expect(page.getByText("You stopped collecting", { exact: false })).toBeVisible();
+  await expect.poll(() => socketsClosed(observed)).toBe(true);
+  await expect(submissions).toHaveCount(2);
+});
+
+/**
+ * Waits for `shown`, moving every page's faked clock on by one 5 s retry (BUSY_RETRY_MS,
+ * REHOST_AFTER_MS) whenever it isn't there yet, for a requester that parks again after
+ * `host-gone` or `used` and a sender that hosts again after `already-hosted`.
+ */
+async function waitOut(pages: Page[], shown: Locator): Promise<void> {
+  await expect(async () => {
+    if (!(await shown.isVisible())) {
+      for (const page of pages) {
+        await page.clock.fastForward(5_000);
+      }
+      await expect(shown).toBeVisible({ timeout: 2_000 });
+    }
+  }).toPass();
+}
+
+harness("a group request's form takes text fields only", async ({ actor }) => {
+  const { page } = await actor("recipient");
+  await page.goto("/request");
+  // A file field added for one person keeps Create link off once the request is a group's.
+  await addField(page, "file", "Signed contract");
+  const create = page.getByRole("button", { name: "Create link" });
+  await expect(create).toBeEnabled();
+  await page.getByRole("radio", { name: "A group" }).check();
+  await expect(create).toBeDisabled();
+  const why = "A group request asks for texts only. Remove the file fields to create the link.";
+  await expect(page.getByRole("status").filter({ hasText: why })).toBeVisible();
+  await expect(create).toHaveAccessibleDescription(why);
+  // + offers Text only.
+  await page.getByRole("button", { name: "Add a field" }).click();
+  await expect(page.getByRole("button", { name: "File", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  await page.getByLabel("Label", { exact: true }).nth(1).fill("Lunch order");
+  await expect(create).toBeDisabled();
+  await page.getByRole("button", { name: "Remove", exact: true }).first().click();
+  await expect(create).toBeEnabled();
 });
 
 test("the request pages fit a 320 px phone in English and Swedish", async ({

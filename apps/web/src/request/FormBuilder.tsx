@@ -2,11 +2,14 @@
 // fields. A large + offers File and Text; each added field needs a label and can be removed. Create
 // link hands the fields to the page, in the order shown, which makes the request; from then on the
 // form is locked and shown as a list. Move up and Move down reorder the fields. + turns off at
-// MAX_FIELDS fields.
+// MAX_FIELDS fields. A radio group picks who submits, One person or A group (decision 0108); a group
+// takes text fields only, so its + offers only Text and Create link stays off while a file field is
+// in it.
 
 import {
   type Field,
   type FieldKind,
+  type Form,
   isLabel,
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
@@ -30,9 +33,9 @@ export function FormBuilder({
   locked,
   onCreate,
 }: {
-  /** The fields of the request once it is made: the form shows them and can't change. */
-  locked: readonly Field[] | undefined;
-  onCreate(fields: Field[]): void;
+  /** The form of the request once it is made: the form shows it and can't change. */
+  locked: Form | undefined;
+  onCreate(fields: Field[], group: boolean): void;
 }) {
   const { t } = useI18n();
   const a = t.request.form;
@@ -43,6 +46,7 @@ export function FormBuilder({
   // Each field keeps its key, and the element IDs made from it, when the fields move.
   const nextKey = useRef(0);
   const [open, setOpen] = useState(false);
+  const [group, setGroup] = useState(false);
   // Where focus goes once a field is added, removed or moved: the new field's label, + in place of
   // the Remove button that is gone, or the moved field's move button, its other one when the
   // pressed one turned off at an end. Before paint, since the button that was pressed has just
@@ -57,18 +61,25 @@ export function FormBuilder({
 
   if (locked) {
     return (
-      <ul class="m-0 flex list-none flex-col gap-2 p-0">
-        {locked.map((f, i) => (
-          <li key={i} class="wrap-anywhere">
-            <span class="text-muted-foreground">{a.kinds[f.kind]}:</span> {f.label}
-          </li>
-        ))}
-      </ul>
+      <>
+        <p class="mt-0 mb-2">
+          <span class="text-muted-foreground">{a.who}:</span> {locked.group ? a.whoGroup : a.whoOne}
+        </p>
+        <ul class="m-0 flex list-none flex-col gap-2 p-0">
+          {locked.fields.map((f, i) => (
+            <li key={i} class="wrap-anywhere">
+              <span class="text-muted-foreground">{a.kinds[f.kind]}:</span> {f.label}
+            </li>
+          ))}
+        </ul>
+      </>
     );
   }
 
   const full = items.length >= MAX_FIELDS;
-  const ready = items.length > 0 && items.every((item) => labelProblem(item.label) === "");
+  const hasFile = group && items.some((item) => item.kind === "file");
+  const ready =
+    items.length > 0 && !hasFile && items.every((item) => labelProblem(item.label) === "");
   const add = (kind: FieldKind) => {
     const key = nextKey.current++;
     focusNext.current = `${id}-label-${key}`;
@@ -98,10 +109,30 @@ export function FormBuilder({
       onSubmit={(event) => {
         event.preventDefault();
         if (ready) {
-          onCreate(items.map((item) => ({ kind: item.kind, label: item.label.trim() })));
+          onCreate(
+            items.map((item) => ({ kind: item.kind, label: item.label.trim() })),
+            group,
+          );
         }
       }}
     >
+      <fieldset class="m-0 mb-4 border-0 p-0">
+        <legend class="mb-2 p-0 font-semibold">{a.who}</legend>
+        <div class="flex flex-wrap gap-x-6">
+          {([false, true] as const).map((value) => (
+            <label key={String(value)} class="flex items-center gap-2 py-2">
+              <input
+                type="radio"
+                name={`${id}-who`}
+                class="size-4 accent-primary"
+                checked={group === value}
+                onChange={() => setGroup(value)}
+              />
+              {value ? a.whoGroup : a.whoOne}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <p class={`mt-0 mb-4 ${caption}`}>{a.hint}</p>
       {items.map((item, i) => {
         const problem = labelProblem(item.label);
@@ -188,13 +219,16 @@ export function FormBuilder({
         </p>
       )}
       <div id={`${id}-kinds`} hidden={!open || full} class="mt-3 flex flex-wrap gap-3">
-        <Button type="button" variant="secondary" size="lg" onClick={() => add("file")}>
-          {a.kinds.file}
-        </Button>
+        {!group && (
+          <Button type="button" variant="secondary" size="lg" onClick={() => add("file")}>
+            {a.kinds.file}
+          </Button>
+        )}
         <Button type="button" variant="secondary" size="lg" onClick={() => add("text")}>
           {a.kinds.text}
         </Button>
       </div>
+      {group && <p class={`mt-6 mb-0 ${caption}`}>{a.groupNote}</p>}
       <Button
         type="submit"
         size="lg"
@@ -204,11 +238,10 @@ export function FormBuilder({
       >
         {a.create}
       </Button>
-      {!ready && (
-        <p id={`${id}-why`} class={`mt-2 ${caption}`}>
-          {items.length === 0 ? a.needField : a.needLabel}
-        </p>
-      )}
+      {/* Always there, so a screen reader announces why Create link turned off, as when A group is picked with a file field in the form. */}
+      <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+        {ready ? "" : items.length === 0 ? a.needField : hasFile ? a.groupFile : a.needLabel}
+      </p>
     </form>
   );
 }

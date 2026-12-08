@@ -191,6 +191,7 @@ type RunOptions = {
   onResume?: ReceiveFileOptions["onResume"];
   /** A request's form: the recipient sends it, and the sender waits for it (0107). */
   fields?: Field[];
+  group?: boolean;
   check?: ReceiveFileOptions["check"];
 };
 
@@ -213,6 +214,7 @@ function run(options: RunOptions) {
       type: "application/octet-stream",
     });
   const forms: Field[][] = [];
+  const groups: boolean[] = [];
   const payload = {
     file,
     from: options.from ?? "Anna",
@@ -223,8 +225,9 @@ function run(options: RunOptions) {
     maxMessageSize,
     ...(options.fields
       ? {
-          form: async (fields: Field[]) => {
+          form: async (fields: Field[], _signal: AbortSignal, group: boolean) => {
             forms.push(fields);
+            groups.push(group);
             return payload;
           },
         }
@@ -247,6 +250,7 @@ function run(options: RunOptions) {
     ...(options.resumable ? { resumable: options.resumable } : {}),
     ...(options.onResume ? { onResume: options.onResume } : {}),
     ...(options.fields ? { fields: options.fields } : {}),
+    ...(options.group !== undefined ? { group: options.group } : {}),
     ...(options.check ? { check: options.check } : {}),
     onOffer:
       options.onOffer ??
@@ -256,7 +260,7 @@ function run(options: RunOptions) {
       }),
     onProgress: (n) => progress.push(n),
   });
-  return { pair, sending, receiving, offers, progress, sink, forms };
+  return { pair, sending, receiving, offers, progress, sink, forms, groups };
 }
 
 /** Runs a transfer that loses its channel during the sink's third write, and returns what the recipient kept. */
@@ -507,7 +511,16 @@ test("a request sends its form after the check, and the sender's META follows", 
   assert.equal(result.type, "received");
   assert.deepEqual(await r.sending, { type: "receipt", match: true });
   assert.deepEqual(r.forms, [fields]);
+  assert.deepEqual(r.groups, [false], "a request is one-to-one unless it says otherwise");
   assert.deepEqual(kinds.slice(0, 3), [SenderKind.INIT, SenderKind.CHECK, SenderKind.META]);
+});
+
+test("a group request's FORM tells the sender it is a group's", async () => {
+  const fields: Field[] = [{ kind: "text", label: "Lunch" }];
+  const r = run({ bytes: new Uint8Array(randomBytes(100)), fields, group: true });
+  assert.equal((await r.receiving).type, "received");
+  assert.deepEqual(r.forms, [fields]);
+  assert.deepEqual(r.groups, [true]);
 });
 
 test("a flipped flag: a recipient without the check refuses a CHECK", async () => {

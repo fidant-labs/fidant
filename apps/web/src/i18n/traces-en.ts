@@ -266,7 +266,7 @@ export const traces = {
           ],
           [
             "",
-            "If the recipient requested the file on the Request a file page: a line each time the page starts to wait for a sender, with the link's first 6 characters. If the page closes before a sender connects, no line says so.",
+            "If the recipient requested the file on the Request a file page: a line each time the page starts to wait for a sender, with the link's first 6 characters. If the page closes before a sender connects, no line says so. On a group request, which collects from anyone with the link, the same lines come again for each submission, under the same 6 characters: when a sender's page opens and connects, when it lets go of the link while its person fills in the form, when the requester's page waits again, and when the sender presses Submit. So our server can count the submit pages opened and the submissions, and see when each came. Link IDs and times aren't secret.",
           ],
         ],
       },
@@ -384,11 +384,11 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels, the sender's public key and its fingerprint and, when it asks for several files and texts, everything the sender sent, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /request, holds no link ID or key.",
+            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels, the sender's public key and its fingerprint and, when it asks for several files and texts, everything the sender sent, or, on a group request, every submission's texts with the sender's name, only in the tab's memory, until the tab closes or reloads or they make a new request. A request link they copied stays on their clipboard. The page's address, /request, holds no link ID or key.",
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open and the request's labels, whoever it is. Until they press Download, Show or Receive, so does every sender that connects after it.",
+            "If they requested the file on the Request a file page: the first sender to connect to the request link learns their IP addresses, that the page is open and the request's labels, whoever it is. Until they press Download, Show or Receive, so does every sender that connects after it. On a group request, every sender that connects learns this, each time.",
           ],
           ["", "Their theme and language choice, in the browser's local storage, until cleared."],
         ],
