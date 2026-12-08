@@ -8,8 +8,8 @@
 // - The card shows the link as text with a Copy button, not as a link: following it would leave
 //   the page and lose the request.
 // - The card owns the pin (@fidant/transfer/request-pin, decision 0107): the sender key of the
-//   pairing in which the recipient first presses Download, Show or Receive is the only one it pairs
-//   with from then on, across rejoins and takeovers; any other is refused unanswered, until the
+//   pairing in which the recipient first presses Receive is the only one it pairs with from then
+//   on, across rejoins and takeovers; any other is refused unanswered, until the
 //   recipient asks to wait for a new sender, which clears it. Before that, every pairing's key is
 //   taken. The pin lives only in memory.
 // - The optional fingerprint field compares what the recipient pastes with the fingerprint of the

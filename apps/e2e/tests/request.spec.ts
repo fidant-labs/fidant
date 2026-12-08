@@ -750,7 +750,7 @@ test("Remove drops a waiting request link, and the other one still receives", as
   const sender = await openSubmit(demo, link, "sender");
   await sender.getByLabel(label).fill(text);
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
@@ -865,7 +865,7 @@ test("two links of each kind on one form wait and receive apart", async ({
     { own: one, sender: a },
     { own: two, sender: b },
   ].entries()) {
-    await own.getByRole("button", { name: "Show", exact: true }).click();
+    await own.getByRole("button", { name: "Receive", exact: true }).click();
     const secret = own.getByRole("region", { name: "The secret", exact: true });
     await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(texts[i]);
     await expect(delivered(sender, "Request")).toBeVisible();

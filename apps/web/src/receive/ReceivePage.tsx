@@ -1692,6 +1692,7 @@ export function ReceivePage({
     ) {
       return;
     }
+    userStep.current = true;
     attempt.decide(
       new BundleSink({
         size: view.offer.size,
