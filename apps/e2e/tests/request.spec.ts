@@ -1182,7 +1182,8 @@ test("a choice of one is built, picked with a radio and shown, and a pick it doe
   await a.getByRole("radio", { name: forged }).check();
   await a.getByRole("button", { name: "Submit", exact: true }).click();
   const fingerprintA = await submittedFingerprint(a);
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  // Every answer is a bundle (decision 0114): the forged pick is refused after Receive, before RECEIPT.
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
   ).toBeVisible();
@@ -1204,7 +1205,7 @@ test("a choice of one is built, picked with a radio and shown, and a pick it doe
   await submit.click();
   expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => textOf(secret)).toBe(large);
   await expect(delivered(b, "Request")).toBeVisible();
