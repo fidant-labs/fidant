@@ -19,7 +19,7 @@ before(async () => {
 
 after(() => rm(dir, { recursive: true, force: true }));
 
-/** Runs the command's --browser side with a fake handoff start, and collects what it prints. */
+/** Runs fidant browser's side with a fake handoff start, and collects what it prints. */
 async function run(
   start: (options: HandoffOptions) => Promise<Handoff>,
   filePath = path,
@@ -72,8 +72,11 @@ function neverEnding(onClose = () => {}) {
   });
 }
 
+const WARNING =
+  " The file had started to go out, so someone else on this computer may have taken part of it.";
+
 const LATE =
-  "fidant: no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.";
+  "fidant: no browser took the file in time; stopped. Run the CLI again, or, in Safari, which can't take it, run fidant send <file> to send it from here.";
 
 test("a port it can't listen on is said in one line and closes the file", async () => {
   let file: HandoffOptions["file"] | undefined;
@@ -85,7 +88,7 @@ test("a port it can't listen on is said in one line and closes the file", async 
   });
   assert.equal(result.code, 1);
   assert.deepEqual(result.err, [
-    "fidant: could not listen on 127.0.0.1: EADDRINUSE; stopped. Run the command again.",
+    "fidant: could not listen on 127.0.0.1: EADDRINUSE; stopped. Run the CLI again.",
   ]);
   assert.deepEqual(result.out, []);
   assert.ok(file);
@@ -94,20 +97,20 @@ test("a port it can't listen on is said in one line and closes the file", async 
 });
 
 test("a read error while handing the file over says so and stops", async () => {
-  const start = endingWith("failed", { during: "read", reason: "EIO" });
+  const start = endingWith("failed", { during: "read", reason: "EIO" }, false);
   const result = await run(start);
   assert.equal(result.code, 1);
   assert.deepEqual(result.err, [
-    `fidant: could not read ${path} while handing it over: EIO; stopped. Run the command again.`,
+    `fidant: could not read ${path} while handing it over: EIO; stopped. Run the CLI again.`,
   ]);
 });
 
 test("a server error after listening says so and stops", async () => {
-  const start = endingWith("failed", { during: "server", reason: "ECONNRESET" });
+  const start = endingWith("failed", { during: "server", reason: "ECONNRESET" }, false);
   const result = await run(start);
   assert.equal(result.code, 1);
   assert.deepEqual(result.err, [
-    "fidant: the handoff's server on 127.0.0.1 failed: ECONNRESET; stopped. Run the command again.",
+    "fidant: the handoff's server on 127.0.0.1 failed: ECONNRESET; stopped. Run the CLI again.",
   ]);
 });
 
@@ -168,7 +171,7 @@ test("says it handed the file as soon as the page takes it, not when the page le
     out: (line) => out.push(line),
     err: () => {},
   });
-  // Let the command start and print the address, however slow the machine is.
+  // Let the CLI start and print the address, however slow the machine is.
   while (out.length === 0) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
@@ -211,7 +214,7 @@ test("a name the send page would refuse is refused before anything listens", asy
   }
 });
 
-test("a page that moved on to another file stops the command at once", async () => {
+test("a page that moved on to another file stops the CLI at once", async () => {
   // An odd wait, so its timer is told from any other.
   const waitMs = 4_321_000;
   const setTimer = mock.method(globalThis, "setTimeout");
@@ -220,11 +223,11 @@ test("a page that moved on to another file stops the command at once", async () 
     const result = await run(endingWith("dropped", undefined, false), path, waitMs);
     assert.equal(result.code, 1);
     assert.deepEqual(result.err, ["fidant: the send page moved on without the file; stopped."]);
-    // Dropped before the hold opened: the command never says it handed the file.
+    // Dropped before the hold opened: the CLI never says it handed the file.
     assert.ok(!result.out.includes(HANDED));
     const wait = setTimer.mock.calls.filter((call) => call.arguments[1] === waitMs);
     assert.equal(wait.length, 1);
-    // The --wait timer is cleared, so it neither fires nor keeps the command running.
+    // The --wait timer is cleared, so it neither fires nor keeps the CLI running.
     assert.ok(clearTimer.mock.calls.some((call) => call.arguments[0] === wait[0]?.result));
   } finally {
     setTimer.mock.restore();
@@ -236,11 +239,11 @@ test("each way a handoff stops says its own line and exits 1", async () => {
   const lines: [HandoffEnd, string][] = [
     [
       "changed",
-      "fidant: the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
+      "fidant: the file changed while it was being handed over; stopped. Run the CLI again once it has stopped changing.",
     ],
     [
       "refused",
-      "fidant: too many wrong or missing tokens; stopped. Run the command again for a new address.",
+      "fidant: too many wrong or missing tokens; stopped. Run the CLI again for a new address.",
     ],
     [
       "reused",
@@ -298,7 +301,7 @@ test("a handoff that ends after the file started to go out warns of a theft", as
     ],
     [
       "refused",
-      "fidant: too many wrong or missing tokens; stopped. The file had started to go out, so someone else on this computer may have taken part of it. Run the command again for a new address.",
+      "fidant: too many wrong or missing tokens; stopped. The file had started to go out, so someone else on this computer may have taken part of it. Run the CLI again for a new address.",
     ],
   ];
   for (const [end, line] of lines) {
@@ -308,29 +311,39 @@ test("a handoff that ends after the file started to go out warns of a theft", as
   }
 });
 
-test("the other ends say the same after the file started to go out", async () => {
+test("a change or failure after the file started to go out warns of a theft too", async () => {
+  // A thief who reads the ranges slowly while the person's file is still being written is still
+  // reading when the change ends the handoff as changed, so the line warns (decision 0095).
   const lines: [HandoffEnd, HandoffFailure | undefined, string][] = [
     [
       "changed",
       undefined,
-      "fidant: the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
-    ],
-    [
-      "reused",
-      undefined,
-      "fidant: the address was used twice, so someone else may have read it and taken the file; stopped.",
+      "fidant: the file changed while it was being handed over; stopped.WARN Run the CLI again once it has stopped changing.",
     ],
     [
       "failed",
       { during: "read", reason: "EIO" },
-      `fidant: could not read ${path} while handing it over: EIO; stopped. Run the command again.`,
+      `fidant: could not read ${path} while handing it over: EIO; stopped.WARN Run the CLI again.`,
+    ],
+    [
+      "failed",
+      { during: "server", reason: "ECONNRESET" },
+      "fidant: the handoff's server on 127.0.0.1 failed: ECONNRESET; stopped.WARN Run the CLI again.",
     ],
   ];
   for (const [end, failure, line] of lines) {
     const result = await run(endingWith(end, failure, true));
     assert.equal(result.code, 1, end);
-    assert.deepEqual(result.err, [line], end);
+    assert.deepEqual(result.err, [line.replace("WARN", WARNING)], end);
   }
+});
+
+test("the address used twice says the same after the file started to go out", async () => {
+  const reused = await run(endingWith("reused", undefined, true));
+  assert.equal(reused.code, 1);
+  assert.deepEqual(reused.err, [
+    "fidant: the address was used twice, so someone else may have read it and taken the file; stopped.",
+  ]);
   // Whoever opened the hold and let go of it gets the handed line, which warns already, and
   // --wait stopped counting when the hold opened, so no late line follows a started file.
   const handed = await run(endingWith("handed", undefined, true));

@@ -4,11 +4,15 @@ import { test } from "node:test";
 import {
   BLOB_TYPE,
   BlobSink,
+  canPickFolder,
   canPickSaveFile,
+  createFolderSinks,
   createSink,
   FileSystemSink,
   isPickerCancel,
+  isPickerLapsed,
   type SaveWritable,
+  type ShowDirectoryPicker,
   type ShowSaveFilePicker,
 } from "./sink.ts";
 
@@ -126,4 +130,108 @@ test("createSink opens the save picker synchronously", async (t) => {
   };
   const cancelled = await createSink("x").catch((error: unknown) => error);
   assert.equal(isPickerCancel(cancelled), true);
+});
+
+test("isPickerLapsed tells a lapsed activation from a cancel", async (t) => {
+  const g = globalThis as { showSaveFilePicker?: ShowSaveFilePicker };
+  t.after(() => {
+    delete g.showSaveFilePicker;
+  });
+  // Chromium throws at once, without the click's activation.
+  g.showSaveFilePicker = () => {
+    throw new DOMException(
+      "Must be handling a user gesture to show a file picker.",
+      "SecurityError",
+    );
+  };
+  const lapsed = await createSink("x").catch((error: unknown) => error);
+  assert.equal(isPickerLapsed(lapsed), true);
+  assert.equal(isPickerCancel(lapsed), false);
+  assert.equal(isPickerLapsed(new DOMException("not allowed", "NotAllowedError")), true);
+  const cancel = new DOMException("The user aborted a request.", "AbortError");
+  assert.equal(isPickerLapsed(cancel), false);
+  assert.equal(isPickerCancel(cancel), true);
+  assert.equal(isPickerLapsed(new TypeError("SecurityError")), false);
+});
+
+/** A folder in memory: file name to bytes written and closed. */
+function fakeFolder(existing: string[], failOn?: string) {
+  const files = new Map<string, string>(existing.map((name) => [name, "old"]));
+  const picks: unknown[] = [];
+  const picker: ShowDirectoryPicker = async (options) => {
+    picks.push(options);
+    return {
+      async getFileHandle(name, options) {
+        if (!files.has(name) && !options?.create) {
+          throw new DOMException("not found", "NotFoundError");
+        }
+        if (name === failOn) {
+          throw new DOMException("no room", "QuotaExceededError");
+        }
+        if (!files.has(name)) {
+          files.set(name, "");
+        }
+        return {
+          createWritable: async () => ({
+            async write(data) {
+              files.set(name, `${files.get(name)}${data.length}`);
+            },
+            async close() {},
+            async abort() {},
+          }),
+          async remove() {
+            files.delete(name);
+          },
+        };
+      },
+    };
+  };
+  return { files, picks, picker };
+}
+
+test("createFolderSinks saves each file under a new name in the picked folder", async (t) => {
+  const g = globalThis as { showDirectoryPicker?: ShowDirectoryPicker };
+  t.after(() => {
+    delete g.showDirectoryPicker;
+  });
+  assert.equal(canPickFolder(), false);
+  const folder = fakeFolder(["a.txt"]);
+  g.showDirectoryPicker = folder.picker;
+  assert.equal(canPickFolder(), true);
+  const pending = createFolderSinks(["a.txt", "b.bin", "b.bin", "../c"]);
+  assert.deepEqual(folder.picks, [{ mode: "readwrite" }]);
+  const sinks = await pending;
+  for (const [i, sink] of sinks.entries()) {
+    await sink.write(new Uint8Array(i + 1));
+    await sink.close();
+  }
+  assert.deepEqual(Object.fromEntries(folder.files), {
+    "a.txt": "old",
+    "a (1).txt": "1",
+    "b.bin": "2",
+    "b (1).bin": "3",
+    "_._c": "4",
+  });
+});
+
+test("createFolderSinks removes the files it made when one can't be made", async (t) => {
+  const g = globalThis as { showDirectoryPicker?: ShowDirectoryPicker };
+  t.after(() => {
+    delete g.showDirectoryPicker;
+  });
+  const folder = fakeFolder(["keep.txt"], "b.bin");
+  g.showDirectoryPicker = folder.picker;
+  await assert.rejects(createFolderSinks(["a.bin", "keep.txt", "b.bin"]), {
+    name: "QuotaExceededError",
+  });
+  assert.deepEqual([...folder.files.keys()], ["keep.txt"]);
+
+  g.showDirectoryPicker = () => {
+    throw new DOMException("Must be handling a user gesture.", "SecurityError");
+  };
+  assert.equal(isPickerLapsed(await createFolderSinks(["a"]).catch((e: unknown) => e)), true);
+  g.showDirectoryPicker = async () => {
+    throw new DOMException("The user aborted a request.", "AbortError");
+  };
+  assert.equal(isPickerCancel(await createFolderSinks(["a"]).catch((e: unknown) => e)), true);
 });

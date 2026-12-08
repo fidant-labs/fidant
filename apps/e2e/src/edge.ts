@@ -10,7 +10,7 @@ type Forwarded = { uri: string; headers: Fields };
 
 // CloudFront runs functions in strict mode.
 const site = runInNewContext(
-  `"use strict";\n${code}\n;({ handler, PAGES, MOVED, SEND_PAGE, SEND_PAGE_SV })`,
+  `"use strict";\n${code}\n;({ handler, PAGES, MOVED, HANDOFF_PAGE, HANDOFF_PAGE_SV })`,
   Object.create(null),
 );
 const handler = site.handler as (event: unknown) => Generated | Forwarded;
@@ -21,9 +21,9 @@ export const edgeMoved: Readonly<Record<string, string>> = {
   ...(site.MOVED as Record<string, string>),
 };
 /** The pages whose answer the function lets reach 127.0.0.1. */
-export const edgeSendPages: readonly string[] = [
-  site.SEND_PAGE as string,
-  site.SEND_PAGE_SV as string,
+export const edgeHandoffPages: readonly string[] = [
+  site.HANDOFF_PAGE as string,
+  site.HANDOFF_PAGE_SV as string,
 ];
 
 // Must match the cache rule the release's upload sets.

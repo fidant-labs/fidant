@@ -59,9 +59,13 @@ export interface RssWindow {
   samples: number;
 }
 
-/** Takes the summed RSS of the processes this one started, such as a worker's browser, as the baseline, then samples it every second until `end()`, which throws the error of the first sample that failed. */
-export async function sampleRss(): Promise<{ end(): Promise<RssWindow> }> {
-  const first = await treeRss();
+/**
+ * Takes the summed RSS of the processes this one started, such as a worker's browser, or with
+ * `root` of that process and the processes it started, as the baseline, then samples it every
+ * second until `end()`, which throws the error of the first sample that failed.
+ */
+export async function sampleRss(root?: number): Promise<{ end(): Promise<RssWindow> }> {
+  const first = await treeRss(root);
   const window: RssWindow = {
     baselineBytes: first.bytes,
     peakBytes: first.bytes,
@@ -69,7 +73,7 @@ export async function sampleRss(): Promise<{ end(): Promise<RssWindow> }> {
     samples: 1,
   };
   const sample = async () => {
-    const { bytes, processes } = await treeRss();
+    const { bytes, processes } = await treeRss(root);
     window.peakBytes = Math.max(window.peakBytes, bytes);
     window.processes = Math.max(window.processes, processes);
     window.samples++;
@@ -99,11 +103,13 @@ export async function sampleRss(): Promise<{ end(): Promise<RssWindow> }> {
   };
 }
 
-async function treeRss(): Promise<{ bytes: number; processes: number }> {
+async function treeRss(root?: number): Promise<{ bytes: number; processes: number }> {
   const { stdout } = await run("ps", ["-A", "-o", "pid=,ppid=,stat=,rss=,comm="]);
+  const all = parsePs(stdout);
   // ps itself is a child of this process while it runs.
-  const tree = descendants(parsePs(stdout), process.pid).filter(
-    (info) => !exited(info) && !/(^|\/)ps$/.test(info.command),
-  );
+  const tree = [
+    ...all.filter((info) => info.pid === root),
+    ...descendants(all, root ?? process.pid),
+  ].filter((info) => !exited(info) && !/(^|\/)ps$/.test(info.command));
   return { bytes: tree.reduce((sum, info) => sum + info.rssBytes, 0), processes: tree.length };
 }

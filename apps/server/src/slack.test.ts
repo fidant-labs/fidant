@@ -134,10 +134,10 @@ test("a post target verifies with WebCrypto's Ed25519 against the public key, an
 });
 
 test("a signed command gets an ephemeral, unpreviewed reply with the page and its signed target", async () => {
-  for (const [name, lead, path] of [
-    ["/fidant", "Share a secret with Fidant:", "/send/secret"],
-    ["/fidant-secret", "Share a secret with Fidant:", "/send/secret"],
-    ["/fidant-file", "Send a file with Fidant:", "/send/file"],
+  for (const [name, lead, item] of [
+    ["/fidant", "Share a secret with Fidant:", "secret"],
+    ["/fidant-secret", "Share a secret with Fidant:", "secret"],
+    ["/fidant-file", "Send a file with Fidant:", "file"],
   ] as const) {
     const res = await post(command(name, "hunter2 report.pdf https://fidant.se/r/abc#key"));
     assert.equal(res.status, 200, name);
@@ -153,10 +153,10 @@ test("a signed command gets an ephemeral, unpreviewed reply with the page and it
     assert.equal(reply.response_type, "ephemeral");
     assert.equal(reply.unfurl_links, false);
     assert.equal(reply.unfurl_media, false);
-    const address = `https://fidant.example${path}`;
+    const address = "https://fidant.example/send";
     const match = /^<([^|>]+)\|([^>]+)>$/.exec(reply.text.split("\n")[1]);
     assert.equal(match?.[2], address, name);
-    const [link = "", target = ""] = (match?.[1] ?? "").split("#chat.");
+    const [link = "", target = ""] = (match?.[1] ?? "").split(`#${item}.chat.`);
     assert.equal(link, address, name);
     assert.ok(target.startsWith("2."), name);
     assert.ok(await verifies(target, publicKey), name);
@@ -171,7 +171,7 @@ test("a signed command gets an ephemeral, unpreviewed reply with the page and it
     assert.ok(Math.abs(decoded[3] - now()) <= 5, name);
     assert.equal(
       reply.text,
-      `${lead}\n<${address}#chat.${target}|${address}>\n\nNever type a secret, a file name or a link after the command: Slack sends it to us.`,
+      `${lead}\n<${address}#${item}.chat.${target}|${address}>\n\nNever type a secret, a file name or a link after the command: Slack sends it to us.`,
     );
   }
 });
@@ -214,7 +214,7 @@ test("a command's user_id goes into a version 2 target only when it looks like S
     form.set("user_id", user);
     const res = await post(form.toString());
     assert.equal(res.status, 200, user);
-    const target = /#chat\.([\w.-]+)\|/.exec(JSON.parse(await res.text()).text)?.[1] ?? "";
+    const target = /#secret.chat\.([\w.-]+)\|/.exec(JSON.parse(await res.text()).text)?.[1] ?? "";
     assert.ok(await verifies(target, publicKey), user);
     const decoded = JSON.parse(Buffer.from(target.split(".")[1] ?? "", "base64url").toString());
     assert.equal(target.split(".")[0], kept ? "2" : "1", user);
@@ -224,7 +224,7 @@ test("a command's user_id goes into a version 2 target only when it looks like S
   const form = new URLSearchParams(command("/fidant"));
   form.delete("user_id");
   const res = await post(form.toString());
-  assert.match(JSON.parse(await res.text()).text, /#chat\.1\./);
+  assert.match(JSON.parse(await res.text()).text, /#secret.chat\.1\./);
 });
 
 test("a command's answer reads only command, response_url, channel_name, team_domain and user_id, after ssl_check", (t) => {
@@ -387,7 +387,7 @@ test("without both secrets and PUBLIC_ORIGIN, /slack/command is a path like any 
     });
     if ("siteOrigin" in options) {
       assert.equal(res.status, 200);
-      assert.ok(res.body.includes("<https://fidant.example/send/file#chat.2."));
+      assert.ok(res.body.includes("<https://fidant.example/send#file.chat.2."));
     } else {
       assert.equal(res.status, 404);
       assert.equal(res.body, "");

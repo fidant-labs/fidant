@@ -9,21 +9,21 @@
 // closes and the handoff ends as "handed". Nothing here talks to Fidant's servers.
 //
 // When the person picks another file, adds a link or starts a new send first, the page tells the
-// command with GET /drop and the session token (decision 0052). The command then cuts an open
+// CLI with GET /drop and the session token (decision 0052). The CLI then cuts an open
 // hold and every range still on its way, answers an empty 204 and ends the handoff as "dropped".
 //
 // The token in the address works once (decision 0042): other users of the
 // machine can read it in the process list. A second use of it means someone
-// else traded it, so the command stops. A request is answered only with the
+// else traded it, so the CLI stops. A request is answered only with the
 // page's origin, this server's own Host (against DNS rebinding) and the right
 // token. The server stops after a few wrong or missing tokens.
 //
 // Once the hold's answer has begun, `Handoff.fileStarted` stays true: its headers carry the file's
-// name and size, and every range comes after it. The command can then warn that whoever holds the
-// session token may have part of the file when the handoff ends as dropped or refused (decisions
-// 0078 and 0085).
+// name and size, and every range comes after it. The CLI can then warn that whoever holds the
+// session token may have part of the file when the handoff ends as dropped, refused, changed or
+// failed (decisions 0078, 0085 and 0095).
 //
-// The command opens the file once and measures it then. Each range is read from that open file,
+// The CLI opens the file once and measures it then. Each range is read from that open file,
 // and cut, ending the handoff as "changed", when the file changed in between.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -58,7 +58,7 @@ const HEARTBEAT_MS = 30_000;
 /** How many bytes of the file the handoff reads at a time. */
 const PIECE = 64 * 1024;
 
-/** The paths the command answers. */
+/** The paths the CLI answers. */
 const PATHS: readonly string[] = [HANDOFF_SESSION, HANDOFF_HOLD, HANDOFF_FILE, HANDOFF_DROP];
 
 /** The answer headers the page reads, which no CORS rule lets it read otherwise. */
@@ -68,7 +68,7 @@ export interface HandoffOptions {
   /** The open file. The handoff reads only from it and closes it when it closes. */
   file: FileHandle;
   name: string;
-  /** The file's size and modification time when the command opened it. */
+  /** The file's size and modification time when the CLI opened it. */
   size: number;
   mtimeMs: number;
   /** The Fidant origin whose send page may take the file, like https://fidant.se. */
@@ -247,7 +247,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
       if (session) {
         // The address token was traded before: by this page, which never trades twice, or by
         // someone who read it in the process list. Either way the file may not be safe, so the
-        // command stops, cutting a hold and the ranges under way.
+        // CLI stops, cutting a hold and the ranges under way.
         answer(res, 403);
         return end("reused");
       }
@@ -421,7 +421,7 @@ export function startHandoff(options: HandoffOptions): Promise<Handoff> {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
       server.off("error", reject);
-      // From now on a server error ends the handoff instead of crashing the command.
+      // From now on a server error ends the handoff instead of crashing the CLI.
       server.on("error", (error) => fail("server", error));
       const { port } = server.address() as AddressInfo;
       resolve({

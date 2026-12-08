@@ -25,8 +25,8 @@
 // | receiving                      | receipt(false) | failed     | close              |
 // | connecting ... receiving (2)   | dropped (9)    | waiting    | refuse drop or turn, close |
 // | connecting, checking           | timeout        | waiting    | refuse drop, close |
-// | connecting (no check), offered (check) | unsendable | failed | refuse drop, close |
-// | connecting                     | outdated       | failed     | close              |
+// | connecting (no check), offered (check or 10) | unsendable | failed | refuse drop, close |
+// | connecting, offered (10)       | outdated       | failed     | close              |
 // | connecting                     | left           | waiting    | close              |
 // | connecting (5)                 | server-lost    | waiting    | close              |
 // | connecting                     | resume-refused | waiting    | close              |
@@ -34,6 +34,8 @@
 // | connecting (7)                 | stalled        | waiting, asking, or (same) |    |
 // | waiting, asking                | allow          | waiting    | host, refuse turn  |
 // | waiting, asking                | left, server-lost | waiting |                    |
+// | waiting, connecting, checking, declined, failed (not locked) | file-lost | failed, locked | close if connecting or checking |
+// | offered, receiving             | file-lost      | (same)     |                    |
 // | connecting ... receiving (2)   | path relay (1) | waiting    | refuse drop, close |
 // | (its attempt matches)          | path           | (same)     |                    |
 // | (not on the list)              | joined         | -          | refuse unknown     |
@@ -47,9 +49,11 @@
 // (7) Under `turn` false. With `turn-up` the attempt ends and the sender is asked (effect: close),
 //     or with `allowRelay` is answered at once as by `allow` (close, host, refuse turn);
 //     without `turn-up` the attempt only notes the stall.
-// (8) With `restarts` false: the sender can't restart ICE (the `fidant` command). "turn" from
+// (8) With `restarts` false: the sender can't restart ICE (the CLI). "turn" from
 //     offered or receiving without `check`, else "drop". While connecting such a join restarts as above.
 // (9) "turn" with `rejoin`, from offered or receiving without `check`; "drop" otherwise.
+// (10) Offered only on a request link (`jobKey`), whose sender waits for the requester's FORM
+//      before META (0107).
 //
 // Rules:
 // - A link is used only once the recipient's RECEIPT matches (delivered).
@@ -70,7 +74,7 @@
 //   only time out, and for a `check` recipient cost one of its CHECK_ATTEMPTS.
 //   The reducer remembers only the last ended attempt (`ended`); a new attempt
 //   always joins with a new random ID (see ReceivePage), so it starts as usual.
-// - A sender that can't restart ICE (the `fidant` command, whose WebRTC library
+// - A sender that can't restart ICE (the CLI, whose WebRTC library
 //   has no ICE restart) says so with `restarts: false` on `joined`. Such a join
 //   again once the channel opened ends the attempt as a drop would: back to
 //   "waiting", with INTERRUPTED from "receiving", the attempt refused and its
@@ -137,7 +141,8 @@
 //   data channel just opened, so nothing was sent. With the check on it arrives
 //   only after `checked`: INIT and CHECK went but no META, so a link's holder
 //   can't tell a secret from a file before both confirmed, and it never counts
-//   in `checkFailures`, like a file sender's own floor. The recipient is marked
+//   in `checkFailures`, like a file sender's own floor. In a request transfer
+//   it arrives after the FORM, once the sender's answer is a text (0107). The recipient is marked
 //   "failed" with an error, the joiner is refused with "drop" and the
 //   connection closed, and the next join starts over, as after a mismatching
 //   RECEIPT.
@@ -147,10 +152,12 @@
 //   RECIPIENT_OUTDATED, and the connection closed. This reducer sends no
 //   refusal: a recipient page with the check ends the attempt itself, and a
 //   refusal could reach it before the sender's version marker that tells it
-//   why. SendPage refuses the joiner with "drop" at the join deadline, which
-//   ends a recipient page from before the check and which the server ignores
-//   once the joiner has left. The next join starts over, as after a
-//   mismatching RECEIPT.
+//   why. A request's FORM with a field kind this page doesn't know (0107) ends
+//   the attempt the same way, from offered, with SENDER_OUTDATED.
+//   The sender controller, with outdated-refusal, refuses the joiner with
+//   "drop" at the join deadline, which ends a recipient page from before the
+//   check and which the server ignores once the joiner has left. The next join
+//   starts over, as after a mismatching RECEIPT.
 // - Events that do not fit the current status (for example a late progress
 //   after a drop) are ignored, as are events for link IDs not on the list.
 // - `path` records how the current attempt's connection runs. It applies only
@@ -181,7 +188,7 @@
 //   failed check like any other end while connecting, and one that locks the
 //   link refuses and closes it with no ask. Without `turn-up` the attempt runs
 //   on and only notes `stalled`, and so does a stall with `noAsk` and the relay
-//   refused: a sender that can't answer an ask (the `fidant` command without its menu) lets the
+//   refused: a sender that can't answer an ask (the CLI without its menu) lets the
 //   attempt run into its setup timeout instead.
 // - `allow` answers the ask: the recipient gets `relay`, the grant, which
 //   lasts for the link and which no reset clears (`grants-refused` and a
@@ -241,6 +248,21 @@
 //   ends with `unsendable`, which comes only after both confirmed. At CHECK_ATTEMPTS the recipient is
 //   "failed" with CHECK_LIMIT and `locked`, its attempt refused and closed,
 //   every later join refused with "used", and `hostedLinks` leaves it out.
+// - `file-lost` (the program that handed the page its file stopped, so the
+//   file can't be read any more) makes every recipient that is waiting,
+//   connecting, checking, declined or failed and not already locked "failed"
+//   with FILE_LOST and `locked`: every later join is refused with "used", and
+//   `hostedLinks` leaves it out. A connecting or checking attempt is only
+//   closed, not refused: the `host` that follows the change drops the link,
+//   and the server then sends its joiner "host-gone". Offered and receiving
+//   recipients are left as they are, because they may need no more reads and
+//   so can still be delivered. `file-lost` also sets `fileLost` on the state,
+//   and while it is set every later update locks a recipient that has left
+//   offered and receiving without a delivery, so one that then ends is locked
+//   too, with FILE_LOST in place of any error it ended with, since its link no
+//   longer works and its card must offer no retry. While it is set, `add` adds nobody, since
+//   there is no file to send. `reset` clears it. Delivered recipients
+//   stay hosted, so a late join on them is still refused with "used".
 //
 // Effects carry only link IDs, attempt IDs, refusal reasons and the ICE servers from the
 // server's `joined`, which hold TURN credentials: pass them to the peer, never log or keep them. Recipient
@@ -305,17 +327,26 @@ export type Recipient = {
   readonly unbound?: true;
   /** Both people compare the safety number before anything about the file goes. */
   readonly check?: true;
+  /** A request link's: the job's public key, sent first on each new attempt (request.ts). */
+  readonly jobKey?: string;
   /** Checked attempts that ended before both sides confirmed. Never lowered. */
   readonly checkFailures?: number;
-  /** The check failed CHECK_ATTEMPTS times: the link no longer works and is no longer hosted. */
+  /** The check failed CHECK_ATTEMPTS times, or a handed file was lost: the link no longer works and is no longer hosted. */
   readonly locked?: true;
 };
 
 /** Recipients in the order they were added. Link IDs are unique. */
-export type SenderState = { readonly recipients: readonly Recipient[] };
+export type SenderState = {
+  readonly recipients: readonly Recipient[];
+  /**
+   * The handed file was lost (`file-lost`). While set, every update also locks a recipient that has
+   * left offered and receiving without a delivery. `reset` clears it.
+   */
+  readonly fileLost?: true;
+};
 
 export type SenderAction =
-  | { type: "add"; link: Link; name: string; email?: string; check?: boolean }
+  | { type: "add"; link: Link; name: string; email?: string; check?: boolean; jobKey?: string }
   | { type: "remove"; linkId: string }
   /** Empties the list, as `remove` on every recipient, so the sender can start on a new file or secret. */
   | { type: "reset" }
@@ -329,7 +360,7 @@ export type SenderAction =
       /** The sender's own relay checkbox when the join arrived. */
       allowRelay: boolean;
       /**
-       * `false`: the sender can't restart ICE (the `fidant` command), so a join again once the
+       * `false`: the sender can't restart ICE (the CLI), so a join again once the
        * channel opened ends the attempt and asks the recipient to join again as a new attempt.
        */
       restarts?: false;
@@ -341,12 +372,14 @@ export type SenderAction =
   | { type: "progress"; linkId: string; bytesSent: number }
   | { type: "receipt"; linkId: string; match: boolean }
   /**
-   * `rejoin`: the sender can't restart ICE (the `fidant` command), so a drop once the channel
+   * `rejoin`: the sender can't restart ICE (the CLI), so a drop once the channel
    * opened asks the recipient to join again as a new attempt ("turn") instead of refusing "drop".
    */
   | { type: "dropped"; linkId: string; rejoin?: true }
   | { type: "timeout"; linkId: string }
   | { type: "left"; linkId: string }
+  /** The file another program handed the page can't be read any more: every unsent link stops working. */
+  | { type: "file-lost" }
   /** Our signaling socket closed. `armed` names the links whose attempt the next socket may take back. */
   | { type: "server-lost"; armed?: readonly string[] }
   /** The server refused to give a link's attempt back to our new socket, or never answered. */
@@ -354,7 +387,7 @@ export type SenderAction =
   | { type: "turn-up"; linkId: string; attempt: string }
   /**
    * `allowRelay`: the sender's relay checkbox when the attempt stalled. Ticked, an ask is answered at once.
-   * `noAsk`: the sender can't answer an ask (the `fidant` command without its menu), so a refused relay only notes the stall.
+   * `noAsk`: the sender can't answer an ask (the CLI without its menu), so a refused relay only notes the stall.
    */
   | { type: "stalled"; linkId: string; allowRelay?: boolean; noAsk?: boolean }
   /** The sender allows our relay for the asking link, or without `linkId` for every asking link. */
@@ -401,6 +434,7 @@ export const CHECK_EXPIRED = "The safety number wasn't confirmed in time, so not
 export const SENDER_OUTDATED = "This page runs an older version than the recipient's.";
 export const RECIPIENT_OUTDATED = "The recipient's page runs an older version than this one.";
 export const INTERRUPTED = "The connection ended while the file was on its way.";
+export const FILE_LOST = "The file can't be sent any more, so this link no longer works.";
 export type RecipientError =
   | typeof INTERRUPTED
   | typeof CHECKSUM_MISMATCH
@@ -409,7 +443,8 @@ export type RecipientError =
   | typeof CHECK_LIMIT
   | typeof CHECK_EXPIRED
   | typeof SENDER_OUTDATED
-  | typeof RECIPIENT_OUTDATED;
+  | typeof RECIPIENT_OUTDATED
+  | typeof FILE_LOST;
 
 export const initialSenderState: SenderState = { recipients: [] };
 
@@ -475,7 +510,7 @@ export function armedLinks(
 /**
  * Every link ID the sender should host: all recipients, including delivered
  * ones, so that the sender can answer a late join on them with "used", except
- * those whose email binding the server dropped or whose check locked them.
+ * those whose email binding the server dropped or that are locked (the check, or a lost handed file).
  */
 export function hostedLinks(state: SenderState): string[] {
   return state.recipients.filter((r) => !r.unbound && !r.locked).map((r) => r.linkId);
@@ -490,12 +525,53 @@ export function turnLinks(state: SenderState): string[] {
 }
 
 export function update(state: SenderState, action: SenderAction): SenderUpdate {
+  const result = step(state, action);
+  if (action.type === "reset") {
+    return state.fileLost ? { state: initialSenderState, effects: result.effects } : result;
+  }
+  if (action.type !== "file-lost" && !state.fileLost) {
+    return result;
+  }
+  // The lock pass: a recipient that is not offered, receiving or delivered can't be sent the lost
+  // file, so it fails with FILE_LOST, whatever error it had: its link no longer works, and the card
+  // must not offer a retry.
+  const effects = [...result.effects];
+  let changed = false;
+  const recipients = result.state.recipients.map((r): Recipient => {
+    if (
+      r.status === "delivered" ||
+      r.status === "offered" ||
+      r.status === "receiving" ||
+      r.locked
+    ) {
+      return r;
+    }
+    changed = true;
+    if (isActive(r)) {
+      effects.push({ type: "close", linkId: r.linkId });
+    }
+    return { ...reset(r, "failed"), error: FILE_LOST, locked: true };
+  });
+  if (!changed && result.state.fileLost) {
+    return result;
+  }
+  return {
+    state: { recipients: changed ? recipients : result.state.recipients, fileLost: true },
+    effects,
+  };
+}
+
+function step(state: SenderState, action: SenderAction): SenderUpdate {
   if (action.type === "add") {
-    if (state.recipients.length >= MAX_LINKS || findRecipient(state, action.link.linkId)) {
+    if (
+      state.fileLost ||
+      state.recipients.length >= MAX_LINKS ||
+      findRecipient(state, action.link.linkId)
+    ) {
       return { state, effects: [] };
     }
     const { linkId, secret, url } = action.link;
-    const { email } = action;
+    const { email, jobKey } = action;
     const recipient: Recipient = {
       name: action.name,
       linkId,
@@ -505,6 +581,7 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       bytesSent: 0,
       ...(email === undefined ? {} : { email, mail: "sending" as const }),
       ...(action.check ? { check: true as const } : {}),
+      ...(jobKey === undefined ? {} : { jobKey }),
     };
     return { state: { recipients: [...state.recipients, recipient] }, effects: [] };
   }
@@ -526,6 +603,9 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
       return next;
     });
     return { state: changed ? { recipients } : state, effects };
+  }
+  if (action.type === "file-lost") {
+    return { state, effects: [] };
   }
   if (action.type === "grants-refused") {
     if (!state.recipients.some((r) => r.relay)) {
@@ -707,12 +787,18 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
         effects: [{ type: "close", linkId }],
       };
     case "unsendable":
-      if (current.status !== (current.check ? "offered" : "connecting")) {
+      if (
+        !(current.status === "offered" && (current.check || current.jobKey !== undefined)) &&
+        !(current.status === "connecting" && !current.check)
+      ) {
         return { state, effects: [] };
       }
       return end(state, current, { ...reset(current, "failed"), error: TOO_SMALL_FOR_TEXT });
     case "outdated":
-      if (current.status !== "connecting") {
+      if (
+        current.status !== "connecting" &&
+        !(current.status === "offered" && current.jobKey !== undefined)
+      ) {
         return { state, effects: [] };
       }
       return {

@@ -1,11 +1,14 @@
 // The interactive menu (FID-522): runs in the terminal's alternate screen, so
 // nothing it shows, a link included, stays in the scrollback after it quits.
 // Keys go through menu-state.ts, drawing through menu-view.ts, and the sending
-// through sender.ts. It sends a file or a secret text, and never shows the text or its length.
+// through sender.ts. It sends files, a secret text or both, and never shows the text or its length.
 // With the relay refused, a link that can't connect directly asks the sender to allow our relay
 // for it (decision 0036): the menu rings the terminal's bell once and says so, and r answers.
 // On macOS, s opens the system's share menu with the selected recipient's link (FID-538,
 // share-menu.ts); one at a time, and one still open when the menu ends is closed.
+// With `check`, every link has the safety number on: when a recipient's channel opens the menu
+// rings once, shows the number on their row only and y or n answers it. The number is never
+// logged and never in the summary that stays after the menu.
 
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
@@ -15,7 +18,8 @@ import { fileType } from "./file-type.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { initialMenu, type MenuCommand, type MenuState, parseKeys, press } from "./menu-state.ts";
 import { ansi, plain, recipientStatus, render, type What } from "./menu-view.ts";
-import { printable } from "./printable.ts";
+import { errorReason, printable } from "./printable.ts";
+import { rawTerminal } from "./raw-terminal.ts";
 import {
   allDelivered,
   createSender,
@@ -26,12 +30,13 @@ import {
 import { openShareMenu, type ShareStart, shareOffered } from "./share-menu.ts";
 
 /**
- * The file at `path` with its size, from the stat that main.ts made, or a secret `text`
- * (checked by secretProblem).
+ * The files at `path` with their sizes, from the stat that main.ts made, in order, then a secret
+ * `text` (checked by secretProblem).
  */
-export type MenuInput =
-  | { path: string; size: number; text?: never }
-  | { text: string; path?: never; size?: never };
+export type MenuInput = {
+  files?: readonly { path: string; size: number }[];
+  text?: string;
+};
 
 export type MenuOptions = MenuInput & {
   origin: string;
@@ -42,6 +47,8 @@ export type MenuOptions = MenuInput & {
   names?: readonly string[];
   /** The sender's own name to start with, from --from, already checked. */
   from?: string;
+  /** Whether every link has the safety number on, confirmed on its row (y or n). */
+  check?: boolean;
   /** For apps/e2e: the seams the test hooks set (test-hooks.ts). */
   sender?: SenderSeams;
 };
@@ -122,25 +129,31 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   const makeSender = io.createSender ?? createSender;
   const share = io.share ?? shareOffered();
   const openShare = io.openShare ?? ((url: string) => openShareMenu(url));
-  const input: SenderInput =
-    options.text !== undefined ? { text: options.text } : { path: options.path };
-  const what: What = options.text !== undefined ? "secret" : "file";
-  // A secret's META, which the sender's name is checked beside, as sender.ts sends it; its
-  // name and size are never shown.
-  const file =
-    options.text !== undefined
-      ? { name: TEXT_NAME, size: Buffer.byteLength(options.text, "utf8"), secret: true }
-      : { name: basename(options.path), size: options.size };
+  const files = (options.files ?? []).map((f) => ({ name: basename(f.path), size: f.size }));
+  const input: SenderInput = {
+    paths: (options.files ?? []).map((f) => f.path),
+    ...(options.text !== undefined && { text: options.text }),
+  };
+  // Each item's META, which the sender's name is checked beside, as sender.ts sends it; a
+  // secret's name and size are never shown.
+  const metas = files.map((f) => ({ ...f, type: fileType(f.name) }));
+  if (options.text !== undefined) {
+    metas.push({ name: TEXT_NAME, size: Buffer.byteLength(options.text, "utf8"), type: TEXT_TYPE });
+  }
+  const what: What = metas.length > 1 ? "transfer" : options.text !== undefined ? "secret" : "file";
+  // The bar's total: the items' sizes, without the bundle's header, which it caps at.
+  const file = {
+    name: metas.length === 1 ? (metas[0]?.name ?? "") : "",
+    size: metas.reduce((total, meta) => total + meta.size, 0),
+    ...(options.text !== undefined && { secret: true }),
+    ...(metas.length > 1 && { files }),
+  };
   const style = stdout.hasColors?.() ? ansi : plain;
   const upgrade = upgradeHow(installKind());
 
   let menu: MenuState = initialMenu(options.names ?? [], options.relay ?? false, {
     ...(options.from && { from: options.from }),
-    file: {
-      name: file.name,
-      size: file.size,
-      type: what === "secret" ? TEXT_TYPE : fileType(file.name),
-    },
+    files: metas,
   });
   let sender: Sender | undefined;
   let senderState: SenderState | undefined;
@@ -149,6 +162,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   const samples = new Map<string, { at: number; bytes: number }>();
   /** The attempt each link last asked with, so a new ask rings once and a redraw never does. */
   const asked = new Map<string, string>();
+  /** Each link's safety number while its row is checking, and whether the sender said y. */
+  const numbers = new Map<string, { number: string; said: boolean }>();
   /** Why the menu ended early, written to stderr once the terminal is restored. */
   let failure: string | undefined;
   let finish: (code: number) => void = () => {};
@@ -174,6 +189,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       speeds,
       messages,
       share,
+      check: options.check ?? false,
+      checks: numbers,
       ...(senderState ? { sender: senderState } : {}),
     });
     // Home, then each line cleared to its end, then everything below.
@@ -221,10 +238,29 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       relay,
       // The menu answers the ask to allow our relay for one link (r).
       asks: true,
+      check: options.check ?? false,
       from,
       log,
+      onCheckNumber(linkId, number) {
+        numbers.set(linkId, { number, said: false });
+        const recipient = senderState && findRecipient(senderState, linkId);
+        menu = {
+          ...menu,
+          notice: `${recipient?.name ?? "A recipient"}'s safety number is on their row. Compare it with the one they read aloud, then select their row and press y if it matches or n if it differs.`,
+        };
+        if (!restored) {
+          stdout.write("\x07");
+        }
+        redraw();
+      },
       onChange(state) {
         senderState = state;
+        // A number lasts only while its row is checking: an ended attempt's never comes back.
+        for (const linkId of numbers.keys()) {
+          if (findRecipient(state, linkId)?.status !== "checking") {
+            numbers.delete(linkId);
+          }
+        }
         noticeAsks(state);
         if (allDelivered(state)) {
           menu = { ...menu, notice: `Every recipient has the ${what}. a adds another, q quits.` };
@@ -257,8 +293,9 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         try {
           sender = await startSender(command.relay, command.from);
         } catch (error) {
-          // No sender to show: quit rather than leave the menu sending nothing.
-          failure = `Could not start sending: ${message(error)}`;
+          // No sender to show: quit rather than leave the menu sending nothing. A system error's
+          // reason only, as without the menu: its message names the path, which could be a secret.
+          failure = `Could not start sending: ${errorReason(error)}`;
           finish(1);
           break;
         }
@@ -299,6 +336,19 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
         senderState = sender?.state();
         redraw(true);
         break;
+      case "confirm": {
+        const shown = numbers.get(command.linkId);
+        // After n the number goes at once; the row returns to waiting once the attempt ends.
+        if (command.matches && shown) {
+          numbers.set(command.linkId, { ...shown, said: true });
+        } else {
+          numbers.delete(command.linkId);
+        }
+        sender?.confirm(command.linkId, command.matches);
+        senderState = sender?.state();
+        redraw(true);
+        break;
+      }
       case "allow":
         sender?.allow(command.linkId);
         senderState = sender?.state();
@@ -399,14 +449,17 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   }
 
   let queue = Promise.resolve();
-  const onData = (data: Buffer) => {
-    for (const key of parseKeys(data.toString("utf8"))) {
+  const onText = (text: string) => {
+    for (const key of parseKeys(text)) {
       const view = senderState
         ? {
             linkIds: senderState.recipients.map((r) => r.linkId),
             names: senderState.recipients.map((r) => r.name),
             active: senderState.recipients.filter(isActive).map((r) => r.linkId),
             asking: senderState.recipients.filter((r) => r.ask !== undefined).map((r) => r.linkId),
+            checking: senderState.recipients
+              .filter((r) => r.status === "checking" && numbers.get(r.linkId)?.said === false)
+              .map((r) => r.linkId),
             share,
           }
         : undefined;
@@ -425,37 +478,10 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
   };
 
   const onResize = () => redraw(true);
-  /** Leaves the alternate screen and gives the terminal back as it was. Runs once. */
-  const restore = () => {
-    if (restored) {
-      return;
-    }
-    restored = true;
-    closeShare();
-    clearInterval(sampler);
-    clearTimeout(pending);
-    stdin.off("data", onData);
-    stdout.off("resize", onResize);
-    try {
-      stdin.setRawMode(false);
-    } catch {
-      // The terminal may be gone (SIGHUP); still try to give the rest back.
-    }
-    try {
-      stdin.pause();
-      stdout.write("\x1b[?25h\x1b[?1049l");
-    } catch {
-      // Nothing left to write to.
-    }
-  };
   // A signal or a crash would otherwise leave the terminal in raw mode on the alternate screen.
   // In raw mode ctrl-c arrives as a key, but `kill -INT` still sends SIGINT.
   const onSignal = (signal: NodeJS.Signals) =>
     end(SIGNAL_CODES[signal as keyof typeof SIGNAL_CODES] ?? 1);
-  // Stays installed while the close is awaited, after a signal, a crash or a quit, so a late
-  // error, such as one from the peer's teardown, is ignored there instead of reaching Node's
-  // default handler, which would print it raw and exit with its own code. end() ignores it.
-  const onCrash = (error: unknown) => end(1, error);
   let ending = false;
   /**
    * Restores the terminal, then exits with `code` once the sender's socket has closed, which
@@ -475,7 +501,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     try {
       try {
         unlistenSignals();
-        restore();
+        terminal.restore();
       } finally {
         try {
           closing = sender?.close();
@@ -487,7 +513,7 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       }
     } finally {
       const leave = () => {
-        unlistenCrashes();
+        terminal.release();
         exit(code);
       };
       if (closing) {
@@ -502,21 +528,30 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       events.off(signal, onSignal);
     }
   };
-  const unlistenCrashes = () => {
-    events.off("uncaughtException", onCrash);
-    events.off("unhandledRejection", onCrash);
-  };
+
+  stdout.write("\x1b[?1049h\x1b[?25l");
+  const terminal = rawTerminal({
+    stdin,
+    events,
+    onText,
+    // Leaves the alternate screen and gives the terminal back as it was.
+    onRestore: () => {
+      restored = true;
+      closeShare();
+      clearInterval(sampler);
+      clearTimeout(pending);
+      stdout.off("resize", onResize);
+      stdout.write("\x1b[?25h\x1b[?1049l");
+    },
+    // The crash handlers stay installed while the close is awaited, after a signal, a crash or a
+    // quit, so a late error, such as one from the peer's teardown, is ignored there instead of
+    // reaching Node's default handler, which would print it raw and exit with its own code.
+    // end() ignores it.
+    onCrash: (error) => end(1, error),
+  });
   for (const signal of Object.keys(SIGNAL_CODES)) {
     events.once(signal, onSignal);
   }
-  // `on`, not `once`: a second error, as during the close's wait, must not reach Node's handler.
-  events.on("uncaughtException", onCrash);
-  events.on("unhandledRejection", onCrash);
-
-  stdout.write("\x1b[?1049h\x1b[?25l");
-  stdin.setRawMode(true);
-  stdin.resume();
-  stdin.on("data", onData);
   stdout.on("resize", onResize);
   redraw(true);
 
@@ -527,8 +562,8 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
     ending = true;
     // Opened at once, so a synchronous throw below still gives the crash handlers back.
     try {
+      terminal.restore();
       unlistenSignals();
-      restore();
       if (failure) {
         stderr.write(`${printable(failure)}\n`);
       }
@@ -538,12 +573,12 @@ export async function runMenu(options: MenuOptions, io: Partial<MenuIo> = {}): P
       // A summary that stays in the scrollback: names and outcomes, never links.
       for (const recipient of senderState?.recipients ?? []) {
         stdout.write(
-          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade)}\n`,
+          `${printable(recipient.name)}: ${recipientStatus(recipient, file.size, undefined, plain, menu.relay, what, upgrade, !!file.secret)}\n`,
         );
       }
       await closing;
     } finally {
-      unlistenCrashes();
+      terminal.release();
     }
   }
 }

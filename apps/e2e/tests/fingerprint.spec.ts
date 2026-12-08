@@ -14,6 +14,7 @@ import {
 import { type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
 import { base32Token } from "../src/leaks/canary.ts";
 import { mailTo } from "../src/mail.ts";
+import { takeButton } from "../src/transfer.ts";
 
 // Firefox connects to the certificate a variant spelling names, which Chromium and WebKit refuse.
 
@@ -132,7 +133,7 @@ for (const variant of ["a=Fingerprint:sha-256", "a=fingerprint sha-256"]) {
     await expect(recipient.getByText("Couldn't connect to the sender's computer")).toBeVisible({
       timeout: 10_000,
     });
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
     expect(downloads, "downloads").toBe(0);
     await expect(delivered(sender, name)).toHaveCount(0);
   });

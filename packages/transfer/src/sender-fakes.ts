@@ -1,12 +1,13 @@
 // For tests only: a fake signaling server, peer and peer connection class to hand a sender
-// (the command's createSender) as its seams, so a test can join, open and close attempts
-// without a network. Nothing a sender runs imports this file. Like the rest of the package it
-// imports no Node module.
+// (the CLI's createSender) as its seams, so a test can join, open and close attempts
+// without a network. Nothing a sender runs imports this file, which apps/cli/src/parity.test.ts
+// checks. Like the rest of the package it imports no Node module.
 
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
 import {
   decodeInit,
   encodeAccept,
+  encodeCheck,
   encodeCredit,
   FrameReader,
   FrameWriter,
@@ -29,10 +30,7 @@ const SERVERS: IceServer[] = [
   { urls: ["turn:turn.example:3478?transport=udp"], username: "u", credential: "c" },
 ];
 
-export const hasTurn = (servers: readonly RTCIceServer[] | undefined) =>
-  (servers ?? []).some((server) =>
-    [server.urls].flat().some((url) => url.startsWith("turn:") || url.startsWith("turns:")),
-  );
+export { hasTurn } from "./peer.ts";
 
 /** `rejoins`: how often the sender called the peer's `rejoined`, which would try an ICE restart. */
 export type FakePeer = PeerOptions & { closed: boolean; rejoins: number };
@@ -209,7 +207,9 @@ export function silentChannel(): RTCDataChannel {
  * An open data channel whose recipient accepts the file and then grants `credit` CHUNKs, none
  * by default: the transfer reaches "receiving" and stays there once the credit is used. It never
  * sends a RECEIPT. `offset` is the ACCEPT's. `secret` is the link's, `attempt` the join's.
- * With `answer` "decline", the recipient declines the offer instead.
+ * With `answer` "decline", the recipient declines the offer instead. With `check`, the
+ * recipient sends that CHECK verdict right after INIT, as a recipient with the safety number on.
+ * With `form`, a FORM body, the recipient sends it next, as a requester's page (0107).
  */
 export function acceptingChannel(
   secret: string,
@@ -217,6 +217,8 @@ export function acceptingChannel(
   credit = 0,
   offset = 0,
   answer: "accept" | "decline" = "accept",
+  check?: boolean,
+  form?: Uint8Array<ArrayBuffer>,
 ): RTCDataChannel {
   const target = new EventTarget();
   let reader: FrameReader | undefined;
@@ -227,6 +229,14 @@ export function acceptingChannel(
       const key = await deriveFileKey(secret, decodeInit(data), attempt);
       reader = new FrameReader(key, "s");
       writer = new FrameWriter(key, "r");
+      if (check !== undefined) {
+        const verdict = await writer.encrypt(RecipientKind.CHECK, encodeCheck(check));
+        target.dispatchEvent(new MessageEvent("message", { data: verdict.buffer }));
+      }
+      if (form) {
+        const fields = await writer.encrypt(RecipientKind.FORM, form);
+        target.dispatchEvent(new MessageEvent("message", { data: fields.buffer }));
+      }
       return;
     }
     const frame = await reader.decrypt(data);
@@ -258,12 +268,19 @@ export function acceptingChannel(
   }) as unknown as RTCDataChannel;
 }
 
-/** What the peer hands onOpen: the channel's limit and a path that is read later. */
+/**
+ * What the peer hands onOpen: the channel's limit and a path that is read later. With
+ * `checkNumber`, the connection has the safety number on and gives that number.
+ */
 export function openInfo(
   path = "direct",
   maxMessageSize = 65536,
+  checkNumber?: string,
 ): Parameters<NonNullable<PeerOptions["onOpen"]>>[1] {
-  return { maxMessageSize, path: Promise.resolve(path) } as unknown as Parameters<
-    NonNullable<PeerOptions["onOpen"]>
-  >[1];
+  return {
+    maxMessageSize,
+    path: Promise.resolve(path),
+    check: checkNumber !== undefined,
+    checkNumber: Promise.resolve(checkNumber ?? ""),
+  } as unknown as Parameters<NonNullable<PeerOptions["onOpen"]>>[1];
 }

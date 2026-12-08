@@ -6,21 +6,25 @@ import { App, loadRoute, pageDescription, pageTitle } from "./App.tsx";
 import { DETAILS, STEPS } from "./how/step-list.ts";
 import { I18nProvider } from "./i18n/I18n.tsx";
 import type { Lang } from "./i18n/language.ts";
-import { loadLanguage, loadTechnical, siteText } from "./i18n/texts.ts";
+import { loadLanguage, loadSiteParts, loadTechnical, siteText } from "./i18n/texts.ts";
 
 await Promise.all(
-  (["en", "sv"] as const).flatMap((lang) => [loadLanguage(lang), loadTechnical(lang)]),
+  (["en", "sv"] as const).flatMap((lang) => [
+    loadLanguage(lang),
+    loadSiteParts(lang),
+    loadTechnical(lang),
+  ]),
 );
 await Promise.all(
-  (["send", "receive", "how", "ask"] as const).map((route) => loadRoute(route, "en")),
+  (["send", "receive", "how", "request"] as const).map((route) => loadRoute(route, "en")),
 );
 
 /** Every public page, by its English path. */
 export const PAGES: readonly string[] = [
   "/",
   "/send",
+  // HANDOFF_PAGE, which released CLIs' `fidant browser` opens: the same send page (0110 point 2).
   "/send/file",
-  "/send/secret",
   "/how",
   "/how/send",
   "/how/request",
@@ -38,7 +42,7 @@ export const PAGES: readonly string[] = [
   "/apps/slack",
   SLACK_INSTALLED_PAGE,
   SLACK_NOT_INSTALLED_PAGE,
-  "/a",
+  "/request",
 ];
 
 /** Any path no page has: it renders the not-found page. */
