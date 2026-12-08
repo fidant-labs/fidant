@@ -16,7 +16,7 @@ export type WatchStackProps = StackProps & {
   members: string[];
 };
 
-export const trailName = "fidant-watch";
+const trailName = "fidant-watch";
 
 export const usedServices = [
   "acm",
@@ -48,7 +48,7 @@ const anyOf = (values: string[], field = "eventName") =>
 
 const issuer = "$.userIdentity.sessionContext.sessionIssuer.userName";
 
-export type Watch = { name: string; metric: string; pattern: string; silent?: true };
+type Watch = { name: string; metric: string; pattern: string; silent?: true };
 
 export function watches(members: string[]): Watch[] {
   return [
