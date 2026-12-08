@@ -86,7 +86,7 @@ export type RequestPreview = ReceivePreview & {
 };
 
 /** A request and the form it asks for, which travels only over the channel, never in the link. */
-type Made = Request & Form;
+type Made = Request & Form & { name: string };
 
 /** A group request stops collecting at this many submissions (decision 0108 point 3). */
 const MAX_SUBMISSIONS = 100;
@@ -117,6 +117,12 @@ export function RequestPage({
   const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
   const [continued, setContinued] = useState(false);
   const [pick, setPick] = useState(false);
+  // The request's name, only ever on this page; left empty, it is the placeholder: the next
+  // Person n or Group n, counted per kind over this tab's requests.
+  const [name, setName] = useState("");
+  const madeCount = useRef({ person: 0, group: 0 });
+  const defaultName = (group: boolean) =>
+    a.form.defaultName(group, madeCount.current[group ? "group" : "person"] + 1);
   // A group request's submissions, in the order they came, and whether it stopped collecting.
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [stopped, setStopped] = useState(false);
@@ -152,7 +158,11 @@ export function RequestPage({
     setForm(preview.building ? undefined : { fields, group });
     setContinued(preview.building?.continued ?? !preview.building);
     setPick(preview.building?.group ?? group);
-    setMade(preview.building ? undefined : { ...PREVIEW_REQUEST, fields, group });
+    setMade(
+      preview.building
+        ? undefined
+        : { ...PREVIEW_REQUEST, fields, group, name: defaultName(group) },
+    );
     setSubmissions(preview.submissions ?? []);
     setStopped(preview.stopped ?? false);
     setConfirming(preview.confirming ?? false);
@@ -162,13 +172,24 @@ export function RequestPage({
   }, [preview]);
 
   const create = (fields: Field[], group: boolean) => {
+    const named = name.trim() || defaultName(group);
+    madeCount.current[group ? "group" : "person"]++;
     setForm({ fields, group });
     const at = generation.current;
     createRequest(location.origin).then(
-      (request) => at === generation.current && setMade({ ...request, fields, group }),
+      (request) => at === generation.current && setMade({ ...request, fields, group, name: named }),
       () => at === generation.current && setBlocked(true),
     );
   };
+
+  // A dev panel state from step 1 or 2 has no receive view: once Create link is pressed there, the
+  // receive page waits, as live.
+  const receivePreview = useMemo(
+    () =>
+      preview &&
+      (preview.view ? preview : { ...preview, view: { s: "connecting", waiting: true } as const }),
+    [preview],
+  );
 
   // The receive page starts with the request it was mounted with, so it must not change under it:
   // the pin is a ref and the rest are state setters, which never change.
@@ -256,6 +277,7 @@ export function RequestPage({
     setForm(undefined);
     setContinued(false);
     setPick(false);
+    setName("");
     setMade(undefined);
     setSubmissions([]);
     setStopped(false);
@@ -376,6 +398,24 @@ export function RequestPage({
             </div>
           </fieldset>
           {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
+          <div class={`mt-6 ${field}`}>
+            <Label htmlFor={`${id}-name`}>
+              {a.form.name} <span class="font-normal text-muted-foreground">{t.send.optional}</span>
+            </Label>
+            <Input
+              id={`${id}-name`}
+              type="text"
+              autoComplete="off"
+              maxLength={100}
+              placeholder={defaultName(pick)}
+              value={name}
+              onInput={(event) => setName(event.currentTarget.value)}
+              aria-describedby={`${id}-name-hint`}
+            />
+            <p id={`${id}-name-hint`} class={`m-0 ${caption}`}>
+              {a.form.nameHint}
+            </p>
+          </div>
           <Button
             type="button"
             size="lg"
@@ -405,6 +445,15 @@ export function RequestPage({
             {a.linkLabel}
           </h2>
           <p class="mt-2 mb-0">
+            {/* Plain text, kept from the browser's translation service. */}
+            {made && (
+              <>
+                <strong class="wrap-anywhere" translate={false}>
+                  {made.name}
+                </strong>
+                <span aria-hidden="true"> · </span>
+              </>
+            )}
             <span class="text-muted-foreground">{a.form.who}:</span>{" "}
             {form.group ? a.form.whoGroup : a.form.whoOne}
           </p>
@@ -492,7 +541,7 @@ export function RequestPage({
               key={count}
               request={request}
               holdFile={holdFile}
-              preview={preview}
+              preview={receivePreview}
               onStatus={setStatus}
               shown={shown}
             />

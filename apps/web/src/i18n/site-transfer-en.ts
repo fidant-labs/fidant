@@ -700,6 +700,11 @@ export const transfer = {
       heading: "What to ask for",
       /** Step 2's heading until Create link makes the link. */
       createHeading: "Create the link",
+      /** The request's name, which stays on this page (FID-775). */
+      name: "Name",
+      nameHint: "Only you see it, on this page.",
+      /** The name's placeholder, used when the field is left empty: the nth request of this kind in the tab. */
+      defaultName: (group: boolean, n: number) => `${group ? "Group" : "Person"} ${n}`,
       /** The accessible names of the two add buttons, whose visible text is the kind. */
       add: { file: "Add a file field", text: "Add a text field" },
       kinds: { file: "File", text: "Text" },

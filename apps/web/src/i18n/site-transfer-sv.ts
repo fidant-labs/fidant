@@ -643,6 +643,9 @@ export const transfer: TransferText = {
     form: {
       heading: "Vad du ber om",
       createHeading: "Skapa länken",
+      name: "Namn",
+      nameHint: "Bara du ser det, på den här sidan.",
+      defaultName: (group: boolean, n: number) => `${group ? "Grupp" : "Person"} ${n}`,
       add: { file: "Lägg till ett filfält", text: "Lägg till ett textfält" },
       kinds: { file: "Fil", text: "Text" },
       label: "Etikett",
