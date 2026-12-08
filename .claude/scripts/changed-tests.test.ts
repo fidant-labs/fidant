@@ -38,14 +38,22 @@ test(".claude/scripts runs the script tests only", () => {
 });
 
 test("docs and other files run the tests that read repo files", () => {
-  for (const path of [
-    "docs/how-fidant-works.md",
-    "AGENTS.md",
-    ".github/workflows/ci.yml",
-    ".claude/settings.json",
-  ]) {
+  for (const path of ["docs/how-fidant-works.md", "AGENTS.md", ".github/workflows/ci.yml"]) {
     assert.deepEqual(select([path]), { all: false, scripts: false, filters: repoFiles }, path);
   }
+});
+
+test("any .claude/ path also runs the script tests", () => {
+  assert.deepEqual(select([".claude/settings.json"]), {
+    all: false,
+    scripts: true,
+    filters: repoFiles,
+  });
+  assert.deepEqual(select([".claude/scripts/x.sh", "apps/cli/a.ts"]), {
+    all: false,
+    scripts: true,
+    filters: ["...{./apps/cli}"],
+  });
 });
 
 test("root config runs every test", () => {

@@ -16,13 +16,15 @@ export function plan(paths: string[]): Plan {
       return { all: true, scripts: false, filters: [], what: ["every package"] };
     }
     const dir = PACKAGE.exec(path)?.[1];
+    // Any .claude/ path can be read by a script test (plugin-guard.test.ts reads settings.json).
+    if (path.startsWith(".claude/")) {
+      scripts = true;
+      what.add(".claude/scripts");
+    }
     if (dir) {
       filters.add(`...{./${dir}}`);
       what.add(`${dir} and its dependents`);
-    } else if (path.startsWith(".claude/scripts/")) {
-      scripts = true;
-      what.add(".claude/scripts");
-    } else {
+    } else if (!path.startsWith(".claude/scripts/")) {
       // ponytail: these two packages hold the tests that read docs, workflows and other repo files.
       filters.add("{./apps/e2e}").add("{./packages/protocol}");
       what.add("apps/e2e and packages/protocol");
@@ -44,7 +46,7 @@ if (import.meta.main) {
   }
   const changed = [
     ...new Set([
-      ...git("diff", "--name-only", "-z", base).split("\0"),
+      ...git("diff", "--name-only", "--no-renames", "-z", base).split("\0"),
       ...git("ls-files", "--others", "--exclude-standard", "-z").split("\0"),
     ]),
   ].filter(Boolean);
