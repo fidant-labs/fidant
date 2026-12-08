@@ -148,10 +148,11 @@
 // into memory and check it with readBundle, and its choices, before RECEIPT.
 //
 // A group request's page (decision 0108) passes `onSubmission`. Its `join` carries `group`, and it
-// handles one pairing (decision 0118 point 4): it calls `onPaired` at its first `joined`, takes the
-// submission at its offer without a click (takesGroupOffer, up to maxGroupBundleBytes: decision
-// 0116), decodes its texts before RECEIPT, keeps its files in memory and hands them to
-// `onSubmission` once RECEIPT went out; it never keeps or resumes a part. Once paired, any ending,
+// handles one pairing (decision 0118 point 4): it counts as paired, and calls `onPaired`, once its
+// sender's key holds, which a sender that refuses the join never sends. It takes the submission
+// at its offer without a click (takesGroupOffer, up to maxGroupBundleBytes: decision 0116),
+// decodes its texts before RECEIPT, keeps its files in memory and hands them to `onSubmission`
+// once RECEIPT went out; it never keeps or resumes a part. Once paired, any ending,
 // `host-gone` and `refused` `used` included, calls `onEnded` and never parks again, unless every
 // later pairing would end the same way (endsGroup), which shows its problem. Before it pairs, an
 // ending parks it again after BUSY_RETRY_MS. Its view changes never move focus.
@@ -521,7 +522,7 @@ type GroupRequest = {
    * its sender heard "delivered".
    */
   onSubmission(submission: Submission): void;
-  /** Called at the page's first `joined`: the card parks another page for the next sender. */
+  /** Called once the sender's key holds: the card parks another page for the next sender. */
   onPaired(): void;
   /** Called when the page's pairing ended, its submission taken or not: the card drops the page. */
   onEnded(): void;
@@ -1080,6 +1081,13 @@ export function ReceivePage({
         }
         own.onSenderKey(key);
       }
+      // A group's page counts as paired only now: a sender that refuses the join, or stays hosted
+      // after its submission, never sends a key, so such a pairing parks this page again after
+      // BUSY_RETRY_MS instead of having the card park a fresh join at once (decision 0118 point 4).
+      if (own.onSubmission && !pairedRef.current) {
+        pairedRef.current = true;
+        own.onPaired();
+      }
       attempt.senderKey = key;
       secret = derived.secret;
       signalKey = derived.signalKey;
@@ -1179,10 +1187,6 @@ export function ReceivePage({
             awaitingKey = message;
             armConnectTimeout();
             setView({ s: "connecting" });
-            if (request.onSubmission && !pairedRef.current) {
-              pairedRef.current = true;
-              request.onPaired();
-            }
           } else if (signalKey) {
             pair(message, signalKey, certificate);
           }

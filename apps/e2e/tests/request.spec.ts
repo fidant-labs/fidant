@@ -1504,8 +1504,9 @@ test("two senders submit to one group link at once while a third holds a pairing
     (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join" && m.group === true),
   ).toHaveLength(1);
 
-  // A holder hosts the link on a socket of its own and stays silent once paired: its pairing
-  // stays in flight, and the card parks another join for the next sender.
+  // A holder hosts the link on a socket of its own, sends a public key of its own as a sender's
+  // first relay, and then stays silent: the card counts that pairing once the key holds, keeps it
+  // in flight and parks another join for the next sender.
   const holder = await demo.open("holder");
   await holder.clock.install();
   await holder.goto("/");
@@ -1523,9 +1524,20 @@ test("two senders submit to one group link at once while a third holds a pairing
         socket.addEventListener("message", (event) => {
           const { t } = JSON.parse(String(event.data)) as { t: string };
           got.push(t);
-          if (t === "joined") {
-            resolve();
+          if (t !== "joined") {
+            return;
           }
+          void crypto.subtle
+            .generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])
+            .then((pair) => crypto.subtle.exportKey("raw", pair.publicKey))
+            .then((raw) => {
+              const data = btoa(String.fromCharCode(...new Uint8Array(raw)))
+                .replaceAll("+", "-")
+                .replaceAll("/", "_")
+                .replace(/=+$/, "");
+              socket.send(JSON.stringify({ t: "relay", link, data }));
+              resolve();
+            }, reject);
         });
       }),
     linkId,
@@ -1535,22 +1547,35 @@ test("two senders submit to one group link at once while a third holds a pairing
 
   // A and B each host the link beside the holder to read the form, and let go of it once they
   // have it (0108 point 5). The card parks again at once after each pairing, with no 5 s wait.
-  const a = await openSubmit(demo, link, "sender", (p) => p.clock.install());
+  const a = await openSubmit(demo, link, "sender", async (p) => {
+    await p.addInitScript(breakableSender);
+    await p.clock.install();
+  });
   await expect(a.getByLabel(label)).toBeVisible();
   await expect.poll(parks).toBe(3);
   const b = await openSubmit(demo, link, "sender-b", (p) => p.clock.install());
   await expect(b.getByLabel(label)).toBeVisible();
   await expect.poll(parks).toBe(4);
 
-  // Both submit before either is listed: each Submit hosts the link again and pairs at once.
+  // Each Submit hosts the link again and pairs at once. A's channel holds what it sends, so its
+  // transfer is still in flight while B pairs, submits and is listed. B submits once the card
+  // parked again for A's pairing: a host that comes between `joined` and A's key gets
+  // `already-hosted`.
   const senders = [a, b];
   for (const [i, sender] of senders.entries()) {
     await sender.getByLabel(label).fill(texts[i] ?? "");
     await sender.getByLabel("Your name").fill(names[i] ?? "");
   }
-  for (const sender of senders) {
+  await a.evaluate(() => {
+    (globalThis as { held?: boolean }).held = true;
+  });
+  for (const [i, sender] of senders.entries()) {
     await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    await expect.poll(parks).toBe(5 + i);
   }
+  await expect(submissions.filter({ hasText: `From ${names[1]} · not verified` })).toHaveCount(1);
+  await expect(submissions).toHaveCount(1);
+  await a.evaluate(() => (globalThis as { release?: () => void }).release?.());
   for (const [i, sender] of senders.entries()) {
     // Listed without a click, under the sender's name, which nobody checked. Either may land first.
     const listed = submissions.filter({ hasText: `From ${names[i]} · not verified` });
