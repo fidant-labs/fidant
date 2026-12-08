@@ -425,11 +425,14 @@ function sameMeta(a: FileMeta, b: FileMeta): boolean {
   );
 }
 
-/** Marks a sink failure as a save failure. */
+/** Marks a sink failure as a save failure, unless the sink threw a ReceiveError of its own (a BundleSink's "invalid"). */
 async function saving<T>(promise: Promise<T>): Promise<T> {
   try {
     return await promise;
   } catch (error) {
+    if (error instanceof ReceiveError) {
+      throw error;
+    }
     throw new ReceiveError("save", messageOf(error), { cause: error });
   }
 }
