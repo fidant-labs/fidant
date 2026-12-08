@@ -1,8 +1,8 @@
 // The terminal side of `fidant request [<folder>]` (0106): makes a request link, prints it as
 // stdout's first line, receives one file on it (receiver.ts) and prints the saved file's absolute
 // path as stdout's second line, only once its checksum matched. Status and progress go to stderr,
-// every string from the sender through printable(). --wait times only the wait for a file to
-// start arriving, never a transfer under way.
+// every string from the sender through printable(). --wait times only the wait for a sender to
+// be accepted, never a transfer under way.
 
 import { createRequest } from "@fidant/transfer/request";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
@@ -68,6 +68,8 @@ export async function runRequest(options: {
           }
           break;
         case "sender-key":
+          // The accept: from here on the transfer is under way (0112 point 7).
+          clearTimeout(timer);
           log(`Sender's key fingerprint: ${event.fingerprint}`);
           log("Compare it with the one the sender's fidant submit or request page shows.");
           break;
@@ -75,7 +77,6 @@ export async function runRequest(options: {
           log("Waiting for the sender to allow our relay…");
           break;
         case "offer":
-          clearTimeout(timer);
           size = event.size;
           log(`File: ${event.name}`);
           log(`Size: ${formatBytes(event.size)}`);
@@ -124,11 +125,6 @@ export async function runRequest(options: {
       // The path is the requester's own: stdout's second line, as given, for a script to read.
       out(end.path);
       return EXIT.delivered;
-    case "declined":
-      log(
-        "The sender offered a shared secret where the request asks for a file, so it was declined.",
-      );
-      return EXIT.declined;
     case "failed":
       log(failedMessage(end.reason, options.upgrade ?? upgradeHow(installKind())));
       return EXIT.failed;
@@ -156,6 +152,8 @@ function failedMessage(
       return "The checksum did not match, so the file was removed.";
     case "invalid":
       return "The sender sent data that isn't valid, so the file was removed.";
+    case "mismatch":
+      return "The sender's reply doesn't match this request: it holds a shared secret, not a file.";
     case "outdated":
       return `This CLI is older than the sender's; ${upgrade}.`;
     case "peer-outdated":

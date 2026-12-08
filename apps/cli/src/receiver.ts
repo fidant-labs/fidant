@@ -11,23 +11,25 @@
 //   ends the run. The server's resume tokens are never kept, so a dropped socket after the channel
 //   opened leaves the transfer to go on without the server.
 // - No safety number (the request has none, 0084) and no shared secret: an offer with the check on
-//   ends the run, and a text offer is declined, as the page declines an offer that doesn't answer
-//   its form.
+//   ends the run, and a bundle whose item is a text fails as `mismatch` before any file is made
+//   (0112 point 7). Receiving a secret is FID-755.
 // - The form is fixed: one file field labelled "File" (FORM), sent on every attempt (0107).
 //   Composing it is FID-759.
 // - The pin (0107): the sender key of the attempt in which the file is accepted, which here is when
 //   the offer arrives, is the only one it pairs with from then on. Before that every pairing's key
 //   is taken. Since every end after the accept ends the run, no later pairing meets the pin today;
 //   it stays for when FID-753 adds recovery.
-// - The file is claimed when the offer arrives, before ACCEPT, and removed on every end but a
-//   checked one (receiveFile aborts the sink).
+// - Every answer is a bundle of one file (0112 point 7), read as it streams with BundleSink: the CLI
+//   accepts the offer at once, and claims the file under the manifest's item name once the manifest
+//   arrives. The file is removed on every end but a checked one (receiveFile aborts the sink).
 //
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
-// the offer's name, size and `from`, which the command prints through printable(). The request's
-// keys and the derived secret stay in this process's memory.
+// the item's name and size and the offer's `from`, which the command prints through printable().
+// The request's keys and the derived secret stay in this process's memory.
 
 import type { JoinedMessage } from "@fidant/protocol";
 import { encodeBase64url } from "@fidant/transfer/base64url";
+import { BUNDLE_NAME, BUNDLE_TYPE, type BundleEntry, BundleSink } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES } from "@fidant/transfer/link";
@@ -77,10 +79,8 @@ export type ReceiverProblem =
 export type ReceiverEnd =
   /** The checksum matched and the file is at `path`: exit 0. */
   | { type: "saved"; path: string }
-  /** A shared secret was offered and declined: exit 20. */
-  | { type: "declined" }
-  /** receiveFile failed on the sender's data or a version: exit 21. */
-  | { type: "failed"; reason: "checksum" | "invalid" | "outdated" | "peer-outdated" }
+  /** receiveFile failed on the sender's data, a reply that isn't a file, or a version: exit 21. */
+  | { type: "failed"; reason: "checksum" | "invalid" | "mismatch" | "outdated" | "peer-outdated" }
   | { type: "error"; problem: ReceiverProblem }
   /** stop() ended it. */
   | { type: "stopped" };
@@ -88,12 +88,13 @@ export type ReceiverEnd =
 export type ReceiverEvent =
   /** A `join` with `wait` went out: the request waits for a sender. */
   | { type: "waiting" }
-  /** The accepted sender's key, said once as its file is offered; `fingerprint` is keyFingerprint's 22 characters. */
+  /** The accepted sender's key, said once at the accept; `fingerprint` is keyFingerprint's 22 characters. */
   | { type: "sender-key"; fingerprint: string }
   /** The setup stalled with our relay up, which the sender hasn't allowed. */
   | { type: "relay-wait" }
-  /** A file is offered and its sink claimed; the file starts arriving. Every field is the sender's. */
+  /** The manifest named the file and its sink is claimed; the file starts arriving. Every field is the sender's. */
   | { type: "offer"; name: string; size: number; from: string }
+  /** The file's bytes so far, the bundle's header left out. */
   | { type: "progress"; bytes: number };
 
 /** Every wait, in milliseconds; tests shorten them. */
@@ -300,23 +301,20 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
             resolve();
           });
         });
-      const claim = async (offer: FileOffer) => {
-        if (isTextOffer(offer)) {
-          // It doesn't answer the form's file field; receiving a secret is FID-755. DECLINE goes out.
-          return undefined;
+      /** The bundle's bytes before the file: its header, known once the manifest is in. */
+      let header: number | undefined;
+      /** Claims the file the manifest names, in the folder; a text fails the reply before anything is made. */
+      const open = async (offer: FileOffer, [entry]: BundleEntry[]) => {
+        if (!entry || isTextOffer(entry)) {
+          // It doesn't answer the form's file field; receiving a secret is FID-755.
+          throw new ReceiveError(
+            "mismatch",
+            "the reply holds a text where the request asks for a file",
+          );
         }
-        // The accept: this attempt's sender is pinned (0107).
-        pinned = a.senderKey;
-        // Said once, for the sender whose file is saved, and for no one before.
-        if (a.fingerprint) {
-          onEvent({ type: "sender-key", fingerprint: a.fingerprint });
-        }
-        // Before any await: a host-gone while the sink is made must not park the run again,
-        // which would lose the command's --wait bound (the offer clears it) and strand the sink.
-        a.receiving = true;
         let made: Awaited<ReturnType<typeof createFileSink>>;
         try {
-          made = await createFileSink(folder, offer.name);
+          made = await createFileSink(folder, entry.name);
         } catch (cause) {
           throw new ReceiveError("save", cause instanceof Error ? cause.message : String(cause), {
             cause,
@@ -324,8 +322,33 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         }
         discards.push(made.discard);
         path = made.path;
-        onEvent({ type: "offer", name: offer.name, size: offer.size, from: offer.from });
-        return made.sink;
+        header = offer.size - entry.size;
+        onEvent({ type: "offer", name: entry.name, size: entry.size, from: offer.from });
+        return [made.sink];
+      };
+      const claim = (offer: FileOffer) => {
+        if (offer.name !== BUNDLE_NAME || offer.type !== BUNDLE_TYPE) {
+          // ponytail: until receiveFile refuses a plain offer itself (0112 point 2).
+          throw new ReceiveError("peer-outdated", "the sender sent a plain offer");
+        }
+        // The accept: this attempt's sender is pinned (0107).
+        pinned = a.senderKey;
+        // Said once, for the sender whose file is saved, and for no one before.
+        if (a.fingerprint) {
+          onEvent({ type: "sender-key", fingerprint: a.fingerprint });
+        }
+        // A host-gone from now on must not park the run again, which would lose the command's
+        // --wait bound (the accept clears it) and strand the file.
+        a.receiving = true;
+        return new BundleSink({
+          size: offer.size,
+          maxItems: 1,
+          open: (entries) => {
+            const opened = open(offer, entries);
+            settling.push(opened.catch(() => {}));
+            return opened;
+          },
+        });
       };
       const receiving = receiveFile({
         channel,
@@ -334,20 +357,18 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         attempt: a.id,
         signal: a.abort.signal,
         fields: REQUEST_FORM,
-        onOffer(offer) {
-          const claimed = claim(offer);
-          settling.push(claimed.catch(() => {}));
-          return claimed;
+        onOffer: async (offer) => claim(offer),
+        onProgress: (bytes) => {
+          if (header !== undefined) {
+            onEvent({ type: "progress", bytes: Math.max(0, bytes - header) });
+          }
         },
-        onProgress: (bytes) => onEvent({ type: "progress", bytes }),
       });
       settling.push(receiving.catch(() => {}));
       receiving.then(
         (result) => {
           if (result.type === "received" && path) {
             end({ type: "saved", path }, linger());
-          } else if (result.type === "declined") {
-            end({ type: "declined" }, linger());
           } else {
             error("check");
           }
@@ -359,12 +380,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
           } else if (reason === "connection") {
             lost();
           } else {
-            // RECEIPT went out for a mismatch: linger so it reaches the sender. No `check` is passed
-            // here, so "mismatch" can't happen; it reads as invalid data if it ever does.
-            end(
-              { type: "failed", reason: reason === "mismatch" ? "invalid" : reason },
-              reason === "checksum" ? linger() : undefined,
-            );
+            // RECEIPT went out for a checksum mismatch: linger so it reaches the sender.
+            end({ type: "failed", reason }, reason === "checksum" ? linger() : undefined);
           }
         },
       );
