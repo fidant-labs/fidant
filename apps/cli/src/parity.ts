@@ -57,6 +57,10 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     why: "fidant request declines a shared secret; the request page receives and shows it.",
   },
   {
+    issue: "FID-782",
+    why: "fidant submit can't answer a request form with a choice field, and fidant request can't ask for one; the submit page picks one option or several, and the request page lets its user add choice fields (0114).",
+  },
+  {
     issue: "FID-771",
     why: "fidant request makes one-to-one requests only; the request page can also make a group request, which collects text submissions from anyone with the link (0108).",
   },
