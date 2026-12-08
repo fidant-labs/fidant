@@ -1930,6 +1930,30 @@ export function ReceivePage({
         view.s === "receiving" ? words.receivingTitle : view.s === "done" ? words.doneTitle : "";
       // "Works once, while the sender stays connected" holds until the file is in; then it keeps its place, hidden.
       const untilDone = view.s === "done" ? "invisible" : "";
+      // Every request's offer shows the total size and lists its form (decision 0112 point 4); a
+      // one-field form's label is the heading already, so only a longer form lists them. Once done,
+      // a streamed answer names its file as a send does (undefined), and a bundle in memory lists
+      // its items (false).
+      let requestHead: ComponentChildren;
+      if (request && view.s !== "done") {
+        requestHead = (
+          <>
+            {request.fields.length > 1 && (
+              <ul class="m-0 flex list-none flex-col gap-2 p-0">
+                {request.fields.map((f, i) => (
+                  <li key={i} class="wrap-anywhere">
+                    <span class="text-muted-foreground">{t.request.form.kinds[f.kind]}:</span>{" "}
+                    {f.label}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p class="m-0 text-muted-foreground">{formatBytes(offer.size, lang)}</p>
+          </>
+        );
+      } else if (request && memory) {
+        requestHead = false;
+      }
       body = (
         <>
           {/* The sender's typed name stays at the top on every step, as the send page's step label
@@ -1944,11 +1968,7 @@ export function ReceivePage({
           {/* A request's offer is headed with the requester's own label for it (decision 0107). */}
           <Heading class={headingClass}>
             {(request && singleField(request.fields)?.label) ??
-              (memory
-                ? t.receive.bundle.title
-                : offer.bundle
-                  ? t.receive.sent.title
-                  : words.offerTitle)}
+              (memory ? t.receive.bundle.title : t.receive.sent.title)}
             {status && <span class="sr-only">: {status}</span>}
           </Heading>
           {textBlob ? (
@@ -1962,26 +1982,7 @@ export function ReceivePage({
             </>
           ) : (
             <>
-              <FileBox
-                offer={offer}
-                bare={request !== undefined}
-                head={
-                  // Every request's offer lists its form (decision 0112 point 4). Once done, a
-                  // streamed answer names its file as a send does; a bundle in memory lists its items.
-                  !request || (view.s === "done" && !memory) ? undefined : view.s === "done" ? (
-                    false
-                  ) : (
-                    <ul class="m-0 flex list-none flex-col gap-2 p-0">
-                      {request.fields.map((f, i) => (
-                        <li key={i} class="wrap-anywhere">
-                          <span class="text-muted-foreground">{t.request.form.kinds[f.kind]}:</span>{" "}
-                          {f.label}
-                        </li>
-                      ))}
-                    </ul>
-                  )
-                }
-              >
+              <FileBox offer={offer} bare={request !== undefined} head={requestHead}>
                 {view.s === "offer" && (
                   <div class="flex flex-col gap-3">
                     <div class="flex flex-col gap-2 sm:flex-row sm:items-center">

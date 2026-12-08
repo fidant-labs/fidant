@@ -418,7 +418,6 @@ export const transfer: TransferText = {
         tries: "För många felaktiga försök. Be om en ny kod.",
       },
     },
-    offerTitle: "Du har fått en fil",
     from: (name: string) => `Från ${name}`,
     notVerified: "inte verifierat",
     memoryWarning:
@@ -789,7 +788,6 @@ export const transfer: TransferText = {
     },
     unsendable: (name: string) =>
       `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
-    offerTitle: "Du har fått en hemlighet",
     receivingTitle: "Öppnar hemligheten…",
     doneTitle: "Här är hemligheten",
     textLabel: "Hemligheten",

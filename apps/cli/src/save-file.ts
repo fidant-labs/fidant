@@ -1,6 +1,6 @@
 // Where `fidant request` saves a received file (0106, "Saving the file").
 //
-// The name comes from the sender's META, so it is untrusted: safeName makes it
+// The name comes from the sender's bundle manifest, so it is untrusted: safeName makes it
 // a plain file name in the chosen folder. createFileSink claims that name with
 // O_CREAT | O_EXCL, so it never replaces a file and never follows a symlink,
 // and tries "name (1).ext" up to "name (99).ext" when the name is taken.
@@ -20,7 +20,7 @@ const DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 
 /** The sender's name made into a plain file name: no folders, no hidden file, no device name, at most 255 bytes. */
 export function safeName(name: string): string {
-  // decodeMeta already refuses control characters; replacing them again costs nothing.
+  // BundleSink's fileProblem (hasForbiddenCharacters) already refuses control characters; replacing them again costs nothing.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it replaces
   let safe = name.replace(/[/\\<>:"|?*\u0000-\u001f\u007f]/g, "_").replace(/^\./, "_");
   safe = stripTrailing(safe);

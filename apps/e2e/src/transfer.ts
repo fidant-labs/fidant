@@ -51,11 +51,11 @@ export const takeButton = (page: Page) =>
 /** The offer's button that shows a secret: Receive too, as for a file. */
 export const showButton = takeButton;
 
-/** The offer's heading for a file: plain, or a sent bundle's, which doesn't say what it holds. */
-export const FILE_OFFER = /^You've been sent (a file|something)$/;
+/** The offer's heading for a file: a bundle's, which doesn't say what it holds (0112). */
+export const FILE_OFFER = /^You've been sent something$/;
 
-/** The offer's heading for a secret: plain, or a sent bundle's. */
-export const SECRET_OFFER = /^You've been sent (a secret|something)$/;
+/** The offer's heading for a secret: the same bundle heading as for a file. */
+export const SECRET_OFFER = FILE_OFFER;
 
 export interface Demo {
   /** A recorded browser context named `name`, whose page saves files as Blob downloads. */

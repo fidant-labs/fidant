@@ -212,6 +212,9 @@ test.describe("submitting to a request with the CLI", () => {
     // verified. The file's name comes with the bundle's manifest, after Receive (decision 0112).
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
+    // A one-field form's label shows once, as the heading, and the offer shows the total size.
+    await expect(page.getByText(label)).toHaveCount(1);
+    await expect(page.getByText(/^\d+(\.\d+)? ?[kKM]i?B$/)).toBeVisible();
     await expect(page.getByText("not verified", { exact: true })).toBeVisible();
 
     // A wrong fingerprint holds the file back; the one the CLI printed lets it through.

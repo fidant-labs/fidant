@@ -472,7 +472,6 @@ export const transfer = {
         tries: "Too many wrong tries. Ask for a new code.",
       },
     },
-    offerTitle: "You've been sent a file",
     /** Above each step's heading from the offer on, with the sender's typed name. */
     from: (name: string) => `From ${name}`,
     /** Beside the sender's typed name, which nobody checks. */
@@ -854,7 +853,6 @@ export const transfer = {
     },
     unsendable: (name: string, channel?: string) =>
       `The secret wasn't sent through ${linkOf(name, channel)}, because its length would have shown on this connection. The link still works.`,
-    offerTitle: "You've been sent a secret",
     receivingTitle: "Opening the secret…",
     doneTitle: "Here's the secret",
     textLabel: "The secret",
