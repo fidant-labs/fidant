@@ -3,6 +3,18 @@ export function chatMarker(hash: string): string {
   return /^#chat(\..+)?$/s.test(hash) ? hash : "";
 }
 
+/**
+ * A send page's fragment (decision 0110): `#file` or `#secret`, the item it opens with, then `.` and
+ * a `#chat` marker without its `#`; or a marker alone. `chat` is the marker, as chatMarker gives it.
+ */
+export function sendFragment(hash: string): { item: "file" | "secret" | undefined; chat: string } {
+  const match = /^#(file|secret)(?:\.(.*))?$/s.exec(hash);
+  // With no marker, `#undefined` is no marker either.
+  return match
+    ? { item: match[1] as "file" | "secret", chat: chatMarker(`#${match[2]}`) }
+    : { item: undefined, chat: chatMarker(hash) };
+}
+
 const cardName = (channel: string, n: number) => (n === 1 ? channel : `${channel} (${n})`);
 
 /** The name for the next card made for `channel`: `#general`, else the lowest free `#general (2)`, `#general (3)` and on. */

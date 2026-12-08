@@ -117,6 +117,40 @@ test("a link that asks for our relay says so, and only its row and the footer na
   );
 });
 
+test("a checking row shows its safety number with y and n, and the summary never does", () => {
+  const anna = recipient("Anna", { status: "checking", check: true });
+  const erik = recipient("Erik", { status: "checking", check: true });
+  const sender = { recipients: [anna, erik] };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const checks = new Map([
+    ["id-Anna", { number: "482 913", said: false }],
+    ["id-Erik", { number: "105 227", said: true }],
+  ]);
+  const lines = render({ menu, file, sender, style: plain, upgrade, check: true, checks });
+  assert.ok(lines.includes("  Safety number on every link"));
+  assert.ok(
+    lines.some((line) => /^› Anna\s+safety number 482 913 · y matches · n differs$/.test(line)),
+  );
+  // After y, the number goes and the row waits for the recipient.
+  assert.ok(lines.some((line) => /^ {2}Erik\s+waiting for them to confirm$/.test(line)));
+  assert.ok(
+    lines.includes(
+      "  ↑↓ move · c copy link · v view link · y/n safety number · a/+ add · d remove · q quit",
+    ),
+  );
+  // Answered everywhere, or a row no longer checking: no y/n, and a stale number never shows.
+  const answered = new Map([["id-Anna", { number: "482 913", said: true }]]);
+  const quiet = render({ menu, file, sender, style: plain, upgrade, checks: answered }).join("\n");
+  assert.doesNotMatch(quiet, /y\/n|Safety number on every link/);
+  const waiting = { recipients: [{ ...anna, status: "waiting" as const }] };
+  const stale = render({ menu, file, sender: waiting, style: plain, upgrade, checks }).join("\n");
+  assert.doesNotMatch(stale, /482|y\/n/);
+  assert.equal(
+    recipientStatus(anna, file.size, undefined, plain, false, "file", upgrade),
+    "checking…",
+  );
+});
+
 test("no row asks: the footer names no r", () => {
   const sender = { recipients: [recipient("Anna", { status: "waiting" })] };
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
@@ -152,7 +186,7 @@ test("the relay fallback reads as such", () => {
   assert.match(text({ status: "waiting", relay: true, noConnect: true }), /couldn't connect/);
 });
 
-test("a failed recipient reads in the command's words, not the page's", async () => {
+test("a failed recipient reads in the CLI's words, not the page's", async () => {
   const sst = await import("@fidant/transfer/sender-state");
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
   const errors = [
@@ -164,6 +198,7 @@ test("a failed recipient reads in the command's words, not the page's", async ()
     sst.CHECK_EXPIRED,
     sst.SENDER_OUTDATED,
     sst.RECIPIENT_OUTDATED,
+    sst.FILE_LOST,
   ] as const;
   for (const error of errors) {
     const sender = { recipients: [recipient("Anna", { status: "failed", error })] };
@@ -177,7 +212,12 @@ test("a failed recipient reads in the command's words, not the page's", async ()
   };
   assert.match(
     render({ menu, file, sender: outdated, style: plain, upgrade }).join("\n"),
-    /this command is older than the recipient's page; upgrade it with brew upgrade fidant$/m,
+    /this CLI is older than the recipient's page; upgrade it with brew upgrade fidant$/m,
+  );
+  const lost = { recipients: [recipient("Anna", { status: "failed", error: sst.FILE_LOST })] };
+  assert.match(
+    render({ menu, file, sender: lost, style: plain, upgrade }).join("\n"),
+    /the file can't be read any more, so this link no longer works$/m,
   );
 });
 
@@ -235,6 +275,7 @@ const secret = { name: "secret.txt", size: 1234, secret: true };
 
 test("a secret's header reads Secret, with no name or size, in both phases", () => {
   const setup = render({ menu: initialMenu(["Anna"], false), file: secret, style: plain, upgrade });
+  assert.equal(setup[0], "  fidant", "the wordmark tops the menu");
   assert.equal(setup[1], "  Secret");
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
   const sending = render({ menu, file: secret, sender: { recipients: [] }, style: plain, upgrade });
@@ -251,8 +292,8 @@ test("a secret's recipient shows no speed, and its link hint says the secret", (
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0, shown: "id-Anna" };
   const speeds = new Map([["id-Anna", 617]]);
   const text = render({ menu, file: secret, sender, speeds, style: plain, upgrade }).join("\n");
-  assert.match(text, /Anna\s+█{10}░{10} 50%\s+\(direct\)/);
-  assert.doesNotMatch(text, /\/s/);
+  assert.match(text, /Anna\s+sending…\s+\(direct\)/);
+  assert.doesNotMatch(text, /%|[█░]|\/s/);
   assert.match(text, /This link holds the key to the secret\. v hides it\./);
   assert.match(
     render({ menu, file, sender, speeds, style: plain, upgrade }).join("\n"),
@@ -319,4 +360,66 @@ test("the footer names s only where the share menu is offered", () => {
     assert.doesNotMatch(text, /\bs share/);
     assert.match(text, /c copy link · v view link · r allow relay/);
   }
+});
+
+test("progress never passes 100%, as the bundle's header counts in bytesSent", () => {
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const sender = { recipients: [recipient("Anna", { status: "receiving", bytesSent: 2_000_100 })] };
+  const text = render({ menu, file, sender, style: plain, upgrade }).join("\n");
+  assert.match(text, /Anna\s+█{20} 100%/);
+  assert.doesNotMatch(text, /\d{4,}%|[2-9]\d\d%|1[1-9]\d%|10[1-9]%/);
+});
+
+test("several items are a transfer: the header lists each file, then Secret, and no speed shows", () => {
+  const several = {
+    name: "",
+    size: 3_001_234,
+    secret: true,
+    files: [file, { name: "notes.txt", size: 1_000_000 }],
+  };
+  const setup = render({
+    menu: initialMenu(["Anna"], false),
+    file: several,
+    style: plain,
+    upgrade,
+  });
+  assert.deepEqual(setup.slice(1, 5), [
+    "  dump.sql  2.0 MB",
+    "  notes.txt  1.0 MB",
+    "  Secret",
+    "",
+  ]);
+  assert.doesNotMatch(setup.join("\n"), /1234|3\.0 MB/);
+  const sender = {
+    recipients: [recipient("Anna", { status: "receiving", bytesSent: 1_500_000, path: "direct" })],
+  };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0, shown: "id-Anna" };
+  const speeds = new Map([["id-Anna", 41_000_000]]);
+  const text = render({ menu, file: several, sender, speeds, style: plain, upgrade }).join("\n");
+  assert.doesNotMatch(text, /\/s/, "no speed beside a secret");
+  assert.match(text, /This link holds the key to the transfer\. v hides it\./);
+  const files = { ...several, secret: false };
+  assert.match(
+    render({ menu, file: files, sender, speeds, style: plain, upgrade }).join("\n"),
+    /41 MB\/s/,
+    "files alone show their speed",
+  );
+});
+
+test("files with a secret show no bar or percentage, files alone do", () => {
+  const sender = {
+    recipients: [recipient("Anna", { status: "receiving", bytesSent: 617, path: "direct" })],
+  };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const speeds = new Map([["id-Anna", 617]]);
+  const items = [file, { name: "notes.txt", size: 1_000_000 }];
+  const withSecret = { name: "", size: 3_001_234, secret: true, files: items };
+  const text = render({ menu, file: withSecret, sender, speeds, style: plain, upgrade }).join("\n");
+  assert.match(text, /Anna\s+sending…/);
+  assert.doesNotMatch(text, /%|[█░]|\/s/);
+  const plainFiles = { name: "", size: 3_000_000, files: items };
+  assert.match(
+    render({ menu, file: plainFiles, sender, speeds, style: plain, upgrade }).join("\n"),
+    /%/,
+  );
 });

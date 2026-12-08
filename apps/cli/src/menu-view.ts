@@ -1,6 +1,10 @@
 // Draws the menu as lines of text, with no terminal: menu.ts writes them out. For a secret
-// text it shows neither the text nor its length: no size in the header, no speed. A link that
+// text it shows neither the text nor its length: no size in the header, and no speed, also
+// when the secret goes with files. Several items are a "transfer": the header lists each file,
+// then Secret. A link that
 // asks to allow our relay reads "no direct route" and, on its row only, says that r allows it.
+// A link with its safety number open shows the number on its row only, with y and n until the
+// sender answers; the summary after the menu (recipientStatus) never shows it.
 
 import { MAX_FROM_LENGTH } from "@fidant/transfer/frames";
 import {
@@ -8,6 +12,7 @@ import {
   CHECK_EXPIRED,
   CHECK_LIMIT,
   CHECKSUM_MISMATCH,
+  FILE_LOST,
   INTERRUPTED,
   RECIPIENT_OUTDATED,
   type Recipient,
@@ -55,10 +60,10 @@ function pad(text: string, width: number): string {
 
 const PATHS: Record<string, string> = { direct: "direct", stun: "direct", relay: "relayed" };
 
-/** What is sent: a file, or a secret text. */
-export type What = "file" | "secret";
+/** What is sent: a file, a secret text, or several items. */
+export type What = "file" | "secret" | "transfer";
 
-// The reducer words its errors for the send page; this is the command's wording. `upgrade`
+// The reducer words its errors for the send page; this is the CLI's wording. `upgrade`
 // is install.ts's upgradeHow for how this copy was installed.
 const errors = (what: What, upgrade: string): Record<string, string> => ({
   [INTERRUPTED]: `the connection ended while the ${what} was on its way`,
@@ -69,10 +74,11 @@ const errors = (what: What, upgrade: string): Record<string, string> => ({
   [CHECK_EXPIRED]: "the safety number wasn't confirmed in time, so nothing was sent",
   [SENDER_OUTDATED]: senderOutdatedWords(upgrade),
   [RECIPIENT_OUTDATED]: RECIPIENT_OUTDATED_WORDS,
+  [FILE_LOST]: "the file can't be read any more, so this link no longer works",
 });
 /**
  * One recipient's state in words, with a bar while the file is on its way. `upgrade` says how
- * to upgrade this command (install.ts's upgradeHow).
+ * to upgrade this CLI (install.ts's upgradeHow).
  */
 export function recipientStatus(
   recipient: Recipient,
@@ -82,6 +88,8 @@ export function recipientStatus(
   relay: boolean,
   what: What,
   upgrade: string,
+  // A secret in the send, alone or with files: any bar, percentage or speed would show its length.
+  hasSecret = what === "secret",
 ): string {
   const words = errors(what, upgrade);
   const path = recipient.path ? `, ${PATHS[recipient.path] ?? recipient.path}` : "";
@@ -128,9 +136,12 @@ export function recipientStatus(
     case "offered":
       return `connected${path}, waiting for them to accept`;
     case "receiving": {
-      const fraction = size === 0 ? 1 : recipient.bytesSent / size;
-      // A secret's speed would show its length.
-      const rate = speed && what === "file" ? `  ${formatBytes(speed)}/s` : "";
+      if (hasSecret) {
+        return `sending…${style.dim(path ? `  (${path.slice(2)})` : "")}`;
+      }
+      // The bundle (header + item) is sent, so bytesSent can pass the item's size.
+      const fraction = size === 0 ? 1 : Math.min(1, recipient.bytesSent / size);
+      const rate = speed ? `  ${formatBytes(speed)}/s` : "";
       return `${bar(fraction)} ${Math.floor(fraction * 100)}%${rate}${style.dim(path ? `  (${path.slice(2)})` : "")}`;
     }
     case "delivered":
@@ -144,8 +155,16 @@ export function recipientStatus(
 
 export type ViewInput = {
   menu: MenuState;
-  /** With `secret`, a secret text: its name and size are never shown. */
-  file: { name: string; size: number; secret?: boolean };
+  /**
+   * What is sent, `size` its total. With `secret`, a secret text: its name and size are never
+   * shown. `files` lists each file of a send of several items.
+   */
+  file: {
+    name: string;
+    size: number;
+    secret?: boolean;
+    files?: readonly { name: string; size: number }[];
+  };
   /** The sender's recipients, once sending started. */
   sender?: SenderState;
   /** Bytes per second per link ID, while sending. */
@@ -153,10 +172,17 @@ export type ViewInput = {
   /** The latest status lines from the sender. */
   messages?: readonly string[];
   style: Style;
-  /** How to upgrade this command, from install.ts's upgradeHow. */
+  /** How to upgrade this CLI, from install.ts's upgradeHow. */
   upgrade: string;
   /** Whether s opens the share menu (share-menu.ts), which the footer then names. */
   share?: boolean;
+  /** Whether every link has the safety number on, which the header then says. */
+  check?: boolean;
+  /**
+   * The safety number per link ID while its check is open, and whether the sender said it
+   * matches. Shown only on a row that is "checking".
+   */
+  checks?: ReadonlyMap<string, { number: string; said: boolean }>;
 };
 
 function cursorLine(selected: boolean, text: string, style: Style): string {
@@ -165,12 +191,13 @@ function cursorLine(selected: boolean, text: string, style: Style): string {
 
 export function render(input: ViewInput): string[] {
   const { menu, file, style } = input;
-  const what: What = file.secret ? "secret" : "file";
+  const what: What = file.files ? "transfer" : file.secret ? "secret" : "file";
+  const shownFile = (f: { name: string; size: number }) =>
+    `  ${style.bold(printable(f.name))}  ${style.dim(formatBytes(f.size))}`;
   const lines = [
-    "",
-    file.secret
-      ? `  ${style.bold("Secret")}`
-      : `  ${style.bold(printable(file.name))}  ${style.dim(formatBytes(file.size))}`,
+    `  ${style.bold("fidant")}`,
+    ...(file.files ?? (file.secret ? [] : [file])).map(shownFile),
+    ...(file.secret ? [`  ${style.bold("Secret")}`] : []),
     "",
   ];
   const editLine = () =>
@@ -213,18 +240,30 @@ export function render(input: ViewInput): string[] {
     lines.push(
       `  ${style.dim(menu.relay ? "Relay allowed if needed" : "Our relay: asked per link")}`,
     );
+    if (input.check) {
+      lines.push(`  ${style.dim("Safety number on every link")}`);
+    }
     lines.push(`  ${style.dim("From")}  ${from}`);
     lines.push("");
+    // A number shows only while its row is checking, so a stale one never does.
+    const checkOf = (r: Recipient) =>
+      r.status === "checking" ? input.checks?.get(r.linkId) : undefined;
     recipients.forEach((recipient, i) => {
-      const status = recipientStatus(
-        recipient,
-        file.size,
-        input.speeds?.get(recipient.linkId),
-        style,
-        menu.relay,
-        what,
-        input.upgrade,
-      );
+      const check = checkOf(recipient);
+      const status = check
+        ? check.said
+          ? "waiting for them to confirm"
+          : `safety number ${style.bold(check.number)}${style.dim(" · y matches · n differs")}`
+        : recipientStatus(
+            recipient,
+            file.size,
+            file.secret ? undefined : input.speeds?.get(recipient.linkId),
+            style,
+            menu.relay,
+            what,
+            input.upgrade,
+            !!file.secret,
+          );
       const ask = recipient.ask !== undefined ? style.dim(" · r allows our relay") : "";
       lines.push(
         cursorLine(
@@ -249,8 +288,11 @@ export function render(input: ViewInput): string[] {
     lines.push("");
     const allow = recipients.some((r) => r.ask !== undefined) ? " · r allow relay" : "";
     const share = input.share ? " · s share" : "";
+    const confirm = recipients.some((r) => checkOf(r)?.said === false)
+      ? " · y/n safety number"
+      : "";
     lines.push(
-      `  ${style.dim(`↑↓ move · c copy link · v view link${share}${allow} · a/+ add · d remove · q quit`)}`,
+      `  ${style.dim(`↑↓ move · c copy link · v view link${share}${allow}${confirm} · a/+ add · d remove · q quit`)}`,
     );
   }
   if (menu.notice) {

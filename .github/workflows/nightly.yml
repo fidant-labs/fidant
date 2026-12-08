@@ -47,7 +47,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -200,7 +200,7 @@ jobs:
             !apps/e2e/observations/**/mail/**
           retention-days: 7
 
-  # The command's tarball, installed the documented way, must hold exactly what its npm-shrinkwrap.json
+  # The CLI's tarball, installed the documented way, must hold exactly what its npm-shrinkwrap.json
   # pins, and npm must still refuse a wrong hash (FID-595). npm ci needs the registry, so not pnpm check.
   install:
     name: install (${{ matrix.os }})
@@ -218,7 +218,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm

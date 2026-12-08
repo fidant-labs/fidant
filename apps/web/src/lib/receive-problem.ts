@@ -1,5 +1,8 @@
 import type { RefuseReason } from "@fidant/protocol";
+import { isBundle, maxTextBundleBytes } from "@fidant/transfer/bundle";
+import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
+import { decodeText } from "@fidant/transfer/text-secret";
 import type { Messages } from "../i18n/site-en.ts";
 
 /**
@@ -46,8 +49,8 @@ export function keepsDeadPeer(attempt: {
 
 /**
  * What `refused` with `turn` does. Before the channel opens it means the sender allowed our relay:
- * a new attempt. Once it is open it means the sender can't restart ICE after a drop (the `fidant`
- * command) and asks for a new join: the page ends the attempt, keeping its part, and joins again
+ * a new attempt. Once it is open it means the sender can't restart ICE after a drop (the
+ * CLI) and asks for a new join: the page ends the attempt, keeping its part, and joins again
  * as a new attempt that continues the file. With the safety number on it changes nothing once the
  * channel is open, since a new connection needs a new number, which only the recipient starts;
  * nor does a second one while the page is already joining again. Either kind counts towards `max`,
@@ -68,6 +71,21 @@ export function turnRefused(
   return restarts < max ? "rejoin" : "fail";
 }
 
+/**
+ * Whether the recipient's peer starts with the relay's TURN servers (FID-564): only when `joined`
+ * gave them and the sender granted our relay, on this attempt (one started by a `turn`) or earlier
+ * on this page. A sender that allowed the relay up front also gives them on a first `joined`, and
+ * that stays STUN first, so a direct route wins (decision 0019). The CLI can't add the relay
+ * after a grant, so the recipient must reserve its own at once.
+ */
+export function relayFromStart(attempt: {
+  turn: boolean;
+  turnRestarts: number;
+  granted: boolean;
+}): boolean {
+  return attempt.turn && (attempt.turnRestarts > 0 || attempt.granted);
+}
+
 /** A busy refusal while a part is kept means the sender's page still holds the last connection, so Try again can continue it. */
 export function refusedProblem(
   reason: Exclude<RefuseReason, "drop" | "turn">,
@@ -80,15 +98,21 @@ export function refusedProblem(
     : { s: "refused", problem: reason };
 }
 
-/** Whether an attempt may hold a kept part: until it ends, then only on a failure whose Try again continues it, and never once the recipient said the numbers differ. */
+/**
+ * Whether an attempt may hold a kept part: until it ends, then only on a failure whose Try again
+ * continues it, never once the recipient said the numbers differ, and never for a text, which a
+ * bundle's manifest can show only after its META (decision 0111 point 1).
+ */
 export function keepsPart(attempt: {
   ended: boolean;
+  text?: boolean | undefined;
   saidDiffers?: boolean | undefined;
   ending?: { s: string; problem?: keyof Messages["receive"]["problems"] } | undefined;
 }): boolean {
   const { ended, saidDiffers, ending } = attempt;
   return (
     !saidDiffers &&
+    !attempt.text &&
     (!ended ||
       (ending?.s === "failed" && ending.problem !== "browser" && ending.problem !== "differed"))
   );
@@ -101,4 +125,42 @@ export function keepsPart(attempt: {
  */
 export function certificateProblem(error: unknown): "browser" | "connect" {
   return error instanceof PeerError && error.reason === "unsupported" ? "browser" : "connect";
+}
+
+/**
+ * Whether every choice field's answer is one its field allows (0115), with `blobs` the answers in
+ * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
+ */
+export async function answersChoices(
+  fields: readonly Field[],
+  blobs: readonly Blob[],
+): Promise<boolean> {
+  for (const [i, field] of fields.entries()) {
+    const blob = blobs[i];
+    if (field.kind === "choice" && !(blob && isChoiceAnswer(field, await decodeText(blob)))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether a group request's page takes an offer without a click (decision 0108 point 2): a
+ * bundle no larger than its form's texts can be, since it arrives in memory unasked. readBundle
+ * checks it against the form before RECEIPT (decision 0114 point 5).
+ */
+export function takesGroupOffer(
+  fields: readonly Field[],
+  offer: { name: string; type: string; size: number },
+): boolean {
+  return isBundle(offer) && offer.size <= maxTextBundleBytes(fields.length);
+}
+
+/**
+ * Whether a problem ends a group request's collecting (decision 0108 point 3): only one that every
+ * later pairing would meet too, a server from before 0074, a browser that can't connect or a page
+ * that needs a reload. Any other parks the page again after BUSY_RETRY_MS.
+ */
+export function endsGroup(problem: keyof Messages["receive"]["problems"]): boolean {
+  return problem === "oldServer" || problem === "browser" || problem === "outdated";
 }

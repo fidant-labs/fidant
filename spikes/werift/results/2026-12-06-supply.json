@@ -1,0 +1,551 @@
+{
+  "versions": {
+    "node": "v26.10.0",
+    "werift": "0.29.3",
+    "nodeDatachannel": "0.33.6",
+    "esbuild": "0.28.2"
+  },
+  "machine": {
+    "os": "Darwin 25.6.0 arm64"
+  },
+  "trace": [
+    {
+      "impl": "werift",
+      "onImport": {
+        "files": 83,
+        "bytes": 6530567,
+        "packages": {
+          "workspace": {
+            "files": 1,
+            "bytes": 1653
+          },
+          "werift": {
+            "files": 2,
+            "bytes": 4180619
+          },
+          "multicast-dns": {
+            "files": 1,
+            "bytes": 5529
+          },
+          "mediabunny": {
+            "files": 71,
+            "bytes": 2282844
+          },
+          "dns-packet": {
+            "files": 6,
+            "bytes": 51705
+          },
+          "@leichtgewicht/ip-codec": {
+            "files": 1,
+            "bytes": 7160
+          },
+          "thunky": {
+            "files": 1,
+            "bytes": 1057
+          }
+        }
+      },
+      "afterChannel": {
+        "files": 0,
+        "bytes": 0,
+        "packages": {}
+      },
+      "total": {
+        "files": 83,
+        "bytes": 6530567,
+        "packages": {
+          "workspace": {
+            "files": 1,
+            "bytes": 1653
+          },
+          "werift": {
+            "files": 2,
+            "bytes": 4180619
+          },
+          "multicast-dns": {
+            "files": 1,
+            "bytes": 5529
+          },
+          "mediabunny": {
+            "files": 71,
+            "bytes": 2282844
+          },
+          "dns-packet": {
+            "files": 6,
+            "bytes": 51705
+          },
+          "@leichtgewicht/ip-codec": {
+            "files": 1,
+            "bytes": 7160
+          },
+          "thunky": {
+            "files": 1,
+            "bytes": 1057
+          }
+        }
+      },
+      "mediabunnyLoaded": true,
+      "multicastDnsLoaded": true,
+      "nativeAddons": []
+    },
+    {
+      "impl": "ndc",
+      "onImport": {
+        "files": 22,
+        "bytes": 71010,
+        "packages": {
+          "workspace": {
+            "files": 1,
+            "bytes": 2948
+          },
+          "node-datachannel": {
+            "files": 17,
+            "bytes": 57911
+          },
+          "detect-libc": {
+            "files": 4,
+            "bytes": 10151
+          }
+        }
+      },
+      "afterChannel": {
+        "files": 0,
+        "bytes": 0,
+        "packages": {}
+      },
+      "total": {
+        "files": 22,
+        "bytes": 71010,
+        "packages": {
+          "workspace": {
+            "files": 1,
+            "bytes": 2948
+          },
+          "node-datachannel": {
+            "files": 17,
+            "bytes": 57911
+          },
+          "detect-libc": {
+            "files": 4,
+            "bytes": 10151
+          }
+        }
+      },
+      "mediabunnyLoaded": false,
+      "multicastDnsLoaded": false,
+      "nativeAddons": [
+        {
+          "file": "@node-datachannel/darwin-arm64/node_datachannel.node",
+          "bytes": 8656152
+        }
+      ]
+    }
+  ],
+  "bundle": {
+    "werift": {
+      "plain": {
+        "bytes": 2820679,
+        "gzipBytes": 648568,
+        "bytesByPackage": {
+          "werift": 2738632,
+          "dns-packet": 60930,
+          "@leichtgewicht/ip-codec": 6361,
+          "multicast-dns": 6142,
+          "mediabunny": 3167,
+          "thunky": 1273,
+          "workspace": 198
+        },
+        "includesMediabunny": true
+      },
+      "minified": {
+        "bytes": 1320984,
+        "gzipBytes": 355447,
+        "bytesByPackage": {
+          "werift": 1283035,
+          "dns-packet": 28955,
+          "multicast-dns": 2895,
+          "@leichtgewicht/ip-codec": 2191,
+          "mediabunny": 1522,
+          "thunky": 517,
+          "workspace": 112
+        },
+        "includesMediabunny": true
+      }
+    },
+    "nodeDatachannel": {
+      "nativeAddon": "@node-datachannel/darwin-arm64/node_datachannel.node",
+      "nativeAddonBytes": 8656152,
+      "packageBytes": 686950
+    }
+  },
+  "crypto": {
+    "filesImportingNodeCrypto": {
+      "common/src/binary.js": ["randomBytes"],
+      "ice/src/candidate.js": ["createHash", "randomUUID"],
+      "ice/src/helper.js": ["randomBytes"],
+      "ice/src/ice.js": ["randomBytes"],
+      "ice/src/iceBase.js": ["randomUUID"],
+      "sctp/src/sctp.js": ["createHmac", "randomBytes"],
+      "webrtc/src/dataChannel.js": ["randomUUID"],
+      "webrtc/src/peerConnection.js": ["randomUUID"],
+      "webrtc/src/sdp.js": ["randomBytes"],
+      "webrtc/src/utils.js": ["createHash"],
+      "dtls/src/cipher/ec.js": ["createECDH"],
+      "dtls/src/cipher/namedCurve.js": ["generateKeyPairSync"],
+      "dtls/src/cipher/prf.js": [
+        "createHash",
+        "createHmac",
+        "createPrivateKey",
+        "createPublicKey",
+        "diffieHellman"
+      ],
+      "dtls/src/cipher/signature12.js": [
+        "X509Certificate",
+        "constants",
+        "createVerify",
+        "timingSafeEqual"
+      ],
+      "dtls/src/context/certificate.js": ["randomBytes", "sign"],
+      "dtls/src/context/cipher.js": [
+        "X509Certificate",
+        "createPrivateKey",
+        "createSign",
+        "generateKeyPair"
+      ],
+      "dtls/src/context/dtls.js": ["randomBytes"],
+      "dtls/src/handshake/random.js": ["randomBytes"],
+      "ice-server/src/stun/message.js": ["createHmac", "randomBytes", "timingSafeEqual"],
+      "ice-server/src/turn/auth.js": ["createHash"],
+      "webrtc/src/media/rtpReceiver.js": ["randomUUID"],
+      "webrtc/src/media/rtpSender.js": ["randomBytes", "randomUUID"],
+      "webrtc/src/media/rtpTransceiver.js": ["randomUUID"],
+      "webrtc/src/media/track.js": ["randomUUID"],
+      "webrtc/src/nonstandard/dummyMedia.js": ["randomInt"],
+      "webrtc/src/nonstandard/userMedia.js": ["randomUUID"],
+      "webrtc/src/transport/dtls-certificate.js": ["X509Certificate", "createPrivateKey"],
+      "webrtc/src/transport/dtls.js": ["randomUUID"],
+      "webrtc/src/transport/ice.js": ["randomBytes", "randomUUID"],
+      "webrtc/src/transport/sctp.js": ["randomUUID"],
+      "dtls/src/cipher/suites/aead.js": ["createCipheriv", "createDecipheriv"],
+      "dtls/src/cipher/tls13/aead.js": ["createCipheriv", "createDecipheriv"],
+      "dtls/src/cipher/tls13/hkdf.js": ["createHash", "createHmac"],
+      "dtls/src/cipher/tls13/signature.js": [
+        "X509Certificate",
+        "createPrivateKey",
+        "createSign",
+        "createVerify"
+      ],
+      "dtls/src/engine/v1_3/connection-base.js": ["randomBytes"],
+      "dtls/src/handshake/extensions/cookie.js": [
+        "createHash",
+        "createHmac",
+        "randomBytes",
+        "timingSafeEqual"
+      ],
+      "rtp/src/extra/processor/dtx.js": ["randomUUID"],
+      "rtp/src/extra/processor/lipsync.js": ["randomUUID"],
+      "rtp/src/extra/processor/mute.js": ["randomUUID"],
+      "rtp/src/extra/processor/ntpTime.js": ["randomUUID"],
+      "rtp/src/srtp/cipher/ctr.js": [
+        "createCipheriv",
+        "createDecipheriv",
+        "createHmac",
+        "timingSafeEqual"
+      ],
+      "rtp/src/srtp/cipher/gcm.js": ["createCipheriv", "createDecipheriv"],
+      "rtp/src/srtp/context/context.js": ["createCipheriv", "createHmac"],
+      "rtp/src/extra/container/webm/container.js": [
+        "createCipheriv",
+        "randomBytes",
+        "randomFillSync"
+      ]
+    },
+    "vendoredCryptoPackages": [],
+    "audit": {
+      "primitives": "Every primitive is node:crypto (OpenSSL): AES-128-GCM records (createCipheriv/createDecipheriv), P-256 ECDH (createECDH prime256v1), X25519 (generateKeyPairSync/diffieHellman), ECDSA/RSA signing and verifying (sign, createSign, createVerify), HMAC/SHA-256 (createHmac, createHash), randomness (randomBytes), timingSafeEqual for Finished and cookies.",
+      "primitivesFiles": [
+        "dtls/src/cipher/suites/aead.js",
+        "dtls/src/cipher/ec.js",
+        "dtls/src/cipher/namedCurve.js",
+        "dtls/src/cipher/prf.js",
+        "dtls/src/cipher/signature12.js",
+        "dtls/src/cipher/tls13/hkdf.js",
+        "dtls/src/handshake/random.js"
+      ],
+      "handWritten": [
+        "The TLS 1.2 PRF (P_SHA256 over createHmac) and extended master secret: dtls/src/cipher/prf.js",
+        "HKDF-Extract and HKDF-Expand(-Label) for DTLS 1.3, composed by hand over createHmac (not hkdfSync), and the key schedule: dtls/src/cipher/tls13/hkdf.js, keySchedule.js",
+        "AEAD nonce (salt from the key block, then epoch and sequence number) and additional data for records: dtls/src/cipher/suites/aead.js, cipher/tls13/aead.js; a nonce is unique only while the JS record layer never reuses a sequence number in an epoch",
+        "The whole DTLS state machine, record layer, replay window and handshake parsing: dtls/src/",
+        "DER encoding of the self-signed certificate (parsing is node:crypto's X509Certificate): dtls/src/context/certificate.js, common/src/asn1.js",
+        "STUN MESSAGE-INTEGRITY (HMAC-SHA1, timingSafeEqual) and CRC32 FINGERPRINT: ice-server/src/stun/message.js, common/src/crc.js",
+        "SCTP state cookie HMAC-SHA1 and CRC32c checksums: sctp/src/sctp.js, common/src/crc.js"
+      ],
+      "mathRandom": "Only for timing jitter (ice/src/failover.js, ice/src/consent.js, media retries) and a test-only loss simulation (webrtc/src/transport/dtls.js); ICE credentials use randomBytes (ice/src/helper.js).",
+      "dtlsVersions": "1.2 and 1.3 (dtls/src/version.js). The default, with no `dtls.protocolVersions` (webrtc/src/api/peerConfig.js `dtls: {}`), is 1.2 only (normalizeProtocolVersions).",
+      "cipherSuites12": "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 (0xc02b) and TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 (0xc02f), nothing else (dtls/src/cipher/const.js CipherSuiteList).",
+      "cipherSuites13": "TLS_AES_128_GCM_SHA256 (0x1301) only (dtls/src/cipher/const.js).",
+      "curves": "x25519 and secp256r1 (dtls/src/cipher/const.js NamedCurveAlgorithm).",
+      "signatures": "Offers rsa_pkcs1_sha256 and ecdsa_secp256r1_sha256; verifies the RSA, RSA-PSS and ECDSA SHA-256/384/512 schemes it offered (dtls/src/cipher/signature12.js verifiableSchemes12), peer RSA keys up to 8192 bits.",
+      "certificate": "A new ECDSA P-256 key per call (generateKeyPair 'ec' P-256), a v3 certificate with no extensions, valid 10 years, subject C=AU/ST=Some-State/O=Internet Widgits Pty Ltd, random 8-byte serial, signed ecdsa-with-SHA256 by node:crypto sign (dtls/src/context/cipher.js createSelfSignedCertificateWithKey, dtls/src/context/certificate.js). The polyfill's standard compatibility makes one per connection (webrtc/src/transport/dtls.js generateCertificate).",
+      "peerAuthentication": "The remote certificate must match an a=fingerprint of the strongest algorithm the remote SDP lists (sha-512 down to sha-1; webrtc/src/transport/dtls-fingerprint.js), checked through the DTLS socket's verifyRemoteCertificate (webrtc/src/transport/dtls.js dtlsSocketOptions; dtls/src/client.js, server.js). The handshake signatures are verified with the certificate's key: ServerKeyExchange and CertificateVerify (dtls/src/cipher/signature12.js), and Finished with timingSafeEqual. The certificate's own self-signature is not checked, as in browsers: the fingerprint is what binds it."
+    }
+  },
+  "dependencies": {
+    "werift": {
+      "packages": 11,
+      "bytes": 30068273,
+      "list": {
+        "werift@0.29.3": {
+          "version": "0.29.3",
+          "license": "MIT",
+          "files": 1270,
+          "bytes": 17889739
+        },
+        "buffer@6.0.3": {
+          "version": "6.0.3",
+          "license": "MIT",
+          "files": 6,
+          "bytes": 91279
+        },
+        "base64-js@1.5.1": {
+          "version": "1.5.1",
+          "license": "MIT",
+          "files": 6,
+          "bytes": 9624
+        },
+        "ieee754@1.2.1": {
+          "version": "1.2.1",
+          "license": "BSD-3-Clause",
+          "files": 5,
+          "bytes": 6796
+        },
+        "mediabunny@1.66.5": {
+          "version": "1.66.5",
+          "license": "MPL-2.0",
+          "files": 298,
+          "bytes": 11931549
+        },
+        "@types/dom-mediacapture-transform@0.1.12": {
+          "version": "0.1.12",
+          "license": "MIT",
+          "files": 4,
+          "bytes": 7780
+        },
+        "@types/dom-webcodecs@0.1.13": {
+          "version": "0.1.13",
+          "license": "MIT",
+          "files": 5,
+          "bytes": 23062
+        },
+        "multicast-dns@7.2.5": {
+          "version": "7.2.5",
+          "license": "MIT",
+          "files": 9,
+          "bytes": 21968
+        },
+        "dns-packet@5.6.1": {
+          "version": "5.6.1",
+          "license": "MIT",
+          "files": 9,
+          "bytes": 61008
+        },
+        "@leichtgewicht/ip-codec@2.0.5": {
+          "version": "2.0.5",
+          "license": "MIT",
+          "files": 6,
+          "bytes": 17710
+        },
+        "thunky@1.1.0": {
+          "version": "1.1.0",
+          "license": "MIT",
+          "files": 7,
+          "bytes": 7758
+        }
+      }
+    },
+    "nodeDatachannel": {
+      "packages": 3,
+      "bytes": 9369967,
+      "list": {
+        "node-datachannel@0.33.6": {
+          "version": "0.33.6",
+          "license": "MPL 2.0",
+          "files": 171,
+          "bytes": 686950
+        },
+        "detect-libc@2.1.2": {
+          "version": "2.1.2",
+          "license": "Apache-2.0",
+          "files": 8,
+          "bytes": 26437
+        },
+        "@node-datachannel/darwin-arm64@0.33.6": {
+          "version": "0.33.6",
+          "license": "MPL 2.0",
+          "files": 2,
+          "bytes": 8656580
+        }
+      }
+    },
+    "npm": {
+      "werift": {
+        "maintainers": 1,
+        "license": "MIT",
+        "versions": 248,
+        "first": "2020-08-01",
+        "last": "2026-12-02",
+        "versionsLastYear": 25,
+        "medianDaysBetweenLastYear": 5.522690717592592
+      },
+      "mediabunny": {
+        "maintainers": 1,
+        "license": "MPL-2.0",
+        "versions": 208,
+        "first": "2025-06-16",
+        "last": "2026-11-26",
+        "versionsLastYear": 122,
+        "medianDaysBetweenLastYear": 2.0203219791666664
+      },
+      "nodeDatachannel": {
+        "maintainers": 1,
+        "license": "MPL 2.0",
+        "versions": 96,
+        "first": "2020-07-27",
+        "last": "2026-11-29",
+        "versionsLastYear": 13,
+        "medianDaysBetweenLastYear": 27.78075991898148
+      }
+    }
+  },
+  "dtls": {
+    "chromium": "159.0.8154.6",
+    "cases": [
+      {
+        "label": "werift (default: DTLS 1.2)",
+        "chromium": {
+          "tlsVersion": "FEFD",
+          "dtlsCipher": "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+          "dtlsRole": "client",
+          "dtlsState": "connected"
+        },
+        "sender": {
+          "tlsVersion": "DTLS 1.2",
+          "dtlsCipher": "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+          "dtlsRole": "server",
+          "dtlsState": "connected"
+        },
+        "seconds": 0.05,
+        "mbPerSecond": 18.22,
+        "senderCpuSeconds": 0.08,
+        "receiverCpuSeconds": 0.04,
+        "chunkBytes": 49152
+      },
+      {
+        "label": "werift offering DTLS 1.3 and 1.2",
+        "chromium": {
+          "tlsVersion": "FEFC",
+          "dtlsCipher": "TLS_AES_128_GCM_SHA256",
+          "dtlsRole": "client",
+          "dtlsState": "connected"
+        },
+        "sender": {
+          "tlsVersion": "DTLS 1.3",
+          "dtlsCipher": "TLS_AES_128_GCM_SHA256",
+          "dtlsRole": "server",
+          "dtlsState": "connected"
+        },
+        "seconds": 0.05,
+        "mbPerSecond": 18.47,
+        "senderCpuSeconds": 0.07,
+        "receiverCpuSeconds": 0.05,
+        "chunkBytes": 49152
+      },
+      {
+        "label": "node-datachannel",
+        "chromium": {
+          "tlsVersion": "FEFD",
+          "dtlsCipher": "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+          "dtlsRole": "client",
+          "dtlsState": "connected"
+        },
+        "sender": {
+          "dtlsState": "connected"
+        },
+        "seconds": 0.05,
+        "mbPerSecond": 18.35,
+        "senderCpuSeconds": 0.05,
+        "receiverCpuSeconds": 0.05,
+        "chunkBytes": 49152
+      }
+    ]
+  },
+  "turnOrder": {
+    "coturn": "4.19.2",
+    "cases": [
+      {
+        "label": "live only (the control)",
+        "firstRelayCandidateMs": 4,
+        "setLocalDescriptionMs": 4,
+        "openAfterMs": 371,
+        "senderPair": {
+          "local": {
+            "type": "relay",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "relay",
+            "family": "IPv4"
+          }
+        },
+        "seconds": 0.06,
+        "mbPerSecond": 17.57,
+        "senderCpuSeconds": 0.11,
+        "receiverCpuSeconds": 0.09,
+        "chunkBytes": 49152
+      },
+      {
+        "label": "dead then live, two RTCIceServer entries",
+        "firstRelayCandidateMs": 3,
+        "setLocalDescriptionMs": 6360,
+        "openAfterMs": 12979,
+        "senderPair": {
+          "local": {
+            "type": "relay",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "relay",
+            "family": "IPv4"
+          }
+        },
+        "seconds": 0.11,
+        "mbPerSecond": 9.21,
+        "senderCpuSeconds": 0.14,
+        "receiverCpuSeconds": 0.17,
+        "chunkBytes": 49152
+      },
+      {
+        "label": "dead then live, two URLs in one entry",
+        "firstRelayCandidateMs": 4,
+        "setLocalDescriptionMs": 6361,
+        "openAfterMs": 12959,
+        "senderPair": {
+          "local": {
+            "type": "relay",
+            "family": "IPv4"
+          },
+          "remote": {
+            "type": "relay",
+            "family": "IPv4"
+          }
+        },
+        "seconds": 0.16,
+        "mbPerSecond": 6.19,
+        "senderCpuSeconds": 0.18,
+        "receiverCpuSeconds": 0.19,
+        "chunkBytes": 49152
+      }
+    ]
+  }
+}

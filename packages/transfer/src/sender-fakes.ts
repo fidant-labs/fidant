@@ -1,5 +1,5 @@
 // For tests only: a fake signaling server, peer and peer connection class to hand a sender
-// (the command's createSender) as its seams, so a test can join, open and close attempts
+// (the CLI's createSender) as its seams, so a test can join, open and close attempts
 // without a network. Nothing a sender runs imports this file, which apps/cli/src/parity.test.ts
 // checks. Like the rest of the package it imports no Node module.
 
@@ -209,6 +209,7 @@ export function silentChannel(): RTCDataChannel {
  * sends a RECEIPT. `offset` is the ACCEPT's. `secret` is the link's, `attempt` the join's.
  * With `answer` "decline", the recipient declines the offer instead. With `check`, the
  * recipient sends that CHECK verdict right after INIT, as a recipient with the safety number on.
+ * With `form`, a FORM body, the recipient sends it next, as a requester's page (0107).
  */
 export function acceptingChannel(
   secret: string,
@@ -217,6 +218,7 @@ export function acceptingChannel(
   offset = 0,
   answer: "accept" | "decline" = "accept",
   check?: boolean,
+  form?: Uint8Array<ArrayBuffer>,
 ): RTCDataChannel {
   const target = new EventTarget();
   let reader: FrameReader | undefined;
@@ -230,6 +232,10 @@ export function acceptingChannel(
       if (check !== undefined) {
         const verdict = await writer.encrypt(RecipientKind.CHECK, encodeCheck(check));
         target.dispatchEvent(new MessageEvent("message", { data: verdict.buffer }));
+      }
+      if (form) {
+        const fields = await writer.encrypt(RecipientKind.FORM, form);
+        target.dispatchEvent(new MessageEvent("message", { data: fields.buffer }));
       }
       return;
     }

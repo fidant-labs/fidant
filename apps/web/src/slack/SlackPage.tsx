@@ -1,5 +1,6 @@
 // /apps/slack and the two pages the server sends a browser to after Slack's install (decision 0032).
-// The text lives in i18n/site-en.ts and i18n/site-sv.ts under the route's name.
+// The text lives in i18n/site-info-en.ts and i18n/site-info-sv.ts under the route's name, apart from
+// what Slack and we see, under serverFacts.slack in i18n/site-en.ts and i18n/site-sv.ts.
 
 import { cn } from "cn";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -140,7 +141,7 @@ export function SlackPage({ page }: { page: "slack" | "slackInstalled" | "slackN
         <h2 id="sees-heading" class={h2}>
           {s.seesHeading}
         </h2>
-        <Facts rows={s.sees} />
+        <Facts rows={t.serverFacts.slack} />
         <SectionLink link={s.privacyLink} />
       </section>
 

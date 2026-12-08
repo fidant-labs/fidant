@@ -33,6 +33,7 @@ import {
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
 import { Card, CardContent } from "#components/ui/card";
+import { LinkSteps as Steps } from "../components/LinkSteps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import { formatProgress } from "../lib/format.ts";
@@ -55,72 +56,9 @@ const MIN_HEIGHT = {
   email: { link: "min-h-61", chat: "min-h-70" },
 };
 
-const STEPS = ["waiting", "checking", "opened", "receiving", "delivered"] as const;
-type Step = (typeof STEPS)[number];
-
-/**
- * Where a link is on its way to delivered: finished steps green, the current one dark, and the
- * receiving step filling up as the file goes. Opened covers connecting and the offer, which follow
- * each other within seconds; with a safety number the check comes first, so connecting counts as
- * checking there. A link that stopped on the way is red up to where it stopped; any other failed
- * link can be opened again, so it is back at waiting. Hidden from screen readers: the status sentence and the progress element
- * under it say the same. On a phone only the current step's name fits.
- */
-function Steps({
-  status,
-  check,
-  sent,
-  stopped,
-}: {
-  status: RecipientStatus;
-  check: boolean;
-  /** The step a declined, interrupted or damaged transfer stopped at. */
-  stopped: Step | undefined;
-  /** How much of the file has gone, from 0 to 1. */
-  sent: number;
-}) {
-  const { t } = useI18n();
-  const steps = STEPS.filter((step) => check || step !== "checking");
-  // Green as the bottom bar is once every link has delivered.
-  const green = "bg-emerald-600";
-  const done = status === "delivered";
-  const now: Step =
-    stopped ??
-    (status === "connecting"
-      ? check
-        ? "checking"
-        : "opened"
-      : status === "offered"
-        ? "opened"
-        : status === "declined" || status === "failed"
-          ? "waiting"
-          : status);
-  const at = steps.indexOf(now);
-  return (
-    <ol class="mt-2 mb-0 flex list-none gap-1 p-0 text-[0.75rem]" aria-hidden="true">
-      {steps.map((step, i) => (
-        <li key={step} class="min-w-0 flex-1">
-          <span
-            class={`block h-1 overflow-hidden rounded-full transition-colors ${stopped && i <= at ? "bg-destructive" : i < at || done ? green : i === at && step !== "receiving" ? "bg-primary" : "bg-border"}`}
-          >
-            {i === at && step === "receiving" && !stopped && (
-              <span class={`block h-full ${green}`} style={{ width: `${sent * 100}%` }} />
-            )}
-          </span>
-          <span
-            class={`mt-1 flex whitespace-nowrap ${i === 0 ? "" : i === steps.length - 1 ? "justify-end" : "justify-center"} ${i === at ? "font-medium" : "text-muted-foreground max-sm:invisible"}`}
-          >
-            {t.send.steps[step]}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 type StatusText = Messages["send"]["status"];
 
-/** Where a card can post its link (decision 0032, "The post"), shared by every card in both modes. */
+/** Where a card can post its link (decision 0032, "The post"), shared by every card. */
 export type ChatPost = {
   /** The channel and workspace, as `#general (acme.slack.com)`. */
   where: string;
@@ -384,21 +322,10 @@ function RecipientRow({
   channel,
   postLead,
 }: RowProps) {
-  const {
-    name,
-    url,
-    status,
-    bytesSent,
-    linkId,
-    path,
-    ask,
-    noRelay,
-    noConnect,
-    error,
-    email,
-    mail,
-    unbound,
-  } = recipient;
+  const { name, url, status, linkId, path, ask, noRelay, noConnect, error, email, mail, unbound } =
+    recipient;
+  // Bytes of the bundle the file goes in, its header included (0111): never shown past the file.
+  const bytesSent = Math.min(recipient.bytesSent, fileSize);
   const { t, lang } = useI18n();
   const { note, copy } = useCopyNote();
 
@@ -509,10 +436,10 @@ function RecipientRow({
               An answered request shows its key fingerprint there instead. */}
           {answers ? (
             <p class="mt-1 mb-0 text-[0.85rem] text-muted-foreground">
-              {t.send.answer.fingerprint}{" "}
+              {t.send.submit.fingerprint}{" "}
               <span class="font-mono text-foreground select-all wrap-anywhere">{fingerprint}</span>
               <br />
-              {t.send.answer.fingerprintHint}
+              {t.send.submit.fingerprintHint}
             </p>
           ) : (
             !unmarked(recipient) &&

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { ObservationRecord } from "../observations.ts";
 import {
   bodyLimits,
-  commandOutputCaptures,
+  cliOutputCaptures,
   linkPlaceholder,
   logCaptures,
   logSlice,
@@ -78,7 +78,7 @@ test("captures response headers, failures and blocked URLs", () => {
   ]);
 });
 
-test("skips only the headers of a local response, the command's handoff of decision 0040", () => {
+test("skips only the headers of a local response, the CLI's handoff of decision 0040", () => {
   const local = "http://127.0.0.1:40123/file";
   const records: ObservationRecord[] = [
     { type: "request", time, method: "GET", url: local, headers: { origin: "https://a" } },
@@ -201,9 +201,9 @@ test("reports a limit finding for each request whose body was not visible", () =
 
 const outputLink = "https://127.0.0.1:8443/r/AAAAAAAAAAAAAAAAAAAAAA#secret-part";
 
-test("captures a command's output line by line, masking only the first link on stdout", () => {
-  const captures = commandOutputCaptures(
-    "t command",
+test("captures a CLI's output line by line, masking only the first link on stdout", () => {
+  const captures = cliOutputCaptures(
+    "t cli",
     {
       stdout: `${outputLink}\nagain ${outputLink}\n`,
       stderr: `Waiting\n${outputLink}\nDelivered\n`,
@@ -211,17 +211,17 @@ test("captures a command's output line by line, masking only the first link on s
     outputLink,
   );
   assert.deepEqual(shown(captures), [
-    `t command stdout:1 = ${linkPlaceholder}`,
-    `t command stdout:2 = again ${outputLink}`,
-    "t command stderr:1 = Waiting",
-    `t command stderr:2 = ${outputLink}`,
-    "t command stderr:3 = Delivered",
+    `t cli stdout:1 = ${linkPlaceholder}`,
+    `t cli stdout:2 = again ${outputLink}`,
+    "t cli stderr:1 = Waiting",
+    `t cli stderr:2 = ${outputLink}`,
+    "t cli stderr:3 = Delivered",
   ]);
 });
 
 test("masks the first copy of each of several links on stdout", () => {
   const other = "https://127.0.0.1:8443/r/BBBBBBBBBBBBBBBBBBBBBB#other-part";
-  const captures = commandOutputCaptures(
+  const captures = cliOutputCaptures(
     "c",
     { stdout: `Anna\t${outputLink}\nBuild box\t${other}\n${other}\n`, stderr: `${other}\n` },
     [outputLink, other],
@@ -235,7 +235,7 @@ test("masks the first copy of each of several links on stdout", () => {
 });
 
 test("masks every copy of each --to name on stdout and stderr", () => {
-  const captures = commandOutputCaptures(
+  const captures = cliOutputCaptures(
     "c",
     {
       stdout: `Anna-Lindqvist\t${outputLink}\n`,
@@ -253,11 +253,11 @@ test("masks every copy of each --to name on stdout and stderr", () => {
 });
 
 test("masks nothing without a link and captures nothing from empty output", () => {
-  assert.deepEqual(shown(commandOutputCaptures("c", { stdout: `${outputLink}`, stderr: "" })), [
+  assert.deepEqual(shown(cliOutputCaptures("c", { stdout: `${outputLink}`, stderr: "" })), [
     `c stdout:1 = ${outputLink}`,
   ]);
-  assert.deepEqual(commandOutputCaptures("c", { stdout: "", stderr: "" }, outputLink), []);
-  assert.deepEqual(shown(commandOutputCaptures("c", { stdout: "", stderr: "a\n\nb" })), [
+  assert.deepEqual(cliOutputCaptures("c", { stdout: "", stderr: "" }, outputLink), []);
+  assert.deepEqual(shown(cliOutputCaptures("c", { stdout: "", stderr: "a\n\nb" })), [
     "c stderr:1 = a",
     "c stderr:2 = ",
     "c stderr:3 = b",

@@ -200,14 +200,14 @@ test("a record log saves its records in order as recordLines does, under its act
   try {
     const gate = frameRecord("frame-sent", url, JSON.stringify({ t: "gate", link: "abc", mark }));
     const hello = frameRecord("frame-received", url, '{"type":"hello"}');
-    const log = new RecordLog("command");
+    const log = new RecordLog("cli");
     log.add(Promise.resolve(gate));
     log.add(hello);
     assert.deepEqual(log.blocked, []);
     assert.equal(log.context, undefined);
     assert.deepEqual(await log.records(), [gate, hello]);
     await log.write(join(dir, "test"));
-    const saved = await readFile(join(dir, "test", "command.jsonl"), "utf8");
+    const saved = await readFile(join(dir, "test", "cli.jsonl"), "utf8");
     assert.equal(saved, recordLines([gate, hello]));
     assert.ok(!saved.includes(mark), saved);
   } finally {

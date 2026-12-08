@@ -8,7 +8,7 @@ import {
   MESSAGE_CAPABILITY,
 } from "@fidant/transfer/sender-controller";
 import { GAPS, OTHER_GAPS } from "./parity.ts";
-import { COMMAND_CAPABILITIES } from "./sender.ts";
+import { CLI_CAPABILITIES } from "./sender.ts";
 
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 
@@ -57,7 +57,7 @@ const controllerSource = read("packages/transfer/src/sender-controller.ts");
 const controllerActions = quoted(controllerSource, /dispatch\([^;]*?\{\s*type: "([a-z-]+)"/g);
 const controllerMessages = new Set(sends(controllerSource + read("packages/transfer/src/peer.ts")));
 
-const command = new Set<Capability>(COMMAND_CAPABILITIES);
+const cli = new Set<Capability>(CLI_CAPABILITIES);
 const gapCapability = (key: string) => key.replace(/^capability:/, "");
 
 test("the reading finds what the controller does", () => {
@@ -86,23 +86,23 @@ test("the send page sends through the controller with ALL_CAPABILITIES", () => {
   );
 });
 
-test("the command sends through the controller with COMMAND_CAPABILITIES", () => {
-  // The checks below take the command's behaviour from the controller and COMMAND_CAPABILITIES,
+test("the CLI sends through the controller with CLI_CAPABILITIES", () => {
+  // The checks below take the CLI's behaviour from the controller and CLI_CAPABILITIES,
   // which holds only while sender.ts makes the controller with them and does nothing beside it.
-  const commandSource = read("apps/cli/src/sender.ts");
+  const cliSource = read("apps/cli/src/sender.ts");
   assert.ok(
-    between(commandSource, "createSenderController({", "});").includes(
-      "capabilities: COMMAND_CAPABILITIES,",
+    between(cliSource, "createSenderController({", "});").includes(
+      "capabilities: CLI_CAPABILITIES,",
     ),
-    "apps/cli/src/sender.ts makes its controller with capabilities: COMMAND_CAPABILITIES.",
+    "apps/cli/src/sender.ts makes its controller with capabilities: CLI_CAPABILITIES.",
   );
   assert.doesNotMatch(
-    commandSource,
+    cliSource,
     /\.send\(|\.subscribe\(/,
     "apps/cli/src/sender.ts sends no message and reads no server message itself.",
   );
   assert.doesNotMatch(
-    commandSource,
+    cliSource,
     /\bupdate\(|dispatch\(/,
     "apps/cli/src/sender.ts runs no reducer action itself.",
   );
@@ -124,18 +124,18 @@ test("what every sender does, the controller does", () => {
   );
 });
 
-test("everything the send page does, the command does too or lists as a gap", () => {
+test("everything the send page does, the CLI does too or lists as a gap", () => {
   const missing = ALL_CAPABILITIES.filter(
-    (capability) => !command.has(capability) && !(`capability:${capability}` in GAPS),
+    (capability) => !cli.has(capability) && !(`capability:${capability}` in GAPS),
   );
   assert.deepEqual(
     missing,
     [],
-    "The send page does this and the command doesn't. Add it to COMMAND_CAPABILITIES in apps/cli/src/sender.ts, or add a gap with its Linear issue to apps/cli/src/parity.ts.",
+    "The send page does this and the CLI doesn't. Add it to CLI_CAPABILITIES in apps/cli/src/sender.ts, or add a gap with its Linear issue to apps/cli/src/parity.ts.",
   );
 });
 
-test("a gap the command has closed leaves the list", () => {
+test("a gap the CLI has closed leaves the list", () => {
   const keys = Object.keys(GAPS);
   const unknown = keys.filter(
     (key) =>
@@ -143,11 +143,11 @@ test("a gap the command has closed leaves the list", () => {
       !(ALL_CAPABILITIES as readonly string[]).includes(gapCapability(key)),
   );
   assert.deepEqual(unknown, [], "A gap is keyed capability:<Capability>.");
-  const closed = keys.filter((key) => command.has(gapCapability(key) as Capability));
-  assert.deepEqual(closed, [], "The command does this now: remove it from GAPS.");
+  const closed = keys.filter((key) => cli.has(gapCapability(key) as Capability));
+  assert.deepEqual(closed, [], "The CLI does this now: remove it from GAPS.");
 });
 
-test("every gap names its issue or why the command never needs it", () => {
+test("every gap names its issue or why the CLI never needs it", () => {
   for (const gap of [...Object.values(GAPS), ...OTHER_GAPS]) {
     assert.ok(gap.issue === null || /^FID-\d+$/.test(gap.issue));
     assert.ok(gap.why.length > 10);

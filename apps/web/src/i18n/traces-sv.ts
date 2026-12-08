@@ -5,7 +5,7 @@ export const traces: TracesText = {
     heading: "Se vad din överföring lämnar efter sig",
     body: [
       "Välj hur du skickar, så ser du varje plats som sparar ett spår av det: vad den sparar och hur länge. Platser som din väg inte använder säger det.",
-      "Det här gäller webbappen. Kommandot fidant lämnar andra spår, på din dator och på andra ställen, som dess egen sida räknar upp.",
+      "Det här gäller webbappen. CLI:t lämnar andra spår, på din dator och på andra ställen, som dess egen sida räknar upp.",
     ],
     questions: {
       what: { legend: "Vad skickar du?", options: { file: "En fil", secret: "En hemlighet" } },
@@ -29,7 +29,7 @@ export const traces: TracesText = {
     never: "Aldrig",
     notUsed: "Ingår inte i den här vägen.",
     link: ["Alla loggfält, på integritetssidan", "/privacy"] as readonly [string, string],
-    commandLink: ["Spåren från kommandot fidant", "/how/cli#part-9"] as readonly [string, string],
+    commandLink: ["Spåren från CLI:t", "/how/cli#part-10"] as readonly [string, string],
     places: {
       sender: {
         name: "Din webbläsare",
@@ -47,11 +47,15 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om du svarade på en förfrågningslänk i fältet Svara på en förfrågningslänk: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, och nyckelns fingeravtryck på kortet, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
+            "Om du skickade in till en förfrågningslänk på dess egen sida: förfrågningslänken, den publika nyckeln som sidan gjorde för den (sidan behåller ingen referens till den privata nyckeln när hemligheten väl är framräknad), den hemligheten och nycklarna ur den, nyckelns fingeravtryck på kortet och det förfrågan ber om, med sina etiketter och alternativ, bara i den här flikens minne, tills du stänger den. Förfrågningslänken innehåller ingen hemlighet, och det finns ingen länk från dig att kopiera.",
           ],
           [
             "",
-            "Om du öppnade sidan från en länk i svaret på ett chattkommando: #chat-delen efter sökvägen, som inte innehåller någon nyckel till din fil eller hemlighet men kan innehålla kanalen, arbetsytan och ditt användar-id i Slack, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
+            "Om du öppnade en förfrågningslänk i din webbläsare, på dess egen sida (/s/ och länk-ID:t): förfrågningslänken, sannolikt i webbläsarens historik, som vilken adress som helst. Den innehåller länk-ID:t och den publika nyckeln hos den som bad om filen, och ingen hemlighet och aldrig det förfrågan ber om. Inget här testar om historiken sparar den. Det förfrågan ber om, med sina etiketter och alternativ, kommer krypterat från sidan hos den som bad om det när den har anslutit, och finns bara i den här flikens minne, tills du stänger den.",
+          ],
+          [
+            "",
+            "Om du öppnade sidan från en länk i svaret på ett chattkommando: delen efter sökvägen, #file eller #secret och sedan #chat-delen, som inte innehåller någon nyckel till din fil eller hemlighet men kan innehålla kanalen, arbetsytan och ditt användar-id i Slack, i den här flikens minne tills du stänger den, och i webbläsarens historik tills du rensar den.",
           ],
           [
             "slack",
@@ -63,7 +67,7 @@ export const traces: TracesText = {
           ],
           [
             "file",
-            "En fil du väljer ligger kvar där den är. Sidan läser den för att kryptera den och kopierar den ingenstans.",
+            "En fil du väljer ligger kvar där den är. Sidan läser den för att kryptera den och räkna ut dess kontrollsumma, och kopierar den ingenstans.",
           ],
           [
             "secret",
@@ -132,7 +136,7 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Båda IP-adresserna, länkens ID och vilken sida som är ihopkopplad med vilken länk.",
+            "Båda IP-adresserna och webbläsaruppgifterna, länkens ID och vilken sida som är ihopkopplad med vilken länk. Varje mottagares sida skickar också ett slumpmässigt försöks-ID.",
           ],
           [
             "",
@@ -140,7 +144,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig.",
+            "Krypterade uppkopplingsmeddelanden passerar och sparas inte. Den kan inte läsa dem, utom avsändarens publika nyckel på sidan Be om en fil, som passerar okrypterad och inte är hemlig. Mottagarens bekräftelse av leveransen går mellan webbläsarna, och vår server ser ingenting av den.",
           ],
           [
             "direct,relay",
@@ -148,7 +152,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "När webbläsarnas anslutning öppnas: ett slumpmässigt värde för varje sida, så att en sida vars anslutning till vår server bryts kan ta tillbaka sin plats i överföringen. Om en sidas anslutning bryts utan att stängas: sidans plats, i upp till 30 sekunder. Värdena skrivs aldrig till loggen.",
+            "När webbläsarnas anslutning öppnas: ett slumpmässigt värde för varje sida, så att en sida vars anslutning till vår server bryts kan ta tillbaka sin plats i överföringen. Om en sidas anslutning bryts utan att stängas: sidans plats, i upp till 30 sekunder. När en sida tar tillbaka sin plats ser vår server från vilken IP-adress den kommer tillbaka. Värdena skrivs aldrig till loggen.",
           ],
           [
             "",
@@ -160,7 +164,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många sidor som väntar från dess adress. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
+            "Om mottagaren bad om filen på sidan Be om en fil: sidans förfrågan om att vänta tills en avsändare ansluter, med länkens ID och sidans försöks-ID, medan dess anslutning är öppen, och hur många länkar som väntar från dess adress. Avsändarens publika nyckel, som passerar okrypterad före uppkopplingsmeddelandena.",
           ],
         ],
       },
@@ -171,11 +175,11 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Den dekrypterar HTTPS och ser därför varje sida som någon av webbläsarna hämtar, med den webbläsarens IP-adress och webbläsaruppgifter, på en av AWS:s platser nära den. Adressen till mottagarens sida innehåller länk-ID:t. Adressen till sidan Be om en fil, /sv/a, gör det inte.",
+            "Den dekrypterar HTTPS och ser därför varje sida som någon av webbläsarna hämtar, med den webbläsarens IP-adress och webbläsaruppgifter, på en av AWS:s platser nära den. Adressen till mottagarens sida innehåller länk-ID:t, och det gör adressen till en förfrågningslänk som öppnats i en webbläsare, /s/ och länk-ID:t. Adressen till sidan Be om en fil, /sv/be-om, gör det inte.",
           ],
           [
             "",
-            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om kommandot fidant, spåren, ordlistan eller vad som skyddar dig inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Skriptförfrågningarna visar inte om du skickar en fil eller en hemlighet: båda lägena använder ett skript.",
+            "Varje sida hämtar sina skript från den första gången den behöver dem, så den ser också när du första gången öppnar Skicka-sidan, Så fungerar det, någon av dess sidor om CLI:t, spåren, ordlistan eller vad som skyddar dig, eller någon av sidorna Integritet, Om Fidant, Villkor, Säkerhet och Appar eller sidan om Slack inne i appen, när någon av er byter språk och vilket språk mottagarens sida visar. Sidorna Integritet, Om Fidant, Villkor, Säkerhet, Appar och Slack delar en text, så den ser att du öppnade någon av dem, inte vilken. Sidorna som skickar, ber om och tar emot en fil delar också en text, så den texten visar inte vilken av dem du öppnade, men varje sidas eget skript gör det. Varken skriptförfrågningarna eller Skicka-sidans adress visar om du skickar en fil eller en hemlighet: en sida med ett skript skickar båda.",
           ],
           [
             "",
@@ -195,7 +199,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Inte kontrollerat än: om adresserna i de rapporterna är de som webbläsarna bad om, som för en mottagares sida innehåller länk-ID:t, eller namnen på de lagrade sidorna som skickas i stället, som inte innehåller länk-ID:t.",
+            "Inte kontrollerat än: om adresserna i de rapporterna är de som webbläsarna bad om, som för en mottagares sida eller en förfrågningslänks sida innehåller länk-ID:t, eller namnen på de lagrade sidorna som skickas i stället, som inte innehåller länk-ID:t.",
           ],
         ],
       },
@@ -226,11 +230,15 @@ export const traces: TracesText = {
         lines: [
           [
             "",
-            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. En länk syns bara med sina 6 första tecken.",
+            "Korta rader med en fast lista med fält: att en avsändare registrerade sig och hur många länkar, att en mottagare anslöt eller nekades och varför, storleken på varje uppkopplingsmeddelande och vilken väg anslutningen tog. Orsaken till ett nekande är en av: länken har redan använts, en annan sida är ansluten till den, din sida har inte länken eller din sida avbröt försöket. En länk som öppnas igen efter leveransen nekas som använd. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. En länk syns bara med sina 6 första tecken.",
           ],
           [
             "",
             "Att en mottagare lämnade, och att din sida stängdes, med hur många länkar den hade.",
+          ],
+          [
+            "",
+            "Om du väljer Skicka ny fil eller hemlighet: en rad om att din sida nu inte erbjuder några länkar. Om en gammal länk öppnas efter det nekar vår server den som okänd, och loggar det.",
           ],
           [
             "direct,relay",
@@ -255,7 +263,7 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om mottagaren bad om filen på sidan Be om en fil: en rad varje gång sidan börjar vänta på en avsändare, med länkens 6 första tecken. Stängs sidan innan en avsändare ansluter säger ingen rad det.",
+            "Om mottagaren bad om filen på sidan Be om en fil: en rad varje gång sidan börjar vänta på en avsändare, med länkens 6 första tecken. Stängs sidan innan en avsändare ansluter säger ingen rad det. Vid en gruppförfrågan, som samlar in från alla som har länken, kommer samma rader igen för varje svar, under samma 6 tecken: när en avsändares sida öppnas och ansluter, när den släpper länken medan personen fyller i formuläret, när mottagarens sida väntar igen och när avsändaren trycker på Skicka in. Så kan vår server räkna de sidor för att skicka in som öppnats och svaren, och se när vart och ett kom. Länk-ID:n och tidpunkter är inte hemliga.",
           ],
         ],
       },
@@ -271,7 +279,7 @@ export const traces: TracesText = {
           ],
           [
             "direct",
-            "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen.",
+            "Om vårt relä är tillgängligt och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat: båda IP-adresserna tillsammans, även om en direkt väg vinner till slut. Båda webbläsarna reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen. Om du tillät reläet för en länk när din sida frågade reserverar mottagarens webbläsare en reläadress så fort den ansluter igen, så reläet kan få veta båda IP-adresserna även då.",
           ],
           [
             "relay",
@@ -345,7 +353,7 @@ export const traces: TracesText = {
           ],
           [
             "file",
-            "Om anslutningen bryts medan filen kommer fram: det som hann komma fram, i sidans minne eller i filen de valde att spara till, så att Försök igen, eller en ny anslutning som sidan själv gör efter avbrottet, kan fortsätta därifrån. Sidan kastar det om överföringen slutar på något annat sätt. När fliken stängs eller laddas om försvinner det som låg i minnet. Vad webbläsaren då gör med en ofärdig fil från sparadialogen har vi inte testat än.",
+            "Om anslutningen bryts medan filen kommer fram: det som hann komma fram, i sidans minne eller i filen eller mappen de valde att spara till, så att Försök igen, eller en ny anslutning som sidan själv gör efter avbrottet, kan fortsätta därifrån. Sidan kastar det om överföringen slutar på något annat sätt. När fliken stängs eller laddas om försvinner det som låg i minnet. Vad webbläsaren då gör med en ofärdig fil från sparadialogen har vi inte testat än.",
           ],
           [
             "secret",
@@ -354,6 +362,10 @@ export const traces: TracesText = {
           [
             "direct,relay",
             "Så länge avsändaren tillåter vårt relä och det är tillgängligt: inloggningsuppgifter till reläet, gjorda för det här paret av webbläsare, i minnet medan sidan är öppen. Med dem kan en reläanslutning starta i 5 minuter.",
+          ],
+          [
+            "relay",
+            "Om avsändaren tillät vårt relä för deras länk efter att webbläsarna inte kunde ansluta direkt: att den gjorde det, bredvid länkens id, i flikens sessionslagring tills fliken stängs, så att sidan använder reläet igen efter en omladdning.",
           ],
           [
             "",
@@ -373,11 +385,11 @@ export const traces: TracesText = {
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, avsändarens publika nyckel och dess fingeravtryck, bara i flikens minne, tills fliken stängs eller laddas om eller de gör en ny förfrågan. En förfrågningslänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/a, innehåller inget länk-ID och ingen nyckel.",
+            "Om de bad om filen på sidan Be om en fil: förfrågans nycklar, förfrågningslänken, det den ber om med sina etiketter och alternativ, avsändarens publika nyckel och dess fingeravtryck och, när den ber om flera filer, texter och val, allt som avsändaren skickade, eller, vid en gruppförfrågan, varje svars texter med avsändarens namn, bara i flikens minne, tills fliken stängs eller laddas om eller de gör en ny förfrågan. En förfrågningslänk de kopierade ligger kvar i urklippet. Sidans adress, /sv/be-om, innehåller inget länk-ID och ingen nyckel.",
           ],
           [
             "",
-            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser och att sidan är öppen, vem den än är.",
+            "Om de bad om filen på sidan Be om en fil: den första avsändare som ansluter till förfrågningslänken får veta deras IP-adresser, att sidan är öppen och förfrågans etiketter och alternativ, vem den än är. Tills de trycker på Ta emot gäller det också varje avsändare som ansluter efter den. Vid en gruppförfrågan gäller det varje avsändare som ansluter, varje gång.",
           ],
           ["", "Deras val av tema och språk, i webbläsarens lokala lagring, tills de rensas."],
         ],
@@ -390,87 +402,12 @@ export const traces: TracesText = {
           ["", "Båda IP-adresserna och tidpunkterna."],
           ["file", "Filens storlek, bara ungefär."],
           ["secret", "Inte hemlighetens längd: varje hemlighet är lika stor på nätet."],
+          [
+            "",
+            "Om mottagaren bad om filen på sidan Be om en fil: ett krypterat meddelande av fast storlek från deras sida varje gång en avsändare ansluter, som visar att det är en förfrågan men inget om dess etiketter eller alternativ.",
+          ],
         ],
       },
     },
-  },
-  data: {
-    heading: "Steg för steg",
-    body: [
-      "Samma sak i den ordning en överföring sker: vad vår server ser, sparar och loggar i varje steg, och vad vårt relä ser. En delad hemlighet går igenom samma steg som en fil. CDN:et levererar varje sida och ser varje sidladdning, med IP-adressen, webbläsaruppgifterna och sidans adress, som för en mottagares sida innehåller länk-ID:t. AWS:s lastbalanserare framför vår server ser, bara i minnet, det som vår server ser.",
-    ],
-    columns: ["Steg", "Vår server ser", "Vår server sparar", "Vår server loggar", "Vårt relä"],
-    rows: [
-      [
-        "Du öppnar webbplatsen",
-        "Inte sidladdningen, som CDN:et ser. En avsändarsida ansluter sedan till vår server, som ser din IP-adress och dina webbläsaruppgifter.",
-        "En avsändarsidas anslutning, i minnet, medan sidan är öppen.",
-        "Ingenting.",
-        "Ingenting.",
-      ],
-      [
-        "Du väljer fil eller skriver hemligheten, och lägger till mottagare",
-        "Ingenting. Din webbläsare läser filen, räknar ut kontrollsumman och skapar länkarna själv.",
-        "Ingenting.",
-        "Ingenting.",
-        "Ingenting.",
-      ],
-      [
-        "Din sida anmäler sina länkar",
-        "Länk-ID:na, ditt val om reläet, länkarna du har tillåtit reläet för och din IP-adress.",
-        "Länk-ID:na, ditt val om reläet och länkarna du har tillåtit reläet för, i minnet, medan din sida är öppen.",
-        "Att en avsändare anmälde sig, och hur många länkar.",
-        "Ingenting.",
-      ],
-      [
-        "En mottagare öppnar sin länk",
-        "Länk-ID:t, ett slumpmässigt försöks-ID och mottagarens IP-adress och webbläsaruppgifter. Om din sida nekar mottagaren, varför: länken har redan använts, en annan sida är ansluten till den, din sida har inte länken eller din sida avbröt försöket. Eller att du tillät reläet för den länken, så att mottagarens sida ansluter igen.",
-        "Vilken mottagarsida som är ihopkopplad med vilken länk, i minnet.",
-        "Att en mottagare anslöt eller nekades och varför, med de 6 första tecknen i länk-ID:t.",
-        "Ingenting än. Om du tillät reläet innan mottagaren öppnade länken, och det är tillgängligt, ger vår server de två sidorna inloggningsuppgifter till det, som en reläanslutning kan starta med i 5 minuter.",
-      ],
-      [
-        "Webbläsarna kopplar upp sig",
-        "Krypterade meddelanden för uppkopplingen och deras storlek. Den kan inte läsa dem.",
-        "Ingenting. Den skickar dem vidare.",
-        "Varje meddelandes storlek, med de 6 första tecknen i länk-ID:t.",
-        "Varje webbläsares IP-adress, när den frågar efter sin offentliga adress (STUN). Om du tillät reläet innan den här anslutningen började och det är tillgängligt, och webbläsarna fortfarande inte är anslutna 3 sekunder efter att mottagaren svarat, lägger de till reläet. Båda reserverar då en reläadress. Bara din gör det om mottagarens webbläsare redan var ansluten när din sidas begäran om att lägga till reläet kom fram. Reläet kan få veta båda IP-adresserna i båda fallen, även om en direkt väg vinner till slut.",
-      ],
-      [
-        "Filen eller hemligheten skickas",
-        "Ingenting av den. Din sida rapporterar vägen en gång, som den var när den öppnades: direkt, STUN, relä eller misslyckad. Om vägen bryts och mottagarens sida frågar igen: att den frågade, vilket visar att anslutningen bröts. Om en sidas anslutning till vår server bryts och sidan tar tillbaka sin plats: att den kom tillbaka, och från vilken IP-adress.",
-        "Ett slumpmässigt värde för varje sida, så att en sida vars anslutning till vår server bryts kan ta tillbaka sin plats. Om en sidas anslutning bryts utan att stängas: sidans plats, i upp till 30 sekunder.",
-        "Vägen. Om mottagarens sida frågade igen efter en bruten väg: att en mottagare anslöt eller nekades som upptagen, eller, om avsändaren just hade gett upp, anslöt och sedan nekades av avsändaren, och storleken på varje nytt uppkopplingsmeddelande. Om en sida försökte ta tillbaka sin plats: att den gjorde det, eller nekades.",
-        "På vägen via reläet: de krypterade paketen, som det för vidare och inte sparar. Båda IP-adresserna så fort webbläsarna har lagt till reläet. Om vägen bryts kan varje webbläsare fråga efter sin offentliga adress igen, och webbläsare som hade lagt till reläet kan reservera reläadresser igen.",
-      ],
-      [
-        "Mottagaren bekräftar leveransen",
-        "Ingenting från kvittot, som går mellan webbläsarna. Om länken öppnas igen nekar din sida den som använd. När du väljer Skicka ny fil eller hemlighet, som tömmer både fil- och hemlighetssidan och öppnar filsidan, skickar din sida sin lista med länkar igen, nu tom, så vår server nekar länken som okänd.",
-        "Ingenting.",
-        'Ett senare nekande, med orsaken "used", eller "unknown" efter att du valt Skicka ny fil eller hemlighet. Själva valet: att din sida nu inte erbjuder några länkar.',
-        "Ingenting.",
-      ],
-      [
-        "Någon väntar på sidan Be om en fil",
-        "Länk-ID:t, ett slumpat försöks-ID och den sidans IP-adress och webbläsaruppgifter. När en avsändare ansluter till länken, avsändarens publika nyckel, okrypterad.",
-        "Den väntande sidans länk-ID, försöks-ID och anslutning, och hur många sidor som väntar från dess adress, i minnet, medan dess anslutning är öppen.",
-        "Att en sida väntar, med de 6 första tecknen i länk-ID:t.",
-        "Ingenting.",
-      ],
-      [
-        "En sida stängs",
-        "Att sidan kopplade ner.",
-        "Ingenting om den sidan, inom en minut.",
-        "Att en avsändare lämnade och hur många länkar den hade, eller att en mottagare lämnade, med de 6 första tecknen i länk-ID:t.",
-        "Ingenting.",
-      ],
-      [
-        "Efteråt",
-        "Ingenting.",
-        "Ingenting.",
-        "Loggraderna sparas i 14 dagar, och sedan raderar AWS dem, oftast inom 72 timmar.",
-        "Ingen logg över trafiken. Vi slår bara på en för att rätta ett fel eller stoppa missbruk, i högst 7 dagar, med anslutningstider, IP-adresser och datamängder. Medan reläet förnyar sitt certifikat loggar det också adresserna som når det på port 80, aldrig webbläsarnas i en överföring, i ungefär fem veckor.",
-      ],
-    ],
   },
 };

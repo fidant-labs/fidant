@@ -25,8 +25,8 @@
 // | receiving                      | receipt(false) | failed     | close              |
 // | connecting ... receiving (2)   | dropped (9)    | waiting    | refuse drop or turn, close |
 // | connecting, checking           | timeout        | waiting    | refuse drop, close |
-// | connecting (no check), offered (check) | unsendable | failed | refuse drop, close |
-// | connecting                     | outdated       | failed     | close              |
+// | connecting (no check), offered (check or 10) | unsendable | failed | refuse drop, close |
+// | connecting, offered (10)       | outdated       | failed     | close              |
 // | connecting                     | left           | waiting    | close              |
 // | connecting (5)                 | server-lost    | waiting    | close              |
 // | connecting                     | resume-refused | waiting    | close              |
@@ -49,9 +49,11 @@
 // (7) Under `turn` false. With `turn-up` the attempt ends and the sender is asked (effect: close),
 //     or with `allowRelay` is answered at once as by `allow` (close, host, refuse turn);
 //     without `turn-up` the attempt only notes the stall.
-// (8) With `restarts` false: the sender can't restart ICE (the `fidant` command). "turn" from
+// (8) With `restarts` false: the sender can't restart ICE (the CLI). "turn" from
 //     offered or receiving without `check`, else "drop". While connecting such a join restarts as above.
 // (9) "turn" with `rejoin`, from offered or receiving without `check`; "drop" otherwise.
+// (10) Offered only on a request link (`jobKey`), whose sender waits for the requester's FORM
+//      before META (0107).
 //
 // Rules:
 // - A link is used only once the recipient's RECEIPT matches (delivered).
@@ -72,7 +74,7 @@
 //   only time out, and for a `check` recipient cost one of its CHECK_ATTEMPTS.
 //   The reducer remembers only the last ended attempt (`ended`); a new attempt
 //   always joins with a new random ID (see ReceivePage), so it starts as usual.
-// - A sender that can't restart ICE (the `fidant` command, whose WebRTC library
+// - A sender that can't restart ICE (the CLI, whose WebRTC library
 //   has no ICE restart) says so with `restarts: false` on `joined`. Such a join
 //   again once the channel opened ends the attempt as a drop would: back to
 //   "waiting", with INTERRUPTED from "receiving", the attempt refused and its
@@ -139,7 +141,8 @@
 //   data channel just opened, so nothing was sent. With the check on it arrives
 //   only after `checked`: INIT and CHECK went but no META, so a link's holder
 //   can't tell a secret from a file before both confirmed, and it never counts
-//   in `checkFailures`, like a file sender's own floor. The recipient is marked
+//   in `checkFailures`, like a file sender's own floor. In a request transfer
+//   it arrives after the FORM, once the sender's answer is a text (0107). The recipient is marked
 //   "failed" with an error, the joiner is refused with "drop" and the
 //   connection closed, and the next join starts over, as after a mismatching
 //   RECEIPT.
@@ -149,7 +152,9 @@
 //   RECIPIENT_OUTDATED, and the connection closed. This reducer sends no
 //   refusal: a recipient page with the check ends the attempt itself, and a
 //   refusal could reach it before the sender's version marker that tells it
-//   why. The sender controller, with outdated-refusal, refuses the joiner with
+//   why. A request's FORM with a field kind this page doesn't know (0107) ends
+//   the attempt the same way, from offered, with SENDER_OUTDATED.
+//   The sender controller, with outdated-refusal, refuses the joiner with
 //   "drop" at the join deadline, which ends a recipient page from before the
 //   check and which the server ignores once the joiner has left. The next join
 //   starts over, as after a mismatching RECEIPT.
@@ -183,7 +188,7 @@
 //   failed check like any other end while connecting, and one that locks the
 //   link refuses and closes it with no ask. Without `turn-up` the attempt runs
 //   on and only notes `stalled`, and so does a stall with `noAsk` and the relay
-//   refused: a sender that can't answer an ask (the `fidant` command without its menu) lets the
+//   refused: a sender that can't answer an ask (the CLI without its menu) lets the
 //   attempt run into its setup timeout instead.
 // - `allow` answers the ask: the recipient gets `relay`, the grant, which
 //   lasts for the link and which no reset clears (`grants-refused` and a
@@ -255,7 +260,8 @@
 //   and while it is set every later update locks a recipient that has left
 //   offered and receiving without a delivery, so one that then ends is locked
 //   too, with FILE_LOST in place of any error it ended with, since its link no
-//   longer works and its card must offer no retry. `reset` clears it. Delivered recipients
+//   longer works and its card must offer no retry. While it is set, `add` adds nobody, since
+//   there is no file to send. `reset` clears it. Delivered recipients
 //   stay hosted, so a late join on them is still refused with "used".
 //
 // Effects carry only link IDs, attempt IDs, refusal reasons and the ICE servers from the
@@ -354,7 +360,7 @@ export type SenderAction =
       /** The sender's own relay checkbox when the join arrived. */
       allowRelay: boolean;
       /**
-       * `false`: the sender can't restart ICE (the `fidant` command), so a join again once the
+       * `false`: the sender can't restart ICE (the CLI), so a join again once the
        * channel opened ends the attempt and asks the recipient to join again as a new attempt.
        */
       restarts?: false;
@@ -366,7 +372,7 @@ export type SenderAction =
   | { type: "progress"; linkId: string; bytesSent: number }
   | { type: "receipt"; linkId: string; match: boolean }
   /**
-   * `rejoin`: the sender can't restart ICE (the `fidant` command), so a drop once the channel
+   * `rejoin`: the sender can't restart ICE (the CLI), so a drop once the channel
    * opened asks the recipient to join again as a new attempt ("turn") instead of refusing "drop".
    */
   | { type: "dropped"; linkId: string; rejoin?: true }
@@ -381,7 +387,7 @@ export type SenderAction =
   | { type: "turn-up"; linkId: string; attempt: string }
   /**
    * `allowRelay`: the sender's relay checkbox when the attempt stalled. Ticked, an ask is answered at once.
-   * `noAsk`: the sender can't answer an ask (the `fidant` command without its menu), so a refused relay only notes the stall.
+   * `noAsk`: the sender can't answer an ask (the CLI without its menu), so a refused relay only notes the stall.
    */
   | { type: "stalled"; linkId: string; allowRelay?: boolean; noAsk?: boolean }
   /** The sender allows our relay for the asking link, or without `linkId` for every asking link. */
@@ -557,7 +563,11 @@ export function update(state: SenderState, action: SenderAction): SenderUpdate {
 
 function step(state: SenderState, action: SenderAction): SenderUpdate {
   if (action.type === "add") {
-    if (state.recipients.length >= MAX_LINKS || findRecipient(state, action.link.linkId)) {
+    if (
+      state.fileLost ||
+      state.recipients.length >= MAX_LINKS ||
+      findRecipient(state, action.link.linkId)
+    ) {
       return { state, effects: [] };
     }
     const { linkId, secret, url } = action.link;
@@ -777,12 +787,18 @@ function step(state: SenderState, action: SenderAction): SenderUpdate {
         effects: [{ type: "close", linkId }],
       };
     case "unsendable":
-      if (current.status !== (current.check ? "offered" : "connecting")) {
+      if (
+        !(current.status === "offered" && (current.check || current.jobKey !== undefined)) &&
+        !(current.status === "connecting" && !current.check)
+      ) {
         return { state, effects: [] };
       }
       return end(state, current, { ...reset(current, "failed"), error: TOO_SMALL_FOR_TEXT });
     case "outdated":
-      if (current.status !== "connecting") {
+      if (
+        current.status !== "connecting" &&
+        !(current.status === "offered" && current.jobKey !== undefined)
+      ) {
         return { state, effects: [] };
       }
       return {

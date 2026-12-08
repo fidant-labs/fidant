@@ -5,7 +5,7 @@
 // are echoed, on stderr.
 //
 // In raw mode Ctrl-C arrives as a key (onQuit), and the shell's job control can't stop the
-// command with Ctrl-Z. A signal is the caller's to handle; it calls stop(). A crash would
+// CLI with Ctrl-Z. A signal is the caller's to handle; it calls stop(). A crash would
 // otherwise leave the terminal in raw mode, so while keys are read raw-terminal.ts restores the
 // terminal, and the reader writes the reason through printable and exits with 1, as the menu does.
 

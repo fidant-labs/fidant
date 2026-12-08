@@ -1,4 +1,4 @@
-// The command's sender: hosts any number of links on the signaling server and
+// The CLI's sender: hosts any number of links on the signaling server and
 // sends the file, or a secret text, over WebRTC to each browser that opens one, with the send page's
 // own modules: the link, signal sealing and the peer (peer.ts), the frame
 // protocol with its backpressure (send-file.ts) and the sender reducer
@@ -9,7 +9,7 @@
 // without it (send.ts) are views of this one controller.
 //
 // What the page does that this does not, yet (FID-519):
-// - Relay: the command hosts as the page does with its relay box unticked, so
+// - Relay: the CLI hosts as the page does with its relay box unticked, so
 //   every attempt on a link without a grant starts direct, with STUN only and no
 //   allocation. When one stalls (decision 0036) with a relay up, it reports the
 //   path `failed`. If the run allows the relay, the reducer answers the ask at
@@ -27,13 +27,16 @@
 //   node-datachannel can't do either. Every join says so (`restarts: false`),
 //   so a recipient that joins again once the channel opened has its attempt
 //   ended and refused with "turn", and its page joins again as a new attempt.
-//   A drop the command sees first, its own connection failing or closing after
+//   A drop the CLI sees first, its own connection failing or closing after
 //   the channel opened, does the same (`dropped` with `rejoin`). The new attempt
 //   gets a new connection, and the recipient's ACCEPT names the offset it kept,
 //   so the file continues from there (send-file.ts). The controller never calls
 //   the peer's `rejoined`, which would try the restart, because this file passes
-//   it no "restarts" capability (COMMAND_CAPABILITIES).
-// - No safety number and no email: every link is a plain one.
+//   it no "restarts" capability (CLI_CAPABILITIES).
+// - No email. With `check`, every link the run hosts (but an answered request's) has the
+//   safety number on, as the page's with its check ticked: the controller reports each number
+//   (`onCheckNumber`), the view shows it, and `confirm` gives the sender's verdict. The number
+//   is never logged.
 //
 // A dropped signaling socket is taken over as the page does (0033): the
 // controller keeps each link's resume token for its attempt in memory only, and
@@ -42,21 +45,41 @@
 // the answers. After the takeover the server may send `joined` for the same
 // attempt, which the page answers with an ICE restart. Here, as for any join
 // again once the channel opened, it ends the attempt with "turn", and the
-// recipient's page joins again as a new attempt (FID-564).
+// recipient's page joins again as a new attempt (FID-718).
 //
-// A secret text goes as the page sends one with its check off (FID-536): this
-// file makes an in-memory File from textFile, whose size pads it to one chunk,
-// and the controller refuses a connection that can't carry the longest text in
-// one chunk with `unsendable` before anything is sent, and passes
-// `minChunkBytes` so sendFile refuses one too.
+// A secret text goes as the page sends one (FID-536): this file makes an
+// in-memory File from textFile, whose size pads it to one chunk. Sent alone, the
+// controller refuses a connection that can't carry the longest text in one chunk
+// with `unsendable`: before anything is sent with the check off, and with
+// `check` only after both confirmed (`too-small` from sendFile, as on the page
+// with its check on). It passes `minChunkBytes` so sendFile refuses one too. A
+// secret sent with files has no such rule, as on the page (FID-774).
+//
+// Every send, an answer to a request (fidant submit) included, sends its files, in order,
+// then the secret, as one bundle (bundle.ts, 0111, 0114), as the page does. The bundle is
+// hashed once, when it is first sent.
+//
+// A file that changes or goes away while the CLI runs can't be read any
+// more: path-source.ts rejects every later read of it. The first failed read, a chunk
+// or the checksum, of any file in the send, logs one line and calls the controller's
+// `fileLost`, which fails every link that hasn't got the send and hosts none of them
+// again (0094). The aborts of close() are not a lost file.
+//
+// Submitting to a request (fidant submit), the requester's page sends its form (FORM, 0107) on
+// every attempt. This file answers a one-field form whose kind matches what the run sends (a
+// file field with a file, a text field with --secret) and hands the field's label to `onLabel`
+// once, never to `log`: it is the requester's own text, class M (0001). Any other form, or one that changed since the
+// first attempt, is logged as a problem and handed to `onFormProblem`, and the attempt sends
+// nothing until it ends. Filling several fields is FID-760 (parity.ts).
 //
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
 
-import { openAsBlob } from "node:fs";
-import { basename } from "node:path";
+import { BUNDLE_NAME, bundleSource } from "@fidant/transfer/bundle";
+import { type Field, sameFields, singleField } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
-import type { RequestAnswer } from "@fidant/transfer/request";
+import type { RequestTarget } from "@fidant/transfer/request";
+import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
 import {
   type Capability,
   createSenderController,
@@ -64,13 +87,16 @@ import {
 } from "@fidant/transfer/sender-controller";
 import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
 import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
-import { textFile } from "@fidant/transfer/text-secret";
-import { fileType } from "./file-type.ts";
-import { hashBlob } from "./hash.ts";
+import { MAX_TEXT_BYTES, textFile } from "@fidant/transfer/text-secret";
+import { hashSource } from "./hash.ts";
+import { openPathSource, type PathSource } from "./path-source.ts";
 import { NodeRTC } from "./rtc.ts";
 
-/** What to send: the file at `path`, or a secret `text` (at most MAX_TEXT_LENGTH UTF-16 units, not empty). */
-export type SenderInput = { path: string; text?: never } | { text: string; path?: never };
+/**
+ * What to send: the files at `paths`, in order, then a secret `text` (at most MAX_TEXT_LENGTH
+ * UTF-16 units, not empty), at least one item and at most MAX_ITEMS (main.ts checks).
+ */
+export type SenderInput = { paths?: readonly string[]; text?: string };
 
 export type SenderOptions = SenderInput & {
   /** Like https://fidant.se. Links are built on it. */
@@ -84,10 +110,27 @@ export type SenderOptions = SenderInput & {
    * stall with the relay refused asks nobody and runs into the setup timeout.
    */
   asks?: boolean;
+  /** Whether every link this run hosts, but an answered request's, has the safety number on. */
+  check?: boolean;
+  /**
+   * Called with a check link's safety number once its channel opens, for the view to show and
+   * the sender to compare. Never log it.
+   */
+  onCheckNumber?(linkId: string, number: string): void;
   /** The sender's own name, which META carries to every recipient; checked by fromProblem. */
   from?: string;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
+  /**
+   * Called when a request's form can't be answered with what this run sends, after the problem
+   * is logged. The attempt sends nothing until it ends: the caller ends the run.
+   */
+  onFormProblem?(linkId: string): void;
+  /**
+   * Called once per request link with the label of the field the run fills: the requester's own
+   * text, class M (0001). Not printable as given, and never for a log.
+   */
+  onLabel?(label: string): void;
   /** Called after every change to the recipients. */
   onChange?(state: SenderState): void;
   /**
@@ -114,7 +157,7 @@ export type SenderSeams = Pick<
 >;
 
 /**
- * How long close waits for the signaling socket to close. A command that exits before the
+ * How long close waits for the signaling socket to close. A CLI that exits before the
  * socket's 1000 close frame is out leaves the server a 1006, which keeps an armed attempt's
  * sender side held (0033). Node's WebSocket fires no close while the server never answers the
  * close frame, so the wait has this cap.
@@ -122,26 +165,29 @@ export type SenderSeams = Pick<
 export const CLOSE_WAIT_MS = 1000;
 
 /**
- * What the command asks the shared controller for beyond the plain transfer: the
- * refusal of an outdated recipient's joiner at its join deadline, which unbinds it
- * while the menu keeps the link hosted. No "restarts": node-datachannel can't
+ * What the CLI asks the shared controller for beyond the basic transfer: the safety
+ * number, and the refusal of an outdated recipient's joiner at its join deadline, which
+ * unbinds it while the menu keeps the link hosted. No "restarts": node-datachannel can't
  * restart ICE (rtc.ts), so a drop is a new attempt (0050).
  * parity.test.ts checks the send page against it and the gaps in parity.ts.
  */
-export const COMMAND_CAPABILITIES: readonly Capability[] = ["outdated-refusal"];
+export const CLI_CAPABILITIES: readonly Capability[] = ["check", "outdated-refusal"];
 
 export type Sender = {
+  /** The one item, or with several the bundle that carries them. */
   readonly file: { name: string; size: number };
   state(): SenderState;
   /**
    * Adds a recipient and hosts its link. Returns the link's ID, or undefined at the limit. With
-   * `request`, it answers a request link (--answer, 0063) and hosts the request's own link.
+   * `request`, it submits to a request link (fidant submit, 0063) and hosts the request's own link.
    */
-  add(name: string, request?: Pick<RequestAnswer, "link" | "jobKey">): string | undefined;
+  add(name: string, request?: Pick<RequestTarget, "link" | "jobKey">): string | undefined;
   /** Stops a recipient's transfer and drops its link. */
   remove(linkId: string): void;
   /** Allows our relay for a link that asks for it; does nothing for one that doesn't ask. */
   allow(linkId: string): void;
+  /** The sender's verdict on a link's safety number; does nothing without an open check. */
+  confirm(linkId: string, matches: boolean): void;
   /**
    * Ends every connection and closes the signaling socket. Resolves once the socket has closed,
    * or after CLOSE_WAIT_MS if it hasn't, so a caller can exit after it. Never rejects. A second
@@ -180,11 +226,29 @@ function rtcFor(
   }) as unknown as typeof RTCPeerConnection;
 }
 
-async function fileAt(path: string): Promise<File> {
-  const blob = await openAsBlob(path);
-  const name = basename(path);
-  // As a browser's File.type: guessed from the extension, "" when unknown.
-  return new File([blob], name, { type: fileType(name) });
+/** What the CLI logs when a request's form differs from the one it answered on an earlier attempt. */
+export const FORM_CHANGED =
+  "The request's form changed since it was first shown, so nothing more was sent. Open the request link in a browser to submit.";
+
+/**
+ * Why a request's form can't be answered with what this run sends (`text`: a secret), or
+ * undefined when it can: one file or text field of the matching kind (0107). FID-760 fills several.
+ */
+export function formProblem(fields: readonly Field[], text: boolean): string | undefined {
+  const field = singleField(fields);
+  if (!field) {
+    return `This request asks for ${fields.length} fields (${fields.map((f) => f.kind).join(", ")}), and the CLI fills only a request for one. Open the request link in a browser to submit.`;
+  }
+  if (field.kind === "choice") {
+    return "This request asks for a pick from a list, which the CLI can't make yet, so open the request link in a browser.";
+  }
+  if (field.kind === "text" && !text) {
+    return "This request asks for a text, not a file. Run fidant submit with --secret, or open the request link in a browser.";
+  }
+  if (field.kind === "file" && text) {
+    return "This request asks for a file, not a secret. Run fidant submit with the file, or open the request link in a browser.";
+  }
+  return undefined;
 }
 
 /** The page's in-memory File for a text. The caller checks the text first (secretProblem). */
@@ -201,27 +265,119 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const { origin, log } = options;
   const relay = options.relay ?? false;
   const asks = options.asks ?? false;
+  const check = options.check ?? false;
   const text = options.text !== undefined;
-  const file = text ? secretFile(options.text) : await fileAt(options.path);
+  // A secret is the page's in-memory File; a file is read where it lies (path-source.ts).
+  const opened: PathSource[] = [];
+  try {
+    for (const path of options.paths ?? []) {
+      opened.push(await openPathSource(path));
+    }
+  } catch (error) {
+    await Promise.all(opened.map((source) => source.close()));
+    throw error;
+  }
+  const items: FileSource[] = [...opened];
+  if (options.text !== undefined) {
+    items.push(secretFile(options.text));
+  }
+  // A lone secret keeps to one CHUNK, its bundle too, as on the page.
+  const loneSecret = text && items.length === 1;
+  let closing: Promise<void> | undefined;
+  let fileGone = false;
+  const lose = () => {
+    if (fileGone || closing) {
+      return;
+    }
+    fileGone = true;
+    log(
+      "The file changed or went away, so it can't be sent any more. Links that haven't got it no longer work; run the CLI again.",
+    );
+    controller.fileLost();
+  };
   const hashing = new AbortController();
-  // Hashes the same File that sendFile reads, so END carries the hash of the bytes sent.
-  const sha256 = hashBlob(file, hashing.signal);
-  // Rejections surface through sendFile; this keeps an early one from being unhandled.
-  sha256.catch(() => {});
-  const payload = { file, sha256, from: options.from ?? "" };
+  const from = options.from ?? "";
+  /**
+   * The payload that sends `item`, made and hashed once, when first sent: the bundle, to a
+   * link and to a request alike (0114).
+   */
+  const sending = (item: FileSource): (() => SendPayload) => {
+    let payload: SendPayload | undefined;
+    return () => {
+      if (payload) {
+        return payload;
+      }
+      // Hashes the same source that sendFile reads, so END carries the hash of the bytes sent.
+      const sha256 = hashSource(item, hashing.signal);
+      // Rejections also surface through sendFile; this keeps an early one from being unhandled.
+      sha256.catch(() => {
+        if (!hashing.signal.aborted) {
+          lose();
+        }
+      });
+      const source: FileSource = {
+        name: item.name,
+        type: item.type,
+        size: item.size,
+        slice: (start, end) => ({
+          arrayBuffer: () =>
+            item
+              .slice(start, end)
+              .arrayBuffer()
+              .catch((error: unknown) => {
+                lose();
+                throw error;
+              }),
+        }),
+      };
+      payload = {
+        file: source,
+        sha256,
+        from,
+        ...(loneSecret && { minChunkBytes: MAX_TEXT_BYTES }),
+      };
+      return payload;
+    };
+  };
+  // The bundle reads each file through its own slices, so a lost file still fails its reads.
+  const bundle = bundleSource(items);
+  const bundled = sending(bundle);
+  const only = items.length === 1 ? items[0] : undefined;
+
+  // Each request link's form as first answered: a later attempt must bring the same one.
+  const answered = new Map<string, Field[]>();
+  const onForm = (linkId: string, fields: Field[], signal: AbortSignal): Promise<SendPayload> => {
+    const first = answered.get(linkId);
+    const problem = first && !sameFields(first, fields) ? FORM_CHANGED : formProblem(fields, text);
+    if (problem) {
+      log(problem);
+      options.onFormProblem?.(linkId);
+      // Sends nothing: the attempt ends when the caller removes the link or closes.
+      return new Promise((_, reject) => {
+        if (signal.aborted) {
+          reject(signal.reason);
+        }
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }
+    if (!first) {
+      answered.set(linkId, fields);
+      options.onLabel?.(fields[0]?.label ?? "");
+    }
+    return Promise.resolve(bundled());
+  };
 
   const connect = options.connect ?? connectSignaling;
   const createPeer = options.createPeer ?? createSenderPeer;
   const baseRtc = options.rtc ?? NodeRTC;
   const closeWaitMs = options.closeWaitMs ?? CLOSE_WAIT_MS;
   const signaling = connect({ url: options.signalingUrl });
-  let closing: Promise<void> | undefined;
 
   const nameOf = (linkId: string) =>
     findRecipient(controller.state(), linkId)?.name || "The recipient";
 
   // Said once per outage, not once per reconnect attempt.
-  let lost = false;
+  let serverLost = false;
   const onEvent = (event: SenderEvent) => {
     switch (event.type) {
       case "timeout":
@@ -239,15 +395,19 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         }
         log(`The server reported an error: ${event.code}.`);
         break;
+      case "check-number":
+        // Only forwarded: the number is never logged.
+        options.onCheckNumber?.(event.linkId, event.number);
+        break;
       case "socket-open":
-        if (lost) {
-          lost = false;
+        if (serverLost) {
+          serverLost = false;
           log("Reconnected to the server.");
         }
         break;
       case "socket-closed":
-        if (!event.byClient && !lost) {
-          lost = true;
+        if (!event.byClient && !serverLost) {
+          serverLost = true;
           log("Lost the server. Reconnecting…");
         }
         break;
@@ -259,12 +419,12 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const controller = createSenderController({
     signaling,
     origin,
-    text,
-    payload: () => payload,
+    payload: bundled,
+    onForm,
     // As the page with its relay box unticked; the run's choice answers the ask at a stall.
     relay: relay ? "on-stall" : "refused",
     asks,
-    capabilities: COMMAND_CAPABILITIES,
+    capabilities: CLI_CAPABILITIES,
     // A granted link's connection gets the TURN servers from the start.
     createPeer: (peerOptions) =>
       createPeer({ ...peerOptions, rtc: rtcFor(baseRtc, peerOptions.iceServers) }),
@@ -275,17 +435,21 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   });
 
   return {
-    file: { name: file.name, size: file.size },
+    file: only ? { name: only.name, size: only.size } : { name: BUNDLE_NAME, size: bundle.size },
     state: () => controller.state(),
-    add: (name, request) => controller.add(name, request && { request }),
+    add: (name, request) => controller.add(name, request ? { request } : { check }),
     remove: (linkId) => controller.remove(linkId),
     allow: (linkId) => controller.allow(linkId),
+    confirm: (linkId, matches) => controller.confirm(linkId, matches),
     close() {
       if (closing) {
         return closing;
       }
       hashing.abort();
       const socketClosed = controller.close();
+      for (const source of opened) {
+        void source.close();
+      }
       closing = new Promise<void>((resolve) => {
         // Not unref'd: it is what keeps the process alive until the close frame is out.
         const cap = setTimeout(resolve, closeWaitMs);

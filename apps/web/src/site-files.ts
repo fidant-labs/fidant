@@ -10,7 +10,7 @@ export const ORIGIN = "https://fidant.se";
 export const UNLISTED: readonly string[] = [SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE];
 
 /** Pages that show another page, by its path: their canonical address is that page's. */
-export const SAME_AS: Readonly<Record<string, string>> = { "/send": "/send/file" };
+export const SAME_AS: Readonly<Record<string, string>> = { "/send/file": "/send" };
 
 /** The canonical address of a page in `lang`: no trailing slash except the root. */
 export function pageUrl(path: string, lang: Lang): string {
@@ -30,14 +30,33 @@ const PART_OF_PAGE: Readonly<Record<string, TechnicalPart>> = {
   cli: "cli",
   traces: "traces",
   tech: "glossary",
-  protection: "protect",
+  risks: "protect",
 };
 
 /** The parts a page's own text needs besides the technical text every /how page loads, by English path. */
 export function technicalParts(path: string): TechnicalPart[] {
-  const slug = /^\/how\/([a-z]+)\/?$/.exec(path)?.[1] ?? "";
+  const slug = /^\/how\/([a-z-]+)\/?$/.exec(path)?.[1] ?? "";
   const part = Object.hasOwn(PART_OF_PAGE, slug) ? PART_OF_PAGE[slug] : undefined;
   return part ? [part] : [];
+}
+
+/** The parts of the site text that only some pages load, each in its own file (`i18n/site-<part>-<lang>.ts`). */
+export const SITE_PARTS = ["transfer", "info"] as const;
+export type SitePart = (typeof SITE_PARTS)[number];
+
+/**
+ * The parts of the site text a page needs besides the text every page loads, by English path.
+ * The send (a file or a secret), request, receive and submit pages share one part, and the privacy,
+ * about, terms, security and apps pages another, which /how/slack needs too for the Slack app's
+ * text, so fetching a part doesn't tell which of its pages opened.
+ */
+export function siteParts(path: string): SitePart[] {
+  if (/^\/(send|request)(\/|$)|^\/[rs]\//.test(path)) {
+    return ["transfer"];
+  }
+  return /^\/(privacy|about|terms|security|apps)(\/|$)|^\/how\/slack\/?$/.test(path)
+    ? ["info"]
+    : [];
 }
 
 export function sitemap(urls: readonly string[]): string {

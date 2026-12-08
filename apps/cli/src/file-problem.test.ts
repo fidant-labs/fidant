@@ -25,7 +25,10 @@ test("refuses a file too big to send in the page's words, not as a name too long
 
 test("says each refusal exactly as the send page's English text does", () => {
   // Read as text: @fidant/cli doesn't depend on @fidant/web, as parity.test.ts reads the page.
-  const en = readFileSync(new URL("../../web/src/i18n/site-en.ts", import.meta.url), "utf8");
+  const en = readFileSync(
+    new URL("../../web/src/i18n/site-transfer-en.ts", import.meta.url),
+    "utf8",
+  );
   // From the send page's fileError on, with each run of white space one space, as the
   // formatter may wrap a long text onto the line after its key.
   const fileError = en.slice(en.indexOf("fileError: {")).replace(/\s+/g, " ");

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emailedFragment, type ServerMessage } from "@fidant/protocol";
-import { answerRequest, createRequest, parseRequestLink } from "./request.ts";
+import { encodeFields, type Field } from "./form.ts";
+import { FORM_PADDED_BYTES, padJson } from "./frames.ts";
+import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
 import {
   type Capability,
   createSenderController,
@@ -26,14 +28,16 @@ import {
   CHECK_TIMEOUT_MS,
   RECIPIENT_OUTDATED,
   type Recipient,
+  SENDER_OUTDATED,
   type SenderAction,
+  TOO_SMALL_FOR_TEXT,
 } from "./sender-state.ts";
 import type { SignalingClose } from "./signaling-client.ts";
+import { MAX_TEXT_BYTES } from "./text-secret.ts";
 
 const options = (f: ReturnType<typeof fakes>) => ({
   signaling: f.seams.connect({ url: "wss://fidant.test/signal" }),
   origin: "https://fidant.test",
-  text: false,
   payload: () => undefined,
   relay: "refused" as const,
   asks: false,
@@ -166,7 +170,7 @@ test("a request recipient sends the job's key first on each new attempt, and onc
   const request = await createRequest("https://fidant.test");
   const parsed = parseRequestLink(request.url);
   assert.ok(parsed);
-  const answer = await answerRequest(parsed);
+  const answer = await joinRequest(parsed);
   const linkId = h.controller.add("", { request: answer });
   assert.equal(linkId, request.linkId);
   h.open();
@@ -891,7 +895,10 @@ test("a safety number not confirmed within CHECK_TIMEOUT_MS times out as CHECK_E
 });
 
 test("a text with the check on is not refused at channel open, only once both confirmed", async (t) => {
-  const h = start(t, { capabilities: ["check"], payload, text: true });
+  const h = start(t, {
+    capabilities: ["check"],
+    payload: () => ({ ...payload(), minChunkBytes: MAX_TEXT_BYTES }),
+  });
   h.open();
   const linkId = checked(h);
   const peer = await h.join(linkId, A1);
@@ -914,6 +921,128 @@ test("a text with the check on is not refused at channel open, only once both co
       .filter((type) => ["checked", "unsendable"].includes(type)),
     ["checked", "unsendable"],
   );
+});
+
+// Request forms (decision 0107).
+
+const FIELDS: Field[] = [{ kind: "file", label: "Your CV" }];
+
+/** Adds a request link, as the submit page does, and returns its ID. */
+async function requested(h: Harness): Promise<string> {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const linkId = h.controller.add("", { request: await joinRequest(parsed) });
+  assert.ok(linkId);
+  return linkId;
+}
+
+test("a request link waits for the requester's form and sends what onForm answers, never payload()", async (t) => {
+  const forms: { linkId: string; fields: Field[] }[] = [];
+  let read = 0;
+  const h = start(t, {
+    payload: () => {
+      read++;
+      return payload();
+    },
+    onForm: async (linkId, fields) => {
+      forms.push({ linkId, fields });
+      return payload();
+    },
+  });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, encodeFields(FIELDS)),
+    openInfo(),
+  );
+  await dispatched(h, "accepted");
+  assert.deepEqual(forms, [{ linkId, fields: FIELDS }]);
+  assert.equal(read, 0);
+});
+
+test("a group's form reaches onForm as a group, and a one-to-one form as not", async (t) => {
+  const groups: boolean[] = [];
+  // One controller per form, so each pairing's FORM is the first its link gets.
+  for (const group of [true, false]) {
+    const h = start(t, {
+      onForm: async (_linkId, _fields, _signal, isGroup) => {
+        groups.push(isGroup);
+        return payload();
+      },
+    });
+    h.open();
+    const linkId = await requested(h);
+    const peer = await h.join(linkId, A1);
+    const fields = [{ kind: "text", label: "Lunch" }] as const;
+    peer.onOpen?.(
+      acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, encodeFields(fields, group)),
+      openInfo(),
+    );
+    await dispatched(h, "accepted");
+  }
+  assert.deepEqual(groups, [true, false]);
+});
+
+test("a plain link is sent payload() even with onForm", async (t) => {
+  let asked = 0;
+  const h = start(t, {
+    payload,
+    onForm: async () => {
+      asked++;
+      return payload();
+    },
+  });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1), openInfo());
+  await dispatched(h, "accepted");
+  assert.equal(asked, 0);
+});
+
+test("a request link without onForm is sent payload() and expects no form", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1), openInfo());
+  await dispatched(h, "accepted");
+});
+
+test("a form with a field kind this release doesn't know fails the link as SENDER_OUTDATED", async (t) => {
+  const h = start(t, { onForm: async () => payload() });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  const body = padJson(
+    { group: false, fields: [["date", "Pick a day", "2026-12-08"]] },
+    FORM_PADDED_BYTES,
+  );
+  assert.ok(body);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, body), openInfo());
+  await dispatched(h, "outdated");
+  assert.deepEqual(h.actions().at(-1), { type: "outdated", linkId, older: "sender" });
+  assert.equal(h.recipient()?.status, "failed");
+  assert.equal(h.recipient()?.error, SENDER_OUTDATED);
+  assert.equal(peer.closed, true);
+});
+
+test("a text answer to a form on a connection too small for it is unsendable", async (t) => {
+  const h = start(t, {
+    onForm: async () => ({ ...payload(), minChunkBytes: MAX_TEXT_BYTES }),
+  });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  const form = encodeFields([{ kind: "text", label: "Your password" }]);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, form),
+    openInfo("direct", 16384),
+  );
+  await dispatched(h, "unsendable");
+  assert.equal(h.recipient()?.error, TOO_SMALL_FOR_TEXT);
 });
 
 // Emailed links.
@@ -1077,16 +1206,8 @@ test("a reset goes back to the relay the controller was made with", (t) => {
   assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
 });
 
-test("a lost handed file needs the handoff capability", (t) => {
+test("a lost file closes an unsent link's connection and hosts without it", async (t) => {
   const h = start(t);
-  h.open();
-  added(h);
-  assert.throws(() => h.controller.fileLost());
-  assert.equal(h.controller.state().recipients[0]?.locked, undefined);
-});
-
-test("a lost handed file closes an unsent link's connection and hosts without it", async (t) => {
-  const h = start(t, { capabilities: ["handoff"] });
   h.open();
   const linkId = added(h);
   const peer = await h.join(linkId, A1);

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { FRAME_VERSION } from "@fidant/transfer/frames";
 import type { Page } from "@playwright/test";
 import {
   type Actor,
@@ -12,6 +13,7 @@ import {
 } from "../src/fixtures.ts";
 import { type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
 import type { CanaryFile } from "../src/leaks/canary.ts";
+import { takeButton } from "../src/transfer.ts";
 
 // Each page gets the other's version marker (packages/transfer/src/peer.ts) resealed one version off, as a page of another release would send it.
 
@@ -28,9 +30,6 @@ function markerVersion(payload: Payload): number | undefined {
   const digits = MARKER.exec(fragment)?.[1];
   return digits === undefined ? undefined : Number(digits);
 }
-
-/** FRAME_VERSION in packages/transfer/src/frames.ts. */
-const FRAME_VERSION = 4;
 
 /** SETUP_TIMEOUT_MS in packages/transfer/src/sender-state.ts: the sender unbinds a joiner whose connection hasn't opened by then. */
 const SETUP_TIMEOUT_MS = 20_000;
@@ -211,7 +210,7 @@ test.describe("pages of different versions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(
       recipient.getByText(
-        "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the fidant command (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
+        "Nothing is wrong with the file. Ask the sender to reload their Fidant page, or upgrade the CLI (brew upgrade fidant, or git pull in a checkout), and send you a new link.",
       ),
     ).toBeVisible();
     await expect(
@@ -221,7 +220,7 @@ test.describe("pages of different versions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(recipient.getByText(/couldn't read/)).toHaveCount(0);
     await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
 
     expect(senderSide.seen, "the recipient's marker").toHaveLength(1);
     expect(recipientSide.seen, "the sender's marker").toEqual(senderSide.seen);
@@ -259,7 +258,7 @@ test.describe("pages of different versions", () => {
     ).toBeVisible({ timeout: 15_000 });
     await expect(recipient.getByText(/couldn't read/)).toHaveCount(0);
     await expect(recipient.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
 
     expect(senderSide.seen, "the recipient's marker").toHaveLength(1);
     expect(recipientSide.seen, "the sender's marker").toEqual(senderSide.seen);
@@ -359,7 +358,7 @@ test.describe("pages of different versions", () => {
         `${name}'s link was opened on an older version of Fidant. Nothing is wrong with the file. Ask them to reload that page.`,
       ),
     ).toBeVisible({ timeout: 15_000 });
-    await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+    await expect(takeButton(recipient)).toHaveCount(0);
     const first = await recipientSide.first();
     expect(first && markerVersion(first), "the recipient's first signal is its marker").toBe(
       FRAME_VERSION,

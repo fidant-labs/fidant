@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
@@ -68,7 +68,7 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
     linked = resolve;
   });
   const results = send({
-    ...(options.text === undefined && { path: join(dir, "file.txt") }),
+    ...(options.text === undefined && { paths: [join(dir, "file.txt")] }),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -271,7 +271,7 @@ test("an abort before the sender has started ends every recipient as failed, wit
   abort.abort();
   const links: string[] = [];
   const results = await send({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     names: ["Anna", "Bo"],
@@ -388,6 +388,21 @@ test("a recipient who declines ends alone, and its link leaves the next host", a
   ]);
 });
 
+test("a file that changes after the links are out ends the run with every link failed", async () => {
+  const r = await run({ names: ["Anna", "Bo"] });
+  // Lets the checksum finish first, so the failed read is a chunk's.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await appendFile(join(dir, "file.txt"), " world");
+  // One credit, so the sender reads a chunk.
+  const peer = await r.f.join(r.linkIds[0] as string, ATTEMPT);
+  const secret = new URL(r.links[0] as string).hash.slice(1);
+  peer.onOpen?.(acceptingChannel(secret, ATTEMPT, 1), openInfo());
+  assert.deepEqual(await r.results, [
+    { name: "Anna", outcome: "failed" },
+    { name: "Bo", outcome: "failed" },
+  ]);
+});
+
 test("each recipient times out on its own, and the run ends only after the last", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const r = await run({ names: ["Anna", "Bo"] });
@@ -430,7 +445,7 @@ test("onReady is called once, after every link is out", async () => {
   const seen: number[] = [];
   let links = 0;
   const results = send({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     names: ["Anna", "Bo"],
@@ -455,7 +470,7 @@ test("an onReady that throws still stops the timers and closes the sender, and s
   const ended: string[] = [];
   await assert.rejects(
     send({
-      path: join(dir, "file.txt"),
+      paths: [join(dir, "file.txt")],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna"],
@@ -593,7 +608,7 @@ test("onReady is not called when the run is aborted before the links go out", as
   abort.abort();
   let ready = 0;
   await send({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     names: ["Anna"],

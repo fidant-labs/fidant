@@ -1,21 +1,23 @@
 // The file's SHA-256 for the END frame, with Node's own hash. The page hashes
 // with the pure-JS one in packages/transfer (sha256.ts), slice by slice so the
-// page stays responsive; here node:crypto streams the same bytes much faster.
+// page stays responsive; here node:crypto hashes the same bytes much faster.
 
 import { createHash } from "node:crypto";
+import type { FileSource } from "@fidant/transfer/send-file";
+
+const CHUNK = 4 * 1024 * 1024;
 
 /**
- * SHA-256 of `blob`. Rejects with `signal.reason` at the next chunk after `signal` aborts, and
- * stops reading the file.
+ * SHA-256 of `source`, read through its slices. Rejects with `signal.reason` at the next chunk
+ * after `signal` aborts, and stops reading the file.
  */
-export async function hashBlob(blob: Blob, signal?: AbortSignal): Promise<Uint8Array> {
+export async function hashSource(source: FileSource, signal?: AbortSignal): Promise<Uint8Array> {
   signal?.throwIfAborted();
   const hash = createHash("sha256");
-  // A throw inside the loop cancels the stream, so the file stops being read.
-  for await (const chunk of blob.stream()) {
+  for (let at = 0; at < source.size; at += CHUNK) {
+    const chunk = await source.slice(at, Math.min(at + CHUNK, source.size)).arrayBuffer();
     signal?.throwIfAborted();
-    hash.update(chunk);
+    hash.update(new Uint8Array(chunk));
   }
-  signal?.throwIfAborted();
   return new Uint8Array(hash.digest());
 }

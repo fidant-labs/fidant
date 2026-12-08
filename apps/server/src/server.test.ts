@@ -29,7 +29,7 @@ const dir = mkdtempSync(join(tmpdir(), "fidant-server-"));
 const root = join(dir, "dist");
 mkdirSync(join(root, "assets"), { recursive: true });
 writeFileSync(join(root, "index.html"), "<!doctype html><title>Fidant</title>");
-for (const page of ["receive.en", "receive.sv"]) {
+for (const page of ["receive.en", "receive.sv", "submit.en", "submit.sv"]) {
   writeFileSync(join(root, `index.${page}.html`), `<!doctype html><title>${page}</title>`);
 }
 for (const page of [
@@ -40,10 +40,8 @@ for (const page of [
   "sv/om/index",
   "send/index",
   "send/file/index",
-  "send/secret/index",
   "sv/skicka/index",
   "sv/skicka/fil/index",
-  "sv/skicka/hemlighet/index",
   "sv/hur/spar/index",
   "apps/cli/index",
   "sv/appar/cli/index",
@@ -99,7 +97,7 @@ test("serves the front page with security headers", async () => {
   );
 });
 
-test("lets only the two send-a-file pages' answers reach 127.0.0.1, for the `fidant` command", async () => {
+test("lets only the two handoff pages' answers reach 127.0.0.1, for the CLI", async () => {
   const loopback = "connect-src 'self' https://hooks.slack.com http://127.0.0.1:*";
   const csp = (headers: IncomingHttpHeaders) => String(headers["content-security-policy"]);
   for (const path of [
@@ -120,8 +118,8 @@ test("lets only the two send-a-file pages' answers reach 127.0.0.1, for the `fid
   assert.ok(head.headers.get("content-security-policy")?.endsWith(loopback));
   for (const [path, status] of [
     ["/send", 200],
-    ["/sv/skicka/hemlighet", 200],
-    ["/send/secret", 200],
+    ["/sv/skicka", 200],
+    ["/send/secret", 404],
     ["/", 200],
     ["/r/abc", 200],
     ["/assets/app.js", 200],
@@ -143,15 +141,7 @@ test("lets only the two send-a-file pages' answers reach 127.0.0.1, for the `fid
 test("only the send page's addresses may connect to https://hooks.slack.com", async () => {
   const csp =
     "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
-  for (const path of [
-    "/send",
-    "/send/file",
-    "/send/secret",
-    "/sv/skicka",
-    "/sv/skicka/fil",
-    "/sv/skicka/hemlighet",
-    "/se%6Ed",
-  ]) {
+  for (const path of ["/send", "/send/file", "/sv/skicka", "/sv/skicka/fil", "/se%6Ed"]) {
     const res = await rawGet(path);
     assert.equal(res.status, 200, path);
     const handoff = path === HANDOFF_PAGE || path === HANDOFF_PAGE_SV ? " http://127.0.0.1:*" : "";
@@ -169,6 +159,8 @@ test("only the send page's addresses may connect to https://hooks.slack.com", as
     "/sv/om",
     "/send/",
     "/secret",
+    "/send/secret",
+    "/sv/skicka/hemlighet",
     "/send/secret/x",
     "/r/abc",
     "/nope",
@@ -241,6 +233,22 @@ test("receive paths get the receive copy, Vary and noindex, valid or not", async
   assert.equal(asset.headers.get("vary"), null);
 });
 
+test("request link paths get the submit copy, Vary and noindex, valid or not", async () => {
+  for (const [path, language, copy] of [
+    ["/s/AAAAAAAAAAAAAAAAAAAAAA", "sv-SE,sv;q=0.9", "submit.sv"],
+    ["/s/abc", "en-US,sv;q=0.5", "submit.en"],
+    ["/s/abc", undefined, "submit.en"],
+    ["/s/", undefined, "submit.en"],
+    ["/s/a.b", "sv", "submit.sv"],
+  ] as const) {
+    const res = await page(path, language ? { headers: { "accept-language": language } } : {});
+    assert.equal(res.status, 200, path);
+    assert.equal(res.body, `<!doctype html><title>${copy}</title>`, `${path} ${language}`);
+    assert.equal(res.headers.vary, "accept-language", path);
+    assert.equal(res.headers["x-robots-tag"], "noindex", path);
+  }
+});
+
 test("unknown paths get the not-found page in the path's language", async () => {
   for (const [path, file] of [
     ["/no-such-page", "404"],
@@ -269,10 +277,6 @@ test("a trailing slash and the old addresses redirect to the page", async () => 
     ["/sv/hur/spar/", "/sv/hur/spar"],
     ["/technical", "/how"],
     ["/technical/", "/how"],
-    ["/secret", "/send/secret"],
-    ["/secret/?a=1", "/send/secret?a=1"],
-    ["/sv/hemlighet", "/sv/skicka/hemlighet"],
-    ["/sv/hemlighet/", "/sv/skicka/hemlighet"],
     ["/cli", "/apps/cli"],
     ["/cli/?a=1", "/apps/cli?a=1"],
     ["/sv/cli", "/sv/appar/cli"],

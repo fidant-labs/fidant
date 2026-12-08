@@ -1,0 +1,412 @@
+// One request link's card on the Request a file page (decisions 0063, 0074 and 0112): it makes the
+// request, shows its link, and waits on it for a sender with the receive page, which it holds.
+//
+// - The card makes the request when it mounts, so never during prerender: a fresh link ID and a
+//   non-extractable ECDH key pair, whose public key is the link's fragment. The link holds no
+//   secret, and the fields aren't in it: they stay with the request. It lives only in this tab's
+//   memory, so closing or reloading the tab, or the card going, ends it.
+// - The card shows the link as text with a Copy button, not as a link: following it would leave
+//   the page and lose the request.
+// - The card owns the pin (@fidant/transfer/request-pin, decision 0107): the sender key of the
+//   pairing in which the recipient first presses Receive is the only one it pairs with from then
+//   on, across rejoins and takeovers; any other is refused unanswered, until the
+//   recipient asks to wait for a new sender, which clears it. Before that, every pairing's key is
+//   taken. The pin lives only in memory.
+// - The optional fingerprint field compares what the recipient pastes with the fingerprint of the
+//   current sender's key, the pinned one once there is a pin, and while it is typed but isn't the
+//   whole right one, Receive stays off.
+// - Once the file or text has arrived, the request is used: the receive page closes its socket and
+//   never joins again.
+// - A group request (decision 0108) has no pin and no fingerprint field: the receive page takes
+//   each text submission without a click and parks again, and the card lists the submissions as
+//   plain text, each sender's name marked as not verified. Stop, which asks first, or the
+//   MAX_SUBMISSIONS-th submission, unmounts the receive page, which closes its socket for good. The
+//   submissions live only in this tab's memory.
+// - Remove, on every card, waiting or done, drops the card with no confirm, as on the send page:
+//   its receive page unmounts and closes its socket, so the link stops working.
+//
+// The request link and the sender's key are never logged or sent anywhere by this card; the
+// receive page joins with the link ID only.
+
+import type { Field } from "@fidant/transfer/form";
+import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
+import { fingerprintResult, holdsFile, takesSender } from "@fidant/transfer/request-pin";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { Button } from "#components/ui/button";
+import { Card, CardContent } from "#components/ui/card";
+import { Input } from "#components/ui/input";
+import { Label } from "#components/ui/label";
+import { useI18n } from "../i18n/I18n.tsx";
+import type { TransferStatus } from "../lib/favicon.ts";
+import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
+import { field, Icon, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
+import type { RequestPreview } from "./RequestPage.tsx";
+
+const caption = "text-[0.9rem] text-muted-foreground";
+/** The emerald of a match, at 4.5:1 or more on the page in both themes, as the receive page's done line. */
+const matchColor = "text-emerald-700 dark:text-emerald-400";
+
+/** The dev panel's request: a fixed example link, with no keys, that never joins. */
+const PREVIEW_REQUEST: Request = {
+  linkId: "preview",
+  keys: {} as CryptoKeyPair,
+  publicKey: "",
+  url: `https://fidant.se/s/preview#${"B".repeat(87)}`,
+};
+
+/** A group request stops collecting at this many submissions (decision 0108 point 3). */
+const MAX_SUBMISSIONS = 100;
+
+export function RequestLink({
+  linkKey,
+  name,
+  group,
+  fields,
+  shown,
+  preview,
+  onStatus,
+  onBlocked,
+  onRemove,
+}: {
+  /** The page's key for this link, passed back with each status. */
+  linkKey: number;
+  /** The link's name, only ever on this page. */
+  name: string;
+  group: boolean;
+  /** The form's fields, which travel only over the channel, never in the link. */
+  fields: Field[];
+  /** False while another page is showing and this one is kept hidden. */
+  shown: boolean;
+  /** The card's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
+  preview?: RequestPreview | undefined;
+  /**
+   * "active" from the moment the card holds a request until its file or text has arrived, or a
+   * group's collecting ended, since closing the tab loses the request; "done" after that.
+   */
+  onStatus(key: number, status: TransferStatus): void;
+  /** Making the request failed: this browser can't. */
+  onBlocked(): void;
+  /** Remove was pressed: the page drops this card. */
+  onRemove(key: number): void;
+}) {
+  const { t } = useI18n();
+  const a = t.request;
+  const id = useId();
+  const [made, setMade] = useState<Request | undefined>(undefined);
+  // A group request's submissions, in the order they came, and whether it stopped collecting.
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [stopped, setStopped] = useState(false);
+  // Stop collecting asks first, inline, since it can't be undone.
+  const [confirming, setConfirming] = useState(false);
+  const [status, setStatus] = useState<TransferStatus>("idle");
+  const pinned = useRef<string | undefined>(undefined);
+  const [senderKey, setSenderKey] = useState<string | undefined>(undefined);
+  // Keyed to the sender key it was computed from, so a fingerprint never outlives its key.
+  const [computed, setComputed] = useState<{ key: string; fingerprint: string } | undefined>();
+  const [typed, setTyped] = useState("");
+  const { note, copy } = useCopyNote();
+  const nameRef = useRef<HTMLParagraphElement>(null);
+
+  // Never during prerender, where effects don't run. One that lands after the card went is dropped.
+  useEffect(() => {
+    if (preview) {
+      return;
+    }
+    let current = true;
+    createRequest(location.origin).then(
+      (request) => current && setMade(request),
+      () => current && onBlocked(),
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  // Each dev panel state replaces the card's state in place.
+  useEffect(() => {
+    if (!preview) {
+      return;
+    }
+    setMade(PREVIEW_REQUEST);
+    setSubmissions(preview.submissions ?? []);
+    setStopped(preview.stopped ?? false);
+    setConfirming(preview.confirming ?? false);
+    setTyped(preview.typed ?? "");
+    setSenderKey(preview.sender && "preview");
+    setComputed(preview.sender ? { key: "preview", fingerprint: preview.sender } : undefined);
+  }, [preview]);
+
+  // A dev panel state with no receive view of its own shows the receive page waiting, as live.
+  const receivePreview = useMemo(
+    () =>
+      preview &&
+      (preview.view ? preview : { ...preview, view: { s: "connecting", waiting: true } as const }),
+    [preview],
+  );
+
+  // The receive page starts with the request it was mounted with, so it must not change under it:
+  // the pin is a ref and the rest are state setters, which never change.
+  const request = useMemo<ReceiveRequest | undefined>(() => {
+    if (!made) {
+      return undefined;
+    }
+    const base = { linkId: made.linkId, keys: made.keys, fields };
+    // Counts the submissions where the receive page's callback can read it at once, to say whether
+    // to wait on. Each request gets its own.
+    let received = 0;
+    return group
+      ? {
+          ...base,
+          // No pin across submissions: each sender's key holds only for its own pairing. One that
+          // lands after Stop still counts; once the card is gone, it has nowhere to land.
+          onSubmission(submission) {
+            setSubmissions((list) => [...list, submission]);
+            return ++received < MAX_SUBMISSIONS;
+          },
+        }
+      : {
+          ...base,
+          accept: (key) => takesSender(pinned.current, key),
+          onSenderKey: setSenderKey,
+          pin(key) {
+            pinned.current ??= key;
+          },
+          unpin() {
+            pinned.current = undefined;
+            setSenderKey(undefined);
+          },
+        };
+  }, [made, group, fields]);
+
+  useEffect(() => {
+    if (senderKey === undefined || preview) {
+      return;
+    }
+    let current = true;
+    keyFingerprint(senderKey).then(
+      (fingerprint) => current && setComputed({ key: senderKey, fingerprint }),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [senderKey]);
+  const actual = computed && computed.key === senderKey ? computed.fingerprint : undefined;
+  const result = fingerprintResult(typed, actual);
+  // A typed fingerprint holds the file back while the sender key's own is still being computed.
+  const checking = senderKey !== undefined && actual === undefined && result !== "empty";
+  const holdFile = holdsFile(result) || checking;
+
+  const latest = submissions.at(-1);
+  const full = submissions.length >= MAX_SUBMISSIONS;
+  // A group request is done once it stopped collecting.
+  const done = group ? stopped || full : status === "done";
+  useEffect(
+    () => onStatus(linkKey, done ? "done" : preview ? "idle" : "active"),
+    [onStatus, linkKey, done, preview],
+  );
+
+  // Stopping, or the last submission, removed the Stop collecting controls, which may have had
+  // focus; the card's name, described by the ended text, then takes it. Focus elsewhere stays.
+  const ended = group && done;
+  useEffect(() => {
+    const own = nameRef.current;
+    if (ended && own && (document.activeElement ?? document.body) === document.body) {
+      own.tabIndex = -1;
+      own.focus();
+    }
+  }, [ended]);
+  // The confirm takes the place of Stop collecting: focus moves to Keep collecting, and back to
+  // Stop collecting when the confirm goes without stopping, once the button is drawn.
+  const confirm = (shown: boolean) => {
+    setConfirming(shown);
+    requestAnimationFrame(() =>
+      document.getElementById(`${id}-${shown ? "keep" : "stop"}`)?.focus(),
+    );
+  };
+
+  const resultText = result === "empty" || checking ? "" : a.fingerprint.results[result];
+  // The send page's card (FID-775), as an item of step 3's list: the request's name, its link and
+  // Copy, and in it what the receive page shows, field by field, then the fingerprint field or the
+  // submissions.
+  return (
+    <li class="min-w-0" aria-labelledby={`${id}-name`}>
+      <Card>
+        <CardContent className="flex flex-col">
+          {/* The kind as an icon; screen readers get its text after the name. */}
+          <div class="flex items-center gap-2">
+            <Icon name={group ? "users" : "user"} class="size-5 text-muted-foreground" />
+            <p
+              ref={nameRef}
+              id={`${id}-name`}
+              class="m-0 min-w-0 text-[1.05rem] font-semibold wrap-anywhere"
+              translate={false}
+              aria-describedby={done ? `${id}-ended` : undefined}
+            >
+              {name}
+            </p>
+            <span class="sr-only">{group ? a.form.whoGroup : a.form.whoOne}</span>
+          </div>
+          {!done && (
+            // Text, not a link: following it would leave this page and end the request.
+            <output
+              class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground select-all ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+              aria-label={a.linkFor(name)}
+            >
+              {made ? made.url : a.making}
+            </output>
+          )}
+          {request && !ended && (
+            <ReceivePage
+              request={request}
+              holdFile={holdFile}
+              preview={receivePreview}
+              onStatus={setStatus}
+              shown={shown}
+            />
+          )}
+          {done && (
+            <p id={`${id}-ended`} class="mt-3 mb-0 text-[0.9rem] text-muted-foreground">
+              {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
+            </p>
+          )}
+          {/* Copy and Remove at the card's lower right, as on the send page. */}
+          <div class="flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
+            {!done && (
+              <Button
+                type="button"
+                disabled={!made}
+                aria-label={t.send.copyFor(name)}
+                onClick={() => made && copy(made.url)}
+              >
+                <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="link"
+              aria-label={t.send.removeFor(name)}
+              data-remove={linkKey}
+              // Focus moves to the next Remove button, so a held Enter would remove it too.
+              onKeyDown={(event) => {
+                if (event.repeat) {
+                  event.preventDefault();
+                }
+              }}
+              onClick={() => onRemove(linkKey)}
+            >
+              {t.send.remove}
+            </Button>
+            {!done && (
+              <span
+                class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
+                role="status"
+              >
+                {note && a.copyNote[note]}
+              </span>
+            )}
+          </div>
+          {/* A group request has no fingerprint field (decision 0108). */}
+          {!group && (
+            <div class={`mt-6 ${field}`}>
+              <Label htmlFor={`${id}-fingerprint`}>{a.fingerprint.label}</Label>
+              <Input
+                id={`${id}-fingerprint`}
+                name="fingerprint"
+                type="text"
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellcheck={false}
+                className="font-mono"
+                value={typed}
+                onInput={(event) => setTyped(event.currentTarget.value)}
+                aria-invalid={result === "no-match" ? "true" : "false"}
+                aria-describedby={`${id}-help ${id}-result`}
+              />
+              <p id={`${id}-help`} class={`m-0 ${caption}`}>
+                {a.fingerprint.help}
+              </p>
+              {/* Always there, so a screen reader announces each result as it changes. */}
+              <p
+                id={`${id}-result`}
+                class={`m-0 text-[0.9rem] empty:sr-only ${result === "no-match" ? "text-destructive" : result === "match" ? matchColor : "text-muted-foreground"}`}
+                aria-live="polite"
+              >
+                {resultText}
+              </p>
+            </div>
+          )}
+          {group && (
+            <section aria-labelledby={`${id}-submissions`} class="mt-6">
+              <h3 id={`${id}-submissions`} class={subHeading}>
+                {a.group.heading}
+              </h3>
+              <div class="flex flex-wrap items-center gap-3">
+                <p class="m-0" role="status">
+                  {latest && (
+                    <span class="sr-only">{a.group.latest(latest.from || t.common.sender)} </span>
+                  )}
+                  {a.group.count(submissions.length, MAX_SUBMISSIONS)}
+                </p>
+                {!done && !confirming && (
+                  <Button
+                    id={`${id}-stop`}
+                    type="button"
+                    variant="outline"
+                    onClick={() => confirm(true)}
+                  >
+                    {a.group.stop}
+                  </Button>
+                )}
+              </div>
+              {!done && confirming && (
+                <fieldset class="m-0 mt-3 border-0 p-0">
+                  <legend class="mb-3 p-0">{a.group.confirm}</legend>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setStopped(true);
+                        setConfirming(false);
+                      }}
+                    >
+                      {a.group.stopYes}
+                    </Button>
+                    <Button id={`${id}-keep`} type="button" onClick={() => confirm(false)}>
+                      {a.group.keep}
+                    </Button>
+                  </div>
+                </fieldset>
+              )}
+              {/* Plain text, never markup, and kept from the browser's translation service. */}
+              <ol
+                class="m-0 mt-4 flex list-none flex-col gap-4 p-0"
+                translate={false}
+                aria-labelledby={`${id}-submissions`}
+              >
+                {submissions.map((submission, i) => (
+                  <li key={i} class="rounded-2xl border-2 border-border bg-card p-4">
+                    <p class="m-0 mb-2 text-[0.85rem] font-medium text-muted-foreground wrap-anywhere">
+                      {t.receive.from(submission.from || t.common.sender)}
+                      <span aria-hidden="true"> · </span>
+                      {t.receive.notVerified}
+                    </p>
+                    <dl class="m-0 flex flex-col gap-2">
+                      {submission.texts.map((item, j) => (
+                        <div key={j}>
+                          <dt class="font-semibold wrap-anywhere">{item.label}</dt>
+                          <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{item.text}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+        </CardContent>
+      </Card>
+    </li>
+  );
+}

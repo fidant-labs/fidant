@@ -205,7 +205,7 @@ test("every upload of the e2e observations leaves out saved mail, whose links ca
   assert.equal(
     uploads,
     4,
-    "ci.yml's e2e-group and e2e-networks matrix jobs, its command-compat job and nightly.yml's legs, one step each",
+    "ci.yml's e2e-group and e2e-networks matrix jobs, its cli-compat job and nightly.yml's legs, one step each",
   );
 });
 
@@ -269,14 +269,14 @@ test("nightly.yml runs the whole suite in each leg, never one group", () => {
   assert.doesNotMatch(readFileSync(new URL("nightly.yml", dir), "utf8"), /FIDANT_E2E_GROUP/);
 });
 
-test("only command-release.yml names the tap, its environment or its App, or may write attestations", () => {
+test("only cli-release.yml names the tap, its environment or its App, or may write attestations", () => {
   const names = readdirSync(dir).filter((n) => /\.ya?ml$/.test(n));
-  assert.ok(names.includes("command-release.yml"));
+  assert.ok(names.includes("cli-release.yml"));
   type Job = { environment?: unknown; permissions?: unknown };
   const writesAttestations = (p: unknown) =>
     p === "write-all" ||
     (!!p && typeof p === "object" && (p as Record<string, unknown>).attestations === "write");
-  for (const name of names.filter((n) => n !== "command-release.yml")) {
+  for (const name of names.filter((n) => n !== "cli-release.yml")) {
     const text = readFileSync(new URL(name, dir), "utf8");
     assert.doesNotMatch(text, /homebrew-tap|TAP_APP_|create-github-app-token/i, name);
     assert.doesNotMatch(text, /attestations\s*:\s*['"]?write/i, name);

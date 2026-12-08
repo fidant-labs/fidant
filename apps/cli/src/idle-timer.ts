@@ -1,5 +1,5 @@
 // A deadline that runs only while the sender is idle: `--wait` limits how long it waits
-// for a recipient to open the link and press Download, never a download under way.
+// for a recipient to open the link and press Receive, never a download under way.
 
 export type IdleTimer = {
   /** Stops the running window, if any, and starts a full new one if `idle`. */

@@ -69,7 +69,7 @@ test("a name keeps printable characters only, trims spaces and stops at the limi
 const file = { name: "dump.sql", type: "application/sql", size: 5 };
 
 test("the sender's name is typed on the From row, trimmed, and goes with start", () => {
-  const { state, commands } = keys(initialMenu([], false, { file }), [
+  const { state, commands } = keys(initialMenu([], false, { files: [file] }), [
     "down", // From
     "enter",
     ...type("  Anna Berg "),
@@ -86,7 +86,7 @@ test("the sender's name is typed on the From row, trimmed, and goes with start",
 });
 
 test("--from fills the From row; Escape keeps it and an empty name clears it", () => {
-  const start = initialMenu([], false, { from: "Anna", file });
+  const start = initialMenu([], false, { from: "Anna", files: [file] });
   const kept = keys(start, ["down", "enter", "backspace", { char: "x" }, "escape"]);
   assert.equal(kept.state.from, "Anna");
   assert.equal(kept.state.editing, undefined);
@@ -97,7 +97,7 @@ test("--from fills the From row; Escape keeps it and an empty name clears it", (
 });
 
 test("a name the page would refuse keeps the old one and says why", () => {
-  const start = initialMenu([], false, { from: "Anna", file });
+  const start = initialMenu([], false, { from: "Anna", files: [file] });
   const spaces = keys(start, ["down", "enter", ...type("   x"), "enter"]);
   assert.equal(spaces.state.from, "Anna");
   assert.equal(spaces.state.editing, undefined);
@@ -106,7 +106,8 @@ test("a name the page would refuse keeps the old one and says why", () => {
   assert.equal(filler.state.from, "Anna");
   assert.match(filler.state.notice ?? "", /characters that can't be sent/);
   const crowded = { ...file, name: `${"n".repeat(900)}.sql` };
-  const long = keys(initialMenu([], false, { file: crowded }), [
+  // Every file is checked, the crowded one second.
+  const long = keys(initialMenu([], false, { files: [file, crowded] }), [
     "down",
     "enter",
     ...type("x".repeat(MAX_FROM_LENGTH)),
@@ -117,7 +118,7 @@ test("a name the page would refuse keeps the old one and says why", () => {
 });
 
 test("typing the sender's name drops control characters and stops at the page's limit", () => {
-  const { state } = keys(initialMenu([], false, { file }), [
+  const { state } = keys(initialMenu([], false, { files: [file] }), [
     "down",
     "enter",
     { char: "\u0007" },
@@ -151,7 +152,7 @@ test("+ does what a does, in setup and while sending", () => {
   const plus: Key = { char: "+" };
   const setupStates = [
     initialMenu(),
-    initialMenu(["Anna"], true, { from: "Bo", file }),
+    initialMenu(["Anna"], true, { from: "Bo", files: [file] }),
     { ...initialMenu(["Anna", "Erik"]), cursor: 2 },
   ];
   for (const start of setupStates) {
@@ -174,7 +175,12 @@ test("+ does what a does, in setup and while sending", () => {
 test("+ in a name being typed is part of the name", () => {
   const setup = keys(initialMenu(), [{ char: "+" }, ...type("C++ box"), "enter"]);
   assert.deepEqual(setup.state.names, ["C++ box"]);
-  const from = keys(initialMenu([], false, { file }), ["down", "enter", ...type("A+B"), "enter"]);
+  const from = keys(initialMenu([], false, { files: [file] }), [
+    "down",
+    "enter",
+    ...type("A+B"),
+    "enter",
+  ]);
   assert.equal(from.state.from, "A+B");
   assert.equal(from.state.editing, undefined);
   const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
@@ -329,6 +335,31 @@ test("r drops a pending quit or remove, as other keys do", () => {
   const remove = keys(sending, [{ char: "d" }, "down", { char: "r" }], view);
   assert.equal(remove.state.removing, undefined);
   assert.deepEqual(remove.commands, [{ type: "allow", linkId: "l2" }]);
+});
+
+test("y and n answer the selected row's safety number only while it shows one unanswered", () => {
+  const sending: MenuState = { phase: "sending", relay: false, names: [], cursor: 0 };
+  const view = { linkIds: ["l1", "l2"], names: ["Anna", "Erik"], active: [], checking: ["l2"] };
+  assert.deepEqual(keys(sending, ["down", { char: "y" }], view).commands, [
+    { type: "confirm", linkId: "l2", matches: true },
+  ]);
+  assert.deepEqual(keys(sending, ["down", { char: "n" }], view).commands, [
+    { type: "confirm", linkId: "l2", matches: false },
+  ]);
+  // Another row, the add row, or no number at all: y and n do nothing and say nothing.
+  for (const before of [[], ["down", "down"]] as Key[][]) {
+    for (const char of ["y", "n"]) {
+      const { state, commands } = keys(sending, [...before, { char }], view);
+      assert.deepEqual(commands, []);
+      assert.equal(state.notice, undefined);
+    }
+  }
+  const { checking: _, ...quiet } = view;
+  assert.deepEqual(keys(sending, ["down", { char: "y" }], quiet).commands, []);
+  // While a name is typed, y and n are part of it.
+  assert.deepEqual(keys(sending, [{ char: "a" }, ...type("ny"), "enter"], view).commands, [
+    { type: "add", name: "ny" },
+  ]);
 });
 
 test("r in a name being typed is part of the name", () => {

@@ -1,0 +1,577 @@
+// The CLI's recipient for a request link it made (fidant request, 0106): it parks a `join` with
+// `wait` on the request's link, pairs with a sender, sends it the request's form, receives one
+// file and saves it in the folder. The request page's attempt loop (apps/web/src/receive/ReceivePage.tsx)
+// is the model, with the same shared guards (receive-guards.ts, request-pin.ts), and these differences:
+//
+// - The relay: node-datachannel can't take a restart-offer, so when `joined` says `turn` the peer
+//   is built with TURN from the start, on every attempt. Without it, a stall with the relay up
+//   only tells the requester that the sender has to allow it; the sender's `refused` with `turn`
+//   then starts a new attempt, whose `joined` says `turn`.
+// - No recovery: a lost connection, a takeover or a `refused` with `turn` once the channel is open
+//   ends the run. The server's resume tokens are never kept, so a dropped socket after the channel
+//   opened leaves the transfer to go on without the server.
+// - No safety number (the request has none, 0084) and no shared secret: an offer with the check on
+//   ends the run, and a bundle whose item is a text fails as `mismatch` before any file is made
+//   (0114 point 7). Receiving a secret is FID-755.
+// - The form is fixed: one file field labelled "File" (FORM), sent on every attempt (0107).
+//   Composing it is FID-759.
+// - The pin (0107): the sender key of the attempt in which the file is accepted, which here is when
+//   the offer arrives, is the only one it pairs with from then on. Before that every pairing's key
+//   is taken. Since every end after the accept ends the run, no later pairing meets the pin today;
+//   it stays for when FID-753 adds recovery.
+// - Every answer is a bundle of one file (0114 point 7), read as it streams with BundleSink: the CLI
+//   accepts the offer at once, and claims the file under the manifest's item name once the manifest
+//   arrives. The file is removed on every end but a checked one (receiveFile aborts the sink).
+//
+// It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
+// the item's name and size and the offer's `from`, which the command prints through printable().
+// The request's keys and the derived secret stay in this process's memory.
+
+import type { JoinedMessage } from "@fidant/protocol";
+import { encodeBase64url } from "@fidant/transfer/base64url";
+import { type BundleEntry, BundleSink } from "@fidant/transfer/bundle";
+import type { Field } from "@fidant/transfer/form";
+import { deriveSignalKey } from "@fidant/transfer/keys";
+import { LINK_ID_BYTES } from "@fidant/transfer/link";
+import { createRecipientPeer, type Peer } from "@fidant/transfer/peer";
+import { type FileOffer, ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
+import {
+  errorProblem,
+  hostGoneAction,
+  onSocketClose,
+  relayRoute,
+  retriesRefusal,
+  takesRefusal,
+} from "@fidant/transfer/receive-guards";
+import {
+  deriveRequestSecret,
+  keyFingerprint,
+  parseJobKey,
+  type Request,
+} from "@fidant/transfer/request";
+import { takesSender } from "@fidant/transfer/request-pin";
+import {
+  connectSignaling,
+  retryDelay,
+  type SignalingClient,
+} from "@fidant/transfer/signaling-client";
+import { isTextOffer } from "@fidant/transfer/text-secret";
+import { NodeRTC } from "./rtc.ts";
+import { createFileSink } from "./save-file.ts";
+
+/** Why the run ended with exit 1. */
+export type ReceiverProblem =
+  /** A server from before 0074, which can't hold a request (0084 point 8). */
+  | "old-server"
+  /** The server reported an error, refused the join, or never paired a sender in time. */
+  | "server"
+  /** The sender's key wasn't a key, or was the request's own. */
+  | "bad-key"
+  /** Another sender's key after the pin, which no pairing meets today (no recovery after the accept). */
+  | "taken"
+  /** The offer had the safety number on. */
+  | "check"
+  /** The connection failed, dropped or was given up. */
+  | "lost"
+  /** The file couldn't be created or written. */
+  | "save";
+
+export type ReceiverEnd =
+  /** The checksum matched and the file is at `path`: exit 0. */
+  | { type: "saved"; path: string }
+  /** receiveFile failed on the sender's data, a reply that isn't a file, or a version: exit 21. */
+  | { type: "failed"; reason: "checksum" | "invalid" | "mismatch" | "outdated" | "peer-outdated" }
+  | { type: "error"; problem: ReceiverProblem }
+  /** stop() ended it. */
+  | { type: "stopped" };
+
+export type ReceiverEvent =
+  /** A `join` with `wait` went out: the request waits for a sender. */
+  | { type: "waiting" }
+  /** The accepted sender's key, said once at the accept; `fingerprint` is keyFingerprint's 22 characters. */
+  | { type: "sender-key"; fingerprint: string }
+  /** The setup stalled with our relay up, which the sender hasn't allowed. */
+  | { type: "relay-wait" }
+  /** The manifest named the file and its sink is claimed; the file starts arriving. Every field is the sender's. */
+  | { type: "offer"; name: string; size: number; from: string }
+  /** The file's bytes so far, the bundle's header left out. */
+  | { type: "progress"; bytes: number };
+
+/** Every wait, in milliseconds; tests shorten them. */
+const DELAYS = {
+  /** From `joined` until the channel opens (0084 point 7). */
+  connect: 30_000,
+  /** Before the same `join` after `busy` while parked (0074). */
+  busy: 5000,
+  /** Before the same `join` after `starting` (0018). */
+  starting: 1000,
+  /** After the peer drops before the file, for a `host-gone` that parks again instead. */
+  hostGoneGrace: 1000,
+  /** After DECLINE or RECEIPT, for the sender to close the channel first. */
+  linger: 5000,
+  /** For the signaling socket's close (CLOSE_WAIT_MS in sender.ts). */
+  closeWait: 1000,
+  /** Before parking again after the socket dropped, by how often it did in a row. */
+  repark: retryDelay,
+};
+
+/**
+ * The request's form, sent as FORM on every attempt (0107).
+ * ponytail: one fixed file field; FID-759 lets the requester compose it.
+ */
+export const REQUEST_FORM: readonly Field[] = [{ kind: "file", label: "File" }];
+
+/** How many new attempts a `refused` with `turn` may start (the page's MAX_TURN_RESTARTS). */
+const MAX_TURN_RESTARTS = 4;
+
+export type ReceiverOptions = {
+  /** From createRequest: its link ID and key pair. */
+  request: Pick<Request, "linkId" | "keys">;
+  /** Where the file goes: an existing folder the caller checked. */
+  folder: string;
+  /** Like wss://fidant.se/signal. */
+  signalingUrl: string;
+  onEvent(event: ReceiverEvent): void;
+  /** For tests. */
+  connect?: (options: { url: string }) => SignalingClient;
+  createPeer?: typeof createRecipientPeer;
+  rtc?: typeof RTCPeerConnection;
+  delays?: Partial<typeof DELAYS>;
+};
+
+export type Receiver = {
+  /** Resolves once the run ended, its socket closed (or CLOSE_WAIT passed) and a partial file is gone. */
+  done: Promise<ReceiverEnd>;
+  /** Ends the run as `stopped`, unless it already ended; resolves with `done`. */
+  stop(): Promise<ReceiverEnd>;
+};
+
+type Attempt = {
+  id: string;
+  signaling: SignalingClient;
+  abort: AbortController;
+  timers: ReturnType<typeof setTimeout>[];
+  parked: boolean;
+  opened: boolean;
+  channelOpen: boolean;
+  receiving: boolean;
+  heardSender: boolean;
+  hostGone: boolean;
+  relayUp: boolean;
+  awaitingKey?: JoinedMessage | undefined;
+  pairing?: Promise<void>;
+  peer?: Peer;
+  secret?: string;
+  senderKey?: string;
+  /** The fingerprint of `senderKey`, which `claim` says at the accept. */
+  fingerprint?: string;
+};
+
+export function receiveRequest(options: ReceiverOptions): Receiver {
+  const { request, folder, onEvent } = options;
+  const { linkId } = request;
+  const connect = options.connect ?? connectSignaling;
+  const createPeer = options.createPeer ?? createRecipientPeer;
+  const rtc = options.rtc ?? NodeRTC;
+  const delays = { ...DELAYS, ...options.delays };
+
+  let pinned: string | undefined;
+  let ended = false;
+  let current: Attempt | undefined;
+  let startTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Receives and sink claims under way: done waits for them, so no partial file outlives it. */
+  const settling: Promise<unknown>[] = [];
+  /**
+   * Every file claimed, removed once the run ends unsaved: receiveFile drops a sink that comes
+   * after its end without waiting for the file's removal, and closes the sink before RECEIPT,
+   * so a run that loses the sender then still holds a complete file.
+   */
+  const discards: (() => Promise<void>)[] = [];
+  let resolveDone: (end: ReceiverEnd) => void = () => {};
+  const done = new Promise<ReceiverEnd>((resolve) => {
+    resolveDone = resolve;
+  });
+
+  const release = async (a: Attempt, linger: Promise<void> = Promise.resolve()) => {
+    for (const timer of a.timers) {
+      clearTimeout(timer);
+    }
+    a.abort.abort(new Error("attempt ended"));
+    // Not unref'd: it keeps the process alive until the close frame is out.
+    const socket = new Promise<void>((resolve) => {
+      const cap = setTimeout(resolve, delays.closeWait);
+      const closed = () => {
+        clearTimeout(cap);
+        resolve();
+      };
+      a.signaling.close().then(closed, closed);
+    });
+    await linger;
+    a.peer?.close();
+    await socket;
+  };
+
+  /** Ends the run once; `linger` holds the peer open, so DECLINE or RECEIPT reaches the sender. */
+  const end = (result: ReceiverEnd, linger?: Promise<void>) => {
+    if (ended) {
+      return;
+    }
+    ended = true;
+    clearTimeout(startTimer);
+    const closing = current ? release(current, linger) : Promise.resolve();
+    void Promise.all([closing, ...settling])
+      .then(() =>
+        result.type === "saved"
+          ? []
+          : Promise.all(discards.map((discard) => discard().catch(() => {}))),
+      )
+      .then(() => resolveDone(result));
+  };
+  const error = (problem: ReceiverProblem) => end({ type: "error", problem });
+
+  const start = (turnRestarts: number, reparks: number) => {
+    if (ended) {
+      return;
+    }
+    const a: Attempt = {
+      id: encodeBase64url(crypto.getRandomValues(new Uint8Array(LINK_ID_BYTES))),
+      signaling: connect({ url: options.signalingUrl }),
+      abort: new AbortController(),
+      timers: [],
+      parked: true,
+      opened: false,
+      channelOpen: false,
+      receiving: false,
+      heardSender: false,
+      hostGone: false,
+      relayUp: false,
+    };
+    current = a;
+    const live = () => current === a && !ended;
+    const later = (ms: number, run: () => void) => {
+      a.timers.push(setTimeout(() => live() && run(), ms));
+    };
+    /** A new attempt on a new socket after `delay`; the pin, once taken, stays. */
+    const again = (nextTurnRestarts: number, nextReparks: number, delay = 0) => {
+      current = undefined;
+      void release(a);
+      startTimer = setTimeout(() => start(nextTurnRestarts, nextReparks), delay);
+    };
+    const join = () => {
+      a.signaling.send({ t: "join", link: linkId, attempt: a.id, wait: true });
+    };
+    let connectTimer: ReturnType<typeof setTimeout> | undefined;
+    // Without it, a sender whose signals never arrive leaves the run waiting for good.
+    const armConnect = () => {
+      clearTimeout(connectTimer);
+      connectTimer = setTimeout(() => {
+        if (live() && !a.channelOpen) {
+          error(a.peer ? "lost" : "server");
+        }
+      }, delays.connect);
+      a.timers.push(connectTimer);
+    };
+    // Before the file, the peer dropping may be the sender leaving: a `host-gone` within the grace parks again.
+    const lost = () => {
+      if (!live()) {
+        return;
+      }
+      if (a.receiving || a.hostGone) {
+        error("lost");
+        return;
+      }
+      a.abort.abort(new Error("connection lost"));
+      later(delays.hostGoneGrace, () => error("lost"));
+    };
+
+    const onOpen = (channel: RTCDataChannel, maxMessageSize: number) => {
+      a.channelOpen = true;
+      clearTimeout(connectTimer);
+      let path: string | undefined;
+      /** Until the sender closes the channel, or delays.linger. */
+      const linger = () =>
+        new Promise<void>((resolve) => {
+          if (channel.readyState === "closed") {
+            resolve();
+            return;
+          }
+          const timer = setTimeout(resolve, delays.linger);
+          channel.addEventListener("close", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+      /** The bundle's bytes before the file: its header, known once the manifest is in. */
+      let header: number | undefined;
+      /** Claims the file the manifest names, in the folder; a text fails the reply before anything is made. */
+      const open = async (offer: FileOffer, [entry]: BundleEntry[]) => {
+        if (!entry || isTextOffer(entry)) {
+          // It doesn't answer the form's file field; receiving a secret is FID-755.
+          throw new ReceiveError(
+            "mismatch",
+            "the reply holds a text where the request asks for a file",
+          );
+        }
+        let made: Awaited<ReturnType<typeof createFileSink>>;
+        try {
+          made = await createFileSink(folder, entry.name);
+        } catch (cause) {
+          throw new ReceiveError("save", cause instanceof Error ? cause.message : String(cause), {
+            cause,
+          });
+        }
+        discards.push(made.discard);
+        path = made.path;
+        header = offer.size - entry.size;
+        onEvent({ type: "offer", name: entry.name, size: entry.size, from: offer.from });
+        return [made.sink];
+      };
+      const claim = (offer: FileOffer) => {
+        // The accept: this attempt's sender is pinned (0107).
+        pinned = a.senderKey;
+        // Said once, for the sender whose file is saved, and for no one before.
+        if (a.fingerprint) {
+          onEvent({ type: "sender-key", fingerprint: a.fingerprint });
+        }
+        // A host-gone from now on must not park the run again, which would lose the command's
+        // --wait bound (the accept clears it) and strand the file.
+        a.receiving = true;
+        return new BundleSink({
+          size: offer.size,
+          maxItems: 1,
+          open: (entries) => {
+            const opened = open(offer, entries);
+            settling.push(opened.catch(() => {}));
+            return opened;
+          },
+        });
+      };
+      const receiving = receiveFile({
+        channel,
+        maxMessageSize,
+        secret: a.secret ?? "",
+        attempt: a.id,
+        signal: a.abort.signal,
+        fields: REQUEST_FORM,
+        onOffer: async (offer) => claim(offer),
+        onProgress: (bytes) => {
+          if (header !== undefined) {
+            onEvent({ type: "progress", bytes: Math.max(0, bytes - header) });
+          }
+        },
+      });
+      settling.push(receiving.catch(() => {}));
+      receiving.then(
+        (result) => {
+          if (result.type === "received" && path) {
+            end({ type: "saved", path }, linger());
+          } else {
+            error("check");
+          }
+        },
+        (failure: unknown) => {
+          const reason = failure instanceof ReceiveError ? failure.reason : "connection";
+          if (reason === "save") {
+            error("save");
+          } else if (reason === "connection") {
+            lost();
+          } else {
+            // RECEIPT went out for a checksum mismatch: linger so it reaches the sender.
+            end({ type: "failed", reason }, reason === "checksum" ? linger() : undefined);
+          }
+        },
+      );
+    };
+
+    const pairWith = async (joined: JoinedMessage, data: string) => {
+      const key = parseJobKey(data);
+      let derived: { secret: string; signalKey: CryptoKey; fingerprint: string } | undefined;
+      try {
+        if (key) {
+          const secret = await deriveRequestSecret(request.keys, "recipient", linkId, key);
+          const signalKey = await deriveSignalKey(secret, linkId);
+          derived = { secret, signalKey, fingerprint: await keyFingerprint(key) };
+        }
+      } catch {
+        // Not a point on the curve, or the request's own key.
+      }
+      if (!live()) {
+        return;
+      }
+      // Ending closes the socket: the sender gets no answer and no ICE candidate.
+      if (!key || !derived) {
+        error("bad-key");
+        return;
+      }
+      if (!takesSender(pinned, key)) {
+        error("taken");
+        return;
+      }
+      a.senderKey = key;
+      a.fingerprint = derived.fingerprint;
+      a.secret = derived.secret;
+      a.peer = createPeer({
+        signaling: a.signaling,
+        linkId,
+        attempt: a.id,
+        signalKey: derived.signalKey,
+        iceServers: joined.iceServers,
+        // It can't take the restart-offer that would add the relay later (rtc.ts).
+        relayFromStart: joined.turn,
+        rtc,
+        onSetupStalled: () => {
+          if (live() && a.relayUp && !a.channelOpen) {
+            // Asking the sender has no deadline but the command's --wait.
+            clearTimeout(connectTimer);
+            onEvent({ type: "relay-wait" });
+          }
+        },
+        onOpen: (channel, info) => {
+          if (!live()) {
+            return;
+          }
+          if (info.check) {
+            error("check");
+            return;
+          }
+          onOpen(channel, info.maxMessageSize);
+        },
+        onClose: (reason) => {
+          if (!live()) {
+            return;
+          }
+          if (reason === "outdated" || reason === "peer-outdated") {
+            end({ type: "failed", reason });
+          } else {
+            lost();
+          }
+        },
+      });
+    };
+
+    a.signaling.onOpen(() => {
+      if (!live() || a.opened) {
+        return;
+      }
+      a.opened = true;
+      join();
+      onEvent({ type: "waiting" });
+    });
+    a.signaling.onClose(({ byClient }) => {
+      // Before the first open, the client retries by itself.
+      if (byClient || !live() || !a.opened) {
+        return;
+      }
+      const action = onSocketClose({
+        channelOpen: a.channelOpen,
+        aborted: a.abort.signal.aborted,
+        answered: a.peer?.answered ?? false,
+        hasToken: false,
+        parked: a.parked,
+      });
+      if (action === "close") {
+        // The transfer goes on without the server.
+        void a.signaling.close();
+      } else if (action === "lost") {
+        error("lost");
+      } else {
+        // Waiting has no limit but --wait, so this is no failed attempt; the backoff grows.
+        again(turnRestarts, reparks + 1, delays.repark(reparks));
+      }
+    });
+    a.signaling.subscribe((message) => {
+      if (!live()) {
+        return;
+      }
+      switch (message.t) {
+        case "joined":
+          // A repeated `joined` would answer a repeated `join`, which this never sends.
+          if (
+            message.link === linkId &&
+            message.attempt === a.id &&
+            !a.peer &&
+            !a.awaitingKey &&
+            !a.pairing
+          ) {
+            a.parked = false;
+            a.awaitingKey = message;
+            armConnect();
+          }
+          break;
+        case "turn-up":
+          if (message.link === linkId && message.attempt === a.id) {
+            a.relayUp = true;
+          }
+          break;
+        case "relay": {
+          a.heardSender = true;
+          const route = relayRoute({ awaitingKey: !!a.awaitingKey, pairing: !!a.pairing });
+          if (route === "key" && a.awaitingKey) {
+            a.pairing = pairWith(a.awaitingKey, message.data);
+            a.awaitingKey = undefined;
+          } else if (route === "queue") {
+            void a.pairing?.then(() => a.peer?.handleRelay(message.data));
+          } else {
+            void a.peer?.handleRelay(message.data);
+          }
+          break;
+        }
+        case "refused":
+          if (message.reason === "turn") {
+            // Before the channel opens the sender allowed our relay; after, it asks for a recovery this can't do.
+            if (!a.channelOpen && turnRestarts < MAX_TURN_RESTARTS) {
+              again(turnRestarts + 1, 0);
+            } else {
+              error("lost");
+            }
+          } else if (!takesRefusal(a, message.reason)) {
+            // The answer to a `join` that crossed the transfer, which goes on.
+          } else if (a.heardSender || message.reason === "drop") {
+            error("lost");
+          } else if (retriesRefusal(a, message.reason)) {
+            later(message.reason === "busy" ? delays.busy : delays.starting, join);
+          } else {
+            error("server");
+          }
+          break;
+        case "host-gone":
+          switch (
+            hostGoneAction({
+              receiving: a.receiving,
+              aborted: a.abort.signal.aborted,
+              request: true,
+            })
+          ) {
+            case "remember":
+              a.hostGone = true;
+              break;
+            case "repark":
+              again(turnRestarts, 0);
+              break;
+            case "end":
+              error("lost");
+              break;
+          }
+          break;
+        case "error": {
+          const problem = errorProblem(a, message.code);
+          if (problem) {
+            error(problem === "oldServer" ? "old-server" : "server");
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    });
+  };
+
+  start(0, 0);
+  return {
+    done,
+    stop() {
+      end({ type: "stopped" });
+      return done;
+    },
+  };
+}

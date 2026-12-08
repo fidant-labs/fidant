@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { HANDOFF_MAX_RANGE } from "@fidant/protocol";
+import { encodeFields, type Field, UnknownFieldKindError } from "./form.ts";
 import {
   decodeCheck,
   decodeInit,
@@ -10,6 +11,7 @@ import {
   encodeCheck,
   encodeCredit,
   type FileMeta,
+  FORM_PADDED_BYTES,
   FRAME_OVERHEAD_BYTES,
   FrameReader,
   FrameWriter,
@@ -17,6 +19,7 @@ import {
   MAX_CHUNK_BYTES,
   MIN_CHUNK_BYTES,
   paddedLength,
+  padJson,
   ReceiveVerifier,
   RecipientKind,
   SenderKind,
@@ -26,6 +29,7 @@ import { deriveFileKey } from "./keys.ts";
 import { createLink } from "./link.ts";
 import { DEFAULT_MAX_MESSAGE_SIZE } from "./peer.ts";
 import {
+  abortable,
   anySignal,
   anySignalFallback,
   type FileSource,
@@ -201,12 +205,14 @@ function fakeChannel(
       target,
     ) as FrameChannel["removeEventListener"],
   };
-  /** Sends the recipient's CHECK verdict once INIT has arrived. */
-  const check = async (matches: boolean) => {
+  /** Sends a recipient's frame once INIT has arrived. */
+  const frame = async (kind: RecipientKind, body: Uint8Array) => {
     await incoming;
-    await reply(RecipientKind.CHECK, encodeCheck(matches));
+    await reply(kind, body);
   };
-  return { channel, received, check, done: () => incoming };
+  /** Sends the recipient's CHECK verdict once INIT has arrived. */
+  const check = (matches: boolean) => frame(RecipientKind.CHECK, encodeCheck(matches));
+  return { channel, received, check, frame, done: () => incoming };
 }
 
 function sha256(bytes: Uint8Array): Uint8Array {
@@ -346,6 +352,23 @@ test("rejects when aborted", async () => {
   const pending = sendFile(o.value);
   controller.abort(new Error("stopped"));
   await assert.rejects(pending, /stopped/);
+});
+
+test("abortable on an aborted signal leaves no unhandled rejection behind", async () => {
+  const unhandled: unknown[] = [];
+  const note = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", note);
+  try {
+    const controller = new AbortController();
+    controller.abort(new Error("aborted"));
+    await assert.rejects(abortable(Promise.reject(new Error("late")), controller.signal), {
+      message: "aborted",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    process.off("unhandledRejection", note);
+  }
+  assert.deepEqual(unhandled, []);
 });
 
 test("rejects an answer sealed with the wrong key", async () => {
@@ -728,4 +751,126 @@ test("a shared secret ends too-small exactly where textFitsOneChunk refuses", as
       `max message size ${maxMessageSize}`,
     );
   }
+});
+
+/** sendFile's options for a request transfer: `form` records the fields and answers with the file. */
+function formOptions(channel: FrameChannel, secret: string, bytes: Uint8Array) {
+  const { value } = options(channel, secret, bytes);
+  const { file, from, sha256: hash, ...rest } = value;
+  const forms: Field[][] = [];
+  const groups: boolean[] = [];
+  return {
+    forms,
+    groups,
+    value: {
+      ...rest,
+      form: async (fields: Field[], _signal?: AbortSignal, group?: boolean) => {
+        forms.push(fields);
+        groups.push(group ?? false);
+        return { file, from, sha256: hash };
+      },
+    },
+  };
+}
+
+const FIELDS: Field[] = [{ kind: "file", label: "Signed contract" }];
+
+test("a request transfer waits for FORM, then sends what answers it", async () => {
+  const { secret } = createLink("https://localhost");
+  const bytes = new Uint8Array(randomBytes(1000));
+  const fake = fakeChannel(secret, "accept");
+  const o = formOptions(fake.channel, secret, bytes);
+  const sending = sendFile(o.value);
+  await until(() => fake.received.kinds.length >= 1);
+  assert.deepEqual(fake.received.kinds, [SenderKind.INIT], "no META before FORM");
+  assert.deepEqual(o.forms, []);
+
+  await fake.frame(RecipientKind.FORM, encodeFields(FIELDS));
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+  assert.deepEqual(o.forms, [FIELDS]);
+  assert.deepEqual(o.groups, [false]);
+  assert.equal(fake.received.meta?.name, "report.bin");
+  assert.deepEqual(fake.received.kinds.slice(0, 2), [SenderKind.INIT, SenderKind.META]);
+});
+
+test("a group request's FORM hands the form its group flag", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "accept");
+  const o = formOptions(fake.channel, secret, new Uint8Array(10));
+  const sending = sendFile(o.value);
+  const fields: Field[] = [{ kind: "text", label: "Lunch" }];
+  await fake.frame(RecipientKind.FORM, encodeFields(fields, true));
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+  assert.deepEqual(o.forms, [fields]);
+  assert.deepEqual(o.groups, [true]);
+});
+
+test("with the check on, FORM follows both CHECKs and META follows FORM", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "accept");
+  const o = formOptions(fake.channel, secret, new Uint8Array(10));
+  const sending = sendFile({ ...o.value, confirm: Promise.resolve(true) });
+  await fake.check(true);
+  await until(() => fake.received.kinds.length >= 2);
+  assert.deepEqual(fake.received.kinds, [SenderKind.INIT, SenderKind.CHECK]);
+  await fake.frame(RecipientKind.FORM, encodeFields(FIELDS));
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+  assert.deepEqual(o.forms, [FIELDS]);
+  assert.equal(fake.received.kinds[2], SenderKind.META);
+});
+
+test("a request transfer refuses any other frame in FORM's place and sends no META", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "accept");
+  const o = formOptions(fake.channel, secret, new Uint8Array(10));
+  const sending = sendFile(o.value);
+  await fake.frame(RecipientKind.ACCEPT, encodeAccept(0));
+  await assert.rejects(sending, /expected FORM/);
+  assert.deepEqual(o.forms, []);
+  assert.equal(fake.received.meta, undefined);
+});
+
+test("a FORM with a field kind this release doesn't know rejects as UnknownFieldKindError", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "accept");
+  const o = formOptions(fake.channel, secret, new Uint8Array(10));
+  const sending = sendFile(o.value);
+  const body = padJson(
+    { group: false, fields: [["date", "Pick a day", "2026-12-08"]] },
+    FORM_PADDED_BYTES,
+  );
+  assert.ok(body);
+  await fake.frame(RecipientKind.FORM, body);
+  await assert.rejects(sending, UnknownFieldKindError);
+  assert.deepEqual(o.forms, []);
+  assert.equal(fake.received.meta, undefined);
+});
+
+test("a request's text answer still ends too-small on a connection that can't carry it", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "accept");
+  const o = formOptions(fake.channel, secret, new Uint8Array(10));
+  const { form } = o.value;
+  const sending = sendFile({
+    ...o.value,
+    form: async (fields: Field[]) => ({
+      ...(await form(fields)),
+      minChunkBytes: MAX_CHUNK_BYTES + 1,
+    }),
+  });
+  await fake.frame(RecipientKind.FORM, encodeFields([{ kind: "text", label: "Personnummer" }]));
+  assert.deepEqual(await sending, { type: "too-small" });
+  assert.equal(fake.received.meta, undefined);
+});
+
+test("a plain transfer refuses a FORM", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "no-credit");
+  const o = options(fake.channel, secret, new Uint8Array(10));
+  const own = confirmation();
+  const sending = sendFile({ ...o.value, confirm: own.promise });
+  await fake.check(true);
+  own.resolve(true);
+  await fake.frame(RecipientKind.FORM, encodeFields(FIELDS));
+  await assert.rejects(sending, /expected ACCEPT or DECLINE|before END/);
 });

@@ -1,5 +1,5 @@
 // The file's type, guessed from its extension as a browser's File.type is.
-// The send page sends File.type in META; the command has no browser to ask, so
+// The send page sends File.type in META; the CLI has no browser to ask, so
 // it looks the extension up here. The table follows Chromium's primary and
 // secondary mappings (net/base/mime_util.cc), which is what most senders'
 // pages see. An extension that isn't here gives "", as a browser gives for a
