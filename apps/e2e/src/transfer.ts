@@ -26,8 +26,8 @@ const sdpMarkers = ["v=0", "a=fingerprint", "a=ice-ufrag"];
 export const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
 /**
- * The checksum both pages show for `file` sent to a link: the SHA-256 of the one-item bundle it
- * goes in (0111), as hex. A request's answer goes plain, so its checksum is the file's own.
+ * The checksum both pages show for `file` sent to a link or answering a request: the SHA-256 of
+ * the one-item bundle it goes in (0111, 0112), as hex.
  */
 export async function bundleHash(
   file: Pick<CanaryFile, "name" | "mime"> & ({ bytes: Uint8Array } | { path: string }),
@@ -239,15 +239,23 @@ function downloadName(page: Page, saved: Download): string {
 /**
  * Takes the file on the offer screen (takeButton), waits for the verified file and returns its
  * bytes. Checks the file's card once it arrived, as a sent bundle's names the file only after
- * Receive: its name, and with `sizeText` its size and type.
+ * Receive: its name, and with `sizeText` its size and type. A request's page heads the file with
+ * its field's label instead, so `named` false skips the name; the download's name is checked anyway.
  */
-export async function download(page: Page, file: CanaryFile, sizeText?: string): Promise<Buffer> {
+export async function download(
+  page: Page,
+  file: CanaryFile,
+  sizeText?: string,
+  named = true,
+): Promise<Buffer> {
   const downloading = page.waitForEvent("download", { timeout: 60_000 });
   await takeButton(page).click();
   await expect(page.getByText("this is exactly the file that was sent")).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByText(file.name)).toBeVisible();
+  if (named) {
+    await expect(page.getByText(file.name)).toBeVisible();
+  }
   if (sizeText) {
     await expect(page.getByText(sizeText, { exact: true })).toBeVisible();
     // The file's card names its type too.

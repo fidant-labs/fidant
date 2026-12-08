@@ -54,9 +54,9 @@
 // `check` only after both confirmed (`too-small` from sendFile, as on the page
 // with its check on). It passes `minChunkBytes` so sendFile refuses one too.
 //
-// A send to a link sends the file or the secret as a one-item bundle (bundle.ts,
-// 0111), as the page does; an answer to a request (fidant submit) sends it plain.
-// Each form is hashed once, when it is first sent.
+// Every send, an answer to a request (fidant submit) included, sends the file or the
+// secret as a one-item bundle (bundle.ts, 0111, 0112), as the page does. The bundle is
+// hashed once, when it is first sent.
 //
 // A file that changes or goes away while the CLI runs can't be read any
 // more: Node rejects every later read of it. The first failed read, a chunk
@@ -284,8 +284,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const hashing = new AbortController();
   const from = options.from ?? "";
   /**
-   * The payload that sends `blob`, made and hashed once, when first sent: a send to a link
-   * sends a one-item bundle, a request's answer the plain item (0111).
+   * The payload that sends `blob`, made and hashed once, when first sent: a one-item bundle,
+   * to a link and to a request alike (0112).
    */
   const sending = (blob: File): (() => SendPayload) => {
     let payload: SendPayload | undefined;
@@ -327,7 +327,6 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   };
   // The bundle reads the file through its own slices, so a lost file still fails its reads.
   const bundled = sending(bundleOf([file]));
-  const plain = sending(file);
 
   // Each request link's form as first answered: a later attempt must bring the same one.
   const answered = new Map<string, Field[]>();
@@ -349,7 +348,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       answered.set(linkId, fields);
       options.onLabel?.(fields[0]?.label ?? "");
     }
-    return Promise.resolve(plain());
+    return Promise.resolve(bundled());
   };
 
   const connect = options.connect ?? connectSignaling;

@@ -146,8 +146,9 @@ function fingerprintOf(cli: Cli): Promise<string> {
 }
 
 test.describe("submitting to a request with the CLI", () => {
-  // fidant submit answers the request's form after 0.7.0, the newest release without it (decision 0107).
-  needsCliAfter("0.7.0");
+  // fidant submit answers, and fidant request takes, every request with a bundle after 0.10.0, the
+  // newest release that answers a one-field form plain (decision 0112).
+  needsCliAfter("0.10.0");
 
   /** The CLIs a test started and the names it passed, for the scan once each has exited. */
   const started: { cli: Cli; names: string[] }[] = [];
@@ -207,21 +208,21 @@ test.describe("submitting to a request with the CLI", () => {
     const job = await submit(proxy, link, file, from);
     const shown = await job.fingerprint;
 
-    // The offer is headed with the request's label and names the CLI's typed name, marked as not verified.
+    // The offer is headed with the request's label and names the CLI's typed name, marked as not
+    // verified. The file's name comes with the bundle's manifest, after Receive (decision 0112).
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
-    await expect(page.getByText(file.name)).toBeVisible();
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
     await expect(page.getByText("not verified", { exact: true })).toBeVisible();
 
     // A wrong fingerprint holds the file back; the one the CLI printed lets it through.
     await fingerprint(page).fill(wrong(shown));
     await expect(result(page, NO_MATCH)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Download" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeDisabled();
     await fingerprint(page).fill(shown);
     await expect(result(page, MATCH)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Download" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Receive", exact: true })).toBeEnabled();
 
-    const bytes = await download(page, file);
+    const bytes = await download(page, file, undefined, false);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
     const ended = await job.cli.exited;
@@ -284,12 +285,12 @@ test.describe("submitting to a request with the CLI", () => {
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
     await fingerprint(page).fill(fingerprintA);
     await expect(result(page, MATCH)).toBeVisible();
-    // A stops before Download: the page waits for its sender again, with no sender pinned.
+    // A stops before Receive: the page waits for its sender again, with no sender pinned.
     a.cli.child.kill("SIGTERM");
     expect((await a.cli.exited).code, "SIGTERM's exit code").toBe(143);
     await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
 
-    // CLI B, with another key, is served (decision 0107: the pin comes with the first Download).
+    // CLI B, with another key, is served (decision 0107: the pin comes with the first Receive).
     const proxyB = await recordingProxy("cli-b", {
       sends: ["host", "relay", "refuse", "path"],
     });
@@ -301,7 +302,7 @@ test.describe("submitting to a request with the CLI", () => {
     await expect(result(page, NO_MATCH)).toBeVisible();
     await fingerprint(page).fill(fingerprintB);
     await expect(result(page, MATCH)).toBeVisible();
-    const bytes = await download(page, file);
+    const bytes = await download(page, file, undefined, false);
     expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
     const ended = await b.cli.exited;
     expect(ended.code, ended.stderr).toBe(0);
@@ -341,10 +342,6 @@ test.describe("submitting to a request with the CLI", () => {
   });
 
   test.describe("requesting with the CLI", () => {
-    // fidant request is new after 0.6.0 (decision 0106), and sends the form a submitter waits for
-    // after 0.7.0, the newest release without it (decision 0107).
-    needsCliAfter("0.7.0");
-
     /**
      * Starts `fidant request --origin <proxy> <folder>` into a new folder, which the CLI names by
      * its real path. Its output holds the file's name and the sender's `from`, as the page shows
@@ -470,7 +467,7 @@ test("the send page submits to the Request a file page", async ({
   await expect(result(page, NO_MATCH)).toBeVisible();
   await fingerprint(page).fill(shown ?? "");
   await expect(result(page, MATCH)).toBeVisible();
-  const bytes = await download(page, file);
+  const bytes = await download(page, file, undefined, false);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(sender, "Request 1")).toBeVisible();
   await expect(page.getByRole("button", { name: "Request another file" })).toBeVisible();
@@ -659,7 +656,7 @@ test("a request link's own page streams a one-file form to disk under its label"
   await fingerprint(page).fill(shown);
   await expect(result(page, MATCH)).toBeVisible();
   await page.evaluate(() => Object.assign(globalThis, { saved: [], written: 0 }));
-  await page.getByRole("button", { name: "Download" }).click();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Download complete" })).toBeFocused({
     timeout: 60_000,
   });
@@ -710,7 +707,7 @@ test("a request link's own page shows a one-text form under its label", async ({
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await fingerprint(page).fill(shown);
   await expect(result(page, MATCH)).toBeVisible();
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
@@ -750,7 +747,7 @@ test("a request link's own page keeps what was typed when the connection drops b
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
@@ -775,7 +772,7 @@ test("a submit page reloaded before the requester takes anything is served", asy
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
 
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(sender, "Request")).toBeVisible();
@@ -796,10 +793,13 @@ test("a reply that doesn't match the form is refused, and pins nothing", async (
   const page = await demo.open("recipient");
   const link = await ask(page, "text", label);
 
-  // A sends a file to a request that asks for a text: the requester turns it away unopened.
+  // A sends a file to a request that asks for a text: once the manifest shows a file, the
+  // requester turns it away, keeping nothing (decision 0112 point 4).
   const a = await openSubmit(demo, link, "sender", (p) => p.context().addInitScript(fileForText));
   await chooseFor(a, label, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
   ).toBeVisible();
@@ -813,7 +813,7 @@ test("a reply that doesn't match the form is refused, and pins nothing", async (
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   expect(await submittedFingerprint(b)).not.toBe(fingerprintA);
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   const secret = page.getByRole("region", { name: "The secret", exact: true });
   await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
   await expect(delivered(b, "Request")).toBeVisible();
@@ -990,7 +990,7 @@ test("the sender the requester took a file from is pinned until it waits for a n
   await chooseFor(a, label, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  await page.getByRole("button", { name: "Download" }).click();
+  await page.getByRole("button", { name: "Receive", exact: true }).click();
   await expect
     .poll(() => a.evaluate(() => (globalThis as { stalled?: boolean }).stalled))
     .toBe(true);
@@ -1012,7 +1012,7 @@ test("the sender the requester took a file from is pinned until it waits for a n
   await chooseFor(b, label, file);
   await b.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(page.getByRole("heading", { name: label })).toBeVisible();
-  const bytes = await download(page, file);
+  const bytes = await download(page, file, undefined, false);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(b, "Request")).toBeVisible();
 });
@@ -1044,7 +1044,7 @@ test("a request link's own page offers one key again after Remove", async ({
   expect(await submittedFingerprint(sender)).toBe(first);
   await fingerprint(page).fill(first);
   await expect(result(page, MATCH)).toBeVisible();
-  const bytes = await download(page, file);
+  const bytes = await download(page, file, undefined, false);
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
 });
 

@@ -1426,8 +1426,8 @@ test("a secret goes to a link as a one-item bundle in one chunk that holds any t
   assert.equal(new TextDecoder().decode(item), text);
 });
 
-test("an answer to a request goes plain, not as a bundle", async () => {
-  const h = await start(false);
+/** Answers a one-field request of `kind` from `h` and returns what the sender sent, once END went out. */
+async function answer(h: Harness, kind: "file" | "text") {
   h.open();
   const request = parseRequestLink((await createRequest("https://fidant.test")).url);
   assert.ok(request);
@@ -1437,11 +1437,29 @@ test("an answer to a request goes plain, not as a bundle", async () => {
   const peer = await h.join(linkId, ATTEMPT);
   const { channel, frames } = keeping(
     target.link.secret,
-    encodeFields([{ kind: "file", label: "Contract" }]),
+    encodeFields([{ kind, label: "Contract" }]),
   );
-  peer.onOpen?.(channel, openInfo("direct"));
-  const { meta, bytes } = await sentThrough(target.link.secret, frames);
-  assert.equal(meta.name, "file.txt");
-  assert.equal(meta.type, "text/plain");
-  assert.equal(new TextDecoder().decode(bytes), "hello");
+  peer.onOpen?.(channel, openInfo("direct", 65536));
+  return sentThrough(target.link.secret, frames);
+}
+
+test("an answer to a one-field request goes as a one-item bundle, as a send does", async () => {
+  const { meta, bytes } = await answer(await start(false), "file");
+  assert.equal(meta.name, BUNDLE_NAME);
+  assert.equal(meta.type, BUNDLE_TYPE);
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [["file.txt", "text/plain", 5]]);
+  assert.equal(new TextDecoder().decode(item), "hello");
+});
+
+test("a secret answering a request goes as a one-item bundle in one chunk that holds any text", async () => {
+  const text = "€".repeat(10_000);
+  const { meta, bytes, chunks } = await answer(await startText(text), "text");
+  assert.equal(meta.name, BUNDLE_NAME);
+  assert.equal(meta.type, BUNDLE_TYPE);
+  assert.ok(meta.chunkSize >= MAX_TEXT_BYTES, "a chunk holds the longest text");
+  assert.equal(chunks, 1, "the whole bundle goes in one chunk");
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [[TEXT_NAME, TEXT_TYPE, item.length]]);
+  assert.equal(new TextDecoder().decode(item), text);
 });

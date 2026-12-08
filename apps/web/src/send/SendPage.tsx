@@ -276,9 +276,8 @@ export function SendPage({
   const senderRef = useRef<SenderState>(initialSenderState);
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
-  // What a send sends: a one-item bundle to a link, the plain item to a request (0111). `plain`
-  // makes and hashes the plain item once, when first asked.
-  const fileRef = useRef<(Prepared & { plain(): Prepared }) | undefined>(undefined);
+  // What a send sends, to a link and to a request alike: a bundle of the page's items (0112).
+  const fileRef = useRef<Prepared | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   // None while a dev preview is set: the page then connects to nothing.
   const controllerRef = useRef<SenderController | undefined>(undefined);
@@ -433,7 +432,7 @@ export function SendPage({
           const only = singleField(fields);
           const payload = fileRef.current;
           if (payload && only && !group && (only.kind === "text") === textRef.current) {
-            return { ...payload.plain(), from: fromRef.current };
+            return { ...payload, from: fromRef.current };
           }
           controllerRef.current?.remove(linkId);
           // A group's request is answered on its own page, which lets go of the link (0108 point 5).
@@ -548,48 +547,37 @@ export function SendPage({
   // CLI stops, as soon as it no longer is: another file, a cleared file or a new send
   // (decision 0085). The page closing lets go of it through the handoff's own close.
   const heldRef = useRef<HandedFile | undefined>(undefined);
-  /** `secret` when `chosen` is the text in the secret box, which goes in one CHUNK. */
-  const prepare = (chosen: FileSource | undefined, secret = false) => {
+  /**
+   * Bundles `items`: the one file or text, or a form's items in order. `secret` when the item is
+   * the text in the secret box, which goes in one CHUNK.
+   */
+  const prepare = (items: readonly FileSource[] | undefined, secret = false) => {
+    const chosen = items?.length === 1 ? items[0] : undefined;
     if (heldRef.current && heldRef.current !== chosen) {
       heldRef.current.close();
       heldRef.current = undefined;
     }
     hashAbortRef.current?.abort(new Error("a different file was chosen"));
     hashAbortRef.current = undefined;
-    setFile(chosen);
-    if (chosen && senderRef.current.fileLost) {
+    const bundle = items && bundleSource(items);
+    // A form of several fields shows as its bundle.
+    setFile(chosen ?? bundle);
+    if (bundle && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
       // The relay box keeps its tick, so the relay follows it.
       controllerRef.current?.reset(allowRelay ? "allowed" : "refused");
     }
-    if (!chosen) {
+    if (!bundle) {
       fileRef.current = undefined;
       setHash({ status: "none" });
       return;
     }
     const controller = new AbortController();
     hashAbortRef.current = controller;
-    // Hashed once; every recipient's transfer awaits the same promise. A secret's bundle keeps
-    // to one CHUNK too.
-    const prepared = (file: FileSource): Prepared => ({
-      file,
-      sha256: hashFile(file, controller.signal),
-      ...(secret && { minChunkBytes: MAX_TEXT_BYTES }),
-    });
-    let plain: Prepared | undefined;
-    const plainOnce = () => {
-      if (!plain) {
-        plain = prepared(chosen);
-        // Its failure shows through the transfer that sends it, if any.
-        plain.sha256.catch(() => {});
-      }
-      return plain;
-    };
-    // The page shows the checksum of what it sends to its links: the bundle's, or in request
-    // mode the item's.
-    const shown = submitting ? plainOnce() : prepared(bundleSource([chosen]));
-    const { sha256 } = shown;
-    fileRef.current = { ...shown, plain: plainOnce };
+    // Hashed once; every recipient's transfer awaits the same promise, and the page shows it: the
+    // bundle's checksum. A secret's bundle keeps to one CHUNK.
+    const sha256 = hashFile(bundle, controller.signal);
+    fileRef.current = { file: bundle, sha256, ...(secret && { minChunkBytes: MAX_TEXT_BYTES }) };
     setHash({ status: "preparing" });
     sha256.then(
       (digest) => {
@@ -618,7 +606,7 @@ export function SendPage({
       // A refused file replaces nothing: the secret in the box stays the item.
       return false;
     }
-    prepare(fits ? chosen : undefined);
+    prepare(fits && chosen ? [chosen] : undefined);
     setCue(fits && chosen ? { kind: "file", name: chosen.name, size: chosen.size } : null);
     if (fits && chosen) {
       // The next control of this step: Continue, or in request mode, which asks for the name after
@@ -919,7 +907,7 @@ export function SendPage({
     armSound();
     submittedRef.current = true;
     setSubmitted(true);
-    answerRef.current.resolve({ ...payload.plain(), from: fromRef.current });
+    answerRef.current.resolve({ ...payload, from: fromRef.current });
     // A group's page let go of the link once it had the form: it hosts it again, reads the form
     // again on that pairing and sends only if it is unchanged (0108 point 5).
     if (groupRef.current) {
@@ -1407,7 +1395,8 @@ export function SendPage({
               onInput={(event) => {
                 const value = event.currentTarget.value;
                 setTextLength(value.length);
-                prepare(textFile(value), true);
+                const item = textFile(value);
+                prepare(item && [item], true);
               }}
               aria-invalid={tooLong ? "true" : "false"}
               aria-describedby={
