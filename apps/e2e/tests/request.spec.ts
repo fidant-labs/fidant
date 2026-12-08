@@ -31,7 +31,15 @@ import {
 } from "../src/fixtures.ts";
 import { base32Token, type CanaryFile, type SeededRandom } from "../src/leaks/canary.ts";
 import { cliOutputCaptures } from "../src/leaks/captures.ts";
-import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer.ts";
+import {
+  checkDialog,
+  download,
+  makeFile,
+  NUMBER,
+  openSender,
+  sha256Hex,
+  test,
+} from "../src/transfer.ts";
 
 // The Request a file page at /request (decisions 0063, 0074, 0084, 0107 and 0109) and the senders that submit to it:
 // the real CLI, `fidant submit` (FID-645), and the request link's own page, /s/<link ID>, which is
@@ -84,10 +92,15 @@ function makeLabel(leaks: Leaks, canary: SeededRandom, words: string): string {
  * Opens /request, adds one field of `kind` labelled `label`, creates the link and returns it,
  * once the page waits for a sender (decision 0107).
  */
-async function ask(page: Page, kind: "file" | "text", label: string): Promise<string> {
+async function ask(
+  page: Page,
+  kind: "file" | "text",
+  label: string,
+  link: LinkKind = "person",
+): Promise<string> {
   await page.goto("/request");
   await addField(page, kind, label);
-  return createLink(page);
+  return createLink(page, link);
 }
 
 /** Adds a field of `kind` as the `index`th field and labels it. */
@@ -124,11 +137,20 @@ async function addChoice(
   }
 }
 
-/** Clicks step 1's Continue on /request, adds one link, for a group if `group`, clicks step 2's Continue, and returns the link once the page waits for a sender. */
-async function createLink(page: Page, group = false): Promise<string> {
+/** A request link's kind: one person's with the link alone, one person's with a safety number too (decision 0120), or a group's. */
+type LinkKind = "person" | "number" | "group";
+
+/** Clicks step 1's Continue on /request, adds one link of `link`'s kind, clicks step 2's Continue, and returns the link once the page waits for a sender. */
+async function createLink(page: Page, link: LinkKind = "person"): Promise<string> {
+  const group = link === "group";
   await page.getByRole("button", { name: "Continue" }).click();
+  // A one-person link starts on Link; a group link has no verification to pick.
+  await expect(page.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
   if (group) {
     await page.getByRole("radio", { name: "A group" }).check();
+    await expect(page.getByRole("group", { name: "Verification" })).toHaveCount(0);
+  } else if (link === "number") {
+    await page.getByRole("radio", { name: "Safety number" }).check();
   }
   await page.getByRole("button", { name: "Add link" }).click();
   // Step 1's Continue stays on the page, off once the link is made; step 2's is the second.
@@ -151,16 +173,33 @@ const NO_MATCH = "It doesn't match";
 /** A fingerprint of the right length that isn't `actual`. */
 const wrong = (actual: string) => `${actual.slice(0, -1)}${actual.endsWith("A") ? "B" : "A"}`;
 
+/** The safety number in the requester's dialog for `name`, once it shows (decision 0120). */
+async function requesterNumber(page: Page, name: string): Promise<string> {
+  const number = checkDialog(page, name).getByText(NUMBER);
+  await expect(number).toBeVisible({ timeout: 30_000 });
+  return (await number.textContent()) ?? "";
+}
+
+/** A card's safety-number line, by its card key, counted from 0 in the order the links were added. */
+const numberLine = (page: Page, key: number) => page.locator(`[data-status="request-${key}"]`);
+const NUMBER_MATCHED = "You said the safety number matches.";
+const NUMBER_DIFFERS = "The safety numbers differ, so what they send stays held.";
+const NUMBER_UNANSWERED =
+  "Compare the safety number with the sender before you take what they send.";
+
 /** A raw public key, as the job sends it unsealed in its first relay of each attempt. */
 const RAW_KEY = /^[A-Za-z0-9_-]{87}$/;
 
 /** Resolves with the fingerprint the CLI prints on stderr, or rejects if it exits first. */
-function fingerprintOf(cli: Cli): Promise<string> {
+const fingerprintOf = (cli: Cli) => printed(cli, /^Key fingerprint: ([A-Za-z0-9_-]{22})$/m);
+
+/** Resolves with the first group of `line` once the CLI prints it on stderr, or rejects if it exits first. */
+function printed(cli: Cli, line: RegExp): Promise<string> {
   return new Promise((resolve, reject) => {
     let text = "";
     const read = (data: Buffer) => {
       text += data.toString();
-      const found = /^Key fingerprint: ([A-Za-z0-9_-]{22})$/m.exec(text)?.[1];
+      const found = line.exec(text)?.[1];
       if (found) {
         cli.child.stderr?.off("data", read);
         resolve(found);
@@ -296,6 +335,35 @@ test.describe("submitting to a request with the CLI", () => {
     ).toEqual([]);
   });
 
+  test("fidant submit prints the safety number the requester's dialog shows", async ({
+    demo,
+    leaks,
+    canary,
+    recordingProxy,
+  }) => {
+    // fidant submit prints the number after 0.14.0 (decision 0120).
+    needsCliAfter("0.14.0");
+    const file = makeFile(leaks, canary, 30_001);
+    const from = makeName(leaks, canary, "Build");
+    const label = makeLabel(leaks, canary, "Build artifact");
+    const page = await demo.open("recipient");
+    const link = await ask(page, "file", label, "number");
+
+    const proxy = await recordingProxy("cli", { sends: ["host", "relay", "refuse", "path"] });
+    const job = await submit(proxy, link, file, from);
+    const number = await printed(job.cli, /^Safety number: (\d{3} \d{3})$/m);
+    expect(await requesterNumber(page, "Person 1")).toBe(number);
+    const receive = page.getByRole("button", { name: "Receive", exact: true });
+    await expect(receive).toBeDisabled();
+    await page.getByRole("button", { name: "It matches for Person 1" }).click();
+    const bytes = await download(page, file);
+    expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+    const ended = await job.cli.exited;
+    expect(ended.code, ended.stderr).toBe(0);
+    expect(ended.stderr).toContain("Key fingerprint:");
+    expect(ended.stdout, "nothing on stdout").toBe("");
+  });
+
   test("a CLI that stops before the file is taken pins nothing, so the next one is served", async ({
     demo,
     leaks,
@@ -421,7 +489,7 @@ test.describe("submitting to a request with the CLI", () => {
     await page.clock.install();
     await page.goto("/request");
     await addField(page, "file", label);
-    const link = await createLink(page, true);
+    const link = await createLink(page, "group");
     const submissions = page
       .getByRole("list", { name: "Submissions" })
       .getByRole("listitem")
@@ -733,6 +801,67 @@ test("a request link's own page shows a one-text form under its label", async ({
   await expect(delivered(sender, "Request")).toBeVisible();
 });
 
+test("a Safety-number link holds the file until the requester says the numbers match", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Bank statement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label, "number");
+
+  const sender = await openSubmit(demo, link, "sender");
+  await chooseFor(sender, label, file);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const shown = await submittedFingerprint(sender);
+  const row = recipientRow(sender, "Request");
+  await expect(row.getByText("Safety number:")).toBeVisible();
+  await expect(row.getByText("They should see the same number on their screen.")).toBeVisible();
+  const theirs = (await row.getByText(NUMBER).textContent()) ?? "";
+
+  // The requester's dialog shows the same number, and the file stays held while it asks.
+  const dialog = checkDialog(page, "Person 1");
+  expect(await requesterNumber(page, "Person 1")).toBe(theirs);
+  const receive = page.getByRole("button", { name: "Receive", exact: true });
+  await expect(receive).toBeDisabled();
+
+  // It differs: held, the card says so and offers the number again.
+  await dialog.getByRole("button", { name: "It differs for Person 1" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(numberLine(page, 0)).toContainText(NUMBER_DIFFERS);
+  await expect(receive).toBeDisabled();
+  const compare = page.getByRole("button", { name: "Compare number for Person 1" });
+
+  // Not now, and Escape, put it off: still held, and Compare number asks again.
+  await compare.click();
+  await dialog.getByRole("button", { name: "Not now" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(numberLine(page, 0)).toHaveText(NUMBER_UNANSWERED);
+  await expect(receive).toBeDisabled();
+  await compare.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(receive).toBeDisabled();
+  await compare.click();
+
+  // It matches lets the file through, unless a pasted fingerprint is wrong.
+  expect(await requesterNumber(page, "Person 1")).toBe(theirs);
+  await dialog.getByRole("button", { name: "It matches for Person 1" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(numberLine(page, 0)).toHaveText(NUMBER_MATCHED);
+  await expect(numberLine(page, 0)).toBeFocused();
+  await expect(compare).toHaveCount(0);
+  await expect(receive).toBeEnabled();
+  await fingerprint(page).fill(wrong(shown));
+  await expect(receive).toBeDisabled();
+  await fingerprint(page).fill("");
+  const bytes = await download(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await expect(delivered(sender, "Request")).toBeVisible();
+});
+
 test("Remove drops a waiting request link, and the other one still receives", async ({
   demo,
   leaks,
@@ -912,6 +1041,82 @@ test("two links of each kind on one form wait and receive apart", async ({
       .click();
   }
   await expect(again).toBeVisible();
+});
+
+test("two Safety-number links ask one at a time, and a Link link asks nothing", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "API key");
+  const texts = ["A", "B", "C"].map((who) => {
+    const text = base32Token(canary.fork(`text ${who}`), 40);
+    leaks.watchContent(`text ${who}`, text);
+    return text;
+  });
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "text", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add link" });
+  const numbered = page.getByRole("radio", { name: "Safety number" });
+  await numbered.check();
+  await add.click();
+  // The toggle keeps its value between adds, and each card keeps its own kind.
+  await expect(numbered).toBeChecked();
+  await add.click();
+  await page.getByRole("radio", { name: "Link", exact: true }).check();
+  await add.click();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  const names = ["Person 1", "Person 2", "Person 3"];
+  const card = (name: string) => page.getByRole("listitem", { name, exact: true });
+  const links: string[] = [];
+  for (const name of names) {
+    const shown = page.getByRole("status", { name: `Request link for ${name}` });
+    await expect(shown).toHaveText(/\/s\//);
+    links.push((await shown.textContent()) ?? "");
+  }
+
+  // A and B submit to the two Safety-number links; the dialog stays on A's until it is answered.
+  const senders: Page[] = [];
+  const numbers: string[] = [];
+  for (const [i, who] of ["sender", "sender-b"].entries()) {
+    const sender = await openSubmit(demo, links[i] ?? "", who);
+    await sender.getByLabel(label).fill(texts[i] ?? "");
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    const number = recipientRow(sender, "Request").getByText(NUMBER);
+    await expect(number).toBeVisible();
+    senders.push(sender);
+    numbers.push((await number.textContent()) ?? "");
+  }
+  expect(await requesterNumber(page, "Person 1")).toBe(numbers[0]);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(checkDialog(page, "Person 2")).toHaveCount(0);
+  await page.getByRole("button", { name: "It matches for Person 1" }).click();
+  expect(await requesterNumber(page, "Person 2")).toBe(numbers[1]);
+  await page.getByRole("button", { name: "It matches for Person 2" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  for (const [i, sender] of senders.entries()) {
+    const own = card(names[i] ?? "");
+    await own.getByRole("button", { name: "Receive", exact: true }).click();
+    const secret = own.getByRole("region", { name: "The secret", exact: true });
+    await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(texts[i]);
+    await expect(delivered(sender, "Request")).toBeVisible();
+  }
+
+  // C submits to the Link link: no number on either side, and nothing held.
+  const c = await openSubmit(demo, links[2] ?? "", "sender-c");
+  await c.getByLabel(label).fill(texts[2] ?? "");
+  await c.getByRole("button", { name: "Submit", exact: true }).click();
+  await submittedFingerprint(c);
+  await expect(recipientRow(c, "Request").getByText("Safety number:")).toHaveCount(0);
+  const own = card("Person 3");
+  await expect(own.getByRole("heading", { name: label })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(numberLine(page, 2)).toHaveCount(0);
+  await own.getByRole("button", { name: "Receive", exact: true }).click();
+  const secret = own.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(texts[2]);
 });
 
 test("a sender connecting to one request link leaves focus where the requester put it", async ({
@@ -1340,7 +1545,7 @@ test("a group request's submission lists a choice's label and picks", async ({
   await page.clock.install();
   await page.goto("/request");
   await addChoice(page, label, [soup, salad], { several: true });
-  const link = await createLink(page, true);
+  const link = await createLink(page, "group");
 
   const sender = await openSubmit(demo, link, "sender", (p) => p.clock.install());
   const picks = sender.getByRole("group", { name: label });
@@ -1488,7 +1693,7 @@ test("two senders submit to one group request in turn", async ({
   await page.clock.install();
   await page.goto("/request");
   await addField(page, "text", label);
-  const link = await createLink(page, true);
+  const link = await createLink(page, "group");
   const submissions = page
     .getByRole("list", { name: "Submissions" })
     .getByRole("listitem")
