@@ -25,12 +25,7 @@ import {
   MAX_FROM_LENGTH,
   metaFits,
 } from "@fidant/transfer/frames";
-import {
-  joinRequest,
-  parseRequestLink,
-  type RequestLink,
-  type RequestTarget,
-} from "@fidant/transfer/request";
+import { joinRequest, parseRequestLink, type RequestTarget } from "@fidant/transfer/request";
 import { type FileSource, hashFile, type SendPayload } from "@fidant/transfer/send-file";
 import {
   ALL_CAPABILITIES,
@@ -39,7 +34,6 @@ import {
   type SenderEvent,
 } from "@fidant/transfer/sender-controller";
 import {
-  findRecipient,
   initialSenderState,
   SENDER_OUTDATED,
   type SenderAction,
@@ -107,7 +101,6 @@ type Cue =
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
-type RequestError = keyof Messages["send"]["submit"]["error"] | "";
 
 /** Request mode's answer to the form: Submit resolves it, and every attempt awaits it. */
 const answer = () => Promise.withResolvers<SendPayload>();
@@ -240,7 +233,6 @@ export function SendPage({
   const [traces, addTrace] = useReducer(recordAt, "sender", createTraceLog);
   const trace = (event: TraceEvent) => addTrace({ event, at: Date.now() });
   const [nameError, setNameError] = useState<ErrorOf<"nameError">>("");
-  const [requestError, setRequestError] = useState<RequestError>("");
   // Each answered request's key fingerprint, by link ID: shown on its card for the requester to compare.
   const [fingerprints, setFingerprints] = useState<Readonly<Record<string, string>>>({});
   const [mail, setMail] = useState(false);
@@ -287,12 +279,12 @@ export function SendPage({
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
   // What a send sends: a bundle of its items to a link, the plain item to a request (0111).
-  // `plain`, there only for a send of one item, makes and hashes that item once, when first asked.
-  const fileRef = useRef<(Prepared & { plain?: () => Prepared }) | undefined>(undefined);
+  const fileRef = useRef<Prepared | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   // None while a dev preview is set: the page then connects to nothing.
   const controllerRef = useRef<SenderController | undefined>(undefined);
-  const targetsRef = useRef(new Map<string, Promise<RequestTarget>>());
+  // Request mode's job key pair, made once for its request link.
+  const targetRef = useRef<Promise<RequestTarget> | undefined>(undefined);
   // Read when a notification or an alert fires, so a language switch mid-transfer applies to it.
   const tRef = useRef(t);
   tRef.current = t;
@@ -436,20 +428,9 @@ export function SendPage({
       }),
       origin: location.origin,
       payload: () => fileRef.current && { ...fileRef.current, from: fromRef.current },
-      // A request's form (decision 0107). The page's own request waits for Submit; a pasted one
-      // goes only to a one-to-one, one-field form of this page's kind, and is removed otherwise.
+      // The page's own request's form (decision 0107), which waits for Submit. Only request mode
+      // adds a link with a request, so only it gets one.
       onForm: async (linkId, fields, _signal, group) => {
-        if (!submitting) {
-          const only = singleField(fields);
-          const plain = fileRef.current?.plain;
-          if (plain && only && !group && (only.kind === "text") === textRef.current) {
-            return { ...plain(), from: fromRef.current };
-          }
-          controllerRef.current?.remove(linkId);
-          // A group's request is answered on its own page, which lets go of the link (0108 point 5).
-          setRequestError(group ? "group" : "otherKind");
-          throw new Error("the request asks for something else");
-        }
         const shown = formRef.current;
         if (shown && (!sameFields(shown, fields) || group !== groupRef.current)) {
           // Never the new form under the old input: the page stops hosting and says to reload.
@@ -588,23 +569,9 @@ export function SendPage({
       sha256: hashFile(file, controller.signal),
       ...(secret && { minChunkBytes: MAX_TEXT_BYTES }),
     });
-    const only = items.length === 1 ? items[0] : undefined;
-    let plain: Prepared | undefined;
-    const plainOnce = only
-      ? () => {
-          if (!plain) {
-            plain = prepared(only);
-            // Its failure shows through the transfer that sends it, if any.
-            plain.sha256.catch(() => {});
-          }
-          return plain;
-        }
-      : undefined;
-    // The page shows the checksum of what it sends to its links: the bundle's, or in request
-    // mode the item's.
-    const shown = submitting && plainOnce ? plainOnce() : prepared(chosen);
-    const { sha256 } = shown;
-    fileRef.current = { ...shown, ...(plainOnce && { plain: plainOnce }) };
+    // The page shows the checksum of what it sends: the bundle's, or in request mode the item's.
+    fileRef.current = prepared(chosen);
+    const { sha256 } = fileRef.current;
     setHash({ status: "preparing" });
     sha256.then(
       (digest) => {
@@ -897,97 +864,26 @@ export function SendPage({
     }
   };
 
-  // Submits to a request link (decision 0063): the request's own link, with this page's job key sent
-  // first on each new attempt. Its fingerprint is the check, so it has no safety number. Returns what
-  // went wrong, "from" when the name field holds the problem, or "" once the request is listed.
-  const submitTo = async (request: RequestLink): Promise<RequestError | "from"> => {
-    if (findRecipient(senderRef.current, request.linkId)) {
-      return "taken";
-    }
-    // Request mode hosts before the name is typed: its Submit reads the name.
-    if (!submitting && senderRef.current.recipients.length === 0 && !lockFrom()) {
-      return "from";
-    }
-    // One job key pair per request link and public key (the secret derives from both): the
-    // requester's page pins the first key it sees, so a Remove and a new Submit offer the same one
-    // (request.ts: once per job). Concurrent submits share the promise.
-    const cacheKey = `${request.linkId}#${request.publicKey}`;
-    let pending = targetsRef.current.get(cacheKey);
-    if (!pending) {
-      pending = joinRequest(request);
-      targetsRef.current.set(cacheKey, pending);
-    }
-    let target: RequestTarget;
-    try {
-      target = await pending;
-    } catch {
-      // The key isn't a point on the curve. The rejected promise stays: the same key fails again.
-      return "invalid";
-    }
-    // A submit that ran while the key pair was made took the request, with this same key.
-    if (findRecipient(controllerRef.current?.state() ?? senderRef.current, request.linkId)) {
-      return "taken";
-    }
-    const listed = senderRef.current.recipients;
-    const names = new Set(listed.map((r) => r.name));
-    let n = 1;
-    while (names.has(t.send.submit.name(n))) {
-      n += 1;
-    }
-    const { linkId } = target.link;
-    const controller = controllerRef.current;
-    controller?.add(submitting ? t.submit.cardName : t.send.submit.name(n), {
-      request: target,
-    });
-    // Refused if the list filled up, or took the same request, while the key pair was made. The
-    // recipient that holds this target's key is the one the page sends, so only it gets a fingerprint.
-    if (!controller || findRecipient(controller.state(), linkId)?.jobKey !== target.jobKey) {
-      return "taken";
-    }
-    setFingerprints((all) => ({ ...all, [linkId]: target.fingerprint }));
-    // Request mode hosts on open: its Submit announces the step instead.
-    if (listed.length === 0 && !submitting) {
-      setCue({ kind: "links" });
-    }
-    return "";
-  };
-
-  // The send page's field: a pasted request link.
-  const onSubmitRequest = async (event: Event) => {
-    event.preventDefault();
-    dropHandoff();
-    armSound();
-    const form = event.currentTarget as HTMLFormElement;
-    const input = form.elements.namedItem("request") as HTMLInputElement | null;
-    const pasted = parseRequestLink(input?.value ?? "");
-    const problem = !pasted
-      ? "invalid"
-      : pasted.origin !== location.origin
-        ? "origin"
-        : await submitTo(pasted);
-    if (problem === "from") {
-      setRequestError("");
-      return;
-    }
-    setRequestError(problem);
-    if (!problem) {
-      form.reset();
-    }
-    input?.focus();
-  };
-
   // Request mode hosts the page's own request link as soon as the page opens, so the requester's
-  // page can send its form (decision 0107). After the effect that makes the controller.
+  // page can send its form (decision 0107). After the effect that makes the controller. Submits to
+  // a request link (decision 0063): the request's own link, with this page's job key sent first on
+  // each new attempt. Its fingerprint is the check, so it has no safety number.
   const hostHere = async () => {
     if (!requestLink) {
       return;
     }
-    const problem = await submitTo(requestLink);
-    if (problem === "invalid") {
+    // One job key pair for the page's request link: the requester's page pins the first key it
+    // sees, so a Remove and a new Submit offer the same one (request.ts: once per job).
+    targetRef.current ??= joinRequest(requestLink);
+    // Undefined when the key isn't a point on the curve.
+    const target = await targetRef.current.catch(() => undefined);
+    if (!target) {
       void controllerRef.current?.close();
       setBroken(true);
-    } else if (problem !== "from") {
-      setRequestError(problem);
+      return;
+    }
+    if (controllerRef.current?.add(t.submit.cardName, { request: target })) {
+      setFingerprints((all) => ({ ...all, [target.link.linkId]: target.fingerprint }));
     }
   };
   useEffect(() => {
@@ -998,14 +894,14 @@ export function SendPage({
 
   // Request mode's Submit, in step 1: hands what was filled in to the waiting form, then on to its card.
   const onSubmitHere = () => {
-    const plain = fileRef.current?.plain;
-    if (!plain || !lockFrom()) {
+    const payload = fileRef.current;
+    if (!payload || !lockFrom()) {
       return;
     }
     armSound();
     submittedRef.current = true;
     setSubmitted(true);
-    answerRef.current.resolve({ ...plain(), from: fromRef.current });
+    answerRef.current.resolve({ ...payload, from: fromRef.current });
     // A group's page let go of the link once it had the form: it hosts it again, reads the form
     // again on that pairing and sends only if it is unchanged (0108 point 5).
     if (groupRef.current) {
@@ -1614,21 +1510,9 @@ export function SendPage({
             (submitting && ((!asked && !several) || formChanged || (text && textLength === 0)))
           }
           onClick={submitting ? onSubmitHere : goToRecipients}
-          aria-describedby={submitting && requestError ? id("request-error") : undefined}
         >
           {submitting ? t.submit.submit : t.send.continue}
         </Button>
-        {submitting && (
-          <p
-            id={id("request-error")}
-            // aria-live, not role="alert": the paragraph is always rendered, and an empty alert
-            // still counts as one.
-            aria-live="assertive"
-            class={requestError ? `mt-2 ${fieldError}` : "sr-only"}
-          >
-            {requestError && t.send.submit.error[requestError]}
-          </p>
-        )}
         {(file || text) && (
           // One line that is always there: the file's status, then the lock's hint. Both share a
           // grid cell and the hidden one keeps its space, so neither moves the page (see SwapLabel).
@@ -1818,43 +1702,6 @@ export function SendPage({
             <p id={id("recipient-hint")} class={hint}>
               {recipientHint}
             </p>
-          )}
-          {!forChat && (
-            <form class={`mt-6 ${formRows}`} onSubmit={onSubmitRequest} noValidate>
-              <div class={`basis-full ${field}`}>
-                <Label htmlFor={id("request-link")}>{t.send.submit.label}</Label>
-                <Input
-                  id={id("request-link")}
-                  name="request"
-                  type="url"
-                  autoComplete="off"
-                  spellcheck={false}
-                  disabled={!file || full}
-                  onInput={() => setRequestError("")}
-                  aria-invalid={requestError ? "true" : "false"}
-                  aria-describedby={
-                    requestError
-                      ? `${id("request-error")} ${id("request-hint")}`
-                      : id("request-hint")
-                  }
-                />
-                <p
-                  id={id("request-error")}
-                  aria-live="assertive"
-                  class={requestError ? fieldError : "sr-only"}
-                >
-                  {requestError && t.send.submit.error[requestError]}
-                </p>
-                <p id={id("request-hint")} class={`m-0 ${hint}`}>
-                  {t.send.submit.hint(text ? "secret" : "file")}
-                </p>
-              </div>
-              <div class="flex basis-full flex-wrap gap-2">
-                <Button type="submit" variant="outline" disabled={!file || full}>
-                  {t.send.submit.submit}
-                </Button>
-              </div>
-            </form>
           )}
           <details class="mt-6 text-[0.9rem]">
             <summary class="cursor-pointer text-muted-foreground">

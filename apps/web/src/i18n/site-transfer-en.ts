@@ -316,24 +316,10 @@ export const transfer = {
       missing: "Enter a name.",
       taken: "That name is already on the list.",
     },
-    /** Submitting to a request link from someone's Request a file page (decision 0063). */
+    /** The submit page's card for the request it answers (decisions 0063, 0105, 0113). */
     submit: {
-      label: "Submit to a request link",
-      hint: (kind: Kind) =>
-        `Did someone ask you for a file with a request link? Paste it here, and ${items[kind].the} goes straight to their page. There is no link for you to pass on.`,
-      submit: "Submit",
-      name: (n: number) => `Request ${n}`,
       fingerprint: "Key fingerprint:",
       fingerprintHint: "If they want to check that it's you, give them this.",
-      error: {
-        invalid:
-          "That isn't a request link. Copy the whole link from the Request a file page, including the part after #.",
-        origin:
-          "That request link is for another Fidant site. Submit to it on the site that made it.",
-        taken: "That request is already on the list.",
-        otherKind: "This request asks for something else: open its link.",
-        group: "This is a group request: answer it through its own link.",
-      },
     },
     emailChoice: "Email the link for me (less private)",
     emailMore: "What emailing a link means",
