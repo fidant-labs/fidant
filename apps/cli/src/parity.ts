@@ -58,7 +58,7 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-782",
-    why: "fidant submit can't answer a request form with a choice field, and fidant request can't ask for one; the submit page picks one option or several, and the request page lets its user add choice fields (0114).",
+    why: "fidant submit can't answer a request form with a choice field, and fidant request can't ask for one; the submit page picks one option or several, and the request page lets its user add choice fields (0115).",
   },
   {
     issue: "FID-771",

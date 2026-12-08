@@ -128,7 +128,7 @@ export function certificateProblem(error: unknown): "browser" | "connect" {
 }
 
 /**
- * Whether every choice field's answer is one its field allows (0114), with `blobs` the answers in
+ * Whether every choice field's answer is one its field allows (0115), with `blobs` the answers in
  * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
  */
 export async function answersChoices(

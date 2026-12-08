@@ -5,14 +5,14 @@
 // JSON's byte length as a u16 big-endian, the UTF-8 JSON
 // {"group": boolean, "fields": [[kind, label], ...]}, then zeros, so frame sizes
 // show nothing of the labels, their number or the kind of request. A choice
-// field is ["choice", label, multi, [option, ...]] (0114). A group request
+// field is ["choice", label, multi, [option, ...]] (0115). A group request
 // (docs/decisions/0108-group-requests.md) takes no file fields.
 
 import { FORM_PADDED_BYTES, hasForbiddenCharacters, padJson, unpadJson } from "./frames.ts";
 
 const FIELD_KINDS = ["file", "text", "choice"] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
-/** A choice field's answer is a text: the picked options, one per line, in the field's order (0114). */
+/** A choice field's answer is a text: the picked options, one per line, in the field's order (0115). */
 export type Field =
   | { kind: "file" | "text"; label: string }
   | { kind: "choice"; label: string; multi: boolean; options: string[] };
@@ -167,7 +167,7 @@ export function sameFields(a: readonly Field[], b: readonly Field[]): boolean {
 
 /**
  * Whether `text` answers a choice field: its options, one per line, each at most once and in the
- * field's order, exactly one line for a single pick and at least one for several (0114).
+ * field's order, exactly one line for a single pick and at least one for several (0115).
  */
 export function isChoiceAnswer(field: Field & { kind: "choice" }, text: string): boolean {
   const picks = text.split("\n").map((line) => field.options.indexOf(line));

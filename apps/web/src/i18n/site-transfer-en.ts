@@ -758,7 +758,7 @@ export const transfer = {
       remove: (n: number) => `Remove, field ${n}`,
       moveUp: (n: number) => `Move up, field ${n}`,
       moveDown: (n: number) => `Move down, field ${n}`,
-      /** A choice field (decision 0114): its checkbox, its options' inputs and their buttons, with the option's place. */
+      /** A choice field (decision 0115): its checkbox, its options' inputs and their buttons, with the option's place. */
       several: "Let them pick several",
       options: "Options",
       option: (n: number) => `Option ${n}`,
@@ -807,7 +807,7 @@ export const transfer = {
     waiting: "Waiting for the requester's page…",
     outdated: "This request needs a newer version of this page. Reload the page to fill it in.",
     tooBig: "Together these are too big to send. Fidant sends up to 4 PiB.",
-    /** Under a choice field's legend when it takes several picks (decision 0114). */
+    /** Under a choice field's legend when it takes several picks (decision 0115). */
     pickSeveral: "Pick one or more.",
     formChanged:
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",

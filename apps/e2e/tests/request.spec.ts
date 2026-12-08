@@ -48,7 +48,7 @@ import { download, makeFile, openSender, sha256Hex, test } from "../src/transfer
 // them. That is 0071's "Key capture" gap, which FID-645 accepts (decision 0063).
 // The file, the text, a choice's picks and the sender's typed name are watched as canaries, and so
 // is each field's label and each choice's options, the requester's own text (class M, decisions 0107
-// and 0114), which travels only inside the encrypted FORM frame. The public keys and the fingerprint are not secret (0071).
+// and 0115), which travels only inside the encrypted FORM frame. The public keys and the fingerprint are not secret (0071).
 
 type Message = Record<string, unknown> & { t: string };
 
@@ -102,7 +102,7 @@ async function addField(
 
 /**
  * Adds a choice field as the `index`th field, labelled `label`, with `options` in order, which the
- * sender may pick several of if `several` (decision 0114). A new choice starts with two options.
+ * sender may pick several of if `several` (decision 0115). A new choice starts with two options.
  */
 async function addChoice(
   page: Page,
@@ -378,7 +378,7 @@ test.describe("submitting to a request with the CLI", () => {
     recordingProxy,
   }) => {
     // fidant submit says a choice needs a browser after 0.10.0, the newest release that calls the
-    // form outdated (decision 0114).
+    // form outdated (decision 0115).
     needsCliAfter("0.12.0");
     const file = makeFile(leaks, canary, 28);
     const from = makeName(leaks, canary, "Build");

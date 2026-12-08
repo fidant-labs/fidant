@@ -1,4 +1,4 @@
-// Why step 1's fields can't make a request yet (decisions 0107, 0108 and 0114), or "" when they can.
+// Why step 1's fields can't make a request yet (decisions 0107, 0108 and 0115), or "" when they can.
 
 import { type Field, formFits, isLabel } from "@fidant/transfer/form";
 

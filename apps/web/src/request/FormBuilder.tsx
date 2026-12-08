@@ -1,6 +1,6 @@
 // Step 1 of the Request a file page (decision 0107): the form the request asks for, made of labelled
 // fields. Three large + buttons add a File, a Text or a Choice field; each needs a label and can be
-// removed. A choice field (decision 0114) has a list of options, one input each, which Add option
+// removed. A choice field (decision 0115) has a list of options, one input each, which Add option
 // grows and each option's buttons move or remove, and a checkbox that lets the sender pick several.
 // The page gets the fields, in the order shown, and why they can't go yet; its step 2 picks who
 // submits for each link, One person or A group (decision 0108), and its first Add link locks the
