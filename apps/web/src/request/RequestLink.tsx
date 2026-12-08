@@ -39,7 +39,7 @@ import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { TransferStatus } from "../lib/favicon.ts";
 import { ReceivePage, type ReceiveRequest, type Submission } from "../receive/ReceivePage.tsx";
-import { field, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
+import { field, Icon, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
 import type { RequestPreview } from "./RequestPage.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
@@ -234,7 +234,7 @@ export function RequestLink({
         <CardContent className="flex flex-col">
           {/* The kind as an icon; screen readers get its text after the name. */}
           <div class="flex items-center gap-2">
-            <KindIcon group={group} />
+            <Icon name={group ? "users" : "user"} class="size-5 text-muted-foreground" />
             <p
               ref={nameRef}
               id={`${id}-name`}
@@ -408,36 +408,5 @@ export function RequestLink({
         </CardContent>
       </Card>
     </li>
-  );
-}
-
-/** Lucide's user and users icons: one person or a group. Decorative: the card says the kind in text. */
-function KindIcon({ group }: { group: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      focusable="false"
-      class="size-5 shrink-0 text-muted-foreground"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      {group ? (
-        <>
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-        </>
-      ) : (
-        <>
-          <circle cx="12" cy="8" r="5" />
-          <path d="M20 21a8 8 0 0 0-16 0" />
-        </>
-      )}
-    </svg>
   );
 }
