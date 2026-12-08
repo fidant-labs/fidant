@@ -792,6 +792,9 @@ export const transfer = {
       who: "Who submits",
       whoOne: "One person",
       whoGroup: "A group",
+      /** Under the Verification toggle while Safety number is chosen (decision 0120). */
+      numberHint:
+        "With a safety number, you compare 6 digits with the sender by phone or in person before you take what they send, so you know who it came from.",
       groupNote:
         "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request has no key fingerprint to check. It takes up to 32 MiB of files from each submission and keeps them only in this tab: nothing reaches your disk until you press Download, and removing the link frees them.",
       /** Add link is off while this many links wait (decision 0112). */

@@ -67,6 +67,7 @@ export function RequestLink({
   linkKey,
   name,
   group,
+  check,
   fields,
   shown,
   preview,
@@ -79,6 +80,8 @@ export function RequestLink({
   /** The link's name, only ever on this page. */
   name: string;
   group: boolean;
+  /** A one-person link that asks for the safety number (decision 0120). */
+  check: boolean;
   /** The form's fields, which travel only over the channel, never in the link. */
   fields: Field[];
   /** False while another page is showing and this one is kept hidden. */
@@ -172,6 +175,7 @@ export function RequestLink({
         }
       : {
           ...base,
+          number: check,
           accept: (key) => takesSender(pinned.current, key),
           onSenderKey: setSenderKey,
           pin(key) {
@@ -182,7 +186,7 @@ export function RequestLink({
             setSenderKey(undefined);
           },
         };
-  }, [made, group, fields]);
+  }, [made, group, check, fields]);
 
   useEffect(() => {
     if (senderKey === undefined || preview) {
@@ -253,6 +257,12 @@ export function RequestLink({
               {name}
             </p>
             <span class="sr-only">{group ? a.form.whoGroup : a.form.whoOne}</span>
+            {check && (
+              <span class="text-[0.85rem] whitespace-nowrap text-muted-foreground">
+                <span aria-hidden="true">· </span>
+                {t.send.linkKind.check}
+              </span>
+            )}
           </div>
           {!done && (
             // Text, not a link: following it would leave this page and end the request.

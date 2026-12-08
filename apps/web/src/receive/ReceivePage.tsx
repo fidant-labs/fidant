@@ -510,6 +510,8 @@ type OneToOneRequest = {
   pin(key: string): void;
   /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
   unpin(): void;
+  /** FORM asks the sender to show the connection's safety number (decision 0120). */
+  number?: boolean;
   onSubmission?: undefined;
 };
 
@@ -1492,6 +1494,7 @@ export function ReceivePage({
         ...(confirm && { confirm }),
         ...(resumable && { resumable }),
         ...(request && { fields: request.fields, group }),
+        ...(oneToOne?.number && { number: true }),
         // Checked before RECEIPT, so a sender never hears "delivered" for a bundle the page refuses,
         // for a group's submission the page couldn't list, or for a pick its choice field doesn't offer.
         ...(request &&

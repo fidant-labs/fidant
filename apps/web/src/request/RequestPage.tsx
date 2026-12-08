@@ -6,6 +6,8 @@
 //   who submits and a name that never leaves the page (Person n or Group n when left empty, the
 //   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
 //   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
+//   A one-person link also picks its verification, Link or Safety number (decision 0120), which
+//   keeps its value between adds; each card keeps the kind it was added with.
 //   At most MAX_REQUEST_LINKS links wait at once; a done one no longer counts.
 //   Each request lives only in this tab's memory, so closing or reloading the tab ends it, and the
 //   page asks before the tab goes while any link is not done: unused, or a group's still
@@ -17,7 +19,7 @@
 import type { Field } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button } from "#components/ui/button";
+import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -63,8 +65,12 @@ export type RequestPreview = ReceivePreview & {
  */
 export const MAX_REQUEST_LINKS = 8;
 
-/** A request link on the page: its card's key, its name and who submits. */
-type Link = { key: number; name: string; group: boolean };
+/** A one-person link's verification (decision 0120): the link alone, or a safety number too. */
+const VERIFY_KINDS = ["plain", "check"] as const;
+type VerifyKind = (typeof VERIFY_KINDS)[number];
+
+/** A request link on the page: its card's key, its name, who submits, and whether it asks for a safety number. */
+type Link = { key: number; name: string; group: boolean; check: boolean };
 
 export function RequestPage({
   onStatus,
@@ -93,6 +99,8 @@ export function RequestPage({
   const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
   const [continued, setContinued] = useState(false);
   const [pick, setPick] = useState(false);
+  // A one-person link's verification, kept between adds; a group link has none (decision 0120).
+  const [verify, setVerify] = useState<VerifyKind>("plain");
   // The next link's name, only ever on this page; left empty, it is the placeholder: the next
   // Person n or Group n, counted per kind over this tab's links, skipping names in use.
   const [name, setName] = useState("");
@@ -147,6 +155,7 @@ export function RequestPage({
             key: i,
             name: a.form.defaultName(group, i + 1),
             group,
+            check: false,
           })),
     );
   }, [preview]);
@@ -172,7 +181,10 @@ export function RequestPage({
     madeCount.current[pick ? "group" : "person"] = n;
     setNameError("");
     setForm(form ?? draft.fields);
-    setLinks((list) => [...list, { key: nextKey.current++, name: named, group: pick }]);
+    setLinks((list) => [
+      ...list,
+      { key: nextKey.current++, name: named, group: pick, check: !pick && verify === "check" },
+    ]);
     setName("");
     // Focus stays for the next name, as on the send page, unless this link reaches the cap, which
     // turns the name off: then it moves to step 2's Continue, on since a link exists.
@@ -221,6 +233,7 @@ export function RequestPage({
     setForm(undefined);
     setContinued(false);
     setPick(false);
+    setVerify("plain");
     setName("");
     setNameError("");
     setLinks([]);
@@ -321,6 +334,39 @@ export function RequestPage({
               </div>
             </fieldset>
             {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
+            {/* The send page's toggle (decision 0034), for a one-person link only (decision 0120). */}
+            {!pick && (
+              <fieldset class="m-0 mt-6 flex flex-col gap-2 border-0 p-0" disabled={full}>
+                <legend class="mb-2 p-0 text-sm font-medium">{t.send.linkKind.label}</legend>
+                {/* Native radios, so arrows move the choice; each lies unseen over its label, which wears the look of a toggle. */}
+                <div class="flex w-fit max-w-full gap-0.5 rounded-xl border border-border p-0.5">
+                  {VERIFY_KINDS.map((kind) => (
+                    <label
+                      key={kind}
+                      class={`${buttonVariants({ variant: verify === kind ? "secondary" : "ghost", size: "sm" })} relative has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50`}
+                    >
+                      <input
+                        type="radio"
+                        name={`${id}-verify`}
+                        value={kind}
+                        class="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                        checked={verify === kind}
+                        onChange={() => setVerify(kind)}
+                        aria-describedby={
+                          kind === "check" && verify === "check" ? `${id}-number-hint` : undefined
+                        }
+                      />
+                      {t.send.linkKind[kind]}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {!pick && verify === "check" && (
+              <p id={`${id}-number-hint`} class={`mt-2 mb-0 ${caption}`}>
+                {a.form.numberHint}
+              </p>
+            )}
             <div class={`mt-6 ${field}`}>
               <Label htmlFor={`${id}-name`}>
                 {a.form.name}{" "}
@@ -390,6 +436,7 @@ export function RequestPage({
                 linkKey={link.key}
                 name={link.name}
                 group={link.group}
+                check={link.check}
                 fields={form}
                 shown={shown}
                 preview={preview}
