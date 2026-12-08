@@ -979,6 +979,15 @@ test("fidant submit --secret fills a one-text form", async (t) => {
   assertNoSecret(run.err.text);
 });
 
+test("fidant submit --secret fills a group form of one text field like any other", async (t) => {
+  const run = await submitting(t, { text: SECRET }, true);
+  await offerForm(run, encodeFields([{ kind: "text", label: "Lunch order" }], true));
+  assert.equal(await run.code, EXIT.declined);
+  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Lunch order\n"));
+  assert.doesNotMatch(run.err.text, /Nothing was sent/);
+  assertNoSecret(run.err.text);
+});
+
 for (const [input, field, said] of [
   [
     undefined,
@@ -1003,7 +1012,10 @@ for (const [input, field, said] of [
 
 test("fidant submit says to upgrade for a field kind it doesn't know", async (t) => {
   const run = await submitting(t);
-  const form = padJson([["choice", "Colour", ["red"]]], FORM_PADDED_BYTES);
+  const form = padJson(
+    { group: false, fields: [["choice", "Colour", ["red"]]] },
+    FORM_PADDED_BYTES,
+  );
   assert.ok(form);
   await offerForm(run, form);
   assert.equal(await run.code, EXIT.failed);
@@ -1045,15 +1057,13 @@ test("fidant submit sends nothing more when a later attempt brings another form"
 
 test("fidant submit says it can't fill a request that asks for two fields and exits 21", async (t) => {
   const run = await submitting(t);
-  const form = padJson(
-    [
-      ["file", "Contract"],
-      ["text", "Code"],
-    ],
-    FORM_PADDED_BYTES,
+  await offerForm(
+    run,
+    encodeFields([
+      { kind: "file", label: "Contract" },
+      { kind: "text", label: "Code" },
+    ]),
   );
-  assert.ok(form);
-  await offerForm(run, form);
   assert.equal(await run.code, EXIT.failed);
   assert.match(run.err.text, /This request asks for 2 fields \(file, text\)/);
   assert.match(

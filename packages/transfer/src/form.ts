@@ -2,8 +2,10 @@
 // submitter in the FORM frame (docs/decisions/0107-request-forms.md).
 //
 // FORM body: exactly FORM_PADDED_BYTES bytes, META's layout (padJson): the
-// JSON's byte length as a u16 big-endian, the UTF-8 JSON [[kind, label], ...],
-// then zeros, so frame sizes show nothing of the labels or their number.
+// JSON's byte length as a u16 big-endian, the UTF-8 JSON
+// {"group": boolean, "fields": [[kind, label], ...]}, then zeros, so frame sizes
+// show nothing of the labels, their number or the kind of request. A group
+// request (docs/decisions/0108-group-requests.md) takes text fields only.
 
 import { FORM_PADDED_BYTES, hasForbiddenCharacters, padJson, unpadJson } from "./frames.ts";
 
@@ -48,15 +50,15 @@ function validFields(fields: readonly Field[]): boolean {
   );
 }
 
-/** Encodes a FORM body. Throws if a field is invalid or the form doesn't fit. */
-export function encodeFields(fields: readonly Field[]): Uint8Array<ArrayBuffer> {
-  if (!validFields(fields)) {
+/** A decoded FORM: the fields, and whether anyone with the link may submit, as often as they like (0108). */
+export type Form = { fields: Field[]; group: boolean };
+
+/** Encodes a FORM body. Throws if a field is invalid, a group asks for a file, or the form doesn't fit. */
+export function encodeFields(fields: readonly Field[], group = false): Uint8Array<ArrayBuffer> {
+  if (!validFields(fields) || (group && fields.some((f) => f.kind !== "text"))) {
     throw new Error("invalid form");
   }
-  const body = padJson(
-    fields.map((f) => [f.kind, f.label]),
-    FORM_PADDED_BYTES,
-  );
+  const body = padJson({ group, fields: fields.map((f) => [f.kind, f.label]) }, FORM_PADDED_BYTES);
   if (!body) {
     throw new Error("form does not fit in the FORM frame");
   }
@@ -70,9 +72,14 @@ export function encodeFields(fields: readonly Field[]): Uint8Array<ArrayBuffer> 
  * else malformed. It doesn't cap the count: a newer page may ask for more fields than
  * MAX_FIELDS, and the caller says it can't fill them (0107).
  */
-export function decodeFields(body: Uint8Array): Field[] {
-  const value = unpadJson(body, FORM_PADDED_BYTES, "FORM");
-  if (!Array.isArray(value) || value.length === 0) {
+export function decodeFields(body: Uint8Array): Form {
+  const form = unpadJson(body, FORM_PADDED_BYTES, "FORM");
+  if (typeof form !== "object" || form === null || Array.isArray(form)) {
+    throw new Error("invalid form");
+  }
+  const group: unknown = Object.hasOwn(form, "group") ? Reflect.get(form, "group") : undefined;
+  const value: unknown = Object.hasOwn(form, "fields") ? Reflect.get(form, "fields") : undefined;
+  if (typeof group !== "boolean" || !Array.isArray(value) || value.length === 0) {
     throw new Error("invalid form");
   }
   if (!value.every((entry) => Array.isArray(entry) && typeof entry[0] === "string")) {
@@ -90,7 +97,10 @@ export function decodeFields(body: Uint8Array): Field[] {
     }
     fields.push({ kind: kind as FieldKind, label });
   }
-  return fields;
+  if (group && fields.some((f) => f.kind !== "text")) {
+    throw new Error("invalid form");
+  }
+  return { fields, group };
 }
 
 /** The form's only field, or undefined when it has more than one. */

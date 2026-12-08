@@ -13,6 +13,7 @@ import cli from "../package.json" with { type: "json" };
 const FLOOR_FOR_FRAME: Record<number, string> = {
   4: "0.1.0",
   5: "0.8.0",
+  6: "0.9.0",
 };
 
 test("the floor is at most the CLI's own version", () => {

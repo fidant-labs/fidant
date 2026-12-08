@@ -18,6 +18,11 @@ function body(value: unknown): Uint8Array {
   return out;
 }
 
+/** A FORM body whose fields are `fields`, as encodeFields lays them out, unchecked. */
+function fieldsBody(fields: unknown, group = false): Uint8Array {
+  return body({ group, fields });
+}
+
 test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
   for (const field of [
     { kind: "file", label: "Your passport" },
@@ -25,8 +30,31 @@ test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
   ] satisfies Field[]) {
     const encoded = encodeFields([field]);
     assert.equal(encoded.length, FORM_PADDED_BYTES);
-    assert.deepEqual(decodeFields(encoded), [field]);
+    assert.deepEqual(decodeFields(encoded), { fields: [field], group: false });
   }
+  const text: Field[] = [{ kind: "text", label: "Lunch" }];
+  assert.deepEqual(decodeFields(encodeFields(text, true)), { fields: text, group: true });
+});
+
+test("a group request takes text fields only", () => {
+  const withFile: Field[] = [
+    { kind: "text", label: "Name" },
+    { kind: "file", label: "Photo" },
+  ];
+  assert.throws(() => encodeFields(withFile, true), /invalid form/);
+  assert.throws(
+    () =>
+      decodeFields(
+        fieldsBody(
+          [
+            ["text", "Name"],
+            ["file", "Photo"],
+          ],
+          true,
+        ),
+      ),
+    /invalid form/,
+  );
 });
 
 test("encodeFields refuses invalid forms", () => {
@@ -45,8 +73,17 @@ test("encodeFields refuses invalid forms", () => {
 });
 
 test("decodeFields refuses malformed bodies", () => {
-  const malformed = [
+  for (const value of [
+    [["file", "a"]],
     {},
+    { fields: [["file", "a"]] },
+    { group: "false", fields: [["file", "a"]] },
+    { group: false },
+    { group: false, fields: {} },
+  ]) {
+    assert.throws(() => decodeFields(body(value)), /invalid form/, JSON.stringify(value));
+  }
+  const malformed = [
     "file",
     [],
     ["file"],
@@ -61,7 +98,7 @@ test("decodeFields refuses malformed bodies", () => {
   ];
   for (const value of malformed) {
     assert.throws(
-      () => decodeFields(body(value)),
+      () => decodeFields(fieldsBody(value)),
       (e: unknown) => e instanceof Error && !(e instanceof UnknownFieldKindError),
       JSON.stringify(value),
     );
@@ -79,11 +116,13 @@ test("decodeFields refuses malformed bodies", () => {
 
 test("the worst form of MAX_FIELDS fields fits FORM_PADDED_BYTES", () => {
   for (const char of ["€", '"']) {
-    const fields: Field[] = Array.from({ length: MAX_FIELDS }, (_, i) => ({
-      kind: i % 2 ? "file" : "text",
+    const fields: Field[] = Array.from({ length: MAX_FIELDS }, () => ({
+      kind: "text",
       label: char.repeat(MAX_LABEL_LENGTH),
     }));
-    assert.deepEqual(decodeFields(encodeFields(fields)), fields, char);
+    for (const group of [false, true]) {
+      assert.deepEqual(decodeFields(encodeFields(fields, group)), { fields, group }, char);
+    }
   }
 });
 
@@ -92,11 +131,17 @@ test("decodeFields takes more fields than MAX_FIELDS, for the caller to refuse",
     kind: i % 2 ? "file" : "text",
     label: String(i),
   }));
-  assert.deepEqual(decodeFields(body(fields.map((f) => [f.kind, f.label]))), fields);
+  assert.deepEqual(decodeFields(fieldsBody(fields.map((f) => [f.kind, f.label]))), {
+    fields,
+    group: false,
+  });
 });
 
 test("decodeFields says a kind it doesn't know needs a newer version", () => {
-  assert.throws(() => decodeFields(body([["choice", "Size", ["S", "M"]]])), UnknownFieldKindError);
+  assert.throws(
+    () => decodeFields(fieldsBody([["choice", "Size", ["S", "M"]]])),
+    UnknownFieldKindError,
+  );
 });
 
 test("singleField and sameFields", () => {

@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { FRAME_VERSION } from "@fidant/transfer/frames";
 import type { Page } from "@playwright/test";
 import {
   type Actor,
@@ -28,9 +29,6 @@ function markerVersion(payload: Payload): number | undefined {
   const digits = MARKER.exec(fragment)?.[1];
   return digits === undefined ? undefined : Number(digits);
 }
-
-/** FRAME_VERSION in packages/transfer/src/frames.ts. */
-const FRAME_VERSION = 5;
 
 /** SETUP_TIMEOUT_MS in packages/transfer/src/sender-state.ts: the sender unbinds a joiner whose connection hasn't opened by then. */
 const SETUP_TIMEOUT_MS = 20_000;
