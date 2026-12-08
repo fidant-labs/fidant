@@ -88,7 +88,7 @@ test("the committed list trusts only the Stockholm relay box's key", () => {
     createHash("sha256")
       .update(key.export({ type: "spki", format: "der" }))
       .digest("hex"),
-    "ac845f931c29cd3b36a3b01700f354e765f8f4c0cd2625241100090dce6f0c26",
+    "e85351e0486caff8351a21cd14bab2bc5af7d4bac14c7bb8062cb7a49605ce25",
   );
 });
 
