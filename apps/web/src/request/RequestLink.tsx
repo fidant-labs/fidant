@@ -135,8 +135,7 @@ export function RequestLink({
     setComputed(preview.sender ? { key: "preview", fingerprint: preview.sender } : undefined);
   }, [preview]);
 
-  // A dev panel state from step 1 or 2 has no receive view: once step 2's Continue is pressed there, the
-  // receive page waits, as live.
+  // A dev panel state with no receive view of its own shows the receive page waiting, as live.
   const receivePreview = useMemo(
     () =>
       preview &&
