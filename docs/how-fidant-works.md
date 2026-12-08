@@ -782,7 +782,7 @@ A `join` can come again from the socket the server has already bound to that lin
 
 ### Every server log line
 
-Written as one JSON line, `{event, ...fields}`, to stdout. On fidant.se the container's output goes to `FidantSignal`'s CloudWatch log group, which keeps each line 14 days; AWS then deletes it, typically within 72 hours. `LogEvent` and `LogFields` in `packages/protocol/src/signaling.ts` are the only allowed shape; /privacy lists them from the same type. A refused start writes one plain-text line to stderr instead, naming a missing or bad setting or file and never a secret.
+Written as one JSON line, `{event, ...fields}`, to stdout. On fidant.se the container's output goes to `FidantSignal`'s CloudWatch log group, which keeps each line 14 days; AWS then deletes it, typically within 72 hours. `LogEvent` and `LogFields` in `packages/protocol/src/server-log.ts` are the only allowed shape; /privacy lists them from the same type. A refused start writes one plain-text line to stderr instead, naming a missing or bad setting or file and never a secret.
 
 Fields: `link` (first 6 characters of a link ID), `links` (a count), `bytes` (a message size), `reason`, `code` (an error code), `port`, `path` (the route).
 

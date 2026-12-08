@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { LOG_EVENTS } from "./signaling.ts";
+import { LOG_EVENTS } from "./server-log.ts";
 
 // "Every path and its traces" in docs/how-fidant-works.md is the audit baseline for every transfer
 // path. These checks make a new signaling message, log event or log field, or a moved file, fail
@@ -9,6 +9,7 @@ import { LOG_EVENTS } from "./signaling.ts";
 const root = new URL("../../../", import.meta.url);
 const doc = readFileSync(new URL("docs/how-fidant-works.md", root), "utf8");
 const source = readFileSync(new URL("signaling.ts", import.meta.url), "utf8");
+const logSource = readFileSync(new URL("server-log.ts", import.meta.url), "utf8");
 
 /** The text from the `### heading` up to the next heading, or the end. */
 function section(heading: string): string {
@@ -35,7 +36,7 @@ test("the doc has a table row for every signaling message type", () => {
 test("the doc has a table row for every log event and lists every log field", () => {
   const log = section("Every server log line");
   const fields = [
-    ...(source.match(/export type LogFields = \{([^}]*)\}/)?.[1] ?? "").matchAll(/(\w+)\??:/g),
+    ...(logSource.match(/export type LogFields = \{([^}]*)\}/)?.[1] ?? "").matchAll(/(\w+)\??:/g),
   ].map((m) => m[1] as string);
   assert.ok(fields.length > 3);
   for (const e of LOG_EVENTS) {

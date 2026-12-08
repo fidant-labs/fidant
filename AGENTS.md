@@ -71,7 +71,8 @@ The `next-issue` and `review-changes` skills of the `fidant-workflow` plugin rea
 
 - Tracker: Linear workspace `fidant`, team `FID`. `next-issue` picks from the project `Free version` (`P-FID-1`). Order its milestones by `sortOrder`; the current one is the first with open issues. Follow-up issues go in the same project and milestone, except production-readiness work, which goes in the project `Path to production`. An issue about the CLI gets the label `cli`, and no "CLI:" in its title.
 - Setup in a new worktree: `pnpm install`, which also installs the git hooks. When `node -v` doesn't print v26, prefix every command, and every subagent's, with `export PATH=$(ls -d ~/.nvm/versions/node/v26*/bin | sort -V | tail -1):$PATH`. Install pnpm under Node 26 as Prerequisites says.
-- Full gate: `pnpm check:quick`, before every commit. The pre-push hook runs the full `pnpm check` once per push. Run `pnpm check` once in a new worktree, for a green baseline.
+- Commit gate: `pnpm check:quick`, before every commit.
+- Push gate: `pnpm check`, which the pre-push hook runs once per push and CI runs again. Run it once in a new worktree, for a green baseline.
 - Narrow gates: `pnpm lint`, `pnpm --filter <package> typecheck` and `pnpm --filter <package> test`.
 - Tests: `node:test`, in `*.test.ts` next to the code; end-to-end specs in `apps/e2e/tests/`.
 - Decide issues: the deliverable is a decision record, `docs/decisions/NNNN-<slug>.md`, with context, options considered, decision and consequences. Commit the context and options first, then the decision. `docs/decisions/README.md` has the format.
