@@ -95,14 +95,18 @@ async function addField(
   label: string,
   index = 0,
 ): Promise<void> {
-  await page.getByRole("button", { name: "Add a field" }).click();
-  await page.getByRole("button", { name: kind === "file" ? "File" : "Text", exact: true }).click();
+  await page.getByRole("button", { name: `Add a ${kind} field` }).click();
   await page.getByLabel("Label", { exact: true }).nth(index).fill(label);
 }
 
-/** Clicks Create link on /request and returns the link once the page waits for a sender. */
-async function createLink(page: Page): Promise<string> {
-  await page.getByRole("button", { name: "Create link" }).click();
+/** Clicks step 1's and step 2's Continue on /request, for a group if `group`, and returns the link once the page waits for a sender. */
+async function createLink(page: Page, group = false): Promise<string> {
+  await page.getByRole("button", { name: "Continue" }).click();
+  if (group) {
+    await page.getByRole("radio", { name: "A group" }).check();
+  }
+  // Step 1's Continue stays on the page, off once the link is made; step 2's is the last.
+  await page.getByRole("button", { name: "Continue" }).last().click();
   const shown = page.getByRole("status", { name: "Your request link" });
   await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
   await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
@@ -512,9 +516,8 @@ test("the send page's request field refuses a group request's link", async ({
   const label = makeLabel(leaks, canary, "Lunch order");
   const page = await demo.open("recipient");
   await page.goto("/request");
-  await page.getByRole("radio", { name: "A group" }).check();
   await addField(page, "text", label);
-  const link = await createLink(page);
+  const link = await createLink(page, true);
 
   // A text, the kind the group asks for: the refusal is for the group, not the kind.
   const sender = await demo.open("sender");
@@ -853,7 +856,7 @@ test("a request of several fields is filled, submitted and received under each l
   ]);
   // The text moves to the top, and the spare photo goes.
   await page.getByRole("button", { name: "Move up, field 2" }).click();
-  await page.getByRole("button", { name: "Remove", exact: true }).nth(2).click();
+  await page.getByRole("button", { name: "Remove, field 3" }).click();
   const link = await createLink(page);
   const order = [codeLabel, contractLabel, planLabel];
 
@@ -877,11 +880,20 @@ test("a request of several fields is filled, submitted and received under each l
   // The offer lists the requester's own labels before anything is received, under the locked form.
   await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
   await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
-  const lists = page.getByRole("list").filter({ hasText: codeLabel });
-  await expect(lists).toHaveCount(2);
-  for (const list of await lists.all()) {
-    expect(inOrder(await list.getByRole("listitem").allTextContents(), order)).toEqual(order);
+  // The offer's list, the innermost (the card is a list too, around it), and the locked form, whose
+  // labels stay in their inputs, turned off (FID-775).
+  const lists = page
+    .getByRole("list")
+    .filter({ hasText: codeLabel })
+    .filter({ hasNot: page.getByRole("list") });
+  await expect(lists).toHaveCount(1);
+  expect(inOrder(await lists.getByRole("listitem").allTextContents(), order)).toEqual(order);
+  const locked = page.getByLabel("Label", { exact: true });
+  await expect(locked).toHaveCount(order.length);
+  for (const input of await locked.all()) {
+    await expect(input).toBeDisabled();
   }
+  expect(await Promise.all((await locked.all()).map((input) => input.inputValue()))).toEqual(order);
   await fingerprint(page).fill(shown);
   await expect(result(page, MATCH)).toBeVisible();
   await page.getByRole("button", { name: "Receive", exact: true }).click();
@@ -1128,9 +1140,8 @@ test("two senders submit to one group request in turn", async ({
   // Each page's 5 s waits (parking again, hosting again) run on its faked clock: no real waits.
   await page.clock.install();
   await page.goto("/request");
-  await page.getByRole("radio", { name: "A group" }).check();
   await addField(page, "text", label);
-  const link = await createLink(page);
+  const link = await createLink(page, true);
   const submissions = page.getByRole("listitem").filter({ hasText: "not verified" });
 
   // Both open the link before either submits. Each lets go of it once it has the form.
@@ -1246,22 +1257,22 @@ async function waitOut(pages: Page[], shown: Locator): Promise<void> {
 harness("a group request's form takes text fields only", async ({ actor }) => {
   const { page } = await actor("recipient");
   await page.goto("/request");
-  // A file field added for one person keeps Create link off once the request is a group's.
+  // A file field added for one person keeps step 2's Continue off once the request is a group's.
   await addField(page, "file", "Signed contract");
-  const create = page.getByRole("button", { name: "Create link" });
+  await page.getByRole("button", { name: "Continue" }).click();
+  const create = page.getByRole("button", { name: "Continue" }).last();
   await expect(create).toBeEnabled();
   await page.getByRole("radio", { name: "A group" }).check();
   await expect(create).toBeDisabled();
   const why = "A group request asks for texts only. Remove the file fields to create the link.";
   await expect(page.getByRole("status").filter({ hasText: why })).toBeVisible();
   await expect(create).toHaveAccessibleDescription(why);
-  // + offers Text only.
-  await page.getByRole("button", { name: "Add a field" }).click();
-  await expect(page.getByRole("button", { name: "File", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Text", exact: true }).click();
+  // Only + Text is offered.
+  await expect(page.getByRole("button", { name: "Add a file field" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add a text field" }).click();
   await page.getByLabel("Label", { exact: true }).nth(1).fill("Lunch order");
   await expect(create).toBeDisabled();
-  await page.getByRole("button", { name: "Remove", exact: true }).first().click();
+  await page.getByRole("button", { name: "Remove, field 1" }).click();
   await expect(create).toBeEnabled();
 });
 
@@ -1282,17 +1293,18 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/request");
   await addField(page, "file", label);
-  await expect(page.getByText("Step 1 of 4")).toBeVisible();
+  await expect(page.getByText("Step 1 of 3")).toBeVisible();
   await fits(page, "/request with a field");
   await choose(page, "Language", "Svenska");
   await expect(page.getByRole("heading", { level: 1, name: "Be om en fil" })).toBeVisible();
   await fits(page, "/sv/be-om with a field");
-  await page.getByRole("button", { name: "Skapa länk" }).click();
+  await page.getByRole("button", { name: "Fortsätt" }).click();
+  await fits(page, "/sv/be-om at Skapa länken");
+  await page.getByRole("button", { name: "Fortsätt" }).last().click();
   const shown = page.getByRole("status", { name: "Din förfrågningslänk" });
   await expect(shown).toHaveText(/\/s\//);
-  // The send page's steps (FID-757): the link is step 2, and the wait step 3 until a sender connects.
-  await expect(page.getByText("Steg 2 av 4")).toBeVisible();
-  await expect(page.getByText("Steg 3 av 4")).toBeAttached();
+  // Two steps (FID-775): the link is step 3, and its card holds the wait and what arrives.
+  await expect(page.getByText("Steg 3 av 3")).toBeVisible();
   await fits(page, "/sv/be-om with its link");
 
   // Until the requester's page sends its form, the submit page says it waits.
@@ -1305,17 +1317,16 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await expect(sender.getByRole("heading", { level: 1, name: "Skicka in en fil" })).toBeVisible();
   await fits(sender, "/s/ in Swedish with its field");
 
-  // A connected sender leaves the requester waiting on step 3; its offer moves it on to step 4.
-  await expect(page.getByText("Steg 3 av 4")).toBeAttached();
+  // A connected sender leaves the requester's card waiting; its offer shows in the card.
   await fits(page, "/sv/be-om with a sender");
   await choose(sender, "Språk", "English");
   await chooseFor(sender, label, makeFile(leaks, canary, 1_000));
   await sender.getByLabel("Your name").fill(makeName(leaks, canary, "Anna"));
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(page.getByText("Steg 4 av 4")).toBeAttached();
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await fits(page, "/sv/be-om with an offer");
   await choose(page, "Språk", "English");
-  await expect(page.getByText("Step 4 of 4")).toBeAttached();
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await fits(page, "/request with an offer");
 });
 

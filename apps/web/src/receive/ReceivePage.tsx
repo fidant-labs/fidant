@@ -176,6 +176,7 @@ import {
   takesRefusal,
 } from "@fidant/transfer/receive-guards";
 import { deriveRequestSecret, parseJobKey } from "@fidant/transfer/request";
+import type { RecipientStatus } from "@fidant/transfer/sender-state";
 import {
   connectSignaling,
   retryDelay,
@@ -188,6 +189,7 @@ import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/
 import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { LinkSteps } from "../components/LinkSteps.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import type { Messages } from "../i18n/site-en.ts";
 import type { TransferStatus } from "../lib/favicon.ts";
@@ -265,16 +267,19 @@ const stage = "flex min-h-24 flex-col justify-center sm:min-h-20";
 function FileBox({
   offer,
   head,
+  bare = false,
   children,
 }: {
   offer: Offer;
+  /** In a request's card, which is the box already. */
+  bare?: boolean;
   /** In place of the file's name and type: a bundle's labels, or nothing once its items show. */
   head?: ComponentChildren;
   children: ComponentChildren;
 }) {
   const { t, lang } = useI18n();
   return (
-    <div class={`${fileBox} flex flex-col gap-4`}>
+    <div class={`${bare ? "mt-3" : fileBox} flex flex-col gap-4`}>
       {head !== undefined
         ? head
         : !offer.text && (
@@ -499,7 +504,8 @@ export function ReceivePage({
   const Heading = request ? "h2" : "h1";
   // A form of several fields is answered by a bundle, held in memory and listed item by item (decision 0109).
   const bundle = request !== undefined && request.fields.length > 1;
-  const headingClass = request ? subHeading : "";
+  // On a request, the page sits in the request's card (FID-775), so its headings are the card's lines.
+  const headingClass = request ? "mt-3 mb-0 text-[1.05rem] font-semibold wrap-anywhere" : "";
   const group = request?.onSubmission !== undefined;
   const oneToOne = request?.onSubmission ? undefined : request;
   const problemFor = (view: { problem: ProblemKey; text?: boolean }): ProblemText => {
@@ -1632,7 +1638,28 @@ export function ReceivePage({
   let body: VNode;
   switch (view.s) {
     case "connecting":
-      body = (
+      body = request ? (
+        // In the request's card: what it waits for, field by field.
+        <>
+          <Heading class={headingClass}>
+            {view.waiting ? t.receive.waiting.title : t.receive.connecting}
+          </Heading>
+          <p class="mt-1 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
+            {view.asking && t.receive.askingRelay}
+          </p>
+          <ul class="m-0 mt-3 flex list-none flex-col gap-2 p-0">
+            {request.fields.map((f, i) => (
+              <li key={i} class="flex items-center gap-2 wrap-anywhere">
+                <Icon
+                  name={f.kind === "file" ? "file" : "tag"}
+                  class="size-4 text-muted-foreground"
+                />
+                {f.label}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
         <>
           {/* The offer's line with the sender's name, hidden, keeping its place. */}
           <p class={`${fromLabel} invisible`}>
@@ -1793,6 +1820,7 @@ export function ReceivePage({
             <>
               <FileBox
                 offer={offer}
+                bare={request !== undefined}
                 head={
                   request && bundle
                     ? view.s !== "done" && (
@@ -1934,29 +1962,33 @@ export function ReceivePage({
                   </div>
                 )}
               </FileBox>
-              <p class={`-mt-2 ${caption} ${untilDone}`}>{t.receive.onceNotice}</p>
+              {!request && <p class={`-mt-2 ${caption} ${untilDone}`}>{t.receive.onceNotice}</p>}
             </>
           )}
-          <Trust>
-            <Direct
-              from={offer.from || t.common.sender}
-              to={t.common.you}
-              state={state}
-              via={path === "relay" ? t.connection.relay.place : undefined}
-            />
-            <p class={caption}>
-              {view.s === "offer"
-                ? t.receive.offerCaption(offer.from)
-                : view.s === "receiving"
-                  ? t.receive.receivingCaption
-                  : t.receive.doneCaption}
-            </p>
-            <Encryption
-              emailed={emailed}
-              sha256={view.s === "done" && !offer.text ? view.sha256 : undefined}
-            />
-            {path && <PathLine path={path} />}
-          </Trust>
+          {request ? (
+            path && <PathLine path={path} />
+          ) : (
+            <Trust>
+              <Direct
+                from={offer.from || t.common.sender}
+                to={t.common.you}
+                state={state}
+                via={path === "relay" ? t.connection.relay.place : undefined}
+              />
+              <p class={caption}>
+                {view.s === "offer"
+                  ? t.receive.offerCaption(offer.from)
+                  : view.s === "receiving"
+                    ? t.receive.receivingCaption
+                    : t.receive.doneCaption}
+              </p>
+              <Encryption
+                emailed={emailed}
+                sha256={view.s === "done" && !offer.text ? view.sha256 : undefined}
+              />
+              {path && <PathLine path={path} />}
+            </Trust>
+          )}
         </>
       );
       break;
@@ -2010,8 +2042,33 @@ export function ReceivePage({
       break;
     }
   }
+  // On a request's card, the send card's step bar (FID-775): where this request is on its way to done.
+  const linkStatus: RecipientStatus =
+    view.s === "connecting"
+      ? view.waiting
+        ? "waiting"
+        : "connecting"
+      : view.s === "verify" || view.s === "check"
+        ? "connecting"
+        : view.s === "offer"
+          ? "offered"
+          : view.s === "receiving"
+            ? "receiving"
+            : view.s === "done"
+              ? "delivered"
+              : view.s === "declined"
+                ? "declined"
+                : "failed";
   const content = (
     <>
+      {request && (
+        <LinkSteps
+          status={linkStatus}
+          check={false}
+          sent={view.s === "receiving" && view.offer.size > 0 ? view.bytes / view.offer.size : 0}
+          stopped={view.s === "declined" ? "opened" : undefined}
+        />
+      )}
       {/* A new key per step makes its heading a new node, so moving focus there is announced. */}
       <div ref={root} class="contents">
         <Fragment key={view.s}>{body}</Fragment>

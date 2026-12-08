@@ -36,6 +36,9 @@ export const ICONS = {
   send: <path d="M21 3 10 14M21 3l-6.5 18-4.5-7-7-4.5z" />,
   arrow: <path d="M5 12h14m-6-6 6 6-6 6" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  up: <path d="m18 15-6-6-6 6" />,
+  down: <path d="m6 9 6 6 6-6" />,
+  x: <path d="M18 6 6 18M6 6l12 12" />,
   languages: <path d="m5 8 6 6m-7 0 6-6 2-3M2 5h12M7 2h1m14 20-5-10-5 10m2-4h6" />,
   sun: (
     <>
@@ -182,6 +185,43 @@ export type Route =
 
 /** The send page with the secret box shown and focused (decision 0110). */
 export const SECRET_HREF = "/send#secret";
+
+const GLIDE_MS = 450;
+
+/** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls, jumps if they prefer less motion. */
+export function glideTo(el: HTMLElement) {
+  const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+  const goal = () => el.getBoundingClientRect().top + scrollY - offset;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    scrollTo({ top: goal(), behavior: "instant" });
+    return;
+  }
+  const from = scrollY;
+  const start = performance.now();
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+  };
+  const events = ["wheel", "touchstart", "keydown"] as const;
+  for (const name of events) {
+    addEventListener(name, stop, { once: true, passive: true });
+  }
+  const step = (now: number) => {
+    const t = Math.min((now - start) / GLIDE_MS, 1);
+    const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+    if (!stopped) {
+      scrollTo({ top: from + (goal() - from) * eased, behavior: "instant" });
+    }
+    if (t < 1 && !stopped) {
+      requestAnimationFrame(step);
+    } else {
+      for (const name of events) {
+        removeEventListener(name, stop);
+      }
+    }
+  };
+  requestAnimationFrame(step);
+}
 
 /**
  * Changes the page without reloading it, so a transfer held in memory survives. A link that

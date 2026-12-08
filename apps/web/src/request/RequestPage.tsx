@@ -1,13 +1,15 @@
-// The Request a file page (decisions 0063 and 0074): it makes a request, shows its link, and waits
-// on it for a sender with the receive page, which it holds in its own column.
+// The Request a file page (decisions 0063 and 0074), in the send page's three steps (FID-775): it
+// makes a request, shows its link in a card, and waits on it for a sender with the receive page,
+// which it holds in that card.
 //
-// - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Create link
-//   locks it and makes the request, so never during prerender: a fresh link ID and a
+// - Step 1 is the form (FormBuilder, decision 0107): the fields the request asks for. Step 2 picks
+//   who submits and a name that never leaves the page (Person n or Group n when left empty); its
+//   Continue locks both and makes the request, so never during prerender: a fresh link ID and a
 //   non-extractable ECDH key pair, whose public key is the link's fragment. The link holds no
 //   secret, and the fields aren't in it: they stay with the request. It lives only in this tab's
 //   memory, so closing or reloading the tab ends it, and the page asks before the tab goes while
 //   the request is unused.
-// - The link shows as text with a Copy button, not as a link: following it would leave this page
+// - Step 3's card shows the link as text with a Copy button, not as a link: following it would leave this page
 //   and lose the request.
 // - The page owns the pin (@fidant/transfer/request-pin, decision 0107): the sender key of the pairing in
 //   which the recipient first presses Download, Show or Receive is the only one it pairs with from
@@ -36,6 +38,7 @@ import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/re
 import { fingerprintResult, holdsFile, takesSender } from "@fidant/transfer/request-pin";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
+import { Card, CardContent } from "#components/ui/card";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -46,8 +49,8 @@ import {
   type ReceiveRequest,
   type Submission,
 } from "../receive/ReceivePage.tsx";
-import { field, lede, Page, Problem, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
-import { FormBuilder } from "./FormBuilder.tsx";
+import { field, glideTo, lede, Page, Problem, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
+import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
 // ponytail: copies of the send page's step classes (SendPage.tsx); share them in ui.tsx if a third page needs them.
@@ -68,8 +71,25 @@ const PREVIEW_REQUEST: Request = {
 };
 const PREVIEW_FIELDS: Field[] = [{ kind: "file", label: "Annual report" }];
 
+/**
+ * A state the dev panel (src/dev) puts the page in: the receive page's, plus the page's own. Left
+ * out, a field takes the default: a locked one-file form for one person, nothing typed.
+ */
+export type RequestPreview = ReceivePreview & {
+  /** Step 1 still open with these fields, and no link yet. */
+  building?: BuilderPreview;
+  fields?: Field[];
+  group?: boolean;
+  submissions?: Submission[];
+  stopped?: boolean;
+  confirming?: boolean;
+  /** The fingerprint typed into the field, and the current sender's. */
+  typed?: string;
+  sender?: string;
+};
+
 /** A request and the form it asks for, which travels only over the channel, never in the link. */
-type Made = Request & Form;
+type Made = Request & Form & { name: string };
 
 /** A group request stops collecting at this many submissions (decision 0108 point 3). */
 const MAX_SUBMISSIONS = 100;
@@ -86,16 +106,26 @@ export function RequestPage({
   onStatus(status: TransferStatus): void;
   /** False while another page is showing and this one is kept hidden. */
   shown: boolean;
-  /** The receive page's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
-  preview?: ReceivePreview | undefined;
+  /** The page's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
+  preview?: RequestPreview | undefined;
 }) {
   const { t } = useI18n();
   const a = t.request;
   const id = useId();
   // Counts requests, so a new one remounts the receive page and a late one is dropped.
   const [count, setCount] = useState(0);
-  // The form, from Create link on; the request follows once its keys are made.
+  // The form, from step 2's Continue on; the request follows once its keys are made.
   const [form, setForm] = useState<Form | undefined>(undefined);
+  // Step 1's fields as they would go; Continue opens step 2, which picks who submits (decision 0108).
+  const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
+  const [continued, setContinued] = useState(false);
+  const [pick, setPick] = useState(false);
+  // The request's name, only ever on this page; left empty, it is the placeholder: the next
+  // Person n or Group n, counted per kind over this tab's requests.
+  const [name, setName] = useState("");
+  const madeCount = useRef({ person: 0, group: 0 });
+  const defaultName = (group: boolean) =>
+    a.form.defaultName(group, madeCount.current[group ? "group" : "person"] + 1);
   // A group request's submissions, in the order they came, and whether it stopped collecting.
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [stopped, setStopped] = useState(false);
@@ -112,29 +142,58 @@ export function RequestPage({
   const [typed, setTyped] = useState("");
   const { note, copy } = useCopyNote();
   const linkHeading = useRef<HTMLHeadingElement>(null);
+  const createHeading = useRef<HTMLHeadingElement>(null);
   const formHeading = useRef<HTMLHeadingElement>(null);
 
   // Never during prerender, where effects don't run.
   useEffect(() => {
-    if (preview) {
-      setForm({ fields: PREVIEW_FIELDS, group: false });
-      setMade({ ...PREVIEW_REQUEST, fields: PREVIEW_FIELDS, group: false });
-      return;
-    }
     // As on a receive link: a browser without WebRTC could never take the file.
-    if (!webRtcAvailable()) {
+    if (!preview && !webRtcAvailable()) {
       setBlocked(true);
     }
   }, []);
+  // Each dev panel state replaces the page's state in place.
+  useEffect(() => {
+    if (!preview) {
+      return;
+    }
+    const fields = preview.fields ?? PREVIEW_FIELDS;
+    const group = preview.group ?? false;
+    setForm(preview.building ? undefined : { fields, group });
+    setContinued(preview.building?.continued ?? !preview.building);
+    setPick(preview.building?.group ?? group);
+    setMade(
+      preview.building
+        ? undefined
+        : { ...PREVIEW_REQUEST, fields, group, name: defaultName(group) },
+    );
+    setSubmissions(preview.submissions ?? []);
+    setStopped(preview.stopped ?? false);
+    setConfirming(preview.confirming ?? false);
+    setTyped(preview.typed ?? "");
+    setSenderKey(preview.sender && "preview");
+    setComputed(preview.sender ? { key: "preview", fingerprint: preview.sender } : undefined);
+  }, [preview]);
 
   const create = (fields: Field[], group: boolean) => {
+    const named = name.trim() || defaultName(group);
+    madeCount.current[group ? "group" : "person"]++;
     setForm({ fields, group });
     const at = generation.current;
     createRequest(location.origin).then(
-      (request) => at === generation.current && setMade({ ...request, fields, group }),
+      (request) => at === generation.current && setMade({ ...request, fields, group, name: named }),
       () => at === generation.current && setBlocked(true),
     );
   };
+
+  // A dev panel state from step 1 or 2 has no receive view: once step 2's Continue is pressed there, the
+  // receive page waits, as live.
+  const receivePreview = useMemo(
+    () =>
+      preview &&
+      (preview.view ? preview : { ...preview, view: { s: "connecting", waiting: true } as const }),
+    [preview],
+  );
 
   // The receive page starts with the request it was mounted with, so it must not change under it:
   // the pin is a ref and the rest are state setters, which never change.
@@ -175,7 +234,7 @@ export function RequestPage({
   }, [made]);
 
   useEffect(() => {
-    if (senderKey === undefined) {
+    if (senderKey === undefined || preview) {
       return;
     }
     let current = true;
@@ -220,6 +279,9 @@ export function RequestPage({
     setComputed(undefined);
     setTyped("");
     setForm(undefined);
+    setContinued(false);
+    setPick(false);
+    setName("");
     setMade(undefined);
     setSubmissions([]);
     setStopped(false);
@@ -227,13 +289,16 @@ export function RequestPage({
     setStatus("idle");
     setCount((n) => n + 1);
   };
-  // The button that was pressed is gone: Create link moves focus to the link's heading, and
-  // Request another file to the new form's.
+  // The button that was pressed is gone: step 2's Continue, which makes the link, moves focus to
+  // step 3's heading and glides there, and Request another file to the new form's.
   useEffect(() => {
     const heading = made ? linkHeading.current : count > 0 ? formHeading.current : null;
     if (heading && !preview) {
+      if (made && heading.parentElement) {
+        glideTo(heading.parentElement);
+      }
       heading.tabIndex = -1;
-      heading.focus();
+      heading.focus({ preventScroll: made !== undefined });
     }
   }, [made, count]);
 
@@ -263,11 +328,12 @@ export function RequestPage({
     );
   }
 
+  // Step 1's Continue looks at the fields alone: a group's file fields are step 2's to refuse.
+  const fieldsWhy = draft.why === "groupFile" ? "" : draft.why;
   const resultText = result === "empty" || checking ? "" : a.fingerprint.results[result];
-  // The send page's steps (FID-757): build the request, get the link, wait, receive. Waiting and
-  // receiving share one section, the receive page's, whose label reads step 4 while the receive page
-  // is "active": showing an offer or receiving it, and after.
-  const step = (n: number) => t.send.step(n, 4);
+  // The send page's three steps (FID-775): what to ask for, create the link, then the link's card,
+  // which holds what arrives on it.
+  const step = (n: number) => t.send.step(n, 3);
   return (
     <Page tall>
       <section aria-labelledby={`${id}-title`}>
@@ -279,11 +345,107 @@ export function RequestPage({
         <h2 ref={formHeading} class="mt-0 mb-2 text-base font-semibold">
           {a.form.heading}
         </h2>
-        <FormBuilder key={count} locked={form} onCreate={create} />
+        <FormBuilder
+          key={count}
+          locked={form}
+          group={pick}
+          onChange={setDraft}
+          preview={preview?.building}
+        />
+        {
+          <>
+            <Button
+              type="button"
+              size="lg"
+              className="mt-6"
+              disabled={fieldsWhy !== "" || form !== undefined}
+              aria-describedby={fieldsWhy && !form ? `${id}-why` : undefined}
+              onClick={() => {
+                setContinued(true);
+                // The frame comes after the render that adds step 2.
+                requestAnimationFrame(() => {
+                  const heading = createHeading.current;
+                  if (heading) {
+                    glideTo(heading.parentElement ?? heading);
+                    heading.tabIndex = -1;
+                    heading.focus({ preventScroll: true });
+                  }
+                });
+              }}
+            >
+              {t.send.continue}
+            </Button>
+            {/* Always there, so a screen reader announces why Continue is off. */}
+            <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+              {!form && fieldsWhy && a.form[fieldsWhy]}
+            </p>
+          </>
+        }
       </section>
-      {form && (
-        <section class={stepSection} aria-labelledby={`${id}-link`}>
+      {continued && (
+        // Step 2 keeps its look once the link is made, with every control off (FID-775).
+        <section class={`${stepSection} ${form ? "" : lastStep}`} aria-labelledby={`${id}-create`}>
           <p class={stepLabel}>{step(2)}</p>
+          <h2 ref={createHeading} id={`${id}-create`} class={stepHeading}>
+            {a.form.createHeading}
+          </h2>
+          <fieldset class="m-0 mt-4 border-0 p-0">
+            <legend class="mb-1 p-0 font-semibold">{a.form.who}</legend>
+            <div class="flex flex-wrap gap-x-6">
+              {([false, true] as const).map((value) => (
+                <label key={String(value)} class="flex items-center gap-2 py-2">
+                  <input
+                    type="radio"
+                    name={`${id}-who`}
+                    class="size-4 accent-primary"
+                    checked={pick === value}
+                    disabled={form !== undefined}
+                    onChange={() => setPick(value)}
+                  />
+                  {value ? a.form.whoGroup : a.form.whoOne}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
+          <div class={`mt-6 ${field}`}>
+            <Label htmlFor={`${id}-name`}>
+              {a.form.name} <span class="font-normal text-muted-foreground">{t.send.optional}</span>
+            </Label>
+            <Input
+              id={`${id}-name`}
+              type="text"
+              autoComplete="off"
+              maxLength={100}
+              placeholder={defaultName(pick)}
+              value={form ? (made?.name ?? name) : name}
+              disabled={form !== undefined}
+              onInput={(event) => setName(event.currentTarget.value)}
+              aria-describedby={`${id}-name-hint`}
+            />
+            <p id={`${id}-name-hint`} class={`m-0 ${caption}`}>
+              {a.form.nameHint}
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="lg"
+            className="mt-6"
+            disabled={draft.why !== "" || form !== undefined}
+            aria-describedby={draft.why && !form ? `${id}-create-why` : undefined}
+            onClick={() => draft.why === "" && create(draft.fields, pick)}
+          >
+            {t.send.continue}
+          </Button>
+          {/* Always there, so a screen reader announces why step 2's Continue turned off, as when A group is picked with a file field in the form. */}
+          <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
+            {!form && draft.why && a.form[draft.why]}
+          </p>
+        </section>
+      )}
+      {form && (
+        <section class={`${stepSection} ${lastStep}`} aria-labelledby={`${id}-link`}>
+          <p class={stepLabel}>{step(3)}</p>
           {/* Described by the ended text, which a screen reader then reads when focus lands here. */}
           <h2
             ref={linkHeading}
@@ -293,38 +455,70 @@ export function RequestPage({
           >
             {a.linkLabel}
           </h2>
-          {done ? (
-            <>
-              <p id={`${id}-ended`} class="mt-2 mb-4 text-muted-foreground">
-                {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
-              </p>
-              <Button type="button" size="lg" onClick={askAgain}>
-                {group ? a.group.again : a.askAgain}
-              </Button>
-            </>
-          ) : (
-            <>
-              {/* Text, not a link: following it would leave this page and end the request. */}
-              <output
-                class="mt-2 block font-mono text-[0.8rem] wrap-anywhere select-all"
-                aria-labelledby={`${id}-link`}
-              >
-                {made ? made.url : <span class="text-muted-foreground">{a.making}</span>}
-              </output>
-              <div class="mt-3 flex flex-wrap items-center gap-3">
-                <Button type="button" disabled={!made} onClick={() => made && copy(made.url)}>
-                  <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
-                </Button>
-                <span
-                  class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
-                  role="status"
-                >
-                  {note && a.copyNote[note]}
-                </span>
-              </div>
-              <p class={`mt-3 mb-0 ${caption}`}>{form.group ? a.group.keepOpen : a.keepOpen}</p>
-              {form.group && <p class={`mt-3 mb-0 ${caption}`}>{a.form.groupNote}</p>}
-            </>
+          {/* The send page's card (FID-775): the request's name, its link and Copy, and in it what
+              the receive page shows, field by field. */}
+          <ul class="m-0 mt-4 list-none p-0">
+            <li class="min-w-0">
+              <Card>
+                <CardContent className="flex flex-col">
+                  <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere" translate={false}>
+                    {made?.name ?? defaultName(form.group)}
+                  </p>
+                  <p class="mt-0.5 mb-0 text-[0.85rem] text-muted-foreground">
+                    {form.group ? a.form.whoGroup : a.form.whoOne}
+                  </p>
+                  {!done && (
+                    // Text, not a link: following it would leave this page and end the request.
+                    <output
+                      class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground select-all ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+                      aria-label={a.linkLabel}
+                    >
+                      {made ? made.url : a.making}
+                    </output>
+                  )}
+                  {request && !(group && done) && (
+                    <ReceivePage
+                      key={count}
+                      request={request}
+                      holdFile={holdFile}
+                      preview={receivePreview}
+                      onStatus={setStatus}
+                      shown={shown}
+                    />
+                  )}
+                  {done && (
+                    <p id={`${id}-ended`} class="mt-3 mb-0 text-[0.9rem] text-muted-foreground">
+                      {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
+                    </p>
+                  )}
+                  {/* Every button in one row at the card's lower right, as on the send page. */}
+                  <div class="mt-auto flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
+                    {done ? (
+                      <Button type="button" onClick={askAgain}>
+                        {group ? a.group.again : a.askAgain}
+                      </Button>
+                    ) : (
+                      <Button type="button" disabled={!made} onClick={() => made && copy(made.url)}>
+                        <SwapLabel
+                          idle={a.copy}
+                          active={a.copyNote.copied}
+                          on={note === "copied"}
+                        />
+                      </Button>
+                    )}
+                    <span
+                      class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
+                      role="status"
+                    >
+                      {note && a.copyNote[note]}
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            </li>
+          </ul>
+          {!done && (
+            <p class={`mt-3 mb-0 ${caption}`}>{form.group ? a.group.keepOpen : a.keepOpen}</p>
           )}
           {/* A group request has no fingerprint field (decision 0108). */}
           {!form.group && (
@@ -356,24 +550,6 @@ export function RequestPage({
                 {resultText}
               </p>
             </div>
-          )}
-        </section>
-      )}
-      {request && (
-        <section class={`${stepSection} ${lastStep}`}>
-          <p class={stepLabel}>
-            {step(group ? (submissions.length > 0 ? 4 : 3) : status === "idle" ? 3 : 4)}
-          </p>
-          {/* A group's receive page goes once it stops collecting, which closes its socket for good. */}
-          {!(group && done) && (
-            <ReceivePage
-              key={count}
-              request={request}
-              holdFile={holdFile}
-              preview={preview}
-              onStatus={setStatus}
-              shown={shown}
-            />
           )}
           {group && (
             <section aria-labelledby={`${id}-submissions`} class="mt-8">

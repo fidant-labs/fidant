@@ -23,7 +23,7 @@ import {
 } from "./lib/slack-target.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import type { ReceivePage, ReceivePreview } from "./receive/ReceivePage.tsx";
-import type { RequestPage } from "./request/RequestPage.tsx";
+import type { RequestPage, RequestPreview } from "./request/RequestPage.tsx";
 import type { ChatPost } from "./send/RecipientList.tsx";
 import type { SendPage, SendPreview } from "./send/SendPage.tsx";
 import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
@@ -227,7 +227,8 @@ export function App({
   preview?: {
     send?: SendPreview;
     receive?: ReceivePreview;
-    request?: ReceivePreview;
+    request?: RequestPreview;
+    submit?: SendPreview;
   };
 }) {
   const { t, lang } = useI18n();
@@ -502,6 +503,7 @@ export function App({
                 onStatus={onSubmitStatus}
                 newSend={NO_NEW_SEND}
                 onNewSend={noNewSend}
+                preview={preview?.submit}
                 shown={route === "submit"}
               />
             </div>
