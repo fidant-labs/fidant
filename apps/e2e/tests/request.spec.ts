@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequest } from "@fidant/transfer/request";
 import type { Locator, Page } from "@playwright/test";
+// ponytail: a relative import, as in networks.spec.ts, for one limit.
+import { LIMITS } from "../../server/src/signaling.ts";
 import {
   type Cli,
   closeCodes,
@@ -99,23 +101,26 @@ async function addField(
   await page.getByLabel("Label", { exact: true }).nth(index).fill(label);
 }
 
-/** Clicks step 1's and step 2's Continue on /request, for a group if `group`, and returns the link once the page waits for a sender. */
+/** Clicks step 1's Continue on /request, adds one link, for a group if `group`, clicks step 2's Continue, and returns the link once the page waits for a sender. */
 async function createLink(page: Page, group = false): Promise<string> {
   await page.getByRole("button", { name: "Continue" }).click();
   if (group) {
     await page.getByRole("radio", { name: "A group" }).check();
   }
-  // Step 1's Continue stays on the page, off once the link is made; step 2's is the last.
-  await page.getByRole("button", { name: "Continue" }).last().click();
-  const shown = page.getByRole("status", { name: "Your request link" });
+  await page.getByRole("button", { name: "Add link" }).click();
+  // Step 1's Continue stays on the page, off once the link is made; step 2's is the second.
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  const shown = page.getByRole("status", {
+    name: `Request link for ${group ? "Group" : "Person"} 1`,
+  });
   await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
   await expect(page.getByRole("heading", { name: "Waiting for the sender" })).toBeVisible();
   return (await shown.textContent()) ?? "";
 }
 
 /** The fingerprint field and its result line. */
-const fingerprint = (page: Page) => page.getByLabel("Key fingerprint (optional)");
-const result = (page: Page, text: string) => page.getByText(text, { exact: false });
+const fingerprint = (page: Page | Locator) => page.getByLabel("Key fingerprint (optional)");
+const result = (page: Page | Locator, text: string) => page.getByText(text, { exact: false });
 const NO_SENDER = "No sender yet.";
 const MATCH = "It matches:";
 const NO_MATCH = "It doesn't match";
@@ -716,6 +721,214 @@ test("a request link's own page shows a one-text form under its label", async ({
   await expect(delivered(sender, "Request")).toBeVisible();
 });
 
+test("Remove drops a waiting request link, and the other one still receives", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const text = base32Token(canary.fork("text"), 40);
+  leaks.watchContent("text", text);
+  const label = makeLabel(leaks, canary, "API key");
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "text", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add link" });
+  await add.click();
+  await add.click();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  const shown = (name: string) => page.getByRole("status", { name: `Request link for ${name}` });
+  await expect(shown("Person 1")).toHaveText(/\/s\//);
+  await expect(shown("Person 2")).toHaveText(/\/s\//);
+  const link = (await shown("Person 2").textContent()) ?? "";
+
+  // As on the send page: no confirm, and focus moves to the neighbour's Remove.
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await expect(shown("Person 1")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove Person 2" })).toBeFocused();
+
+  const sender = await openSubmit(demo, link, "sender");
+  await sender.getByLabel(label).fill(text);
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const secret = page.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(text);
+  await expect(delivered(sender, "Request")).toBeVisible();
+
+  // A done card has Remove too; with no card left, focus goes back to step 2's name.
+  await page.getByRole("button", { name: "Remove Person 2" }).click();
+  await expect(page.getByRole("heading", { name: "Your request links" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name" })).toBeFocused();
+});
+
+test("Add link is off while the server's most links wait, and on again after Remove", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const max = LIMITS.parkedPerAddress;
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "text", makeLabel(leaks, canary, "API key"));
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add link" });
+  for (let n = 1; n <= max; n++) {
+    await add.click();
+    await expect(page.getByRole("status", { name: `Request link for Person ${n}` })).toBeVisible();
+  }
+  await expect(add).toBeDisabled();
+  await expect(add).toHaveAccessibleDescription(
+    new RegExp(`^You can have up to ${max} links waiting at a time\\.`),
+  );
+  // The name turned off under focus, so focus moved on to step 2's Continue.
+  await expect(page.getByRole("button", { name: "Continue" }).nth(1)).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "Name" })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: "A group" })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Remove Person 1" }).click();
+  await expect(add).toBeEnabled();
+  await expect(page.getByRole("textbox", { name: "Name" })).toBeEnabled();
+});
+
+test("two links of each kind on one form wait and receive apart", async ({
+  demo,
+  leaks,
+  canary,
+  observed,
+}) => {
+  const label = makeLabel(leaks, canary, "API key");
+  const texts = ["A", "B", "C", "D"].map((who) => {
+    const text = base32Token(canary.fork(`text ${who}`), 40);
+    leaks.watchContent(`text ${who}`, text);
+    return text;
+  });
+  const page = await demo.open("recipient");
+  // A group card's 5 s waits (parking again after a sender lets go) run on faked clocks.
+  await page.clock.install();
+  await page.goto("/request");
+  await addField(page, "text", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add link" });
+  await add.click();
+  await add.click();
+  await page.getByRole("radio", { name: "A group" }).check();
+  await add.click();
+  await add.click();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  const names = ["Person 1", "Person 2", "Group 1", "Group 2"];
+  const card = (name: string) => page.getByRole("listitem", { name, exact: true });
+  const links: string[] = [];
+  for (const name of names) {
+    const shown = page.getByRole("status", { name: `Request link for ${name}` });
+    await expect(shown).toHaveText(/^https:\/\/.+\/s\/[A-Za-z0-9_-]{22}#[A-Za-z0-9_-]{87}$/);
+    links.push((await shown.textContent()) ?? "");
+  }
+  // Each link is its own request: its own link ID and key, and its own waiting join.
+  expect(new Set(links).size).toBe(4);
+  const ids = links.map((link) => new URL(link).pathname.split("/").at(-1));
+  expect(new Set(links.map((link) => new URL(link).hash)).size).toBe(4);
+  await expect
+    .poll(async () =>
+      [
+        ...new Set(
+          (await pageFrames(observed, "frame-sent")).flatMap((m) =>
+            m.t === "join" && m.wait ? [String(m.link)] : [],
+          ),
+        ),
+      ].sort(),
+    )
+    .toEqual([...ids].sort());
+
+  // A submits to Person 1 only: Person 2's card has no sender to compare with.
+  const one = card("Person 1");
+  const two = card("Person 2");
+  const a = await openSubmit(demo, links[0] ?? "", "sender", (p) => p.clock.install());
+  await a.getByLabel(label).fill(texts[0] ?? "");
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  const printA = await submittedFingerprint(a);
+  await expect(one.getByRole("heading", { name: label })).toBeVisible();
+  await fingerprint(one).fill(printA);
+  await expect(result(one, MATCH)).toBeVisible();
+  await fingerprint(two).fill(printA);
+  await expect(result(two, NO_SENDER)).toBeVisible();
+
+  // B submits to Person 2, whose card compares with B's key, not A's.
+  const b = await openSubmit(demo, links[1] ?? "", "sender-b", (p) => p.clock.install());
+  await b.getByLabel(label).fill(texts[1] ?? "");
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  const printB = await submittedFingerprint(b);
+  await expect(two.getByRole("heading", { name: label })).toBeVisible();
+  await expect(result(two, NO_MATCH)).toBeVisible();
+  await fingerprint(two).fill(printB);
+  await expect(result(two, MATCH)).toBeVisible();
+  for (const [i, { own, sender }] of [
+    { own: one, sender: a },
+    { own: two, sender: b },
+  ].entries()) {
+    await own.getByRole("button", { name: "Show", exact: true }).click();
+    const secret = own.getByRole("region", { name: "The secret", exact: true });
+    await expect.poll(() => secret.evaluate((el) => el.textContent)).toBe(texts[i]);
+    await expect(delivered(sender, "Request")).toBeVisible();
+  }
+
+  // C and D submit to one group link each: each card lists only its own.
+  for (const [i, name] of ["Group 1", "Group 2"].entries()) {
+    const own = card(name);
+    const sender = await openSubmit(demo, links[i + 2] ?? "", `sender-${"cd"[i]}`, (p) =>
+      p.clock.install(),
+    );
+    await expect(sender.getByLabel(label)).toBeVisible();
+    await sender.getByLabel(label).fill(texts[i + 2] ?? "");
+    await sender.getByRole("button", { name: "Submit", exact: true }).click();
+    const listed = own.getByRole("list", { name: "Submissions" }).getByRole("listitem");
+    await waitOut([page, sender], listed.first());
+    await expect(listed).toHaveCount(1);
+    await expect(listed.getByRole("definition")).toHaveText(texts[i + 2] ?? "");
+    await expect(own.getByText("1 of up to 100 submissions")).toBeVisible();
+    await expect(delivered(sender, "Request")).toBeVisible();
+  }
+
+  // Once both groups stop collecting, every link is done and the page offers a new request.
+  const again = page.getByRole("button", { name: "Request another file" });
+  for (const name of ["Group 1", "Group 2"]) {
+    await expect(again).toHaveCount(0);
+    const own = card(name);
+    await own.getByRole("button", { name: "Stop collecting" }).click();
+    await own
+      .getByRole("group", { name: /^Stop collecting\?/ })
+      .getByRole("button", { name: "Stop collecting" })
+      .click();
+  }
+  await expect(again).toBeVisible();
+});
+
+test("a sender connecting to one request link leaves focus where the requester put it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "API key");
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "text", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add link" });
+  await add.click();
+  await add.click();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  const shown = page.getByRole("status", { name: "Request link for Person 2" });
+  await expect(shown).toHaveText(/\/s\//);
+  const name = page.getByRole("textbox", { name: "Name" });
+  await name.focus();
+
+  const sender = await openSubmit(demo, (await shown.textContent()) ?? "", "sender");
+  await sender.getByLabel(label).fill("x");
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const own = page.getByRole("listitem", { name: "Person 2", exact: true });
+  await expect(own.getByRole("heading", { name: label })).toBeVisible();
+  await expect(name).toBeFocused();
+});
+
 test("a request link's own page keeps what was typed when the connection drops before Submit", async ({
   demo,
   leaks,
@@ -1145,7 +1358,10 @@ test("two senders submit to one group request in turn", async ({
   await page.goto("/request");
   await addField(page, "text", label);
   const link = await createLink(page, true);
-  const submissions = page.getByRole("listitem").filter({ hasText: "not verified" });
+  const submissions = page
+    .getByRole("list", { name: "Submissions" })
+    .getByRole("listitem")
+    .filter({ hasText: "not verified" });
 
   // Both open the link before either submits. Each lets go of it once it has the form.
   const a = await openSubmit(demo, link, "sender", (p) => p.clock.install());
@@ -1260,10 +1476,10 @@ async function waitOut(pages: Page[], shown: Locator): Promise<void> {
 harness("a group request's form takes text fields only", async ({ actor }) => {
   const { page } = await actor("recipient");
   await page.goto("/request");
-  // A file field added for one person keeps step 2's Continue off once the request is a group's.
+  // A file field added for one person keeps Add link off once the link is a group's.
   await addField(page, "file", "Signed contract");
   await page.getByRole("button", { name: "Continue" }).click();
-  const create = page.getByRole("button", { name: "Continue" }).last();
+  const create = page.getByRole("button", { name: "Add link" });
   await expect(create).toBeEnabled();
   await page.getByRole("radio", { name: "A group" }).check();
   await expect(create).toBeDisabled();
@@ -1277,6 +1493,17 @@ harness("a group request's form takes text fields only", async ({ actor }) => {
   await expect(create).toBeDisabled();
   await page.getByRole("button", { name: "Remove, field 1" }).click();
   await expect(create).toBeEnabled();
+
+  // Once a link for one person locks a form with a file field, A group can't follow it.
+  await page.getByRole("radio", { name: "One person" }).check();
+  await addField(page, "file", "Signed contract", 1);
+  await create.click();
+  await expect(page.getByRole("status", { name: "Request link for Person 1" })).toBeVisible();
+  await page.getByRole("radio", { name: "A group" }).check();
+  await expect(create).toBeDisabled();
+  const locked = "This form asks for a file, and a group link asks for texts only.";
+  await expect(page.getByRole("status").filter({ hasText: locked })).toBeVisible();
+  await expect(create).toHaveAccessibleDescription(locked);
 });
 
 test("the request pages fit a 320 px phone in English and Swedish", async ({
@@ -1302,12 +1529,13 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await expect(page.getByRole("heading", { level: 1, name: "Be om en fil" })).toBeVisible();
   await fits(page, "/sv/be-om with a field");
   await page.getByRole("button", { name: "Fortsätt" }).click();
-  await fits(page, "/sv/be-om at Skapa länken");
-  await page.getByRole("button", { name: "Fortsätt" }).last().click();
-  const shown = page.getByRole("status", { name: "Din förfrågningslänk" });
+  await fits(page, "/sv/be-om at Skapa länkarna");
+  await page.getByRole("button", { name: "Lägg till länk" }).click();
+  await page.getByRole("button", { name: "Fortsätt" }).nth(1).click();
+  const shown = page.getByRole("status", { name: "Förfrågningslänk för Person 1" });
   await expect(shown).toHaveText(/\/s\//);
   // Two steps (FID-775): the link is step 3, and its card holds the wait and what arrives.
-  await expect(page.getByText("Steg 3 av 3")).toBeVisible();
+  await expect(page.getByText("Steg 3 av 3", { exact: true })).toBeVisible();
   await fits(page, "/sv/be-om with its link");
 
   // Until the requester's page sends its form, the submit page says it waits.

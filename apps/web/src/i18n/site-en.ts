@@ -215,7 +215,7 @@ export const en = {
       ],
       [
         "A request for a file",
-        "If you request a file on the Request a file page, our server holds your page's request until a sender connects to its link, for as long as the page is open: the link ID, a random attempt ID and how many pages wait from your IP address. Our log notes each time the page starts to wait, with the first few characters of the link ID. On a group request, under those same characters, it also shows when each sender's page connects and when each submission comes, so we could count them. The sender's public key passes through our server unencrypted. It is no secret and can't unlock anything. The label of what you ask for never reaches our server: it goes to the sender encrypted.",
+        "If you request a file on the Request a file page, our server holds each of your page's requests until a sender connects to its link, for as long as the page is open: for each link, the link ID, a random attempt ID and how many links wait from your IP address. Our log notes each time a link starts to wait, with the first few characters of the link ID. On a group request, under those same characters, it also shows when each sender's page connects and when each submission comes, so we could count them. The sender's public key passes through our server unencrypted. It is no secret and can't unlock anything. The label of what you ask for never reaches our server: it goes to the sender encrypted.",
       ],
       slackFacts.command,
       slackFacts.install,

@@ -168,7 +168,7 @@ export type BundleSinkOptions = {
 
 /**
  * Reads a bundle as it streams (0111 point 4): buffers the header, checks the manifest, then
- * writes each item to its own sink and closes that sink once the item is complete. Anything
+ * writes each item to its own sink and closes the sinks only in close(), after END's checksum has matched. Anything
  * wrong with the bundle throws ReceiveError("invalid").
  */
 export class BundleSink implements Sink {
