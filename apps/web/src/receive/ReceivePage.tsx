@@ -112,7 +112,7 @@
 //   differs discards any part a lost connection kept.
 // - When the data channel opens, receiveFile runs the transfer. The offer
 //   screen resolves its decision with a Sink (Receive) or undefined (Decline).
-//   Every transfer is a bundle (decision 0112). A form of several fields or a
+//   Every transfer is a bundle (decision 0114). A form of several fields or a
 //   group request takes it into memory and reads it once it has arrived;
 //   otherwise Receive accepts it with a BundleSink, and its list of items, in
 //   the first CHUNK, picks the item's sink (openBundle). Until then the first write waits, and credit with it; the attempt's end
@@ -139,7 +139,7 @@
 // and only then makes its peer, so the signals after it wait. A key that isn't valid, is the
 // page's own or `accept` refuses (the pin) ends the attempt with no answer and no candidates.
 //
-// Every request answer is a bundle (decision 0112), and its offer lists the form's labels. A
+// Every request answer is a bundle (decision 0114), and its offer lists the form's labels. A
 // one-to-one request of one field takes it as a sent bundle: Receive, then openBundle, which fails
 // an item that isn't its field's kind as "mismatch" before anything is written. A form of several
 // fields, and a group request, take it into memory and check it with readBundle before RECEIPT.
@@ -542,9 +542,9 @@ export function ReceivePage({
   // On a request, the page sits in the request's card (FID-775), so its headings are the card's lines.
   const headingClass = request ? "mt-3 mb-0 text-[1.05rem] font-semibold wrap-anywhere" : "";
   const group = request?.onSubmission !== undefined;
-  // Every request answer is a bundle (decision 0112). A form of several fields, or a group's, is
+  // Every request answer is a bundle (decision 0114). A form of several fields, or a group's, is
   // held in memory and checked by readBundle before RECEIPT (decision 0109); a one-to-one request
-  // of one field streams after Receive, as a sent bundle does (decision 0112 point 4).
+  // of one field streams after Receive, as a sent bundle does (decision 0114 point 4).
   const memory = request !== undefined && (request.fields.length > 1 || group);
   const oneToOne = request?.onSubmission ? undefined : request;
   const problemFor = (view: {
@@ -1352,7 +1352,7 @@ export function ReceivePage({
           const { signal } = attempt.abort;
           const entry = entries[0] as BundleEntry;
           // A one-field request's item must be its field's kind, checked before anything is
-          // written (decision 0112 point 4).
+          // written (decision 0114 point 4).
           const field = request && singleField(request.fields);
           if (field && (field.kind === "text") !== isTextOffer(entry)) {
             reject(new ReceiveError("mismatch", "the reply doesn't match what was asked for"));
@@ -1480,7 +1480,7 @@ export function ReceivePage({
             attempt.decide = (sink) => {
               attempt.decide = undefined;
               if (sink) {
-                // The first Receive pins this sender (decisions 0107 and 0112).
+                // The first Receive pins this sender (decisions 0107 and 0114).
                 if (attempt.senderKey !== undefined) {
                   oneToOne?.pin(attempt.senderKey);
                 }
@@ -1943,7 +1943,7 @@ export function ReceivePage({
         view.s === "receiving" ? words.receivingTitle : view.s === "done" ? words.doneTitle : "";
       // "Works once, while the sender stays connected" holds until the file is in; then it keeps its place, hidden.
       const untilDone = view.s === "done" ? "invisible" : "";
-      // Every request's offer shows the total size and lists its form (decision 0112 point 4); a
+      // Every request's offer shows the total size and lists its form (decision 0114 point 4); a
       // one-field form's label is the heading already, so only a longer form lists them. Once done,
       // a streamed answer names its file as a send does (undefined), and a bundle in memory lists
       // its items (false).

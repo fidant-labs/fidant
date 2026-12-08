@@ -31,7 +31,7 @@
 // (a frame that does not decrypt, wrong order, too many bytes, a decline, a
 // differing check or checksum) aborts the sink, so no partial file is kept.
 //
-// Every transfer is a bundle (0112): a META that isn't one ends as
+// Every transfer is a bundle (0114): a META that isn't one ends as
 // "peer-outdated" before onOffer, with neither ACCEPT nor DECLINE sent.
 //
 // With `check`, a file that arrived intact but fails it gets no RECEIPT, and
@@ -281,7 +281,7 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
       throw new Error("expected META");
     }
     const meta = decodeMeta(first.body);
-    // Every transfer is a bundle, so a plain offer comes from an older sender (0112 point 2).
+    // Every transfer is a bundle, so a plain offer comes from an older sender (0114 point 2).
     if (!isBundle(meta)) {
       throw new ReceiveError("peer-outdated", "the sender offered a plain transfer");
     }

@@ -268,7 +268,7 @@ export function SendPage({
   const senderRef = useRef<SenderState>(initialSenderState);
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
-  // What a send sends, to a link and to a request alike: a bundle of the page's items (0112).
+  // What a send sends, to a link and to a request alike: a bundle of the page's items (0114).
   const fileRef = useRef<Prepared | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   // None while a dev preview is set: the page then connects to nothing.

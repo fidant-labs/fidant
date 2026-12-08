@@ -151,7 +151,7 @@ function fingerprintOf(cli: Cli): Promise<string> {
 
 test.describe("submitting to a request with the CLI", () => {
   // fidant submit answers, and fidant request takes, every request with a bundle after 0.10.0, the
-  // newest release that answers a one-field form plain (decision 0112).
+  // newest release that answers a one-field form plain (decision 0114).
   needsCliAfter("0.10.0");
 
   /** The CLIs a test started and the names it passed, for the scan once each has exited. */
@@ -213,7 +213,7 @@ test.describe("submitting to a request with the CLI", () => {
     const shown = await job.fingerprint;
 
     // The offer is headed with the request's label and names the CLI's typed name, marked as not
-    // verified. The file's name comes with the bundle's manifest, after Receive (decision 0112).
+    // verified. The file's name comes with the bundle's manifest, after Receive (decision 0114).
     await expect(page.getByRole("heading", { name: label })).toBeVisible();
     await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
     // A one-field form's label shows once, as the heading, and the offer shows the total size.
@@ -898,7 +898,7 @@ test("a reply that doesn't match the form is refused, and pins nothing", async (
   const link = await ask(page, "text", label);
 
   // A sends a file to a request that asks for a text: once the manifest shows a file, the
-  // requester turns it away, keeping nothing (decision 0112 point 4).
+  // requester turns it away, keeping nothing (decision 0114 point 4).
   const a = await openSubmit(demo, link, "sender", (p) => p.context().addInitScript(fileForText));
   await chooseFor(a, label, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();

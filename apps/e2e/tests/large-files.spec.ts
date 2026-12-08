@@ -189,7 +189,7 @@ test("fidant request saves a 1 GB file from fidant submit with bounded memory", 
   canary,
   recordingProxy,
 }) => {
-  // fidant request streams a bundle to disk after 0.10.0 (decision 0112).
+  // fidant request streams a bundle to disk after 0.10.0 (decision 0114).
   needsCliAfter("0.10.0");
   test.setTimeout(8 * 60_000);
   const dir = await realpath(await mkdtemp(join(tmpdir(), "fidant-e2e-large-")));

@@ -26,7 +26,7 @@ export const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data)
 
 /**
  * The checksum both pages show for `file` sent to a link or answering a request: the SHA-256 of
- * the one-item bundle it goes in (0111, 0112), as hex. A file on disk is read through a handle,
+ * the one-item bundle it goes in (0111, 0114), as hex. A file on disk is read through a handle,
  * as Node's openAsBlob gives a file over 4 GiB its size modulo 2^32 (Node 26.10).
  */
 export async function bundleHash(
@@ -69,7 +69,7 @@ export async function bundleHash(
 }
 
 /**
- * The offer's button that takes a file: Receive, since every transfer is a bundle (0112), whose
+ * The offer's button that takes a file: Receive, since every transfer is a bundle (0114), whose
  * offer says what it is only after the click.
  */
 export const takeButton = (page: Page) =>
@@ -78,7 +78,7 @@ export const takeButton = (page: Page) =>
 /** The offer's button that shows a secret: Receive too, as for a file. */
 export const showButton = takeButton;
 
-/** The offer's heading for a file: a bundle's, which doesn't say what it holds (0112). */
+/** The offer's heading for a file: a bundle's, which doesn't say what it holds (0114). */
 export const FILE_OFFER = /^You've been sent something$/;
 
 /** The offer's heading for a secret: the same bundle heading as for a file. */

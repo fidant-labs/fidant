@@ -129,7 +129,7 @@ export function certificateProblem(error: unknown): "browser" | "connect" {
 /**
  * Whether a group request's page takes an offer without a click (decision 0108 point 2): a
  * bundle no larger than its form's texts can be, since it arrives in memory unasked. readBundle
- * checks it against the form before RECEIPT (decision 0112 point 5).
+ * checks it against the form before RECEIPT (decision 0114 point 5).
  */
 export function takesGroupOffer(
   fields: readonly Field[],

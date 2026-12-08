@@ -12,14 +12,14 @@
 //   opened leaves the transfer to go on without the server.
 // - No safety number (the request has none, 0084) and no shared secret: an offer with the check on
 //   ends the run, and a bundle whose item is a text fails as `mismatch` before any file is made
-//   (0112 point 7). Receiving a secret is FID-755.
+//   (0114 point 7). Receiving a secret is FID-755.
 // - The form is fixed: one file field labelled "File" (FORM), sent on every attempt (0107).
 //   Composing it is FID-759.
 // - The pin (0107): the sender key of the attempt in which the file is accepted, which here is when
 //   the offer arrives, is the only one it pairs with from then on. Before that every pairing's key
 //   is taken. Since every end after the accept ends the run, no later pairing meets the pin today;
 //   it stays for when FID-753 adds recovery.
-// - Every answer is a bundle of one file (0112 point 7), read as it streams with BundleSink: the CLI
+// - Every answer is a bundle of one file (0114 point 7), read as it streams with BundleSink: the CLI
 //   accepts the offer at once, and claims the file under the manifest's item name once the manifest
 //   arrives. The file is removed on every end but a checked one (receiveFile aborts the sink).
 //

@@ -55,7 +55,7 @@
 // with its check on). It passes `minChunkBytes` so sendFile refuses one too.
 //
 // Every send, an answer to a request (fidant submit) included, sends the file or the
-// secret as a one-item bundle (bundle.ts, 0111, 0112), as the page does. The bundle is
+// secret as a one-item bundle (bundle.ts, 0111, 0114), as the page does. The bundle is
 // hashed once, when it is first sent.
 //
 // A file that changes or goes away while the CLI runs can't be read any
@@ -278,7 +278,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const from = options.from ?? "";
   /**
    * The payload that sends `item`, made and hashed once, when first sent: a one-item bundle,
-   * to a link and to a request alike (0112).
+   * to a link and to a request alike (0114).
    */
   const sending = (item: FileSource): (() => SendPayload) => {
     let payload: SendPayload | undefined;

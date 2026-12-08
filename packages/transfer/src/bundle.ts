@@ -1,4 +1,4 @@
-// A bundle: every transfer (0112), the answer to a request form
+// A bundle: every transfer (0114), the answer to a request form
 // (docs/decisions/0109-request-bundles.md) and every send to a recipient link
 // (0111), one item included.
 //
@@ -15,7 +15,7 @@ import { isTextOffer, MAX_TEXT_BYTES, TEXT_TYPE } from "./text-secret.ts";
 
 export const BUNDLE_NAME = "bundle";
 export const BUNDLE_TYPE = "application/x-fidant-bundle";
-/** Whether an offer is a bundle: every transfer is one (decision 0112). */
+/** Whether an offer is a bundle: every transfer is one (decision 0114). */
 export function isBundle(offer: { name: string; type: string }): boolean {
   return offer.name === BUNDLE_NAME && offer.type === BUNDLE_TYPE;
 }

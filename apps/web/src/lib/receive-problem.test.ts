@@ -158,7 +158,7 @@ test("takesGroupOffer takes only a bundle no larger than its texts can be", () =
   const one = [{ kind: "text" as const, label: "Dish" }];
   const two = [...one, { kind: "text" as const, label: "Drink" }];
   const bundle = { name: BUNDLE_NAME, type: BUNDLE_TYPE };
-  // A plain text answer no longer counts (decision 0112 point 5).
+  // A plain text answer no longer counts (decision 0114 point 5).
   assert.equal(takesGroupOffer(one, { name: TEXT_NAME, type: TEXT_TYPE, size: 10 }), false);
   assert.equal(takesGroupOffer(one, { ...bundle, size: maxTextBundleBytes(1) }), true);
   assert.equal(takesGroupOffer(one, { ...bundle, size: maxTextBundleBytes(1) + 1 }), false);

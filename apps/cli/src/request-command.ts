@@ -68,7 +68,7 @@ export async function runRequest(options: {
           }
           break;
         case "sender-key":
-          // The accept: from here on the transfer is under way (0112 point 7).
+          // The accept: from here on the transfer is under way (0114 point 7).
           clearTimeout(timer);
           log(`Sender's key fingerprint: ${event.fingerprint}`);
           log("Compare it with the one the sender's fidant submit or request page shows.");
