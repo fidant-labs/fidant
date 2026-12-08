@@ -292,8 +292,8 @@ test("a secret's recipient shows no speed, and its link hint says the secret", (
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0, shown: "id-Anna" };
   const speeds = new Map([["id-Anna", 617]]);
   const text = render({ menu, file: secret, sender, speeds, style: plain, upgrade }).join("\n");
-  assert.match(text, /Anna\s+█{10}░{10} 50%\s+\(direct\)/);
-  assert.doesNotMatch(text, /\/s/);
+  assert.match(text, /Anna\s+sending…\s+\(direct\)/);
+  assert.doesNotMatch(text, /%|[█░]|\/s/);
   assert.match(text, /This link holds the key to the secret\. v hides it\./);
   assert.match(
     render({ menu, file, sender, speeds, style: plain, upgrade }).join("\n"),
@@ -364,15 +364,10 @@ test("the footer names s only where the share menu is offered", () => {
 
 test("progress never passes 100%, as the bundle's header counts in bytesSent", () => {
   const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
-  for (const [shownFile, bytesSent] of [
-    [file, 2_000_100],
-    [secret, 1234 + 40],
-  ] as const) {
-    const sender = { recipients: [recipient("Anna", { status: "receiving", bytesSent })] };
-    const text = render({ menu, file: shownFile, sender, style: plain, upgrade }).join("\n");
-    assert.match(text, /Anna\s+█{20} 100%/);
-    assert.doesNotMatch(text, /\d{4,}%|[2-9]\d\d%|1[1-9]\d%|10[1-9]%/);
-  }
+  const sender = { recipients: [recipient("Anna", { status: "receiving", bytesSent: 2_000_100 })] };
+  const text = render({ menu, file, sender, style: plain, upgrade }).join("\n");
+  assert.match(text, /Anna\s+█{20} 100%/);
+  assert.doesNotMatch(text, /\d{4,}%|[2-9]\d\d%|1[1-9]\d%|10[1-9]%/);
 });
 
 test("several items are a transfer: the header lists each file, then Secret, and no speed shows", () => {
@@ -408,5 +403,23 @@ test("several items are a transfer: the header lists each file, then Secret, and
     render({ menu, file: files, sender, speeds, style: plain, upgrade }).join("\n"),
     /41 MB\/s/,
     "files alone show their speed",
+  );
+});
+
+test("files with a secret show no bar or percentage, files alone do", () => {
+  const sender = {
+    recipients: [recipient("Anna", { status: "receiving", bytesSent: 617, path: "direct" })],
+  };
+  const menu = { phase: "sending" as const, relay: false, names: [], cursor: 0 };
+  const speeds = new Map([["id-Anna", 617]]);
+  const items = [file, { name: "notes.txt", size: 1_000_000 }];
+  const withSecret = { name: "", size: 3_001_234, secret: true, files: items };
+  const text = render({ menu, file: withSecret, sender, speeds, style: plain, upgrade }).join("\n");
+  assert.match(text, /Anna\s+sending…/);
+  assert.doesNotMatch(text, /%|[█░]|\/s/);
+  const plainFiles = { name: "", size: 3_000_000, files: items };
+  assert.match(
+    render({ menu, file: plainFiles, sender, speeds, style: plain, upgrade }).join("\n"),
+    /%/,
   );
 });

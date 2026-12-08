@@ -88,6 +88,8 @@ export function recipientStatus(
   relay: boolean,
   what: What,
   upgrade: string,
+  // A secret in the send, alone or with files: any bar, percentage or speed would show its length.
+  hasSecret = what === "secret",
 ): string {
   const words = errors(what, upgrade);
   const path = recipient.path ? `, ${PATHS[recipient.path] ?? recipient.path}` : "";
@@ -134,10 +136,12 @@ export function recipientStatus(
     case "offered":
       return `connected${path}, waiting for them to accept`;
     case "receiving": {
+      if (hasSecret) {
+        return `sending…${style.dim(path ? `  (${path.slice(2)})` : "")}`;
+      }
       // The bundle (header + item) is sent, so bytesSent can pass the item's size.
       const fraction = size === 0 ? 1 : Math.min(1, recipient.bytesSent / size);
-      // A secret's speed would show its length; render() passes none when a secret is sent.
-      const rate = speed && what !== "secret" ? `  ${formatBytes(speed)}/s` : "";
+      const rate = speed ? `  ${formatBytes(speed)}/s` : "";
       return `${bar(fraction)} ${Math.floor(fraction * 100)}%${rate}${style.dim(path ? `  (${path.slice(2)})` : "")}`;
     }
     case "delivered":
@@ -258,6 +262,7 @@ export function render(input: ViewInput): string[] {
             menu.relay,
             what,
             input.upgrade,
+            !!file.secret,
           );
       const ask = recipient.ask !== undefined ? style.dim(" · r allows our relay") : "";
       lines.push(
