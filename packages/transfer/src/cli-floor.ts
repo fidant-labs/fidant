@@ -4,7 +4,7 @@
  * a form a released CLI uses bumps `version` in apps/cli/package.json and raises
  * this to it.
  */
-export const MINIMUM_CLI = "0.9.0";
+export const MINIMUM_CLI = "0.11.0";
 
 /** What `/cli.json` holds: the lowest CLI the pages support, and the newest. */
 export interface CliFile {
