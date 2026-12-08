@@ -39,25 +39,12 @@ test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
   assert.deepEqual(decodeFields(encodeFields(text, true)), { fields: text, group: true });
 });
 
-test("a group request takes no file fields", () => {
+test("a group request may ask for files", () => {
   const withFile: Field[] = [
     { kind: "text", label: "Name" },
     { kind: "file", label: "Photo" },
   ];
-  assert.throws(() => encodeFields(withFile, true), /invalid form/);
-  assert.throws(
-    () =>
-      decodeFields(
-        fieldsBody(
-          [
-            ["text", "Name"],
-            ["file", "Photo"],
-          ],
-          true,
-        ),
-      ),
-    /invalid form/,
-  );
+  assert.deepEqual(decodeFields(encodeFields(withFile, true)), { fields: withFile, group: true });
 });
 
 test("encodeFields refuses invalid forms", () => {
@@ -234,7 +221,7 @@ test("formFits says whether a form fits FORM_PADDED_BYTES", () => {
   assert.equal(formFits(big(1)), false);
   assert.throws(() => encodeFields(big(1)), /does not fit/);
   assert.equal(formFits([size]), true);
-  assert.equal(formFits([{ kind: "file", label: "Photo" }], true), false);
+  assert.equal(formFits([{ kind: "file", label: "Photo" }], true), true);
   assert.equal(formFits([size], true), true);
 });
 
