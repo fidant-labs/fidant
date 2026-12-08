@@ -39,7 +39,7 @@ test("a form round-trips through a body of exactly FORM_PADDED_BYTES", () => {
   assert.deepEqual(decodeFields(encodeFields(text, true)), { fields: text, group: true });
 });
 
-test("a group request takes text fields only", () => {
+test("a group request takes no file fields", () => {
   const withFile: Field[] = [
     { kind: "text", label: "Name" },
     { kind: "file", label: "Photo" },

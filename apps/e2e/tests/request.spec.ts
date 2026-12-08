@@ -1534,7 +1534,7 @@ async function waitOut(pages: Page[], shown: Locator): Promise<void> {
   }).toPass();
 }
 
-harness("a group request's form takes text fields only", async ({ actor }) => {
+harness("a group request's form takes text and choice fields only", async ({ actor }) => {
   const { page } = await actor("recipient");
   await page.goto("/request");
   // A file field added for one person keeps Add link off once the link is a group's.
@@ -1544,7 +1544,8 @@ harness("a group request's form takes text fields only", async ({ actor }) => {
   await expect(create).toBeEnabled();
   await page.getByRole("radio", { name: "A group" }).check();
   await expect(create).toBeDisabled();
-  const why = "A group request asks for texts only. Remove the file fields to create the link.";
+  const why =
+    "A group request asks for texts and choices only. Remove the file fields to create the link.";
   await expect(page.getByRole("status").filter({ hasText: why })).toBeVisible();
   await expect(create).toHaveAccessibleDescription(why);
   // Only + Text and + Choice are offered.
@@ -1563,7 +1564,7 @@ harness("a group request's form takes text fields only", async ({ actor }) => {
   await expect(page.getByRole("status", { name: "Request link for Person 1" })).toBeVisible();
   await page.getByRole("radio", { name: "A group" }).check();
   await expect(create).toBeDisabled();
-  const locked = "This form asks for a file, and a group link asks for texts only.";
+  const locked = "This form asks for a file, and a group link asks for texts and choices only.";
   await expect(page.getByRole("status").filter({ hasText: locked })).toBeVisible();
   await expect(create).toHaveAccessibleDescription(locked);
 });

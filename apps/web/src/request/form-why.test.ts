@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Field } from "@fidant/transfer/form";
+import { formFits } from "@fidant/transfer/form";
 import { formWhy } from "./form-why.ts";
 
 const choice = (options: string[]): Field => ({
@@ -29,4 +30,11 @@ test("formWhy refuses a form that doesn't fit FORM", () => {
   assert.equal(formWhy([choice(options)], false), "tooBig");
   // Over MAX_OPTIONS, though short enough to fit.
   assert.equal(formWhy([choice(Array.from({ length: 51 }, (_, i) => `${i}`))], false), "tooBig");
+});
+
+test("formWhy checks the longer one-person FORM, even for a group", () => {
+  const options = [...Array.from({ length: 39 }, (_, i) => `${i}`.padEnd(48, "x")), "xxx"];
+  assert.equal(formFits([choice(options)], true), true);
+  assert.equal(formFits([choice(options)], false), false);
+  assert.equal(formWhy([choice(options)], true), "tooBig");
 });

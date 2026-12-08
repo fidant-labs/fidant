@@ -31,7 +31,8 @@ export function formWhy(fields: readonly Field[], group: boolean): Why {
               : options.some((list) => new Set(list).size < list.length)
                 ? "sameOption"
                 : // The rest: too many options, or a form too long for FORM.
-                  formFits(fields, group)
+                  // One person's FORM is a byte longer than a group's, and a group can add a one-person link.
+                  formFits(fields)
                   ? ""
                   : "tooBig";
 }

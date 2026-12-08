@@ -734,7 +734,7 @@ export const en = {
             id: "group",
             heading: "Collect from a group",
             body: [
-              "To collect texts from many people with one link, such as a lunch order, pick A group under Who submits before you press Add link. A group request asks for texts only.",
+              "To collect texts from many people with one link, such as a lunch order, pick A group under Who submits before you press Add link. A group request asks for texts and choices only.",
               "Anyone with the link can submit, as often as they like. The page takes each submission without your click and lists it with the sender's name, which isn't verified. There is no key fingerprint to check.",
               "Keep the tab open while you collect. The request ends, and the link stops working, when you press Stop collecting, when it has 100 submissions or when you close the tab.",
             ],

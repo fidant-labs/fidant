@@ -785,10 +785,11 @@ export const transfer = {
       whoOne: "One person",
       whoGroup: "A group",
       groupNote:
-        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request asks for texts only, and has no key fingerprint to check.",
-      groupFile: "A group request asks for texts only. Remove the file fields to create the link.",
+        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request asks for texts and choices only, and has no key fingerprint to check.",
+      groupFile:
+        "A group request asks for texts and choices only. Remove the file fields to create the link.",
       /** Once the first link locked a form that has a file field, A group can't follow it. */
-      groupLocked: "This form asks for a file, and a group link asks for texts only.",
+      groupLocked: "This form asks for a file, and a group link asks for texts and choices only.",
       /** Add link is off while this many links wait (decision 0112). */
       linksFull: (max: number) =>
         `You can have up to ${max} links waiting at a time. Our server holds at most ${max} waiting links from one network address, and everyone on that address shares them, such as your other tabs or other people on your network.`,

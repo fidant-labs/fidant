@@ -727,7 +727,7 @@ export const sv: { technical: Technical } = {
             id: "group",
             heading: "Samla in från en grupp",
             body: [
-              "Välj En grupp under Vem som skickar in innan du trycker på Lägg till länk för att samla in texter från många personer med en länk, till exempel till en lunchbeställning. En gruppförfrågan ber bara om texter.",
+              "Välj En grupp under Vem som skickar in innan du trycker på Lägg till länk för att samla in texter från många personer med en länk, till exempel till en lunchbeställning. En gruppförfrågan ber bara om texter och val.",
               "Alla som har länken kan skicka in, så ofta de vill. Sidan tar emot varje svar utan ditt klick och listar det med avsändarens namn, som inte är kontrollerat. Det finns inget nyckelfingeravtryck att kontrollera.",
               "Håll fliken öppen medan du samlar in. Förfrågan tar slut, och länken slutar fungera, när du trycker på Sluta samla in, när den har fått 100 svar eller när du stänger fliken.",
             ],
