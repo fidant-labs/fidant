@@ -13,28 +13,26 @@ const choice = (options: string[]): Field => ({
 
 test("formWhy names the first thing that keeps the form from going", () => {
   const file: Field = { kind: "file", label: "Contract" };
-  assert.equal(formWhy([], false), "needField");
-  assert.equal(formWhy([file], true), "groupFile");
-  assert.equal(formWhy([{ kind: "text", label: "" }], false), "needLabel");
-  assert.equal(formWhy([choice([])], false), "noOptions");
-  assert.equal(formWhy([choice(["S", ""])], false), "needOption");
-  assert.equal(formWhy([choice(["S", "M   L"])], false), "badOption");
-  assert.equal(formWhy([choice(["S", "S"])], false), "sameOption");
-  assert.equal(formWhy([file, choice(["S", "M"])], false), "");
-  assert.equal(formWhy([choice(["S", "M"])], true), "");
+  assert.equal(formWhy([]), "needField");
+  assert.equal(formWhy([{ kind: "text", label: "" }]), "needLabel");
+  assert.equal(formWhy([choice([])]), "noOptions");
+  assert.equal(formWhy([choice(["S", ""])]), "needOption");
+  assert.equal(formWhy([choice(["S", "M   L"])]), "badOption");
+  assert.equal(formWhy([choice(["S", "S"])]), "sameOption");
+  assert.equal(formWhy([file, choice(["S", "M"])]), "");
 });
 
 test("formWhy refuses a form that doesn't fit FORM", () => {
   const long = (i: number) => `${i}`.padEnd(60, "é");
   const options = Array.from({ length: 40 }, (_, i) => long(i));
-  assert.equal(formWhy([choice(options)], false), "tooBig");
+  assert.equal(formWhy([choice(options)]), "tooBig");
   // Over MAX_OPTIONS, though short enough to fit.
-  assert.equal(formWhy([choice(Array.from({ length: 51 }, (_, i) => `${i}`))], false), "tooBig");
+  assert.equal(formWhy([choice(Array.from({ length: 51 }, (_, i) => `${i}`))]), "tooBig");
 });
 
 test("formWhy checks the longer one-person FORM, even for a group", () => {
   const options = [...Array.from({ length: 39 }, (_, i) => `${i}`.padEnd(48, "x")), "xxx"];
   assert.equal(formFits([choice(options)], true), true);
   assert.equal(formFits([choice(options)], false), false);
-  assert.equal(formWhy([choice(options)], true), "tooBig");
+  assert.equal(formWhy([choice(options)]), "tooBig");
 });

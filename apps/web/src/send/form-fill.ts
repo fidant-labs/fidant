@@ -1,7 +1,7 @@
 // What the submitter filled in for a form, and the items its bundle holds
 // (docs/decisions/0109-request-bundles.md, point 8).
 
-import { bundleSource } from "@fidant/transfer/bundle";
+import { bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
 import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
 import { fileProblem } from "@fidant/transfer/frames";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
@@ -17,11 +17,16 @@ export function fieldProblem(value: Filled): ReturnType<typeof fileProblem> | "t
   return value ? fileProblem(value) : "";
 }
 
-/** Every field's item in order, "tooBig" when their bundle can't go, or undefined until every field is filled and fits. */
+/**
+ * Every field's item in order, "tooBig" when their bundle can't go, "groupTooBig" when a group
+ * request's files total more than it takes (0116 point 5), or undefined until every field is
+ * filled and fits.
+ */
 export function fill(
   fields: readonly Field[],
   values: readonly Filled[],
-): File[] | "tooBig" | undefined {
+  group = false,
+): File[] | "tooBig" | "groupTooBig" | undefined {
   const items: File[] = [];
   for (const [i, field] of fields.entries()) {
     const value = values[i];
@@ -38,5 +43,11 @@ export function fill(
     }
     items.push(item);
   }
-  return fileProblem(bundleSource(items)) ? "tooBig" : items;
+  if (fileProblem(bundleSource(items))) {
+    return "tooBig";
+  }
+  const files = items.filter((_, i) => fields[i]?.kind === "file");
+  return group && files.reduce((n, f) => n + f.size, 0) > MAX_GROUP_FILES_BYTES
+    ? "groupTooBig"
+    : items;
 }

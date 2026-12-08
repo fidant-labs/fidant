@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BUNDLE_NAME, BUNDLE_TYPE, maxTextBundleBytes } from "@fidant/transfer/bundle";
+import {
+  BUNDLE_NAME,
+  BUNDLE_TYPE,
+  MAX_GROUP_FILES_BYTES,
+  maxTextBundleBytes,
+} from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
@@ -156,7 +161,7 @@ test("relayFromStart only after a grant, on this attempt or earlier on the page"
   assert.equal(relayFromStart({ turn: false, turnRestarts: 1, granted: true }), false);
 });
 
-test("takesGroupOffer takes only a bundle no larger than its texts can be", () => {
+test("takesGroupOffer takes only a bundle no larger than its texts and files can be", () => {
   const one = [{ kind: "text" as const, label: "Dish" }];
   const two = [...one, { kind: "text" as const, label: "Drink" }];
   const bundle = { name: BUNDLE_NAME, type: BUNDLE_TYPE };
@@ -166,6 +171,11 @@ test("takesGroupOffer takes only a bundle no larger than its texts can be", () =
   assert.equal(takesGroupOffer(one, { ...bundle, size: maxTextBundleBytes(1) + 1 }), false);
   assert.equal(takesGroupOffer(two, { ...bundle, size: 2 * MAX_TEXT_BYTES }), true);
   assert.equal(takesGroupOffer(two, { ...bundle, size: 2 ** 30 }), false);
+  // A file field adds MAX_GROUP_FILES_BYTES (decision 0116 point 2).
+  const photo = [...one, { kind: "file" as const, label: "Photo" }];
+  const most = maxTextBundleBytes(2) + MAX_GROUP_FILES_BYTES;
+  assert.equal(takesGroupOffer(photo, { ...bundle, size: most }), true);
+  assert.equal(takesGroupOffer(photo, { ...bundle, size: most + 1 }), false);
 });
 
 test("endsGroup ends collecting only on a problem every later pairing would meet", () => {

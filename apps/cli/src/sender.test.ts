@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ServerMessage } from "@fidant/protocol";
-import { BUNDLE_NAME, BUNDLE_TYPE } from "@fidant/transfer/bundle";
-import { encodeFields } from "@fidant/transfer/form";
+import { BUNDLE_NAME, BUNDLE_TYPE, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
+import { encodeFields, type Field } from "@fidant/transfer/form";
 import {
   decodeInit,
   decodeMeta,
@@ -1341,6 +1341,17 @@ test("formProblem answers only a one-field form of the kind the run sends", () =
   assert.match(two ?? "", /asks for 2 fields \(file, text\).*in a browser/);
   // Labels are the requester's text: never part of the problem.
   assert.doesNotMatch(two ?? "", /Contract|Code/);
+});
+
+test("formProblem refuses a file over a group request's cap, and a one-person request takes it", () => {
+  const file: Field[] = [{ kind: "file", label: "Photo" }];
+  assert.equal(formProblem(file, false, true, MAX_GROUP_FILES_BYTES), undefined);
+  assert.match(
+    formProblem(file, false, true, MAX_GROUP_FILES_BYTES + 1) ?? "",
+    /group request takes up to 32 MiB.*one person/,
+  );
+  assert.equal(formProblem(file, false, false, MAX_GROUP_FILES_BYTES + 1), undefined);
+  assert.equal(formProblem([{ kind: "text", label: "Code" }], true, true, 0), undefined);
 });
 
 /** acceptingChannel that also keeps every frame the sender sends it. */

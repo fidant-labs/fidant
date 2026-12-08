@@ -285,6 +285,9 @@ export const transfer = {
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
       tooLong: "This file name is too long to send. Rename the file and try again.",
       tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
+      /** A group request's submit page, over MAX_GROUP_FILES_BYTES (decision 0116, point 5). */
+      groupTooBig:
+        "A group request takes up to 32 MiB of files. To send more, ask the requester for a request link for one person.",
       tooMany:
         "One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some.",
       local: "The file from the CLI didn't arrive. Run the CLI again, or choose the file here.",
@@ -726,6 +729,9 @@ export const transfer = {
         "You stopped collecting, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.",
       full: (max: number) =>
         `This request has ${max} submissions, the most it takes, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
+      /** The link's submissions hold this much of files, as much as it collects (decision 0116). */
+      fullBytes: (size: string) =>
+        `This request holds ${size} of files or more, as much as it collects, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
       again: "Make a new request",
     },
     /** Step 1: the form the request asks for (decision 0107). */
@@ -785,11 +791,7 @@ export const transfer = {
       whoOne: "One person",
       whoGroup: "A group",
       groupNote:
-        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request asks for texts and choices only, and has no key fingerprint to check.",
-      groupFile:
-        "A group request asks for texts and choices only. Remove the file fields to create the link.",
-      /** Once the first link locked a form that has a file field, A group can't follow it. */
-      groupLocked: "This form asks for a file, and a group link asks for texts and choices only.",
+        "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request has no key fingerprint to check. It takes up to 32 MiB of files from each submission and keeps them only in this tab: nothing reaches your disk until you press Download, and removing the link frees them.",
       /** Add link is off while this many links wait (decision 0112). */
       linksFull: (max: number) =>
         `You can have up to ${max} links waiting at a time. Our server holds at most ${max} waiting links from one network address, and everyone on that address shares them, such as your other tabs or other people on your network.`,
@@ -814,7 +816,7 @@ export const transfer = {
       "The request changed while this page showed it, so nothing was sent. Reload the page to see the new request.",
     /** A group request's page (decision 0108). */
     groupNote:
-      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. If someone else is submitting, yours goes through when they are done.",
+      "This request is open to anyone with the link. The person who asked sees your name marked as not verified. It takes up to 32 MiB of files. If someone else is submitting, yours goes through when they are done.",
     submit: "Submit",
     statusHeading: "Your submission",
     statusLede:

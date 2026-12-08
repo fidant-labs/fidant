@@ -119,6 +119,20 @@ export function maxTextBundleBytes(texts: number): number {
   return 4 + MAX_MANIFEST_BYTES + texts * MAX_TEXT_BYTES;
 }
 
+/** The most bytes of files one group submission may hold (0116 point 2). */
+export const MAX_GROUP_FILES_BYTES = 32 * 1024 * 1024;
+
+/**
+ * The largest bundle a group request takes at its offer (0116 point 2): every field as a text at
+ * most, plus MAX_GROUP_FILES_BYTES of files when the form asks for one.
+ */
+export function maxGroupBundleBytes(fields: readonly Field[]): number {
+  return (
+    maxTextBundleBytes(fields.length) +
+    (fields.some((f) => f.kind === "file") ? MAX_GROUP_FILES_BYTES : 0)
+  );
+}
+
 /** Each item of `blob` under its field's label, or undefined unless the bundle answers `fields` exactly (0109 point 3). */
 export async function readBundle(
   blob: Blob,

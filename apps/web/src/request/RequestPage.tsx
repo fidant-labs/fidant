@@ -153,15 +153,8 @@ export function RequestPage({
 
   const open = links.filter((link) => statuses[link.key] !== "done");
   const full = open.length >= MAX_REQUEST_LINKS;
-  // Why Add link is off, or "": the cap, then the draft's reason until the form is locked, then
-  // only that the locked form has a file field, which a group link can't ask for.
-  const addWhy = full
-    ? "linksFull"
-    : form
-      ? pick && form.some((f) => f.kind === "file")
-        ? "groupLocked"
-        : ""
-      : draft.why;
+  // Why Add link is off, or "": the cap, then the draft's reason until the form is locked.
+  const addWhy = full ? "linksFull" : form ? "" : draft.why;
 
   const onAdd = (event: Event) => {
     event.preventDefault();
@@ -261,8 +254,6 @@ export function RequestPage({
     );
   }
 
-  // Step 1's Continue looks at the fields alone: a group's file fields are step 2's to refuse.
-  const fieldsWhy = draft.why === "groupFile" ? "" : draft.why;
   // The send page's three steps (FID-775): what to ask for, create the links, then the links'
   // cards, which hold what arrives on each.
   const step = (n: number) => t.send.step(n, 3);
@@ -280,7 +271,6 @@ export function RequestPage({
         <FormBuilder
           key={count}
           locked={form && { fields: form, group: pick }}
-          group={pick}
           onChange={setDraft}
           preview={preview?.building}
         />
@@ -288,8 +278,8 @@ export function RequestPage({
           type="button"
           size="lg"
           className="mt-6"
-          disabled={fieldsWhy !== "" || form !== undefined}
-          aria-describedby={fieldsWhy && !form ? `${id}-why` : undefined}
+          disabled={draft.why !== "" || form !== undefined}
+          aria-describedby={draft.why && !form ? `${id}-why` : undefined}
           onClick={() => {
             setContinued(true);
             // The frame comes after the render that adds step 2.
@@ -300,7 +290,7 @@ export function RequestPage({
         </Button>
         {/* Always there, so a screen reader announces why Continue is off. */}
         <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
-          {!form && fieldsWhy && a.form[fieldsWhy]}
+          {!form && draft.why && a.form[draft.why]}
         </p>
       </section>
       {continued && (
@@ -368,7 +358,7 @@ export function RequestPage({
             >
               {a.form.addLink}
             </Button>
-            {/* Always there, so a screen reader announces why Add link turned off, as when A group is picked with a file field in the form. */}
+            {/* Always there, so a screen reader announces why Add link turned off. */}
             <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
               {addWhy === "linksFull"
                 ? a.form.linksFull(MAX_REQUEST_LINKS)
