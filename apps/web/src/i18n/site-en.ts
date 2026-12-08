@@ -24,8 +24,7 @@ export const en = {
   // Browser tab titles, one per page (WCAG 2.4.2).
   tabTitles: {
     landing: "Fidant: private file transfer",
-    send: "Send a file – Fidant",
-    secret: "Share a secret – Fidant",
+    send: "Send a file or secret – Fidant",
     receive: "Receive – Fidant",
     request: "Request a file – Fidant",
     submit: "Submit a file – Fidant",
@@ -50,8 +49,7 @@ export const en = {
   noscript:
     "The encryption runs in your browser, so Fidant needs JavaScript. Turn it on to send or receive a file.",
   openTransfer: {
-    send: "A file transfer is still open in this tab.",
-    secret: "A secret is still being shared from this tab.",
+    send: "A file or secret you send is still on its way from this tab.",
     receive: "A transfer to you is still open in this tab.",
     request: "A request for a file is still open in this tab.",
     submit: "A file you submit is still on its way from this tab.",
@@ -171,7 +169,7 @@ export const en = {
       ],
       [
         "Your secret",
-        "Not a secret you share from the Share a secret page, unless you type it after one of our Slack commands or put it in a mail to limit@relay.fidant.se, and not its length: every shared secret is padded to the same size before it leaves your browser.",
+        "Not a secret you share from the send page, unless you type it after one of our Slack commands or put it in a mail to limit@relay.fidant.se, and not its length: every shared secret is padded to the same size before it leaves your browser.",
       ],
       [
         "The key",
@@ -185,7 +183,7 @@ export const en = {
     sees: [
       [
         "Your IP address and browser details",
-        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, the text of How it works, which its pages about the CLI, the traces, the word list and what protects you add to, one text for the pages that send, request or receive a file, one text for the privacy, about, terms, security and apps pages and How it works' page about Slack, and the text of the language you use, from the CDN the first time it needs them. So the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. A text that pages share shows only that you opened one of them, not which, and the script requests don't show whether you send a file or a secret. Our server sees your IP address and browser details when a page that sends, receives or requests a file connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
+        "Amazon CloudFront, the content delivery network (CDN) that delivers our pages, sees them, along with which page you open, as with any website. That page's address names the language you chose. Your browser fetches the scripts of the send page and How it works, the text of How it works, which its pages about the CLI, the traces, the word list and what protects you add to, one text for the pages that send, request or receive a file, one text for the privacy, about, terms, security and apps pages and How it works' page about Slack, and the text of the language you use, from the CDN the first time it needs them. So the CDN also sees when you first open one of those pages inside the app, when you switch language, and which language a recipient's page shows. A text that pages share shows only that you opened one of them, not which, and neither the script requests nor the send page's address show whether you send a file or a secret. Our server sees your IP address and browser details when a page that sends, receives or requests a file connects to it, and so does AWS's load balancer in front of our server, which decrypts the connection and sees everything our server sees. We use them to show you this page, connect you and limit abuse. The CDN, its firewall and the load balancer have their request logs off, AWS's security analytics included, and our server never writes them to its logs. Our relay doesn't log them either, except while we fix a fault or stop abuse (see below).",
       ],
       [
         "A link ID",

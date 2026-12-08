@@ -40,10 +40,8 @@ for (const page of [
   "sv/om/index",
   "send/index",
   "send/file/index",
-  "send/secret/index",
   "sv/skicka/index",
   "sv/skicka/fil/index",
-  "sv/skicka/hemlighet/index",
   "sv/hur/spar/index",
   "apps/cli/index",
   "sv/appar/cli/index",
@@ -99,7 +97,7 @@ test("serves the front page with security headers", async () => {
   );
 });
 
-test("lets only the two send-a-file pages' answers reach 127.0.0.1, for the CLI", async () => {
+test("lets only the two handoff pages' answers reach 127.0.0.1, for the CLI", async () => {
   const loopback = "connect-src 'self' https://hooks.slack.com http://127.0.0.1:*";
   const csp = (headers: IncomingHttpHeaders) => String(headers["content-security-policy"]);
   for (const path of [
@@ -120,8 +118,8 @@ test("lets only the two send-a-file pages' answers reach 127.0.0.1, for the CLI"
   assert.ok(head.headers.get("content-security-policy")?.endsWith(loopback));
   for (const [path, status] of [
     ["/send", 200],
-    ["/sv/skicka/hemlighet", 200],
-    ["/send/secret", 200],
+    ["/sv/skicka", 200],
+    ["/send/secret", 404],
     ["/", 200],
     ["/r/abc", 200],
     ["/assets/app.js", 200],
@@ -143,15 +141,7 @@ test("lets only the two send-a-file pages' answers reach 127.0.0.1, for the CLI"
 test("only the send page's addresses may connect to https://hooks.slack.com", async () => {
   const csp =
     "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; connect-src 'self'";
-  for (const path of [
-    "/send",
-    "/send/file",
-    "/send/secret",
-    "/sv/skicka",
-    "/sv/skicka/fil",
-    "/sv/skicka/hemlighet",
-    "/se%6Ed",
-  ]) {
+  for (const path of ["/send", "/send/file", "/sv/skicka", "/sv/skicka/fil", "/se%6Ed"]) {
     const res = await rawGet(path);
     assert.equal(res.status, 200, path);
     const handoff = path === HANDOFF_PAGE || path === HANDOFF_PAGE_SV ? " http://127.0.0.1:*" : "";
@@ -169,6 +159,8 @@ test("only the send page's addresses may connect to https://hooks.slack.com", as
     "/sv/om",
     "/send/",
     "/secret",
+    "/send/secret",
+    "/sv/skicka/hemlighet",
     "/send/secret/x",
     "/r/abc",
     "/nope",
@@ -285,10 +277,6 @@ test("a trailing slash and the old addresses redirect to the page", async () => 
     ["/sv/hur/spar/", "/sv/hur/spar"],
     ["/technical", "/how"],
     ["/technical/", "/how"],
-    ["/secret", "/send/secret"],
-    ["/secret/?a=1", "/send/secret?a=1"],
-    ["/sv/hemlighet", "/sv/skicka/hemlighet"],
-    ["/sv/hemlighet/", "/sv/skicka/hemlighet"],
     ["/cli", "/apps/cli"],
     ["/cli/?a=1", "/apps/cli?a=1"],
     ["/sv/cli", "/sv/appar/cli"],

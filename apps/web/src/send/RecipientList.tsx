@@ -120,7 +120,7 @@ function Steps({
 
 type StatusText = Messages["send"]["status"];
 
-/** Where a card can post its link (decision 0032, "The post"), shared by every card in both modes. */
+/** Where a card can post its link (decision 0032, "The post"), shared by every card. */
 export type ChatPost = {
   /** The channel and workspace, as `#general (acme.slack.com)`. */
   where: string;

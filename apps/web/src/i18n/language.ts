@@ -41,7 +41,6 @@ const SV_PREFIX = /^\/sv(?=\/|$)/;
 export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/send": "/skicka",
   "/send/file": "/skicka/fil",
-  "/send/secret": "/skicka/hemlighet",
   "/how": "/hur",
   "/how/send": "/hur/skicka",
   "/how/request": "/hur/be-om",

@@ -45,7 +45,7 @@ function IntroPage() {
       </h1>
       <p class="mt-6 max-w-2xl text-[1.15rem] text-muted-foreground">{intro.lede}</p>
       <p class="mt-8 flex flex-wrap gap-3">
-        <Link href="/send/file" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
+        <Link href="/send" class={cn(buttonVariants({ size: "lg" }), "h-12 px-6 text-base")}>
           {intro.send}
         </Link>
         <Link

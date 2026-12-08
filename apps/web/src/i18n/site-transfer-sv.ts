@@ -174,16 +174,11 @@ const traces: TraceTexts = {
 
 export const transfer: TransferText = {
   send: {
-    mode: {
-      label: "Vad du vill skicka",
-      file: "Fil",
-      secret: "Hemlighet",
-      locked:
-        "Du kan bara skicka en sak i taget. För att byta vad du skickar, ta bort alla mottagare, eller välj Skicka ny fil eller hemlighet när alla länkar har levererat.",
-    },
     continue: "Fortsätt",
-    title: "Skicka en fil",
-    lede: "Välj en fil och lägg sedan till varje person du vill skicka den till. Din fil går från den här webbläsaren till dem, krypterad, och laddas aldrig upp eller sparas på vägen.",
+    title: "Skicka en fil eller hemlighet",
+    lede: "Lägg till en fil eller en hemlighet och sedan varje person du vill skicka den till. Den går från den här webbläsaren till dem, krypterad, och laddas aldrig upp eller sparas på vägen.",
+    addFile: "Lägg till fil",
+    addSecret: "Lägg till hemlighet",
     step: (n: number, of = 3) => `Steg ${n} av ${of}`,
     peopleHeading: "Lägg till mottagare",
     peopleLede:
@@ -316,7 +311,7 @@ export const transfer: TransferText = {
       limit: (times: number, channel?: string) =>
         `Kontrollen misslyckades ${times} gånger, så länken fungerar inte längre. Någon kan försöka ta sig in mellan er. ${channel ? `Skapa en ny länk till ${channel}.` : "Lägg till mottagaren igen för en ny länk."}`,
     },
-    fileFirst: "Välj en fil först.",
+    fileFirst: "Lägg till en fil eller en hemlighet först.",
     full: (max: number) => `Du kan skicka till högst ${max} personer åt gången.`,
     recipients: "Mottagare",
     steps: {
@@ -380,8 +375,7 @@ export const transfer: TransferText = {
       over: "Slack tar inte emot fler inlägg från det här kommandot. Kopiera länken i stället.",
     },
     chat: {
-      title: (kind: Kind, channel: string) =>
-        kind === "file" ? `Skicka en fil i ${channel}` : `Dela en hemlighet i ${channel}`,
+      title: (channel: string) => `Skicka en fil eller hemlighet i ${channel}`,
       heading: (channel: string) => `Posta den i ${channel}`,
       lede: (kind: Kind, channel: string) =>
         `Varje länk går till ${channel}, och bara den första som öppnar den får ${items[kind].the}. Skapa en länk för varje person som ska få ${items[kind].it}.`,
@@ -711,7 +705,6 @@ export const transfer: TransferText = {
     },
   },
   secret: {
-    lede: "Klistra in ett lösenord, en API-nyckel eller en annan kort hemlighet. Den går från den här webbläsaren till dem du väljer, krypterad, och laddas aldrig upp eller sparas på vägen.",
     label: "Din hemlighet",
     hint: (max: number) => `Högst ${max.toLocaleString("sv")} tecken.`,
     count: (length: number, max: number) =>

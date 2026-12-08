@@ -23,8 +23,8 @@ await Promise.all(
 export const PAGES: readonly string[] = [
   "/",
   "/send",
+  // HANDOFF_PAGE, which released CLIs' `fidant browser` opens: the same send page (0110 point 2).
   "/send/file",
-  "/send/secret",
   "/how",
   "/how/send",
   "/how/request",

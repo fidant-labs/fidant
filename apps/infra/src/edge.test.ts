@@ -121,10 +121,6 @@ test("a moved path or a page's path with a slash is redirected, with its query",
     ["/send/?", "/send"],
     ["/sv/", "/sv"],
     ["/send/.", "/send"],
-    ["/secret", "/send/secret"],
-    ["/secret/?a=1", "/send/secret?a=1"],
-    ["/sv/hemlighet", "/sv/skicka/hemlighet"],
-    ["/sv/hemlighet/", "/sv/skicka/hemlighet"],
     ["/cli", "/apps/cli"],
     ["/cli/?a=1", "/apps/cli?a=1"],
     ["/sv/cli", "/sv/appar/cli"],
@@ -215,6 +211,10 @@ test("every other path gets the 404 page, the Swedish one under /sv", () => {
     ["/assets/..%2findex.html", "/pages/404.html"],
     ["/.env", "/pages/404.html"],
     ["/sv/nope", "/pages/sv/404.html"],
+    ["/secret", "/pages/404.html"],
+    ["/send/secret", "/pages/404.html"],
+    ["/sv/hemlighet", "/pages/sv/404.html"],
+    ["/sv/skicka/hemlighet", "/pages/sv/404.html"],
     ["/sv//om/", "/pages/sv/404.html"],
     ["/svx", "/pages/404.html"],
     ["/A", "/pages/404.html"],
@@ -341,15 +341,7 @@ test("the answer gets the headers, a 404 status and a type, whichever request th
 
 test("only the send page's addresses may also connect to https://hooks.slack.com, whichever request the event carries", () => {
   const csp = `${securityHeaders["content-security-policy"]} https://hooks.slack.com`;
-  for (const target of [
-    "/send",
-    "/send/file",
-    "/send/secret",
-    "/sv/skicka",
-    "/sv/skicka/fil",
-    "/sv/skicka/hemlighet",
-    "/se%6Ed",
-  ]) {
+  for (const target of ["/send", "/send/file", "/sv/skicka", "/sv/skicka/fil", "/se%6Ed"]) {
     for (const request of [onRequest(target), viewer(target)]) {
       const answer = onResponse(request, 200, {});
       const handoff = target === "/send/file" || target === "/sv/skicka/fil";
@@ -367,7 +359,7 @@ test("only the send page's addresses may also connect to https://hooks.slack.com
       );
     }
   }
-  for (const target of ["/send/", "/secret", "/sv/hemlighet"]) {
+  for (const target of ["/send/"]) {
     assert.equal(
       onRequest(target).headers["content-security-policy"]?.value,
       securityHeaders["content-security-policy"],
@@ -399,7 +391,7 @@ test("a visitor's x-fidant-page cannot give another page the send page's connect
       );
     }
   }
-  // Only the two send-a-file pages' own files can widen their own 404 to 127.0.0.1.
+  // Only the two handoff pages' own files can widen their own 404 to 127.0.0.1.
   for (const target of ["/pages/send/file/index.html", "/pages/sv/skicka/fil/index.html"]) {
     const page = onResponse(viewer(target, { "x-fidant-page": "page" }), 200, {});
     assert.equal(page.headers["content-security-policy"]?.value, slack, target);
@@ -531,7 +523,7 @@ test("a cache-control with s-maxage leaves as exactly no-cache, and any other as
   }
 });
 
-test("only the two send-a-file pages' answers may reach 127.0.0.1, whichever request the event carries", () => {
+test("only the two handoff pages' answers may reach 127.0.0.1, whichever request the event carries", () => {
   for (const target of [
     "/send/file",
     "/send/fil%65",

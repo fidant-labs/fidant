@@ -65,7 +65,7 @@ for (const recipients of [1, 3]) {
           await expect(
             sender.getByRole("status").filter({ hasText: "File chosen:" }),
           ).toContainText(file.name);
-          await expect(sender.getByLabel("Your name").filter({ visible: true })).toBeFocused();
+          await expect(sender.locator("#continue")).toBeFocused();
           await continueToLinks(sender);
         }
         // The checksum reads the whole file once before any recipient joins; it isn't timed.

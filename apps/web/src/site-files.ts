@@ -10,7 +10,7 @@ export const ORIGIN = "https://fidant.se";
 export const UNLISTED: readonly string[] = [SLACK_INSTALLED_PAGE, SLACK_NOT_INSTALLED_PAGE];
 
 /** Pages that show another page, by its path: their canonical address is that page's. */
-export const SAME_AS: Readonly<Record<string, string>> = { "/send": "/send/file" };
+export const SAME_AS: Readonly<Record<string, string>> = { "/send/file": "/send" };
 
 /** The canonical address of a page in `lang`: no trailing slash except the root. */
 export function pageUrl(path: string, lang: Lang): string {

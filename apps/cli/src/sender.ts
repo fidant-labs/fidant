@@ -300,7 +300,12 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
           }),
     }),
   };
-  const payload = { file: source, sha256, from: options.from ?? "" };
+  const payload = {
+    file: source,
+    sha256,
+    from: options.from ?? "",
+    ...(text && { minChunkBytes: MAX_TEXT_BYTES }),
+  };
 
   // Each request link's form as first answered: a later attempt must bring the same one.
   const answered = new Map<string, Field[]>();
@@ -322,7 +327,7 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       answered.set(linkId, fields);
       options.onLabel?.(fields[0]?.label ?? "");
     }
-    return Promise.resolve(text ? { ...payload, minChunkBytes: MAX_TEXT_BYTES } : payload);
+    return Promise.resolve(payload);
   };
 
   const connect = options.connect ?? connectSignaling;
@@ -377,7 +382,6 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const controller = createSenderController({
     signaling,
     origin,
-    text,
     payload: () => payload,
     onForm,
     // As the page with its relay box unticked; the run's choice answers the ask at a stall.

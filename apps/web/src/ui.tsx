@@ -10,7 +10,6 @@ import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "./i18n/I18n.tsx";
 import { LANGUAGE_NAMES, type Lang, localizedPath } from "./i18n/language.ts";
 import { describeTrace } from "./lib/format.ts";
-import { type SendLock, sendRoute } from "./lib/send-lock.ts";
 import { type TraceLog as Log, tracesLeft, type Who } from "./lib/trace-log.ts";
 import type { Theme } from "./theme.ts";
 
@@ -166,7 +165,6 @@ export const display = "font-display font-normal tracking-tight";
 export type Route =
   | "landing"
   | "send"
-  | "secret"
   | "privacy"
   | "how"
   | "receive"
@@ -182,23 +180,15 @@ export type Route =
   | "slackNotInstalled"
   | "notFound";
 
-/** The send page in each mode. `/send` alone opens file mode too. */
-export const FILE_HREF = "/send/file";
-export const SECRET_HREF = "/send/secret";
-
-let follow = (href: string) => href;
-
-/** Sets where an in-app link leads in place of its own address. App sets it for the send lock. */
-export function redirectLinks(to: (href: string) => string) {
-  follow = to;
-}
+/** The send page with the secret box shown and focused (decision 0110). */
+export const SECRET_HREF = "/send#secret";
 
 /**
  * Changes the page without reloading it, so a transfer held in memory survives. A link that
  * leads to the address already shown makes no new history entry, so Back never stays put.
  */
 export function navigate(href: string) {
-  const target = new URL(follow(href), location.href).href;
+  const target = new URL(href, location.href).href;
   if (target === location.href) {
     history.replaceState(history.state, "", target);
   } else {
@@ -430,12 +420,9 @@ export function LocalhostBar() {
 
 export function Header({
   current,
-  lock,
   live,
 }: {
   current: Route;
-  /** The send modes that hold a send (lib/send-lock.ts): Send leads to the locked one. */
-  lock: SendLock;
   /** A send is on its way: Send shows a live dot. */
   live: boolean;
 }) {
@@ -469,17 +456,12 @@ export function Header({
         <nav aria-label={t.menu.label}>
           <ul class="flex items-center gap-0.5 sm:gap-1">
             {MENU.map(([section, href]) => {
-              // Send covers both modes of the send page.
-              const here = section === current || (section === "send" && current === "secret");
+              const here = section === current;
               return (
                 // Below 26rem Privacy is only in the footer: all four fit at the phone size from 396 px in Swedish.
                 <li key={section} class={section === "privacy" ? "max-[26rem]:hidden" : undefined}>
                   <Link
-                    href={
-                      section === "send" && sendRoute("send", lock) === "secret"
-                        ? SECRET_HREF
-                        : href
-                    }
+                    href={href}
                     aria-current={here ? "page" : undefined}
                     class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:h-11 max-sm:px-1.5 max-sm:text-[0.9375rem]`}
                   >
@@ -499,7 +481,7 @@ export function Header({
 const FOOTER_LINKS: ReadonlyArray<
   readonly ["file" | "how" | "secret" | "privacy" | "about" | "terms" | "security" | "apps", string]
 > = [
-  ["file", FILE_HREF],
+  ["file", "/send"],
   ["secret", SECRET_HREF],
   ["how", "/how"],
   ["apps", "/apps"],

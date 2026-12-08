@@ -38,7 +38,6 @@ import { MAX_TEXT_BYTES } from "./text-secret.ts";
 const options = (f: ReturnType<typeof fakes>) => ({
   signaling: f.seams.connect({ url: "wss://fidant.test/signal" }),
   origin: "https://fidant.test",
-  text: false,
   payload: () => undefined,
   relay: "refused" as const,
   asks: false,
@@ -896,7 +895,10 @@ test("a safety number not confirmed within CHECK_TIMEOUT_MS times out as CHECK_E
 });
 
 test("a text with the check on is not refused at channel open, only once both confirmed", async (t) => {
-  const h = start(t, { capabilities: ["check"], payload, text: true });
+  const h = start(t, {
+    capabilities: ["check"],
+    payload: () => ({ ...payload(), minChunkBytes: MAX_TEXT_BYTES }),
+  });
   h.open();
   const linkId = checked(h);
   const peer = await h.join(linkId, A1);
@@ -1029,7 +1031,6 @@ test("a form with a field kind this release doesn't know fails the link as SENDE
 
 test("a text answer to a form on a connection too small for it is unsendable", async (t) => {
   const h = start(t, {
-    text: false,
     onForm: async () => ({ ...payload(), minChunkBytes: MAX_TEXT_BYTES }),
   });
   h.open();

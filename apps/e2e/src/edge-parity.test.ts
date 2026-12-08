@@ -11,9 +11,9 @@ import { moved, serveRelays, serveStatic } from "../../server/src/server.ts";
 import {
   type EdgeAnswer,
   edgeAnswer,
+  edgeHandoffPages,
   edgeMoved,
   edgePages,
-  edgeSendPages,
   viewerRequest,
 } from "./edge.ts";
 
@@ -98,9 +98,7 @@ const cases: [string, Record<string, string>?][] = [
   ["/pages/404.HTML"],
   ["/technical"],
   ["/technical/?a=1&b=x%2Fy"],
-  ["/secret"],
   ["/secret/?a=1"],
-  ["/sv/hemlighet"],
   ["/send/file"],
   ["/send/fil%65"],
   ["/se%6Ed/file"],
@@ -109,11 +107,8 @@ const cases: [string, Record<string, string>?][] = [
   ["/send/file/x"],
   ["/send/file.html"],
   ["/send/file?x=1"],
-  ["/send/secret"],
   ["/send/secret/"],
-  ["/send?mode=secret"],
   ["/sv/skicka/fil"],
-  ["/sv/skicka/hemlighet"],
   ["/send?"],
   ["/sv"],
   ["/sv/"],
@@ -196,9 +191,9 @@ const cases: [string, Record<string, string>?][] = [
   ...Object.keys(edgeMoved).flatMap((path): [string][] => [[path], [`${path}/?a=1`]]),
 ];
 
-// The send-a-file page, in both languages, alone may reach the CLI on 127.0.0.1 (decision 0040).
+// The handoff page that `fidant browser` opens, in both languages, alone may reach the CLI on 127.0.0.1 (decision 0040).
 const loopback = " http://127.0.0.1:*";
-const sendPage = new Set([
+const handoffPage = new Set([
   "/send/file",
   "/send/fil%65",
   "/se%6Ed/file",
@@ -207,8 +202,8 @@ const sendPage = new Set([
   "/sv/skicka/fil",
 ]);
 
-test("the function's send pages are the pages the CLI's address can reach", () => {
-  assert.deepEqual(edgeSendPages, HANDOFF_PAGES);
+test("the function's handoff pages are the pages the CLI's address can reach", () => {
+  assert.deepEqual(edgeHandoffPages, HANDOFF_PAGES);
 });
 
 test("the edge function answers every case as serveStatic does, but for its one CSP source", async () => {
@@ -216,7 +211,7 @@ test("the edge function answers every case as serveStatic does, but for its one 
     const expected = await fromServer(target, headers);
     assert.equal(
       expected.headers["content-security-policy"]?.endsWith(loopback),
-      sendPage.has(target),
+      handoffPage.has(target),
       `${target} serveStatic`,
     );
     for (const sees of ["rewritten", "viewer"] as const) {
@@ -252,7 +247,7 @@ test("the edge function answers every case as serveStatic does, but for its one 
       assert.equal(got.body.toString(), expected.body.toString(), what);
       assert.equal(
         shared["content-security-policy"]?.endsWith(loopback),
-        sendPage.has(target),
+        handoffPage.has(target),
         what,
       );
     }

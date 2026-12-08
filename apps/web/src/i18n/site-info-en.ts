@@ -106,7 +106,7 @@ export const info = {
       {
         heading: "Slack",
         body: [
-          "Share a secret or send a file from a Slack conversation, without pasting it into Slack. Three commands open Share a secret or Send a file, and the reply only you see links to the page. Add the app to your workspace from its page.",
+          "Share a secret or send a file from a Slack conversation, without pasting it into Slack. Three commands open the send page, ready for a secret or a file, and the reply only you see links to the page. Add the app to your workspace from its page.",
         ],
         link: ["Fidant in Slack", "/apps/slack"],
       },
@@ -129,7 +129,7 @@ export const info = {
       ],
       [
         "The same links as the web app",
-        "It runs the same code as Send a file, with the same links, keys and encryption. Recipients open their link in the browser as usual.",
+        "It runs the same code as the send page, with the same links, keys and encryption. Recipients open their link in the browser as usual.",
       ],
       [
         "Made for scripts too",
@@ -154,7 +154,7 @@ export const info = {
           "Your browser encrypts the file with AES-256-GCM before it leaves your computer. The key is in the part of the link after #, which browsers never send to a server when they open the link. A request link from the Request a file page holds no key: the page and its sender each make a key pair and work out the key from them, and only the public keys pass through our server.",
           "The file goes directly between the two browsers. If a network blocks that, the sender can allow our relay. If the relay is available, the file then passes through it instead, still encrypted. Between the two browsers, our server passes on a few small messages. Those that set up the connection are encrypted, so the server can't read them, except the sender's public key on the Request a file page, which isn't secret.",
           "The recipient's browser checks the file's SHA-256 checksum, so a file that was changed or damaged on the way is not saved.",
-          "The pages may connect only to our own site and our server's own address. The Send a file page may also connect to 127.0.0.1 on your own computer, for a file the CLI hands it and to tell the CLI when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post the link, key included, into the conversation after a line that mentions you.",
+          "The pages may connect only to our own site and our server's own address. The send page, opened at the address the CLI opens, may also connect to 127.0.0.1 on your own computer, for a file the CLI hands it and to tell the CLI when you chose something else instead. The send page may also connect to Slack's hooks.slack.com, which it does only when you click “Post in #channel” on a page opened from one of our Slack commands, to post the link, key included, into the conversation after a line that mentions you.",
         ],
         link: ["How it works, step by step", "/how/overview"],
       },
@@ -252,9 +252,9 @@ export const info = {
     ] as ReadonlyArray<readonly [string, string]>,
     commandsHeading: "Three commands",
     commands: [
-      ["/fidant", "opens Share a secret, for a password, a key or any other secret"],
+      ["/fidant", "opens the send page for a secret: a password, a key or any other secret"],
       ["/fidant-secret", "does the same"],
-      ["/fidant-file", "opens Send a file"],
+      ["/fidant-file", "opens the send page for a file"],
     ] as ReadonlyArray<readonly [string, string]>,
     warning: "Never type a secret, a file name or a link after the command: Slack sends it to us.",
     adminHeading: "For the admin who adds it",

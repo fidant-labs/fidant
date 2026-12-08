@@ -9,7 +9,7 @@ import { App } from "../App.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { barePath, localizedPath } from "../i18n/language.ts";
 import type { Theme } from "../theme.ts";
-import { navigate, SECRET_HREF } from "../ui.tsx";
+import { navigate } from "../ui.tsx";
 import { type DevState, STATES } from "./states.ts";
 
 const STATE_KEY = "dev-state";
@@ -35,7 +35,6 @@ body { padding-right: 16rem !important; }
 const GROUPS = [...new Set(STATES.map((s) => s.group))];
 const HREF: Record<DevState["page"], string> = {
   send: "/send",
-  secret: SECRET_HREF,
   receive: "/r/dev",
   request: "/request",
 };
@@ -70,9 +69,6 @@ function shownPage(): DevState["page"] | undefined {
   if (path === "/request") {
     return "request";
   }
-  if (path === "/send/secret") {
-    return "secret";
-  }
   return path === "/send" || path === "/send/file" ? "send" : undefined;
 }
 
@@ -95,7 +91,6 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
       previews.current = {
         ...previews.current,
         [state.page]: state.preview(),
-        pinned: state.page === "send" || state.page === "secret" ? state.page : undefined,
       };
     }
     return previews.current;

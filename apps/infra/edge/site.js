@@ -9,8 +9,6 @@ const HEX = `${DIGITS}abcdefABCDEF`;
 const WORD = `${LOWER}${LOWER.toUpperCase()}${DIGITS}_`;
 const MOVED = {
   "/technical": "/how",
-  "/secret": "/send/secret",
-  "/sv/hemlighet": "/sv/skicka/hemlighet",
   "/cli": "/apps/cli",
   "/sv/cli": "/sv/appar/cli",
   "/slack": "/apps/slack",
@@ -37,7 +35,6 @@ const PAGES = [
   "/",
   "/send",
   "/send/file",
-  "/send/secret",
   "/how",
   "/how/send",
   "/how/request",
@@ -78,7 +75,6 @@ const PAGES = [
   "/sv",
   "/sv/skicka",
   "/sv/skicka/fil",
-  "/sv/skicka/hemlighet",
   "/sv/hur",
   "/sv/hur/skicka",
   "/sv/hur/be-om",
@@ -121,16 +117,14 @@ const PAGES = [
 const SEND = [
   "/pages/send/index.html",
   "/pages/send/file/index.html",
-  "/pages/send/secret/index.html",
   "/pages/sv/skicka/index.html",
   "/pages/sv/skicka/fil/index.html",
-  "/pages/sv/skicka/hemlighet/index.html",
 ];
 // HANDOFF_PAGE and HANDOFF_PAGE_SV in @fidant/protocol: the two pages that may reach the
 // CLI on 127.0.0.1 (a Swedish browser is sent from the first to the second with its fragment).
-const SEND_PAGE = "/send/file";
-const SEND_PAGE_SV = "/sv/skicka/fil";
-const HANDOFF = [`/pages${SEND_PAGE}/index.html`, `/pages${SEND_PAGE_SV}/index.html`];
+const HANDOFF_PAGE = "/send/file";
+const HANDOFF_PAGE_SV = "/sv/skicka/fil";
+const HANDOFF = [`/pages${HANDOFF_PAGE}/index.html`, `/pages${HANDOFF_PAGE_SV}/index.html`];
 const LOOPBACK = " http://127.0.0.1:*";
 const RELAY_SECRET = "/relay-secret/";
 // A link's page: a receive link /r/<id>, a request link /s/<id>. A key starting with / is on no prototype.
@@ -228,7 +222,7 @@ function decide(uri) {
       return { kind: "moved", location: target };
     }
     return {
-      kind: target === SEND_PAGE || target === SEND_PAGE_SV ? "send" : "page",
+      kind: target === HANDOFF_PAGE || target === HANDOFF_PAGE_SV ? "send" : "page",
       uri: target === "/" ? "/pages/index.html" : `/pages${target}/index.html`,
     };
   }

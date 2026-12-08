@@ -55,10 +55,11 @@ test("pageUrl names the page in its language", () => {
   assert.equal(pageUrl("/about", "sv"), "https://fidant.se/sv/om");
 });
 
-test("pageUrl gives /send its file mode address and names the secret page in Swedish", () => {
-  assert.equal(pageUrl("/send", "en"), "https://fidant.se/send/file");
-  assert.equal(pageUrl("/send", "sv"), "https://fidant.se/sv/skicka/fil");
-  assert.equal(pageUrl("/send/secret", "sv"), "https://fidant.se/sv/skicka/hemlighet");
+test("pageUrl gives the CLI's handoff page the send page's address, in each language", () => {
+  assert.equal(pageUrl("/send", "en"), "https://fidant.se/send");
+  assert.equal(pageUrl("/send", "sv"), "https://fidant.se/sv/skicka");
+  assert.equal(pageUrl("/send/file", "en"), "https://fidant.se/send");
+  assert.equal(pageUrl("/send/file", "sv"), "https://fidant.se/sv/skicka");
 });
 
 test("the /how pages preload the technical text, and no other page does", () => {
@@ -124,7 +125,6 @@ test("the send, request, receive and submit pages, and no other page, load the t
     "/send",
     "/send/",
     "/send/file",
-    "/send/secret",
     "/request",
     "/r/abc",
     "/s/abc",

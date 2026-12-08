@@ -518,7 +518,7 @@ test("the send page's request field refuses a group request's link", async ({
 
   // A text, the kind the group asks for: the refusal is for the group, not the kind.
   const sender = await demo.open("sender");
-  await sender.goto("/send/secret");
+  await sender.goto("/send#secret");
   await sender.getByLabel("Your secret").fill(text);
   await continueToLinks(sender);
   await sender.getByLabel("Submit to a request link").fill(link);
@@ -634,10 +634,10 @@ test("a request link's own page streams a one-file form to disk under its label"
     "href",
     "/how/cli",
   );
-  // No recipients, link kinds, pasted links, relay box or File and Secret toggle: the form says what to send.
+  // No recipients, link kinds, pasted links, relay box or Add secret: the form says what to send.
   await expect(sender.getByLabel("Who is it for?")).toHaveCount(0);
   await expect(sender.getByLabel("Submit to a request link")).toHaveCount(0);
-  await expect(sender.getByRole("navigation", { name: "What to send" })).toHaveCount(0);
+  await expect(sender.getByRole("button", { name: "Add secret" })).toHaveCount(0);
   const submit = sender.getByRole("button", { name: "Submit", exact: true });
   await expect(submit).toBeDisabled();
   await chooseFor(sender, label, file);

@@ -275,7 +275,7 @@ test.describe("emailed links", () => {
     await expect(sender.getByRole("button", { name: `Copy link for ${plainName}` })).toBeVisible();
   });
 
-  test("a text from /send/secret can be emailed and shows after the code", async ({
+  test("a text from /send#secret can be emailed and shows after the code", async ({
     demo,
     leaks,
     canary,
@@ -283,16 +283,16 @@ test.describe("emailed links", () => {
     const text = `${base32Token(canary.fork("text"), 40)} åäö`;
     leaks.watchContent("text", text);
     const sender = await demo.open("sender");
-    await sender.goto("/send/secret");
+    await sender.goto("/send#secret");
     await sender.getByLabel("Your secret").fill(text);
     await continueToLinks(sender);
     await sender.getByLabel("Email the link for me (less private)").check();
     const email = sender.getByLabel("Their email address");
-    await expect(email).toHaveId("secret-recipient-email");
+    await expect(email).toHaveId("recipient-email");
     const name = makeName(leaks, canary, "Anna");
     const to = addressFor(canary, "Anna");
     await email.fill(to);
-    await expect(sender.locator("#secret-email-notice")).toContainText(
+    await expect(sender.locator("#email-notice")).toContainText(
       "anyone who can read that mailbox could receive the secret.",
     );
     const emailed = await addEmailed(leaks, sender, name, to);

@@ -100,13 +100,13 @@ test("the send page fetches the same fonts whatever the file is called", async (
       fonts.push(pathname.slice("/assets/".length));
     }
   });
-  await page.goto("/send/file");
+  await page.goto("/send");
   await page.evaluate(() => document.fonts.ready);
   expect(fonts.map((name) => name.split("-").slice(0, 2).join("-"))).toEqual(["geist-latin"]);
   const before = [...fonts];
   const name = "Łódź Müller Жук.pdf";
   await page
-    .getByLabel("Choose a file")
+    .getByLabel("Add file")
     .setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
   await expect(page.getByText(name).first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
@@ -116,7 +116,7 @@ test("the send page fetches the same fonts whatever the file is called", async (
 test("every page in the sitemap answers with its own canonical", async ({ request }) => {
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1] ?? "");
-  expect(urls).toHaveLength(76);
+  expect(urls).toHaveLength(74);
   for (const url of urls) {
     const res = await request.get(url.replace("https://fidant.se", ""), { maxRedirects: 0 });
     expect(res.status(), url).toBe(200);
@@ -150,17 +150,18 @@ test("the not-found page says so and links home", async ({ page }) => {
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("the send page's toggle switches between a file and a secret, and the address names the mode", async ({
+test("the send page holds a file or a secret, one at a time, with Add file and Add secret below it", async ({
   actor,
 }) => {
   const { page } = await actor("sender");
   // Taller than step 1, so the footer would show on the first screen without the page's height.
   await page.setViewportSize({ width: 1280, height: 1600 });
-  await page.goto("/send/secret");
-  await expect(page.getByLabel("Your secret")).toBeVisible();
+  // #secret, as a Slack reply's link has, opens the page with the secret box focused (0110).
+  await page.goto("/send#secret");
+  await expect(page.getByLabel("Your secret")).toBeFocused();
   await expect(page.locator("footer")).not.toBeInViewport();
   // The bottom bar shows from the first step, before there is a link.
-  await expect(barText(page, "Step 1 of 3: Share a secret")).toBeInViewport();
+  await expect(barText(page, "Step 1 of 3: Send a file or secret")).toBeInViewport();
   // The traces open from an icon button at the bar's end, inside it at a phone's width too.
   const bar = page.locator("[data-page-bar]").filter({ visible: true });
   const details = bar.getByRole("button", { name: /^Traces/ });
@@ -186,84 +187,102 @@ test("the send page's toggle switches between a file and a secret, and the addre
   const scrollPadding = () =>
     page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom);
   expect(await scrollPadding()).toBe("96px");
-  // The space above and below the box that holds the secret or the file, up to the name field.
-  const gaps = () =>
-    page
-      .getByLabel("Your name")
-      .filter({ visible: true })
-      .evaluate((input) => {
-        const field = input.parentElement;
-        const box = field?.previousElementSibling;
-        const above = box?.previousElementSibling;
-        if (!field || !box || !above) {
-          return [];
-        }
-        return [
-          box.getBoundingClientRect().top - above.getBoundingClientRect().bottom,
-          field.getBoundingClientRect().top - box.getBoundingClientRect().bottom,
-        ];
-      });
-  const secretGaps = await gaps();
-  const toggle = page.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
-  await toggle.getByRole("link", { name: "File" }).click();
-  await expect(page).toHaveURL(/\/send\/file$/);
-  await expect(page.getByLabel("Your secret")).toBeHidden();
-  // Both boxes sit the same way, so the toggle moves nothing around them. Firefox lays out in
-  // 1/60 px units, so a gap can come back a hair off a whole pixel (31.99997 for 32).
-  const fileGaps = await gaps();
-  expect(fileGaps).toHaveLength(secretGaps.length);
-  expect(secretGaps).toHaveLength(2);
-  for (const [i, gap] of fileGaps.entries()) {
-    expect(gap).toBeCloseTo(secretGaps[i] ?? Number.NaN, 1);
-  }
-  await expect(page).toHaveTitle("Send a file – Fidant");
-  await expect(barText(page, "Step 1 of 3: Send a file")).toBeInViewport();
+  const secret = page.getByLabel("Your secret");
+  const addFile = page.getByLabel("Add file");
+  const addSecret = page.getByRole("button", { name: "Add secret" });
+  const box = async (locator: typeof secret) => {
+    const found = await locator.boundingBox();
+    if (!found) {
+      throw new Error("not laid out");
+    }
+    return found;
+  };
+  // "Your name" first, then the item, then the two buttons side by side.
+  const name = await box(page.getByLabel("Your name"));
+  expect((await box(secret)).y).toBeGreaterThan(name.y);
+  const [fileButton, secretButton] = [await box(addFile), await box(addSecret)];
+  expect(fileButton.y).toBeGreaterThan((await box(secret)).y);
+  // The file input lies inside its box's 2 px border, the button is the box itself.
+  expect(Math.abs(secretButton.y - fileButton.y)).toBeLessThanOrEqual(2);
+  expect(secretButton.x).toBeGreaterThan(fileButton.x + fileButton.width);
+  // A file replaces the secret, and shows above the buttons; the address stays.
+  const file = "replaces-the-secret.txt";
+  await secret.fill("a secret about to go");
+  await addFile.setInputFiles({ name: file, mimeType: "text/plain", buffer: Buffer.from("x") });
+  await expect(secret).toHaveCount(0);
+  await expect(page).toHaveURL(/\/send#secret$/);
+  const fileRow = page.getByText(file, { exact: true });
+  await expect(fileRow).toBeVisible();
+  expect((await box(fileRow)).y).toBeLessThan((await box(addFile)).y);
+  // Add secret replaces the file, with an empty box, and focuses it.
+  await addSecret.click();
+  await expect(secret).toBeFocused();
+  await expect(secret).toHaveValue("");
+  await expect(fileRow).toHaveCount(0);
+  // A refused file replaces nothing: the secret stays, and so does Continue.
+  await secret.fill("a secret that stays");
+  await addFile.setInputFiles({
+    name: `${"a".repeat(5000)}.txt`,
+    mimeType: "text/plain",
+    buffer: Buffer.from("x"),
+  });
+  await expect(page.locator("[id$='file-error']")).toBeVisible();
+  await expect(secret).toHaveValue("a secret that stays");
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  // Back or Forward to an address with #secret never opens the box over a picked file: only a
+  // followed link or a load does.
+  await secret.fill("");
+  await page.getByRole("banner").getByRole("link", { name: "Send", exact: true }).click();
+  await expect(page).toHaveURL(/\/send$/);
+  await addFile.setInputFiles({ name: file, mimeType: "text/plain", buffer: Buffer.from("x") });
+  await expect(fileRow).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/send#secret$/);
+  await expect(secret).toHaveCount(0);
+  await expect(fileRow).toBeVisible();
+  await page.locator("footer").getByRole("link", { name: "How it works" }).first().click();
+  await expect(page).toHaveURL(/\/how/);
+  await page.goBack();
+  await expect(secret).toHaveCount(0);
+  await expect(fileRow).toBeVisible();
+  // The footer's Share a secret link opens the box again, replacing the file (each click is a new place).
+  await page.locator("footer").getByRole("link", { name: "Share a secret" }).click();
+  await expect(secret).toBeFocused();
+  await addSecret.click();
+  await expect(page).toHaveTitle("Send a file or secret – Fidant");
+  await expect(barText(page, "Step 1 of 3: Send a file or secret")).toBeInViewport();
   await page.setViewportSize({ width: 360, height: 1600 });
   await insideBar();
   expect(await scrollPadding()).toBe("96px");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  // On a phone the buttons stack.
+  expect((await box(addSecret)).y).toBeGreaterThanOrEqual(
+    (await box(addFile)).y + (await box(addFile)).height,
+  );
   await page.setViewportSize({ width: 1280, height: 1600 });
-  await toggle.getByRole("link", { name: "Secret" }).click();
-  await expect(page).toHaveURL(/\/send\/secret$/);
-  await expect(page.getByLabel("Your secret")).toBeVisible();
   await page.goto("/send");
   await expect(page).toHaveURL(/\/send$/);
-  await expect(page.getByLabel("Your secret")).toBeHidden();
-  // The old addresses still open their mode, under its new address.
-  for (const [old, now] of [
-    ["/secret", /\/send\/secret$/],
-    ["/sv/hemlighet", /\/sv\/skicka\/hemlighet$/],
-    ["/send?mode=secret", /\/send\/secret$/],
-    ["/send?mode=file", /\/send\/file$/],
-    ["/sv/skicka?mode=secret", /\/sv\/skicka\/hemlighet$/],
-  ] as const) {
-    await page.goto(old);
-    await expect(page, old).toHaveURL(now);
+  await expect(page.getByLabel("Your secret")).toHaveCount(0);
+  // The secret's old addresses are gone (0110); #secret opens the box in Swedish too.
+  for (const old of ["/secret", "/sv/hemlighet", "/send/secret", "/sv/skicka/hemlighet"]) {
+    expect((await page.goto(old))?.status(), old).toBe(404);
   }
-  await expect(page.getByLabel("Din hemlighet")).toBeVisible();
+  await page.goto("/sv/skicka#secret");
+  await expect(page.getByLabel("Din hemlighet")).toBeFocused();
 });
 
-test("each send mode is its own page, and /send names file mode as its canonical", async ({
+test("the send page and the CLI's handoff page name /send as their canonical", async ({
   request,
 }) => {
   for (const [path, title, canonical] of [
-    ["/send", "Send a file – Fidant", "https://fidant.se/send/file"],
-    ["/send/file", "Send a file – Fidant", "https://fidant.se/send/file"],
-    ["/send/secret", "Share a secret – Fidant", "https://fidant.se/send/secret"],
-    ["/sv/skicka", "Skicka en fil – Fidant", "https://fidant.se/sv/skicka/fil"],
-    ["/sv/skicka/hemlighet", "Dela en hemlighet – Fidant", "https://fidant.se/sv/skicka/hemlighet"],
+    ["/send", "Send a file or secret – Fidant", "https://fidant.se/send"],
+    ["/send/file", "Send a file or secret – Fidant", "https://fidant.se/send"],
+    ["/sv/skicka", "Skicka en fil eller hemlighet – Fidant", "https://fidant.se/sv/skicka"],
+    ["/sv/skicka/fil", "Skicka en fil eller hemlighet – Fidant", "https://fidant.se/sv/skicka"],
   ] as const) {
     const html = await (await request.get(path, { maxRedirects: 0 })).text();
     expect(html, path).toContain(`<title>${title}</title>`);
     expect(html, path).toContain(`<link rel="canonical" href="${canonical}" />`);
-  }
-  for (const [old, now] of [
-    ["/secret", "/send/secret"],
-    ["/sv/hemlighet", "/sv/skicka/hemlighet"],
-  ] as const) {
-    const res = await request.get(old, { maxRedirects: 0 });
-    expect(res.status(), old).toBe(301);
-    expect(res.headers().location, old).toBe(now);
   }
 });
 
@@ -332,10 +351,10 @@ test("switching language while sharing keeps the share, and the recipient still 
   leaks.watchContent("text", text);
   const { page: sender } = await actor("sender");
   const scripts = ownScripts(sender);
-  await sender.goto("/send/secret");
+  await sender.goto("/send#secret");
   await sender.getByLabel("Your secret").fill(text);
   await continueToLinks(sender);
-  await sender.locator("#secret-recipient-name").fill(name);
+  await sender.locator("#recipient-name").fill(name);
   await sender.getByRole("button", { name: "Add recipient", exact: true }).click();
   const link = (await sender.getByLabel(`Link for ${name}`, { exact: true }).textContent()) ?? "";
   leaks.watchKey("link secret", new URL(link).hash.slice(1));
@@ -343,7 +362,7 @@ test("switching language while sharing keeps the share, and the recipient still 
   await sender.evaluate(() => Object.assign(window, { notReloaded: true }));
   expect(scripts).not.toContain("site-sv");
   await choose(sender, "Language", "Svenska");
-  await expect(sender).toHaveURL(/\/sv\/skicka\/hemlighet$/);
+  await expect(sender).toHaveURL(/\/sv\/skicka#secret$/);
   expect(scripts).toContain("site-sv");
   await expect(sender.locator("html")).toHaveAttribute("lang", "sv");
   expect(await sender.evaluate(() => "notReloaded" in window)).toBe(true);
@@ -390,9 +409,8 @@ test("every internal link on a Swedish page leads to a Swedish page", async ({ p
   const swedish = [...sitemap.matchAll(/<loc>https:\/\/fidant\.se(\/sv[^<]*)<\/loc>/g)].map(
     (m) => m[1] ?? "",
   );
-  expect(swedish).toHaveLength(38);
-  // The menu's /sv/skicka is left out of the sitemap, which lists its canonical /sv/skicka/fil.
-  const linkable = [...swedish, "/sv/skicka"];
+  expect(swedish).toHaveLength(37);
+  const linkable = swedish;
   for (const path of swedish) {
     await page.goto(path);
     await expect(page.locator("html")).toHaveAttribute("lang", "sv");

@@ -14,8 +14,8 @@ import { makeFile } from "../src/transfer.ts";
 
 const WORDS = {
   en: {
-    paths: { file: "/send/file", secret: "/send/secret" },
-    modes: { label: "What to send", file: "File", secret: "Secret" },
+    path: "/send",
+    addSecret: "Add secret",
     continue: "Continue",
     secret: "Your secret",
     name: "Your name",
@@ -29,8 +29,8 @@ const WORDS = {
     line: "Open this link now. It works once, and only while the sender's Fidant page is open.",
   },
   sv: {
-    paths: { file: "/sv/skicka/fil", secret: "/sv/skicka/hemlighet" },
-    modes: { label: "Vad du vill skicka", file: "Fil", secret: "Hemlighet" },
+    path: "/sv/skicka",
+    addSecret: "Lägg till hemlighet",
     continue: "Fortsätt",
     secret: "Din hemlighet",
     name: "Ditt namn",
@@ -48,6 +48,9 @@ const WORDS = {
 type Lang = keyof typeof WORDS;
 type Mode = "file" | "secret";
 const other = (mode: Mode): Mode => (mode === "file" ? "secret" : "file");
+
+/** A send page's fragment (decision 0110): the item, then `.` and the marker without its `#`. */
+const sendHash = (mode: Mode, marker: string) => `#${mode}${marker ? `.${marker.slice(1)}` : ""}`;
 
 /** A target as long as a real one would be, watched, so the scan proves none of it leaves the browser. */
 function makeTarget(leaks: Leaks, canary: SeededRandom): string {
@@ -81,24 +84,13 @@ async function openSender(
   return page;
 }
 
-const toggleOf = (page: Page, lang: Lang) =>
-  page.getByRole("navigation", { name: WORDS[lang].modes.label }).filter({ visible: true });
-
 /** Expects the address to be `path` with exactly `hash` after it. */
 async function expectAddress(page: Page, path: string, hash: string): Promise<void> {
   await expect(page).toHaveURL((url) => url.pathname === path && url.hash === hash);
 }
 
-/** Switches to `mode` with the page's toggle and expects its address to end with `hash`. */
-async function switchMode(page: Page, lang: Lang, mode: Mode, hash: string): Promise<void> {
-  await toggleOf(page, lang).getByRole("link", { name: WORDS[lang].modes[mode] }).click();
-  await expectAddress(page, WORDS[lang].paths[mode], hash);
-  // The app moves focus to the heading after the page shows; wait for it, so it takes no focus later.
-  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-}
-
-/** Fills step 1 of `mode`, a watched text or file, and continues to step 2. */
-async function fillAndContinue(
+/** Adds a watched text or file of `mode` in step 1, replacing whatever item the page held. */
+async function addItem(
   page: Page,
   lang: Lang,
   mode: Mode,
@@ -109,6 +101,9 @@ async function fillAndContinue(
   if (mode === "secret") {
     const text = base32Token(canary.fork(`text ${lang}`), 40);
     leaks.watchContent(`text ${lang}`, text);
+    if ((await page.getByLabel(words.secret).count()) === 0) {
+      await page.getByRole("button", { name: words.addSecret }).click();
+    }
     await page.getByLabel(words.secret).fill(text);
   } else {
     const file = makeFile(leaks, canary, 1000);
@@ -117,10 +112,21 @@ async function fillAndContinue(
       mimeType: file.mime,
       buffer: file.bytes,
     });
-    await expect(page.getByLabel(words.name).filter({ visible: true })).toBeFocused();
+    await expect(page.locator("#continue")).toBeFocused();
   }
-  await page.getByRole("button", { name: words.continue }).click();
-  await expect(page.getByRole("textbox", { name: words.who })).toBeFocused();
+}
+
+/** Adds the item of `mode` in step 1 and continues to step 2. */
+async function fillAndContinue(
+  page: Page,
+  lang: Lang,
+  mode: Mode,
+  leaks: Leaks,
+  canary: SeededRandom,
+): Promise<void> {
+  await addItem(page, lang, mode, leaks, canary);
+  await page.locator("#continue").click();
+  await expect(page.getByRole("textbox", { name: WORDS[lang].who })).toBeFocused();
 }
 
 /** Adds `name` with Enter, which adds the kind the toggle holds, and returns the link, its secret watched. */
@@ -170,7 +176,7 @@ const OPENED: ReadonlyArray<{ lang: Lang; start: Mode; marker: "#chat" | "target
 
 for (const { lang, start, marker, via } of OPENED) {
   const shown = marker === "#chat" ? "#chat" : "#chat.<target>";
-  test(`${lang}: ${shown} on the ${start} page starts both modes on the safety number and passes on the line`, async ({
+  test(`${lang}: ${shown} on the ${start} page starts on the safety number for either item and passes on the line`, async ({
     actor,
     leaks,
     canary,
@@ -178,23 +184,17 @@ for (const { lang, start, marker, via } of OPENED) {
     const words = WORDS[lang];
     const hash = marker === "#chat" ? "#chat" : `#chat.${makeTarget(leaks, canary)}`;
     // A Swedish reader who opens the English address is sent on to the Swedish one, marker and all.
-    const page = await openSender(actor, lang, `${WORDS[via ?? lang].paths[start]}${hash}`);
-    await expectAddress(page, words.paths[start], hash);
-    const toggle = toggleOf(page, lang);
-    // With no interaction: the modes' links carry the marker from the first paint on.
-    for (const mode of ["file", "secret"] as const) {
-      await expect(toggle.getByRole("link", { name: words.modes[mode] })).toHaveAttribute(
-        "href",
-        `${words.paths[mode]}${hash}`,
-      );
-    }
-    const mode = other(start);
-    await switchMode(page, lang, mode, hash);
-    await switchMode(page, lang, start, hash);
+    const page = await openSender(
+      actor,
+      lang,
+      `${WORDS[via ?? lang].path}${sendHash(start, hash)}`,
+    );
+    await expectAddress(page, words.path, sendHash(start, hash));
     await fillAndContinue(page, lang, start, leaks, canary);
     await expect(page.getByRole("radio", { name: words.kinds.check })).toBeChecked();
-    await switchMode(page, lang, mode, hash);
-    await fillAndContinue(page, lang, mode, leaks, canary);
+    // The other item replaces it, and the address keeps the marker.
+    await addItem(page, lang, other(start), leaks, canary);
+    await expectAddress(page, words.path, sendHash(start, hash));
     await expect(page.getByRole("radio", { name: words.kinds.check })).toBeChecked();
     await expect(page.getByRole("button", { name: words.add.check, exact: true })).toBeVisible();
 
@@ -220,15 +220,8 @@ for (const { lang, mode, hash } of NOT_OPENED) {
     canary,
   }) => {
     const words = WORDS[lang];
-    const page = await openSender(actor, lang, `${words.paths[mode]}${hash}`);
-    await expectAddress(page, words.paths[mode], hash);
-    const toggle = toggleOf(page, lang);
-    for (const shown of ["file", "secret"] as const) {
-      await expect(toggle.getByRole("link", { name: words.modes[shown] })).toHaveAttribute(
-        "href",
-        words.paths[shown],
-      );
-    }
+    const page = await openSender(actor, lang, `${words.path}${sendHash(mode, hash)}`);
+    await expectAddress(page, words.path, sendHash(mode, hash));
     await fillAndContinue(page, lang, mode, leaks, canary);
     await expect(page.getByRole("radio", { name: words.kinds.plain, exact: true })).toBeChecked();
     await expect(page.getByRole("button", { name: words.add.plain, exact: true })).toBeVisible();
@@ -259,7 +252,7 @@ test("the marker counts only when a send page loads with it, and holds after the
   await expect(fromHow.getByRole("radio", { name: words.kinds.plain, exact: true })).toBeChecked();
 
   const { page: back } = await actor("back");
-  await back.goto("/send/secret#chat");
+  await back.goto("/send#secret.chat");
   await header(back, "How it works").click();
   await shown(back);
   await header(back, "Send").click();
@@ -269,15 +262,15 @@ test("the marker counts only when a send page loads with it, and holds after the
   await expect(back.getByRole("radio", { name: words.kinds.check })).toBeChecked();
 });
 
-test("the lock and a new send keep the marker, and the new send starts on the safety number again", async ({
+test("a new send keeps the marker, and starts on the safety number again", async ({
   actor,
   leaks,
   canary,
 }) => {
   const words = WORDS.en;
   const hash = `#chat.${makeTarget(leaks, canary)}`;
-  const sender = await openSender(actor, "en", `/send/file${hash}`);
-  await switchMode(sender, "en", "secret", hash);
+  const sender = await openSender(actor, "en", `/send${sendHash("file", hash)}`);
+  await sender.getByRole("button", { name: words.addSecret }).click();
   const text = base32Token(canary.fork("text"), 40);
   leaks.watchContent("text", text);
   await sender.getByLabel(words.secret).fill(text);
@@ -288,14 +281,10 @@ test("the lock and a new send keep the marker, and the new send starts on the sa
   const name = makeName(leaks, canary, "Anna");
   const link = await addWithEnter(sender, "en", leaks, name);
 
-  // Under the lock, a link to the file page leads back here with no new history entry.
-  const entries = await sender.evaluate(() => history.length);
+  // A link to another send address shows this same page, which keeps the send and the marker.
   await sender.locator("footer").getByRole("link", { name: "Send a file" }).click();
-  await expectAddress(sender, "/send/secret", hash);
-  expect(await sender.evaluate(() => history.length)).toBe(entries);
-  // Back to the file page's entry shows the secret page, which takes that entry's address.
-  await sender.goBack();
-  await expectAddress(sender, "/send/secret", hash);
+  await expectAddress(sender, "/send", "");
+  await expect(row(sender, "en", name)).toBeVisible();
 
   const { page: recipient } = await actor("recipient");
   await recipient.goto(link);
@@ -303,63 +292,9 @@ test("the lock and a new send keep the marker, and the new send starts on the sa
   await expect(delivered(sender, name)).toBeAttached();
 
   await sender.getByRole("button", { name: "Send a new file or secret" }).click();
-  await expectAddress(sender, "/send/file", hash);
-  await switchMode(sender, "en", "secret", hash);
+  await expectAddress(sender, "/send", "");
+  await sender.getByRole("button", { name: words.addSecret }).click();
   await sender.getByLabel(words.secret).fill(text);
   await continueToLinks(sender);
   await expect(sender.getByRole("radio", { name: words.kinds.check })).toBeChecked();
-});
-
-/** Opens `/send/secret#chat.x`, holds the secret lock with one link, then leaves to /how and, when `bare`, returns through the header's bare "Send". */
-async function lockedAndLeft(
-  actor: (name: string) => Promise<Actor>,
-  leaks: Leaks,
-  canary: SeededRandom,
-  hash: string,
-  bare: boolean,
-): Promise<Page> {
-  const sender = await openSender(actor, "en", `/send/secret${hash}`);
-  const text = base32Token(canary.fork("text"), 40);
-  leaks.watchContent("text", text);
-  await sender.getByLabel(WORDS.en.secret).fill(text);
-  await continueToLinks(sender);
-  await addWithEnter(sender, "en", leaks, makeName(leaks, canary, "Anna"));
-  const header = (name: string) =>
-    sender.locator("header nav").getByRole("link", { name, exact: true });
-  await header("How it works").click();
-  await expectAddress(sender, "/how", "");
-  if (bare) {
-    await header("Send").click();
-    await expectAddress(sender, "/send/secret", "");
-  }
-  return sender;
-}
-
-test("a link to the mode that isn't open replaces the entry when the address lost the marker", async ({
-  actor,
-  leaks,
-  canary,
-}) => {
-  const sender = await lockedAndLeft(
-    actor,
-    leaks,
-    canary,
-    `#chat.${makeTarget(leaks, canary)}`,
-    true,
-  );
-  const entries = await sender.evaluate(() => history.length);
-  await sender.locator("footer").getByRole("link", { name: "Send a file" }).click();
-  await expectAddress(sender, "/send/secret", "");
-  expect(await sender.evaluate(() => history.length)).toBe(entries);
-});
-
-test("a link from another page to the mode that isn't open leads to the open one with the marker", async ({
-  actor,
-  leaks,
-  canary,
-}) => {
-  const hash = `#chat.${makeTarget(leaks, canary)}`;
-  const sender = await lockedAndLeft(actor, leaks, canary, hash, false);
-  await sender.locator("footer").getByRole("link", { name: "Send a file" }).click();
-  await expectAddress(sender, "/send/secret", hash);
 });

@@ -575,16 +575,15 @@ export async function openTraces(page: Page): Promise<Locator> {
   return traces;
 }
 
-/** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to "Your name" a frame later, which would otherwise take the text of a field being filled, and continues to step 2. */
+/** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to Continue a frame later, which would otherwise take the focus from a field being filled, and continues to step 2. */
 export async function chooseFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
-  const input = page.getByLabel("Choose a file");
+  const input = page.getByLabel("Add file");
   await input.focus();
   await input.setInputFiles(file);
-  // The secret page, if it was opened, stays mounted and hidden with a name field of its own.
-  await expect(page.getByLabel("Your name").filter({ visible: true })).toBeFocused();
+  await expect(page.locator("#continue")).toBeFocused();
   await continueToLinks(page);
 }
 
