@@ -502,15 +502,16 @@ test("an added recipient gets its link, its own wait from when it is added, and 
     },
   });
   t.mock.timers.tick(WAIT_MS / 2);
-  assert.equal(adder(r)("Bo"), "added");
-  assert.deepEqual(r.named, ["Anna", "Bo"]);
+  // A space can't occur in the base64url IDs on the wire, so the check below can't match one by chance.
+  assert.equal(adder(r)("Bo Ek"), "added");
+  assert.deepEqual(r.named, ["Anna", "Bo Ek"]);
   assert.notEqual(r.links[0], r.links[1]);
   const [anna, bo] = hosted(r.f) as [string, string];
   assert.equal(anna, r.linkId);
   assert.ok(bo, "Bo's link is hosted");
-  assert.ok(!JSON.stringify(r.f.sent).includes("Bo"), "no name reaches the server");
+  assert.ok(!JSON.stringify(r.f.sent).includes("Bo Ek"), "no name reaches the server");
   t.mock.timers.tick(WAIT_MS / 2);
-  assert.equal(await settledYet(r.results), "pending", "Anna timed out, Bo has not");
+  assert.equal(await settledYet(r.results), "pending", "Anna timed out, Bo Ek has not");
   assert.deepEqual(ends, ["Anna timeout"]);
   assert.deepEqual(hosted(r.f), [bo], "Anna's link is removed");
   t.mock.timers.tick(WAIT_MS / 2 - 1);
@@ -518,9 +519,9 @@ test("an added recipient gets its link, its own wait from when it is added, and 
   t.mock.timers.tick(1);
   assert.deepEqual(await settledYet(r.results), [
     { name: "Anna", outcome: "timeout" },
-    { name: "Bo", outcome: "timeout" },
+    { name: "Bo Ek", outcome: "timeout" },
   ]);
-  assert.deepEqual(ends, ["Anna timeout", "Bo timeout"]);
+  assert.deepEqual(ends, ["Anna timeout", "Bo Ek timeout"]);
 });
 
 test("an added recipient who declines ends alone and its link is removed", async (t) => {

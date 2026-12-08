@@ -8,7 +8,9 @@ import {
   bundleOf,
   bundleSource,
   isBundle,
+  MAX_GROUP_FILES_BYTES,
   MAX_ITEMS,
+  maxGroupBundleBytes,
   maxTextBundleBytes,
   readBundle,
 } from "./bundle.ts";
@@ -120,6 +122,14 @@ test("maxTextBundleBytes is the size of the largest bundle of texts readBundle t
   );
   assert.ok(await readBundle(largest, texts));
   assert.equal(largest.size, maxTextBundleBytes(texts.length));
+});
+
+test("maxGroupBundleBytes adds MAX_GROUP_FILES_BYTES only for a form with a file field", () => {
+  const text: Field = { kind: "text", label: "Name" };
+  const file: Field = { kind: "file", label: "Photo" };
+  assert.equal(maxGroupBundleBytes([text, text]), maxTextBundleBytes(2));
+  assert.equal(maxGroupBundleBytes([text, file]), maxTextBundleBytes(2) + MAX_GROUP_FILES_BYTES);
+  assert.equal(MAX_GROUP_FILES_BYTES, 32 * 1024 * 1024);
 });
 
 /** `file` as a FileSource that isn't a Blob and fails on an empty or out-of-range slice. */

@@ -147,10 +147,11 @@
 // field's text is checked before RECEIPT. A form of several fields, and a group request, take it
 // into memory and check it with readBundle, and its choices, before RECEIPT.
 //
-// A group request's page (decision 0108) passes `onSubmission`. It takes each text submission at
-// its offer without a click (takesGroupOffer), decodes its texts before RECEIPT, hands them to
-// `onSubmission` once RECEIPT went out and parks again at once on a new attempt, unless that was
-// the last submission; it never keeps or resumes a part. Any other ending parks it again after
+// A group request's page (decision 0108) passes `onSubmission`. It takes each submission at its
+// offer without a click (takesGroupOffer, up to maxGroupBundleBytes: decision 0116), decodes its
+// texts before RECEIPT, keeps its files in memory, hands them to `onSubmission` once RECEIPT went
+// out and parks again at once on a new attempt, unless that was the last submission; it never
+// keeps or resumes a part. Any other ending parks it again after
 // BUSY_RETRY_MS, `host-gone` and `refused` `used` included, unless every later pairing would end
 // the same way (endsGroup). Its view changes never move focus.
 //
@@ -521,8 +522,17 @@ type GroupRequest = {
   onSubmission(submission: Submission): boolean;
 };
 
-/** A group request's submission: the sender's typed name, unverified, and each text under its field's label. */
-export type Submission = { from: string; texts: { label: string; text: string }[] };
+/**
+ * A group request's submission: the sender's typed name, unverified, and each item under its
+ * field's label, a text decoded, a file in memory with its untrusted name (decision 0116).
+ */
+export type Submission = {
+  from: string;
+  items: (
+    | { label: string; text: string }
+    | { label: string; name: string; size: number; blob: Blob }
+  )[];
+};
 
 /**
  * A state the dev panel (src/dev) puts the page in. While one is set the page connects to nothing,
@@ -1340,7 +1350,7 @@ export function ReceivePage({
       }
       let offered: Offer | undefined;
       let items: BundleItem[] | undefined;
-      let texts: Submission["texts"] | undefined;
+      let submitted: Submission["items"] | undefined;
       let timeLeft: ReturnType<typeof etaTracker> | undefined;
       // A sent bundle's bytes count its header too; the item's progress leaves that out.
       let bundleSize = 0;
@@ -1498,11 +1508,12 @@ export function ReceivePage({
                 return false;
               }
               if (group && items) {
-                texts = await Promise.all(
-                  items.map(async (item) => ({
-                    label: item.label,
-                    text: await decodeText(item.blob),
-                  })),
+                submitted = await Promise.all(
+                  items.map(async ({ label, kind, name, size, blob: item }) =>
+                    kind === "file"
+                      ? { label, name, size, blob: item }
+                      : { label, text: await decodeText(item) },
+                  ),
                 );
               }
               return true;
@@ -1516,7 +1527,7 @@ export function ReceivePage({
             if (!current()) {
               return;
             }
-            // A group's text submission arrives without a click (decision 0108 point 2).
+            // A group's submission arrives without a click (decisions 0108 point 2 and 0116).
             if (request && group) {
               if (!takesGroupOffer(request.fields, received)) {
                 attempt.mismatch = true;
@@ -1569,10 +1580,10 @@ export function ReceivePage({
             finish({ s: "failed", problem: "mismatch" });
           } else if (result.type === "declined") {
             finish({ s: "declined", ...(offered?.bundle && { bundle: true }) }, true);
-          } else if (result.type === "received" && offered && texts && request?.onSubmission) {
+          } else if (result.type === "received" && offered && submitted && request?.onSubmission) {
             // RECEIPT went out, so its sender heard "delivered": it counts even if the page
             // stopped or the peer dropped meanwhile. After the last one the page doesn't park again.
-            if (request.onSubmission({ from: offered.from, texts })) {
+            if (request.onSubmission({ from: offered.from, items: submitted })) {
               finish({ s: "done", offer: offered, blob: undefined, sha256: "" }, true);
             } else if (current()) {
               release(attempt, true);
@@ -2613,7 +2624,7 @@ function ShownText({
 }
 
 /** Starts the download once by itself unless `auto` is false, and stays as a button in case the browser blocked that. */
-function SaveLink({
+export function SaveLink({
   blob,
   name,
   label,
