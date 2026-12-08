@@ -16,6 +16,7 @@ import {
   startCli,
 } from "../src/cli.ts";
 import {
+  allowClipboard,
   breakableSender,
   canaryFile,
   choose,
@@ -1695,4 +1696,77 @@ harness("a request link's page waits for the requester's form", async ({ actor, 
   await expect(page.getByRole("heading", { level: 1, name: "Submit to a request" })).toBeVisible();
   await expect(page.getByText("Waiting for the requester's page…")).toBeVisible();
   await expect(page.getByRole("button", { name: "Submit", exact: true })).toBeDisabled();
+});
+
+// A template link, /request#t=<JSON> (decision 0118), carries the form's labels and options in the
+// fragment, which no browser sends and the recorder strips from every URL it keeps, so the leak
+// scan still finds no label anywhere outside the encrypted FORM frame.
+test("a hand-written template link opens step 1 with its fields, and the link made from it carries them", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Menu");
+  const choiceLabel = makeLabel(leaks, canary, "Size");
+  const options = ["Small", "Large"].map((words) => makeLabel(leaks, canary, words));
+  const page = await demo.open("recipient");
+  // Raw quotes and spaces, as an AI would write it; the browser percent-encodes them.
+  await page.goto(
+    `/request#t={"v":1,"fields":[{"kind":"file","label":"${label}"},{"kind":"choice","label":"${choiceLabel}","options":["${options.join('","')}"],"multi":true}]}`,
+  );
+  await expect(
+    page.getByText("These fields come from a template link. Check them before you create a link."),
+  ).toBeVisible();
+  await expect(page.getByRole("group", { name: "File", exact: true })).toHaveCount(1);
+  const labels = page.getByLabel("Label", { exact: true });
+  await expect(labels.nth(0)).toHaveValue(label);
+  await expect(labels.nth(1)).toHaveValue(choiceLabel);
+  const choice = page.getByRole("group", { name: "Choice", exact: true });
+  await expect(choice.getByRole("textbox", { name: "Option 1" })).toHaveValue(options[0] ?? "");
+  await expect(choice.getByRole("textbox", { name: "Option 2" })).toHaveValue(options[1] ?? "");
+  await expect(choice.getByLabel("Let them pick several")).toBeChecked();
+  const link = await createLink(page);
+
+  // The sender's page gets the form over the encrypted FORM frame, under the template's labels.
+  const sender = await openSubmit(demo, link, "sender");
+  await expect(sender.getByText(label, { exact: true })).toBeVisible();
+  const picks = sender.getByRole("group", { name: choiceLabel });
+  await expect(picks.getByRole("checkbox")).toHaveCount(2);
+  expect(await picks.locator("label").allTextContents()).toEqual(options);
+});
+
+test("a template link that can't be read leaves the form empty and says so", async ({ actor }) => {
+  const { page } = await actor("recipient");
+  await page.goto("/request#t=%zz");
+  await expect(
+    page.getByText("This template link can't be read, so the form starts empty."),
+  ).toBeVisible();
+  await expect(page.getByLabel("Label", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+});
+
+test("Copy template link copies step 1's fields as a link that opens them again", async ({
+  actor,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "Phone number");
+  const { page, context } = await actor("recipient");
+  await page.goto("/request");
+  const origin = new URL(page.url()).origin;
+  await allowClipboard(context, origin);
+  const copy = page.getByRole("button", { name: "Copy template link" });
+  // No field yet, so nothing to copy.
+  await expect(copy).toBeDisabled();
+  await addField(page, "text", label);
+  await copy.click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.startsWith(`${origin}/request#t=`)).toBe(true);
+
+  // A colleague opens the copied link in a page of their own.
+  const { page: colleague } = await actor("colleague");
+  await colleague.goto(copied);
+  await expect(colleague.getByRole("group", { name: "Text", exact: true })).toHaveCount(1);
+  await expect(colleague.getByLabel("Label", { exact: true })).toHaveValue(label);
 });
