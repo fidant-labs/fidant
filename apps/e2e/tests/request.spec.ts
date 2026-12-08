@@ -902,6 +902,33 @@ test("two links of each kind on one form wait and receive apart", async ({
   await expect(again).toBeVisible();
 });
 
+test("a sender connecting to one request link leaves focus where the requester put it", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const label = makeLabel(leaks, canary, "API key");
+  const page = await demo.open("recipient");
+  await page.goto("/request");
+  await addField(page, "text", label);
+  await page.getByRole("button", { name: "Continue" }).click();
+  const add = page.getByRole("button", { name: "Add link" });
+  await add.click();
+  await add.click();
+  await page.getByRole("button", { name: "Continue" }).nth(1).click();
+  const shown = page.getByRole("status", { name: "Request link for Person 2" });
+  await expect(shown).toHaveText(/\/s\//);
+  const name = page.getByRole("textbox", { name: "Name" });
+  await name.focus();
+
+  const sender = await openSubmit(demo, (await shown.textContent()) ?? "", "sender");
+  await sender.getByLabel(label).fill("x");
+  await sender.getByRole("button", { name: "Submit", exact: true }).click();
+  const own = page.getByRole("listitem", { name: "Person 2", exact: true });
+  await expect(own.getByRole("heading", { name: label })).toBeVisible();
+  await expect(name).toBeFocused();
+});
+
 test("a request link's own page keeps what was typed when the connection drops before Submit", async ({
   demo,
   leaks,
