@@ -1,8 +1,8 @@
 // Step 1 of the Request a file page (decision 0107): the form the request asks for, made of labelled
 // fields. Two large + buttons add a File or a Text field; each needs a label and can be removed. The
 // page gets the fields, in the order shown, and why they can't go yet; its step 2 picks who submits,
-// One person or A group (decision 0108), and its Continue makes the link. From then on the form is locked and
-// shown as a list. The arrow buttons reorder the fields. The + buttons turn off at MAX_FIELDS fields.
+// One person or A group (decision 0108), and its Continue makes the link. From then on the form
+// looks the same, with every control off. The arrow buttons reorder the fields. The + buttons turn off at MAX_FIELDS fields.
 // A group takes text fields only, so it offers only + Text, and step 2's Continue stays off while a file
 // field is in it.
 
@@ -98,20 +98,13 @@ export function FormBuilder({
     [items, why],
   );
 
-  if (locked) {
-    return (
-      <>
-        <ul class="m-0 flex list-none flex-col gap-2 p-0">
-          {locked.fields.map((f, i) => (
-            <li key={i} class="wrap-anywhere">
-              <span class="text-muted-foreground">{a.kinds[f.kind]}:</span> {f.label}
-            </li>
-          ))}
-        </ul>
-      </>
-    );
-  }
-
+  // A made request keeps step 1 as it was, with every control off (FID-775); a dev panel state
+  // that starts there has no items of its own, so it shows the request's fields.
+  const off = locked !== undefined;
+  const rows =
+    locked && items.length === 0
+      ? locked.fields.map((f, i) => ({ key: -1 - i, ...f, touched: false }))
+      : items;
   const full = items.length >= MAX_FIELDS;
   const add = (kind: FieldKind) => {
     const key = nextKey.current++;
@@ -137,8 +130,8 @@ export function FormBuilder({
 
   return (
     <>
-      {items.map((item, i) => {
-        const problem = labelProblem(item.label);
+      {rows.map((item, i) => {
+        const problem = off ? "" : labelProblem(item.label);
         // "Missing" waits until the field was left; a refused character shows as it's typed.
         const shown =
           problem === "unsafe" || (problem === "missing" && item.touched) ? problem : "";
@@ -158,6 +151,7 @@ export function FormBuilder({
                   required
                   maxLength={MAX_LABEL_LENGTH}
                   value={item.label}
+                  disabled={off}
                   onInput={(event) => update(i, { label: event.currentTarget.value })}
                   onBlur={() => update(i, { touched: true })}
                   placeholder={a.placeholder[item.kind]}
@@ -169,7 +163,7 @@ export function FormBuilder({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  disabled={i === 0}
+                  disabled={off || i === 0}
                   aria-label={a.moveUp(i + 1)}
                   onClick={() => move(i, -1)}
                 >
@@ -180,7 +174,7 @@ export function FormBuilder({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  disabled={i === items.length - 1}
+                  disabled={off || i === rows.length - 1}
                   aria-label={a.moveDown(i + 1)}
                   onClick={() => move(i, 1)}
                 >
@@ -191,6 +185,7 @@ export function FormBuilder({
                   variant="ghost"
                   size="icon"
                   aria-label={a.remove(i + 1)}
+                  disabled={off}
                   onClick={() => remove(i)}
                 >
                   <Icon name="x" />
@@ -216,7 +211,7 @@ export function FormBuilder({
                 type="button"
                 variant="outline"
                 className="h-14 flex-1 gap-2 rounded-2xl border-2 border-dashed text-base"
-                disabled={full}
+                disabled={off || full}
                 aria-label={a.add[kind]}
                 aria-describedby={full ? `${id}-full` : undefined}
                 onClick={() => add(kind)}

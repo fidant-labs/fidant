@@ -328,6 +328,8 @@ export function RequestPage({
     );
   }
 
+  // Step 1's Continue looks at the fields alone: a group's file fields are step 2's to refuse.
+  const fieldsWhy = draft.why === "groupFile" ? "" : draft.why;
   const resultText = result === "empty" || checking ? "" : a.fingerprint.results[result];
   // The send page's three steps (FID-775): what to ask for, create the link, then the link's card,
   // which holds what arrives on it.
@@ -350,14 +352,14 @@ export function RequestPage({
           onChange={setDraft}
           preview={preview?.building}
         />
-        {!continued && (
+        {
           <>
             <Button
               type="button"
               size="lg"
               className="mt-6"
-              disabled={draft.why !== ""}
-              aria-describedby={draft.why ? `${id}-why` : undefined}
+              disabled={fieldsWhy !== "" || form !== undefined}
+              aria-describedby={fieldsWhy && !form ? `${id}-why` : undefined}
               onClick={() => {
                 setContinued(true);
                 // The frame comes after the render that adds step 2.
@@ -375,32 +377,14 @@ export function RequestPage({
             </Button>
             {/* Always there, so a screen reader announces why Continue is off. */}
             <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
-              {draft.why && a.form[draft.why]}
+              {!form && fieldsWhy && a.form[fieldsWhy]}
             </p>
           </>
-        )}
+        }
       </section>
-      {continued && form && (
-        // Step 2 once the link is made: what was picked, as step 1 shows its fields.
-        <section class={stepSection} aria-labelledby={`${id}-create`}>
-          <p class={stepLabel}>{step(2)}</p>
-          <h2 ref={createHeading} id={`${id}-create`} class={stepHeading}>
-            {a.form.createHeading}
-          </h2>
-          <ul class="m-0 mt-4 flex list-none flex-col gap-2 p-0">
-            <li>
-              <span class="text-muted-foreground">{a.form.who}:</span>{" "}
-              {form.group ? a.form.whoGroup : a.form.whoOne}
-            </li>
-            <li class="wrap-anywhere">
-              <span class="text-muted-foreground">{a.form.name}:</span>{" "}
-              <span translate={false}>{made?.name ?? defaultName(form.group)}</span>
-            </li>
-          </ul>
-        </section>
-      )}
-      {continued && !form && (
-        <section class={`${stepSection} ${lastStep}`} aria-labelledby={`${id}-create`}>
+      {continued && (
+        // Step 2 keeps its look once the link is made, with every control off (FID-775).
+        <section class={`${stepSection} ${form ? "" : lastStep}`} aria-labelledby={`${id}-create`}>
           <p class={stepLabel}>{step(2)}</p>
           <h2 ref={createHeading} id={`${id}-create`} class={stepHeading}>
             {a.form.createHeading}
@@ -415,6 +399,7 @@ export function RequestPage({
                     name={`${id}-who`}
                     class="size-4 accent-primary"
                     checked={pick === value}
+                    disabled={form !== undefined}
                     onChange={() => setPick(value)}
                   />
                   {value ? a.form.whoGroup : a.form.whoOne}
@@ -433,7 +418,8 @@ export function RequestPage({
               autoComplete="off"
               maxLength={100}
               placeholder={defaultName(pick)}
-              value={name}
+              value={form ? (made?.name ?? name) : name}
+              disabled={form !== undefined}
               onInput={(event) => setName(event.currentTarget.value)}
               aria-describedby={`${id}-name-hint`}
             />
@@ -445,15 +431,15 @@ export function RequestPage({
             type="button"
             size="lg"
             className="mt-6"
-            disabled={draft.why !== ""}
-            aria-describedby={draft.why ? `${id}-create-why` : undefined}
+            disabled={draft.why !== "" || form !== undefined}
+            aria-describedby={draft.why && !form ? `${id}-create-why` : undefined}
             onClick={() => draft.why === "" && create(draft.fields, pick)}
           >
             {t.send.continue}
           </Button>
           {/* Always there, so a screen reader announces why step 2's Continue turned off, as when A group is picked with a file field in the form. */}
           <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
-            {draft.why && a.form[draft.why]}
+            {!form && draft.why && a.form[draft.why]}
           </p>
         </section>
       )}
