@@ -65,7 +65,6 @@ if (import.meta.main) {
   if (status === 0 && p.filters.length > 0) {
     status = run("pnpm", [
       "-r",
-      "--no-sort",
       "--if-present",
       ...p.filters.flatMap((f) => ["--filter", f]),
       "run",
