@@ -1483,15 +1483,22 @@ test("FidantApp's only box is the Stockholm relay box", () => {
   assert.equal(Object.keys(box.findResources("AWS::Lightsail::StaticIp")).length, 1);
   assert.doesNotMatch(JSON.stringify(box.toJSON()), /fidant-app/);
   const [, relay] = instanceNamed(box, "^fidant-relay-sto-[0-9a-f]{8}$");
-  const userData = renderRelayUserData({ id: "sto" });
-  assert.equal(relay.Properties.UserData, userData);
+  const atCreate = {
+    availabilityZone: "eu-north-1a",
+    blueprintId: "ubuntu_24_04",
+    bundleId: "micro_3_0",
+    keyPairName: "fidant-relay-sto",
+    userData: renderRelayUserData({ id: "sto" }),
+  };
+  assert.equal(relay.Properties.UserData, atCreate.userData);
   assert.equal(
     relay.Properties.InstanceName,
-    `fidant-relay-sto-${createHash("sha256").update(userData).digest("hex").slice(0, 8)}`,
+    `fidant-relay-sto-${createHash("sha256").update(JSON.stringify(atCreate)).digest("hex").slice(0, 8)}`,
   );
-  assert.equal(relay.Properties.BundleId, "micro_3_0");
-  assert.equal(relay.Properties.BlueprintId, "ubuntu_24_04");
-  assert.equal(relay.Properties.AvailabilityZone, "eu-north-1a");
+  assert.equal(relay.Properties.BundleId, atCreate.bundleId);
+  assert.equal(relay.Properties.BlueprintId, atCreate.blueprintId);
+  assert.equal(relay.Properties.AvailabilityZone, atCreate.availabilityZone);
+  assert.equal(relay.Properties.KeyPairName, atCreate.keyPairName);
   assert.deepEqual(relay.Properties.Networking.Ports, [
     { Protocol: "tcp", FromPort: 22, ToPort: 22, CidrListAliases: ["lightsail-connect"] },
     { Protocol: "tcp", FromPort: 80, ToPort: 80, Cidrs: ["0.0.0.0/0"], Ipv6Cidrs: ["::/0"] },
@@ -1619,7 +1626,7 @@ test("the relay's scripts that handle a secret or a key run with set -eu and nev
 // Changing this name rebuilds the relay box, whose new public key must then be committed.
 test("the relay box keeps its name", () => {
   const [, relay] = instanceNamed(appBox(), "^fidant-relay-sto-");
-  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-378b2084");
+  assert.equal(relay.Properties.InstanceName, "fidant-relay-sto-0950a1aa");
 });
 
 test("the committed config signs notify.fidant.se's SES mail with three DKIM keys", () => {
