@@ -263,7 +263,7 @@ export const sv: { technical: Technical } = {
           "Du skriver eller klistrar in hemligheten. Den stannar på din dator och laddas inte upp någonstans.",
           "Textrutan ber din webbläsare att stänga av stavningskontroll, autokorrigering och förslag för den.",
           "Din webbläsare gör en länk till varje mottagare, med en slumpmässig nyckel i.",
-          "När mottagaren väljer Visa krypterar din webbläsare hemligheten och skickar den.",
+          "När mottagaren väljer Ta emot krypterar din webbläsare hemligheten och skickar den.",
           "Nycklarna finns i din webbläsares minne och i länkarna du delar.",
         ],
         body: [],
@@ -286,7 +286,7 @@ export const sv: { technical: Technical } = {
           "Namnet du angav som avsändare, krypterat.",
         ],
         body: [
-          "Mottagaren ser namn, storlek och typ och väljer att ladda ner filen eller tacka nej.",
+          "Mottagaren ser ditt namn och storleken och väljer Ta emot eller Tacka nej. Först då ser de filens namn och typ och sparar den.",
         ],
       },
       sentSecret: {
@@ -297,7 +297,7 @@ export const sv: { technical: Technical } = {
           "Namnet du angav som avsändare, krypterat.",
         ],
         body: [
-          "Mottagaren ser ditt namn och väljer Visa eller Tacka nej. Visa visar hemligheten som text.",
+          "Mottagaren ser ditt namn och väljer Ta emot eller Tacka nej. Ta emot visar hemligheten som text.",
         ],
       },
       parts: {
@@ -362,24 +362,24 @@ export const sv: { technical: Technical } = {
       frames: {
         heading: "Överföringen, ram för ram",
         body: [
-          "När avsändaren väljer filen räknar webbläsaren ut dess SHA-256-kontrollsumma.",
+          "När avsändaren väljer filen lägger webbläsaren en kort lista före den, med dess namn, typ och storlek, och räknar ut SHA-256-kontrollsumman för båda tillsammans. Båda sidorna visar den kontrollsumman, så den skiljer sig från vad ett kontrollsummeverktyg ger för den sparade filen. En fil eller hemlighet som svarar på en förfrågan om bara en sak skickas utan listan, och dess kontrollsumma är dess egen.",
           "INIT: avsändaren skickar överförings-ID:t. Det är den enda ramen som inte krypteras. Om den ändras blir filnyckeln en annan, och nästa ram går inte att dekryptera. Att spela upp den igen i ett senare försök fungerar inte heller, eftersom mottagarens nya försöks-ID ger en annan nyckel.",
           "CHECK: med kontrollnumret på, varje sidas svar, krypterat, när personen på den sidan har jämfört numren: stämmer eller skiljer sig. META väntar på båda svaren.",
           "FORM: bara vid en förfrågan, det som sidan hos den som bad om filen ber om, upp till 10 filer och texter, var och en med sin etikett, och om det är en gruppförfrågan, krypterat och utfyllt till en fast storlek, så att inte etiketternas antal och längd, och inte heller om det är en gruppförfrågan, syns. Sidan skickar det vid varje försök, och avsändaren skickar META först efter det.",
-          "META: filens namn, storlek och typ och det namn avsändaren skrev, krypterat. Mottagaren ser dem och väljer.",
+          "META: namn, storlek och typ och det namn avsändaren skrev, krypterat. När en lista kommer först säger namnet och typen bara det, så mottagaren ser namnet som avsändaren skrev och storleken och väljer Ta emot eller Tacka nej.",
           "ACCEPT eller DECLINE: mottagarens svar, krypterat. ACCEPT anger också var avsändaren ska börja: från början, eller efter det som hann komma fram innan en anslutning bröts. ACCEPT visar dessutom att mottagaren har nyckeln. Inga fildata skickas före det.",
           "CREDIT: hur många delar avsändaren får skicka, krypterat. Mottagaren ger 128 i taget och fler allteftersom de skrivs, så en långsam mottagare har aldrig mer än ungefär 6 MiB som väntar. En avsändare som kommer längre före än så stoppas.",
-          "CHUNK: filen i lika stora ramar, högst 48 KiB var, från den punkt som ACCEPT anger.",
-          "END: hela filens exakta storlek och kontrollsumman som räknades ut när filen valdes.",
+          "CHUNK: listan och filen i lika stora ramar, högst 48 KiB var, från den punkt som ACCEPT anger. Mottagarens webbläsare får alltså veta filens namn och typ, och om det är en fil eller en hemlighet, först efter Ta emot.",
+          "END: den exakta storleken på allt som skickades och kontrollsumman som räknades ut när filen valdes.",
           "RECEIPT: kontrollsumman som mottagaren räknade ut på det som kom fram. Avsändaren räknar filen som levererad först när den stämmer. Det är inget bevis för att filen kom fram: END innehåller redan kontrollsumman, så en modifierad mottagarsida, som ju har nyckeln, kan hoppa över alla delar och skicka tillbaka kontrollsumman.",
         ],
       },
       check: {
         heading: "Kontrollen av filen",
         body: [
-          "Mottagarens webbläsare räknar kontrollsumman medan filen kommer fram och kontrollerar storleken, antalet delar, utfyllnaden och kontrollsumman mot END. Filen blir färdig först när allt stämmer. En ram som inte går att dekryptera, en kontrollsumma som inte stämmer eller någon annan kontroll som inte går igenom kastar det som har skrivits.",
+          "Mottagarens webbläsare räknar kontrollsumman medan filen kommer fram och kontrollerar storleken, antalet delar, utfyllnaden och kontrollsumman mot END. Filen blir färdig först när allt stämmer. En ram som inte går att dekryptera, en kontrollsumma som inte stämmer eller någon annan kontroll som inte går igenom kastar det som har skrivits. Innan den skriver något kontrollerar den listan: en sak, ett namn och en typ som META skulle ta och storlekar som går jämnt ut. En lista som inte går igenom stoppar överföringen på samma sätt.",
           "En bruten anslutning som inte kommer tillbaka (se Så kopplas webbläsarna ihop) är något annat. Om varje ram hittills har gått igenom kontrollerna behåller mottagarens sida det som har kommit fram, i minnet eller i filen som mottagaren valde att spara till, och Försök igen fortsätter därifrån. Försök igen gör en ny anslutning med en ny nyckel. Om avsändaren erbjuder samma fil igen, där namn, storlek, typ, delstorlek och avsändarens namn är desamma, visar sidan inte erbjudandet eller någon sparadialog igen. Den talar om för avsändaren hur mycket den redan har, så bara resten skickas. Med kontrollnumret på jämförs numret ändå först. Kontrollsumman gäller hela filen, så om resten inte hör ihop med det som redan har kommit fram går kontrollen inte igenom. Ett annat erbjudande börjar från början, och det gör också en delad hemlighet. Bara den fliken kan fortsätta nedladdningen, och sidan kastar det som har kommit fram om överföringen slutar på något annat sätt. När fliken stängs eller laddas om försvinner det som låg i minnet. Vad webbläsaren då gör med en ofärdig fil från sparadialogen har vi inte testat än.",
-          "Chromium-webbläsare på datorn, som Chrome och Edge, kan skriva filen direkt till en plats på disken som mottagaren väljer. Andra webbläsare samlar den i minnet och startar nedladdningen i slutet, och för en fil över 256 MiB varnas mottagaren först. Nedladdningen märks alltid som rena binärdata, vilken typ avsändaren än anger, så en fil kan inte köras som en webbsida på Fidants webbplats.",
+          "Chromium-webbläsare på datorn, som Chrome och Edge, kan skriva filen direkt till en plats på disken som mottagaren väljer. Sidan öppnar sparadialogen direkt efter Ta emot, när listan har gett filens namn. Om webbläsaren inte längre tillåter det, eller om mottagaren stänger dialogen, visar sidan en Spara-knapp och Avbryt. Avbryt stoppar överföringen, och avsändaren ser att den inte kom fram. Andra webbläsare samlar den i minnet och startar nedladdningen i slutet, och för en fil över 256 MiB varnas mottagaren först. Nedladdningen märks alltid som rena binärdata, vilken typ avsändaren än anger, så en fil kan inte köras som en webbsida på Fidants webbplats.",
           "Namn nekas om de innehåller styrtecken, radavgränsare, Unicodes styrtecken för textriktning, tomma utfyllnadstecken eller långa följder av mellanslag. Därför kan ett namn som slutar på .exe inte se ut att sluta på .pdf.",
         ],
       },
@@ -388,7 +388,7 @@ export const sv: { technical: Technical } = {
         body: [
           "Den som kan se den krypterade trafiken, till exempel nätverken på vägen eller vårt relä, ser hur stora ramarna är. Därför avrundas storleken uppåt med metoden Padmé, som lägger till högst 12 %, och sedan till hela delar. Alla ramar med fildata är lika stora, och utfyllnaden är nollor som mottagaren kontrollerar. En nedladdning som fortsätter efter en bruten anslutning skickar bara resten, i ramar av samma storlekar, så den som ser båda försöken kan lägga ihop dem till minst den avrundade storleken för en hel överföring, mer om några delar skickades två gånger.",
           "Den exakta storleken finns bara i de krypterade META och END. META är alltid lika stor, så inte heller filnamnets längd syns.",
-          "En delad hemlighet är högst 32 KiB, och varje delad hemlighet fylls ut till exakt en del. Appen ser till det: om en anslutning bara tillåter meddelanden som är för små för en del på 32 KiB skickas hemligheten inte över den, och avsändaren ser att den inte skickades. Utan kontrollnummer skickas ingenting alls över en sådan anslutning. Med kontrollnummer jämför de två först numret, som för en fil, så den som har länken kan inte skilja en hemlighet från en fil innan båda har bekräftat. Med alla webbläsare vi testade i november 2026 (Chromium, Firefox och WebKit) är delen 48 KiB. Så varje delad hemlighet ser likadan ut på nätet, oavsett längd, och likadan som vilken fil som helst på upp till 48 KiB som skickas i ett försök. En fil vars nedladdning fortsätter efter ett avbrott behöver ibland ingen del alls i det nya försöket, vilket aldrig händer en delad hemlighet, eftersom den alltid börjar om.",
+          "En delad hemlighet är högst 32 KiB, och varje delad hemlighet fylls ut till exakt en del. Den längsta, med listan före sig, håller sig ändå under 32 KiB. Appen ser till det: om en anslutning bara tillåter meddelanden som är för små för en del på 32 KiB skickas hemligheten inte över den, och avsändaren ser att den inte skickades. Utan kontrollnummer skickas ingenting alls över en sådan anslutning. Med kontrollnummer jämför de två först numret, som för en fil, så den som har länken kan inte skilja en hemlighet från en fil innan båda har bekräftat. Med alla webbläsare vi testade i november 2026 (Chromium, Firefox och WebKit) är delen 48 KiB. Så varje delad hemlighet ser likadan ut på nätet, oavsett längd, och likadan som vilken fil som helst på upp till 48 KiB som skickas i ett försök. En fil vars nedladdning fortsätter efter ett avbrott behöver ibland ingen del alls i det nya försöket, vilket aldrig händer en delad hemlighet, eftersom den alltid börjar om.",
         ],
       },
       travel: {
@@ -440,8 +440,8 @@ export const sv: { technical: Technical } = {
           "Skicka-sidan skickar en hemlighet som avsändaren skriver eller klistrar in efter Lägg till hemlighet. Den delade hemligheten skickas på samma sätt som en fil: samma nycklar, ramar, kontroller och engångslänkar. Den delade hemligheten sparas inte på vägen, så avsändarens sida måste vara öppen tills varje mottagare har fått den.",
           "Avsändarens webbläsare gör om den delade hemligheten till en fil som bara finns i minnet, med ett fast namn och en typ som visar att det är en delad hemlighet. Precis som för en fil finns namnet och typen bara i den krypterade META. En delad hemlighet kan ha upp till 10 000 tecken, vilket är högst 30 000 byte.",
           "Textrutan säger åt webbläsaren att stänga av stavningskontroll, autokorrigering, automatisk stor bokstav, autofyll, skrivförslag och översättning för den.",
-          "Mottagarens webbläsare behandlar ett erbjudande som en delad hemlighet bara om det har exakt den typen och är högst 32 KiB. Allt annat erbjuds som en fil. För en delad hemlighet ser mottagaren namnet som avsändaren skrev men inte storleken, och väljer Visa eller Tacka nej. Efter Tacka nej fungerar länken fortfarande.",
-          "Visa håller den delade hemligheten i webbläsarens minne, aldrig i en sparadialog eller en nedladdning. Först när kontrollerna mot END stämmer avkodas den och visas, som ren text med översättning avstängd. Sidan lägger in den som text och tolkar den aldrig som HTML. Den ligger inte i ett formulärfält, vars innehåll en webbläsare kan spara med sessionen. Knappen Kopiera hemligheten lägger den i urklippet.",
+          "Skicka-sidan skickar en delad hemlighet med listan före sig, som en fil, så mottagaren ser först bara namnet som avsändaren skrev och en storlek och väljer Ta emot eller Tacka nej. Efter Ta emot säger listan att det är en delad hemlighet, som mottagarens webbläsare tar emot bara med exakt den typen och högst 32 KiB. En delad hemlighet som svarar på en förfrågan kommer utan listan, och webbläsaren behandlar den som en hemlighet bara med samma typ och storlek. Då ser mottagaren namnet som avsändaren skrev men inte storleken, och väljer Visa eller Tacka nej. Efter Tacka nej fungerar länken fortfarande.",
+          "Ta emot, eller Visa, håller den delade hemligheten i webbläsarens minne, aldrig i en sparadialog eller en nedladdning. Först när kontrollerna mot END stämmer avkodas den och visas, som ren text med översättning avstängd. Sidan lägger in den som text och tolkar den aldrig som HTML. Den ligger inte i ett formulärfält, vars innehåll en webbläsare kan spara med sessionen. Knappen Kopiera hemligheten lägger den i urklippet.",
           "Vår server och vårt relä hanterar en delad hemlighet som vilken fil som helst. Skicka-sidan har en adress, /sv/skicka, för en fil och för en hemlighet. En länk som öppnar den för en hemlighet lägger till #secret, som webbläsare aldrig skickar. När sidan laddas, genom att någon skriver adressen, laddar om sidan eller följer en länk, ser CDN:et som levererar den alltså att någon har öppnat Skicka-sidan, och från vilken IP-adress, men inte om de skickar en fil eller en hemlighet. Vår server ser inga sidladdningar. Sidan öppnar sedan en signaleringsanslutning till vår server, vad den än skickar, och när man går till den inne i appen öppnas den också. Servern får aldrig den delade hemligheten eller dess längd, om inte någon skriver den efter ett av våra Slack-kommandon, som Slack skickar till oss. En anslutning säger inte om den bär en fil eller en hemlighet, och det gör inte sidans adress heller, så AWS, som driver både CDN:et och vår lastbalanserare och ser båda, kan inte avgöra utifrån dem vilket besökaren skickar. CDN:et, dess brandvägg och vår lastbalanserare har sina loggar över förfrågningar avstängda, AWS:s säkerhetsanalys medräknad, men CloudFronts egna rapporter sparar varje dags mest hämtade sidadresser, där den här sidans adress kan finnas med, utan IP-adresser. CloudFronts abonnemang har också räknat varje timme hur många förfrågningar som ser automatiserade ut och hur många som inte gör det. AWS säger inte hur länge det sparar de antalen, och vi vet ännu inte om det fortsätter räkna med säkerhetsanalysen avstängd. Det vi kan se av dem innehåller ingen IP-adress, ingen sidadress och inga webbläsaruppgifter.",
         ],
         subheads: [

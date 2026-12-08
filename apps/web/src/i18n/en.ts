@@ -265,7 +265,7 @@ export const en = {
           "You type or paste the secret. It stays on your computer and isn't uploaded anywhere.",
           "The text box asks your browser to turn off spell checking, autocorrect and suggestions for it.",
           "Your browser makes a link for each recipient, with a random key in it.",
-          "When the recipient chooses Show, your browser encrypts the secret and sends it.",
+          "When the recipient chooses Receive, your browser encrypts the secret and sends it.",
           "The keys stay in your browser's memory and in the links you share.",
         ],
         body: [],
@@ -288,7 +288,7 @@ export const en = {
           "The name you gave as the sender, encrypted.",
         ],
         body: [
-          "The recipient sees the name, size and type, and chooses to download the file or decline.",
+          "The recipient sees your name and the size, and chooses Receive or Decline. Only then do they see the file's name and type, and save it.",
         ],
       },
       sentSecret: {
@@ -299,7 +299,7 @@ export const en = {
           "The name you gave as the sender, encrypted.",
         ],
         body: [
-          "The recipient sees your name, and chooses Show or Decline. Show displays the secret as text.",
+          "The recipient sees your name, and chooses Receive or Decline. Receive displays the secret as text.",
         ],
       },
       parts: {
@@ -364,24 +364,24 @@ export const en = {
       frames: {
         heading: "The transfer, frame by frame",
         body: [
-          "When the sender chooses the file, their browser computes its SHA-256 checksum.",
+          "When the sender chooses the file, their browser puts a short list in front of it, with its name, type and size, and computes the SHA-256 checksum of the two together. Both pages show that checksum, so it differs from what a checksum tool gives for the saved file. A file or secret that answers a request for just one goes without the list, and its checksum is its own.",
           "INIT: the sender sends the transfer ID. It is the only frame not encrypted. Changing it changes the file key, so the next frame fails to decrypt. Replaying it in a later attempt doesn't work either, because the recipient's new attempt ID changes the key.",
           "CHECK: with the safety number on, each side's answer, encrypted, once the person on that side has compared the numbers: matches or differs. META waits for both answers.",
           "FORM: only on a request, what the requester's page asks for, up to 10 files and texts, each with its label, and whether it is a group request, encrypted and padded to a fixed size, so the number and length of the labels, and whether it is a group's, don't show. The page sends it on every attempt, and the sender sends META only after it.",
-          "META: the file name, size and type and the sender's typed name, encrypted. The recipient sees them and chooses.",
+          "META: the name, size and type and the sender's typed name, encrypted. When a list comes first, the name and type say only that, so the recipient sees the sender's typed name and the size, and chooses Receive or Decline.",
           "ACCEPT or DECLINE: the recipient's answer, encrypted. ACCEPT also says where to start: at the beginning, or after the part of the file a dropped connection left with the recipient. It proves that the recipient has the key. No file data is sent before it.",
           "CREDIT: how many chunks the sender may send, encrypted. The recipient grants 128 at a time and more as it writes them, so a slow recipient never has more than about 6 MiB waiting. A sender that gets further ahead than that is stopped.",
-          "CHUNK: the file in frames of equal size, up to 48 KiB each, from where ACCEPT says.",
-          "END: the whole file's exact size and the checksum computed when it was chosen.",
+          "CHUNK: the list and the file in frames of equal size, up to 48 KiB each, from where ACCEPT says. So the recipient's browser learns the file's name and type, and whether it is a file or a secret, only after Receive.",
+          "END: the exact size of all that was sent and the checksum computed when the file was chosen.",
           "RECEIPT: the checksum the recipient computed from what arrived. The sender counts the file as delivered only when it matches. It isn't proof that the file arrived: END already carries the checksum, so a modified recipient's page, which has the key anyway, can skip every chunk and send the checksum back.",
         ],
       },
       check: {
         heading: "Checking the file",
         body: [
-          "The recipient's browser hashes the file as it arrives, and checks the size, the number of chunks, the padding and the checksum against END. Only when everything matches is the file finished. A frame that fails to decrypt, a checksum that doesn't match or any other failed check throws away what was written.",
+          "The recipient's browser hashes the file as it arrives, and checks the size, the number of chunks, the padding and the checksum against END. Only when everything matches is the file finished. A frame that fails to decrypt, a checksum that doesn't match or any other failed check throws away what was written. Before it writes anything, it checks the list: one item, a name and type that META would take, and sizes that add up exactly. A list that fails stops the transfer the same way.",
           "A lost connection that doesn't come back (see Connecting the two browsers) is different. If every frame so far checked out, the recipient's page keeps what arrived, in memory or in the file they chose to save to, and Try again continues from there. Try again makes a new connection with a new key. If the sender offers the same file again, with the same name, size, type, chunk size and sender's name, the page doesn't show the offer or a save dialog again. It tells the sender how much it already has, so only the rest is sent. With the safety number on, the number is still compared first. The checksum covers the whole file, so if the rest doesn't belong with what already arrived, the check fails. A different offer starts from the beginning, and so does a shared secret. Only that tab can continue it, and the page discards it if the transfer ends some other way. When the tab closes or reloads, what was in memory is gone. What the browser then does with an unfinished file from the save dialog hasn't been tested yet.",
-          "Desktop Chromium browsers such as Chrome and Edge can write the file straight to a place on the disk the recipient chooses. Other browsers collect it in memory and start the download at the end, and for a file over 256 MiB the recipient is warned first. The download is always marked as plain binary data, whatever type the sender claims, so a file can't run as a web page on Fidant's site.",
+          "Desktop Chromium browsers such as Chrome and Edge can write the file straight to a place on the disk the recipient chooses. The page opens the save dialog right after Receive, once the list has named the file. If the browser no longer allows that, or the recipient closes the dialog, the page shows a Save button and Stop. Stop ends the transfer, and the sender sees that it didn't arrive. Other browsers collect it in memory and start the download at the end, and for a file over 256 MiB the recipient is warned first. The download is always marked as plain binary data, whatever type the sender claims, so a file can't run as a web page on Fidant's site.",
           "Names are refused if they contain control characters, line separators, Unicode direction controls, blank filler characters or long runs of spaces. So a name ending in .exe can't be made to look like one ending in .pdf.",
         ],
       },
@@ -390,7 +390,7 @@ export const en = {
         body: [
           "Anyone who can see the encrypted traffic, such as the networks on the way or our relay, sees how big the frames are. So the size is rounded up with the Padmé scheme, which adds at most 12 %, and then to whole chunks. Every chunk frame has the same size, and the padding is zeros that the recipient checks. A download that continues after a dropped connection sends only the rest, in frames of the same sizes, so someone who sees both attempts can add them up to at least the rounded size of one whole transfer, more by any chunks sent twice.",
           "The exact size travels only inside the encrypted META and END. META always has the same size, so the length of the file name doesn't show either.",
-          "A shared secret is at most 32 KiB, and every shared secret is padded to exactly one chunk. The app enforces this: if a connection only allows messages too small for a 32 KiB chunk, the secret isn't sent over it, and the sender sees that it wasn't sent. Without a safety number nothing at all is sent over such a connection. With one, the two people compare the number first, as for a file, so whoever holds the link can't tell a secret from a file before both have confirmed. With every browser we tested in November 2026 (Chromium, Firefox and WebKit), the chunk is 48 KiB. So every shared secret looks the same on the wire, whatever its length, and the same as any file of up to 48 KiB sent in one attempt. A file whose download continues after a drop can need no chunk at all on the new attempt, which a shared secret never does, because it always starts over.",
+          "A shared secret is at most 32 KiB, and every shared secret is padded to exactly one chunk. The longest one, with the list in front of it, still stays under 32 KiB. The app enforces this: if a connection only allows messages too small for a 32 KiB chunk, the secret isn't sent over it, and the sender sees that it wasn't sent. Without a safety number nothing at all is sent over such a connection. With one, the two people compare the number first, as for a file, so whoever holds the link can't tell a secret from a file before both have confirmed. With every browser we tested in November 2026 (Chromium, Firefox and WebKit), the chunk is 48 KiB. So every shared secret looks the same on the wire, whatever its length, and the same as any file of up to 48 KiB sent in one attempt. A file whose download continues after a drop can need no chunk at all on the new attempt, which a shared secret never does, because it always starts over.",
         ],
       },
       travel: {
@@ -442,8 +442,8 @@ export const en = {
           "The send page sends a secret that the sender types or pastes after Add secret. The shared secret is sent the same way as a file: the same keys, frames, checks and one-time links. The shared secret isn't stored along the way, so the sender's page must stay open until each recipient has it.",
           "The sender's browser turns the shared secret into a file that exists only in memory, with a fixed name and a type that marks it as a shared secret. Like any file's, the name and type travel only inside the encrypted META. A shared secret can have up to 10,000 characters, which is at most 30,000 bytes.",
           "The text box tells the browser to turn off spell checking, autocorrect, automatic capitals, autocomplete, writing suggestions and translation for it.",
-          "The recipient's browser treats an offer as a shared secret only if it has exactly that type and is at most 32 KiB. Anything else is offered as a file. For a shared secret, the recipient sees the sender's typed name but not the size, and chooses Show or Decline. After Decline the link still works.",
-          "Show keeps the shared secret in the browser's memory, never in a save dialog or a download. Only once the checks against END pass is it decoded and shown, as plain text with translation off. The page inserts it as text and never reads it as HTML. It isn't in a form field, whose contents a browser can save with the session. The Copy secret button puts it on the clipboard.",
+          "The send page sends a shared secret with the list in front of it, like a file, so the recipient first sees only the sender's typed name and a size, and chooses Receive or Decline. After Receive the list says it is a shared secret, which the recipient's browser accepts only with exactly that type and at most 32 KiB. A shared secret that answers a request comes without the list, and the browser treats it as one only with that type and size too. Then the recipient sees the sender's typed name but not the size, and chooses Show or Decline. After Decline the link still works.",
+          "Receive, or Show, keeps the shared secret in the browser's memory, never in a save dialog or a download. Only once the checks against END pass is it decoded and shown, as plain text with translation off. The page inserts it as text and never reads it as HTML. It isn't in a form field, whose contents a browser can save with the session. The Copy secret button puts it on the clipboard.",
           "Our server and relay handle a shared secret like any file. The send page has one address, /send, for a file and for a secret. A link that opens it for a secret adds #secret, which browsers never send. So when the page is loaded, by typing its address, reloading or following a link, the CDN that delivers it sees that someone opened the send page, and from which IP address, but not whether they send a file or a secret. Our server sees no page loads. The page then opens one signaling connection to our server, whatever it sends, and moving to it inside the app opens it too. The server never gets the shared secret or its length, unless someone types it after one of our Slack commands, which Slack sends to us. A connection doesn't say whether it carries a file or a secret, and neither does the page's address, so AWS, which runs both the CDN and our load balancer and sees both, can't tell from them which the visitor sends. The CDN, its firewall and our load balancer have their request logs off, AWS's security analytics included, but CloudFront's own reports keep each day's most requested page addresses, which can include this page's, with no IP addresses. CloudFront's plan has also counted each hour how many requests look automated and how many don't. AWS doesn't say how long it keeps those counts, and we don't know yet whether it still counts with security analytics off. What we can see of them holds no IP address, page address or browser details.",
         ],
         subheads: [

@@ -440,6 +440,22 @@ export const transfer: TransferText = {
       stop: "Avbryt",
       declinedTitle: "Du tackade nej",
       showAgain: "Visa det igen",
+      problems: {
+        offline: {
+          title: "Avsändaren är inte längre ansluten",
+          body: "Det kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Be om en ny länk.",
+        },
+        lost: {
+          title: "Anslutningen till avsändaren bröts",
+          body: "Ingenting togs emot.",
+        },
+        invalid: {
+          title: "Något gick fel med överföringen",
+          body: "Avsändaren skickade data som vi inte kunde läsa, så ingenting togs emot.",
+          detail:
+            "En del av överföringen från avsändaren gick inte att dekryptera eller följde inte överföringsformatet.",
+        },
+      },
     },
     decline: "Tacka nej",
     offerCaption: (from: string) =>

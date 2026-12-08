@@ -41,7 +41,7 @@ export const cli = {
       body: [
         "Before any request, the CLI checks the file's name and size as the send page checks a file you choose, and stops with the page's message when the page would refuse it: characters the page refuses in a name, a name that is too long, or a size over 4 PiB.",
         "A browser tells the page a file's type. The CLI has no browser to ask, so it guesses the type from the name's last extension, from a fixed table modelled on Chromium's. An extension it doesn't know gives an empty type, as in a browser. The type travels inside the encrypted META, like the name.",
-        "When it sends, it reads the file where it lies, in pieces, and writes nothing to disk. It computes the file's checksum with Node's own SHA-256 code, over the same bytes it sends.",
+        "When it sends, it reads the file where it lies, in pieces, and writes nothing to disk. fidant send sends the file, or a secret, as the send page does: with a short list in front of it that holds its name, type and size, so the recipient learns what it is only after Receive. fidant submit sends it without the list. The CLI computes the checksum of what it sends, once, when it first sends it, with Node's own SHA-256 code, over the same bytes it sends.",
         "If the file changes or goes away while the CLI runs, it can't be read any more. The CLI then says so in the menu or on stderr and stops hosting the links that haven't got the file, so whoever opens one is told the link isn't active. A download already under way finishes if it needs no more of the file, and otherwise fails.",
       ],
     },

@@ -78,7 +78,8 @@ function expectRefusal(page: Page) {
     await expect(page.getByText("Something went wrong with the transfer")).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.getByText(/so nothing was saved\.$/)).toBeVisible();
+    // "received" once a sent bundle was offered, before its list said whether a file or a secret (0111).
+    await expect(page.getByText(/so nothing was (saved|received)\.$/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Download complete" })).toHaveCount(0);
     await expect(page.getByText("this is exactly the file that was sent")).toHaveCount(0);
     expect(downloads, "downloads").toBe(0);

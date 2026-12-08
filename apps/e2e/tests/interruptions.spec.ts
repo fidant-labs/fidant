@@ -265,11 +265,12 @@ test("a lost sender says whether the download can continue", async ({ demo, leak
     return page;
   };
 
-  // Before the download: nothing can have been saved.
+  // Before the download: nothing can have been received, file or secret: a sent bundle's offer
+  // doesn't say which (0111).
   const anna = await join("Anna", false);
   await cut();
   await expect(anna.getByText("The connection to the sender was lost")).toBeVisible();
-  await expect(anna.getByText("Nothing was saved.")).toBeVisible();
+  await expect(anna.getByText("Nothing was received.")).toBeVisible();
 
   // Mid-download, the connection drops while the sender's page stays open.
   const erik = await join("Erik", true);

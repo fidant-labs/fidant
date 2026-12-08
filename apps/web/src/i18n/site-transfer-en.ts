@@ -501,6 +501,22 @@ export const transfer = {
       stop: "Stop",
       declinedTitle: "You declined",
       showAgain: "Show it again",
+      /** Problems that end the attempt before the list says whether it is a file or a secret. */
+      problems: {
+        offline: {
+          title: "The sender is no longer connected",
+          body: "It comes straight from the sender, so they have to stay connected until you have it. Ask them for a new link.",
+        },
+        lost: {
+          title: "The connection to the sender was lost",
+          body: "Nothing was received.",
+        },
+        invalid: {
+          title: "Something went wrong with the transfer",
+          body: "The sender sent data we couldn't read, so nothing was received.",
+          detail: "A frame from the sender failed to decrypt or broke the transfer format.",
+        },
+      },
     },
     decline: "Decline",
     offerCaption: (from: string) =>

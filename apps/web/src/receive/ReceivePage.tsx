@@ -117,7 +117,8 @@
 //   with a BundleSink, and its list of items, in the first CHUNK, picks the item's sink
 //   (openBundle). Until then the first write waits, and credit with it; the attempt's end
 //   rejects that wait. A save dialog whose click activation lapsed, or that was closed, waits
-//   for Save or Stop, which ends the attempt as a failure. Decline gets a neutral title.
+//   for Save or Stop, which ends the attempt as a failure. Decline gets a neutral title, and so
+//   does a problem that ends the attempt before the list arrives.
 //
 // When an attempt ends for any reason, its signaling socket is closed: the
 // server keeps a guest bound to its link until then, and a later opener would
@@ -359,7 +360,7 @@ export type View =
   | { s: "connecting"; asking?: true; waiting?: true }
   | { s: "verify"; to: string; asked: boolean; sending: boolean; result: CodeResult | undefined }
   | { s: "check"; number: string | undefined; said?: boolean }
-  | { s: "refused"; problem: ProblemKey; text?: boolean }
+  | { s: "refused"; problem: ProblemKey; text?: boolean; bundle?: true }
   | { s: "offer"; offer: Offer }
   | { s: "receiving"; offer: Offer; bytes: number; left?: number | undefined }
   /** After Receive, a sent bundle's file waits for the save dialog: its activation lapsed, or the recipient closed it. */
@@ -374,7 +375,7 @@ export type View =
     }
   /** `bundle`: a sent bundle declined before its list of items said whether it was a file or a secret. */
   | { s: "declined"; text: boolean; bundle?: true }
-  | { s: "failed"; problem: ProblemKey; text?: boolean };
+  | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
 
 type Attempt = {
   abort: AbortController;
@@ -390,6 +391,8 @@ type Attempt = {
   heardSender: boolean;
   /** Set once the offer turned out to be a text, so later problems use text wording. */
   text: boolean;
+  /** Set while a sent bundle's item is unknown, so later problems use neutral wording (decision 0111). */
+  bundle?: boolean | undefined;
   /** Set once the recipient accepted and the file started arriving. */
   receiving: boolean;
   /** Set once the channel opened with a part an earlier attempt kept, until a different offer discards it. */
@@ -534,10 +537,16 @@ export function ReceivePage({
   const headingClass = request ? subHeading : "";
   const group = request?.onSubmission !== undefined;
   const oneToOne = request?.onSubmission ? undefined : request;
-  const problemFor = (view: { problem: ProblemKey; text?: boolean }): ProblemText => {
+  const problemFor = (view: {
+    problem: ProblemKey;
+    text?: boolean;
+    bundle?: true;
+  }): ProblemText => {
     const problems: Record<ProblemKey, ProblemText> = view.text
       ? { ...t.receive.problems, ...t.secret.problems }
-      : t.receive.problems;
+      : view.bundle
+        ? { ...t.receive.problems, ...t.receive.sent.problems }
+        : t.receive.problems;
     return problems[view.problem];
   };
   const link = useMemo(
@@ -720,8 +729,12 @@ export function ReceivePage({
         discardKept();
       }
       setView(
-        attempt.text && (next.s === "refused" || next.s === "failed")
-          ? { ...next, text: true }
+        next.s === "refused" || next.s === "failed"
+          ? {
+              ...next,
+              ...(attempt.text && { text: true }),
+              ...(attempt.bundle && { bundle: true }),
+            }
           : next,
       );
     };
@@ -1313,6 +1326,7 @@ export function ReceivePage({
             received.type === BUNDLE_TYPE && { bundle: true }),
         };
         attempt.text = offered.text;
+        attempt.bundle = offered.bundle;
         if (offered.bundle) {
           bundleSize = offered.size;
           const item = itemRef.current;
@@ -1476,6 +1490,7 @@ export function ReceivePage({
             const item = offer.bundle && itemRef.current;
             if (item) {
               offered = item;
+              attempt.bundle = undefined;
             }
             startReceiving(item || offer, Math.max(0, bytes - shift));
           }
