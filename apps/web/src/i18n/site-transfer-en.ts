@@ -285,6 +285,9 @@ export const transfer = {
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
       tooLong: "This file name is too long to send. Rename the file and try again.",
       tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
+      /** A group request's submit page, over MAX_GROUP_FILES_BYTES (decision 0116, point 5). */
+      groupTooBig:
+        "A group request takes up to 32 MiB of files. To send more, ask the requester for a request link for one person.",
       tooMany:
         "One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some.",
       local: "The file from the CLI didn't arrive. Run the CLI again, or choose the file here.",

@@ -238,6 +238,8 @@ export const transfer: TransferText = {
         "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
       tooBig: "Filen är för stor för att kunna skickas. Fidant skickar filer upp till 4 PiB.",
+      groupTooBig:
+        "En gruppförfrågan tar emot upp till 32 MiB filer. Be den som frågade om en förfrågningslänk för en person om du vill skicka mer.",
       tooMany:
         "En sändning rymmer upp till 10 saker, och en av dem kan vara en hemlighet. Välj färre filer, eller ta bort några.",
       local: "Filen från CLI:t kom inte fram. Kör CLI:t igen, eller välj filen här.",
