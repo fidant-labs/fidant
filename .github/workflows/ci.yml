@@ -40,7 +40,7 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --log-opts="--text --remerge-diff $BASE..HEAD" --redact --no-banner ||
             { echo "::error::Secret in the pushed commits. It is public now: rotate it first, then remove it."; exit 1; }
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -117,7 +117,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -150,11 +150,11 @@ jobs:
             !apps/e2e/observations/**/mail/**
           retention-days: 7
 
-  # Runs every published release of the fidant command at or above the version floor through the
-  # command's specs against this pull request's stack (docs/decisions/0076-run-released-commands-against-pull-requests.md,
+  # Runs every published release of the CLI at or above the version floor through the
+  # CLI's specs against this pull request's stack (docs/decisions/0076-run-released-commands-against-pull-requests.md,
   # read with 0055). The plan decides whether anything runs; with nothing to run, every later step
   # is skipped and the job still ends success, which the e2e job needs.
-  command-compat:
+  cli-compat:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -165,7 +165,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -179,14 +179,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/compat"
-          node apps/cli/scripts/command-compat.ts plan "$RUNNER_TEMP/compat" --output "$GITHUB_OUTPUT"
+          node apps/cli/scripts/cli-compat.ts plan "$RUNNER_TEMP/compat" --output "$GITHUB_OUTPUT"
       - name: Install releases
         if: steps.plan.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          node apps/cli/scripts/command-compat.ts install "$RUNNER_TEMP/compat"
+          node apps/cli/scripts/cli-compat.ts install "$RUNNER_TEMP/compat"
       - id: pw
         if: steps.plan.outputs.run == 'true'
         run: |
@@ -231,9 +231,9 @@ jobs:
           FLOOR: ${{ steps.plan.outputs.floor }}
         run: |
           set -euo pipefail
-          minimum=$(jq -r .minimum apps/web/dist/command.json)
+          minimum=$(jq -r .minimum apps/web/dist/cli.json)
           if [ -z "$FLOOR" ] || [ "$minimum" != "$FLOOR" ]; then
-            echo "::error::command-compat: the build's command.json floor is $minimum, the plan's is $FLOOR"
+            echo "::error::cli-compat: the build's cli.json floor is $minimum, the plan's is $FLOOR"
             exit 1
           fi
       - name: Run the releases
@@ -241,21 +241,21 @@ jobs:
         run: |
           set -euo pipefail
           list="$RUNNER_TEMP/compat/installed.tsv"
-          [ -s "$list" ] || { echo "::error::command-compat: no release was installed"; exit 1; }
+          [ -s "$list" ] || { echo "::error::cli-compat: no release was installed"; exit 1; }
           # The list comes in on fd 3, so nothing the loop runs can read it from stdin.
           while IFS=$'\t' read -r v path <&3; do
             if ! [[ $v =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              echo "::error::command-compat: installed.tsv names no version X.Y.Z"
+              echo "::error::cli-compat: installed.tsv names no version X.Y.Z"
               exit 1
             fi
             if [[ $path != "$RUNNER_TEMP/compat/$v/install/dist/fidant.mjs" || ! -f $path ]]; then
-              echo "::error::command-compat: fidant $v is not installed where the install step puts it"
+              echo "::error::cli-compat: fidant $v is not installed where the install step puts it"
               exit 1
             fi
             echo "::group::fidant $v"
             if ! FIDANT_E2E_CLI="$path" FIDANT_E2E_CLI_RELEASE="$v" pnpm --filter @fidant/e2e e2e cli-send.spec.ts cli-handoff.spec.ts cli-relay.spec.ts; then
               echo "::endgroup::"
-              echo "::error::command-compat: fidant $v fails against this pull request. Raise the floor to a version this change releases (0055), or mark a test of something new with needsCommandAfter (0076)."
+              echo "::error::cli-compat: fidant $v fails against this pull request. Raise the floor to a version this change releases (0055), or mark a test of something new with needsCliAfter (0076)."
               exit 1
             fi
             echo "::endgroup::"
@@ -264,7 +264,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-observations-command-compat
+          name: e2e-observations-cli-compat
           path: |
             apps/e2e/observations
             !apps/e2e/observations/**/mail/**
@@ -273,7 +273,7 @@ jobs:
   # The one check that stands for every e2e job: it fails unless each of them succeeded, so a job that
   # failed, was cancelled or was skipped makes it red.
   e2e:
-    needs: [e2e-group, e2e-networks, command-compat]
+    needs: [e2e-group, e2e-networks, cli-compat]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

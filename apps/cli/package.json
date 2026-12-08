@@ -1,7 +1,7 @@
 {
   "name": "@fidant/cli",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.13.0",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -21,6 +21,6 @@
   "dependencies": {
     "@fidant/protocol": "workspace:*",
     "@fidant/transfer": "workspace:*",
-    "node-datachannel": "0.33.6"
+    "node-datachannel": "0.33.7"
   }
 }

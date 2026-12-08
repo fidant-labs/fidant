@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   IN_CI,
+  IN_STEP_FILE,
   type LinkOutputInput,
   linkOutput,
   NAME_BLANK,
@@ -12,11 +13,13 @@ import {
   NEEDS_FLAG,
   namesProblem,
   ON_TERMINAL,
+  SUBMIT_PRINTS,
   TOO_MANY_NAMES,
   TYPED_BLANK,
   TYPED_CONTROL,
   TYPED_TOO_LONG,
   typedNameProblem,
+  WAIT_WITH_MENU,
   WITH_BROWSER,
 } from "./link-output.ts";
 
@@ -25,9 +28,11 @@ const terminal: LinkOutputInput = {
   printLinks: false,
   noInteractive: false,
   browser: false,
+  submit: false,
   stdinTTY: true,
   stdoutTTY: true,
   stdoutIsFile: false,
+  stdoutIsStepFile: false,
   env: {},
 };
 /** --print-links with stdout into a pipe. */
@@ -36,6 +41,11 @@ const piped: LinkOutputInput = { ...terminal, printLinks: true, stdoutTTY: false
 test("a terminal without -y or --print-links gets the menu", () => {
   assert.deepEqual(linkOutput(terminal), { output: "menu" });
   assert.deepEqual(linkOutput({ ...terminal, env: { CI: "true" } }), { output: "menu" });
+});
+
+test("--wait with the menu is refused, and without it is left to the run", () => {
+  assert.deepEqual(linkOutput({ ...terminal, wait: true }), { problem: WAIT_WITH_MENU });
+  assert.deepEqual(linkOutput({ ...piped, wait: true }), { output: "print" });
 });
 
 test("without the menu and without --print-links, nothing is printed", () => {
@@ -78,18 +88,36 @@ test("in CI, --print-links prints only into a file", () => {
   }
 });
 
+test("in CI, --print-links won't print into one of GitHub's step files", () => {
+  const stepFile = { ...piped, stdoutIsFile: true, stdoutIsStepFile: true };
+  assert.deepEqual(linkOutput({ ...stepFile, env: { CI: "true" } }), { problem: IN_STEP_FILE });
+  // Outside CI the file rule doesn't apply, as for any file.
+  assert.deepEqual(linkOutput(stepFile), { output: "print" });
+});
+
 test("CI set to the empty string, false or 0 is not CI", () => {
   for (const CI of ["", "false", "0"]) {
     assert.deepEqual(linkOutput({ ...piped, env: { CI } }), { output: "print" }, CI);
   }
 });
 
-test("--print-links with --browser is refused; --browser alone hands over to the page", () => {
+test("--print-links with fidant browser is refused; fidant browser alone hands over to the page", () => {
   assert.deepEqual(linkOutput({ ...piped, browser: true }), { problem: WITH_BROWSER });
   assert.deepEqual(linkOutput({ ...terminal, browser: true, printLinks: true }), {
     problem: WITH_BROWSER,
   });
   assert.deepEqual(linkOutput({ ...terminal, browser: true }), { output: "browser" });
+});
+
+test("fidant submit never opens the menu, prints no link and refuses --print-links", () => {
+  for (const input of [
+    terminal,
+    { ...terminal, stdoutTTY: false },
+    { ...terminal, env: { CI: "1" } },
+  ]) {
+    assert.deepEqual(linkOutput({ ...input, submit: true }), { output: "submit" });
+  }
+  assert.deepEqual(linkOutput({ ...piped, submit: true }), { problem: SUBMIT_PRINTS });
 });
 
 test("--print-links takes the names it can print as name<TAB>link lines", () => {
@@ -114,6 +142,8 @@ test("--print-links refuses names it can't print or tell apart", () => {
     [["An\x1b[2Jna"], NAME_CONTROL],
     [["An\u200bna"], NAME_CONTROL],
     [["An\u202ena"], NAME_CONTROL],
+    [["An\u2028na"], NAME_CONTROL],
+    [["An\u2029na"], NAME_CONTROL],
     [["Anna", ""], NAME_BLANK],
     [["   "], NAME_BLANK],
     [["x".repeat(41)], NAME_TOO_LONG],
@@ -145,6 +175,7 @@ test("a typed name gets the same checks as a --to name, in its own words", () =>
     ["Bo\t", TYPED_CONTROL],
     ["B\x1b[2Jo", TYPED_CONTROL],
     ["B\u200bo", TYPED_CONTROL],
+    ["B\u2028o", TYPED_CONTROL],
     ["", TYPED_BLANK],
     ["   ", TYPED_BLANK],
     ["x".repeat(41), TYPED_TOO_LONG],

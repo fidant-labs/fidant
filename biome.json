@@ -33,5 +33,15 @@
     "parser": {
       "tailwindDirectives": true
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["docs/how-fidant-works.md", "docs/features.md"],
+      "markdown": {
+        "formatter": {
+          "enabled": false
+        }
+      }
+    }
+  ]
 }

@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { BUNDLE_NAME, BUNDLE_TYPE, maxTextBundleBytes } from "@fidant/transfer/bundle";
+import type { Field } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
+import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import {
+  answersChoices,
   certificateProblem,
+  endsGroup,
   keepsDeadPeer,
   keepsPart,
   peerLostProblem,
   refusedProblem,
+  relayFromStart,
+  takesGroupOffer,
   turnRefused,
   waitsForRelay,
 } from "./receive-problem.ts";
@@ -86,6 +93,13 @@ test("keepsPart keeps nothing once the recipient said the numbers differ", () =>
   assert.equal(keepsPart({ ended: true, saidDiffers: true, ending: lost }), false);
 });
 
+test("keepsPart keeps nothing once a bundle's manifest shows a text", () => {
+  const lost = { s: "failed", problem: "lostReceiving" } as const;
+  assert.equal(keepsPart({ ended: false, text: true }), false);
+  assert.equal(keepsPart({ ended: true, text: true, ending: lost }), false);
+  assert.equal(keepsPart({ ended: true, text: false, ending: lost }), true);
+});
+
 test("peerLostProblem says the numbers differed once the recipient said so", () => {
   const attempt = { channelOpen: true, receiving: false, resuming: true, relayRefused: false };
   assert.equal(peerLostProblem({ ...attempt, saidDiffers: true }), "differed");
@@ -133,4 +147,47 @@ test("keepsDeadPeer holds only while asking and the channel never opened", () =>
   assert.equal(keepsDeadPeer({ asking: true, channelOpen: false }), true);
   assert.equal(keepsDeadPeer({ asking: true, channelOpen: true }), false);
   assert.equal(keepsDeadPeer({ channelOpen: false }), false);
+});
+
+test("relayFromStart only after a grant, on this attempt or earlier on the page", () => {
+  assert.equal(relayFromStart({ turn: true, turnRestarts: 0, granted: false }), false);
+  assert.equal(relayFromStart({ turn: true, turnRestarts: 1, granted: false }), true);
+  assert.equal(relayFromStart({ turn: true, turnRestarts: 0, granted: true }), true);
+  assert.equal(relayFromStart({ turn: false, turnRestarts: 1, granted: true }), false);
+});
+
+test("takesGroupOffer takes only a bundle no larger than its texts can be", () => {
+  const one = [{ kind: "text" as const, label: "Dish" }];
+  const two = [...one, { kind: "text" as const, label: "Drink" }];
+  const bundle = { name: BUNDLE_NAME, type: BUNDLE_TYPE };
+  // A plain text answer no longer counts (decision 0114 point 5).
+  assert.equal(takesGroupOffer(one, { name: TEXT_NAME, type: TEXT_TYPE, size: 10 }), false);
+  assert.equal(takesGroupOffer(one, { ...bundle, size: maxTextBundleBytes(1) }), true);
+  assert.equal(takesGroupOffer(one, { ...bundle, size: maxTextBundleBytes(1) + 1 }), false);
+  assert.equal(takesGroupOffer(two, { ...bundle, size: 2 * MAX_TEXT_BYTES }), true);
+  assert.equal(takesGroupOffer(two, { ...bundle, size: 2 ** 30 }), false);
+});
+
+test("endsGroup ends collecting only on a problem every later pairing would meet", () => {
+  for (const problem of ["oldServer", "browser", "outdated"] as const) {
+    assert.equal(endsGroup(problem), true);
+  }
+  for (const problem of ["used", "busy", "offline", "lost", "mismatch", "server"] as const) {
+    assert.equal(endsGroup(problem), false);
+  }
+});
+
+test("answersChoices refuses a choice answer its field doesn't allow, and checks only choices", async () => {
+  const one: Field = { kind: "choice", label: "Size", multi: false, options: ["S", "M", "L"] };
+  const several: Field = { ...one, label: "Extras", multi: true };
+  const note: Field = { kind: "text", label: "Note" };
+  const text = (s: string) => new Blob([s]);
+  assert.equal(await answersChoices([one], [text("M")]), true);
+  assert.equal(await answersChoices([one], [text("S\nM")]), false);
+  assert.equal(await answersChoices([one], [text("XL")]), false);
+  assert.equal(await answersChoices([one], [text("")]), false);
+  assert.equal(await answersChoices([one], []), false);
+  assert.equal(await answersChoices([note, several], [text("anything"), text("S\nL")]), true);
+  assert.equal(await answersChoices([note, several], [text("anything"), text("L\nS")]), false);
+  assert.equal(await answersChoices([note], [text("S\nS\nS")]), true);
 });

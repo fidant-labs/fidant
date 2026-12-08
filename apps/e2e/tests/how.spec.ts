@@ -12,12 +12,8 @@ const SECTIONS = [
   "open",
   "direct",
   "relay",
-  "transfer",
-  "verification",
-  "masking",
   "never",
   "protection",
-  "tech",
 ];
 
 let errors: string[] = [];
@@ -40,7 +36,8 @@ async function expectNoOverflow(page: Page, width = 360) {
   await page.setViewportSize({ width, height: 800 });
   await page.goto("/how");
   await expect(page.locator("main h1")).toBeVisible();
-  await expect(page.locator("header nav").getByRole("link")).toHaveCount(3);
+  // Below 26rem Privacy is only in the footer.
+  await expect(page.locator("header nav").getByRole("link")).toHaveCount(width < 416 ? 3 : 4);
   const measured = await page.evaluate(async () => {
     await document.fonts.ready;
     const items = [...document.querySelectorAll("header nav li")];
@@ -92,7 +89,7 @@ test("the landing page links to the introduction, and the overview lists the ste
   await expect(page).toHaveTitle("What Fidant is – Fidant");
   await expect(page.locator("main").getByRole("link", { name: "Share a secret" })).toHaveAttribute(
     "href",
-    "/send/secret",
+    "/send#secret",
   );
   await expect(page.locator("footer").getByRole("link", { name: "How it works" })).toHaveAttribute(
     "href",
@@ -151,12 +148,8 @@ test("each step has a Read more page with the docs menu and the previous and nex
     "connect",
     "direct",
     "relay",
-    "transfer",
-    "verification",
-    "masking",
     "traces",
     "protection",
-    "tech",
   ];
   await page.goto("/how/overview");
   const menu = page.getByRole("navigation", { name: "Documentation" });
@@ -277,16 +270,16 @@ test("a heading's button copies a link to its section", async ({ page, context }
   await expect(page.locator("#linkWho [aria-live]")).toHaveText("Link copied");
 });
 
-test("the top nav links to How it works between Send and Privacy", async ({ page }) => {
+test("the top nav links to How it works between Request and Privacy", async ({ page }) => {
   await page.goto("/how");
   const links = page.locator("header nav").getByRole("link");
-  await expect(links).toHaveText(["Send", "How it works", "Privacy"]);
+  await expect(links).toHaveText(["Send", "Request", "How it works", "Privacy"]);
   await expect(links.nth(0)).toHaveAttribute("href", "/send");
-  await expect(links.nth(1)).toHaveAttribute("href", "/how");
-  await expect(links.nth(1)).toHaveAttribute("aria-current", "page");
+  await expect(links.nth(2)).toHaveAttribute("href", "/how");
+  await expect(links.nth(2)).toHaveAttribute("aria-current", "page");
   await expect(
     page.locator("footer").getByRole("link", { name: "Share a secret" }),
-  ).toHaveAttribute("href", "/send/secret");
+  ).toHaveAttribute("href", "/send#secret");
 });
 
 test.describe("in Swedish", () => {
@@ -305,7 +298,7 @@ test.describe("in Swedish", () => {
     await expectNoOverflow(page);
   });
 
-  test("the Swedish header fits all three links at 768 px", async ({ page }) => {
+  test("the Swedish header fits all four links at 768 px", async ({ page }) => {
     await expectNoOverflow(page, 768);
   });
 });

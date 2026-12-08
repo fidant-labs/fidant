@@ -33,7 +33,7 @@ test("the relay image uses the Lightsail blueprint's Ubuntu, the server image .n
   );
 });
 
-test("the command image installs the node-datachannel prebuild of apps/cli's version, checked against pnpm-lock.yaml, on the pinned node", () => {
+test("the CLI image installs the node-datachannel prebuild of apps/cli's version, checked against pnpm-lock.yaml, on the pinned node", () => {
   const cli = JSON.parse(
     readFileSync(new URL("../../../cli/package.json", import.meta.url), "utf8"),
   ) as { dependencies: Record<string, string> };
