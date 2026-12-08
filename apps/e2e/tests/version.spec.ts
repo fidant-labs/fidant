@@ -15,7 +15,7 @@ import { type Signal, signalsOf, tamperSignal } from "../src/interpose.ts";
 import type { CanaryFile } from "../src/leaks/canary.ts";
 import { takeButton } from "../src/transfer.ts";
 
-// Each page gets the other's version marker (packages/transfer/src/peer.ts) resealed one version off, as a page of another release would send it.
+// Each page gets the other's version marker (packages/transfer/src/peer-signal.ts) resealed one version off, as a page of another release would send it.
 
 type Keys = ReturnType<typeof signalsOf>;
 type Payload = Awaited<ReturnType<Keys["open"]>>;
