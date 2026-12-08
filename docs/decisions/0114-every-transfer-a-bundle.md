@@ -117,5 +117,5 @@ Every transfer is a bundle: a send to a recipient link, as 0111 made it, and eve
 - Every 0.9.0, 0.10.0 and 0.11.0 CLI must upgrade to 0.12.0. A script that read exit 20 from `fidant request` for a secret gets 21.
 - For a while after the release, a tab loaded before it can meet a newer peer. An older page that sends plain ends as `peer-outdated`, and reloading fixes it. An older request page, which can stay open for hours, refuses a one-field bundle as "doesn't match this request". A `fidant request` of 0.9.0 to 0.11.0 that is already running saves a one-field bundle whole as a file named `bundle`, header and manifest included. We accept these windows.
 - The checksum both sides of a request show is the bundle's. Someone who checks a saved file with `shasum -a 256` gets another value.
-- FID-774's folder picker takes the files of a sent bundle. A form of several fields still goes to memory, and streaming it into a picked folder is left for later.
+- FID-774's folder picker takes the files of a sent bundle. A form of several fields still goes to memory, and streaming it into a picked folder is FID-783.
 - FID-779's pull request updates `docs/how-fidant-works.md`, the `technical`, traces and `/how/cli` text and `docs/features.md` for a bundle on every transfer.
