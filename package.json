@@ -21,7 +21,7 @@
     "lighthouse": "pnpm --filter @fidant/web build && pnpm --filter @fidant/web lighthouse"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.10",
     "lefthook": "2.2.4",
     "typescript": "7.0.2"
   }

@@ -41,7 +41,6 @@ const SV_PREFIX = /^\/sv(?=\/|$)/;
 export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/send": "/skicka",
   "/send/file": "/skicka/fil",
-  "/send/secret": "/skicka/hemlighet",
   "/how": "/hur",
   "/how/send": "/hur/skicka",
   "/how/request": "/hur/be-om",
@@ -50,6 +49,10 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/how/sharing-secrets": "/hur/dela-hemligheter",
   "/how/keys": "/hur/nycklar",
   "/how/recipients": "/hur/mottagare",
+  "/how/connecting": "/hur/uppkoppling",
+  "/how/routes": "/hur/vagar",
+  "/how/relaying": "/hur/anvanda-relaet",
+  "/how/risks": "/hur/risker",
   "/how/slack": "/hur/slack",
   "/how/cli": "/hur/cli",
   "/how/file": "/hur/filen",
@@ -74,8 +77,7 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/apps/slack": "/appar/slack",
   [SLACK_INSTALLED_PAGE]: "/appar/slack/installerad",
   [SLACK_NOT_INSTALLED_PAGE]: "/appar/slack/inte-installerad",
-  // The Ask for a file page keeps its short address in Swedish: a request link starts with it.
-  "/a": "/a",
+  "/request": "/be-om",
 };
 
 const ENGLISH_PATHS: Readonly<Record<string, string>> = Object.fromEntries(
@@ -108,9 +110,9 @@ export function localizedPath(path: string, lang: Lang): string {
   return (lang === "sv" ? `/sv${swedish}` : english) + suffix;
 }
 
-/** The language a path names, or undefined for a receive link, whose language is picked as before. */
+/** The language a path names, or undefined for a receive or request link, whose language is picked as before. */
 export function pathLanguage(path: string): Lang | undefined {
-  if (path.startsWith("/r/")) {
+  if (path.startsWith("/r/") || path.startsWith("/s/")) {
     return undefined;
   }
   return SV_PREFIX.test(path) ? "sv" : "en";

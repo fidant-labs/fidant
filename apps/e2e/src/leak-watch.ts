@@ -59,8 +59,8 @@ export interface Leaks {
   /** Watches text as content (C), such as a shared text: its UTF-8 bytes and their SHA-256. */
   watchContent(label: string, text: string): void;
   /**
-   * Adds captures that no recorder or log holds, such as a command's stdout and stderr
-   * (`commandOutputCaptures`). This test's `scan()` and `check()` include them. They stay in
+   * Adds captures that no recorder or log holds, such as a CLI's stdout and stderr
+   * (`cliOutputCaptures`). This test's `scan()` and `check()` include them. They stay in
    * memory and are never written to observations/, because stdout holds the link, so the
    * run-level sweep never sees them.
    */
@@ -180,7 +180,9 @@ export class LeakWatch implements Leaks {
   }
 
   capture(captures: readonly Capture[]): void {
-    this.#captures.push(...captures);
+    for (const item of captures) {
+      this.#captures.push(item);
+    }
   }
 
   expectLeaks(): void {
@@ -212,7 +214,9 @@ export class LeakWatch implements Leaks {
     if (this.#registry) {
       registerSecrets(this.#registry, this.#test, secrets);
     }
-    this.#secrets.push(...secrets);
+    for (const item of secrets) {
+      this.#secrets.push(item);
+    }
   }
 
   /** This test's secrets found in `captures`, except where an emailed link may carry them. */
@@ -248,15 +252,25 @@ export class LeakWatch implements Leaks {
     for (const recorder of this.recorders.values()) {
       const file = point(join(observationsDir, this.#test, `${recorder.actor}.jsonl`));
       const records = await recorder.records();
-      captures.push(...recordCaptures(file, records));
-      limits.push(...bodyLimits(file, records));
+      for (const item of recordCaptures(file, records)) {
+        captures.push(item);
+      }
+      for (const item of bodyLimits(file, records)) {
+        limits.push(item);
+      }
       if (recorder.shape) {
-        shape.push(...shapeViolations(file, records, recorder.shape));
+        for (const item of shapeViolations(file, records, recorder.shape)) {
+          shape.push(item);
+        }
       }
     }
-    captures.push(...this.#captures);
+    for (const item of this.#captures) {
+      captures.push(item);
+    }
     for (const path of await saveMail(join(observationsDir, this.#test))) {
-      captures.push(...mailCaptures(point(path), await readFile(path)));
+      for (const item of mailCaptures(point(path), await readFile(path))) {
+        captures.push(item);
+      }
     }
     const slices = await Promise.all(
       this.#logs.map(async (path, index) =>
@@ -264,7 +278,9 @@ export class LeakWatch implements Leaks {
       ),
     );
     this.#logs.forEach((path, index) => {
-      captures.push(...logCaptures(point(path), slices[index] as LogSlice));
+      for (const item of logCaptures(point(path), slices[index] as LogSlice)) {
+        captures.push(item);
+      }
     });
     for (const [index, path] of this.#binaries.entries()) {
       const bytes = await settled(path);

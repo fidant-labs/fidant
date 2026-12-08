@@ -1,0 +1,69 @@
+// The step bar on a link's card (FID-775): the send page's recipient cards and the request page's
+// card both show where a link is on its way to done. Its own file, so the receive page's chunk takes
+// it without the send page's code.
+
+import type { RecipientStatus } from "@fidant/transfer/sender-state";
+import { useI18n } from "../i18n/I18n.tsx";
+
+const STEPS = ["waiting", "checking", "opened", "receiving", "delivered"] as const;
+export type LinkStep = (typeof STEPS)[number];
+
+/**
+ * Where a link is on its way to delivered: finished steps green, the current one dark, and the
+ * receiving step filling up as the file goes. Opened covers connecting and the offer, which follow
+ * each other within seconds; with a safety number the check comes first, so connecting counts as
+ * checking there. A link that stopped on the way is red up to where it stopped; any other failed
+ * link can be opened again, so it is back at waiting. Hidden from screen readers: the status sentence and the progress element
+ * under it say the same. On a phone only the current step's name fits.
+ */
+export function LinkSteps({
+  status,
+  check,
+  sent,
+  stopped,
+}: {
+  status: RecipientStatus;
+  check: boolean;
+  /** The step a declined, interrupted or damaged transfer stopped at. */
+  stopped: LinkStep | undefined;
+  /** How much of the file has gone, from 0 to 1. */
+  sent: number;
+}) {
+  const { t } = useI18n();
+  const steps = STEPS.filter((step) => check || step !== "checking");
+  // Green as the bottom bar is once every link has delivered.
+  const green = "bg-emerald-600";
+  const done = status === "delivered";
+  const now: LinkStep =
+    stopped ??
+    (status === "connecting"
+      ? check
+        ? "checking"
+        : "opened"
+      : status === "offered"
+        ? "opened"
+        : status === "declined" || status === "failed"
+          ? "waiting"
+          : status);
+  const at = steps.indexOf(now);
+  return (
+    <ol class="mt-2 mb-0 flex list-none gap-1 p-0 text-[0.75rem]" aria-hidden="true">
+      {steps.map((step, i) => (
+        <li key={step} class="min-w-0 flex-1">
+          <span
+            class={`block h-1 overflow-hidden rounded-full transition-colors ${stopped && i <= at ? "bg-destructive" : i < at || done ? green : i === at && step !== "receiving" ? "bg-primary" : "bg-border"}`}
+          >
+            {i === at && step === "receiving" && !stopped && (
+              <span class={`block h-full ${green}`} style={{ width: `${sent * 100}%` }} />
+            )}
+          </span>
+          <span
+            class={`mt-1 flex whitespace-nowrap ${i === 0 ? "" : i === steps.length - 1 ? "justify-end" : "justify-center"} ${i === at ? "font-medium" : "text-muted-foreground max-sm:invisible"}`}
+          >
+            {t.send.steps[step]}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}

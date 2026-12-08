@@ -9,8 +9,6 @@ const HEX = `${DIGITS}abcdefABCDEF`;
 const WORD = `${LOWER}${LOWER.toUpperCase()}${DIGITS}_`;
 const MOVED = {
   "/technical": "/how",
-  "/secret": "/send/secret",
-  "/sv/hemlighet": "/sv/skicka/hemlighet",
   "/cli": "/apps/cli",
   "/sv/cli": "/sv/appar/cli",
   "/slack": "/apps/slack",
@@ -37,7 +35,6 @@ const PAGES = [
   "/",
   "/send",
   "/send/file",
-  "/send/secret",
   "/how",
   "/how/send",
   "/how/request",
@@ -60,6 +57,10 @@ const PAGES = [
   "/how/architecture",
   "/how/sharing-secrets",
   "/how/keys",
+  "/how/connecting",
+  "/how/routes",
+  "/how/relaying",
+  "/how/risks",
   "/how/recipients",
   "/about",
   "/privacy",
@@ -70,11 +71,10 @@ const PAGES = [
   "/apps/slack",
   "/apps/slack/installed",
   "/apps/slack/not-installed",
-  "/a",
+  "/request",
   "/sv",
   "/sv/skicka",
   "/sv/skicka/fil",
-  "/sv/skicka/hemlighet",
   "/sv/hur",
   "/sv/hur/skicka",
   "/sv/hur/be-om",
@@ -97,6 +97,10 @@ const PAGES = [
   "/sv/hur/arkitektur",
   "/sv/hur/dela-hemligheter",
   "/sv/hur/nycklar",
+  "/sv/hur/uppkoppling",
+  "/sv/hur/vagar",
+  "/sv/hur/anvanda-relaet",
+  "/sv/hur/risker",
   "/sv/hur/mottagare",
   "/sv/om",
   "/sv/integritet",
@@ -107,25 +111,25 @@ const PAGES = [
   "/sv/appar/slack",
   "/sv/appar/slack/installerad",
   "/sv/appar/slack/inte-installerad",
-  "/sv/a",
+  "/sv/be-om",
 ];
 // The send page posts a link through Slack's response_url (decision 0032, "The post").
 const SEND = [
   "/pages/send/index.html",
   "/pages/send/file/index.html",
-  "/pages/send/secret/index.html",
   "/pages/sv/skicka/index.html",
   "/pages/sv/skicka/fil/index.html",
-  "/pages/sv/skicka/hemlighet/index.html",
 ];
-// HANDOFF_PAGE and HANDOFF_PAGE_SV in @fidant/protocol: the two pages that may reach the `fidant`
-// command on 127.0.0.1 (a Swedish browser is sent from the first to the second with its fragment).
-const SEND_PAGE = "/send/file";
-const SEND_PAGE_SV = "/sv/skicka/fil";
-const HANDOFF = [`/pages${SEND_PAGE}/index.html`, `/pages${SEND_PAGE_SV}/index.html`];
+// HANDOFF_PAGE and HANDOFF_PAGE_SV in @fidant/protocol: the two pages that may reach the
+// CLI on 127.0.0.1 (a Swedish browser is sent from the first to the second with its fragment).
+const HANDOFF_PAGE = "/send/file";
+const HANDOFF_PAGE_SV = "/sv/skicka/fil";
+const HANDOFF = [`/pages${HANDOFF_PAGE}/index.html`, `/pages${HANDOFF_PAGE_SV}/index.html`];
 const LOOPBACK = " http://127.0.0.1:*";
 const RELAY_SECRET = "/relay-secret/";
-const KINDS = ["receive", "page", "send"];
+// A link's page: a receive link /r/<id>, a request link /s/<id>. A key starting with / is on no prototype.
+const LINK_PAGES = { "/r/": "receive", "/s/": "submit" };
+const KINDS = ["receive", "submit", "page", "send"];
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -200,8 +204,9 @@ function decide(uri) {
       file.push(segment);
     }
   }
-  if (pathname.startsWith("/r/")) {
-    return { kind: "receive" };
+  const linkPage = LINK_PAGES[pathname.slice(0, 3)];
+  if (linkPage) {
+    return { kind: linkPage };
   }
   const name = file.length > 0 ? file[file.length - 1] : "";
   const dot = name.lastIndexOf(".");
@@ -217,7 +222,7 @@ function decide(uri) {
       return { kind: "moved", location: target };
     }
     return {
-      kind: target === SEND_PAGE || target === SEND_PAGE_SV ? "send" : "page",
+      kind: target === HANDOFF_PAGE || target === HANDOFF_PAGE_SV ? "send" : "page",
       uri: target === "/" ? "/pages/index.html" : `/pages${target}/index.html`,
     };
   }
@@ -294,14 +299,14 @@ function viewerRequest(request) {
   if (decision.kind === "moved") {
     return generated(301, decision.location + query(request, false));
   }
-  if (decision.kind === "receive") {
+  if (decision.kind === "receive" || decision.kind === "submit") {
     const lang = request.headers["accept-language"];
     const next = lang ? lang.value.charAt(2) : "";
     const sv =
       lang !== undefined &&
       lang.value.slice(0, 2).toLowerCase() === "sv" &&
       (next === "" || WORD.indexOf(next) < 0);
-    decision.uri = sv ? "/index.receive.sv.html" : "/index.receive.en.html";
+    decision.uri = `/index.${decision.kind}.${sv ? "sv" : "en"}.html`;
   }
   request.headers["x-fidant-page"] = { value: decision.kind };
   request.uri = decision.uri;
@@ -338,7 +343,7 @@ function viewerResponse(request, response) {
   if (kind === "send" && HANDOFF.includes(served)) {
     headers["content-security-policy"].value += LOOPBACK;
   }
-  if (kind === "receive") {
+  if (kind === "receive" || kind === "submit") {
     const vary = headers.vary ? `${headers.vary.value}, accept-language` : "accept-language";
     headers.vary = { value: vary };
     headers["x-robots-tag"] = { value: "noindex" };

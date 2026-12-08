@@ -81,6 +81,18 @@ test("the two receive pages are served under a link-shaped /r/ path by Accept-La
   assertServes("index.receive.sv.html");
 });
 
+test("the two submit pages are served under a link-shaped /s/ path by Accept-Language", () => {
+  const en = servedAt("index.submit.en.html") as { path: string };
+  assert.match(en.path, /^\/s\/[\w-]{22}$/);
+  assert.deepEqual(servedAt("index.submit.sv.html"), {
+    path: en.path,
+    status: 200,
+    language: "sv",
+  });
+  assertServes("index.submit.en.html");
+  assertServes("index.submit.sv.html");
+});
+
 test("other files are served at their own path", () => {
   for (const file of [
     "assets/index-BxHZfjwY.js",

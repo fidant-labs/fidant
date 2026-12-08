@@ -10,9 +10,14 @@ import {
   type What,
 } from "../lib/trace-log.ts";
 import type { Lang } from "./language.ts";
-import { loadLanguage } from "./texts.ts";
+import { loadLanguage, loadSiteParts } from "./texts.ts";
 
-await Promise.all([loadLanguage("en"), loadLanguage("sv")]);
+await Promise.all(
+  (["en", "sv"] as const).flatMap((lang) => [
+    loadLanguage(lang),
+    loadSiteParts(lang, ["transfer"]),
+  ]),
+);
 
 // One line of each kind. Typed by kind, so a new kind fails the typecheck until it is added here.
 const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {
@@ -81,7 +86,7 @@ const lines: { [K in What["kind"]]: Extract<What, { kind: K }>[] } = {
   linkKey: [{ kind: "linkKey", link: "abc123" }],
   relayCredentials: [{ kind: "relayCredentials" }],
   browserToken: [{ kind: "browserToken", link: "abc123" }],
-  addressBar: [{ kind: "addressBar" }],
+  addressBar: [{ kind: "addressBar" }, { kind: "addressBar", request: true }],
   received: [
     { kind: "received", secret: false },
     { kind: "received", secret: true },

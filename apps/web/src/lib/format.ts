@@ -1,7 +1,7 @@
 // Display helpers shared by the sender and recipient pages.
 
 import type { Lang } from "../i18n/language.ts";
-import type { TraceContext } from "../i18n/site-en.ts";
+import type { TraceContext } from "../i18n/site-transfer-en.ts";
 import { siteText } from "../i18n/texts.ts";
 import { duration, placeOf, type Role, type TraceEntry, type What, type Who } from "./trace-log.ts";
 

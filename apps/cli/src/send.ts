@@ -1,7 +1,10 @@
 // `fidant <file>` without the menu (--print-links, 0061): one plain link, or one per `--to` name
-// (0070), each sent to the first browser that opens it, with the file or a secret text. A view
-// of the sender in sender.ts.
+// (0070), each sent to the first browser that opens it, with its files, a secret text
+// or both. A view
+// of the sender in sender.ts. With `target` (fidant submit, 0063) it sends on a request link instead,
+// to the page that made the request, and hands out no link.
 
+import type { RequestTarget } from "@fidant/transfer/request";
 import {
   CHECKSUM_MISMATCH,
   findRecipient,
@@ -10,13 +13,19 @@ import {
   SENDER_OUTDATED,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
+import { REHOST_AFTER_MS } from "@fidant/transfer/signaling-client";
 import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { createSender, type SenderInput, type SenderSeams } from "./sender.ts";
 
 /**
  * `unsendable`: the connection couldn't carry a secret text in one chunk, so nothing was sent.
- * `outdated`: this command speaks an older frame version than the recipient's page;
- * `peer-outdated`: the recipient's page speaks an older one than this command.
+ * `outdated`: this CLI speaks an older frame version than the recipient's page;
+ * `peer-outdated`: the recipient's page speaks an older one than this CLI.
+ * `taken`: submitting to a request, the wait ran out while the server still refused the link,
+ * because another connection holds it: most likely another sender, or this CLI's own old
+ * socket after a reconnect, which the server can't tell apart (0074).
+ * `unfillable`: submitting to a request, its form asks for something this run doesn't send
+ * (sender.ts's formProblem, 0107), so nothing was sent.
  */
 export type SendOutcome =
   | "delivered"
@@ -26,9 +35,11 @@ export type SendOutcome =
   | "outdated"
   | "peer-outdated"
   | "failed"
-  | "timeout";
+  | "timeout"
+  | "taken"
+  | "unfillable";
 
-/** The file at `path`, or a secret `text` (checked by secretProblem), and how to send it. */
+/** The files at `paths`, then a secret `text` (checked by secretProblem), and how to send them. */
 export type SendOptions = SenderInput & {
   /** Like https://fidant.se. The links are built on it. */
   origin: string;
@@ -42,17 +53,30 @@ export type SendOptions = SenderInput & {
    * process: they go only to `log`, `onLink` and the results, never to the network.
    */
   names: readonly string[];
-  /** Called once per link, in `names` order, with its name ("" when unnamed) and its URL, which carries its secret. */
-  onLink(name: string, url: string): void;
+  /**
+   * Called once per link, in `names` order, with its name ("" when unnamed) and its URL, which
+   * carries its secret. Never called with `target`.
+   */
+  onLink?(name: string, url: string): void;
+  /**
+   * The job's side of a request link (request.ts's joinRequest): sends on the request's own
+   * link to the page that made it, as one unnamed recipient. `names` must be empty.
+   */
+  target?: Pick<RequestTarget, "link" | "jobKey">;
   /** Status lines for a person; never file content or keys. */
   log(line: string): void;
-  /** File bytes a recipient has taken so far, out of `size`. A secret text's size is its length: never show it. */
+  /**
+   * Bytes a recipient has taken so far, out of `size`. With a secret in the send, `size` gives
+   * the secret's length away: never show it.
+   */
   onProgress?(name: string, sent: number, size: number): void;
+  /** With `target`: the label of the field the run fills, once (sender.ts's onLabel). */
+  onLabel?(label: string): void;
   /** Called once per recipient, as it ends, with the outcome the result will carry. */
   onEnd?(name: string, outcome: SendOutcome): void;
   /**
    * Milliseconds to wait, for each recipient on its own, while nobody is on its link or it has
-   * yet to press Download, starting over once the file is offered; a download under way is
+   * yet to press Receive, starting over once the file is offered; a download under way is
    * never cut off.
    */
   waitMs?: number;
@@ -113,7 +137,7 @@ type Tracked = {
 };
 
 /**
- * Sends the file at `path`, or the secret `text`, on one link per name (or one unnamed link),
+ * Sends the files at `paths`, then the secret `text`, on one link per name (or one unnamed link),
  * each to the first browser that opens it, and to any recipient `onReady`'s `add` adds later.
  * Each recipient ends on its own; a link that ends other than delivered is removed while the
  * others go on (0070). Resolves once every recipient has ended, with their outcomes in `names`
@@ -131,6 +155,11 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   const finished = new Promise<void>((r) => {
     resolve = r;
   });
+  // Submitting, the last `already-hosted`. The server answers each re-host, every REHOST_AFTER_MS,
+  // with one while another connection holds the request's link, so one within two of them means it
+  // still does when the wait runs out (0063).
+  let refusedAt: number | undefined;
+  const taken = () => refusedAt !== undefined && Date.now() - refusedAt <= 2 * REHOST_AFTER_MS;
   // Set once the sender exists; nothing below calls it before then.
   let removeLink: (linkId: string) => void = () => {};
 
@@ -162,8 +191,10 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
   const said = (t: Tracked, named: string, unnamed: string) =>
     t.name ? `${t.name}: ${named}` : unnamed;
 
-  const input: SenderInput =
-    options.text !== undefined ? { text: options.text } : { path: options.path };
+  const input: SenderInput = {
+    ...(options.paths && { paths: options.paths }),
+    ...(options.text !== undefined && { text: options.text }),
+  };
   const sender = await createSender({
     ...options.sender,
     ...input,
@@ -172,6 +203,24 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     relay: options.relay ?? false,
     ...(options.from && { from: options.from }),
     log: options.log,
+    ...(options.target && {
+      onRefused() {
+        if (refusedAt === undefined) {
+          // One line, not one per refusal.
+          options.log(
+            "The server holds this request for another connection, most likely another sender. Waiting in case it lets it go…",
+          );
+        }
+        refusedAt = Date.now();
+      },
+      ...(options.onLabel && { onLabel: options.onLabel }),
+      onFormProblem(linkId) {
+        const t = byLink.get(linkId);
+        if (t) {
+          end(t, "unfillable");
+        }
+      },
+    }),
     onChange(state) {
       for (const [linkId, t] of byLink) {
         if (t.outcome) {
@@ -183,10 +232,9 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         }
         if (recipient.status !== t.status) {
           t.status = recipient.status;
-          // Idle while nobody is on the link or the recipient has yet to press Download. Every
-          // change of status stops the window first, so an idle status gets a full new one,
-          // also right after another idle status (offered back to waiting).
-          t.timer?.update(false);
+          // Idle while nobody is on the link or the recipient has yet to press Receive. An idle
+          // status gets a full new window, also right after another idle status (offered back
+          // to waiting).
           t.timer?.update(t.status === "waiting" || t.status === "offered");
           if (t.status === "connecting") {
             options.log(
@@ -198,9 +246,11 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
           }
         }
         // Only forward: a drop puts bytesSent back to 0, and the new attempt continues from the
-        // offset the recipient kept, which can be behind what this run already reported.
-        if (recipient.bytesSent > t.sent) {
-          t.sent = recipient.bytesSent;
+        // offset the recipient kept, which can be behind what this run already reported. It counts
+        // the bundle's header too (0111), so it stops at the size Sender.file gives.
+        const sent = Math.min(recipient.bytesSent, sender.file.size);
+        if (sent > t.sent) {
+          t.sent = sent;
           options.onProgress?.(t.name, t.sent, sender.file.size);
         }
         const outcome = outcomeOf(recipient);
@@ -229,7 +279,7 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
     }
     // Hosts `t`'s link and hands it out. False when the sender could add no link.
     const host = (t: Tracked): boolean => {
-      const linkId = sender.add(t.name);
+      const linkId = sender.add(t.name, options.target);
       const recipient = linkId ? findRecipient(sender.state(), linkId) : undefined;
       if (!linkId || !recipient) {
         return false;
@@ -239,9 +289,13 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
       t.status = recipient.status;
       byLink.set(linkId, t);
       if (options.waitMs !== undefined) {
-        t.timer = idleTimer(options.waitMs, () => end(t, "timeout"));
+        t.timer = idleTimer(options.waitMs, () =>
+          end(t, options.target && taken() ? "taken" : "timeout"),
+        );
       }
-      options.onLink(t.name, recipient.url);
+      if (!options.target) {
+        options.onLink?.(t.name, recipient.url);
+      }
       return true;
     };
     for (const t of tracked) {

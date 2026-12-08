@@ -1,4 +1,4 @@
-// Tabellen som /how/protection visar: den del av den tekniska texten som bara den sidan laddar.
+// Tabellen som /how/risks visar: den del av den tekniska texten som bara den sidan laddar.
 
 export const protect = {
   heading: "Så skyddar Fidant dig",
@@ -7,7 +7,7 @@ export const protect = {
   rows: [
     [
       "Vår server eller vårt värdföretag läser filen",
-      "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. På sidan Be om en fil kommer nyckeln i stället från ett nyckelutbyte mellan sidan och dess avsändare, och förfrågningslänken innehåller bara en publik nyckel. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för kommandot fidant, se /sv/hur/cli).",
+      "Filen krypteras i din webbläsare, med en nyckel ur den del av länken som står efter #. Den delen skickar webbläsare aldrig till en server när de öppnar länken. Bara den som har länken kan dekryptera filen. På sidan Be om en fil kommer nyckeln i stället från ett nyckelutbyte mellan sidan och dess avsändare, och förfrågningslänken innehåller bara en publik nyckel. Allt detta bygger på att koden vi levererar är den publicerade koden (se Det här skyddar den inte mot; för CLI:t, se /sv/hur/cli).",
     ],
     [
       "Vår server ställer sig mellan de två webbläsarna",
@@ -19,7 +19,7 @@ export const protect = {
     ],
     [
       "Trafiken avslöjar filnamnet, den exakta storleken eller en hemlighets längd",
-      "Namn, typ och storlek skickas bara krypterade, i en ram med fast storlek. En fil fylls ut så att storleken bara syns ungefär, och varje delad hemlighet fylls ut till samma enda del.",
+      "Namn, typ och storlek skickas bara krypterade, i en ram med fast storlek. En fil fylls ut så att storleken bara syns ungefär, och varje delad hemlighet som skickas ensam fylls ut till samma enda del.",
     ],
     [
       "En del av filen ändras, tappas, upprepas eller kastas om",

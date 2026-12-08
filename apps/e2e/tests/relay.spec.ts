@@ -30,6 +30,7 @@ import {
   sizeOf,
   watchPeers,
 } from "../src/relay.ts";
+import { takeButton } from "../src/transfer.ts";
 
 // Recipients may use only relay candidates, once over UDP and once over TCP; the leak check scans coturn's log.
 
@@ -131,7 +132,7 @@ for (const transport of ["udp", "tcp"] as const) {
     const recipient = await relayOnly(actor, "recipient", transport);
     await recipient.goto(link);
     const downloading = recipient.waitForEvent("download", { timeout: 60_000 });
-    const downloadButton = recipient.getByRole("button", { name: "Download" });
+    const downloadButton = takeButton(recipient);
     await expect(downloadButton).toBeVisible({ timeout: 45_000 });
     await downloadButton.click();
     await expect(recipient.getByText("this is exactly the file that was sent")).toBeVisible({
@@ -330,7 +331,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   expect(notes.map((note) => note.requireInteraction)).toEqual([false, false, true]);
   expect(notes.map((note) => note.closed)).toEqual([true, true, false]);
 
-  await expect(recipient.getByRole("button", { name: "Download" })).toHaveCount(0);
+  await expect(takeButton(recipient)).toHaveCount(0);
   for (const page of [sender, recipient]) {
     const states = await peerList(page, "peerStates");
     expect(states?.length, "peer connections made").toBeGreaterThan(0);
@@ -372,7 +373,7 @@ test("a sender who is asked and allows the relay: no credentials before, the rel
   const refusal = sent.findIndex((message) => message.t === "refuse" && message.reason === "turn");
   expect(refusal).toBeGreaterThan(sent.findIndex((message) => "turnLinks" in message));
   // The recipient's page joins again by itself: nothing is pressed there before Download.
-  const download = recipient.getByRole("button", { name: "Download" });
+  const download = takeButton(recipient);
   await expect(download).toBeVisible({ timeout: 30_000 });
   const downloading = recipient.waitForEvent("download", { timeout: 60_000 });
   await download.click();
@@ -427,7 +428,7 @@ test("a sender who allows the relay hears no more alerts, even ten minutes on", 
   expect(notes.length, "notifications").toBe(1);
 
   route?.release();
-  await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+  await expect(takeButton(recipient)).toBeVisible({
     timeout: 30_000,
   });
 });
@@ -585,7 +586,7 @@ test("a sender who ticks the box after the recipient joined is never asked", asy
   const refusal = sent.findIndex((message) => message.t === "refuse" && message.reason === "turn");
   expect(refusal).toBeGreaterThan(sent.findIndex((message) => "turnLinks" in message));
   // The recipient's page joins again with the relay, by itself.
-  await expect(recipient.getByRole("button", { name: "Download" })).toBeVisible({
+  await expect(takeButton(recipient)).toBeVisible({
     timeout: 30_000,
   });
 });
@@ -644,7 +645,7 @@ test("a recipient whose direct route connects while it waits for the relay leave
 
   // The direct route connects late: the waiting text goes, and Download comes with no click.
   route.release();
-  const download = recipient.getByRole("button", { name: "Download" });
+  const download = takeButton(recipient);
   await expect(download).toBeVisible({ timeout: 30_000 });
   await expect(waiting).toHaveCount(0);
 

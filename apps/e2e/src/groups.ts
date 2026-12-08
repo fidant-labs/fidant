@@ -14,6 +14,7 @@ export const groups = {
     "large-files.spec.ts",
     "relay.spec.ts",
     "request.spec.ts",
+    "send-speed.spec.ts",
     "server-restart.spec.ts",
     "takeover.spec.ts",
   ],
@@ -42,12 +43,12 @@ export const groups = {
 export type Group = keyof typeof groups;
 
 /**
- * The specs that ci.yml's command-compat job runs with each supported release of the `fidant`
- * command (decision 0076). All are in the `transfer` group, which src/groups.test.ts checks.
- * tests/cli-floor.spec.ts is left out: it answers `/command.json` itself and checks the
+ * The specs that ci.yml's cli-compat job runs with each supported release of the CLI
+ * (decision 0076). All are in the `transfer` group, which src/groups.test.ts checks.
+ * tests/cli-floor.spec.ts is left out: it answers `/cli.json` itself and checks the
  * checkout's version.
  */
-export const commandCompatSpecs = [
+export const cliCompatSpecs = [
   "cli-send.spec.ts",
   "cli-handoff.spec.ts",
   "cli-relay.spec.ts",

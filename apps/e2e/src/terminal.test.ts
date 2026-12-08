@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -74,6 +74,29 @@ test("keeps the program's stderr out of the terminal and gives it apart", async 
   assert.match(ended.transcript, /tty true/);
   assert.doesNotMatch(ended.transcript, /to stderr/);
   assert.equal(ended.stderr, "to stderr\n");
+});
+
+test("runs the program through the caller's sh line", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-terminal-test-"));
+  try {
+    const out = join(dir, "out");
+    const terminal = startTerminal(
+      process.execPath,
+      [
+        "-e",
+        'process.stdout.write("to stdout\\n"); process.stderr.write("tty " + process.stderr.isTTY + "\\n"); process.exit(4)',
+      ],
+      { wrap: `exec "$@" >${shellQuote(out)}` },
+    );
+    const ended = await terminal.exited;
+    assert.equal(ended.code, 4);
+    assert.match(ended.transcript, /tty true/);
+    assert.doesNotMatch(ended.transcript, /to stdout/);
+    assert.equal(ended.stderr, "");
+    assert.equal(await readFile(out, "utf8"), "to stdout\n");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("kill ends script, its cat and the program", async () => {

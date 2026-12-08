@@ -49,7 +49,7 @@ export interface RecordingProxyOptions {
   log: RecordLog;
   /**
    * Bodies the proxy answers itself, with 200 and `application/json`, for requests whose path
-   * and query are exactly a key, such as `/command.json`. Such a request never reaches the
+   * and query are exactly a key, such as `/cli.json`. Such a request never reaches the
    * upstream, and it and its answer are recorded like any other.
    */
   answers?: Readonly<Record<string, string>>;
@@ -79,7 +79,7 @@ export interface RecordingProxy {
 }
 
 /**
- * A recording proxy for a client outside the browser, such as the `fidant` command: the
+ * A recording proxy for a client outside the browser, such as the CLI: the
  * "Signaling frames" observation point of decision 0001. It serves HTTPS on 127.0.0.1 with a
  * throwaway certificate, forwards plain requests and WebSocket upgrades to `upstream`, and adds
  * each request, response, socket and frame to `log` as the browser recorder would.
