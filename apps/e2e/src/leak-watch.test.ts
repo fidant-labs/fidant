@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { failOnLeaks, LeakWatch } from "./leak-watch.ts";
 import { canaryKey, SeededRandom } from "./leaks/canary.ts";
-import { commandOutputCaptures } from "./leaks/captures.ts";
+import { cliOutputCaptures } from "./leaks/captures.ts";
 import { frameRecord, RecordLog } from "./recorder.ts";
 
 // Without Mailpit, check() saves no mail.
@@ -75,18 +75,18 @@ test("the teardown passes a test that leaks on purpose", async () => {
 });
 
 /**
- * A watch whose only log, the command's, recorded `frame` on the signaling socket after a valid
- * `hello`, under a test name no run uses. The log has the command's shape rule unless `shaped` is
+ * A watch whose only log, the CLI's, recorded `frame` on the signaling socket after a valid
+ * `hello`, under a test name no run uses. The log has the CLI's shape rule unless `shaped` is
  * false.
  */
-async function commandWatch(name: string, frame: string, shaped = true): Promise<LeakWatch> {
+async function cliWatch(name: string, frame: string, shaped = true): Promise<LeakWatch> {
   const watch = await LeakWatch.start(`leak-watch-test-${name}`, undefined, sources);
   const shape = shaped ? { sends: ["host", "relay", "refuse", "path"] as const } : undefined;
-  const log = new RecordLog("command", shape);
+  const log = new RecordLog("cli", shape);
   const url = "wss://127.0.0.1:8443/signal";
   log.add(frameRecord("frame-received", url, JSON.stringify({ t: "hello", mail: false })));
   log.add(frameRecord("frame-sent", url, frame));
-  watch.recorders = new Map([["command", log]]);
+  watch.recorders = new Map([["cli", log]]);
   return watch;
 }
 
@@ -94,9 +94,9 @@ const link = "AAAAAAAAAAAAAAAAAAAAAA";
 
 test("a shape violation in a log with a shape rule fails the check, even when leaks are expected", async () => {
   const frame = JSON.stringify({ t: "path", link, path: "direct", name: "report.pdf" });
-  const watch = await commandWatch("shape", frame);
+  const watch = await cliWatch("shape", frame);
   const expected =
-    "observations/leak-watch-test-shape/command.jsonl#2 frame-sent: " +
+    "observations/leak-watch-test-shape/cli.jsonl#2 frame-sent: " +
     "not a message the server accepts";
   const report = (await watch.check()) ?? "";
   assert.match(report, /Signaling shape violations:\n/);
@@ -104,18 +104,18 @@ test("a shape violation in a log with a shape rule fails the check, even when le
   watch.expectLeaks();
   assert.ok((await watch.check())?.includes(expected));
   // The same frame in a log without a shape rule is not checked.
-  assert.equal(await (await commandWatch("no-shape", frame, false)).check(), undefined);
+  assert.equal(await (await cliWatch("no-shape", frame, false)).check(), undefined);
 });
 
-test("a watched key in a frame of the command's log is found at its line", async () => {
-  const key = canaryKey(SeededRandom.fromLabel("command-frame")).text;
+test("a watched key in a frame of the CLI's log is found at its line", async () => {
+  const key = canaryKey(SeededRandom.fromLabel("cli-frame")).text;
   const frame = JSON.stringify({ t: "path", link, path: "direct", key });
-  const watch = await commandWatch("command-frame", frame);
+  const watch = await cliWatch("cli-frame", frame);
   watch.watchKey("fragment", key);
   const report = (await watch.check()) ?? "";
   assert.match(
     report,
-    /K fragment text in observations\/leak-watch-test-command-frame\/command\.jsonl#2 frame-sent\.payload/,
+    /K fragment text in observations\/leak-watch-test-cli-frame\/cli\.jsonl#2 frame-sent\.payload/,
   );
 });
 
@@ -127,17 +127,17 @@ test("a watched key given only through capture() is found by check()", async () 
   assert.match((await watch.check()) ?? "", /K fragment text in captured line/);
 });
 
-test("the link is allowed once on the command's stdout, and its secret on stderr is found", async () => {
-  const key = canaryKey(SeededRandom.fromLabel("command-output")).text;
+test("the link is allowed once on the CLI's stdout, and its secret on stderr is found", async () => {
+  const key = canaryKey(SeededRandom.fromLabel("cli-output")).text;
   const printed = `https://127.0.0.1:8443/r/${link}#${key}`;
   const watched = async (stderr: string) => {
-    const watch = await LeakWatch.start("leak-watch-test-command-output", undefined, sources);
+    const watch = await LeakWatch.start("leak-watch-test-cli-output", undefined, sources);
     watch.watchKey("fragment", key);
-    watch.capture(commandOutputCaptures("command", { stdout: `${printed}\n`, stderr }, printed));
+    watch.capture(cliOutputCaptures("cli", { stdout: `${printed}\n`, stderr }, printed));
     return watch;
   };
   assert.equal(await (await watched("Delivered\n")).check(), undefined);
   const report = (await (await watched(`Waiting\nsecret ${key}\n`)).check()) ?? "";
-  assert.match(report, /K fragment text in command stderr:2/);
-  assert.doesNotMatch(report, /command stdout/);
+  assert.match(report, /K fragment text in cli stderr:2/);
+  assert.doesNotMatch(report, /cli stdout/);
 });

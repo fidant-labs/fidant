@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ServerMessage } from "@fidant/protocol";
+import { emailedFragment, type ServerMessage } from "@fidant/protocol";
+import { encodeFields, type Field } from "./form.ts";
+import { FORM_PADDED_BYTES, padJson } from "./frames.ts";
+import { createRequest, joinRequest, parseRequestLink } from "./request.ts";
 import {
   type Capability,
   createSenderController,
@@ -11,6 +14,7 @@ import {
   type SenderPayload,
 } from "./sender-controller.ts";
 import {
+  acceptingChannel,
   type FakePeer,
   type Fakes,
   fakes,
@@ -18,13 +22,22 @@ import {
   openInfo,
   silentChannel,
 } from "./sender-fakes.ts";
-import { RECIPIENT_OUTDATED, type Recipient, type SenderAction } from "./sender-state.ts";
+import {
+  CHECK_DIFFERS,
+  CHECK_EXPIRED,
+  CHECK_TIMEOUT_MS,
+  RECIPIENT_OUTDATED,
+  type Recipient,
+  SENDER_OUTDATED,
+  type SenderAction,
+  TOO_SMALL_FOR_TEXT,
+} from "./sender-state.ts";
 import type { SignalingClose } from "./signaling-client.ts";
+import { MAX_TEXT_BYTES } from "./text-secret.ts";
 
 const options = (f: ReturnType<typeof fakes>) => ({
   signaling: f.seams.connect({ url: "wss://fidant.test/signal" }),
   origin: "https://fidant.test",
-  text: false,
   payload: () => undefined,
   relay: "refused" as const,
   asks: false,
@@ -113,6 +126,21 @@ async function settle(turns = 20): Promise<void> {
   }
 }
 
+/**
+ * Waits until the controller dispatched an action of `type`, for up to 5 s, as the fakes' `join`
+ * does: the WebCrypto work before it can fall behind on a busy machine.
+ */
+async function dispatched(h: Harness, type: SenderAction["type"]): Promise<void> {
+  const until = performance.now() + 5000;
+  while (!h.actions().some((a) => a.type === type) && performance.now() < until) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(
+    h.actions().some((a) => a.type === type),
+    `${type} was dispatched`,
+  );
+}
+
 /** Waits until the fakes made `count` peers, for a join the test sends itself. */
 async function peersMade(h: Fakes, count: number): Promise<FakePeer> {
   for (let i = 0; i < 1000 && h.peers.length < count; i++) {
@@ -131,9 +159,48 @@ const added = (h: Harness) => {
   return linkId;
 };
 
-test("a capability the controller doesn't implement yet throws", () => {
-  const f = fakes();
-  assert.throws(() => createSenderController({ ...options(f), capabilities: ["check"] }));
+test("a request recipient sends the job's key first on each new attempt, and once per attempt", async (t) => {
+  const madeAt: number[] = [];
+  const h: Harness = start(t, {
+    createPeer: (o) => {
+      madeAt.push(h.sent.length);
+      return h.seams.createPeer(o);
+    },
+  });
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const answer = await joinRequest(parsed);
+  const linkId = h.controller.add("", { request: answer });
+  assert.equal(linkId, request.linkId);
+  h.open();
+  const keySent = () =>
+    h.sent.flatMap((m, i) =>
+      m.t === "relay" && m.link === linkId && m.data === answer.jobKey ? [i] : [],
+    );
+
+  await h.join(linkId, A1);
+  assert.deepEqual(h.sent.filter((m) => m.t === "relay").length, 1, "only the key so far");
+  assert.ok((keySent()[0] ?? Infinity) < (madeAt[0] ?? -1), "the key goes before the peer starts");
+
+  // The same attempt again sends no key.
+  h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: false });
+  await settle();
+  assert.equal(keySent().length, 1);
+
+  // A new attempt, once the first left, sends it again, first.
+  h.receive({ t: "left", link: linkId });
+  await h.join(linkId, A2);
+  assert.equal(keySent().length, 2);
+  assert.ok((keySent()[1] ?? Infinity) < (madeAt[1] ?? -1));
+});
+
+test("a plain recipient sends no key", async (t) => {
+  const h = start(t);
+  const linkId = added(h);
+  h.open();
+  await h.join(linkId, A1);
+  assert.equal(h.sent.filter((m) => m.t === "relay").length, 0);
 });
 
 test("it hosts an added link once the socket opens", async () => {
@@ -432,10 +499,16 @@ test("peer-closed carries the reason and the error's name, never its detail, bef
 
   const second = await h.join(linkId, A2);
   second.onClose?.("channel-closed");
-  assert.deepEqual(h.events().at(-1), { type: "peer-closed", linkId, reason: "channel-closed" });
+  assert.deepEqual(
+    h
+      .events()
+      .filter((e) => e.type === "peer-closed")
+      .at(-1),
+    { type: "peer-closed", linkId, reason: "channel-closed" },
+  );
 });
 
-test("path is sent and reported once, before the path action", async (t) => {
+test("path is sent once and reported on every read, before the path action", async (t) => {
   const h = start(t, { payload });
   h.open();
   const linkId = added(h);
@@ -455,11 +528,36 @@ test("path is sent and reported once, before the path action", async (t) => {
   assert.ok(action > index, "the path action after the event");
   assert.equal(h.recipient()?.path, "direct");
 
+  // A read after a recovery is reported, but not sent again.
+  peer.onPath?.("stun");
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "path"),
+    [
+      { type: "path", linkId, path: "direct" },
+      { type: "path", linkId, path: "stun" },
+    ],
+  );
   peer.onClose?.("connection-failed");
   assert.equal(
     h.sent.filter((m) => m.t === "path").length,
     1,
     "a later failure sends no second path",
+  );
+});
+
+test("a relay added and a connection the controller closes are reported", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onRelayAdded?.();
+  h.controller.remove(linkId);
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "relay-added" || e.type === "connection-closed"),
+    [
+      { type: "relay-added", linkId },
+      { type: "connection-closed", linkId },
+    ],
   );
 });
 
@@ -649,7 +747,584 @@ test("a signal key that fails drops the attempt", async (t) => {
   h.receive({ t: "joined", link: linkId, attempt: A1, iceServers: SERVERS, turn: false });
   await settle();
   assert.equal(h.peers.length, 0, "no peer without a signal key");
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "signal-key-failed"),
+    [{ type: "signal-key-failed", linkId }],
+  );
   assert.deepEqual(h.actions().at(-1), { type: "dropped", linkId });
   assert.deepEqual(h.sent.at(-1), { t: "refuse", link: linkId, attempt: A1, reason: "drop" });
   assert.deepEqual(rejections, []);
+});
+
+// The safety number.
+
+const checked = (h: Harness) => {
+  const linkId = h.controller.add("Ada", { check: true });
+  assert.ok(linkId);
+  return linkId;
+};
+
+const secretOf = (h: Harness) => {
+  const secret = h.recipient()?.secret;
+  assert.ok(secret);
+  return secret;
+};
+
+test("a check link's peer is made with check on, a plain link's with it off", async (t) => {
+  const h = start(t, { capabilities: ["check"] });
+  h.open();
+  const linkId = checked(h);
+  assert.equal((await h.join(linkId, A1)).check, true);
+  const plain = h.controller.add("Bo");
+  assert.ok(plain);
+  assert.equal((await h.join(plain, A1)).check, false);
+});
+
+test("a check link needs the check capability", (t) => {
+  const h = start(t);
+  assert.throws(() => h.controller.add("Ada", { check: true }));
+  assert.equal(h.controller.state().recipients.length, 0);
+});
+
+test("the safety number is reported for the link's current connection only", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo("direct", 65536, "123 456"));
+  await settle();
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "check-number"),
+    [{ type: "check-number", linkId, number: "123 456" }],
+  );
+  assert.equal(h.recipient()?.status, "checking");
+
+  const second = h.controller.add("Bo", { check: true });
+  assert.ok(second);
+  const late = await h.join(second, A1);
+  let give: (number: string) => void = () => {};
+  const number = new Promise<string>((resolve) => {
+    give = resolve;
+  });
+  late.onOpen?.(silentChannel(), { ...openInfo("direct", 65536, "x"), checkNumber: number });
+  h.controller.remove(second);
+  give("654 321");
+  await settle();
+  assert.equal(
+    h.events().some((e) => e.type === "check-number" && e.linkId === second),
+    false,
+  );
+});
+
+test("both confirming the safety number checks the link, then offers the file", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", true),
+    openInfo("direct", 65536, "1"),
+  );
+  await settle();
+  assert.equal(h.recipient()?.status, "checking", "nothing goes on before the sender confirms");
+  h.controller.confirm(linkId, true);
+  await dispatched(h, "accepted");
+  const entry = h.log.find((e) => e.kind === "change" && e.action.type === "checked");
+  assert.ok(entry?.kind === "change");
+  assert.deepEqual(entry.action, { type: "checked", linkId });
+  assert.equal(entry.recipient?.status, "offered");
+  assert.deepEqual(
+    h
+      .actions()
+      .map((a) => a.type)
+      .filter((type) => ["channel-open", "checked", "accepted"].includes(type)),
+    ["channel-open", "checked", "accepted"],
+  );
+});
+
+test("the recipient saying the numbers differ ends the attempt as check-differs", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", false),
+    openInfo("direct", 65536, "1"),
+  );
+  await dispatched(h, "check-differs");
+  assert.deepEqual(h.actions().at(-1), { type: "check-differs", linkId });
+  assert.equal(h.recipient()?.status, "waiting");
+  assert.equal(h.recipient()?.error, CHECK_DIFFERS);
+  assert.equal(peer.closed, true);
+});
+
+test("the channel closing after the sender said the numbers differ is check-differs, not a drop", async (t) => {
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo("direct", 65536, "1"));
+  h.controller.confirm(linkId, false);
+  await settle();
+  peer.onClose?.("channel-closed");
+  await settle();
+  const types = h.actions().map((a) => a.type);
+  assert.ok(types.includes("check-differs"));
+  assert.equal(types.includes("dropped"), false);
+  assert.equal(h.recipient()?.error, CHECK_DIFFERS);
+});
+
+test("a safety number not confirmed within CHECK_TIMEOUT_MS times out as CHECK_EXPIRED", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { capabilities: ["check"], payload });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(silentChannel(), openInfo("direct", 65536, "1"));
+  await settle();
+  t.mock.timers.tick(CHECK_TIMEOUT_MS - 1);
+  assert.equal(h.recipient()?.status, "checking");
+  t.mock.timers.tick(1);
+  assert.deepEqual(h.actions().at(-1), { type: "timeout", linkId });
+  assert.equal(h.recipient()?.error, CHECK_EXPIRED);
+  assert.equal(
+    h.events().some((e) => e.type === "timeout"),
+    false,
+    "the check deadline emits no timeout event",
+  );
+});
+
+test("a text with the check on is not refused at channel open, only once both confirmed", async (t) => {
+  const h = start(t, {
+    capabilities: ["check"],
+    payload: () => ({ ...payload(), minChunkBytes: MAX_TEXT_BYTES }),
+  });
+  h.open();
+  const linkId = checked(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", true),
+    openInfo("direct", 16384, "1"),
+  );
+  await settle();
+  assert.equal(h.recipient()?.status, "checking");
+  assert.equal(
+    h.actions().some((a) => a.type === "unsendable"),
+    false,
+  );
+  h.controller.confirm(linkId, true);
+  await dispatched(h, "unsendable");
+  assert.deepEqual(
+    h
+      .actions()
+      .map((a) => a.type)
+      .filter((type) => ["checked", "unsendable"].includes(type)),
+    ["checked", "unsendable"],
+  );
+});
+
+// Request forms (decision 0107).
+
+const FIELDS: Field[] = [{ kind: "file", label: "Your CV" }];
+
+/** Adds a request link, as the submit page does, and returns its ID. */
+async function requested(h: Harness): Promise<string> {
+  const request = await createRequest("https://fidant.test");
+  const parsed = parseRequestLink(request.url);
+  assert.ok(parsed);
+  const linkId = h.controller.add("", { request: await joinRequest(parsed) });
+  assert.ok(linkId);
+  return linkId;
+}
+
+test("a request link waits for the requester's form and sends what onForm answers, never payload()", async (t) => {
+  const forms: { linkId: string; fields: Field[] }[] = [];
+  let read = 0;
+  const h = start(t, {
+    payload: () => {
+      read++;
+      return payload();
+    },
+    onForm: async (linkId, fields) => {
+      forms.push({ linkId, fields });
+      return payload();
+    },
+  });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, encodeFields(FIELDS)),
+    openInfo(),
+  );
+  await dispatched(h, "accepted");
+  assert.deepEqual(forms, [{ linkId, fields: FIELDS }]);
+  assert.equal(read, 0);
+});
+
+test("a group's form reaches onForm as a group, and a one-to-one form as not", async (t) => {
+  const groups: boolean[] = [];
+  // One controller per form, so each pairing's FORM is the first its link gets.
+  for (const group of [true, false]) {
+    const h = start(t, {
+      onForm: async (_linkId, _fields, _signal, isGroup) => {
+        groups.push(isGroup);
+        return payload();
+      },
+    });
+    h.open();
+    const linkId = await requested(h);
+    const peer = await h.join(linkId, A1);
+    const fields = [{ kind: "text", label: "Lunch" }] as const;
+    peer.onOpen?.(
+      acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, encodeFields(fields, group)),
+      openInfo(),
+    );
+    await dispatched(h, "accepted");
+  }
+  assert.deepEqual(groups, [true, false]);
+});
+
+test("a plain link is sent payload() even with onForm", async (t) => {
+  let asked = 0;
+  const h = start(t, {
+    payload,
+    onForm: async () => {
+      asked++;
+      return payload();
+    },
+  });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1), openInfo());
+  await dispatched(h, "accepted");
+  assert.equal(asked, 0);
+});
+
+test("a request link without onForm is sent payload() and expects no form", async (t) => {
+  const h = start(t, { payload });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1), openInfo());
+  await dispatched(h, "accepted");
+});
+
+test("a form with a field kind this release doesn't know fails the link as SENDER_OUTDATED", async (t) => {
+  const h = start(t, { onForm: async () => payload() });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  const body = padJson(
+    { group: false, fields: [["date", "Pick a day", "2026-12-08"]] },
+    FORM_PADDED_BYTES,
+  );
+  assert.ok(body);
+  peer.onOpen?.(acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, body), openInfo());
+  await dispatched(h, "outdated");
+  assert.deepEqual(h.actions().at(-1), { type: "outdated", linkId, older: "sender" });
+  assert.equal(h.recipient()?.status, "failed");
+  assert.equal(h.recipient()?.error, SENDER_OUTDATED);
+  assert.equal(peer.closed, true);
+});
+
+test("a text answer to a form on a connection too small for it is unsendable", async (t) => {
+  const h = start(t, {
+    onForm: async () => ({ ...payload(), minChunkBytes: MAX_TEXT_BYTES }),
+  });
+  h.open();
+  const linkId = await requested(h);
+  const peer = await h.join(linkId, A1);
+  const form = encodeFields([{ kind: "text", label: "Your password" }]);
+  peer.onOpen?.(
+    acceptingChannel(secretOf(h), A1, 0, 0, "accept", undefined, form),
+    openInfo("direct", 16384),
+  );
+  await dispatched(h, "unsendable");
+  assert.equal(h.recipient()?.error, TOO_SMALL_FOR_TEXT);
+});
+
+// Emailed links.
+
+const EMAIL = { to: "ada@example.test", from: "Bo", lang: "en" as const };
+
+const emailed = (h: Harness) => {
+  const linkId = h.controller.add("Ada", { email: EMAIL });
+  assert.ok(linkId);
+  return linkId;
+};
+
+test("the server's hello is reported with the email capability, and ignored without it", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.receive({ t: "hello", mail: true });
+  assert.deepEqual(
+    h.events().filter((e) => e.type === "hello"),
+    [{ type: "hello", mail: true }],
+  );
+  const plain = start(t);
+  plain.receive({ t: "hello", mail: true });
+  assert.equal(
+    plain.events().some((e) => e.type === "hello"),
+    false,
+  );
+});
+
+test("an emailed link needs the email capability", (t) => {
+  const h = start(t);
+  assert.throws(() => h.controller.add("Ada", { email: EMAIL }));
+  assert.equal(h.controller.state().recipients.length, 0);
+  assert.equal(
+    h.sent.some((m) => m.t === "email"),
+    false,
+  );
+});
+
+test("an emailed link's email goes out after the host that names its link", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.open();
+  const linkId = emailed(h);
+  const secret = secretOf(h);
+  assert.deepEqual(
+    h.sent.map((m) => m.t),
+    ["host", "host", "email"],
+  );
+  const hosted = h.sent[1];
+  assert.ok(hosted?.t === "host" && hosted.links.includes(linkId));
+  assert.deepEqual(h.sent[2], {
+    t: "email",
+    link: linkId,
+    to: EMAIL.to,
+    secret,
+    from: EMAIL.from,
+    lang: "en",
+  });
+  assert.equal(h.recipient()?.email, EMAIL.to);
+  assert.equal(h.recipient()?.mail, "sending");
+  assert.equal(
+    h
+      .events()
+      .some((e) => JSON.stringify(e).includes(secret) || JSON.stringify(e).includes(EMAIL.to)),
+    false,
+    "no event carries the secret or the address",
+  );
+});
+
+test("an email that can't be sent marks the mail failed and keeps the plain link", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.open();
+  h.drop();
+  const linkId = emailed(h);
+  assert.deepEqual(h.actions().at(-1), { type: "email", linkId, status: "failed" });
+  assert.equal(h.recipient()?.linkId, linkId);
+  assert.equal(h.recipient()?.mail, "failed");
+  assert.equal(h.recipient()?.mark, undefined);
+});
+
+test("the server's reply with a mark gives the recipient the emailed link", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.open();
+  const linkId = emailed(h);
+  const secret = secretOf(h);
+  h.receive({ t: "email", link: linkId, status: "sent", mark: "MARK" });
+  assert.equal(h.recipient()?.mail, "sent");
+  assert.equal(h.recipient()?.mark, "MARK");
+  assert.equal(
+    h.recipient()?.url,
+    `https://fidant.test/r/${linkId}#${emailedFragment("MARK", secret)}`,
+  );
+});
+
+test("a refusal without a mark swaps in a fresh link and hosts its ID", (t) => {
+  const h = start(t, { capabilities: ["email"] });
+  h.open();
+  const linkId = emailed(h);
+  h.receive({ t: "email", link: linkId, status: "limit" });
+  const fresh = h.recipient();
+  assert.ok(fresh);
+  assert.notEqual(fresh.linkId, linkId);
+  assert.equal(fresh.mail, "limit");
+  const last = h.sent.at(-1);
+  assert.ok(last?.t === "host");
+  assert.deepEqual(last.links, [fresh.linkId]);
+});
+
+// Reset and the relay toggle.
+
+/** A link whose attempt stalled with the relay refused, so it asks the sender. */
+async function asking(h: Harness): Promise<string> {
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  h.receive({ t: "turn-up", link: linkId, attempt: A1 });
+  peer.onSetupStalled?.();
+  assert.equal(h.recipient()?.ask, A1);
+  return linkId;
+}
+
+test("a reset needs the reset capability", (t) => {
+  const h = start(t);
+  h.open();
+  added(h);
+  assert.throws(() => h.controller.reset());
+  assert.equal(h.controller.state().recipients.length, 1);
+});
+
+test("a reset closes the active connections and hosts no link", async (t) => {
+  const h = start(t, { capabilities: ["reset"] });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  added(h);
+  const before = h.sent.length;
+  h.controller.reset();
+  assert.equal(peer.closed, true);
+  assert.deepEqual(h.controller.state().recipients, []);
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [], turn: false }]);
+});
+
+test("a reset of an empty list sends nothing", (t) => {
+  const h = start(t, { capabilities: ["reset"] });
+  h.open();
+  const before = h.sent.length;
+  h.controller.reset();
+  assert.deepEqual(h.sent.slice(before), []);
+  assert.equal(
+    h.actions().some((a) => a.type === "reset"),
+    true,
+  );
+});
+
+test("a reset goes back to the relay the controller was made with", (t) => {
+  const h = start(t, { capabilities: ["reset"] });
+  h.open();
+  h.controller.setRelay(true);
+  const allowed = added(h);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [allowed], turn: true });
+  h.controller.reset();
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [], turn: false });
+  const linkId = added(h);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: false });
+});
+
+test("a lost file closes an unsent link's connection and hosts without it", async (t) => {
+  const h = start(t);
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  const before = h.sent.length;
+  h.controller.fileLost();
+  assert.equal(peer.closed, true);
+  assert.equal(h.controller.state().recipients[0]?.locked, true);
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [], turn: false }]);
+});
+
+test("a reset can keep the relay allowed, hosting once with it", (t) => {
+  const h = start(t, { capabilities: ["reset"] });
+  h.open();
+  h.controller.setRelay(true);
+  added(h);
+  const before = h.sent.length;
+  h.controller.reset("allowed");
+  assert.deepEqual(h.sent.slice(before), [{ t: "host", links: [], turn: true }]);
+  const linkId = added(h);
+  assert.deepEqual(h.sent.at(-1), { t: "host", links: [linkId], turn: true });
+});
+
+test("allowing the relay hosts once with the grants and turn on, then refuses each open ask", async (t) => {
+  const h = start(t, { asks: true });
+  h.open();
+  const first = await asking(h);
+  const second = await asking(h);
+  const before = h.sent.length;
+  h.controller.setRelay(true);
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "host", links: [first, second], turn: true, turnLinks: [first, second] },
+    { t: "refuse", link: first, attempt: A1, reason: "turn" },
+    { t: "refuse", link: second, attempt: A1, reason: "turn" },
+  ]);
+  assert.equal(
+    h.controller.state().recipients.some((r) => r.ask !== undefined),
+    false,
+  );
+});
+
+test("allowing the relay with no ask hosts with turn on, and refusing it hosts with turn off", (t) => {
+  const h = start(t);
+  h.open();
+  const linkId = added(h);
+  const before = h.sent.length;
+  h.controller.setRelay(true);
+  h.controller.setRelay(false);
+  assert.deepEqual(h.sent.slice(before), [
+    { t: "host", links: [linkId], turn: true },
+    { t: "host", links: [linkId], turn: false },
+  ]);
+});
+
+// Teardown.
+
+test("closeConnections closes every peer and cancels pending refusals, but keeps signaling", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { capabilities: ["outdated-refusal"], setupTimeoutMs: 50 });
+  h.open();
+  const first = added(h);
+  const outdated = await h.join(first, A1);
+  outdated.onClose?.("peer-outdated");
+  const second = added(h);
+  const peer = await h.join(second, A1);
+  h.controller.closeConnections();
+  assert.equal(peer.closed, true);
+  assert.equal(h.closes(), 0);
+  const before = h.sent.length;
+  t.mock.timers.tick(50);
+  assert.deepEqual(h.sent.slice(before), [], "the outdated attempt's refusal is cancelled");
+});
+
+// The refusal of an outdated attempt's joiner.
+
+for (const reason of ["outdated", "peer-outdated"] as const) {
+  test(`with outdated-refusal, a ${reason} attempt's joiner is refused at its join deadline while hosted`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const h = start(t, { capabilities: ["outdated-refusal"], setupTimeoutMs: 50 });
+    h.open();
+    const linkId = added(h);
+    const peer = await h.join(linkId, A1);
+    const before = h.sent.length;
+    peer.onClose?.(reason);
+    assert.deepEqual(h.sent.slice(before), [], "the reducer refuses nothing");
+    t.mock.timers.tick(50);
+    assert.deepEqual(h.sent.slice(before), [
+      { t: "refuse", link: linkId, attempt: A1, reason: "drop" },
+    ]);
+  });
+}
+
+for (const [after, end] of [
+  ["the link is removed", (h: Harness, linkId: string) => h.controller.remove(linkId)],
+  ["close()", (h: Harness) => void h.controller.close()],
+] as const) {
+  test(`with outdated-refusal, nothing is refused after ${after}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const h = start(t, { capabilities: ["outdated-refusal"], setupTimeoutMs: 50 });
+    h.open();
+    const linkId = added(h);
+    const peer = await h.join(linkId, A1);
+    peer.onClose?.("peer-outdated");
+    end(h, linkId);
+    const before = h.sent.length;
+    t.mock.timers.tick(50);
+    assert.deepEqual(h.sent.slice(before), []);
+  });
+}
+
+test("without outdated-refusal, an outdated attempt's joiner is never refused", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = start(t, { setupTimeoutMs: 50 });
+  h.open();
+  const linkId = added(h);
+  const peer = await h.join(linkId, A1);
+  const before = h.sent.length;
+  peer.onClose?.("peer-outdated");
+  t.mock.timers.tick(50);
+  assert.deepEqual(h.sent.slice(before), []);
 });

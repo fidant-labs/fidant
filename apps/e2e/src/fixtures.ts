@@ -48,11 +48,11 @@ interface Fixtures {
   observed: (name: string) => Observed;
   /**
    * Starts a recording proxy in front of the stack server for a client outside the browser, such
-   * as the `fidant` command, whose records are the actor `name`: saved as `<name>.jsonl`, scanned
+   * as the CLI, whose records are the actor `name`: saved as `<name>.jsonl`, scanned
    * by the leak check, and with every signaling frame checked against the protocol, the sent ones
    * only of the types in `sends`. The client opens `origin` and adds the PEM file `cert` to the
    * certificates it trusts. The proxy answers the paths in `answers` itself, with that body as
-   * JSON, such as a `/command.json` the stack doesn't serve. `cut()` cuts the client's open
+   * JSON, such as a `/cli.json` the stack doesn't serve. `cut()` cuts the client's open
    * sockets as a lost network does: the client sees 1006, the server's sides stay open and
    * nothing more passes. `serverClosedAt()` says when the server had ended them, in
    * `Date.now()` milliseconds. Sockets opened after a cut pass as before.
@@ -78,7 +78,7 @@ interface Fixtures {
   remoteBrowsers: Record<string, string>;
   /**
    * Lets every actor of this test reach `origin`, a server the test runs on this machine for the
-   * sender's own browser, such as the `fidant` command's file handoff, and marks its responses
+   * sender's own browser, such as the CLI's file handoff, and marks its responses
    * `local`, whose headers the leak scan skips (decision 0040). Requests to it are still scanned.
    */
   loopback: (origin: string) => void;
@@ -575,16 +575,15 @@ export async function openTraces(page: Page): Promise<Locator> {
   return traces;
 }
 
-/** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to "Your name" a frame later, which would otherwise take the text of a field being filled, and continues to step 2. */
+/** Chooses a file the send page accepts, by its path or as name, type and bytes, then waits for the page to move focus to Continue a frame later, which would otherwise take the focus from a field being filled, and continues to step 2. */
 export async function chooseFile(
   page: Page,
   file: string | { name: string; mimeType: string; buffer: Buffer },
 ): Promise<void> {
-  const input = page.getByLabel("Choose a file");
+  const input = page.getByLabel("Add file");
   await input.focus();
   await input.setInputFiles(file);
-  // The secret page, if it was opened, stays mounted and hidden with a name field of its own.
-  await expect(page.getByLabel("Your name").filter({ visible: true })).toBeFocused();
+  await expect(page.locator("#continue")).toBeFocused();
   await continueToLinks(page);
 }
 
@@ -841,16 +840,19 @@ export async function cuttableSignal(page: Page): Promise<CuttableSignal> {
 
 /**
  * Runs in the recipient page through addInitScript, so it may use nothing from this module. A
- * save dialog that does what `globalThis.pick` says: `cancel` closes it, `refuse` is denied, `fail`
- * picks a file whose second write runs out of space, and anything else picks a file that takes
- * every write. Each write it takes adds its bytes to `globalThis.written`, and each call is logged
- * to `globalThis.saved`, starting with the dialog itself (`pick`).
+ * save dialog that does what `globalThis.pick` says: `cancel` closes it, `refuse` is denied, `lapse`
+ * is refused once as a dialog whose click came too long ago (SecurityError) and works after,
+ * `fail` picks a file whose second write runs out of space, and anything else picks a file that
+ * takes every write. Each write it takes adds its bytes to `globalThis.written`, and to
+ * `globalThis.chunks` when a test set that to an array, and each call is logged to
+ * `globalThis.saved`, starting with the dialog itself (`pick`).
  */
 export function fakeSavePicker() {
   const g = globalThis as {
     pick?: string;
     saved?: string[];
     written?: number;
+    chunks?: Uint8Array[];
     showSaveFilePicker?: unknown;
   };
   const log = (call: string) => g.saved?.push(call);
@@ -863,6 +865,10 @@ export function fakeSavePicker() {
     if (mode === "refuse") {
       throw new DOMException("Not allowed.", "NotAllowedError");
     }
+    if (mode === "lapse") {
+      g.pick = "ok";
+      throw new DOMException("Must be handling a user gesture.", "SecurityError");
+    }
     let writes = 0;
     return {
       createWritable: async () => ({
@@ -872,6 +878,7 @@ export function fakeSavePicker() {
             throw new DOMException("No space left.", "QuotaExceededError");
           }
           g.written = (g.written ?? 0) + data.byteLength;
+          g.chunks?.push(data.slice());
         },
         close: async () => log("close"),
         abort: async () => log("abort"),
@@ -879,6 +886,42 @@ export function fakeSavePicker() {
       remove: async () => log("remove"),
     };
   };
+}
+
+/**
+ * Runs in the recipient page through addInitScript, so it may use nothing from this module. A
+ * folder picker that picks `globalThis.folder`, an object of file name to the bytes written to it,
+ * which a test may fill before the pick so that a name is taken. Its files take every write.
+ */
+export function fakeFolderPicker() {
+  const g = globalThis as { folder?: Record<string, number[]>; showDirectoryPicker?: unknown };
+  g.folder = {};
+  g.showDirectoryPicker = async () => ({
+    getFileHandle: async (name: string, options?: { create?: boolean }) => {
+      const folder = g.folder ?? {};
+      if (!(name in folder)) {
+        if (!options?.create) {
+          throw new DOMException("No such file.", "NotFoundError");
+        }
+        folder[name] = [];
+      }
+      return {
+        createWritable: async () => ({
+          write: async (data: Uint8Array) => {
+            const bytes = folder[name] ?? [];
+            for (const byte of data) {
+              bytes.push(byte);
+            }
+          },
+          close: async () => {},
+          abort: async () => {},
+        }),
+        remove: async () => {
+          delete folder[name];
+        },
+      };
+    },
+  });
 }
 
 /** Lets `context`'s pages at `origin` read and write the clipboard, with the permissions each engine has. Playwright's Firefox needs none. */
@@ -898,12 +941,16 @@ export async function choose(page: Page, menu: string, option: string): Promise<
   await expect(page.getByRole("menu")).toBeHidden();
 }
 
-/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text, "en" for /how's, "SendPage", "ReceivePage", "HowPage". */
+/** The page's own scripts it asks for from now on, by name without the build's hash: "site-en" for the English text every page loads, "site-transfer-en" and "site-info-en" for the transfer and info pages' part of it, "en" for /how's, "traces-en", "cli-en", "glossary-en" and "protect-en" for the text of one /how page, "SendPage", "ReceivePage", "HowPage". */
 export function ownScripts(page: Page): string[] {
   const seen: string[] = [];
   page.on("request", (request) => {
     const name = /^\/assets\/(.+)-[\w-]{8}\.js$/.exec(new URL(request.url()).pathname)?.[1] ?? "";
-    if (/^(site-en|site-sv|en|sv|SendPage|ReceivePage|HowPage)$/.test(name)) {
+    if (
+      /^(site-en|site-sv|site-transfer-en|site-transfer-sv|site-info-en|site-info-sv|en|sv|cli-en|cli-sv|traces-en|traces-sv|glossary-en|glossary-sv|protect-en|protect-sv|SendPage|ReceivePage|HowPage)$/.test(
+        name,
+      )
+    ) {
       seen.push(name);
     }
   });

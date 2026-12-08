@@ -1,14 +1,27 @@
-// /apps/cli: the `fidant` command's page. Its title and lede are in site-en.ts and site-sv.ts, its
-// sections in the technical text (en.ts and sv.ts), which App's loadRoute loads before it shows.
-// A reader's version of the command's parts of docs/how-fidant-works.md: change both together.
+// /apps/cli: the CLI's short page. How it works is at /how/cli (CliDocs.tsx).
 
 import { useI18n } from "../i18n/I18n.tsx";
-import { technicalText } from "../i18n/texts.ts";
-import { TextPage } from "../info/InfoPage.tsx";
+import { lede, Page, SectionLink } from "../ui.tsx";
 
 export function CliPage() {
-  const { t, lang } = useI18n();
+  const c = useI18n().t.cli;
   return (
-    <TextPage title={t.cli.title} intro={t.cli.lede} sections={technicalText(lang).cli.sections} />
+    <Page>
+      <h1>{c.title}</h1>
+      <p class={lede}>{c.lede}</p>
+      {c.points.map(([heading, body]) => (
+        <section key={heading} class="mt-8">
+          <h2 class="mb-2 text-[1.15rem] font-bold">{heading}</h2>
+          <p class="mt-0">{body}</p>
+        </section>
+      ))}
+      <section class="mt-10">
+        <h2 class="mb-3 text-[1.25rem] font-bold">{c.installHeading}</h2>
+        <pre class="overflow-x-auto rounded-lg border border-border p-4 font-mono text-[0.95rem]">
+          <code>{c.install}</code>
+        </pre>
+      </section>
+      <SectionLink link={c.docsLink} />
+    </Page>
   );
 }

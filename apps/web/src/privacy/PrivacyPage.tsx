@@ -8,7 +8,8 @@ const h2 = "mb-3 text-[1.25rem] font-bold";
 // The privacy notice: short and plain, for people who aren't technical. The explaining lives on the
 // /how pages. Keep every sentence true of what the code does today: docs/how-fidant-works.md is the
 // source of truth, checked against apps/server/src/signaling.ts and apps/server/src/mail.ts.
-// The text lives in i18n/site-en.ts and i18n/site-sv.ts under `privacy`.
+// The text lives in i18n/site-info-en.ts and i18n/site-info-sv.ts under `privacy`, apart from its
+// two lists, which the landing page shows too: i18n/site-en.ts and i18n/site-sv.ts, `serverFacts`.
 
 export function Facts({ rows }: { rows: ReadonlyArray<readonly [string, string]> }) {
   return (
@@ -39,14 +40,14 @@ export function PrivacyPage() {
         <h2 class={h2} id="never-heading">
           {p.neverHeading}
         </h2>
-        <Facts rows={p.never} />
+        <Facts rows={t.serverFacts.never} />
       </section>
 
       <section class={section} aria-labelledby="sees-heading">
         <h2 class={h2} id="sees-heading">
           {p.seesHeading}
         </h2>
-        <Facts rows={p.sees} />
+        <Facts rows={t.serverFacts.sees} />
       </section>
 
       <section class={section} aria-labelledby="keep-heading">

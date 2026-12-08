@@ -41,20 +41,33 @@ const SV_PREFIX = /^\/sv(?=\/|$)/;
 export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/send": "/skicka",
   "/send/file": "/skicka/fil",
-  "/send/secret": "/skicka/hemlighet",
-  "/how": "/sa-fungerar-det",
-  "/how/file": "/sa-fungerar-det/filen",
-  "/how/encryption": "/sa-fungerar-det/kryptering",
-  "/how/link": "/sa-fungerar-det/lanken",
-  "/how/connect": "/sa-fungerar-det/anslutning",
-  "/how/direct": "/sa-fungerar-det/direkt",
-  "/how/relay": "/sa-fungerar-det/relaet",
-  "/how/transfer": "/sa-fungerar-det/overforing",
-  "/how/verification": "/sa-fungerar-det/kontroll",
-  "/how/masking": "/sa-fungerar-det/maskering",
-  "/how/traces": "/sa-fungerar-det/lamnas-kvar",
-  "/how/protection": "/sa-fungerar-det/skydd",
-  "/how/tech": "/sa-fungerar-det/ordlista",
+  "/how": "/hur",
+  "/how/send": "/hur/skicka",
+  "/how/request": "/hur/be-om",
+  "/how/overview": "/hur/oversikt",
+  "/how/architecture": "/hur/arkitektur",
+  "/how/sharing-secrets": "/hur/dela-hemligheter",
+  "/how/keys": "/hur/nycklar",
+  "/how/recipients": "/hur/mottagare",
+  "/how/connecting": "/hur/uppkoppling",
+  "/how/routes": "/hur/vagar",
+  "/how/relaying": "/hur/anvanda-relaet",
+  "/how/risks": "/hur/risker",
+  "/how/slack": "/hur/slack",
+  "/how/cli": "/hur/cli",
+  "/how/file": "/hur/filen",
+  "/how/secret": "/hur/hemligheten",
+  "/how/encryption": "/hur/kryptering",
+  "/how/link": "/hur/lanken",
+  "/how/connect": "/hur/anslutning",
+  "/how/direct": "/hur/direkt",
+  "/how/relay": "/hur/relaet",
+  "/how/transfer": "/hur/overforing",
+  "/how/verification": "/hur/kontroll",
+  "/how/masking": "/hur/maskering",
+  "/how/traces": "/hur/spar",
+  "/how/protection": "/hur/skydd",
+  "/how/tech": "/hur/ordlista",
   "/about": "/om",
   "/privacy": "/integritet",
   "/security": "/sakerhet",
@@ -64,8 +77,7 @@ export const SWEDISH_PATHS: Readonly<Record<string, string>> = {
   "/apps/slack": "/appar/slack",
   [SLACK_INSTALLED_PAGE]: "/appar/slack/installerad",
   [SLACK_NOT_INSTALLED_PAGE]: "/appar/slack/inte-installerad",
-  // The Ask for a file page keeps its short address in Swedish: a request link starts with it.
-  "/a": "/a",
+  "/request": "/be-om",
 };
 
 const ENGLISH_PATHS: Readonly<Record<string, string>> = Object.fromEntries(
@@ -98,9 +110,9 @@ export function localizedPath(path: string, lang: Lang): string {
   return (lang === "sv" ? `/sv${swedish}` : english) + suffix;
 }
 
-/** The language a path names, or undefined for a receive link, whose language is picked as before. */
+/** The language a path names, or undefined for a receive or request link, whose language is picked as before. */
 export function pathLanguage(path: string): Lang | undefined {
-  if (path.startsWith("/r/")) {
+  if (path.startsWith("/r/") || path.startsWith("/s/")) {
     return undefined;
   }
   return SV_PREFIX.test(path) ? "sv" : "en";

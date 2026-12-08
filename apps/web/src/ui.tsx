@@ -10,11 +10,25 @@ import { buttonVariants } from "#components/ui/button";
 import { useI18n } from "./i18n/I18n.tsx";
 import { LANGUAGE_NAMES, type Lang, localizedPath } from "./i18n/language.ts";
 import { describeTrace } from "./lib/format.ts";
-import { type SendLock, sendRoute } from "./lib/send-lock.ts";
 import { type TraceLog as Log, tracesLeft, type Who } from "./lib/trace-log.ts";
 import type { Theme } from "./theme.ts";
 
 export const ICONS = {
+  // Lucide's user and users: a request link for one person or a group.
+  user: (
+    <>
+      <circle cx="12" cy="8" r="5" />
+      <path d="M20 21a8 8 0 0 0-16 0" />
+    </>
+  ),
+  users: (
+    <>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </>
+  ),
   phone: (
     <>
       <rect x="7" y="2.5" width="10" height="19" rx="2" />
@@ -36,6 +50,10 @@ export const ICONS = {
   download: <path d="M12 4v11m-5-5 5 5 5-5M5 20h14" />,
   send: <path d="M21 3 10 14M21 3l-6.5 18-4.5-7-7-4.5z" />,
   arrow: <path d="M5 12h14m-6-6 6 6-6 6" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  up: <path d="m18 15-6-6-6 6" />,
+  down: <path d="m6 9 6 6 6-6" />,
+  x: <path d="M18 6 6 18M6 6l12 12" />,
   languages: <path d="m5 8 6 6m-7 0 6-6 2-3M2 5h12M7 2h1m14 20-5-10-5 10m2-4h6" />,
   sun: (
     <>
@@ -144,6 +162,20 @@ export const lede = "mt-2 mb-6 text-[1.05rem] text-muted-foreground";
 
 export const field = "flex flex-col gap-2";
 
+/** The secret box's look and settings: what is typed is never spellchecked, completed, corrected, suggested on or translated. */
+export const secretBox = {
+  class:
+    "field-sizing-content max-h-[66dvh] min-h-[calc(6lh+1rem+2px)] w-full min-w-0 resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 font-mono text-base transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-transparent dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+  rows: 6,
+  spellcheck: false,
+  translate: false,
+  autocomplete: "off",
+  writingsuggestions: "false",
+  // camelCase so Preact sets the attribute; the autocorrect property is a boolean in WebKit and Firefox.
+  autoCorrect: "off",
+  autocapitalize: "off",
+} as const;
+
 export const formRows = "flex flex-wrap items-end gap-x-2 gap-y-4";
 
 export const display = "font-display font-normal tracking-tight";
@@ -151,11 +183,11 @@ export const display = "font-display font-normal tracking-tight";
 export type Route =
   | "landing"
   | "send"
-  | "secret"
   | "privacy"
   | "how"
   | "receive"
-  | "ask"
+  | "submit"
+  | "request"
   | "about"
   | "terms"
   | "security"
@@ -166,15 +198,44 @@ export type Route =
   | "slackNotInstalled"
   | "notFound";
 
-/** The send page in each mode. `/send` alone opens file mode too. */
-export const FILE_HREF = "/send/file";
-export const SECRET_HREF = "/send/secret";
+/** The send page with the secret box shown and focused (decision 0110). */
+export const SECRET_HREF = "/send#secret";
 
-let follow = (href: string) => href;
+const GLIDE_MS = 450;
 
-/** Sets where an in-app link leads in place of its own address. App sets it for the send lock. */
-export function redirectLinks(to: (href: string) => string) {
-  follow = to;
+/** Scrolls the window to `el` with an ease-in-out curve; stops if the user scrolls, jumps if they prefer less motion. */
+export function glideTo(el: HTMLElement) {
+  const offset = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+  const goal = () => el.getBoundingClientRect().top + scrollY - offset;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    scrollTo({ top: goal(), behavior: "instant" });
+    return;
+  }
+  const from = scrollY;
+  const start = performance.now();
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+  };
+  const events = ["wheel", "touchstart", "keydown"] as const;
+  for (const name of events) {
+    addEventListener(name, stop, { once: true, passive: true });
+  }
+  const step = (now: number) => {
+    const t = Math.min((now - start) / GLIDE_MS, 1);
+    const eased = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+    if (!stopped) {
+      scrollTo({ top: from + (goal() - from) * eased, behavior: "instant" });
+    }
+    if (t < 1 && !stopped) {
+      requestAnimationFrame(step);
+    } else {
+      for (const name of events) {
+        removeEventListener(name, stop);
+      }
+    }
+  };
+  requestAnimationFrame(step);
 }
 
 /**
@@ -182,7 +243,7 @@ export function redirectLinks(to: (href: string) => string) {
  * leads to the address already shown makes no new history entry, so Back never stays put.
  */
 export function navigate(href: string) {
-  const target = new URL(follow(href), location.href).href;
+  const target = new URL(href, location.href).href;
   if (target === location.href) {
     history.replaceState(history.state, "", target);
   } else {
@@ -225,8 +286,9 @@ export function Link({
   );
 }
 
-const MENU: ReadonlyArray<readonly ["send" | "how" | "privacy", string]> = [
+const MENU: ReadonlyArray<readonly ["send" | "request" | "how" | "privacy", string]> = [
   ["send", "/send"],
+  ["request", "/request"],
   ["how", "/how"],
   ["privacy", "/privacy"],
 ];
@@ -413,12 +475,9 @@ export function LocalhostBar() {
 
 export function Header({
   current,
-  lock,
   live,
 }: {
   current: Route;
-  /** The send modes that hold a send (lib/send-lock.ts): Send leads to the locked one. */
-  lock: SendLock;
   /** A send is on its way: Send shows a live dot. */
   live: boolean;
 }) {
@@ -452,18 +511,14 @@ export function Header({
         <nav aria-label={t.menu.label}>
           <ul class="flex items-center gap-0.5 sm:gap-1">
             {MENU.map(([section, href]) => {
-              // Send covers both modes of the send page.
-              const here = section === current || (section === "send" && current === "secret");
+              const here = section === current;
               return (
-                <li key={section}>
+                // Below 26rem Privacy is only in the footer: all four fit at the phone size from 396 px in Swedish.
+                <li key={section} class={section === "privacy" ? "max-[26rem]:hidden" : undefined}>
                   <Link
-                    href={
-                      section === "send" && sendRoute("send", lock) === "secret"
-                        ? SECRET_HREF
-                        : href
-                    }
+                    href={href}
                     aria-current={here ? "page" : undefined}
-                    class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:px-1 max-sm:text-[0.8125rem]`}
+                    class={`${buttonVariants({ variant: here ? "secondary" : "ghost" })} max-sm:h-11 max-sm:px-1.5 max-sm:text-[0.9375rem]`}
                   >
                     {t.menu[section]}
                     {section === "send" && live && <LiveDot />}
@@ -481,7 +536,7 @@ export function Header({
 const FOOTER_LINKS: ReadonlyArray<
   readonly ["file" | "how" | "secret" | "privacy" | "about" | "terms" | "security" | "apps", string]
 > = [
-  ["file", FILE_HREF],
+  ["file", "/send"],
   ["secret", SECRET_HREF],
   ["how", "/how"],
   ["apps", "/apps"],
@@ -717,7 +772,7 @@ function Facts({ rows }: { rows: ReadonlyArray<readonly [string, ComponentChildr
   );
 }
 
-/** How a connection runs, on the send card: one line with a link to /how and nothing to open. */
+/** How a connection runs, on the send card: one line with a link to its /how step and nothing to open. */
 export function PathNote({ path }: { path: OpenPath }) {
   const { t } = useI18n();
   const kind = path === "relay" ? "relay" : "direct";
@@ -725,7 +780,7 @@ export function PathNote({ path }: { path: OpenPath }) {
     <p class="mt-2 mb-0 text-[0.9rem]">
       <span class="font-medium">{t.connection[kind].label}</span>{" "}
       <Link
-        href={`/how#${kind}`}
+        href={`/how/${kind}`}
         class="rounded-sm text-muted-foreground underline underline-offset-4"
       >
         {t.connection.more}
@@ -734,7 +789,7 @@ export function PathNote({ path }: { path: OpenPath }) {
   );
 }
 
-/** How a connection runs, with what that means and a link to /how, all shown at once. */
+/** How a connection runs, with what that means and a link to its /how step, all shown at once. */
 export function PathLine({ path }: { path: OpenPath }) {
   const { t } = useI18n();
   const kind = path === "relay" ? "relay" : "direct";
@@ -744,7 +799,7 @@ export function PathLine({ path }: { path: OpenPath }) {
       <p class="m-0 font-medium">{label}</p>
       <p class="mt-1 mb-0 text-muted-foreground">
         {explain}{" "}
-        <Link href={`/how#${kind}`} class="rounded-sm font-medium underline underline-offset-4">
+        <Link href={`/how/${kind}`} class="rounded-sm font-medium underline underline-offset-4">
           {t.connection.more}
         </Link>
       </p>
@@ -1115,7 +1170,7 @@ export function Problem({
 }: {
   title: string;
   body: string;
-  /** h2 where the problem sits under another page's h1, as the receive page does on the Ask for a file page. */
+  /** h2 where the problem sits under another page's h1, as the receive page does on the Request a file page. */
   heading?: "h1" | "h2";
 }) {
   return (

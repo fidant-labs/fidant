@@ -307,24 +307,24 @@ export async function signalClients(
 }
 
 /**
- * Kills the command whose PID is in "$0/pid" with the signal "$1", such as TERM, waiting up to 5 s
+ * Kills the CLI whose PID is in "$0/pid" with the signal "$1", such as TERM, waiting up to 5 s
  * for the PID to be written.
  */
 const killScript =
   'for i in $(seq 50); do if [ -s "$0/pid" ]; then kill -"$1" "$(cat "$0/pid")" 2>/dev/null; exit 0; fi; sleep 0.1; done';
 
 /**
- * Makes the test's own directory, mounted at /cli/<dir> in the command's container, with the file
+ * Makes the test's own directory, mounted at /cli/<dir> in the CLI's container, with the file
  * under its own name and the server's certificate as cert.pem.
  */
-async function commandDir(file: {
+async function cliDir(file: {
   name: string;
   bytes: Uint8Array;
 }): Promise<{ dir: string; inside: string }> {
   const cert = process.env.FIDANT_E2E_SERVER_CERT;
   const shared = process.env.FIDANT_E2E_CLI_DIR;
   if (!cert || !shared) {
-    throw new Error("The stack names no server certificate or command directory.");
+    throw new Error("The stack names no server certificate or CLI directory.");
   }
   const dir = await mkdtemp(join(shared, "run-"));
   await writeFile(join(dir, file.name), file.bytes);
@@ -332,18 +332,18 @@ async function commandDir(file: {
   return { dir, inside: `/cli/${basename(dir)}` };
 }
 
-/** What a run of the `fidant` command printed, once it has ended. */
-export type CommandEnd = { code: number | null; stdout: string; stderr: string };
+/** What a run of the CLI printed, once it has ended. */
+export type CliEnd = { code: number | null; stdout: string; stderr: string };
 
 /**
  * Runs `fidant -y --print-links --origin <origin> [args] <file>` (apps/cli) in cli-a1, at a1's
  * address in site A, with the file under its own name and the server's certificate trusted. `args`
  * are more flags, such as `--relay`, placed after the origin and before the file. `link` resolves
  * with the link it prints on stdout; `exited` once it has ended and its output is complete. `stop`
- * kills it and waits for that: call it from a `finally`, since the command outlives a killed
+ * kills it and waits for that: call it from a `finally`, since the CLI outlives a killed
  * `docker compose exec`, and the container is shared across the run. It is safe to call twice.
  */
-export async function startCommand(
+export async function startCli(
   site: "a1",
   options: {
     origin: string;
@@ -352,16 +352,16 @@ export async function startCommand(
   },
 ): Promise<{
   link: Promise<string>;
-  exited: Promise<CommandEnd>;
-  stop: () => Promise<CommandEnd>;
+  exited: Promise<CliEnd>;
+  stop: () => Promise<CliEnd>;
 }> {
   const service = `cli-${site}`;
-  const { dir, inside } = await commandDir(options.file);
+  const { dir, inside } = await cliDir(options.file);
   const child = spawn(
     "docker",
     [
       ...compose,
-      // CI is cleared: the harness reads stdout itself through a pipe, which the command refuses
+      // CI is cleared: the harness reads stdout itself through a pipe, which the CLI refuses
       // to print into when CI is set (decision 0061).
       ...["exec", "-T", "-e", `NODE_EXTRA_CA_CERTS=${inside}/cert.pem`, "-e", "CI=", service],
       // Writes its PID first, so stop() can kill it inside the container.
@@ -381,7 +381,7 @@ export async function startCommand(
     stderr += data.toString();
   });
   // `close`, not `exit`: stdio can still be open at `exit`, so the last chunk would be missed.
-  const exited = new Promise<CommandEnd>((resolve) => {
+  const exited = new Promise<CliEnd>((resolve) => {
     child.once("close", (code) => resolve({ code, stdout, stderr }));
     child.once("error", (error) => resolve({ code: null, stdout, stderr: `${stderr}${error}` }));
   });
@@ -395,13 +395,13 @@ export async function startCommand(
     void exited.then((ended) =>
       reject(
         new Error(
-          `the command exited with ${ended.code}: ${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`,
+          `the CLI exited with ${ended.code}: ${ended.stdout.replace(/#\S+/g, "#…")}${ended.stderr}`,
         ),
       ),
     );
   });
   link.catch(() => {});
-  let stopping: Promise<CommandEnd> | undefined;
+  let stopping: Promise<CliEnd> | undefined;
   const stop = () => {
     stopping ??= (async () => {
       try {
@@ -424,11 +424,11 @@ export async function startCommand(
 /**
  * Runs `fidant --origin <origin> [--to <name>…] <file>` (apps/cli) in cli-a1 in a pseudo-terminal,
  * with no `-y` and no `--print-links`, so it opens its menu (decision 0041), set up as
- * `startCommand` sets up its run, with TERM=xterm-256color. util-linux script(1) runs inside the
- * container, because where the command runs decides its routes; its stdin is the pipe of
+ * `startCli` sets up its run, with TERM=xterm-256color. util-linux script(1) runs inside the
+ * container, because where the CLI runs decides its routes; its stdin is the pipe of
  * `docker compose exec -T`, which it accepts. `kill` kills script inside the container, since the
- * command outlives a killed `docker compose exec`, and the container is shared across the run:
- * call it from a `finally`. The command's stderr goes to a file in the test's directory, outside
+ * CLI outlives a killed `docker compose exec`, and the container is shared across the run:
+ * call it from a `finally`. The CLI's stderr goes to a file in the test's directory, outside
  * the terminal (`withStderr`), and `exited` gives it; the directory goes once it has been read.
  */
 export async function startMenu(
@@ -440,7 +440,7 @@ export async function startMenu(
   },
 ): Promise<Terminal> {
   const service = `cli-${site}`;
-  const { dir, inside } = await commandDir(options.file);
+  const { dir, inside } = await cliDir(options.file);
   const [program, programArgs] = withStderr(`${inside}/stderr`, "node", [
     ...["apps/cli/src/main.ts", "--origin", options.origin],
     ...(options.to ?? []).flatMap((name) => ["--to", name]),
@@ -450,7 +450,7 @@ export async function startMenu(
     "docker",
     [
       ...compose,
-      // CI is cleared, as for startCommand. util-linux script runs its `-c` line with $SHELL.
+      // CI is cleared, as for startCli. util-linux script runs its `-c` line with $SHELL.
       ...["exec", "-T", "-e", `NODE_EXTRA_CA_CERTS=${inside}/cert.pem`, "-e", "CI="],
       ...["-e", "TERM=xterm-256color", "-e", "SHELL=/bin/sh", service],
       // Writes script's PID first, so kill() can kill it inside the container.
@@ -459,7 +459,7 @@ export async function startMenu(
     ],
     { stdio: ["pipe", "pipe", "pipe"] },
   );
-  // SIGKILL, not SIGTERM, as in startTerminal: script then hangs up the command's terminal.
+  // SIGKILL, not SIGTERM, as in startTerminal: script then hangs up the CLI's terminal.
   // The directory is mounted, so the stderr file the container wrote is read here.
   return driveTerminal(
     child,
@@ -675,7 +675,7 @@ async function startNetworks(): Promise<RunningService> {
   await writeFile(join(relayDir, "tls", "turn.key"), turnCert.key, { mode: 0o600 });
 
   const pagesDir = await mkdtemp(join(tmpdir(), "fidant-e2e-pages-"));
-  // What startCommand hands the `fidant` command in cli-a1: the file and the server's certificate.
+  // What startCli hands the CLI in cli-a1: the file and the server's certificate.
   const cliDir = await mkdtemp(join(tmpdir(), "fidant-e2e-cli-"));
   const playwright = join(e2eDir, "node_modules", "@playwright", "test", "package.json");
   // Every compose command needs these, including `exec` from the test workers, which inherit them.

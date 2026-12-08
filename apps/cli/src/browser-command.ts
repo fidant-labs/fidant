@@ -1,10 +1,10 @@
-// The terminal side of `fidant --browser`: hands one file to Fidant's send page in the
+// The terminal side of `fidant browser`: hands one file to Fidant's send page in the
 // sender's own browser (handoff.ts, decisions 0040, 0042, 0052 and 0085), runs while the page
 // holds it and turns how the handoff ended into an exit code (decision 0057). Ctrl-C ends the
 // process, and with it the server and the page's hold, with 130. When the file had started to go
-// out, which is when the hold opened, and the handoff then ended as dropped or refused, the line
-// also warns that someone else on this computer may have taken part of it (decisions 0078 and
-// 0085).
+// out, which is when the hold opened, and the handoff then ended as dropped, refused, changed or
+// failed, the line also warns that someone else on this computer may have taken part of it
+// (decisions 0078, 0085 and 0095).
 
 import { execFile } from "node:child_process";
 import { open as openFile } from "node:fs/promises";
@@ -79,9 +79,9 @@ export async function runBrowser(options: {
     return fail(`${printable(path)} is not a file`);
   }
   // The page refuses a handed file whose name it can't send, and a handed file has no type.
-  // Refused here, before anything listens, so the command never says it handed it, in the
+  // Refused here, before anything listens, so the CLI never says it handed it, in the
   // page's words, as `fidant <file>` refuses it (file-problem.ts). The name isn't printed:
-  // printable() leaves line and paragraph separators and runs of spaces, which the page refuses.
+  // printable() leaves runs of spaces, which the page refuses.
   const refusal = fileRefusal({ name: basename(path), type: "", size: measured.size });
   if (refusal) {
     await file.close();
@@ -100,7 +100,7 @@ export async function runBrowser(options: {
     // Said in one line, like EADDRINUSE, without a stack trace.
     await file.close().catch(() => {});
     return fail(
-      `could not listen on 127.0.0.1: ${errorReason(error)}; stopped. Run the command again.`,
+      `could not listen on 127.0.0.1: ${errorReason(error)}; stopped. Run the CLI again.`,
     );
   }
   const url = handoffUrl(origin, handoff.port, handoff.token);
@@ -108,7 +108,7 @@ export async function runBrowser(options: {
   const late = new Promise<"late">((resolve) => {
     timer = setTimeout(() => resolve("late"), waitMs);
   });
-  // The command can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
+  // The CLI can't tell whose page took the file (decision 0042), so it doesn't say "your browser".
   const handedLine =
     "Handed the file to the page that asked for it. If your browser doesn't show it, someone else on this computer may have taken it.";
   let saidHanded = false;
@@ -118,7 +118,7 @@ export async function runBrowser(options: {
       out(handedLine);
     }
   };
-  // The page opening the hold is when it took the file: --wait stops counting and the command says
+  // The page opening the hold is when it took the file: --wait stops counting and the CLI says
   // so at once, then runs until the page lets go of the file or another end (decision 0085).
   void handoff.taken.then(() => {
     clearTimeout(timer);
@@ -136,32 +136,34 @@ export async function runBrowser(options: {
   clearTimeout(timer);
   await handoff.close();
   // Whoever opened the hold got the file's name and size, and perhaps some of its ranges, so the
-  // dropped and refused lines say so (decisions 0078 and 0085). The first sentence of each stays as
-  // it was without it. --wait stops counting when the hold opens, so the late line never follows
-  // a started file: whoever opened the hold gets the handed line, which warns already.
+  // dropped, refused, changed and failed lines say so (decisions 0078, 0085 and 0095). The first
+  // sentence of each stays as it was without it. --wait stops counting when the hold opens, so the
+  // late line never follows a started file: whoever opened the hold gets the handed line, which
+  // warns already.
   const started = handoff.fileStarted;
+  const takenPart = started
+    ? " The file had started to go out, so someone else on this computer may have taken part of it."
+    : "";
   switch (end) {
     case "late":
       // --wait ran out with no page taking the file: the timeout code (decision 0057).
       return fail(
-        "no browser took the file in time; stopped. Run the command again, or, in Safari, which can't take it, run fidant without --browser to send it from here.",
+        "no browser took the file in time; stopped. Run the CLI again, or, in Safari, which can't take it, run fidant send <file> to send it from here.",
         EXIT.timeout,
       );
     case "refused":
       return fail(
-        started
-          ? "too many wrong or missing tokens; stopped. The file had started to go out, so someone else on this computer may have taken part of it. Run the command again for a new address."
-          : "too many wrong or missing tokens; stopped. Run the command again for a new address.",
+        `too many wrong or missing tokens; stopped.${takenPart} Run the CLI again for a new address.`,
       );
     case "changed":
       return fail(
-        "the file changed while it was being handed over; stopped. Run the command again once it has stopped changing.",
+        `the file changed while it was being handed over; stopped.${takenPart} Run the CLI again once it has stopped changing.`,
       );
     case "failed":
       return fail(
         handoff.failure?.during === "server"
-          ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped. Run the command again.`
-          : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped. Run the command again.`,
+          ? `the handoff's server on 127.0.0.1 failed: ${handoff.failure.reason}; stopped.${takenPart} Run the CLI again.`
+          : `could not read ${printable(path)} while handing it over: ${handoff.failure?.reason ?? "unknown error"}; stopped.${takenPart} Run the CLI again.`,
       );
     case "dropped":
       // The page drops the handoff when the person picks a file, adds a link or starts a new send,

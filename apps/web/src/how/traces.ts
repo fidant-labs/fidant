@@ -1,5 +1,5 @@
 // The /how/traces explorer: which traces a transfer leaves, for the path the reader picks.
-// The text is in technical.explorer in en.ts and sv.ts; docs/how-fidant-works.md is its source.
+// The text is in traces-en.ts and traces-sv.ts; docs/how-fidant-works.md is its source.
 
 /** The three choices that set a transfer's path. */
 export type Choice = {

@@ -11,11 +11,11 @@ test("barePath and localizedPath map each page to its address in each language",
     ["/about", "/about", "/sv/om"],
     ["/sv/om", "/about", "/sv/om"],
     ["/sv/om/", "/about", "/sv/om"],
-    ["/how", "/how", "/sv/sa-fungerar-det"],
-    ["/sv/sa-fungerar-det", "/how", "/sv/sa-fungerar-det"],
-    ["/how/link", "/how/link", "/sv/sa-fungerar-det/lanken"],
-    ["/sv/sa-fungerar-det/lanken", "/how/link", "/sv/sa-fungerar-det/lanken"],
-    ["/how/traces", "/how/traces", "/sv/sa-fungerar-det/lamnas-kvar"],
+    ["/how", "/how", "/sv/hur"],
+    ["/sv/hur", "/how", "/sv/hur"],
+    ["/how/link", "/how/link", "/sv/hur/lanken"],
+    ["/sv/hur/lanken", "/how/link", "/sv/hur/lanken"],
+    ["/how/traces", "/how/traces", "/sv/hur/spar"],
     ["/apps", "/apps", "/sv/appar"],
     ["/sv/appar", "/apps", "/sv/appar"],
     ["/apps/cli", "/apps/cli", "/sv/appar/cli"],
@@ -42,7 +42,7 @@ test("a path that is no page keeps its address in both languages", () => {
   for (const path of [
     "/sv/security",
     "/sv/how/link",
-    "/sv/sa-fungerar-det/link",
+    "/sv/hur/link",
     "/cli",
     "/sv/cli",
     "/cli/x",
@@ -76,9 +76,9 @@ test("a path that is no page keeps its address in both languages", () => {
 });
 
 test("localizedPath keeps a query and an anchor", () => {
-  assert.equal(localizedPath("/how#relay", "sv"), "/sv/sa-fungerar-det#relay");
-  assert.equal(localizedPath("/how/tech?x=1#y", "sv"), "/sv/sa-fungerar-det/ordlista?x=1#y");
-  assert.equal(localizedPath("/sv/sa-fungerar-det#relay", "en"), "/how#relay");
+  assert.equal(localizedPath("/how#relay", "sv"), "/sv/hur#relay");
+  assert.equal(localizedPath("/how/tech?x=1#y", "sv"), "/sv/hur/ordlista?x=1#y");
+  assert.equal(localizedPath("/sv/hur#relay", "en"), "/how#relay");
   assert.equal(localizedPath("/r/abc#key", "sv"), "/r/abc#key");
 });
 
@@ -105,11 +105,12 @@ test("pathLanguage reads the language from the path", () => {
     ["/sv/om", "sv"],
     ["/sv/security", "sv"],
     ["/r/abc", undefined],
+    ["/s/abc", undefined],
   ] as const) {
     assert.equal(pathLanguage(path), lang, path);
   }
 });
 
-test("the send-a-file page the `fidant` command opens has the Swedish address the protocol names", () => {
+test("the send-a-file page the CLI opens has the Swedish address the protocol names", () => {
   assert.equal(localizedPath(HANDOFF_PAGE, "sv"), HANDOFF_PAGE_SV);
 });

@@ -139,7 +139,7 @@ export async function startServer(
     // The origin, so port 443 drops out of the URL as it does in the browser's.
     const url = new URL(`https://${wrapper?.host ?? "localhost"}:${port}`).origin;
     // The certificate's path, never its key, for a client outside the browsers such as the
-    // `fidant` command, which must trust it to reach the server.
+    // CLI, which must trust it to reach the server.
     return {
       name: "server",
       url,

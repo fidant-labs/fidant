@@ -167,11 +167,11 @@ test("a context without a recorder fails the test", async ({ browser }) => {
 test("each page has its own tab title", async ({ page }) => {
   for (const [path, title] of [
     ["/", "Fidant: private file transfer"],
-    ["/send", "Send a file – Fidant"],
-    ["/send/file", "Send a file – Fidant"],
-    ["/send/secret", "Share a secret – Fidant"],
+    ["/send", "Send a file or secret – Fidant"],
+    ["/send/file", "Send a file or secret – Fidant"],
     ["/privacy", "Privacy – Fidant"],
-    ["/how", "How it works – Fidant"],
+    ["/how", "What Fidant is – Fidant"],
+    ["/how/overview", "How it works – Fidant"],
     ["/r/unknown", "Receive – Fidant"],
   ] as const) {
     await page.goto(path);

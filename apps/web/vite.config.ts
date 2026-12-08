@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { commandFile } from "@fidant/transfer/command-floor";
+import { cliFile } from "@fidant/transfer/cli-floor";
 import tailwindcss from "@tailwindcss/vite";
 import { createServer, defineConfig } from "vite";
 import { writeGeist } from "./scripts/geist.ts";
@@ -8,7 +8,15 @@ import { LANGUAGE_NAMES, localizedPath, pathLanguage, SWEDISH_PATHS } from "./sr
 import { MESSAGES, pageHeadPreview, pageHtml } from "./src/i18n/preview.ts";
 import { buildSignals } from "./src/lib/signaling-list.ts";
 import { E2E_TARGET_KEY, trustedKeys } from "./src/lib/slack-keys.ts";
-import { llmsTxt, pageUrl, sitemap, UNLISTED, usesTechnicalText } from "./src/site-files.ts";
+import {
+  llmsTxt,
+  pageUrl,
+  sitemap,
+  siteParts,
+  technicalParts,
+  UNLISTED,
+  usesTechnicalText,
+} from "./src/site-files.ts";
 
 const signalsFile = process.env.SIGNALS_FILE;
 
@@ -22,8 +30,8 @@ function readSignals(file: string): string {
 
 const signals = buildSignals(signalsFile ? readSignals(signalsFile) : undefined);
 
-// The `fidant` command reads /command.json to learn the oldest version these pages still work with.
-const command = commandFile(
+// The CLI reads /cli.json to learn the oldest version these pages still work with.
+const cliJson = cliFile(
   JSON.parse(readFileSync(new URL("../cli/package.json", import.meta.url), "utf8")).version,
 );
 
@@ -133,12 +141,18 @@ export default defineConfig({
                 ? ["send/SendPage.tsx"]
                 : path.startsWith("/how")
                   ? ["how/HowPage.tsx"]
-                  : path === "/a"
-                    ? ["ask/AskPage.tsx"]
+                  : path === "/request"
+                    ? ["request/RequestPage.tsx"]
                     : [];
               const text = [
                 `i18n/site-${lang}.ts`,
-                ...(usesTechnicalText(path) ? [`i18n/${lang}.ts`] : []),
+                ...siteParts(path).map((part) => `i18n/site-${part}-${lang}.ts`),
+                ...(usesTechnicalText(path)
+                  ? [
+                      `i18n/${lang}.ts`,
+                      ...technicalParts(path).map((part) => `i18n/${part}-${lang}.ts`),
+                    ]
+                  : []),
               ];
               const routeFiles = preload(...route);
               const unlisted = UNLISTED.includes(path);
@@ -184,14 +198,26 @@ export default defineConfig({
                 preload: preload("receive/ReceivePage.tsx"),
               }),
             );
+            // A request link's page, /s/<link ID>: the send page in request mode.
+            emit(
+              `index.submit.${lang}.html`,
+              pageHtml(shell, {
+                lang,
+                title: t.tabTitles.submit,
+                description: t.preview.submitDescription,
+                ogTitle: t.preview.submitTitle,
+                image: "preview.png",
+                preload: preload("send/SendPage.tsx"),
+              }),
+            );
           }
           emit("sitemap.xml", sitemap(sections.flatMap((s) => s.pages.map((p) => p.url))));
           emit("llms.txt", llmsTxt(MESSAGES.en.footer.tagline, sections));
-          // The `fidant` command reads it to open its WebSocket where these pages open theirs.
+          // The CLI reads it to open its WebSocket where these pages open theirs.
           if (signals.file !== undefined) {
             emit("signals.json", signals.file);
           }
-          emit("command.json", command);
+          emit("cli.json", cliJson);
         } finally {
           await server.close();
         }

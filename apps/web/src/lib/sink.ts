@@ -3,21 +3,20 @@
 // - FileSystemSink: where the browser has showSaveFilePicker (Chromium), the
 //   user picks the destination when they click Download and the file streams
 //   straight to disk. A transfer that loses its connection keeps the writable
-//   open for the next attempt (see receive-file.ts). On any other failure, or
+//   open for the next attempt (see @fidant/transfer/receive-file). On any other failure, or
 //   when that kept part is discarded, the writable is aborted and the file the
 //   picker created (empty at that point) is removed where the browser can.
 // - BlobSink: everywhere else. Chunks are collected in memory and folded into
 //   one Blob as they arrive; the page starts its download at the end.
 //
+// - createFolderSinks: where the browser has showDirectoryPicker (Chromium), a
+//   transfer of several files saves each into one folder the user picks, under
+//   a new name ("name (1).ext" when taken), never replacing a file.
+//
 // No Preact here, so tests can run it in Node.
 
-export type Sink = {
-  write(chunk: Uint8Array): Promise<void>;
-  /** Finishes the file. Resolves with the Blob for BlobSink, undefined for FileSystemSink. */
-  close(): Promise<Blob | undefined>;
-  /** Discards everything written so far. Safe to call more than once; after close() the finished file stays. */
-  abort(): Promise<void>;
-};
+import { fit, safeName } from "@fidant/transfer/file-name";
+import type { Sink } from "@fidant/transfer/receive-file";
 
 /** Parts are folded into the Blob every this many bytes, so the part list stays short. */
 export const BLOB_FOLD_BYTES = 16 * 1024 * 1024;
@@ -172,4 +171,97 @@ export function createSink(suggestedName: string): Promise<Sink> {
 /** True if `error` means the user closed the save dialog without choosing. */
 export function isPickerCancel(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
+}
+
+/**
+ * True if `error` means the save dialog may not open now: the click's activation has lapsed, as
+ * after Receive when a bundle's manifest arrives late (decision 0111 point 1). Another click opens it.
+ */
+export function isPickerLapsed(error: unknown): boolean {
+  return (
+    error instanceof DOMException &&
+    (error.name === "SecurityError" || error.name === "NotAllowedError")
+  );
+}
+
+export type FolderHandle = {
+  getFileHandle(name: string, options?: { create?: boolean }): Promise<SaveFileHandle>;
+};
+export type ShowDirectoryPicker = (options?: { mode?: "readwrite" }) => Promise<FolderHandle>;
+
+/** The highest "(n)" tried before the save fails, as in the CLI's save-file.ts. */
+const MAX_SUFFIX = 99;
+
+function folderPicker(): ShowDirectoryPicker | undefined {
+  const picker = (globalThis as { showDirectoryPicker?: ShowDirectoryPicker }).showDirectoryPicker;
+  return typeof picker === "function" ? picker : undefined;
+}
+
+/** True if several received files can be saved into a folder the user picks. */
+export function canPickFolder(): boolean {
+  return folderPicker() !== undefined;
+}
+
+/**
+ * Makes one sink per name, each a new file in the folder the user picks. Like
+ * createSink, call it first thing in the click handler: the picker is called
+ * synchronously. Cancel and a lapsed activation reject as isPickerCancel and
+ * isPickerLapsed tell. If a file can't be made, the ones made already are removed.
+ */
+export function createFolderSinks(names: readonly string[]): Promise<Sink[]> {
+  const picker = folderPicker();
+  if (!picker) {
+    return Promise.reject(new Error("no folder picker"));
+  }
+  let folder: Promise<FolderHandle>;
+  try {
+    folder = picker.call(globalThis, { mode: "readwrite" });
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  return folder.then(async (dir) => {
+    const sinks: FileSystemSink[] = [];
+    try {
+      for (const name of names) {
+        const handle = await claim(dir, name);
+        let writable: SaveWritable;
+        try {
+          writable = await handle.createWritable();
+        } catch (error) {
+          await handle.remove?.().catch(() => {});
+          throw error;
+        }
+        sinks.push(new FileSystemSink(writable, handle));
+      }
+    } catch (error) {
+      await Promise.all(sinks.map((sink) => sink.abort()));
+      throw error;
+    }
+    return sinks;
+  });
+}
+
+/**
+ * Creates the first free name of safeName(name), "name (1).ext" .. "(99)". A
+ * file made earlier in the same call exists by now, so two equal names don't collide.
+ */
+// ponytail: check then create, not atomic; the API has no exclusive create.
+async function claim(dir: FolderHandle, name: string): Promise<SaveFileHandle> {
+  const safe = safeName(name);
+  for (let n = 0; n <= MAX_SUFFIX; n++) {
+    const candidate = n === 0 ? safe : fit(safe, ` (${n})`);
+    try {
+      await dir.getFileHandle(candidate);
+      continue; // a file of that name
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "TypeMismatchError") {
+        continue; // a folder of that name
+      }
+      if (!(error instanceof DOMException && error.name === "NotFoundError")) {
+        throw error;
+      }
+    }
+    return dir.getFileHandle(candidate, { create: true });
+  }
+  throw new Error(`no free file name after (${MAX_SUFFIX})`);
 }

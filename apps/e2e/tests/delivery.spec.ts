@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import type { Locator, Page } from "@playwright/test";
 import {
   allowRelay,
@@ -7,26 +8,31 @@ import {
   canaryKey,
   choose,
   chooseFile,
+  continueToLinks,
   delivered,
   expect,
   expectStepAtTop,
+  fakeFolderPicker,
   test as harness,
   makeName,
   openTraces,
   recipientRow,
 } from "../src/fixtures.ts";
-import { base32Token } from "../src/leaks/canary.ts";
+import { base32Token, type CanaryFile } from "../src/leaks/canary.ts";
 import {
   addRecipient,
   addressFor,
+  bundleHash,
   type Demo,
   download,
+  FILE_OFFER,
   MiB,
   makeFile,
   messages,
   openSender,
   receive,
   sha256Hex,
+  takeButton,
   test,
 } from "../src/transfer.ts";
 
@@ -142,7 +148,7 @@ test("delivers a file to two recipients with a verified checksum", async ({
     }
     await expect(scope.getByRole("link", { name: /More about how it works/ })).toHaveAttribute(
       "href",
-      "/how#direct",
+      "/how/direct",
     );
   }
   // The receive page hides nothing behind a disclosure.
@@ -197,7 +203,7 @@ for (const size of [0, 48 * 1024 - 1, 48 * 1024, 48 * 1024 + 1]) {
   });
 }
 
-test("Send a new file or secret clears both modes, keeps the name, and a new file delivers", async ({
+test("Send a new file or secret clears the page, keeps the name, and a new file delivers", async ({
   demo,
   leaks,
   canary,
@@ -221,16 +227,7 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     }),
   );
   const hosts = async () => await messages(observed, "sender", "host");
-  // A secret drafted in the other mode, which the new send clears too.
-  const toggle = sender.getByRole("navigation", { name: "What to send" }).filter({ visible: true });
-  const draft = base32Token(canary.fork("draft secret"), 40);
-  leaks.watchContent("draft secret", draft);
-  await toggle.getByRole("link", { name: "Secret" }).click();
-  await sender.getByLabel("Your secret").fill(draft);
-  // The app moves focus to the heading after the page shows; wait for it, so it takes no focus later.
-  const fileHeading = sender.getByRole("heading", { name: "Send a file", level: 1 });
-  await toggle.getByRole("link", { name: "File" }).click();
-  await expect(fileHeading).toBeFocused();
+  const addSecret = sender.getByRole("button", { name: "Add secret" });
   await expect(sender.getByText(first.name, { exact: true })).toBeVisible();
   const anna = makeName(leaks, canary, "Anna");
   const firstLink = await addRecipient(leaks, sender, anna);
@@ -245,9 +242,9 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   // Step 2's Continue leads to the links until the sender has reached them and one of them moves.
   const toLinks = recipients.getByRole("button", { name: "Continue" });
   await expect(toLinks).toBeEnabled();
-  // On its way, so the toggle can't switch to a secret until the lock ends below, and the header's
-  // Send shows a live dot.
-  await expect(toggle.getByRole("button", { name: "Secret" })).toBeDisabled();
+  // On its way, so the file can't be swapped for a secret until the new send below, and the
+  // header's Send shows a live dot.
+  await expect(addSecret).toBeDisabled();
   const liveDot = sender
     .locator("header nav")
     .getByRole("link", { name: "Send", exact: true })
@@ -260,10 +257,10 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   await recipient.goto(firstLink);
   await download(recipient, first);
   await expect(delivered(sender, anna)).toBeAttached();
-  // Every link has delivered: nothing is on its way, so the live dot goes, but the one-send-at-a-time
-  // lock holds until the send is cleared.
+  // Every link has delivered: nothing is on its way, so the live dot goes, but the file stays
+  // locked until the send is cleared.
   await expect(liveDot).toHaveCount(0);
-  await expect(toggle.getByRole("button", { name: "Secret" })).toBeDisabled();
+  await expect(addSecret).toBeDisabled();
   // Step 3 is still below the fold, so Continue still leads there.
   await expect(toLinks).toBeEnabled();
   // Paging down from Continue until step 3 reaches the top turns Continue off under the focus,
@@ -278,7 +275,9 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     sender.locator("[data-status]", { hasText: `Delivered through ${anna}'s link` }),
   ).toBeFocused();
   // Reaching step 3 closes the gap below step 2.
-  await expect.poll(() => step2Fills(recipients, links)).toBe(false);
+  // Step 2 drops its min-height, so nothing but its own content holds step 3 below the fold. Its
+  // height isn't compared with the window: its content alone can be as tall as the window.
+  await expect(recipients).toHaveCSS("min-height", "0px");
   // Choices the new send puts back: the relay, ticked here, goes to the server at once.
   await allowRelay(sender);
   await expect.poll(async () => (await hosts()).at(-1)?.turn).toBe(true);
@@ -316,16 +315,16 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     await sender.setViewportSize(size);
   }
 
-  // Every frame from the click on, until the old send is gone: none may show it next to a toggle
-  // that is already on. A frame callback sees the page as that frame paints it.
+  // Every frame from the click on, until the old send is gone: none may show it next to an Add
+  // secret that is already on. A frame callback sees the page as that frame paints it.
   type Frames = { seen: boolean; done: boolean };
   await sender.evaluate((name) => {
     const frames: Frames = { seen: false, done: false };
     (window as unknown as { newSendFrames: Frames }).newSendFrames = frames;
     const sample = () => {
-      const on = [...document.querySelectorAll('nav[aria-label="What to send"]')].some(
-        (nav) => nav.checkVisibility() && nav.querySelector("a") !== null,
-      );
+      const button = document.getElementById("add-secret");
+      const on =
+        button instanceof HTMLButtonElement && !button.disabled && button.checkVisibility();
       // biome-ignore lint/performance/useDomNodeTextContent: only text the frame renders counts, not text on a hidden page.
       const shown = document.body.innerText.includes(name);
       frames.seen ||= on && shown;
@@ -338,25 +337,25 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
     requestAnimationFrame(sample);
   }, first.name);
   await again.click();
-  await expect(sender.getByLabel("Choose a file")).toBeFocused();
+  await expect(sender.getByLabel("Add file")).toBeFocused();
   const frames = () =>
     sender.evaluate(() => (window as unknown as { newSendFrames: Frames }).newSendFrames);
   await expect.poll(async () => (await frames()).done).toBe(true);
   expect((await frames()).seen).toBe(false);
-  // Cleared, so the lock ends and the toggle leads to a secret again.
-  await expect(toggle.getByRole("link", { name: "Secret" })).toBeVisible();
+  // Cleared, so a secret can be added again.
+  await expect(addSecret).toBeVisible();
   await expect(sender.getByText(first.name)).toHaveCount(0);
   await expect(links).toHaveCount(0);
   await expect(sender.locator("#from")).toHaveValue(from);
   await expect(sender.locator("#from")).toBeEnabled();
   await expect(recipientRow(sender, anna)).toHaveCount(0);
   await expect(liveDot).toHaveCount(0);
-  // The secret page is empty too, and going there and back keeps this page as it is.
-  await toggle.getByRole("link", { name: "Secret" }).click();
+  // Add secret opens an empty box and focuses it; its Remove takes it away again.
+  await addSecret.click();
+  await expect(sender.getByLabel("Your secret")).toBeFocused();
   await expect(sender.getByLabel("Your secret")).toHaveValue("");
-  await toggle.getByRole("link", { name: "File" }).click();
-  await expect(fileHeading).toBeFocused();
-  await expect(sender.getByText(first.name)).toHaveCount(0);
+  await sender.getByRole("button", { name: "Remove secret" }).click();
+  await expect(sender.getByLabel("Your secret")).toHaveCount(0);
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
@@ -369,6 +368,9 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
   }
   await expect(address).toHaveCount(0);
   await expect(sender.locator("#allow-relay")).not.toBeChecked();
+  // Taller than step 2's own content, which the request form made nearly as tall as the default
+  // window, so the gap below it that the wheel closes below is more than the test's 100 px.
+  await sender.setViewportSize({ width: 1280, height: 900 });
   const hostsBefore = (await hosts()).length;
   const bo = makeName(leaks, canary, "Bo");
   const secondLink = await addRecipient(leaks, sender, bo);
@@ -424,12 +426,34 @@ test("Send a new file or secret clears both modes, keeps the name, and a new fil
 
 test("refuses used, unknown and malformed links", async ({ demo, leaks, canary, baseURL }) => {
   const file = makeFile(leaks, canary, 100_001);
-  const sender = await openSender(demo, file);
+  // Records the sender's notifications, with the page out of focus so it sends them.
+  const sender = await openSender(demo, file, "", (page) =>
+    page.addInitScript(() => {
+      const titles: string[] = [];
+      Object.assign(window, {
+        titles,
+        Notification: class {
+          static permission = "granted";
+          constructor(title: string) {
+            titles.push(title);
+          }
+          close() {}
+        },
+      });
+      document.hasFocus = () => false;
+    }),
+  );
   const name = makeName(leaks, canary, "Anna");
   const link = await addRecipient(leaks, sender, name);
 
+  // A language switch while the link is hosted reaches the delivery notification.
+  await choose(sender, "Language", "Svenska");
   const first = await receive(demo, "recipient", link, file, "100 KB");
   expect(sha256Hex(first.bytes)).toBe(sha256Hex(file.bytes));
+  await expect
+    .poll(() => sender.evaluate(() => (window as unknown as { titles: string[] }).titles))
+    .toEqual(["Allt levererat"]);
+  await choose(sender, "Språk", "English");
   await expect(delivered(sender, name)).toBeAttached();
   await first.page.context().close();
 
@@ -577,7 +601,7 @@ test("the sender's name must fit with the file name, and stray drops are ignored
 
   const recipient = await demo.open("recipient");
   await recipient.goto(link);
-  await expect(recipient.getByRole("heading", { name: "You've been sent a file" })).toBeVisible();
+  await expect(recipient.getByRole("heading", { name: FILE_OFFER })).toBeVisible();
   await expect(recipient.getByText(`From ${from}`, { exact: true })).toBeVisible();
 });
 
@@ -593,7 +617,7 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
 
   const recipient = await demo.open("recipient");
   await recipient.goto(link);
-  const download = recipient.getByRole("button", { name: "Download" });
+  const download = takeButton(recipient);
   await expect(download).toBeVisible();
   const card = recipientRow(sender, name);
   const opened = card.getByText(`${name}'s link has been opened`);
@@ -608,8 +632,10 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
     await expect(scope.getByText("Direct connection", { exact: true })).toBeVisible();
     const back = page.url();
     await scope.getByRole("link", { name: "More about how it works" }).click();
-    await expect(page).toHaveURL(/\/how#direct$/);
-    await expect(page.locator("#direct h2")).toBeVisible();
+    await expect(page).toHaveURL(/\/how\/direct$/);
+    await expect(page.locator("main:not([hidden] *) h1").first()).toHaveText(
+      "The file goes straight to them, locked",
+    );
     await page.goBack();
     await expect(page).toHaveURL(back);
   }
@@ -627,4 +653,123 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   const bytes = await readFile(await (await downloading).path());
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(sender, name)).toBeAttached();
+});
+
+test("sends two files and a secret on one link, to memory and into a picked folder", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  // Over a chunk, so the first file spans CHUNKs, and a small one.
+  const files = [
+    leaks.watch(canaryFile(canary.fork("first file"), { size: 48 * 1024 + 1 })),
+    leaks.watch(canaryFile(canary.fork("second file"), { size: 321 })),
+  ];
+  const [a, b] = files as [CanaryFile, CanaryFile];
+  const extra = leaks.watch(canaryFile(canary.fork("removed file"), { size: 7 }));
+  const random = canary.fork("text");
+  const text = `${base32Token(random, 40)}\n${base32Token(random, 40)} åäö €`;
+  leaks.watchContent("text", text);
+  const upload = (file: CanaryFile) => ({
+    name: file.name,
+    mimeType: file.mime,
+    buffer: Buffer.from(file.bytes),
+  });
+
+  const sender = await demo.open("sender");
+  await sender.goto("/send");
+  const addFile = sender.getByLabel("Add file");
+  const listed = sender.locator("#files > li");
+  // A pick of 11 files is refused whole.
+  await addFile.setInputFiles(
+    Array.from({ length: 11 }, (_, i) => ({
+      name: `${i}.bin`,
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from([i]),
+    })),
+  );
+  await expect(
+    sender.getByText(
+      "One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some.",
+    ),
+  ).toBeVisible();
+  await expect(listed).toHaveCount(0);
+  // Two at once, then one more, which goes again.
+  await addFile.setInputFiles([upload(a), upload(b)]);
+  await addFile.setInputFiles(upload(extra));
+  await expect(listed).toHaveCount(3);
+  await sender.getByRole("button", { name: `Remove ${extra.name}` }).click();
+  await expect(listed).toHaveCount(2);
+  await expect(listed.nth(0)).toContainText(a.name);
+  await expect(listed.nth(1)).toContainText(b.name);
+  await sender.getByRole("button", { name: "Add secret" }).click();
+  await sender.getByLabel("Your secret").fill(text);
+  const hash = await bundleHash([
+    a,
+    b,
+    { name: TEXT_NAME, mime: TEXT_TYPE, bytes: Buffer.from(text) },
+  ]);
+  await expect(await openTraces(sender)).toContainText(hash);
+  await sender.getByRole("button", { name: "Close" }).click();
+  await continueToLinks(sender);
+  const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Erik")];
+  const [toMemory, toFolder] = [
+    await addRecipient(leaks, sender, names[0] ?? ""),
+    await addRecipient(leaks, sender, names[1] ?? ""),
+  ];
+  // The items are fixed once a link is made.
+  await expect(sender.getByRole("button", { name: /^Remove (secret|fidant-)/ })).toHaveCount(0);
+
+  // Without a folder picker, every item goes to memory: each file with its own Download.
+  const memory = await demo.open("recipient");
+  await memory.goto(toMemory);
+  await takeButton(memory).click();
+  await expect(memory.getByText("We checked it: this is exactly what was sent.")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(memory.getByText(hash)).toBeVisible();
+  const downloads = memory.getByRole("link", { name: "Download", exact: true });
+  await expect(downloads).toHaveCount(2);
+  for (const [i, file] of files.entries()) {
+    const saving = memory.waitForEvent("download");
+    await downloads.nth(i).click();
+    const saved = await saving;
+    expect(saved.suggestedFilename().normalize()).toBe(file.name);
+    expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
+  }
+  const shown = memory.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
+  await expect(memory.getByRole("button", { name: "Copy" })).toBeVisible();
+
+  // With one, both files go into the picked folder, beside a file of the first one's name.
+  const folder = await demo.open("folder");
+  await folder.context().addInitScript(fakeFolderPicker);
+  await folder.goto(toFolder);
+  await folder.evaluate((taken) => {
+    const { folder } = globalThis as { folder?: Record<string, number[]> };
+    if (folder) {
+      folder[taken] = [];
+    }
+  }, a.name);
+  await takeButton(folder).click();
+  await expect(folder.getByText("Saved in the folder you chose")).toHaveCount(2, {
+    timeout: 60_000,
+  });
+  const written = await folder.evaluate(
+    () => (globalThis as { folder?: Record<string, number[]> }).folder ?? {},
+  );
+  const hex = Object.entries(written).map(([name, bytes]) => [
+    name,
+    Buffer.from(bytes).toString("hex"),
+  ]);
+  expect(Object.fromEntries(hex)).toEqual({
+    [a.name]: "",
+    [a.name.replace(/(\.[^.]+)$/, " (1)$1")]: Buffer.from(a.bytes).toString("hex"),
+    [b.name]: Buffer.from(b.bytes).toString("hex"),
+  });
+  const inFolder = folder.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => inFolder.evaluate((el) => el.textContent)).toBe(text);
+  for (const name of names) {
+    await expect(delivered(sender, name)).toBeAttached();
+  }
 });

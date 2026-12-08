@@ -1,24 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { HANDOFF_PAGE } from "@fidant/protocol";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { buttonVariants } from "#components/ui/button";
-import type { AskPage } from "./ask/AskPage.tsx";
 import { CliPage } from "./cli/CliPage.tsx";
 import type { HowPage } from "./how/HowPage.tsx";
-import { howStep } from "./how/step-list.ts";
+import { DETAILS, DOC_PAGE, howStep } from "./how/step-list.ts";
 import { useI18n } from "./i18n/I18n.tsx";
 import { barePath, type Lang, localizedPath } from "./i18n/language.ts";
 import type { Messages } from "./i18n/site-en.ts";
-import { loadTechnical } from "./i18n/texts.ts";
+import { loadSiteParts, loadTechnical, technicalText } from "./i18n/texts.ts";
 import { InfoPage } from "./info/InfoPage.tsx";
 import { LandingPage } from "./landing/LandingPage.tsx";
-import { chatMarker } from "./lib/chat.ts";
+import { sendFragment } from "./lib/chat.ts";
 import { faviconHref, overallStatus, type TransferStatus } from "./lib/favicon.ts";
-import {
-  heldStatus,
-  type SendMode,
-  type SendReport,
-  sendLock,
-  sendRoute,
-} from "./lib/send-lock.ts";
+import { heldStatus, type SendReport } from "./lib/send-lock.ts";
 import {
   builtTargetKeys,
   POSTS_PER_TARGET,
@@ -29,13 +23,13 @@ import {
 } from "./lib/slack-target.ts";
 import { PrivacyPage } from "./privacy/PrivacyPage.tsx";
 import type { ReceivePage, ReceivePreview } from "./receive/ReceivePage.tsx";
+import type { RequestPage, RequestPreview } from "./request/RequestPage.tsx";
 import type { ChatPost } from "./send/RecipientList.tsx";
 import type { SendPage, SendPreview } from "./send/SendPage.tsx";
-import { pageUrl } from "./site-files.ts";
+import { pageUrl, siteParts, technicalParts } from "./site-files.ts";
 import { SlackPage } from "./slack/SlackPage.tsx";
 import { applyTheme, type Theme } from "./theme.ts";
 import {
-  FILE_HREF,
   Footer,
   Header,
   Link,
@@ -45,8 +39,6 @@ import {
   Page,
   Problem,
   type Route,
-  redirectLinks,
-  SECRET_HREF,
 } from "./ui.tsx";
 
 function InsecurePage() {
@@ -81,18 +73,14 @@ const NAMED: ReadonlyArray<Route> = [
   "terms",
   "security",
   "apps",
+  "request",
 ];
 
 /** The route of a page's English path, as barePath returns it. */
 export function routeOf(path: string): Route {
-  if (/^\/send\/secret\/?$/.test(path)) {
-    return "secret";
-  }
-  if (/^\/send\/file\/?$/.test(path)) {
+  // HANDOFF_PAGE, which released CLIs' `fidant browser` opens, shows the send page (0110 point 2).
+  if (path === HANDOFF_PAGE || path === `${HANDOFF_PAGE}/`) {
     return "send";
-  }
-  if (/^\/a\/?$/.test(path)) {
-    return "ask";
   }
   if (/^\/apps\/cli\/?$/.test(path)) {
     return "cli";
@@ -110,61 +98,118 @@ export function routeOf(path: string): Route {
   if (named) {
     return named;
   }
-  if (howStep(path)) {
+  if (howStep(path) || DOC_PAGE.test(path)) {
     return "how";
   }
   if (path.startsWith("/r/")) {
     return "receive";
   }
+  if (path.startsWith("/s/")) {
+    return "submit";
+  }
   return path === "/" ? "landing" : "notFound";
 }
 
-export function pageTitle(t: Messages, path: string): string {
-  const step = howStep(path);
-  return step ? `${t.how.sections[step.id].heading} – Fidant` : t.tabTitles[routeOf(path)];
+/** The title and lede of a docs page under /how that is no step, or undefined. Reads the technical text, so only for a /how path, once loadRoute has loaded it. */
+function docPage(path: string, lang: Lang): { title: string; lede: string } | undefined {
+  const page = /^\/how\/?$/.test(path) ? "intro" : DOC_PAGE.exec(path)?.[1];
+  if (!page) {
+    return undefined;
+  }
+  const how = technicalText(lang).how;
+  if (page === "intro") {
+    return how.intro;
+  }
+  if (page === "overview") {
+    return how;
+  }
+  const detail = DETAILS.find(({ slug }) => slug === page);
+  if (detail) {
+    return how.detailPages[detail.slug];
+  }
+  return page === "send" || page === "request"
+    ? how[page]
+    : page === "slack" || page === "cli"
+      ? how.docs[page]
+      : undefined;
 }
 
-export function pageDescription(t: Messages, path: string): string {
+export function pageTitle(t: Messages, path: string, lang: Lang): string {
+  const doc = docPage(path, lang);
+  if (doc) {
+    return `${doc.title} – Fidant`;
+  }
+  const step = howStep(path);
+  return step
+    ? `${technicalText(lang).how.sections[step.id].heading} – Fidant`
+    : t.tabTitles[routeOf(path)];
+}
+
+export function pageDescription(t: Messages, path: string, lang: Lang): string {
+  const doc = docPage(path, lang);
+  if (doc) {
+    return doc.lede;
+  }
   const step = howStep(path);
   if (step) {
-    return t.how.sections[step.id].body[0] ?? t.how.lede;
+    const how = technicalText(lang).how;
+    return how.sections[step.id].body[0] ?? how.lede;
   }
   const route = routeOf(path);
   if (route === "receive") {
     return t.preview.receiveDescription;
   }
-  return route === "notFound" ? t.notFound.body : t[route].lede;
+  if (route === "submit") {
+    return t.preview.submitDescription;
+  }
+  if (route === "notFound") {
+    return t.notFound.body;
+  }
+  return route === "how" ? technicalText(lang).how.lede : t[route].lede;
 }
 
 /** The pages whose code is not in the main script, once loadRoute has loaded it. */
 const pages: {
   send?: typeof SendPage;
   receive?: typeof ReceivePage;
-  ask?: typeof AskPage;
+  request?: typeof RequestPage;
   how?: typeof HowPage;
 } = {};
 
-/** Loads the code of a route's page, if the main script doesn't hold it, and on /how and /apps/cli the technical text. Both send modes share it. */
-export async function loadRoute(route: Route, lang: Lang): Promise<void> {
-  if (route === "send" || route === "secret") {
+/** Loads the code of a route's page, if the main script doesn't hold it, and its text that not every page loads. Without a path, all of that text. */
+export async function loadRoute(route: Route, lang: Lang, path = ""): Promise<void> {
+  // The transfer pages' and the info pages' text come only with them (siteParts).
+  await Promise.all([
+    loadSiteParts(lang, path === "" ? undefined : siteParts(path)),
+    loadCode(route, lang, path),
+  ]);
+}
+
+/** Loads the code of a route's page, if the main script doesn't hold it, and on /how the technical text. The send page and the submit page share it. */
+async function loadCode(route: Route, lang: Lang, path: string): Promise<void> {
+  if (route === "send" || route === "submit") {
     pages.send ??= (await import("./send/SendPage.tsx")).SendPage;
   } else if (route === "receive") {
     pages.receive ??= (await import("./receive/ReceivePage.tsx")).ReceivePage;
-  } else if (route === "ask") {
-    pages.ask ??= (await import("./ask/AskPage.tsx")).AskPage;
+  } else if (route === "request") {
+    pages.request ??= (await import("./request/RequestPage.tsx")).RequestPage;
   } else if (route === "how") {
-    const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang)]);
+    // The CLI's, the explorer's, the glossary's and the protection table's text come only with their own page. Without a path, with all.
+    const parts = path === "" ? undefined : technicalParts(path);
+    const [how] = await Promise.all([import("./how/HowPage.tsx"), loadTechnical(lang, parts)]);
     pages.how ??= how.HowPage;
-  } else if (route === "cli") {
-    await loadTechnical(lang);
   }
 }
 
 type Place = { path: string; hash: string };
 
+/** The submit page never clears for a new send: its request link is used once. */
+const NO_NEW_SEND = { count: 0, opens: false };
+const noNewSend = () => {};
+
 /**
- * Navigation never reloads a page that holds a transfer (see `navigate`). The send, secret,
- * receive and ask pages hold a transfer only in memory, so once opened they stay mounted, hidden
+ * Navigation never reloads a page that holds a transfer (see `navigate`). The send, receive,
+ * submit and request pages hold a transfer only in memory, so once opened they stay mounted, hidden
  * while another page shows.
  */
 export function App({
@@ -181,28 +226,28 @@ export function App({
   /** The state each transfer page is put in. Only the dev panel (src/dev) passes it. */
   preview?: {
     send?: SendPreview;
-    secret?: SendPreview;
     receive?: ReceivePreview;
-    ask?: ReceivePreview;
-    /** The send mode whose state was picked last: it shows even while the other mode holds a send. */
-    pinned?: SendMode | undefined;
+    request?: RequestPreview;
+    submit?: SendPreview;
   };
 }) {
   const { t, lang } = useI18n();
   // The path, not just the route, so moving between /how steps renders the new step. On /how pages
-  // the fragment too, so a link to an entry on the same page scrolls to it; elsewhere the fragment
-  // can be a decryption key, so it stays out.
+  // the fragment too, so a link to an entry on the same page scrolls to it; on the send page only
+  // `#secret`, which opens the secret box (0110); elsewhere the fragment can be a decryption key,
+  // so it stays out.
   // A new object on every navigation, so following a link to the anchor already in the address
   // still scrolls to it.
   const where = (): Place => {
-    let path = barePath(location.pathname);
-    const mode = new URLSearchParams(location.search).get("mode");
-    if (routeOf(path) === "send" && mode !== null) {
-      // The send page's old addresses named the mode in the query.
-      path = mode === "secret" ? SECRET_HREF : FILE_HREF;
-      history.replaceState(history.state, "", localizedPath(path, lang) + location.hash);
-    }
-    return { path, hash: routeOf(path) === "how" ? location.hash : "" };
+    const path = barePath(location.pathname);
+    const route = routeOf(path);
+    const hash =
+      route === "how"
+        ? location.hash
+        : route === "send" && sendFragment(location.hash).item === "secret"
+          ? "#secret"
+          : "";
+    return { path, hash };
   };
   const [place, setPlace] = useState<Place>(() =>
     prerender === undefined ? where() : { path: prerender, hash: "" },
@@ -210,11 +255,9 @@ export function App({
   // Read once at load, apart from `where`, which keeps fragments out: it holds after the address drops it.
   const [chat] = useState(() => {
     const loaded = routeOf(place.path);
-    return prerender === undefined && (loaded === "send" || loaded === "secret")
-      ? chatMarker(location.hash)
-      : "";
+    return prerender === undefined && loaded === "send" ? sendFragment(location.hash).chat : "";
   });
-  // Both modes share one target and its five posts (decision 0032).
+  // One target and its five posts (decision 0032).
   const [target, setTarget] = useState<SlackTarget | undefined>(undefined);
   const [posts, setPosts] = useState(0);
   const postsSent = useRef(0);
@@ -257,98 +300,49 @@ export function App({
   // Counts moves, so a load that finishes after a later move doesn't override it.
   const pops = useRef(0);
   const shown = useRef("");
-  // Each send page is the only writer of its report (lib/send-lock.ts): App never sets a status.
+  // The send page is the only writer of its report (lib/send-lock.ts): App never sets a status.
   const [sendReport, setSendReport] = useState<SendReport>({ status: "idle", newSend: 0 });
-  const [secretReport, setSecretReport] = useState<SendReport>({ status: "idle", newSend: 0 });
   const [receiveStatus, setReceiveStatus] = useState<TransferStatus>("idle");
-  // "active" from the moment the ask page holds a request until its file has arrived: closing the tab loses the request.
-  const [askStatus, setAskStatus] = useState<TransferStatus>("idle");
-  // "Send a new file or secret": `count` is bumped each time, so each send page clears itself and a
-  // report from before it reads as idle. `opens` is the mode it opens and `at` the place it opens
-  // it on; any later navigation makes a new place, so that page no longer counts as opened by it.
-  const [newSend, setNewSend] = useState<{
-    count: number;
-    opens: SendMode;
-    at: Place | undefined;
-  }>({ count: 0, opens: "send", at: undefined });
+  // "active" from the moment the request page holds a request until its file has arrived: closing the tab loses the request.
+  const [requestStatus, setRequestStatus] = useState<TransferStatus>("idle");
+  // The submit page (a request link's /s/ page): the request's form says what it takes (decision 0107).
+  const [submitStatus, setSubmitStatus] = useState<TransferStatus>("idle");
+  const onSubmitStatus = useCallback((report: SendReport) => setSubmitStatus(report.status), []);
+  // "Send a new file or secret": `count` is bumped each time, so the send page clears itself and a
+  // report from before it reads as idle. `at` is the place it opens the page on; any later
+  // navigation makes a new place, so the page no longer counts as opened by it.
+  const [newSend, setNewSend] = useState<{ count: number; at: Place | undefined }>({
+    count: 0,
+    at: undefined,
+  });
   const sendStatus = heldStatus(sendReport, newSend.count);
-  const secretStatus = heldStatus(secretReport, newSend.count);
   const sendOpen = sendStatus === "active";
-  const secretOpen = secretStatus === "active";
   const receiveOpen = receiveStatus === "active";
-  const askOpen = askStatus === "active";
-  // One send at a time (lib/send-lock.ts): computed here once, for the address, the header and both
-  // pages. It holds until a finished send is cleared; the header's live dot shows only while one is on
-  // its way.
-  const lock = sendLock({ send: sendStatus, secret: secretStatus });
-  /** The path an English path shows under the lock. */
-  const locked = (to: string) => {
-    const shown = routeOf(to);
-    if (shown !== "send" && shown !== "secret") {
-      return to;
-    }
-    const routed = sendRoute(shown, lock, preview?.pinned);
-    return routed === shown ? to : routed === "send" ? FILE_HREF : SECRET_HREF;
-  };
-  const path = locked(place.path);
+  const requestOpen = requestStatus === "active";
+  const submitOpen = submitStatus === "active";
+  const path = place.path;
   const route = routeOf(path);
-  // How many times the lock has led to the send it holds, from a link or from Back and Forward, so
-  // each time is announced, not just the first.
-  const [rerouted, setRerouted] = useState(0);
-  // A lock that ends starts the count over, so the next send announces nothing until it redirects.
-  useEffect(() => {
-    if (lock === undefined) {
-      setRerouted(0);
-    }
-  }, [lock]);
-  // A link into the mode that isn't open leads to the open one before its history entry is made,
-  // so following it from that page adds no second entry for the same page.
-  useLayoutEffect(() => {
-    redirectLinks((href) => {
-      const target = new URL(href, location.href);
-      const bare = barePath(target.pathname);
-      const to = locked(bare);
-      if (to === bare) {
-        return href;
-      }
-      setRerouted((n) => n + 1);
-      return route === routeOf(to) ? location.href : localizedPath(to, lang) + chat;
-    });
-    return () => redirectLinks((href) => href);
-  }, [lock, route, lang, preview?.pinned]);
-  // Before paint, so the address never shows the mode that didn't open.
-  useLayoutEffect(() => {
-    if (path !== place.path) {
-      history.replaceState(history.state, "", localizedPath(path, lang) + chat);
-      pops.current++;
-      setPlace(where());
-      setRerouted((n) => n + 1);
-    }
-  }, [path, place]);
-  // Offered once every link of the held send has delivered: clears both send pages and opens file
-  // mode. Bumping the count makes both pages' reports read as idle, so the lock ends in the same
-  // render that shows the file page.
+  // Offered once every link of the send has delivered: clears the send page and opens it.
   const startNewSend = () => {
-    if (sendStatus === "active" || secretStatus === "active") {
+    if (sendStatus === "active") {
       return;
     }
     let at = place;
     if (route !== "send") {
-      // Past navigate(): its link rule still holds the lock that this render ends.
-      history.pushState(null, "", localizedPath(FILE_HREF, lang) + chat);
+      history.pushState(null, "", localizedPath("/send", lang) + chat);
       at = where();
       pops.current++;
       setPlace(at);
     }
-    setNewSend((last) => ({ count: last.count + 1, opens: "send", at }));
+    setNewSend((last) => ({ count: last.count + 1, at }));
   };
-  // Without Web Crypto the send, secret, receive and ask pages show only the secure-connection screen.
+  // Without Web Crypto the send, receive, submit and request pages show only the secure-connection screen.
   const holdsTransfer =
-    route === "send" || route === "secret" || route === "receive" || route === "ask";
+    route === "send" || route === "receive" || route === "submit" || route === "request";
   const insecureShown = !secure && holdsTransfer;
   const icon = insecureShown
     ? "insecure"
-    : overallStatus([sendStatus, secretStatus, receiveStatus, askStatus]);
+    : overallStatus([sendStatus, receiveStatus, submitStatus, requestStatus]);
   useEffect(() => {
     document
       .querySelector('link[rel="icon"][type="image/svg+xml"]')
@@ -356,15 +350,17 @@ export function App({
   }, [icon, theme]);
   // Holds the key, so it stays out of the DOM: the link back shows only the path.
   const receiveUrl = useRef("");
+  // The request link's path and key, for the submit page, which parses it in its own chunk.
+  const submitUrl = useRef("");
   const away =
     sendOpen && route !== "send"
       ? "send"
-      : secretOpen && route !== "secret"
-        ? "secret"
-        : receiveOpen && route !== "receive"
-          ? "receive"
-          : askOpen && route !== "ask"
-            ? "ask"
+      : receiveOpen && route !== "receive"
+        ? "receive"
+        : submitOpen && route !== "submit"
+          ? "submit"
+          : requestOpen && route !== "request"
+            ? "request"
             : undefined;
   // Passive, so it runs after SendPage strips the handoff token from the address.
   useEffect(() => {
@@ -381,15 +377,18 @@ export function App({
   }, [lang]);
   useLayoutEffect(() => {
     // Back or forward to an entry made before a language switch shows the page in the current language.
-    const onPop = () => {
+    const onPop = (event: PopStateEvent) => {
       const current = localizedPath(location.pathname, lang);
       if (current !== location.pathname) {
         history.replaceState(history.state, "", current + location.search + location.hash);
       }
       // The page shown stays until the next one's code loads, or the address loads in full or is restored; the last move wins.
-      const next = where();
+      // Back or Forward (a trusted event; `navigate` dispatches an untrusted one for a link) never
+      // opens the secret box, so a file picked since stays (0110).
+      const at = where();
+      const next = event.isTrusted && routeOf(at.path) === "send" ? { ...at, hash: "" } : at;
       const pop = ++pops.current;
-      loadRoute(routeOf(next.path), lang).then(
+      loadRoute(routeOf(next.path), lang, next.path).then(
         () => pop === pops.current && setPlace(next),
         () => {
           if (pop !== pops.current) {
@@ -409,10 +408,10 @@ export function App({
   }, [lang, secure]);
 
   useEffect(() => {
-    document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path);
-    const description = pageDescription(t, path);
+    document.title = insecureShown ? t.tabTitles.insecure : pageTitle(t, path, lang);
+    const description = pageDescription(t, path, lang);
     document.querySelector('meta[name="description"]')?.setAttribute("content", description);
-    if (route !== "receive" && route !== "notFound") {
+    if (route !== "receive" && route !== "submit" && route !== "notFound") {
       const set = (selector: string, to: Lang) =>
         document.querySelector(selector)?.setAttribute("href", pageUrl(path, to));
       set('link[rel="canonical"]', lang);
@@ -452,11 +451,14 @@ export function App({
   if (route === "receive" && !receiveUrl.current) {
     receiveUrl.current = location.pathname + location.hash;
   }
-  const { send: Send, receive: Receive, ask: Ask, how: How } = pages;
+  if (route === "submit" && !submitUrl.current) {
+    submitUrl.current = location.pathname + location.hash;
+  }
+  const { send: Send, receive: Receive, request: Requester, how: How } = pages;
   return (
     <div class="flex min-h-dvh flex-col has-[[data-bottom-bar]:not([hidden]_*)]:pb-24 has-[[data-page-bar]:not([hidden]_*)]:has-[[data-pill]]:pb-40 has-[[data-page-bar]:not([hidden]_*)]:[&_[data-pill-wrap]]:bottom-20">
       <LocalhostBar />
-      <Header current={route} lock={lock} live={sendOpen || secretOpen} />
+      <Header current={route} live={sendOpen} />
       {/* From lg, an open traces panel (TraceDrawer) sits in the slot beside the pages, in the
           page's flow above the footer. The pages run under it only as far as their column must to clear
           it (styles.css), so on a wide enough screen the column stays where it was. */}
@@ -484,44 +486,39 @@ export function App({
               />
             </div>
           )}
-          {secure && kept.current.has("ask") && Ask && (
-            <div hidden={route !== "ask"} inert={prerender !== undefined}>
-              <Ask onStatus={setAskStatus} preview={preview?.ask} shown={route === "ask"} />
+          {secure && kept.current.has("request") && Requester && (
+            <div hidden={route !== "request"} inert={prerender !== undefined}>
+              <Requester
+                onStatus={setRequestStatus}
+                preview={preview?.request}
+                shown={route === "request"}
+              />
+            </div>
+          )}
+          {secure && kept.current.has("submit") && Send && (
+            <div hidden={route !== "submit"}>
+              <Send
+                request={submitUrl.current}
+                chat=""
+                onStatus={onSubmitStatus}
+                newSend={NO_NEW_SEND}
+                onNewSend={noNewSend}
+                preview={preview?.submit}
+                shown={route === "submit"}
+              />
             </div>
           )}
           {secure && kept.current.has("send") && Send && (
             <div hidden={route !== "send"} inert={prerender !== undefined}>
               <Send
-                kind="file"
+                secret={place.hash === "#secret" ? place : undefined}
                 chat={chat}
                 post={post}
-                locked={lock !== undefined}
                 onStatus={setSendReport}
-                newSend={{
-                  count: newSend.count,
-                  opens: newSend.opens === "send" && newSend.at === place,
-                }}
+                newSend={{ count: newSend.count, opens: newSend.at === place }}
                 onNewSend={startNewSend}
                 preview={preview?.send}
                 shown={route === "send"}
-              />
-            </div>
-          )}
-          {secure && kept.current.has("secret") && Send && (
-            <div hidden={route !== "secret"} inert={prerender !== undefined}>
-              <Send
-                kind="text"
-                chat={chat}
-                post={post}
-                locked={lock !== undefined}
-                onStatus={setSecretReport}
-                newSend={{
-                  count: newSend.count,
-                  opens: newSend.opens === "secret" && newSend.at === place,
-                }}
-                onNewSend={startNewSend}
-                preview={preview?.secret}
-                shown={route === "secret"}
               />
             </div>
           )}
@@ -532,11 +529,6 @@ export function App({
         />
       </div>
       <Footer theme={theme} onTheme={chooseTheme} />
-      {/* Someone who picked the other mode lands back on this send; say why instead of seeming to
-          ignore the click. A new node each time, so a repeat is announced too. */}
-      <p class="sr-only" role="status">
-        {lock !== undefined && rerouted > 0 && <span key={rerouted}>{t.send.mode.locked}</span>}
-      </p>
       <div
         role="status"
         data-pill-wrap
@@ -554,13 +546,19 @@ export function App({
               href={
                 away === "receive"
                   ? (receiveUrl.current.split("#")[0] ?? "")
-                  : away === "secret"
-                    ? SECRET_HREF
-                    : away === "ask"
-                      ? "/a"
+                  : away === "submit"
+                    ? (submitUrl.current.split("#")[0] ?? "")
+                    : away === "request"
+                      ? "/request"
                       : "/send"
               }
-              to={away === "receive" ? receiveUrl.current : undefined}
+              to={
+                away === "receive"
+                  ? receiveUrl.current
+                  : away === "submit"
+                    ? submitUrl.current
+                    : undefined
+              }
               class={`${buttonVariants({ size: "sm" })} rounded-full`}
             >
               {t.openTransfer.back}

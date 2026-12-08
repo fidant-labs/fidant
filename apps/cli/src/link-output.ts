@@ -1,25 +1,33 @@
-// Where the command hands its link over (decision 0061): to the menu, which copies it after `c`,
+// Where the CLI hands its link over (decision 0061): to the menu, which copies it after `c`,
 // shows it after `v` or, on macOS, hands it to the system's share menu after `s` (FID-538), or
 // on stdout, which only --print-links allows, only into a pipe or a file, and in CI only into a
-// file. Decided before the file or a piped secret is read and before any request.
+// file that none of GitHub's STEP_FILES names (0063, FID-616). Decided before the file or a piped secret is read and before any request.
 // Several `--to` names print one `name<TAB>link` line each (0070), once namesProblem passes them.
+// fidant submit (0063) hands out no link: it sends on a request link, never with the menu.
 
 import { MAX_LINKS } from "@fidant/protocol";
 import { MAX_NAME } from "./menu-state.ts";
+import { hasUnprintable } from "./printable.ts";
 
 export interface LinkOutputInput {
   printLinks: boolean;
   /** -y, --no-interactive. */
   noInteractive: boolean;
   browser: boolean;
+  /** fidant submit: sends on a request link, which needs no link handed out. */
+  submit: boolean;
+  /** --wait was given. */
+  wait?: boolean;
   stdinTTY: boolean;
   stdoutTTY: boolean;
   /** Whether stdout is a regular file, as in `> links.tsv`. */
   stdoutIsFile: boolean;
+  /** Whether stdout is the same file, by device and inode, as a path in one of STEP_FILES. */
+  stdoutIsStepFile: boolean;
   env: Record<string, string | undefined>;
 }
 
-export type LinkOutput = { output: "menu" | "print" | "browser" } | { problem: string };
+export type LinkOutput = { output: "menu" | "print" | "browser" | "submit" } | { problem: string };
 
 export const NEEDS_FLAG =
   "Without the menu, the link goes only to stdout: add --print-links. Whatever reads stdout gets the link and its key.";
@@ -27,8 +35,23 @@ export const ON_TERMINAL =
   "--print-links won't print on a terminal, where the link would stay in the scrollback. Pipe it to a program or a file, or leave out --print-links and -y for the menu.";
 export const IN_CI =
   "In CI, --print-links prints only into a file (> links.tsv): the job log keeps what stdout prints.";
+// The files GitHub Actions gives each step (0063): it shows the summary on the run's page, which
+// anyone who can read the run sees, and passes the others on to later steps, jobs and logs.
+export const STEP_FILES = [
+  "GITHUB_STEP_SUMMARY",
+  "GITHUB_OUTPUT",
+  "GITHUB_ENV",
+  "GITHUB_STATE",
+  "GITHUB_PATH",
+] as const;
+export const IN_STEP_FILE =
+  "In CI, --print-links won't print into GitHub's step summary, outputs, environment, state or path files: GitHub shows or passes on what they hold. Print into a file of your own (> links.tsv).";
 export const WITH_BROWSER =
-  "--print-links can't be used with --browser: the send page hands links over itself.";
+  "--print-links can't be used with fidant browser: the send page hands links over itself.";
+export const SUBMIT_PRINTS =
+  "--print-links can't be used with fidant submit: the request page made the link, so there is none to print.";
+// The menu waits until the sender quits; taking --wait there would silently drop it.
+export const WAIT_WITH_MENU = "--wait only applies without the menu (--print-links).";
 export const TOO_MANY_NAMES = `--to names at most ${MAX_LINKS} recipients.`;
 export const NAME_CONTROL =
   "A --to name can't hold a tab, a line break or another control character.";
@@ -36,7 +59,7 @@ export const NAME_BLANK = "A --to name can't be blank.";
 export const NAME_TOO_LONG = `A --to name can be at most ${MAX_NAME} characters.`;
 export const NAME_TWICE = "Two --to names are the same: give each recipient its own name.";
 
-/** Whether `CI` says the command runs in CI: set to anything but "", "false" or "0". */
+/** Whether `CI` says the CLI runs in CI: set to anything but "", "false" or "0". */
 export function inCI(env: Record<string, string | undefined>): boolean {
   const value = env.CI;
   return value !== undefined && value !== "" && value !== "false" && value !== "0";
@@ -46,9 +69,12 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
   if (input.browser) {
     return input.printLinks ? { problem: WITH_BROWSER } : { output: "browser" };
   }
+  if (input.submit) {
+    return input.printLinks ? { problem: SUBMIT_PRINTS } : { output: "submit" };
+  }
   // A piped secret holds stdin, so it never gets the menu.
   if (!input.printLinks && !input.noInteractive && input.stdinTTY && input.stdoutTTY) {
-    return { output: "menu" };
+    return input.wait ? { problem: WAIT_WITH_MENU } : { output: "menu" };
   }
   if (!input.printLinks) {
     return { problem: NEEDS_FLAG };
@@ -59,22 +85,22 @@ export function linkOutput(input: LinkOutputInput): LinkOutput {
   if (inCI(input.env) && !input.stdoutIsFile) {
     return { problem: IN_CI };
   }
+  if (inCI(input.env) && input.stdoutIsStepFile) {
+    return { problem: IN_STEP_FILE };
+  }
   return { output: "print" };
 }
-
-// The menu's own rule for a typed name (menu-state.ts).
-const CONTROL = /[\p{Cc}\p{Cf}]/u;
 
 /** What is wrong with one name, checked the same way for `--to` and for the Name: line. */
 type NameFault = "control" | "blank" | "long" | "taken";
 
 /**
- * Checks one name for control and format characters as given, and trimmed for the rest:
+ * Checks one name for unprintable characters (printable.ts) as given, and trimmed for the rest:
  * blank, longer than MAX_NAME code points, or equal to a name in `taken`, which holds
  * trimmed names. Returns the trimmed name, or what is wrong with it.
  */
 function checkName(given: string, taken: ReadonlySet<string>): { name: string } | NameFault {
-  if (CONTROL.test(given)) {
+  if (hasUnprintable(given)) {
     return "control";
   }
   const name = given.trim();
@@ -99,7 +125,7 @@ const TO_PROBLEMS: Record<NameFault, string> = {
 
 /**
  * Why the `--to` names, as given, can't be printed as `name<TAB>link` lines (0070), or undefined.
- * Each name is checked for control and format characters as given, and trimmed for the rest.
+ * Each name is checked for unprintable characters (printable.ts) as given, and trimmed for the rest.
  * The message names no name: one with a control character would act on the terminal.
  */
 export function namesProblem(names: readonly string[]): string | undefined {

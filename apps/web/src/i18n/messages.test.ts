@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { cli as enCli } from "./cli-en.ts";
+import { cli as svCli } from "./cli-sv.ts";
 import { en as enHow } from "./en.ts";
+import { glossary as enGlossary } from "./glossary-en.ts";
+import { glossary as svGlossary } from "./glossary-sv.ts";
 import { pickLanguage } from "./language.ts";
+import { protect as enProtect } from "./protect-en.ts";
+import { protect as svProtect } from "./protect-sv.ts";
 import { en } from "./site-en.ts";
+import { info as enInfo } from "./site-info-en.ts";
+import { info as svInfo } from "./site-info-sv.ts";
 import { sv } from "./site-sv.ts";
+import { transfer as enTransfer } from "./site-transfer-en.ts";
+import { transfer as svTransfer } from "./site-transfer-sv.ts";
 import { sv as svHow } from "./sv.ts";
+import { traces as enTraces } from "./traces-en.ts";
+import { traces as svTraces } from "./traces-sv.ts";
 
 /** Every key path with the type of its value, like "menu.send: string". */
 function shape(value: unknown, path = ""): string[] {
@@ -18,12 +30,25 @@ function shape(value: unknown, path = ""): string[] {
 }
 
 test("Swedish and English have the same keys", () => {
-  assert.deepEqual(shape({ ...sv, ...svHow }).sort(), shape({ ...en, ...enHow }).sort());
+  assert.deepEqual(
+    shape({ ...sv, ...svTransfer, ...svInfo, ...svHow }).sort(),
+    shape({ ...en, ...enTransfer, ...enInfo, ...enHow }).sort(),
+  );
+});
+
+test("the text every page loads, the transfer pages' and the info pages' share no key", () => {
+  const keys = [en, enTransfer, enInfo].flatMap((text) => Object.keys(text));
+  assert.equal(new Set(keys).size, keys.length);
+});
+
+test("the glossary and the protection table have the same words in both languages", () => {
+  assert.deepEqual(Object.keys(svGlossary).sort(), Object.keys(enGlossary).sort());
+  assert.deepEqual(shape(svProtect).sort(), shape(enProtect).sort());
 });
 
 test("every text problem overrides a file problem", () => {
-  for (const key of Object.keys(en.secret.problems)) {
-    assert.ok(key in en.receive.problems, key);
+  for (const key of Object.keys(enTransfer.secret.problems)) {
+    assert.ok(key in enTransfer.receive.problems, key);
   }
 });
 
@@ -54,38 +79,71 @@ test("index.html's noscript text is the English noscript message", () => {
 test("the public pages don't mention emailed links", () => {
   const banned =
     /emailed|we email|us to email|emails it|email the link|mailbox|our mail service|mejlad|mejlar|mejla länk|email or code|mejl eller en kod|emailed codes|mejlade koder|vår mejltjänst|inkorg|brevlåd/i;
-  for (const [messages, { technical }] of [
-    [en, enHow],
-    [sv, svHow],
+  for (const [
+    { landing, serverFacts },
+    { terms, security, privacy },
+    { technical },
+    cli,
+    traces,
+    glossary,
+  ] of [
+    [en, enInfo, enHow, enCli, enTraces, { enGlossary, enProtect }],
+    [sv, svInfo, svHow, svCli, svTraces, { svGlossary, svProtect }],
   ] as const) {
-    const { landing, how, terms, security, privacy } = messages;
-    const text = JSON.stringify({ landing, how, terms, security, technical, privacy });
+    const text = JSON.stringify({
+      landing,
+      serverFacts,
+      terms,
+      security,
+      technical,
+      cli,
+      traces,
+      glossary,
+      privacy,
+    });
     assert.doesNotMatch(text, banned);
   }
 });
 
-// /apps/cli is where the command's requests and options are described (docs/how-fidant-works.md,
-// "Sending from the command"), in both languages.
-test("the /apps/cli text names the command's requests and options", () => {
-  for (const { technical } of [enHow, svHow]) {
-    const text = JSON.stringify(technical.cli);
-    for (const needle of ["/command.json", "/signals.json", "--signaling", "--from"]) {
+// /how/cli is where the CLI's requests and options are described (docs/how-fidant-works.md,
+// "Sending from the CLI"), in both languages.
+test("the /how/cli text names the CLI's requests and options", () => {
+  for (const cli of [enCli, svCli]) {
+    const text = JSON.stringify(cli);
+    for (const needle of ["/cli.json", "/signals.json", "--signaling", "--from"]) {
       assert.ok(text.includes(needle), needle);
     }
   }
 });
 
-// The web text describes the web app and only links to /apps/cli for the command (AGENTS.md,
-// Invariants), so the command's options, requests and terminal traces stay in `technical.cli`.
-test("the web text describes the web app, not the fidant command", () => {
+// The web text describes the web app and only links to the CLI's pages for the CLI
+// (AGENTS.md, Invariants), so the CLI's options, requests and terminal traces stay in
+// cli-en.ts and cli-sv.ts (/how/cli) and `cli` (its short page, /apps/cli).
+test("the web text describes the web app, not the CLI", () => {
   const banned =
-    /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/command\.json|\/signals\.json/i;
-  for (const [messages, { technical }] of [
-    [en, enHow],
-    [sv, svHow],
+    /--signaling|--from|--print-links|--secret|shell's history|skalets historik|\/cli\.json|\/signals\.json/i;
+  for (const [site, transfer, info, { technical }, traces, glossary] of [
+    [en, enTransfer, enInfo, enHow, enTraces, { enGlossary, enProtect }],
+    [sv, svTransfer, svInfo, svHow, svTraces, { svGlossary, svProtect }],
   ] as const) {
-    const { cli: _cli, ...rest } = technical;
-    assert.doesNotMatch(JSON.stringify(messages), banned);
-    assert.doesNotMatch(JSON.stringify(rest), banned);
+    const { cli: _page, ...pages } = info;
+    assert.doesNotMatch(JSON.stringify({ site, transfer, pages }), banned);
+    assert.doesNotMatch(JSON.stringify({ technical, traces, glossary }), banned);
+  }
+});
+
+// A section's sub-headings line up with its paragraphs, in both languages.
+test("every section's subheads has one entry per paragraph", () => {
+  for (const { technical } of [enHow, svHow]) {
+    for (const [key, section] of Object.entries(technical.sections)) {
+      const { body, subheads } = section as {
+        body: readonly string[];
+        subheads?: readonly string[];
+      };
+      if (subheads) {
+        assert.equal(subheads.length, body.length, key);
+        assert.ok(subheads[0], `${key} starts with a sub-heading`);
+      }
+    }
   }
 });
