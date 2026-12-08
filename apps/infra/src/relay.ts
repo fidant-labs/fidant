@@ -21,13 +21,18 @@ export class RelayBox extends Construct {
   constructor(scope: Construct, id: string, props: { relayId: string }) {
     super(scope, id);
     const { relayId } = props;
-    const userData = renderRelayUserData({ id: relayId });
-    this.instance = new lightsail.CfnInstance(this, "Box", {
-      instanceName: `fidant-relay-${relayId}-${createHash("sha256").update(userData).digest("hex").slice(0, 8)}`,
+    // A running box keeps all of these, so a change to any of them needs a new box and a new name.
+    const atCreate = {
       availabilityZone: `${Stack.of(this).region}a`,
       blueprintId: "ubuntu_24_04",
       bundleId: "micro_3_0",
-      userData,
+      keyPairName: `fidant-relay-${relayId}`,
+      userData: renderRelayUserData({ id: relayId }),
+    };
+    const hash = createHash("sha256").update(JSON.stringify(atCreate)).digest("hex").slice(0, 8);
+    this.instance = new lightsail.CfnInstance(this, "Box", {
+      instanceName: `fidant-relay-${relayId}-${hash}`,
+      ...atCreate,
       networking: { ports },
     });
 
