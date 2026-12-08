@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import type { Locator, Page } from "@playwright/test";
 import {
   allowRelay,
@@ -7,17 +8,21 @@ import {
   canaryKey,
   choose,
   chooseFile,
+  continueToLinks,
   delivered,
   expect,
   expectStepAtTop,
+  fakeFolderPicker,
   test as harness,
   makeName,
   openTraces,
   recipientRow,
 } from "../src/fixtures.ts";
+import { base32Token, type CanaryFile } from "../src/leaks/canary.ts";
 import {
   addRecipient,
   addressFor,
+  bundleHash,
   type Demo,
   download,
   FILE_OFFER,
@@ -345,14 +350,15 @@ test("Send a new file or secret clears the page, keeps the name, and a new file 
   await expect(sender.locator("#from")).toBeEnabled();
   await expect(recipientRow(sender, anna)).toHaveCount(0);
   await expect(liveDot).toHaveCount(0);
-  // Add secret opens an empty box and focuses it; the next file replaces it (one item at a time).
+  // Add secret opens an empty box and focuses it; its Remove takes it away again.
   await addSecret.click();
   await expect(sender.getByLabel("Your secret")).toBeFocused();
   await expect(sender.getByLabel("Your secret")).toHaveValue("");
+  await sender.getByRole("button", { name: "Remove secret" }).click();
+  await expect(sender.getByLabel("Your secret")).toHaveCount(0);
 
   const second = leaks.watch(canaryFile(canary.fork("second file"), { size: 2000 }));
   await chooseFile(sender, { name: second.name, mimeType: second.mime, buffer: second.bytes });
-  await expect(sender.getByLabel("Your secret")).toHaveCount(0);
   // Each choice is back to its default.
   await expect(who).toHaveValue("");
   await expect(sender.getByRole("radio", { name: "Link", exact: true })).toBeChecked();
@@ -647,4 +653,123 @@ test("the connection line's link to /how keeps a transfer alive on both pages", 
   const bytes = await readFile(await (await downloading).path());
   expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
   await expect(delivered(sender, name)).toBeAttached();
+});
+
+test("sends two files and a secret on one link, to memory and into a picked folder", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  // Over a chunk, so the first file spans CHUNKs, and a small one.
+  const files = [
+    leaks.watch(canaryFile(canary.fork("first file"), { size: 48 * 1024 + 1 })),
+    leaks.watch(canaryFile(canary.fork("second file"), { size: 321 })),
+  ];
+  const [a, b] = files as [CanaryFile, CanaryFile];
+  const extra = leaks.watch(canaryFile(canary.fork("removed file"), { size: 7 }));
+  const random = canary.fork("text");
+  const text = `${base32Token(random, 40)}\n${base32Token(random, 40)} åäö €`;
+  leaks.watchContent("text", text);
+  const upload = (file: CanaryFile) => ({
+    name: file.name,
+    mimeType: file.mime,
+    buffer: Buffer.from(file.bytes),
+  });
+
+  const sender = await demo.open("sender");
+  await sender.goto("/send");
+  const addFile = sender.getByLabel("Add file");
+  const listed = sender.locator("#files > li");
+  // A pick of 11 files is refused whole.
+  await addFile.setInputFiles(
+    Array.from({ length: 11 }, (_, i) => ({
+      name: `${i}.bin`,
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from([i]),
+    })),
+  );
+  await expect(
+    sender.getByText(
+      "One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some.",
+    ),
+  ).toBeVisible();
+  await expect(listed).toHaveCount(0);
+  // Two at once, then one more, which goes again.
+  await addFile.setInputFiles([upload(a), upload(b)]);
+  await addFile.setInputFiles(upload(extra));
+  await expect(listed).toHaveCount(3);
+  await sender.getByRole("button", { name: `Remove ${extra.name}` }).click();
+  await expect(listed).toHaveCount(2);
+  await expect(listed.nth(0)).toContainText(a.name);
+  await expect(listed.nth(1)).toContainText(b.name);
+  await sender.getByRole("button", { name: "Add secret" }).click();
+  await sender.getByLabel("Your secret").fill(text);
+  const hash = await bundleHash([
+    a,
+    b,
+    { name: TEXT_NAME, mime: TEXT_TYPE, bytes: Buffer.from(text) },
+  ]);
+  await expect(await openTraces(sender)).toContainText(hash);
+  await sender.getByRole("button", { name: "Close" }).click();
+  await continueToLinks(sender);
+  const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Erik")];
+  const [toMemory, toFolder] = [
+    await addRecipient(leaks, sender, names[0] ?? ""),
+    await addRecipient(leaks, sender, names[1] ?? ""),
+  ];
+  // The items are fixed once a link is made.
+  await expect(sender.getByRole("button", { name: /^Remove (secret|fidant-)/ })).toHaveCount(0);
+
+  // Without a folder picker, every item goes to memory: each file with its own Download.
+  const memory = await demo.open("recipient");
+  await memory.goto(toMemory);
+  await takeButton(memory).click();
+  await expect(memory.getByText("We checked it: this is exactly what was sent.")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(memory.getByText(hash)).toBeVisible();
+  const downloads = memory.getByRole("link", { name: "Download", exact: true });
+  await expect(downloads).toHaveCount(2);
+  for (const [i, file] of files.entries()) {
+    const saving = memory.waitForEvent("download");
+    await downloads.nth(i).click();
+    const saved = await saving;
+    expect(saved.suggestedFilename().normalize()).toBe(file.name);
+    expect(sha256Hex(await readFile(await saved.path()))).toBe(sha256Hex(file.bytes));
+  }
+  const shown = memory.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => shown.evaluate((el) => el.textContent)).toBe(text);
+  await expect(memory.getByRole("button", { name: "Copy" })).toBeVisible();
+
+  // With one, both files go into the picked folder, beside a file of the first one's name.
+  const folder = await demo.open("folder");
+  await folder.context().addInitScript(fakeFolderPicker);
+  await folder.goto(toFolder);
+  await folder.evaluate((taken) => {
+    const { folder } = globalThis as { folder?: Record<string, number[]> };
+    if (folder) {
+      folder[taken] = [];
+    }
+  }, a.name);
+  await takeButton(folder).click();
+  await expect(folder.getByText("Saved in the folder you chose")).toHaveCount(2, {
+    timeout: 60_000,
+  });
+  const written = await folder.evaluate(
+    () => (globalThis as { folder?: Record<string, number[]> }).folder ?? {},
+  );
+  const hex = Object.entries(written).map(([name, bytes]) => [
+    name,
+    Buffer.from(bytes).toString("hex"),
+  ]);
+  expect(Object.fromEntries(hex)).toEqual({
+    [a.name]: "",
+    [a.name.replace(/(\.[^.]+)$/, " (1)$1")]: Buffer.from(a.bytes).toString("hex"),
+    [b.name]: Buffer.from(b.bytes).toString("hex"),
+  });
+  const inFolder = folder.getByRole("region", { name: "The secret", exact: true });
+  await expect.poll(() => inFolder.evaluate((el) => el.textContent)).toBe(text);
+  for (const name of names) {
+    await expect(delivered(sender, name)).toBeAttached();
+  }
 });

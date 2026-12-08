@@ -1,6 +1,6 @@
-// The sender page: add a file or a secret (a pasted text that goes as one file), add named
-// recipients, share each one's link, and send it to every recipient who opens their link. It
-// holds one item at a time: adding a file replaces a secret, and adding a secret a file (0110).
+// The sender page: add files and a secret (a pasted text that goes as one file), add named
+// recipients, share each one's link, and send them to every recipient who opens their link. One
+// send holds up to MAX_ITEMS items, at most one of them a secret, all on one link (FID-774).
 //
 // The sender controller (@fidant/transfer/sender-controller, shared with the CLI)
 // hosts the links, answers the server, runs each connection and sends the file or text; the page
@@ -17,7 +17,7 @@
 // name (decision 0012). Recipient names never leave this tab.
 
 import { isAddress, MAX_ADDRESS, MAX_LINKS, parseHandoffFragment } from "@fidant/protocol";
-import { bundleSource } from "@fidant/transfer/bundle";
+import { bundleSource, MAX_ITEMS } from "@fidant/transfer/bundle";
 import { type Field, MAX_FIELDS, sameFields, singleField } from "@fidant/transfer/form";
 import {
   fileProblem,
@@ -85,7 +85,7 @@ type Hash =
   | { status: "ready"; hex: string }
   | { status: "failed" };
 
-/** A file or a secret ready to send, with its checksum on the way. */
+/** What a send sends, ready, with its checksum on the way. */
 type Prepared = { file: FileSource; sha256: Promise<Uint8Array>; minChunkBytes?: number };
 
 /** The kinds of link the sender can add, in the toggle's order. BankID joins as a third. */
@@ -93,7 +93,11 @@ const LINK_KINDS = ["plain", "check"] as const;
 type LinkKind = (typeof LINK_KINDS)[number];
 
 /** What the page's status region says, kept as data so its text follows a language switch. */
-type Cue = { kind: "file"; name: string; size: number } | { kind: "links" } | null;
+type Cue =
+  | { kind: "file"; name: string; size: number }
+  | { kind: "files"; count: number; size: number }
+  | { kind: "links" }
+  | null;
 
 // Errors are kept as keys and turned into text in render, so they follow a language switch.
 type ErrorOf<K extends "fromError" | "fileError" | "nameError"> = keyof Messages["send"][K] | "";
@@ -206,9 +210,15 @@ export function SendPage({
   // A form of several fields, filled with FormFill and sent as one bundle (decision 0109), or of a
   // lone choice field, whose text FormFill hands over as it is (0114).
   const several = form && !asked && form.length <= MAX_FIELDS ? form : undefined;
-  // The secret box shows: the item is a secret, or will be once typed.
+  // The secret box shows: the send holds a secret, or will once typed.
   const [secretOpen, setSecretOpen] = useState(!!secret);
-  const text = submitting ? asked?.kind === "text" : secretOpen;
+  // The send page's files, in the order added. Read through the ref from callbacks.
+  const [files, setFiles] = useState<FileSource[]>([]);
+  const filesRef = useRef<FileSource[]>([]);
+  // The secret box's text, "" while it is closed.
+  const secretTextRef = useRef("");
+  // The secret's wording only for a secret sent alone.
+  const text = submitting ? asked?.kind === "text" : secretOpen && files.length === 0;
   const textRef = useRef(text);
   textRef.current = text;
   // The submit page can be mounted beside the send page, so it prefixes its element IDs.
@@ -271,7 +281,7 @@ export function SendPage({
   const senderRef = useRef<SenderState>(initialSenderState);
   // Set when the first recipient is added; the name field stays locked while anyone is on the list.
   const fromRef = useRef("");
-  // What a send sends: a one-item bundle to a link, the plain item to a request (0111).
+  // What a send sends: a bundle of its items to a link, the plain item to a request (0111).
   const fileRef = useRef<Prepared | undefined>(undefined);
   const hashAbortRef = useRef<AbortController | undefined>(undefined);
   // None while a dev preview is set: the page then connects to nothing.
@@ -494,6 +504,10 @@ export function SendPage({
     senderRef.current = state;
     setSender(state);
     setFile(preview.file);
+    if (!submitting) {
+      filesRef.current = preview.file && preview.text === undefined ? [preview.file] : [];
+      setFiles(filesRef.current);
+    }
     setHash(preview.hash ?? { status: "none" });
     setChecks(preview.checks ?? {});
     setLostServer(preview.lostServer ?? false);
@@ -528,18 +542,16 @@ export function SendPage({
     }
   }, [preview]);
 
-  // The file the CLI handed over, while it is the page's file. Let go of, so the
-  // CLI stops, as soon as it no longer is: another file, a cleared file or a new send
-  // (decision 0085). The page closing lets go of it through the handoff's own close.
+  // The file the CLI handed over, while it is one of the page's files. Let go of, so the
+  // CLI stops, as soon as it no longer is: removed, cleared or a new send (decision 0085). The
+  // page closing lets go of it through the handoff's own close.
   const heldRef = useRef<HandedFile | undefined>(undefined);
-  /** `secret` when `chosen` is the text in the secret box, which goes in one CHUNK. */
-  const prepare = (chosen: FileSource | undefined, secret = false) => {
-    if (heldRef.current && heldRef.current !== chosen) {
-      heldRef.current.close();
-      heldRef.current = undefined;
-    }
+  /** Prepares what goes: `secret` when the only item is the secret box's text, which goes in one CHUNK. */
+  const prepare = (items: readonly FileSource[], secret = false) => {
     hashAbortRef.current?.abort(new Error("a different file was chosen"));
     hashAbortRef.current = undefined;
+    // Request mode sends its one item plain; a send, a bundle of every item (0111).
+    const chosen = items.length === 0 ? undefined : submitting ? items[0] : bundleSource(items);
     setFile(chosen);
     if (chosen && senderRef.current.fileLost) {
       // A file after a lost one: the page showed no picker while links existed, so none are left.
@@ -553,15 +565,15 @@ export function SendPage({
     }
     const controller = new AbortController();
     hashAbortRef.current = controller;
-    // Hashed once; every recipient's transfer awaits the same promise. A secret's bundle keeps
-    // to one CHUNK too.
+    // Hashed once; every recipient's transfer awaits the same promise. A lone secret's bundle
+    // keeps to one CHUNK too.
     const prepared = (file: FileSource): Prepared => ({
       file,
       sha256: hashFile(file, controller.signal),
       ...(secret && { minChunkBytes: MAX_TEXT_BYTES }),
     });
     // The page shows the checksum of what it sends: the bundle's, or in request mode the item's.
-    fileRef.current = prepared(submitting ? chosen : bundleSource([chosen]));
+    fileRef.current = prepared(chosen);
     const { sha256 } = fileRef.current;
     setHash({ status: "preparing" });
     sha256.then(
@@ -578,39 +590,81 @@ export function SendPage({
     );
   };
 
-  /** Takes a chosen file, from the picker or the CLI. False when it can't be sent. */
-  const choose = (chosen: FileSource | undefined): boolean => {
-    const problem = chosen ? fileProblem(chosen) : "";
-    const fits = !problem;
-    setFileError(problem);
-    if (fits && chosen && !submitting) {
-      // One item at a time: the file replaces a secret.
-      closeSecret();
+  /**
+   * The send page's items: `next` as its files, in order, then the secret box's text. A text too
+   * long to send holds the whole send back, as it held back a secret sent alone.
+   */
+  const setItems = (next: FileSource[]) => {
+    if (heldRef.current && !next.includes(heldRef.current)) {
+      heldRef.current.close();
+      heldRef.current = undefined;
     }
-    if (!fits && secretOpen) {
-      // A refused file replaces nothing: the secret in the box stays the item.
+    filesRef.current = next;
+    setFiles(next);
+    const typed = secretTextRef.current;
+    const secretItem = textFile(typed);
+    // ponytail: every change, each key in the secret box included, hashes the whole send again,
+    // files and all; hash at Continue instead if large files make typing slow.
+    prepare(
+      typed.length > MAX_TEXT_LENGTH ? [] : secretItem ? [...next, secretItem] : next,
+      !!secretItem && next.length === 0,
+    );
+  };
+
+  /**
+   * Takes chosen files, from the picker or the CLI, after the send's files. A pick is taken whole
+   * or refused whole, with an error, and a refused one changes nothing. False when refused.
+   */
+  const choose = (chosen: readonly FileSource[]): boolean => {
+    const next = submitting ? chosen.slice(0, 1) : [...filesRef.current, ...chosen];
+    const problem =
+      chosen.map(fileProblem).find(Boolean) ??
+      (next.length + (secretOpen && !submitting ? 1 : 0) > MAX_ITEMS ? "tooMany" : "");
+    setFileError(problem);
+    if (problem) {
+      if (submitting) {
+        // Request mode's one file: a refused one leaves it with none.
+        prepare([]);
+      }
       return false;
     }
-    prepare(fits ? chosen : undefined);
-    setCue(fits && chosen ? { kind: "file", name: chosen.name, size: chosen.size } : null);
-    if (fits && chosen) {
+    if (submitting) {
+      prepare(next);
+    } else if (chosen.length > 0) {
+      setItems(next);
+    }
+    const [first] = chosen;
+    setCue(
+      !first
+        ? null
+        : chosen.length === 1
+          ? { kind: "file", name: first.name, size: first.size }
+          : { kind: "files", count: chosen.length, size: chosen.reduce((n, f) => n + f.size, 0) },
+    );
+    if (first) {
       // The next control of this step: Continue, or in request mode, which asks for the name after
       // the file, the name.
       requestAnimationFrame(() =>
         document.getElementById(id(submitting ? "from" : "continue"))?.focus(),
       );
     }
-    return fits;
+    return true;
   };
 
   const closeSecret = () => {
+    secretTextRef.current = "";
     setSecretOpen(false);
     setTextLength(0);
   };
 
-  // No file, an empty picker and no file error.
-  const clearFile = () => {
-    prepare(undefined);
+  // No item, an empty picker and no file error.
+  const clearItems = () => {
+    closeSecret();
+    if (submitting) {
+      prepare([]);
+    } else {
+      setItems([]);
+    }
     const input = document.getElementById(id("file"));
     if (input instanceof HTMLInputElement) {
       input.value = "";
@@ -618,16 +672,33 @@ export function SendPage({
     setFileError("");
   };
 
-  // Add secret: one item at a time, so the secret replaces a file. Pressed again, it only moves focus.
+  // Add secret opens the box beside the files. Pressed again, it only moves focus.
   const openSecret = () => {
     if (!secretOpen) {
       dropHandoff();
-      clearFile();
       setCue(null);
       setSecretOpen(true);
     }
     // After the render that brings the box.
     requestAnimationFrame(() => document.getElementById(id("text"))?.focus());
+  };
+
+  // The secret's Remove: the box goes, the files stay, and focus goes back to Add secret.
+  const removeSecret = () => {
+    closeSecret();
+    setItems(filesRef.current);
+    requestAnimationFrame(() => document.getElementById(id("add-secret"))?.focus());
+  };
+
+  // A file's Remove: focus goes to the Remove now in its place, the one before it, or Add file.
+  const removeFile = (index: number) => {
+    setItems(filesRef.current.filter((_, i) => i !== index));
+    setFileError("");
+    setCue(null);
+    requestAnimationFrame(() => {
+      const buttons = document.querySelectorAll<HTMLElement>(`#${id("files")} button`);
+      (buttons[index] ?? buttons[index - 1] ?? document.getElementById(id("file")))?.focus();
+    });
   };
 
   // The pending handoff. A file the person picks, a link they add or a new send wins, and the
@@ -642,8 +713,11 @@ export function SendPage({
   const onFileChange = (event: Event) => {
     dropHandoff();
     const input = event.currentTarget as HTMLInputElement;
-    // Clear the input so it does not show a file that will not be sent.
-    if (!choose(input.files?.[0])) {
+    // Copied first: clearing the input empties its list.
+    const picked = Array.from(input.files ?? []);
+    // The send page lists what it took, so its input stays empty for the next pick. Request mode's
+    // input shows its file, unless refused.
+    if (!choose(picked) || !submitting) {
       input.value = "";
     }
   };
@@ -677,17 +751,22 @@ export function SendPage({
             hasFile: !!fileRef.current,
           })
         ) {
-          if (choose(taken)) {
+          if (choose([taken])) {
             heldRef.current = taken;
-            // The CLI stopped while the page held the file: reads fail from here on. The page
-            // lets go of the file, so nobody can be added, and the controller's `fileLost` fails every link
-            // that hasn't got it, so the next host leaves them out.
+            // The CLI stopped while the page held the file: reads fail from here on. With links,
+            // the controller's `fileLost` fails every one that hasn't got it, so the next host
+            // leaves them out, and the page lets go of every item, so nobody can be added. Without,
+            // the page lets go of this file only, and the rest stays its send.
             taken.onLost(() => {
               if (heldRef.current === taken) {
                 const linked = senderRef.current.recipients.length > 0;
-                prepare(undefined);
+                if (linked) {
+                  controllerRef.current?.fileLost();
+                  clearItems();
+                } else {
+                  setItems(filesRef.current.filter((f) => f !== taken));
+                }
                 setFileError(linked ? "localLostLinks" : "localLost");
-                controllerRef.current?.fileLost();
               }
             });
           } else {
@@ -718,9 +797,13 @@ export function SendPage({
   /** Checks the sender's name as the first link locks it. False, with the field focused, if it can't go. */
   const lockFrom = () => {
     const typed = from.trim();
+    // What goes and, on a link, each item in it.
+    const items = submitting
+      ? [file]
+      : [file, ...filesRef.current, textFile(secretTextRef.current)];
     const problem = hasForbiddenCharacters(typed)
       ? "unsafe"
-      : file && !metaFits(file, typed)
+      : items.some((item) => item && !metaFits(item, typed))
         ? "tooLong"
         : "";
     setFromError(problem);
@@ -880,7 +963,7 @@ export function SendPage({
       trace({ t: "new-transfer" });
     }
     setChecks({});
-    clearFile();
+    clearItems();
     setNameError("");
     setFromError("");
     setEmailError(false);
@@ -889,7 +972,6 @@ export function SendPage({
     setNotifyAnswer(undefined);
     setContinued(false);
     setCue(null);
-    closeSecret();
   };
   // The page a new send opened glides to its top and focuses its file picker.
   const takeFocus = () => {
@@ -928,6 +1010,8 @@ export function SendPage({
   const fileStatus =
     !text && (hash.status === "preparing" || hash.status === "failed") ? hash.status : undefined;
   const tooLong = textLength > MAX_TEXT_LENGTH;
+  // The send page's items fill MAX_ITEMS, an open secret box counting as one: Add file turns off.
+  const itemsFull = !submitting && files.length + (secretOpen ? 1 : 0) >= MAX_ITEMS;
   const full = sender.recipients.length >= MAX_LINKS;
   const pending = sender.recipients.some((r) => r.status !== "delivered");
   // In request mode nothing is on its way before Submit.
@@ -941,7 +1025,7 @@ export function SendPage({
   // unless links exist already. After App has moved focus to the page's heading, as takeFocus.
   useEffect(() => {
     if (secret && senderRef.current.recipients.length === 0) {
-      // Each navigation to the anchor opens the box, replacing a file as Add secret does.
+      // Each navigation to the anchor opens the box, as Add secret does.
       openSecret();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const frame = requestAnimationFrame(() => {
@@ -1016,6 +1100,8 @@ export function SendPage({
   const barText = unfinished
     ? `${sendingText}. ${t.send.keepOpen}.`
     : `${doneText}. ${t.send.closeTab}.`;
+  // The trace drawer's facts: a lone file's own, or what goes.
+  const about = (!submitting && !secretOpen && files.length === 1 && files[0]) || file;
   // Before the first link the bar names the open step, as its label and heading do.
   const title = submitting
     ? t.submit.title[asked ? (text ? "secret" : "file") : "request"]
@@ -1030,13 +1116,13 @@ export function SendPage({
   const stepText = continued ? `${t.send.step(2)}: ${peopleHeading}` : `${step(1)}: ${title}`;
   // Step 2's explanation says what the hint would say before anything goes wrong, so the hint only reports problems.
   const recipientHint = !file
-    ? text
-      ? tooLong
-        ? t.secret.tooLong
-        : t.secret.first
-      : hasRecipients
-        ? undefined
-        : t.send.fileFirst
+    ? tooLong
+      ? t.secret.tooLong
+      : text
+        ? t.secret.first
+        : hasRecipients
+          ? undefined
+          : t.send.fileFirst
     : full
       ? t.send.full(MAX_LINKS)
       : undefined;
@@ -1130,19 +1216,21 @@ export function SendPage({
   // The file the box shows: none while the item is a secret.
   const shownFile = text ? undefined : file;
   // One box before and after the list locks the file, so nothing below it moves.
-  // With `empty`, it shows no file: the send page's Add file, whose file is listed above it.
+  // With `empty`, it shows no file: the send page's Add file, whose files are listed above it.
   const fileBox = (margin: string, empty = false) => {
     const shown = empty ? undefined : shownFile;
+    const off = inputLocked || itemsFull;
     return (
       <div
-        class={`group relative flex flex-col justify-center ${margin} rounded-2xl border-2 ${shown ? "border-solid" : "border-dashed"} border-border bg-card ${inputLocked ? (empty ? "opacity-50" : "") : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
+        class={`group relative flex flex-col justify-center ${margin} rounded-2xl border-2 ${shown ? "border-solid" : "border-dashed"} border-border bg-card ${off ? (empty ? "opacity-50" : "") : "transition-colors focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary hover:border-foreground/40 hover:bg-muted/40"}`}
       >
-        {/* The send page's Add file stays, off, while the list locks the item, so nothing moves. */}
+        {/* The send page's Add file stays, off, while the list locks the items or they are full, so nothing moves. */}
         {(!inputLocked || empty) && (
           <input
             id={id("file")}
             type="file"
-            disabled={inputLocked}
+            multiple={!submitting}
+            disabled={off}
             required={submitting}
             class="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
             onChange={onFileChange}
@@ -1287,17 +1375,41 @@ export function SendPage({
           </p>
         )}
         {!submitting && nameField}
-        {!submitting && shownFile && (
-          // The added file. Add file below replaces it.
-          <div class="my-8 flex items-center gap-3 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4">
-            <Icon name="file" class="size-8 flex-none text-muted-foreground" />
-            <span class="min-w-0 flex-1">
-              <span class="block font-semibold wrap-anywhere">{shownFile.name}</span>
-              <span class="block text-muted-foreground">{formatBytes(shownFile.size, lang)}</span>
-            </span>
-          </div>
+        {!submitting && files.length > 0 && (
+          // The added files, in the order they go, each with Remove until the first link.
+          <ul id={id("files")} class="my-8 flex list-none flex-col gap-3 p-0">
+            {files.map((added, index) => (
+              <li
+                // Keyed by place: the same file may be added twice.
+                key={index}
+                class="flex items-center gap-3 rounded-2xl border-2 border-solid border-border bg-card px-4 py-4"
+              >
+                <Icon name="file" class="size-8 flex-none text-muted-foreground" />
+                <span class="min-w-0 flex-1">
+                  <span class="block font-semibold wrap-anywhere">{added.name}</span>
+                  <span class="block text-muted-foreground">{formatBytes(added.size, lang)}</span>
+                </span>
+                {!inputLocked && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    aria-label={t.send.removeFor(added.name)}
+                    // Focus moves to the next Remove button, so a held Enter would remove it too.
+                    onKeyDown={(event) => {
+                      if (event.repeat) {
+                        event.preventDefault();
+                      }
+                    }}
+                    onClick={() => removeFile(index)}
+                  >
+                    {t.send.remove}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
-        {text && (
+        {(submitting ? text : secretOpen) && (
           <div class={`my-8 ${field}`}>
             <Label htmlFor={id("text")}>{asked ? asked.label : t.secret.label}</Label>
             <textarea
@@ -1309,7 +1421,15 @@ export function SendPage({
               onInput={(event) => {
                 const value = event.currentTarget.value;
                 setTextLength(value.length);
-                prepare(textFile(value), true);
+                if (submitting) {
+                  prepare(
+                    [textFile(value)].filter((item) => item !== undefined),
+                    true,
+                  );
+                } else {
+                  secretTextRef.current = value;
+                  setItems(filesRef.current);
+                }
               }}
               aria-invalid={tooLong ? "true" : "false"}
               aria-describedby={
@@ -1324,20 +1444,31 @@ export function SendPage({
               {tooLong && `${t.secret.count(textLength, MAX_TEXT_LENGTH)} `}
               <span role="status">{tooLong && t.secret.tooLong}</span>
             </p>
+            {!submitting && !inputLocked && (
+              <Button
+                type="button"
+                variant="link"
+                className="self-start px-0"
+                aria-label={t.send.removeSecret}
+                onClick={removeSecret}
+              >
+                {t.send.remove}
+              </Button>
+            )}
           </div>
         )}
         {!submitting && (
-          // Below the added item, side by side, or stacked on a narrow screen. Each adds the one item,
-          // replacing the other. Off while the list locks the item, and still there, so step 1 keeps
-          // its height and nothing below it moves.
+          // Below the added items, side by side, or stacked on a narrow screen. Off while the list
+          // locks the items, and still there, so step 1 keeps its height and nothing below it moves.
+          // Add file is off too once the items are full, and Add secret once they are and hold none.
           <div class="my-8 grid gap-4 sm:grid-cols-2">
             {fileBox("", true)}
             <button
               type="button"
               id={id("add-secret")}
-              aria-expanded={text}
-              aria-controls={text ? id("text") : undefined}
-              disabled={inputLocked}
+              aria-expanded={secretOpen}
+              aria-controls={secretOpen ? id("text") : undefined}
+              disabled={inputLocked || (itemsFull && !secretOpen)}
               onClick={openSecret}
               class={`flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-card px-4 py-10 text-center transition-colors not-disabled:hover:border-foreground/40 not-disabled:hover:bg-muted/40 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50 sm:py-14 lg:py-20`}
             >
@@ -1357,7 +1488,7 @@ export function SendPage({
             disabled={inputLocked}
             // A lone choice's text goes in one padded chunk, like a secret's, so its size doesn't
             // tell which option it is.
-            onFill={(chosen) => prepare(chosen, several.length === 1)}
+            onFill={(chosen) => prepare(chosen ? [chosen] : [], several.length === 1)}
           />
         )}
         {asked?.kind === "file" && (
@@ -1656,6 +1787,7 @@ export function SendPage({
 
       <p class="sr-only" role="status">
         {cue?.kind === "file" && t.send.fileChosen(cue.name, formatBytes(cue.size, lang))}
+        {cue?.kind === "files" && t.send.filesChosen(cue.count, formatBytes(cue.size, lang))}
         {cue?.kind === "links" && hasRecipients && `${step(steps)}: ${linksHeading}`}
       </p>
       <p class="sr-only" role="status">
@@ -1803,10 +1935,10 @@ export function SendPage({
               visible={shown}
               traces={traces}
               facts={
-                file && !text
+                about && !text
                   ? [
-                      [t.common.size, t.format.bytes(file.size)],
-                      [t.common.type, file.type || t.common.typeMissing],
+                      [t.common.size, t.format.bytes(about.size)],
+                      [t.common.type, about.type || t.common.typeMissing],
                       [
                         "SHA-256",
                         hash.status === "ready" ? <code>{hash.hex}</code> : t.send.hashPending,

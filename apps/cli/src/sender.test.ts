@@ -66,7 +66,7 @@ async function start(
   const logs: string[] = [];
   const sender = await createSender({
     ...f.seams,
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     relay,
@@ -477,7 +477,7 @@ test("connects to the signaling address it was given and builds links on the ori
     async close() {},
   } as unknown as SignalingClient;
   const sender = await createSender({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://sto.signal.fidant.test/signal",
     log() {},
@@ -1247,7 +1247,7 @@ async function startChecked(): Promise<Harness & { numbers: [string, string][] }
   const numbers: [string, string][] = [];
   const sender = await createSender({
     ...f.seams,
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     check: true,
@@ -1450,4 +1450,36 @@ test("an answer to a request goes plain, not as a bundle", async () => {
   assert.equal(meta.name, "file.txt");
   assert.equal(meta.type, "text/plain");
   assert.equal(new TextDecoder().decode(bytes), "hello");
+});
+
+test("several files and a secret go to a link as one bundle: the files in order, the secret last", async () => {
+  await writeFile(join(dir, "b.csv"), "a,b\n");
+  const f = fakes();
+  const sender = await createSender({
+    ...f.seams,
+    paths: [join(dir, "b.csv"), join(dir, "file.txt")],
+    text: "hunter2",
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    log() {},
+  });
+  const h: Harness = { ...f, sender, logs: [] };
+  harness = h;
+  h.open();
+  const linkId = h.sender.add("Anna");
+  assert.ok(linkId);
+  const secret = h.sender.state().recipients[0]?.secret ?? "";
+  const peer = await h.join(linkId, ATTEMPT);
+  const { channel, frames } = keeping(secret);
+  peer.onOpen?.(channel, openInfo("direct"));
+  const { meta, bytes } = await sentThrough(secret, frames);
+  assert.equal(meta.name, BUNDLE_NAME);
+  assert.deepEqual(h.sender.file, { name: BUNDLE_NAME, size: bytes.length });
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [
+    ["b.csv", "text/csv", 4],
+    ["file.txt", "text/plain", 5],
+    [TEXT_NAME, TEXT_TYPE, 7],
+  ]);
+  assert.equal(new TextDecoder().decode(item), "a,b\nhellohunter2");
 });

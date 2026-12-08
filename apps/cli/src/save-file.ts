@@ -6,55 +6,12 @@
 // and tries "name (1).ext" up to "name (99).ext" when the name is taken.
 
 import { type FileHandle, open, unlink } from "node:fs/promises";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { fit, safeName } from "@fidant/transfer/file-name";
 import type { Sink } from "@fidant/transfer/receive-file";
-
-/** The longest file name most file systems take, in UTF-8 bytes. */
-export const MAX_NAME_BYTES = 255;
 
 /** The highest "(n)" tried before the save fails. */
 const MAX_SUFFIX = 99;
-
-const FALLBACK = "file";
-const DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
-
-/** The sender's name made into a plain file name: no folders, no hidden file, no device name, at most 255 bytes. */
-export function safeName(name: string): string {
-  // decodeMeta already refuses control characters; replacing them again costs nothing.
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it replaces
-  let safe = name.replace(/[/\\<>:"|?*\u0000-\u001f\u007f]/g, "_").replace(/^\./, "_");
-  safe = stripTrailing(safe);
-  if (DEVICE.test(safe.split(".")[0] ?? "")) {
-    safe = `_${safe}`;
-  }
-  safe = stripTrailing(fit(safe, ""));
-  return /^_*$/.test(safe) ? FALLBACK : safe;
-}
-
-/** `name` with `suffix` before its extension, trimmed to MAX_NAME_BYTES without splitting a character. */
-function fit(name: string, suffix: string): string {
-  let ext = extname(name);
-  if (bytes(ext) + bytes(suffix) >= MAX_NAME_BYTES / 2) {
-    ext = ""; // ponytail: an absurd extension is trimmed with the rest
-  }
-  const room = MAX_NAME_BYTES - bytes(ext) - bytes(suffix);
-  let stem = "";
-  for (const char of name.slice(0, name.length - ext.length)) {
-    if (bytes(stem + char) > room) {
-      break;
-    }
-    stem += char;
-  }
-  return stem + suffix + ext;
-}
-
-function stripTrailing(name: string): string {
-  return name.replace(/[. ]+$/, "");
-}
-
-function bytes(text: string): number {
-  return Buffer.byteLength(text, "utf8");
-}
 
 /**
  * Claims a new file for `name` (the sender's, made safe here) in `dir` and

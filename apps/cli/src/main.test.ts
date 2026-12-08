@@ -56,7 +56,8 @@ test("fidant browser refuses the sender's own options instead of ignoring them",
 
 test("a usage error prints the command's usage lines, not its options", async () => {
   for (const [args, problem, command] of [
-    [["send", "a", "b"], /name one file/, "fidant send"],
+    [["send", ...Array<string>(11).fill("a")], /send at most 10 items at once/, "fidant send"],
+    [["send", "--secret", ...Array<string>(10).fill("a")], /send at most 10 items/, "fidant send"],
     [["send"], /name the file to send/, "fidant send"],
     [["--nonsense", main], /Unknown option '--nonsense'/, "fidant"],
     [["submit"], /name the request link/, "fidant submit"],
@@ -118,7 +119,8 @@ test("fidant send runs as bare fidant does", async () => {
 test("the removed answer command and --answer and --browser options are refused (FID-742)", async () => {
   const { url } = await createRequest("https://127.0.0.1:9");
   for (const [args, problem] of [
-    [["answer", url, main], /name one file/],
+    // answer is no command now, so it reads as a file, and nothing is sent without --print-links.
+    [["answer", url, main], /add --print-links/],
     [["--answer", url, main], /Unknown option '--answer'/],
     [["--browser", "--no-open", main], /Unknown option '--browser'/],
     [["send", "--browser", main], /Unknown option '--browser'/],
@@ -287,17 +289,93 @@ const SECRET_ARGUMENT =
   "fidant: --secret takes no argument: pipe the secret in, or type it at the prompt.\n";
 
 test("--secret refuses a secret given as an argument without showing it", async () => {
-  for (const args of [
-    ["--secret", "hunter2"],
-    ["--secret=hunter2"],
-    ["-y", "--secret=hunter2"],
-    ["hunter2", "--secret"],
-  ]) {
+  for (const args of [["--secret=hunter2"], ["-y", "--secret=hunter2"]]) {
     // stdin holds a secret too, so only the argument can be the reason for the refusal.
     const result = await run([...args, ...UNREACHABLE], "piped\n");
     assert.equal(result.code, 2, args.join(" "));
     assert.equal(result.stderr, SECRET_ARGUMENT, args.join(" "));
     assert.equal(result.stdout, "", args.join(" "));
+  }
+});
+
+test("a file given with --secret is never named in an error, in case it is the secret", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-"));
+  try {
+    // A secret typed where a file goes reads as a file that isn't there.
+    const unnamed = "it isn't named in case it is the secret";
+    const refused = join(dir, "hunter2   pw.txt");
+    await writeFile(refused, "hello");
+    for (const [args, stderr] of [
+      [["--secret", "hunter2"], undefined],
+      [["hunter2", "--secret"], undefined],
+      [
+        ["--secret", "hunter2", main],
+        `fidant: a file given with --secret can't be read; ${unnamed}.\n`,
+      ],
+      [
+        [main, "hunter2", "--secret"],
+        `fidant: a file given with --secret can't be read; ${unnamed}.\n`,
+      ],
+      [
+        ["--secret", join(dir, "hunter2")],
+        `fidant: a file given with --secret can't be read; ${unnamed}.\n`,
+      ],
+      [["--secret", dir], `fidant: something given with --secret is not a file; ${unnamed}.\n`],
+      [["--secret", refused], `fidant: ${REFUSALS.unsafe}\n`],
+      [["--secret", ...Array<string>(10).fill("hunter2")], undefined],
+    ] as const) {
+      const label = args.join(" ");
+      for (const output of [[], ["-y", "--print-links"]]) {
+        const result = await run([...output, ...args, ...UNREACHABLE], "piped\n");
+        assert.notEqual(result.code, 0, label);
+        assert.doesNotMatch(result.stderr, /hunter2/, label);
+        assert.equal(result.stdout, "", label);
+        if (stderr !== undefined && output.length > 0) {
+          assert.equal(result.stderr, stderr, label);
+        }
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("without --secret, a refused file among several is named", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fidant-main-"));
+  try {
+    const refused = join(dir, "three   spaces.txt");
+    await writeFile(refused, "hello");
+    const result = await run(["-y", "--print-links", ...UNREACHABLE, main, refused]);
+    assert.equal(result.code, 1);
+    assert.equal(result.stderr, `fidant: three   spaces.txt: ${REFUSALS.unsafe}\n`);
+    const missing = await run(["-y", "--print-links", ...UNREACHABLE, main, join(dir, "gone")]);
+    assert.match(missing.stderr, /^fidant: cannot read .*gone: no such file/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("several files, and files with a piped secret, go on to the floor check", async () => {
+  for (const [args, stdin] of [
+    [[main, main], undefined],
+    [[main, "--secret", main], "piped\n"],
+  ] as const) {
+    const result = await run(["-y", "--print-links", ...UNREACHABLE, ...args], stdin);
+    assert.equal(result.code, 1, args.join(" "));
+    assert.match(result.stderr, /Can't reach/, args.join(" "));
+  }
+});
+
+test("fidant submit and fidant browser still take one file", async () => {
+  const { url } = await createRequest("https://127.0.0.1:9");
+  for (const [args, problem] of [
+    [["submit", url, main, main], /name one file/],
+    [["submit", url, "--secret", main], /--secret takes no argument/],
+    [["browser", "--no-open", main, main], /name one file/],
+  ] as const) {
+    const result = await run([...args, ...UNREACHABLE], "piped\n");
+    assert.equal(result.code, EXIT.usage, args.join(" "));
+    assert.match(result.stderr, problem, args.join(" "));
   }
 });
 
@@ -394,7 +472,8 @@ test("--to with a piped secret needs --print-links, since a pipe gets no menu", 
 
 test("--help lists --secret and no longer lists the secret as a gap", async () => {
   const { stdout } = await run(["send", "--help"]);
-  assert.match(stdout, /fidant send \[options\] --secret/);
+  assert.match(stdout, /fidant send \[options\] <file>\.\.\.\n/);
+  assert.match(stdout, /fidant send \[options\] \[<file>\.\.\.\] --secret/);
   assert.match(stdout, /--secret {2,}Send a secret text/);
   assert.match(stdout, /never from an argument/);
   assert.doesNotMatch(stdout, /no secret text/);

@@ -134,8 +134,7 @@ test("a sender that fails to start quits with 1 and its error, the terminal rest
   const fake = fakeIo(failing);
   const ran = runMenu(
     {
-      path: file,
-      size: 1,
+      files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna"],
@@ -162,8 +161,7 @@ for (const [signal, code] of [
     const fake = fakeIo(failing);
     void runMenu(
       {
-        path: file,
-        size: 1,
+        files: [{ path: file, size: 1 }],
         origin: "https://fidant.test",
         signalingUrl: "wss://fidant.test/signal",
       },
@@ -186,8 +184,7 @@ for (const event of ["uncaughtException", "unhandledRejection"]) {
     const fake = fakeIo(failing);
     void runMenu(
       {
-        path: file,
-        size: 1,
+        files: [{ path: file, size: 1 }],
         origin: "https://fidant.test",
         signalingUrl: "wss://fidant.test/signal",
       },
@@ -208,8 +205,7 @@ test("quitting removes the handlers and restores the terminal once", {
   const fake = fakeIo(failing);
   const ran = runMenu(
     {
-      path: file,
-      size: 1,
+      files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
     },
@@ -278,7 +274,7 @@ test("a secret is sent as text, shown as Secret, and its unsendable end reads in
   assert.equal(await ran, 1);
 
   assert.equal(given[0]?.text, text);
-  assert.equal(given[0]?.path, undefined);
+  assert.deepEqual(given[0]?.paths, []);
   assert.equal(given[0]?.from, "Erik");
   const screen = fake.screen.join("");
   assert.ok(
@@ -384,8 +380,7 @@ test("a link that newly asks rings once and says so, and r allows our relay for 
   const bells = () => fake.screen.filter((text) => text === "\x07").length;
   const ran = runMenu(
     {
-      path: file,
-      size: 1,
+      files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna"],
@@ -470,8 +465,7 @@ test("with check, a new safety number rings once and shows on its row, and y or 
   const bells = () => fake.screen.filter((text) => text === "\x07").length;
   const ran = runMenu(
     {
-      path: file,
-      size: 1,
+      files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna", "Erik"],
@@ -580,8 +574,7 @@ function heldSender() {
 async function startedMenu(fake: ReturnType<typeof fakeIo>) {
   const ran = runMenu(
     {
-      path: file,
-      size: 1,
+      files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna"],
@@ -805,8 +798,7 @@ test("a crash whose error cannot be written still exits", { timeout: 5000 }, asy
   const fake = fakeIo(failing);
   const ran = runMenu(
     {
-      path: file,
-      size: 1,
+      files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna"],
@@ -842,8 +834,7 @@ test("the test hooks' seams reach the sender the menu starts", { timeout: 5000 }
   const fake = fakeIo(fakeSender);
   const ran = runMenu(
     {
-      path: file,
-      size: 1,
+      files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna"],
@@ -863,7 +854,7 @@ test("the test hooks' seams reach the sender the menu starts", { timeout: 5000 }
   await ran;
   assert.equal(given[0]?.rtc, rtc);
   assert.equal(given[0]?.setupTimeoutMs, 1234);
-  assert.equal(given[0]?.path, file);
+  assert.deepEqual(given[0]?.paths, [file]);
   assert.equal(given[0]?.asks, true);
 });
 
@@ -884,8 +875,7 @@ test("without the test hooks the menu's sender gets no seams", { timeout: 5000 }
   const fake = fakeIo(fakeSender);
   const ran = runMenu(
     {
-      path: file,
-      size: 1,
+      files: [{ path: file, size: 1 }],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna"],

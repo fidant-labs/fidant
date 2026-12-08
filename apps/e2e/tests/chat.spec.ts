@@ -89,7 +89,7 @@ async function expectAddress(page: Page, path: string, hash: string): Promise<vo
   await expect(page).toHaveURL((url) => url.pathname === path && url.hash === hash);
 }
 
-/** Adds a watched text or file of `mode` in step 1, replacing whatever item the page held. */
+/** Adds a watched text or file of `mode` in step 1, beside whatever item the page held. */
 async function addItem(
   page: Page,
   lang: Lang,
@@ -192,7 +192,7 @@ for (const { lang, start, marker, via } of OPENED) {
     await expectAddress(page, words.path, sendHash(start, hash));
     await fillAndContinue(page, lang, start, leaks, canary);
     await expect(page.getByRole("radio", { name: words.kinds.check })).toBeChecked();
-    // The other item replaces it, and the address keeps the marker.
+    // The other item joins it, and the address keeps the marker.
     await addItem(page, lang, other(start), leaks, canary);
     await expectAddress(page, words.path, sendHash(start, hash));
     await expect(page.getByRole("radio", { name: words.kinds.check })).toBeChecked();
