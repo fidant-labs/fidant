@@ -12,6 +12,7 @@ import {
   HANDOFF_SIZE_HEADER,
   parseHandoffRange,
 } from "@fidant/protocol";
+import { bundleSource } from "@fidant/transfer/bundle";
 import { MAX_CHUNK_BYTES } from "@fidant/transfer/frames";
 import { hashFile } from "@fidant/transfer/send-file";
 import { blocksLoopback, startLocalHandoff, takesHandoff, unreachable } from "./local-file.ts";
@@ -298,6 +299,26 @@ test("reads 48 KiB chunks from one request per window of up to 4 MiB", async () 
   file.close();
   await assert.rejects(file.slice(2 * chunk, 3 * chunk).arrayBuffer());
   assert.equal(rangeFetches(asked).length, 4, "nothing is read once the file is closed");
+});
+
+test("a bundled file's shifted reads drop every window by the end", async () => {
+  const chunk = MAX_CHUNK_BYTES;
+  const size = 3 * HANDOFF_MAX_RANGE + 1234;
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    bytes[i] = (i * 7 + (i >> 8)) & 0xff;
+  }
+  const asked: Asked[] = [];
+  const file = await startLocalHandoff(HANDOFF, cli(asked, { bytes }).fetcher).file;
+  const bundle = bundleSource([file]);
+  for (let at = 0; at < bundle.size; at += chunk) {
+    await bundle.slice(at, Math.min(at + chunk, bundle.size)).arrayBuffer();
+  }
+  const before = rangeFetches(asked).length;
+  // Nothing is left held: reading the start again fetches again.
+  await file.slice(0, chunk).arrayBuffer();
+  assert.equal(rangeFetches(asked).length, before + 1);
+  file.close();
 });
 
 test("nine transfers at once: 8 windows, the 9th reads chunk by chunk, none evicts another", async () => {
