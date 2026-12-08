@@ -16,7 +16,7 @@
     "lint": "biome ci .",
     "format": "biome check --write .",
     "typecheck": "pnpm -r --if-present run typecheck",
-    "test": "node --test '.claude/scripts/*.test.ts' && pnpm -r --if-present run test",
+    "test": "node --test '.claude/scripts/*.test.ts' && pnpm -r --no-sort --if-present run test",
     "prepare": "lefthook install",
     "lighthouse": "pnpm --filter @fidant/web build && pnpm --filter @fidant/web lighthouse"
   },
