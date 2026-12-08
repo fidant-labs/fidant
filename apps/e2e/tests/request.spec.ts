@@ -879,7 +879,11 @@ test("a request of several fields is filled, submitted and received under each l
   // The offer lists the requester's own labels before anything is received, under the locked form.
   await expect(page.getByRole("heading", { name: BUNDLE_OFFER })).toBeVisible();
   await expect(page.getByText(`From ${from}`, { exact: true })).toBeVisible();
-  const lists = page.getByRole("list").filter({ hasText: codeLabel });
+  // The innermost lists: the card is a list too, around them.
+  const lists = page
+    .getByRole("list")
+    .filter({ hasText: codeLabel })
+    .filter({ hasNot: page.getByRole("list") });
   await expect(lists).toHaveCount(2);
   for (const list of await lists.all()) {
     expect(inOrder(await list.getByRole("listitem").allTextContents(), order)).toEqual(order);
@@ -1283,7 +1287,7 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/request");
   await addField(page, "file", label);
-  await expect(page.getByText("Step 1 of 4")).toBeVisible();
+  await expect(page.getByText("Step 1 of 3")).toBeVisible();
   await fits(page, "/request with a field");
   await choose(page, "Language", "Svenska");
   await expect(page.getByRole("heading", { level: 1, name: "Be om en fil" })).toBeVisible();
@@ -1293,9 +1297,8 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await page.getByRole("button", { name: "Skapa länk" }).click();
   const shown = page.getByRole("status", { name: "Din förfrågningslänk" });
   await expect(shown).toHaveText(/\/s\//);
-  // The send page's steps (FID-757): the link is step 2, and the wait step 3 until a sender connects.
-  await expect(page.getByText("Steg 2 av 4")).toBeVisible();
-  await expect(page.getByText("Steg 3 av 4")).toBeAttached();
+  // Two steps (FID-775): the link is step 3, and its card holds the wait and what arrives.
+  await expect(page.getByText("Steg 3 av 3")).toBeVisible();
   await fits(page, "/sv/be-om with its link");
 
   // Until the requester's page sends its form, the submit page says it waits.
@@ -1308,17 +1311,16 @@ test("the request pages fit a 320 px phone in English and Swedish", async ({
   await expect(sender.getByRole("heading", { level: 1, name: "Skicka in en fil" })).toBeVisible();
   await fits(sender, "/s/ in Swedish with its field");
 
-  // A connected sender leaves the requester waiting on step 3; its offer moves it on to step 4.
-  await expect(page.getByText("Steg 3 av 4")).toBeAttached();
+  // A connected sender leaves the requester's card waiting; its offer shows in the card.
   await fits(page, "/sv/be-om with a sender");
   await choose(sender, "Språk", "English");
   await chooseFor(sender, label, makeFile(leaks, canary, 1_000));
   await sender.getByLabel("Your name").fill(makeName(leaks, canary, "Anna"));
   await sender.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(page.getByText("Steg 4 av 4")).toBeAttached();
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await fits(page, "/sv/be-om with an offer");
   await choose(page, "Språk", "English");
-  await expect(page.getByText("Step 4 of 4")).toBeAttached();
+  await expect(page.getByRole("heading", { name: label })).toBeVisible();
   await fits(page, "/request with an offer");
 });
 

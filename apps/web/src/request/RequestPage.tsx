@@ -36,6 +36,7 @@ import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/re
 import { fingerprintResult, holdsFile, takesSender } from "@fidant/transfer/request-pin";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button } from "#components/ui/button";
+import { Card, CardContent } from "#components/ui/card";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
@@ -139,6 +140,7 @@ export function RequestPage({
   const [typed, setTyped] = useState("");
   const { note, copy } = useCopyNote();
   const linkHeading = useRef<HTMLHeadingElement>(null);
+  const createHeading = useRef<HTMLHeadingElement>(null);
   const formHeading = useRef<HTMLHeadingElement>(null);
 
   // Never during prerender, where effects don't run.
@@ -322,10 +324,9 @@ export function RequestPage({
   }
 
   const resultText = result === "empty" || checking ? "" : a.fingerprint.results[result];
-  // The send page's steps (FID-757): build the request, get the link, wait, receive. Waiting and
-  // receiving share one section, the receive page's, whose label reads step 4 while the receive page
-  // is "active": showing an offer or receiving it, and after.
-  const step = (n: number) => t.send.step(n, 4);
+  // The send page's three steps (FID-775): what to ask for, create the link, then the link's card,
+  // which holds what arrives on it.
+  const step = (n: number) => t.send.step(n, 3);
   return (
     <Page tall>
       <section aria-labelledby={`${id}-title`}>
@@ -356,7 +357,7 @@ export function RequestPage({
                 setContinued(true);
                 // The frame comes after the render that adds step 2.
                 requestAnimationFrame(() => {
-                  const heading = linkHeading.current;
+                  const heading = createHeading.current;
                   if (heading) {
                     glideTo(heading.parentElement ?? heading);
                     heading.tabIndex = -1;
@@ -374,10 +375,29 @@ export function RequestPage({
           </>
         )}
       </section>
-      {continued && !form && (
-        <section class={`${stepSection} ${lastStep}`} aria-labelledby={`${id}-link`}>
+      {continued && form && (
+        // Step 2 once the link is made: what was picked, as step 1 shows its fields.
+        <section class={stepSection} aria-labelledby={`${id}-create`}>
           <p class={stepLabel}>{step(2)}</p>
-          <h2 ref={linkHeading} id={`${id}-link`} class={stepHeading}>
+          <h2 ref={createHeading} id={`${id}-create`} class={stepHeading}>
+            {a.form.createHeading}
+          </h2>
+          <ul class="m-0 mt-4 flex list-none flex-col gap-2 p-0">
+            <li>
+              <span class="text-muted-foreground">{a.form.who}:</span>{" "}
+              {form.group ? a.form.whoGroup : a.form.whoOne}
+            </li>
+            <li class="wrap-anywhere">
+              <span class="text-muted-foreground">{a.form.name}:</span>{" "}
+              <span translate={false}>{made?.name ?? defaultName(form.group)}</span>
+            </li>
+          </ul>
+        </section>
+      )}
+      {continued && !form && (
+        <section class={`${stepSection} ${lastStep}`} aria-labelledby={`${id}-create`}>
+          <p class={stepLabel}>{step(2)}</p>
+          <h2 ref={createHeading} id={`${id}-create`} class={stepHeading}>
             {a.form.createHeading}
           </h2>
           <fieldset class="m-0 mt-4 border-0 p-0">
@@ -433,8 +453,8 @@ export function RequestPage({
         </section>
       )}
       {form && (
-        <section class={stepSection} aria-labelledby={`${id}-link`}>
-          <p class={stepLabel}>{step(2)}</p>
+        <section class={`${stepSection} ${lastStep}`} aria-labelledby={`${id}-link`}>
+          <p class={stepLabel}>{step(3)}</p>
           {/* Described by the ended text, which a screen reader then reads when focus lands here. */}
           <h2
             ref={linkHeading}
@@ -444,58 +464,70 @@ export function RequestPage({
           >
             {a.linkLabel}
           </h2>
-          <p class="mt-2 mb-0">
-            {/* Plain text, kept from the browser's translation service. */}
-            {made && (
-              <>
-                <strong class="wrap-anywhere" translate={false}>
-                  {made.name}
-                </strong>
-                <span aria-hidden="true"> · </span>
-              </>
-            )}
-            <span class="text-muted-foreground">{a.form.who}:</span>{" "}
-            {form.group ? a.form.whoGroup : a.form.whoOne}
-          </p>
-          {done ? (
-            <>
-              <p id={`${id}-ended`} class="mt-2 mb-4 text-muted-foreground">
-                {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
-              </p>
-              <Button type="button" size="lg" onClick={askAgain}>
-                {group ? a.group.again : a.askAgain}
-              </Button>
-            </>
-          ) : (
-            <>
-              {/* Text, not a link: following it would leave this page and end the request. */}
-              <div class="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-border bg-card p-3 pl-4">
-                <output
-                  class="min-w-0 flex-[1_1_16rem] font-mono text-[0.8rem] wrap-anywhere select-all"
-                  aria-labelledby={`${id}-link`}
-                >
-                  {made ? made.url : <span class="text-muted-foreground">{a.making}</span>}
-                </output>
-                <Button
-                  type="button"
-                  size="lg"
-                  disabled={!made}
-                  onClick={() => made && copy(made.url)}
-                >
-                  <SwapLabel idle={a.copy} active={a.copyNote.copied} on={note === "copied"} />
-                </Button>
-              </div>
-              <div class="mt-2 empty:hidden">
-                <span
-                  class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
-                  role="status"
-                >
-                  {note && a.copyNote[note]}
-                </span>
-              </div>
-              <p class={`mt-3 mb-0 ${caption}`}>{form.group ? a.group.keepOpen : a.keepOpen}</p>
-              {form.group && <p class={`mt-3 mb-0 ${caption}`}>{a.form.groupNote}</p>}
-            </>
+          {/* The send page's card (FID-775): the request's name, its link and Copy, and in it what
+              the receive page shows, field by field. */}
+          <ul class="m-0 mt-4 list-none p-0">
+            <li class="min-w-0">
+              <Card>
+                <CardContent className="flex flex-col">
+                  <p class="m-0 text-[1.05rem] font-semibold wrap-anywhere" translate={false}>
+                    {made?.name ?? defaultName(form.group)}
+                  </p>
+                  <p class="mt-0.5 mb-0 text-[0.85rem] text-muted-foreground">
+                    {form.group ? a.form.whoGroup : a.form.whoOne}
+                  </p>
+                  {!done && (
+                    // Text, not a link: following it would leave this page and end the request.
+                    <output
+                      class={`mt-0.5 block font-mono text-[0.7rem] text-muted-foreground select-all ${note === "failed" ? "wrap-anywhere" : "truncate"}`}
+                      aria-label={a.linkLabel}
+                    >
+                      {made ? made.url : a.making}
+                    </output>
+                  )}
+                  {request && !(group && done) && (
+                    <ReceivePage
+                      key={count}
+                      request={request}
+                      holdFile={holdFile}
+                      preview={receivePreview}
+                      onStatus={setStatus}
+                      shown={shown}
+                    />
+                  )}
+                  {done && (
+                    <p id={`${id}-ended`} class="mt-3 mb-0 text-[0.9rem] text-muted-foreground">
+                      {group ? (full ? a.group.full(MAX_SUBMISSIONS) : a.group.stopped) : a.used}
+                    </p>
+                  )}
+                  {/* Every button in one row at the card's lower right, as on the send page. */}
+                  <div class="mt-auto flex flex-row-reverse flex-wrap items-center gap-x-3 gap-y-2 pt-3">
+                    {done ? (
+                      <Button type="button" onClick={askAgain}>
+                        {group ? a.group.again : a.askAgain}
+                      </Button>
+                    ) : (
+                      <Button type="button" disabled={!made} onClick={() => made && copy(made.url)}>
+                        <SwapLabel
+                          idle={a.copy}
+                          active={a.copyNote.copied}
+                          on={note === "copied"}
+                        />
+                      </Button>
+                    )}
+                    <span
+                      class={`text-[0.85rem] text-muted-foreground ${note === "copied" ? "sr-only" : ""}`}
+                      role="status"
+                    >
+                      {note && a.copyNote[note]}
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            </li>
+          </ul>
+          {!done && (
+            <p class={`mt-3 mb-0 ${caption}`}>{form.group ? a.group.keepOpen : a.keepOpen}</p>
           )}
           {/* A group request has no fingerprint field (decision 0108), and a used request needs none. */}
           {!form.group && !done && (
@@ -527,24 +559,6 @@ export function RequestPage({
                 {resultText}
               </p>
             </div>
-          )}
-        </section>
-      )}
-      {request && (
-        <section class={`${stepSection} ${lastStep}`}>
-          <p class={stepLabel}>
-            {step(group ? (submissions.length > 0 ? 4 : 3) : status === "idle" ? 3 : 4)}
-          </p>
-          {/* A group's receive page goes once it stops collecting, which closes its socket for good. */}
-          {!(group && done) && (
-            <ReceivePage
-              key={count}
-              request={request}
-              holdFile={holdFile}
-              preview={receivePreview}
-              onStatus={setStatus}
-              shown={shown}
-            />
           )}
           {group && (
             <section aria-labelledby={`${id}-submissions`} class="mt-8">

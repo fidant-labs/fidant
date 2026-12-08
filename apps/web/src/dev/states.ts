@@ -165,7 +165,7 @@ const STEPS = {
   1: "Step 1 · What to ask for",
   2: "Step 2 · Create the link",
   3: "Step 3 · Waiting",
-  4: "Step 4 · Receive",
+  4: "Step 3 · Received",
 } as const;
 const ask = (step: keyof typeof STEPS, name: string, preview: RequestPreview): DevState => ({
   group: STEPS[step],
