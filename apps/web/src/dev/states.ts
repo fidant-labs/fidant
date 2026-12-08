@@ -138,8 +138,30 @@ const SEND_STEPS = {
   3: "Step 3 · Links",
 } as const;
 type SendStep = keyof typeof SEND_STEPS;
+/** A step's problems, which the panel lists under the step's own states. */
+const errors = (step: number) => `Step ${step} · Errors`;
+/** The send page's states that show a problem, by name, file and secret alike. */
+const SEND_ERRORS = new Set([
+  "File could not be read",
+  "File name not allowed",
+  "File name too long",
+  "File too big",
+  "File from the CLI lost",
+  "Server unreachable before Continue",
+  "Too long",
+  "Too long after Continue",
+  "Form errors",
+  "Name already on the list",
+  "List full",
+  "Every link problem",
+  "Server unreachable, emailed link lost",
+  "Server unreachable",
+  "File from the CLI lost after links",
+]);
+const sendGroup = (step: SendStep, name: string) =>
+  SEND_ERRORS.has(name) ? errors(step) : SEND_STEPS[step];
 const send = (step: SendStep, name: string, preview: () => SendPreview): DevState => ({
-  group: SEND_STEPS[step],
+  group: sendGroup(step, name),
   name,
   page: "send",
   preview,
@@ -154,7 +176,7 @@ const LONG_SECRET = Array.from(
   .join("\n")
   .slice(0, MAX_TEXT_LENGTH);
 const secret = (step: SendStep, name: string, preview: () => SendPreview): DevState => ({
-  group: SEND_STEPS[step],
+  group: sendGroup(step, name),
   name: `Secret: ${name}`,
   page: "send",
   preview: () => ({ file: textFile(SECRET), text: SECRET, ...preview() }),
@@ -174,8 +196,17 @@ const STEPS = {
   3: "Step 3 · Waiting",
   4: "Step 3 · Received",
 } as const;
+/** The request page's states that show a problem. */
+const REQUEST_ERRORS = new Set([
+  "Label missing",
+  "Label not allowed",
+  "Form full",
+  "Group with a file field",
+  "Another sender connected",
+  "Fingerprint doesn't match",
+]);
 const ask = (step: keyof typeof STEPS, name: string, preview: RequestPreview): DevState => ({
-  group: STEPS[step],
+  group: REQUEST_ERRORS.has(name) ? errors(step === 4 ? 3 : step) : STEPS[step],
   name,
   page: "request",
   preview: () => preview,
@@ -410,22 +441,27 @@ export const STATES: readonly DevState[] = [
     sending(Array.from({ length: MAX_LINKS }, (_, i) => ({ name: `Person ${i + 1}` }))),
   ),
 
-  { group: SEND_STEPS[1], name: "Secret: Empty", page: "send", preview: () => ({ text: "" }) },
   {
-    group: SEND_STEPS[1],
+    group: sendGroup(1, "Empty"),
+    name: "Secret: Empty",
+    page: "send",
+    preview: () => ({ text: "" }),
+  },
+  {
+    group: sendGroup(1, "Too long"),
     name: "Secret: Too long",
     page: "send",
     preview: () => ({ text: "x".repeat(MAX_TEXT_LENGTH + 1) }),
   },
   {
-    group: SEND_STEPS[1],
+    group: sendGroup(1, "Too long after Continue"),
     name: "Secret: Too long after Continue",
     page: "send",
     preview: () => ({ text: "x".repeat(MAX_TEXT_LENGTH + 1), continued: true }),
   },
   secret(1, "Typed", () => ({})),
   {
-    group: SEND_STEPS[1],
+    group: sendGroup(1, "Typed, long"),
     name: "Secret: Typed, long",
     page: "send",
     preview: () => ({ file: textFile(LONG_SECRET), text: LONG_SECRET }),
@@ -529,19 +565,19 @@ export const STATES: readonly DevState[] = [
     building: { fields: SEVERAL, continued: true, group: true },
   }),
   ask(3, "Waiting for a sender", { view: WAITING }),
-  ask(2, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
-  ask(2, "Fingerprint, part of it", {
+  ask(3, "Fingerprint, no sender yet", { view: WAITING, typed: FINGERPRINT }),
+  ask(3, "Fingerprint, part of it", {
     view: WAITING,
     typed: FINGERPRINT.slice(0, 9),
     sender: FINGERPRINT,
   }),
-  ask(2, "Fingerprint matches", {
+  ask(4, "Fingerprint matches", {
     view: { s: "offer", offer: FILE_OFFER },
     path: "direct",
     typed: FINGERPRINT,
     sender: FINGERPRINT,
   }),
-  ask(2, "Fingerprint doesn't match", {
+  ask(3, "Fingerprint doesn't match", {
     view: { s: "offer", offer: FILE_OFFER },
     path: "direct",
     typed: `X${FINGERPRINT.slice(1)}`,

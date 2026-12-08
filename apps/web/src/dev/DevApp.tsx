@@ -100,8 +100,10 @@ export function DevApp(props: { secure: boolean; theme: Theme }) {
     addEventListener("popstate", onPop);
     return () => removeEventListener("popstate", onPop);
   }, []);
-  // Groups headed "Step n" in step order, the rest as listed; a stable sort keeps a step's groups in order.
-  const stepOf = (group: string) => Number(/^Step (\d+)/.exec(group)?.[1] ?? 0);
+  // Groups headed "Step n" in step order, each step's Errors after its states, the rest as listed;
+  // a stable sort keeps a step's groups in order.
+  const stepOf = (group: string) =>
+    Number(/^Step (\d+)/.exec(group)?.[1] ?? 0) * 2 + (group.endsWith(" · Errors") ? 1 : 0);
   const groups = [...new Set(STATES.filter((s) => s.page === page).map((s) => s.group))].sort(
     (a, b) => stepOf(a) - stepOf(b),
   );
