@@ -1,5 +1,5 @@
 // A received file's name made safe to save (0106, "Saving the file"). The name
-// comes from the sender's META, so it is untrusted. The CLI and the page both
+// comes from the sender's bundle manifest, so it is untrusted. The CLI and the page both
 // save under safeName, and try fit(name, " (n)") when that name is taken.
 
 /** The longest file name most file systems take, in UTF-8 bytes. */
@@ -11,7 +11,7 @@ const encoder = new TextEncoder();
 
 /** The sender's name made into a plain file name: no folders, no hidden file, no device name, at most 255 bytes. */
 export function safeName(name: string): string {
-  // decodeMeta already refuses control characters; replacing them again costs nothing.
+  // BundleSink's fileProblem (hasForbiddenCharacters) already refuses control characters; replacing them again costs nothing.
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it replaces
   let safe = name.replace(/[/\\<>:"|?*\u0000-\u001f\u007f]/g, "_").replace(/^\./, "_");
   safe = stripTrailing(safe);

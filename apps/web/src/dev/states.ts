@@ -531,22 +531,25 @@ export const STATES: readonly DevState[] = [
   receive("Receive", "Safety number: said it matches", {
     view: { s: "check", number: NUMBER, said: true },
   }),
-  receive("Receive", "File offered", { view: { s: "offer", offer: FILE_OFFER }, path: "direct" }),
-  receive("Receive", "File offered, sender unnamed", {
-    view: { s: "offer", offer: { ...FILE_OFFER, from: "" } },
+  receive("Receive", "Something offered", {
+    view: { s: "offer", offer: SENT_OFFER },
     path: "direct",
   }),
-  receive("Receive", "File offered, by an emailed link", {
-    view: { s: "offer", offer: FILE_OFFER },
+  receive("Receive", "Something offered, sender unnamed", {
+    view: { s: "offer", offer: { ...SENT_OFFER, from: "" } },
+    path: "direct",
+  }),
+  receive("Receive", "Something offered, by an emailed link", {
+    view: { s: "offer", offer: SENT_OFFER },
     path: "direct",
     emailed: true,
   }),
-  receive("Receive", "File offered, through the relay", {
-    view: { s: "offer", offer: FILE_OFFER },
+  receive("Receive", "Something offered, through the relay", {
+    view: { s: "offer", offer: SENT_OFFER },
     path: "relay",
   }),
-  receive("Receive", "Large file offered", {
-    view: { s: "offer", offer: { ...FILE_OFFER, name: "Backup.zip", size: 8000 * MB } },
+  receive("Receive", "Something large offered", {
+    view: { s: "offer", offer: { ...SENT_OFFER, size: 8000 * MB } },
     path: "direct",
   }),
   receive("Receive", "Receiving a file", {
@@ -557,17 +560,11 @@ export const STATES: readonly DevState[] = [
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",
   }),
-  receive("Receive", "Something offered", {
-    view: { s: "offer", offer: SENT_OFFER },
-    path: "direct",
-  }),
   receive("Receive", "Save dialog didn't open, or was closed", {
     view: { s: "save", offer: FILE_OFFER },
     path: "direct",
   }),
-  receive("Receive", "Something declined", { view: { s: "declined", text: false, bundle: true } }),
-  receive("Receive", "File declined", { view: { s: "declined", text: false } }),
-  receive("Receive", "Secret offered", { view: { s: "offer", offer: TEXT_OFFER }, path: "direct" }),
+  receive("Receive", "Something declined", { view: { s: "declined", bundle: true } }),
   receive("Receive", "Receiving a secret", {
     view: { s: "receiving", offer: TEXT_OFFER, bytes: 0 },
     path: "direct",
@@ -585,7 +582,6 @@ export const STATES: readonly DevState[] = [
     },
     path: "direct",
   }),
-  receive("Receive", "Secret declined", { view: { s: "declined", text: true } }),
 
   ask(1, "Empty form", { building: { fields: [] } }),
   ask(1, "Form with fields", { building: { fields: SEVERAL } }),
@@ -617,18 +613,18 @@ export const STATES: readonly DevState[] = [
     sender: FINGERPRINT,
   }),
   ask(4, "Fingerprint matches", {
-    view: { s: "offer", offer: FILE_OFFER },
+    view: { s: "offer", offer: SENT_OFFER },
     path: "direct",
     typed: FINGERPRINT,
     sender: FINGERPRINT,
   }),
   ask(3, "Fingerprint doesn't match", {
-    view: { s: "offer", offer: FILE_OFFER },
+    view: { s: "offer", offer: SENT_OFFER },
     path: "direct",
     typed: `X${FINGERPRINT.slice(1)}`,
     sender: FINGERPRINT,
   }),
-  ask(4, "File offered", { view: { s: "offer", offer: FILE_OFFER }, path: "direct" }),
+  ask(4, "File offered", { view: { s: "offer", offer: SENT_OFFER }, path: "direct" }),
   ask(4, "File received", {
     view: { s: "done", offer: FILE_OFFER, blob: undefined, sha256: SHA256 },
     path: "direct",

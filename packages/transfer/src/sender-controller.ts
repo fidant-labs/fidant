@@ -69,7 +69,7 @@ import {
 import { REHOST_AFTER_MS, type SignalingClient } from "./signaling-client.ts";
 import { textFitsOneChunk } from "./text-secret.ts";
 
-/** What a sender can do beyond the plain transfer. */
+/** What a sender can do beyond the basic transfer. */
 export const ALL_CAPABILITIES = [
   "restarts",
   "check",

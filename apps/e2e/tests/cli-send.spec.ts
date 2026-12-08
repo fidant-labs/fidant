@@ -119,7 +119,7 @@ for (const { what, size, cut = false } of cases) {
           5_000,
         );
       }
-      // The CLI can't end before the recipient presses Download.
+      // The CLI can't end before the recipient presses Receive.
       const downloadAt = Date.now();
       const bytes = await download(recipient, file);
       expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
@@ -235,7 +235,7 @@ for (const { what, size, cut = false } of cases) {
 }
 
 // --wait counts the minutes the link may sit idle, and the window starts again when the recipient
-// is offered the file. A recipient who sees Download and never presses it is dropped when it runs
+// is offered the file. A recipient who sees Receive and never presses it is dropped when it runs
 // out: the CLI ends with an error and the page says the sender is gone, not that the file was
 // damaged.
 test("the CLI drops an offer nobody takes within --wait", async ({

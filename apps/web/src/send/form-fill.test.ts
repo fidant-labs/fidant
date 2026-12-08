@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BUNDLE_TYPE, readBundle } from "@fidant/transfer/bundle";
+import { bundleOf, readBundle } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { MAX_TEXT_LENGTH, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import { fieldProblem, fill } from "./form-fill.ts";
@@ -11,11 +11,10 @@ const fields: Field[] = [
 ];
 const contract = new File(["signed"], "contract.pdf", { type: "application/pdf" });
 
-test("fill bundles every field in the form's order", async () => {
-  const bundle = fill(fields, ["hunter2", contract]);
-  assert.ok(bundle instanceof File);
-  assert.equal(bundle.type, BUNDLE_TYPE);
-  const items = await readBundle(bundle, fields);
+test("fill gives every field's item in the form's order", async () => {
+  const filled = fill(fields, ["hunter2", contract]);
+  assert.ok(Array.isArray(filled));
+  const items = await readBundle(bundleOf(filled), fields);
   assert.deepEqual(await Promise.all((items ?? []).map((item) => item.blob.text())), [
     "hunter2",
     "signed",
@@ -38,15 +37,14 @@ const extras: Field = {
   options: ["Hat", "Bag", "Pin"],
 };
 
-test("fill sends a lone choice field's picks as a plain text, not a bundle", async () => {
+test("fill gives a lone choice field's picks as one text item", async () => {
   const one = fill([size], ["M"]);
-  assert.ok(one instanceof File);
-  assert.equal(one.type, TEXT_TYPE);
-  assert.equal(await one.text(), "M");
+  assert.ok(Array.isArray(one) && one.length === 1);
+  assert.equal(one[0]?.type, TEXT_TYPE);
+  assert.equal(await one[0]?.text(), "M");
   const several = fill([extras], ["Hat\nPin"]);
-  assert.ok(several instanceof File);
-  assert.equal(several.type, TEXT_TYPE);
-  assert.equal(await several.text(), "Hat\nPin");
+  assert.ok(Array.isArray(several) && several.length === 1);
+  assert.equal(await several[0]?.text(), "Hat\nPin");
 });
 
 test("fill waits until each choice field has a valid pick", () => {
@@ -57,12 +55,11 @@ test("fill waits until each choice field has a valid pick", () => {
   assert.equal(fill([extras], ["Pin\nHat"]), undefined);
 });
 
-test("fill bundles a choice field's picks among other fields", async () => {
+test("fill gives a choice field's picks among other fields", async () => {
   const form = [...fields, extras];
-  const bundle = fill(form, ["hunter2", contract, "Bag\nPin"]);
-  assert.ok(bundle instanceof File);
-  assert.equal(bundle.type, BUNDLE_TYPE);
-  const items = await readBundle(bundle, form);
+  const filled = fill(form, ["hunter2", contract, "Bag\nPin"]);
+  assert.ok(Array.isArray(filled));
+  const items = await readBundle(bundleOf(filled), form);
   assert.equal(await items?.[2]?.blob.text(), "Bag\nPin");
 });
 

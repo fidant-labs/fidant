@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BUNDLE_NAME, BUNDLE_TYPE } from "@fidant/transfer/bundle";
+import { BUNDLE_NAME, BUNDLE_TYPE, maxTextBundleBytes } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
 import {
   answersChoices,
-  answersForm,
   certificateProblem,
   endsGroup,
   keepsDeadPeer,
@@ -157,40 +156,14 @@ test("relayFromStart only after a grant, on this attempt or earlier on the page"
   assert.equal(relayFromStart({ turn: false, turnRestarts: 1, granted: true }), false);
 });
 
-test("answersForm takes a file for a file field and a text for a text field, nothing else", () => {
-  const file = { name: "a.pdf", type: "application/pdf", size: 10 };
-  const text = { name: TEXT_NAME, type: TEXT_TYPE, size: 10 };
-  const bundle = { name: BUNDLE_NAME, type: BUNDLE_TYPE, size: 10 };
-  assert.equal(answersForm([{ kind: "file", label: "Contract" }], file), true);
-  assert.equal(answersForm([{ kind: "file", label: "Contract" }], text), false);
-  assert.equal(answersForm([{ kind: "text", label: "Code" }], text), true);
-  assert.equal(answersForm([{ kind: "text", label: "Code" }], file), false);
-  assert.equal(answersForm([], file), false);
-  // A one-field form refuses a bundle (decision 0109).
-  assert.equal(answersForm([{ kind: "file", label: "Contract" }], bundle), false);
-  assert.equal(answersForm([{ kind: "text", label: "Code" }], bundle), false);
-});
-
-test("answersForm takes only a bundle for a form of several fields", () => {
-  const fields = [
-    { kind: "file", label: "Contract" },
-    { kind: "text", label: "Code" },
-  ] as const;
-  assert.equal(answersForm(fields, { name: BUNDLE_NAME, type: BUNDLE_TYPE, size: 10 }), true);
-  assert.equal(answersForm(fields, { name: "a.pdf", type: BUNDLE_TYPE, size: 10 }), false);
-  assert.equal(
-    answersForm(fields, { name: BUNDLE_NAME, type: "application/pdf", size: 10 }),
-    false,
-  );
-  assert.equal(answersForm(fields, { name: TEXT_NAME, type: TEXT_TYPE, size: 10 }), false);
-});
-
-test("takesGroupOffer takes a text, or a bundle no larger than its texts can be", () => {
+test("takesGroupOffer takes only a bundle no larger than its texts can be", () => {
   const one = [{ kind: "text" as const, label: "Dish" }];
   const two = [...one, { kind: "text" as const, label: "Drink" }];
-  assert.equal(takesGroupOffer(one, { name: TEXT_NAME, type: TEXT_TYPE, size: 10 }), true);
-  assert.equal(takesGroupOffer(one, { name: "a.pdf", type: "application/pdf", size: 10 }), false);
   const bundle = { name: BUNDLE_NAME, type: BUNDLE_TYPE };
+  // A plain text answer no longer counts (decision 0114 point 5).
+  assert.equal(takesGroupOffer(one, { name: TEXT_NAME, type: TEXT_TYPE, size: 10 }), false);
+  assert.equal(takesGroupOffer(one, { ...bundle, size: maxTextBundleBytes(1) }), true);
+  assert.equal(takesGroupOffer(one, { ...bundle, size: maxTextBundleBytes(1) + 1 }), false);
   assert.equal(takesGroupOffer(two, { ...bundle, size: 2 * MAX_TEXT_BYTES }), true);
   assert.equal(takesGroupOffer(two, { ...bundle, size: 2 ** 30 }), false);
 });

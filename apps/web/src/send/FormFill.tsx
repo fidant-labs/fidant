@@ -1,7 +1,7 @@
 // The submit page's form of several fields, or of a lone choice field: one input per field under
 // its label, or a choice's radios or checkboxes under its legend, every field required. Once every
-// field is filled and fits, it hands the page their bundle (docs/decisions/0109-request-bundles.md,
-// point 8), or a lone field's text.
+// field is filled and fits, it hands the page their items, which it bundles
+// (docs/decisions/0109-request-bundles.md, point 8).
 
 import type { Field } from "@fidant/transfer/form";
 import { MAX_TEXT_LENGTH } from "@fidant/transfer/text-secret";
@@ -22,8 +22,8 @@ export function FormFill({
   /** The page's element ID for `name`. */
   id: (name: string) => string;
   disabled: boolean;
-  /** The bundle, or a lone field's text, once every field is filled and fits, else undefined. */
-  onFill: (bundle: File | undefined) => void;
+  /** Every field's item once every field is filled and fits, else undefined. */
+  onFill: (items: File[] | undefined) => void;
 }) {
   const { t } = useI18n();
   const [values, setValues] = useState<Filled[]>([]);
@@ -32,9 +32,9 @@ export function FormFill({
     const next = [...values];
     next[i] = value;
     setValues(next);
-    const bundle = fill(fields, next);
-    setTooBig(bundle === "tooBig");
-    onFill(bundle instanceof File ? bundle : undefined);
+    const items = fill(fields, next);
+    setTooBig(items === "tooBig");
+    onFill(Array.isArray(items) ? items : undefined);
   };
   return (
     <div class="my-8 flex flex-col gap-6">

@@ -104,12 +104,13 @@ test("--wait stops the receiver and exits 124 when no file started arriving", as
   assert.deepEqual(h.out, [URL_LINE]);
 });
 
-test("--wait never cuts off a transfer under way", async (t) => {
+test("--wait stops at the accept and never cuts off a transfer under way", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = harness(5000);
   await h.ready();
-  h.emit({ type: "offer", name: "a.txt", size: 10, from: "" });
+  h.emit({ type: "sender-key", fingerprint: "F".repeat(22) });
   t.mock.timers.tick(10_000);
+  h.emit({ type: "offer", name: "a.txt", size: 10, from: "" });
   assert.equal(h.stops(), 0);
   assert.doesNotMatch(h.err(), /From /, "no from line without one");
   h.finish({ type: "saved", path: "/tmp/in/a.txt" });
@@ -148,7 +149,7 @@ test("a second signal while the receiver winds down is ignored, and the first on
 });
 
 for (const [end, exit, words] of [
-  [{ type: "declined" }, EXIT.declined, /shared secret/],
+  [{ type: "failed", reason: "mismatch" }, EXIT.failed, /doesn't match this request/],
   [{ type: "failed", reason: "checksum" }, EXIT.failed, /checksum did not match/],
   [{ type: "failed", reason: "invalid" }, EXIT.failed, /isn't valid/],
   [{ type: "failed", reason: "outdated" }, EXIT.failed, /older than the sender's; upgrade it\./],

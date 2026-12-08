@@ -1,7 +1,7 @@
-// What the submitter filled in for a form of several fields, or of a lone choice field, and what
-// it sends: the bundle (docs/decisions/0109-request-bundles.md, point 8), or a lone field's text.
+// What the submitter filled in for a form, and the items its bundle holds
+// (docs/decisions/0109-request-bundles.md, point 8).
 
-import { bundleOf } from "@fidant/transfer/bundle";
+import { bundleSource } from "@fidant/transfer/bundle";
 import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
 import { fileProblem } from "@fidant/transfer/frames";
 import { MAX_TEXT_LENGTH, textFile } from "@fidant/transfer/text-secret";
@@ -17,14 +17,11 @@ export function fieldProblem(value: Filled): ReturnType<typeof fileProblem> | "t
   return value ? fileProblem(value) : "";
 }
 
-/**
- * The bundle of every field in order, or a lone field's item, which travels as a plain transfer
- * (0109); "tooBig" when it can't go, or undefined until every field is filled and fits.
- */
+/** Every field's item in order, "tooBig" when their bundle can't go, or undefined until every field is filled and fits. */
 export function fill(
   fields: readonly Field[],
   values: readonly Filled[],
-): File | "tooBig" | undefined {
+): File[] | "tooBig" | undefined {
   const items: File[] = [];
   for (const [i, field] of fields.entries()) {
     const value = values[i];
@@ -41,6 +38,5 @@ export function fill(
     }
     items.push(item);
   }
-  const sent = items.length === 1 ? (items[0] as File) : bundleOf(items);
-  return fileProblem(sent) ? "tooBig" : sent;
+  return fileProblem(bundleSource(items)) ? "tooBig" : items;
 }

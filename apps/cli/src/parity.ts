@@ -46,7 +46,7 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-754",
-    why: "fidant request saves the file without asking; the request page shows the offer and waits for the requester's Download click.",
+    why: "fidant request saves the file without asking; the request page shows the offer and waits for the requester's Receive click.",
   },
   {
     issue: "FID-759",
@@ -54,7 +54,7 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
   },
   {
     issue: "FID-755",
-    why: "fidant request declines a shared secret; the request page receives and shows it.",
+    why: "fidant request fails a reply that holds a shared secret, with exit 21; the request page receives and shows it.",
   },
   {
     issue: "FID-782",

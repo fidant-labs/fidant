@@ -1,8 +1,8 @@
 import type { RefuseReason } from "@fidant/protocol";
-import { BUNDLE_NAME, BUNDLE_TYPE, maxTextBundleBytes } from "@fidant/transfer/bundle";
-import { type Field, isChoiceAnswer, singleField } from "@fidant/transfer/form";
+import { isBundle, maxTextBundleBytes } from "@fidant/transfer/bundle";
+import { type Field, isChoiceAnswer } from "@fidant/transfer/form";
 import { PeerError } from "@fidant/transfer/peer";
-import { decodeText, isTextOffer } from "@fidant/transfer/text-secret";
+import { decodeText } from "@fidant/transfer/text-secret";
 import type { Messages } from "../i18n/site-en.ts";
 
 /**
@@ -128,27 +128,6 @@ export function certificateProblem(error: unknown): "browser" | "connect" {
 }
 
 /**
- * Whether a request's sender offered what its form asks for: for one field, a file for a file
- * field and a text for a text field (decision 0107); for several, a bundle (decision 0109), which
- * the page checks against the form once it has arrived.
- */
-export function answersForm(
-  fields: readonly Field[],
-  offer: { name: string; type: string; size: number },
-): boolean {
-  const bundle = offer.name === BUNDLE_NAME && offer.type === BUNDLE_TYPE;
-  if (fields.length > 1) {
-    return bundle;
-  }
-  const field = singleField(fields);
-  return (
-    field !== undefined &&
-    offer.type !== BUNDLE_TYPE &&
-    (field.kind !== "file") === isTextOffer(offer)
-  );
-}
-
-/**
  * Whether every choice field's answer is one its field allows (0114), with `blobs` the answers in
  * the form's order: checked before RECEIPT, so a bad pick takes the mismatch refusal.
  */
@@ -166,15 +145,15 @@ export async function answersChoices(
 }
 
 /**
- * Whether a group request's page takes an offer without a click (decision 0108 point 2): one that
- * answers its form of text fields, and no larger than that many texts can be, since it arrives in
- * memory unasked.
+ * Whether a group request's page takes an offer without a click (decision 0108 point 2): a
+ * bundle no larger than its form's texts can be, since it arrives in memory unasked. readBundle
+ * checks it against the form before RECEIPT (decision 0114 point 5).
  */
 export function takesGroupOffer(
   fields: readonly Field[],
   offer: { name: string; type: string; size: number },
 ): boolean {
-  return answersForm(fields, offer) && offer.size <= maxTextBundleBytes(fields.length);
+  return isBundle(offer) && offer.size <= maxTextBundleBytes(fields.length);
 }
 
 /**

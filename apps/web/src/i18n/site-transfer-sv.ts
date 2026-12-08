@@ -408,7 +408,6 @@ export const transfer: TransferText = {
         tries: "För många felaktiga försök. Be om en ny kod.",
       },
     },
-    offerTitle: "Du har fått en fil",
     from: (name: string) => `Från ${name}`,
     notVerified: "inte verifierat",
     memoryWarning:
@@ -493,8 +492,6 @@ export const transfer: TransferText = {
       checkTitle: "Kontrollnumret är klart",
       checkBody: "Läs upp det för avsändaren.",
       offerTitle: "Redo när du är",
-      offerBody: (secret: boolean) =>
-        secret ? "En hemlighet väntar på dig." : "En fil väntar på dig.",
       sentBody: "Något väntar på dig.",
       saveTitle: "Välj var den ska sparas",
       saveBody: "Filen kommer när du har gjort det.",
@@ -642,11 +639,11 @@ export const transfer: TransferText = {
       results: {
         "no-sender": "Ingen avsändare än. Fingeravtrycket kontrolleras när en avsändare ansluter.",
         incomplete:
-          "Det är bara en del av fingeravtrycket. Ladda ner, Visa och Ta emot är avstängda tills hela finns här.",
+          "Det är bara en del av fingeravtrycket. Ta emot är avstängt tills hela finns här.",
         match:
           "Det stämmer: sidan är ansluten till avsändaren som det här fingeravtrycket hör till.",
         "no-match":
-          "Det stämmer inte med avsändaren som sidan är ansluten till. Ladda ner, Visa och Ta emot är avstängda tills du rättar eller tömmer fältet.",
+          "Det stämmer inte med avsändaren som sidan är ansluten till. Ta emot är avstängt tills du rättar eller tömmer fältet.",
       },
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
@@ -819,8 +816,6 @@ export const transfer: TransferText = {
     },
     unsendable: (name: string) =>
       `Hemligheten skickades inte via länken till ${name}, eftersom dess längd skulle ha synts på den här anslutningen. Länken fungerar fortfarande.`,
-    offerTitle: "Du har fått en hemlighet",
-    show: "Visa",
     receivingTitle: "Öppnar hemligheten…",
     doneTitle: "Här är hemligheten",
     textLabel: "Hemligheten",
@@ -831,8 +826,6 @@ export const transfer: TransferText = {
       failed:
         "Det gick inte att kopiera. Markera hemligheten i rutan ovanför och kopiera den själv.",
     },
-    declinedTitle: "Du tackade nej till hemligheten",
-    showAgain: "Visa hemligheten igen",
   },
   traces,
 };

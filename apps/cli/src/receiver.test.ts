@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import type { ClientMessage, IceServer } from "@fidant/protocol";
+import { bundleOf } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
 import {
   createRequest,
@@ -149,12 +150,16 @@ function channelPair() {
   return { sender: make(ends[0], ends[1]), recipient: make(ends[1], ends[0]) };
 }
 
-/** Opens the peer's channel and answers the request's form with `file`, with the real sendFile. */
+/**
+ * Opens the peer's channel and answers the request's form with `items` as a bundle, or with one
+ * plain `File` as an older sender does, with the real sendFile.
+ */
 function send(
   paired: { peer: FakePeer | undefined; secret: string; attempt: string },
-  file: File,
+  items: File | File[],
   sha256?: Uint8Array,
 ) {
+  const file = Array.isArray(items) ? bundleOf(items) : items;
   const channels = channelPair();
   const forms: Field[][] = [];
   paired.peer?.onOpen(channels.recipient as unknown as RTCDataChannel, openInfo());
@@ -198,7 +203,7 @@ test("parks a join with wait and says it waits", async () => {
 test("saves a checked file, reports the sender's key and the offer, and closes the socket", async () => {
   const h = await start();
   const paired = await pair(h);
-  const { sending, forms } = send(paired, new File(["hello there"], "report.txt"));
+  const { sending, forms } = send(paired, [new File(["hello there"], "report.txt")]);
   assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
   assert.deepEqual(await sending, { type: "receipt", match: true });
   assert.deepEqual(forms, [REQUEST_FORM], "one FORM: a file field labelled File");
@@ -218,7 +223,7 @@ test("saves a checked file, reports the sender's key and the offer, and closes t
 test("a checksum that doesn't match ends as failed and removes the file", async () => {
   const h = await start();
   const paired = await pair(h);
-  send(paired, new File(["hello"], "report.txt"), new Uint8Array(32));
+  send(paired, [new File(["hello"], "report.txt")], new Uint8Array(32));
   assert.deepEqual(await h.receiver.done, { type: "failed", reason: "checksum" });
   assert.deepEqual(await readdir(dir), []);
 });
@@ -226,7 +231,7 @@ test("a checksum that doesn't match ends as failed and removes the file", async 
 test("a connection lost once the file was offered ends the run and removes the file", async () => {
   const h = await start();
   const paired = await pair(h);
-  const { channels } = send(paired, new File([new Uint8Array(1 << 20)], "big.bin"));
+  const { channels } = send(paired, [new File([new Uint8Array(1 << 20)], "big.bin")]);
   await until(() => h.events.some((e) => e.type === "offer"), "the offer");
   channels.sender.close();
   assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
@@ -236,7 +241,7 @@ test("a connection lost once the file was offered ends the run and removes the f
 test("a connection lost before RECEIPT goes out removes the complete file", async () => {
   const h = await start();
   const paired = await pair(h);
-  const { channels } = send(paired, new File(["hello there"], "report.txt"));
+  const { channels } = send(paired, [new File(["hello there"], "report.txt")]);
   const sendFrame = channels.recipient.send;
   // RECEIPT is the only frame sent once the file is complete: lose the channel just then.
   channels.recipient.send = (data: Uint8Array) => {
@@ -264,25 +269,77 @@ test("a host-gone while the file's sink is made doesn't park the run again", asy
   });
   const paired = await pair(h);
   const before = joins(h).length;
-  const { sending } = send(paired, new File(["hello there"], "report.txt"));
+  const { sending } = send(paired, [new File(["hello there"], "report.txt")]);
   assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "report.txt") });
   await sending;
   assert.ok(gone, "host-gone arrived before the offer");
   assert.equal(joins(h).length, before, "no new join");
 });
 
-test("declines a shared secret", async () => {
+test("a reply that holds a shared secret fails as a mismatch and makes no file", async () => {
   const h = await start();
   const paired = await pair(h);
   const secret = textFile("the code is 1234");
   assert.ok(secret);
-  const { sending } = send(paired, secret);
-  assert.deepEqual(await h.receiver.done, { type: "declined" });
-  assert.deepEqual(await sending, { type: "declined" });
+  const { channels } = send(paired, [secret]);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "mismatch" });
+  // The sender sees the connection end.
+  channels.sender.close();
   assert.equal(
     h.events.some((e) => e.type === "offer"),
     false,
   );
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a bundle of two items fails as invalid and makes no file", async () => {
+  const h = await start();
+  const paired = await pair(h);
+  const { channels } = send(paired, [new File(["a"], "a.txt"), new File(["b"], "b.txt")]);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "invalid" });
+  // The sender sees the connection end.
+  channels.sender.close();
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("a plain offer from an older sender ends as peer-outdated and makes no file", async () => {
+  const h = await start();
+  const paired = await pair(h);
+  const { channels } = send(paired, new File(["hello there"], "report.txt"));
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "peer-outdated" });
+  // The sender sees the connection end.
+  channels.sender.close();
+  assert.equal(
+    h.events.some((e) => e.type === "sender-key"),
+    false,
+    "no accept",
+  );
+  assert.deepEqual(await readdir(dir), []);
+});
+
+test("the file's bytes reach the disk before END", async () => {
+  const h = await start();
+  const paired = await pair(h);
+  // More than the credit window, so a sender that gets no more CREDIT can't reach END.
+  const size = 16 << 20;
+  const { channels } = send(paired, [new File([new Uint8Array(size)], "big.bin")]);
+  const path = join(dir, "big.bin");
+  const sendFrame = channels.recipient.send;
+  channels.recipient.send = (data: Uint8Array) => {
+    if (!existsSync(path)) {
+      sendFrame(data);
+    }
+  };
+  await until(() => existsSync(path) && statSync(path).size > 0, "bytes on disk");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const written = statSync(path).size;
+  assert.ok(written < size, `${written} of ${size} bytes, no END yet`);
+  assert.ok(
+    h.events.some((e) => e.type === "offer" && e.name === "big.bin" && e.size === size),
+    "the offer names the manifest's item",
+  );
+  channels.sender.close();
+  assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
   assert.deepEqual(await readdir(dir), []);
 });
 
@@ -318,7 +375,7 @@ test("host-gone before the file parks again, and before the accept another sende
   assert.notEqual(joins(h)[1]?.attempt, joins(h)[0]?.attempt, "a new attempt");
   // No pin before the accept (0107): the second sender pairs and its file is saved.
   const second = await pair(h);
-  const { sending } = send(second, new File(["from the second"], "second.txt"));
+  const { sending } = send(second, [new File(["from the second"], "second.txt")]);
   assert.deepEqual(await h.receiver.done, { type: "saved", path: join(dir, "second.txt") });
   await sending;
   assert.equal(h.peers.length, 2);
