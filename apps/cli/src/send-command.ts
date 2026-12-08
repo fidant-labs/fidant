@@ -1,7 +1,8 @@
 // The terminal side of `fidant <file>` without the menu (--print-links, 0061): prints the link,
 // or one name<TAB>link line per --to name (0070), on stdout and status and progress on stderr,
-// and turns the outcomes into one exit code. For a secret text it prints no progress, since that
-// would show the secret's length, and never the secret itself. A frame version mismatch gets the
+// and turns the outcomes into one exit code. With a secret text in the send it prints no progress,
+// since that would show the secret's length, also beside files whose sizes the sender knows, and
+// never the secret itself. A frame version mismatch gets the
 // menu's words (send-words.ts), as a sentence. With --to names on a terminal, + adds a recipient
 // while it runs (add-keys.ts, 0080). With fidant submit (0063) it prints nothing on stdout: it sends on
 // the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page,
@@ -46,8 +47,8 @@ export const TAKEN =
   "The server still held this request for another connection, most likely another sender, so nothing was sent.";
 
 /**
- * Sends the file at `path`, or the secret `text` (checked by secretProblem), on one link, or one
- * per name (checked by namesProblem), and returns the exit code.
+ * Sends the files at `paths`, then the secret `text` (checked by secretProblem), on one link, or
+ * one per name (checked by namesProblem), and returns the exit code.
  */
 export async function runSend(
   options: SenderInput & {
@@ -81,8 +82,10 @@ export async function runSend(
 ): Promise<number> {
   const { out, err } = options.io ?? processIO;
   const secret = options.text !== undefined;
-  const what = secret ? "secret" : "file";
-  const input: SenderInput = secret ? { text: options.text } : { path: options.path };
+  const paths = options.paths ?? [];
+  // A send of several items is a transfer, as the menu says it.
+  const what = paths.length + (secret ? 1 : 0) > 1 ? "transfer" : secret ? "secret" : "file";
+  const input: SenderInput = { paths, ...(options.text !== undefined && { text: options.text }) };
   const names = options.names ?? [];
   const named = names.length > 0;
   // Set while + is read: status lines then go above the Name: line.
@@ -273,7 +276,7 @@ function sentence(words: string): string {
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 }
 
-/** The stderr line for each outcome; `what` is "file" or "secret", `upgrade` from upgradeHow. */
+/** The stderr line for each outcome; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow. */
 function messageFor(outcome: SendOutcome, what: string, upgrade: string): string {
   switch (outcome) {
     case "delivered":
@@ -299,7 +302,7 @@ function messageFor(outcome: SendOutcome, what: string, upgrade: string): string
   }
 }
 
-/** A named recipient's end line, after its name; `what` is "file" or "secret", `upgrade` from upgradeHow. */
+/** A named recipient's end line, after its name; `what` is "file", "secret" or "transfer", `upgrade` from upgradeHow. */
 function namedMessageFor(outcome: SendOutcome, what: string, upgrade: string): string {
   switch (outcome) {
     case "delivered":

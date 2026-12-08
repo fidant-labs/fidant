@@ -279,12 +279,14 @@ export const transfer = {
         "Your name and the file name are too long together. Shorten your name or rename the file.",
     },
     chooseFile: "Choose a file",
-    orDrop: "or drop it here",
+    orDrop: "or drop here",
     fileError: {
       unsafe:
         "This file name contains characters that can't be sent, or three or more spaces in a row. Rename the file and try again.",
       tooLong: "This file name is too long to send. Rename the file and try again.",
       tooBig: "This file is too big to send. Fidant sends files up to 4 PiB.",
+      tooMany:
+        "One send holds up to 10 items, and one of them can be a secret. Choose fewer files, or remove some.",
       local: "The file from the CLI didn't arrive. Run the CLI again, or choose the file here.",
       localBlocked:
         "This page couldn't reach the CLI on this computer. Your browser may have blocked it: if it asked whether this site may access other apps and services on this device and you chose Block, running the CLI again doesn't help until you allow it. In Chrome, click the icon to the left of the address and set Local network access to Allow. Firefox asks again on the next try, unless you told it to remember your choice; then remove that choice from the icon to the left of the address. Stop the CLI, then run it again, or choose the file here.",
@@ -296,13 +298,15 @@ export const transfer = {
         "Safari can't take a file from the CLI. Stop the CLI, then choose the file here, or run fidant send <file> to send it from the terminal.",
     },
     fileChosen: (name: string, size: string) => `File chosen: ${name}, ${size}`,
+    filesChosen: (count: number, size: string) => `${count} files chosen, ${size}`,
+    removeSecret: "Remove secret",
     fromCommand:
       "Getting the file from the CLI… Your browser may first ask whether this site may access other apps and services on this device. Choose Allow, or the file can't arrive.",
     preparing: "Getting the file ready…",
     readFailed: "Couldn't read the file. Choose it again.",
     lostLink: "The file can't be sent any more, so this link no longer works.",
     hashPending: "Not ready yet",
-    locked: "Remove everyone to change your name or file.",
+    locked: "Remove everyone to change your name or what you send.",
     newSend: "Send a new file or secret",
     recipientLabel: "Who is it for?",
     recipientPlaceholder: "Their name",
@@ -479,10 +483,15 @@ export const transfer = {
      */
     sent: {
       title: "You've been sent something",
-      what: "A file or a secret",
+      what: "One or more files, a secret, or both",
       /** When the save dialog couldn't open by itself after Receive, or was closed. */
       save: (name: string) => `Save ${name}`,
       saveBody: "Choose where to save the file. It arrives once you have.",
+      /** Several files arrive into one folder the recipient picks, never over a file already in it. */
+      chooseFolder: "Choose a folder",
+      folderBody: "Choose a folder to save the files in. They arrive once you have.",
+      savedInFolder: "Saved in the folder you chose",
+      verified: "We checked it: this is exactly what was sent.",
       stop: "Stop",
       declinedTitle: "You declined",
       showAgain: "Show it again",

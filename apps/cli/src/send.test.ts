@@ -68,7 +68,7 @@ async function run(options: Partial<SendOptions> = {}): Promise<Run> {
     linked = resolve;
   });
   const results = send({
-    ...(options.text === undefined && { path: join(dir, "file.txt") }),
+    ...(options.text === undefined && { paths: [join(dir, "file.txt")] }),
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     waitMs: WAIT_MS,
@@ -271,7 +271,7 @@ test("an abort before the sender has started ends every recipient as failed, wit
   abort.abort();
   const links: string[] = [];
   const results = await send({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     names: ["Anna", "Bo"],
@@ -445,7 +445,7 @@ test("onReady is called once, after every link is out", async () => {
   const seen: number[] = [];
   let links = 0;
   const results = send({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     names: ["Anna", "Bo"],
@@ -470,7 +470,7 @@ test("an onReady that throws still stops the timers and closes the sender, and s
   const ended: string[] = [];
   await assert.rejects(
     send({
-      path: join(dir, "file.txt"),
+      paths: [join(dir, "file.txt")],
       origin: "https://fidant.test",
       signalingUrl: "wss://fidant.test/signal",
       names: ["Anna"],
@@ -608,7 +608,7 @@ test("onReady is not called when the run is aborted before the links go out", as
   abort.abort();
   let ready = 0;
   await send({
-    path: join(dir, "file.txt"),
+    paths: [join(dir, "file.txt")],
     origin: "https://fidant.test",
     signalingUrl: "wss://fidant.test/signal",
     names: ["Anna"],

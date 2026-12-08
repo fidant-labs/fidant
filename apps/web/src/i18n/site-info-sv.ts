@@ -124,7 +124,7 @@ export const info: InfoText = {
     points: [
       [
         "Skicka där du jobbar",
-        "fidant send <fil> skickar en fil, och fidant send --secret en hemlighet. I en meny lägger du till mottagare och kopierar var och ens länk.",
+        "fidant send <fil>... skickar filer, fidant send --secret en hemlighet, eller båda på en gång. I en meny lägger du till mottagare och kopierar var och ens länk.",
       ],
       [
         "Samma länkar som webbappen",

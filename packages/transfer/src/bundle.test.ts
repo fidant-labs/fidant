@@ -8,6 +8,7 @@ import {
   bundleOf,
   bundleSource,
   isBundle,
+  MAX_ITEMS,
   maxTextBundleBytes,
   readBundle,
 } from "./bundle.ts";
@@ -287,6 +288,35 @@ test("BundleSink refuses a malformed bundle as invalid, before opening or by abo
   // More bytes than the items hold.
   const over = sinkFor(whole.length);
   await assert.rejects(over.sink.write(new Uint8Array([...whole, 0])), isInvalid);
+});
+
+test("BundleSink takes up to MAX_ITEMS items, at most one of them a text", async () => {
+  const file = ["a.pdf", "application/pdf", 3];
+  const text = [TEXT_NAME, TEXT_TYPE, 2];
+  const accepted: [string, Blob, number][] = [
+    ["MAX_ITEMS files", raw(Array(MAX_ITEMS).fill(file), Array(MAX_ITEMS).fill("abc")), MAX_ITEMS],
+    ["one text and files", raw([file, file, text], ["abc", "abc", "hi"]), 3],
+  ];
+  for (const [name, blob, count] of accepted) {
+    const { sink, opened } = sinkFor(blob.size, MAX_ITEMS);
+    await sink.write(new Uint8Array(await blob.arrayBuffer()));
+    await sink.close();
+    assert.equal(sink.blobs.length, count, name);
+    assert.equal(
+      opened[0]?.sinks.every((s) => s.closed),
+      true,
+      name,
+    );
+  }
+  const refused: [string, Blob][] = [
+    ["MAX_ITEMS + 1 files", raw(Array(MAX_ITEMS + 1).fill(file), Array(MAX_ITEMS + 1).fill("abc"))],
+    ["two texts", raw([text, file, text], ["hi", "abc", "hi"])],
+  ];
+  for (const [name, blob] of refused) {
+    const { sink, opened } = sinkFor(blob.size, MAX_ITEMS);
+    await assert.rejects(sink.write(new Uint8Array(await blob.arrayBuffer())), isInvalid, name);
+    assert.equal(opened.length, 0, `${name}: no item sink opened`);
+  }
 });
 
 test("BundleSink.abort rejects a write waiting for the item sinks, and discards them when they come", async () => {

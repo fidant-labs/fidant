@@ -115,7 +115,9 @@
 //   Every transfer is a bundle (decision 0114). A form of several fields or a
 //   group request takes it into memory and reads it once it has arrived;
 //   otherwise Receive accepts it with a BundleSink, and its list of items, in
-//   the first CHUNK, picks the item's sink (openBundle). Until then the first write waits, and credit with it; the attempt's end
+//   the first CHUNK, picks each item's sink (openBundle): a secret to memory, one file to a
+//   save dialog, several to a folder the recipient picks, or to memory without a folder
+//   picker (FID-774). Until then the first write waits, and credit with it; the attempt's end
 //   rejects that wait. A save dialog whose click activation lapsed, or that was closed, waits
 //   for Save or Stop, which ends the attempt as a failure. Decline gets a neutral title, and so
 //   does a problem that ends the attempt before the list arrives.
@@ -162,6 +164,7 @@ import {
   type BundleItem,
   BundleSink,
   isBundle,
+  MAX_ITEMS,
   readBundle,
 } from "@fidant/transfer/bundle";
 import { type Field, singleField } from "@fidant/transfer/form";
@@ -235,7 +238,9 @@ import { defaultSignalingUrl } from "../lib/signaling-list.ts";
 import {
   BLOB_WARN_BYTES,
   BlobSink,
+  canPickFolder,
   canPickSaveFile,
+  createFolderSinks,
   createSink,
   isPickerCancel,
   isPickerLapsed,
@@ -370,19 +375,28 @@ export type View =
   | { s: "refused"; problem: ProblemKey; text?: boolean; bundle?: true }
   | { s: "offer"; offer: Offer }
   | { s: "receiving"; offer: Offer; bytes: number; left?: number | undefined }
-  /** After Receive, a sent bundle's file waits for the save dialog: its activation lapsed, or the recipient closed it. */
-  | { s: "save"; offer: Offer }
+  /**
+   * After Receive, a sent bundle's file waits for the save dialog, or its files for the folder
+   * picker (`folder`): its activation lapsed, or the recipient closed it. `file`: the one file's
+   * name, when it came with a secret and the offer is still the bundle's.
+   */
+  | { s: "save"; offer: Offer; folder?: true; file?: string }
   | {
       s: "done";
       offer: Offer;
       blob: Blob | undefined;
       sha256: string;
-      /** A bundle's items, each under its field's label (decision 0109). */
-      items?: BundleItem[];
+      /** A bundle's items, each under its field's label (decision 0109), or a sent bundle's, unlabelled. */
+      items?: DoneItem[];
+      /** A sent bundle's files without a blob went into the folder the recipient picked. */
+      folder?: true;
     }
   /** `bundle`: a sent bundle declined before its list of items said whether it was a file or a secret. */
   | { s: "declined"; bundle?: true }
   | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
+
+/** A received bundle's item; a sent bundle's file saved by the browser has no blob. */
+type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob };
 
 type Attempt = {
   abort: AbortController;
@@ -615,8 +629,12 @@ export function ReceivePage({
   const attemptRef = useRef<Attempt | undefined>(undefined);
   const codeAsked = useRef<string | undefined>(undefined);
   const keptRef = useRef<Resumable | undefined>(undefined);
-  // A sent bundle's item, once its list arrived, so a resumed attempt shows it instead of the bundle.
+  // A sent bundle's lone item, once its list arrived, so a resumed attempt shows it instead of the bundle.
   const itemRef = useRef<Offer | undefined>(undefined);
+  // A sent bundle of several items: its sink, and once its list arrived, the list and where the files went.
+  const sentRef = useRef<{ sink: BundleSink; entries?: BundleEntry[]; folder?: true } | undefined>(
+    undefined,
+  );
   // The sender granted our relay for this page's one link: kept through Try again, and in the
   // tab's session storage through a reload (FID-719).
   const grantedRef = useRef(false);
@@ -1347,9 +1365,13 @@ export function ReceivePage({
       // Decision 0111 point 1: a secret to memory; a file to the save dialog, opened at once inside
       // what is left of Receive's activation, or from Save once it lapsed or was closed; a file
       // without one to memory. Rejects when the attempt ends, which ends receiveFile's wait.
+      // Several items (FID-774): a secret to memory; one file to the save dialog; two or more to a
+      // folder the recipient picks, or to memory where the browser has no folder picker.
       attempt.openBundle = (entries) =>
         new Promise((resolve, reject) => {
           const { signal } = attempt.abort;
+          const one = entries.length === 1;
+          const files = entries.filter((entry) => !isTextOffer(entry));
           const entry = entries[0] as BundleEntry;
           // A one-field request's item must be its field's kind, checked before anything is
           // written (decision 0114 point 4).
@@ -1358,9 +1380,18 @@ export function ReceivePage({
             reject(new ReceiveError("mismatch", "the reply doesn't match what was asked for"));
             return;
           }
-          const item = offerOf({ ...entry, from: offered?.from ?? "" });
-          itemRef.current = item;
-          shift = bundleSize - entry.size;
+          const item = one ? offerOf({ ...entry, from: offered?.from ?? "" }) : (offered as Offer);
+          if (one) {
+            itemRef.current = item;
+            shift = bundleSize - entry.size;
+          }
+          const folder = files.length > 1 && canPickFolder();
+          if (!one && sentRef.current) {
+            sentRef.current.entries = entries;
+            if (folder) {
+              sentRef.current.folder = true;
+            }
+          }
           const end = () => {
             attempt.save = undefined;
             reject(signal.reason);
@@ -1370,28 +1401,35 @@ export function ReceivePage({
             return;
           }
           signal.addEventListener("abort", end, { once: true });
-          const take = (sink: Sink) => {
+          // `picked` holds the files' sinks in order; every text, and every file without one, goes to memory.
+          const take = (picked: Sink[]) => {
             signal.removeEventListener("abort", end);
             attempt.save = undefined;
             startReceiving(item, 0);
-            resolve([sink]);
+            let next = 0;
+            resolve(entries.map((e) => (!isTextOffer(e) && picked[next++]) || new BlobSink()));
           };
-          if (item.text || !canPickSaveFile()) {
-            take(new BlobSink());
+          const file = files[0];
+          if (!file || (files.length === 1 ? !canPickSaveFile() : !folder)) {
+            take([]);
             return;
           }
           const pick = () => {
             attempt.save = undefined;
-            // First thing: the save dialog needs the click's activation.
-            const pending = createSink(entry.name);
+            // First thing: the save dialog or folder picker needs the click's activation.
+            const pending = folder
+              ? createFolderSinks(files.map((f) => f.name))
+              : createSink(file.name).then((sink) => [sink]);
             setPicking(true);
             pending.then(
-              (sink) => {
+              (sinks) => {
                 setPicking(false);
                 if (signal.aborted) {
-                  void sink.abort();
+                  for (const sink of sinks) {
+                    void sink.abort();
+                  }
                 } else {
-                  take(sink);
+                  take(sinks);
                 }
               },
               (error: unknown) => {
@@ -1401,7 +1439,11 @@ export function ReceivePage({
                 }
                 if (isPickerLapsed(error) || isPickerCancel(error)) {
                   attempt.save = pick;
-                  setView({ s: "save", offer: item });
+                  setView({
+                    s: "save",
+                    offer: item,
+                    ...(folder ? { folder: true } : !one && { file: file.name }),
+                  });
                 } else {
                   signal.removeEventListener("abort", end);
                   reject(error);
@@ -1461,6 +1503,7 @@ export function ReceivePage({
         onOffer(received) {
           attempt.resuming = false;
           itemRef.current = undefined;
+          sentRef.current = undefined;
           return new Promise((resolve) => {
             if (!current()) {
               return;
@@ -1528,8 +1571,24 @@ export function ReceivePage({
             }
           } else if (result.type === "received" && offered) {
             const sha256 = toHex(result.sha256);
+            const sent = offered.bundle ? sentRef.current : undefined;
+            const listed: DoneItem[] | undefined = sent?.entries
+              ? sent.entries.map((entry, i) => {
+                  const blob = sent.sink.blobs[i];
+                  const { name, type, size } = entry;
+                  const kind = isTextOffer(entry) ? "text" : "file";
+                  return { label: "", kind, name, type, size, ...(blob && { blob }) };
+                })
+              : items;
             finish(
-              { s: "done", offer: offered, blob: result.blob, sha256, ...(items && { items }) },
+              {
+                s: "done",
+                offer: offered,
+                blob: result.blob,
+                sha256,
+                ...(listed && { items: listed }),
+                ...(sent?.folder && { folder: true }),
+              },
               true,
             );
           }
@@ -1693,15 +1752,16 @@ export function ReceivePage({
       return;
     }
     userStep.current = true;
-    attempt.decide(
-      new BundleSink({
-        size: view.offer.size,
-        maxItems: 1,
-        // A resumed attempt opens the item sink of a bundle an earlier one accepted.
-        open: (entries) =>
-          attemptRef.current?.openBundle?.(entries) ?? Promise.reject(new Error("attempt ended")),
-      }),
-    );
+    const sink = new BundleSink({
+      size: view.offer.size,
+      // A one-field request's answer holds one item (decision 0114 point 4); a send up to MAX_ITEMS.
+      maxItems: request ? 1 : MAX_ITEMS,
+      // A resumed attempt opens the item sinks of a bundle an earlier one accepted.
+      open: (entries) =>
+        attemptRef.current?.openBundle?.(entries) ?? Promise.reject(new Error("attempt ended")),
+    });
+    sentRef.current = { sink };
+    attempt.decide(sink);
   };
 
   const onSave = () => {
@@ -1945,8 +2005,8 @@ export function ReceivePage({
       const untilDone = view.s === "done" ? "invisible" : "";
       // Every request's offer shows the total size and lists its form (decision 0114 point 4); a
       // one-field form's label is the heading already, so only a longer form lists them. Once done,
-      // a streamed answer names its file as a send does (undefined), and a bundle in memory lists
-      // its items (false).
+      // a streamed answer names its file as a send does (undefined), and a bundle in memory or a
+      // sent bundle of several items lists its items (false).
       let requestHead: ComponentChildren;
       if (request && view.s !== "done") {
         requestHead = (
@@ -1964,7 +2024,7 @@ export function ReceivePage({
             <p class="m-0 text-muted-foreground">{formatBytes(offer.size, lang)}</p>
           </>
         );
-      } else if (request && memory) {
+      } else if ((request && memory) || (view.s === "done" && view.items)) {
         requestHead = false;
       }
       body = (
@@ -2036,7 +2096,10 @@ export function ReceivePage({
                         onClick={onSave}
                         disabled={picking}
                       >
-                        <Icon name="download" class="size-4" /> {t.receive.sent.save(offer.name)}
+                        <Icon name="download" class="size-4" />{" "}
+                        {view.folder
+                          ? t.receive.sent.chooseFolder
+                          : t.receive.sent.save(view.file ?? offer.name)}
                       </Button>
                       <Button
                         type="button"
@@ -2049,7 +2112,9 @@ export function ReceivePage({
                         {t.receive.sent.stop}
                       </Button>
                     </div>
-                    <p class="m-0 text-muted-foreground">{t.receive.sent.saveBody}</p>
+                    <p class="m-0 text-muted-foreground">
+                      {view.folder ? t.receive.sent.folderBody : t.receive.sent.saveBody}
+                    </p>
                   </div>
                 )}
                 {view.s === "receiving" && offer.text && (
@@ -2073,15 +2138,17 @@ export function ReceivePage({
                   <div class="flex flex-col gap-4">
                     <p class="m-0 flex items-start gap-2 font-medium">
                       <Icon name="check" class={`mt-0.5 size-5 flex-none ${doneColor}`} />
-                      {t.receive.bundle.verified}
+                      {offer.bundle ? t.receive.sent.verified : t.receive.bundle.verified}
                     </p>
                     {view.items.map((item, i) => (
                       <section key={i} class="flex flex-col gap-2 border-t border-border pt-4">
-                        <h3 class="m-0 text-base font-semibold wrap-anywhere">{item.label}</h3>
-                        {item.kind === "text" ? (
+                        {item.label && (
+                          <h3 class="m-0 text-base font-semibold wrap-anywhere">{item.label}</h3>
+                        )}
+                        {item.kind === "text" && item.blob ? (
                           <ShownText
                             blob={item.blob}
-                            label={item.label}
+                            {...(item.label && { label: item.label })}
                             onUnreadable={() => setView({ s: "refused", problem: "save" })}
                           />
                         ) : (
@@ -2093,12 +2160,20 @@ export function ReceivePage({
                                 {formatBytes(item.size, lang)}
                               </span>
                             </p>
-                            <SaveLink
-                              blob={item.blob}
-                              name={item.name}
-                              label={t.receive.download}
-                              auto={false}
-                            />
+                            {item.blob ? (
+                              <SaveLink
+                                blob={item.blob}
+                                name={item.name}
+                                label={t.receive.download}
+                                auto={false}
+                              />
+                            ) : (
+                              <p class="m-0 text-muted-foreground">
+                                {view.folder
+                                  ? t.receive.sent.savedInFolder
+                                  : t.receive.savedWhereChosen}
+                              </p>
+                            )}
                           </div>
                         )}
                       </section>

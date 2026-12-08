@@ -232,12 +232,14 @@ export const transfer: TransferText = {
         "Ditt namn och filnamnet är för långa tillsammans. Korta ditt namn eller byt namn på filen.",
     },
     chooseFile: "Välj en fil",
-    orDrop: "eller släpp den här",
+    orDrop: "eller släpp här",
     fileError: {
       unsafe:
         "Filnamnet innehåller tecken som inte kan skickas, eller tre eller fler mellanslag i rad. Byt namn på filen och försök igen.",
       tooLong: "Filnamnet är för långt för att kunna skickas. Byt namn på filen och försök igen.",
       tooBig: "Filen är för stor för att kunna skickas. Fidant skickar filer upp till 4 PiB.",
+      tooMany:
+        "En sändning rymmer upp till 10 saker, och en av dem kan vara en hemlighet. Välj färre filer, eller ta bort några.",
       local: "Filen från CLI:t kom inte fram. Kör CLI:t igen, eller välj filen här.",
       localBlocked:
         "Sidan kunde inte nå CLI:t på den här datorn. Din webbläsare kan ha blockerat den: om den frågade om webbplatsen får komma åt andra appar och tjänster på den här enheten och du valde Blockera, hjälper det inte att köra CLI:t igen förrän du tillåter det. I Chrome klickar du på ikonen till vänster om adressen och ställer in Åtkomst till lokalt nätverk på Tillåt. Firefox frågar igen nästa gång, om du inte bad den komma ihåg ditt val; ta då bort det valet från ikonen till vänster om adressen. Stoppa CLI:t och kör det sedan igen, eller välj filen här.",
@@ -249,13 +251,15 @@ export const transfer: TransferText = {
         "Safari kan inte ta emot en fil från CLI:t. Stoppa CLI:t och välj sedan filen här, eller kör fidant send <fil> för att skicka filen från terminalen.",
     },
     fileChosen: (name: string, size: string) => `Vald fil: ${name}, ${size}`,
+    filesChosen: (count: number, size: string) => `${count} filer valda, ${size}`,
+    removeSecret: "Ta bort hemligheten",
     fromCommand:
       "Hämtar filen från CLI:t… Din webbläsare kan först fråga om webbplatsen får komma åt andra appar och tjänster på den här enheten. Välj Tillåt, annars kan filen inte komma fram.",
     preparing: "Gör i ordning filen…",
     readFailed: "Det gick inte att läsa filen. Välj den igen.",
     lostLink: "Filen kan inte skickas längre, så den här länken fungerar inte längre.",
     hashPending: "Inte klar än",
-    locked: "Ta bort alla mottagare för att ändra ditt namn eller din fil.",
+    locked: "Ta bort alla mottagare för att ändra ditt namn eller det du skickar.",
     newSend: "Skicka ny fil eller hemlighet",
     recipientLabel: "Vem ska få den?",
     recipientPlaceholder: "Mottagarens namn",
@@ -419,9 +423,13 @@ export const transfer: TransferText = {
     },
     sent: {
       title: "Du har fått något",
-      what: "En fil eller en hemlighet",
+      what: "En eller flera filer, en hemlighet eller båda",
       save: (name: string) => `Spara ${name}`,
       saveBody: "Välj var filen ska sparas. Den kommer när du har gjort det.",
+      chooseFolder: "Välj en mapp",
+      folderBody: "Välj en mapp att spara filerna i. De kommer när du har gjort det.",
+      savedInFolder: "Sparad i mappen du valde",
+      verified: "Vi har kontrollerat det: det här är exakt det som skickades.",
       stop: "Avbryt",
       declinedTitle: "Du tackade nej",
       showAgain: "Visa det igen",

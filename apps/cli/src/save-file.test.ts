@@ -3,7 +3,8 @@ import { lstat, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { createFileSink, MAX_NAME_BYTES, safeName } from "./save-file.ts";
+import { MAX_NAME_BYTES } from "@fidant/transfer/file-name";
+import { createFileSink } from "./save-file.ts";
 
 let root: string;
 let count = 0;
@@ -16,46 +17,6 @@ after(async () => {
 async function folder(): Promise<string> {
   return mkdtemp(join(root, `${count++}-`));
 }
-
-test("safeName keeps a plain name", () => {
-  assert.equal(safeName("report 2026.pdf"), "report 2026.pdf");
-  assert.equal(safeName("åäö.txt"), "åäö.txt");
-});
-
-test("safeName makes paths and odd names plain", () => {
-  const cases: [string, string][] = [
-    ["../../x", "_._.._x"],
-    ["a/b", "a_b"],
-    ["a\\b", "a_b"],
-    ['a<b>c:d"e|f?g*h', "a_b_c_d_e_f_g_h"],
-    ["a\u0000b", "a_b"],
-    [".bashrc", "_bashrc"],
-    ["CON.txt", "_CON.txt"],
-    ["com1", "_com1"],
-    ["nul.tar.gz", "_nul.tar.gz"],
-    ["console.txt", "console.txt"],
-    ["name.", "name"],
-    ["name . .", "name"],
-    [".", "file"],
-    ["..", "file"],
-    ["___", "file"],
-    ["///", "file"],
-    ["", "file"],
-  ];
-  for (const [name, expected] of cases) {
-    assert.equal(safeName(name), expected, JSON.stringify(name));
-  }
-});
-
-test("safeName trims a long name to 255 bytes, keeping its extension and whole characters", () => {
-  const stem = "€".repeat(100); // 300 bytes, 3 per character
-  const safe = safeName(`${stem}.txt`);
-  assert.ok(Buffer.byteLength(safe) <= MAX_NAME_BYTES);
-  assert.ok(safe.endsWith(".txt"));
-  const kept = safe.slice(0, -".txt".length);
-  assert.ok(stem.startsWith(kept));
-  assert.equal(kept.length, Math.floor((MAX_NAME_BYTES - 4) / 3));
-});
 
 test("a sink writes the file 0600 under the safe name and keeps it on close", async () => {
   const dir = await folder();

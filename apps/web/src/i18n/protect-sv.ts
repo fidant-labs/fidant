@@ -19,7 +19,7 @@ export const protect = {
     ],
     [
       "Trafiken avslöjar filnamnet, den exakta storleken eller en hemlighets längd",
-      "Namn, typ och storlek skickas bara krypterade, i en ram med fast storlek. En fil fylls ut så att storleken bara syns ungefär, och varje delad hemlighet fylls ut till samma enda del.",
+      "Namn, typ och storlek skickas bara krypterade, i en ram med fast storlek. En fil fylls ut så att storleken bara syns ungefär, och varje delad hemlighet som skickas ensam fylls ut till samma enda del.",
     ],
     [
       "En del av filen ändras, tappas, upprepas eller kastas om",

@@ -24,39 +24,49 @@ const sdpMarkers = ["v=0", "a=fingerprint", "a=ice-ufrag"];
 
 export const sha256Hex = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
+type HashItem = Pick<CanaryFile, "name" | "mime"> & ({ bytes: Uint8Array } | { path: string });
+
 /**
- * The checksum both pages show for `file` sent to a link or answering a request: the SHA-256 of
- * the one-item bundle it goes in (0111, 0114), as hex. A file on disk is read through a handle,
+ * The checksum both pages show for `files` sent to a link or answering a request: the SHA-256 of
+ * the bundle they go in (0111, 0114), in order, as hex. A file on disk is read through a handle,
  * as Node's openAsBlob gives a file over 4 GiB its size modulo 2^32 (Node 26.10).
  */
-export async function bundleHash(
-  file: Pick<CanaryFile, "name" | "mime"> & ({ bytes: Uint8Array } | { path: string }),
-): Promise<string> {
-  const handle = "path" in file ? await open(file.path) : undefined;
+export async function bundleHash(files: HashItem | HashItem[]): Promise<string> {
+  const list = Array.isArray(files) ? files : [files];
+  const handles = await Promise.all(
+    list.map((file) => ("path" in file ? open(file.path) : undefined)),
+  );
   try {
-    const size = handle ? (await handle.stat()).size : (file as { bytes: Uint8Array }).bytes.length;
-    const read = async (start: number, end: number) => {
-      if (!handle) {
-        return new Uint8Array((file as { bytes: Uint8Array }).bytes.subarray(start, end)).buffer;
-      }
-      const out = new Uint8Array(end - start);
-      for (let at = 0; at < out.length; ) {
-        const { bytesRead } = await handle.read(out, at, out.length - at, start + at);
-        if (bytesRead === 0) {
-          throw new Error(`${file.name} ended at ${start + at} of ${size} bytes`);
-        }
-        at += bytesRead;
-      }
-      return out.buffer;
-    };
-    const bundle = bundleSource([
-      {
-        name: file.name,
-        type: file.mime,
-        size,
-        slice: (start, end) => ({ arrayBuffer: () => read(start, end) }),
-      },
-    ]);
+    const items = await Promise.all(
+      list.map(async (file, i) => {
+        const handle = handles[i];
+        const size = handle
+          ? (await handle.stat()).size
+          : (file as { bytes: Uint8Array }).bytes.length;
+        const read = async (start: number, end: number) => {
+          if (!handle) {
+            return new Uint8Array((file as { bytes: Uint8Array }).bytes.subarray(start, end))
+              .buffer;
+          }
+          const out = new Uint8Array(end - start);
+          for (let at = 0; at < out.length; ) {
+            const { bytesRead } = await handle.read(out, at, out.length - at, start + at);
+            if (bytesRead === 0) {
+              throw new Error(`${file.name} ended at ${start + at} of ${size} bytes`);
+            }
+            at += bytesRead;
+          }
+          return out.buffer;
+        };
+        return {
+          name: file.name,
+          type: file.mime,
+          size,
+          slice: (start: number, end: number) => ({ arrayBuffer: () => read(start, end) }),
+        };
+      }),
+    );
+    const bundle = bundleSource(items);
     const hash = createHash("sha256");
     for (let at = 0; at < bundle.size; at += 8 * MiB) {
       const end = Math.min(bundle.size, at + 8 * MiB);
@@ -64,7 +74,7 @@ export async function bundleHash(
     }
     return hash.digest("hex");
   } finally {
-    await handle?.close();
+    await Promise.all(handles.map((handle) => handle?.close()));
   }
 }
 
@@ -120,8 +130,10 @@ export const test = harness.extend<{ demo: RecordedDemo }>({
         const { context, page } = await actor(name);
         names.push(name);
         await context.addInitScript(() => {
-          // Force the recipient's Blob fallback so the file arrives as a download.
-          delete (globalThis as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+          // Force the recipient's Blob fallback so each file arrives as a download.
+          const g = globalThis as { showSaveFilePicker?: unknown; showDirectoryPicker?: unknown };
+          delete g.showSaveFilePicker;
+          delete g.showDirectoryPicker;
         });
         page.on("pageerror", (error) => pageErrors.push(`${name}: ${error.message}`));
         return page;

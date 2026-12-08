@@ -169,7 +169,7 @@ export const en = {
       ],
       [
         "Your secret",
-        "Not a secret you share from the send page, unless you type it after one of our Slack commands or put it in a mail to limit@relay.fidant.se, and not its length: every shared secret is padded to the same size before it leaves your browser.",
+        "Not a secret you share from the send page, unless you type it after one of our Slack commands or put it in a mail to limit@relay.fidant.se, and not its length: before it leaves your browser, a shared secret sent alone is padded to the same size as every other, and one sent with files is padded together with them.",
       ],
       [
         "The key",
