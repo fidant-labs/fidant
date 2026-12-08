@@ -16,6 +16,8 @@ import { isTextOffer, MAX_TEXT_BYTES, TEXT_TYPE } from "./text-secret.ts";
 export const BUNDLE_NAME = "bundle";
 export const BUNDLE_TYPE = "application/x-fidant-bundle";
 const MAX_MANIFEST_BYTES = 16 * 1024;
+/** The most items one send may hold, at most one of them a secret. */
+export const MAX_ITEMS = 10;
 
 export type BundleItem = {
   label: string;
@@ -237,6 +239,7 @@ export class BundleSink implements Sink {
       !entries ||
       entries.length === 0 ||
       entries.length > this.options.maxItems ||
+      entries.filter((entry) => entry.type === TEXT_TYPE).length > 1 ||
       !entries.every((entry) =>
         entry.type === TEXT_TYPE ? isTextOffer(entry) : fileProblem(entry) === "",
       ) ||
