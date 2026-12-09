@@ -111,10 +111,11 @@
 //   makes a new connection with a new number. The recipient saying it
 //   differs discards any part a lost connection kept.
 // - When the data channel opens, receiveFile runs the transfer. The offer
-//   screen resolves its decision with a Sink (Receive) or undefined (Decline).
+//   screen resolves its decision with a Sink (Receive) or undefined (Decline);
+//   a one-to-one request's page resolves it itself for an answer under the cap.
 //   Every transfer is a bundle (decision 0114). A form of several fields or a
 //   group request takes it into memory and reads it once it has arrived;
-//   otherwise Receive accepts it with a BundleSink, and its list of items, in
+//   otherwise Receive, or the page itself, accepts it with a BundleSink, and its list of items, in
 //   the first CHUNK, picks each item's sink (openBundle): a secret to memory, one file to a
 //   save dialog, several to a folder the recipient picks, or to memory without a folder
 //   picker (FID-774). Until then the first write waits, and credit with it; the attempt's end
@@ -142,15 +143,23 @@
 // page's own or `accept` refuses (the pin) ends the attempt with no answer and no candidates.
 //
 // Every request answer is a bundle (decision 0114), and its offer lists the form's labels. A
-// one-to-one request of one field takes it as a sent bundle: Receive, then openBundle, which fails
-// an item that isn't its field's kind as "mismatch" before anything is written, and a choice
-// field's text is checked before RECEIPT. A form of several fields, and a group request, take it
-// into memory and check it with readBundle, and its choices, before RECEIPT.
+// one-to-one request of one field takes it as a sent bundle: the page's first take (its own under
+// the cap below, or Receive), then openBundle, which fails an item that isn't its field's kind
+// as "mismatch" before anything is written, and a choice field's text is checked before RECEIPT.
+// A form of several fields, and a group request, take it into memory and check it with
+// readBundle, and its choices, before RECEIPT.
+//
+// A one-to-one request takes an answer no larger than maxGroupBundleBytes at its offer without a
+// click (takesOffer, decision 0121), pinning its sender then, unless `holdFile` holds it (a typed
+// fingerprint that doesn't match, or on a Safety-number link no "It matches" yet: decision 0120):
+// then the offer shows Receive off, and the page takes it once `holdFile` turns false. Such an answer goes
+// to memory, never to the save picker, and its done view lists each file with Download, which
+// never clicks itself. A larger one waits for Receive, as above.
 //
 // A group request's page (decision 0108) passes `onSubmission`. Its `join` carries `group`, and it
 // handles one pairing (decision 0118 point 4): it counts as paired, and calls `onPaired`, once its
 // sender's key holds, which a sender that refuses the join never sends. It takes the submission
-// at its offer without a click (takesGroupOffer, up to maxGroupBundleBytes: decision 0116),
+// at its offer without a click (takesOffer, up to maxGroupBundleBytes: decision 0116),
 // decodes its texts before RECEIPT, keeps its files in memory and hands them to `onSubmission`
 // once RECEIPT went out; it never keeps or resumes a part. Once paired, any ending,
 // `host-gone` and `refused` `used` included, calls `onEnded` and never parks again, unless every
@@ -235,7 +244,7 @@ import {
   peerLostProblem,
   refusedProblem,
   relayFromStart,
-  takesGroupOffer,
+  takesOffer,
   turnRefused,
   waitsForRelay,
 } from "../lib/receive-problem.ts";
@@ -400,8 +409,11 @@ export type View =
   | { s: "declined"; bundle?: true }
   | { s: "failed"; problem: ProblemKey; text?: boolean; bundle?: true };
 
-/** A received bundle's item; a sent bundle's file saved by the browser has no blob. */
-type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob };
+/**
+ * A received bundle's item; a sent bundle's file saved by the browser has no blob. `saved`: its
+ * Download was pressed.
+ */
+type DoneItem = Omit<BundleItem, "blob"> & { blob?: Blob; saved?: true };
 
 type Attempt = {
   abort: AbortController;
@@ -409,7 +421,7 @@ type Attempt = {
   peer?: Peer;
   /** A group request's sender offered a bundle larger than its texts can be, so the offer was declined. */
   mismatch?: boolean;
-  /** A request's sender key for this attempt, which the recipient's first Receive pins. */
+  /** A request's sender key for this attempt, which the page's first take (its own under the cap, or Receive) pins. */
   senderKey?: string;
   /** Set once the data channel opened; signaling problems no longer matter then. */
   channelOpen: boolean;
@@ -455,10 +467,12 @@ type Attempt = {
   openBundle?: (entries: BundleEntry[]) => Promise<Sink[]>;
   /** In the save view: opens the save dialog again. */
   save?: (() => void) | undefined;
-  /** Ends the attempt after Receive as a failure, which the sender sees as one (decision 0111 point 6). */
+  /** Ends the attempt after the take as a failure, which the sender sees as one (decision 0111 point 6). */
   stop?: () => void;
   /** Resolves the offer: a Sink to accept, undefined to decline. */
   decide?: ((sink: Sink | undefined) => void) | undefined;
+  /** A one-to-one offer the page takes without a click once `holdFile` lets it (decision 0121). */
+  unasked?: boolean;
   /** With the safety number on: resolves the recipient's own verdict. */
   confirm?: ((matches: boolean) => void) | undefined;
   /** The recipient said the numbers differ, so whatever ends the attempt now ends it as "differed". */
@@ -508,7 +522,7 @@ type OneToOneRequest = {
   accept(key: string): boolean;
   /** Called with a key once `accept` took it, for the fingerprint check. */
   onSenderKey(key: string): void;
-  /** Called with the sender key each time the recipient takes an offer; the first one is pinned. */
+  /** Called with the sender key each time the page takes an offer (its own or Receive); the first is pinned. */
   pin(key: string): void;
   /** Clears the pin, when the recipient asks to wait for a new sender after a refused one. */
   unpin(): void;
@@ -578,8 +592,9 @@ export function ReceivePage({
   /** Wait for this request's sender instead of opening the link in the address bar. */
   request?: ReceiveRequest | undefined;
   /**
-   * Keeps Receive and Show off, and a received item's Download and text hidden, as while a typed
-   * key fingerprint doesn't match or the safety number isn't confirmed.
+   * Holds an answer the page would take unasked and keeps Receive and Show off, and a received
+   * item's Download and text hidden, as while a typed key fingerprint doesn't match or the safety
+   * number isn't confirmed.
    */
   holdFile?: boolean;
 }) {
@@ -591,7 +606,8 @@ export function ReceivePage({
   const group = request?.onSubmission !== undefined;
   // Every request answer is a bundle (decision 0114). A form of several fields, or a group's, is
   // held in memory and checked by readBundle before RECEIPT (decision 0109); a one-to-one request
-  // of one field streams after Receive, as a sent bundle does (decision 0114 point 4).
+  // of one field streams after the page's first take (its own under the cap, or Receive), as a sent
+  // bundle does (decision 0114 point 4).
   const memory = request !== undefined && (request.fields.length > 1 || group);
   const oneToOne = request?.onSubmission ? undefined : request;
   const problemFor = (view: {
@@ -624,13 +640,19 @@ export function ReceivePage({
         ? "done"
         : "idle";
   useEffect(() => onStatus(status), [onStatus, status]);
-  // A request page waits for its sender too, and its link stops working once the tab goes.
+  // A request page waits for its sender too, and its link stops working once the tab goes. Once
+  // done, it still asks while a file it holds in memory was never downloaded (decision 0121 point 6).
   const downloading =
     !preview &&
     (view.s === "receiving" ||
       view.s === "save" ||
       (request !== undefined &&
-        (view.s === "connecting" || view.s === "check" || view.s === "offer")));
+        (view.s === "connecting" ||
+          view.s === "check" ||
+          view.s === "offer" ||
+          (view.s === "done" &&
+            view.items?.some((item) => item.kind === "file" && item.blob && !item.saved) ===
+              true))));
   useEffect(() => {
     if (!downloading) {
       return;
@@ -666,10 +688,14 @@ export function ReceivePage({
   const keptRef = useRef<Resumable | undefined>(undefined);
   // A sent bundle's lone item, once its list arrived, so a resumed attempt shows it instead of the bundle.
   const itemRef = useRef<Offer | undefined>(undefined);
-  // A sent bundle of several items: its sink, and once its list arrived, the list and where the files went.
-  const sentRef = useRef<{ sink: BundleSink; entries?: BundleEntry[]; folder?: true } | undefined>(
-    undefined,
-  );
+  // A sent bundle of several items, or one taken unasked into memory (`memory`): its sink, and once
+  // its list arrived, the list and where the files went.
+  const sentRef = useRef<
+    { sink: BundleSink; entries?: BundleEntry[]; folder?: true; memory?: true } | undefined
+  >(undefined);
+  // The latest holdFile, for an offer that arrives between renders.
+  const holdRef = useRef(holdFile);
+  holdRef.current = holdFile;
   // The sender granted our relay for this page's one link: kept through Try again, and in the
   // tab's session storage through a reload (FID-719).
   const grantedRef = useRef(false);
@@ -1443,8 +1469,10 @@ export function ReceivePage({
             itemRef.current = item;
             shift = bundleSize - entry.size;
           }
-          const folder = files.length > 1 && canPickFolder();
-          if (!one && sentRef.current) {
+          // An answer taken unasked never opens a picker, and lists its items (decision 0121).
+          const unasked = sentRef.current?.memory === true;
+          const folder = files.length > 1 && !unasked && canPickFolder();
+          if ((!one || unasked) && sentRef.current) {
             sentRef.current.entries = entries;
             if (folder) {
               sentRef.current.folder = true;
@@ -1460,7 +1488,7 @@ export function ReceivePage({
           }
           signal.addEventListener("abort", end, { once: true });
           // `picked` holds the files' sinks in order; every text, and every file without one, goes to memory.
-          const take = (picked: Sink[]) => {
+          const settle = (picked: Sink[]) => {
             signal.removeEventListener("abort", end);
             attempt.save = undefined;
             startReceiving(item, 0);
@@ -1468,8 +1496,8 @@ export function ReceivePage({
             resolve(entries.map((e) => (!isTextOffer(e) && picked[next++]) || new BlobSink()));
           };
           const file = files[0];
-          if (!file || (files.length === 1 ? !canPickSaveFile() : !folder)) {
-            take([]);
+          if (!file || unasked || (files.length === 1 ? !canPickSaveFile() : !folder)) {
+            settle([]);
             return;
           }
           const pick = () => {
@@ -1487,7 +1515,7 @@ export function ReceivePage({
                     void sink.abort();
                   }
                 } else {
-                  take(sinks);
+                  settle(sinks);
                 }
               },
               (error: unknown) => {
@@ -1576,7 +1604,7 @@ export function ReceivePage({
             }
             // A group's submission arrives without a click (decisions 0108 point 2 and 0116).
             if (request && group) {
-              if (!takesGroupOffer(request.fields, received)) {
+              if (!takesOffer(request.fields, received)) {
                 attempt.mismatch = true;
                 resolve(undefined);
                 return;
@@ -1589,7 +1617,7 @@ export function ReceivePage({
             attempt.decide = (sink) => {
               attempt.decide = undefined;
               if (sink) {
-                // The first Receive pins this sender (decisions 0107 and 0114).
+                // The page's first take (its own under the cap, or Receive) pins this sender (0107, 0114, 0121).
                 if (attempt.senderKey !== undefined) {
                   oneToOne?.pin(attempt.senderKey);
                 }
@@ -1597,6 +1625,15 @@ export function ReceivePage({
               }
               resolve(sink);
             };
+            // A one-to-one answer under the cap is taken without a click, once neither a typed
+            // fingerprint nor an unconfirmed safety number holds it (decisions 0120 and 0121).
+            if (oneToOne && takesOffer(oneToOne.fields, received)) {
+              attempt.unasked = true;
+              if (!holdRef.current) {
+                take(attempt, offer.size, true);
+                return;
+              }
+            }
             setView({ s: "offer", offer });
           });
         },
@@ -1634,7 +1671,7 @@ export function ReceivePage({
             finish({ s: "done", offer: offered, blob: undefined, sha256: "" }, true);
           } else if (result.type === "received" && offered) {
             const sha256 = toHex(result.sha256);
-            const sent = offered.bundle ? sentRef.current : undefined;
+            const sent = offered.bundle || sentRef.current?.memory ? sentRef.current : undefined;
             const listed: DoneItem[] | undefined = sent?.entries
               ? sent.entries.map((entry, i) => {
                   const blob = sent.sink.blobs[i];
@@ -1802,30 +1839,47 @@ export function ReceivePage({
     }
   };
 
-  /** Accepts a sent bundle; its list of items decides where the item goes (decision 0111 point 1). */
-  const onReceive = () => {
-    const attempt = attemptRef.current;
-    if (
-      view.s !== "offer" ||
-      !attempt?.decide ||
-      attempt.ended ||
-      attempt.abort.signal.aborted ||
-      holdFile
-    ) {
+  /**
+   * Accepts the offer. A form held in memory takes it into a BlobSink; otherwise a sent bundle's
+   * list of items decides where the item goes (decision 0111 point 1), always memory when the page
+   * takes it `unasked` (decision 0121).
+   */
+  const take = (attempt: Attempt, size: number, unasked?: true) => {
+    if (!attempt.decide || attempt.ended || attempt.abort.signal.aborted) {
       return;
     }
-    userStep.current = true;
+    if (memory) {
+      attempt.decide(new BlobSink());
+      return;
+    }
     const sink = new BundleSink({
-      size: view.offer.size,
+      size,
       // A one-field request's answer holds one item (decision 0114 point 4); a send up to MAX_ITEMS.
       maxItems: request ? 1 : MAX_ITEMS,
       // A resumed attempt opens the item sinks of a bundle an earlier one accepted.
       open: (entries) =>
         attemptRef.current?.openBundle?.(entries) ?? Promise.reject(new Error("attempt ended")),
     });
-    sentRef.current = { sink };
+    sentRef.current = { sink, ...(unasked && { memory: unasked }) };
     attempt.decide(sink);
   };
+
+  const onReceive = () => {
+    const attempt = attemptRef.current;
+    if (view.s !== "offer" || !attempt?.decide || holdFile) {
+      return;
+    }
+    userStep.current = true;
+    take(attempt, view.offer.size, attempt.unasked ? true : undefined);
+  };
+
+  // A held one-to-one answer under the cap is taken once holdFile lets it go (decision 0121).
+  useEffect(() => {
+    const attempt = attemptRef.current;
+    if (!holdFile && view.s === "offer" && attempt?.unasked) {
+      take(attempt, view.offer.size, true);
+    }
+  }, [holdFile, view]);
 
   const onSave = () => {
     if (view.s === "save") {
@@ -1848,21 +1902,6 @@ export function ReceivePage({
     attempt.confirm = undefined;
     setView({ ...view, said: matches });
     focusHeading(root.current, Heading, true);
-  };
-
-  const onShow = () => {
-    const attempt = attemptRef.current;
-    if (
-      view.s !== "offer" ||
-      !attempt?.decide ||
-      attempt.ended ||
-      attempt.abort.signal.aborted ||
-      holdFile
-    ) {
-      return;
-    }
-    userStep.current = true;
-    attempt.decide(new BlobSink());
   };
 
   const onSendCode = () => {
@@ -2130,7 +2169,7 @@ export function ReceivePage({
                         type="button"
                         size="lg"
                         className="w-full sm:w-auto"
-                        onClick={memory ? onShow : onReceive}
+                        onClick={onReceive}
                         disabled={holdFile}
                       >
                         <Icon name="download" class="size-4" /> {t.receive.bundle.receive}
@@ -2239,6 +2278,18 @@ export function ReceivePage({
                                 name={item.name}
                                 label={t.receive.download}
                                 auto={false}
+                                onSave={() =>
+                                  setView((v) =>
+                                    v.s === "done" && v.items
+                                      ? {
+                                          ...v,
+                                          items: v.items.map((it, j) =>
+                                            j === i ? { ...it, saved: true } : it,
+                                          ),
+                                        }
+                                      : v,
+                                  )
+                                }
                               />
                             ) : (
                               <p class="m-0 text-muted-foreground">
@@ -2688,11 +2739,14 @@ export function SaveLink({
   name,
   label,
   auto = true,
+  onSave,
 }: {
   blob: Blob;
   name: string;
   label: string;
   auto?: boolean;
+  /** The button was pressed. */
+  onSave?: () => void;
 }) {
   const url = useMemo(() => URL.createObjectURL(blob), [blob]);
   const anchor = useRef<HTMLAnchorElement>(null);
@@ -2704,7 +2758,13 @@ export function SaveLink({
   useEffect(() => () => URL.revokeObjectURL(url), [url]);
   return (
     // cn drops the base `border-transparent`, which would otherwise hide the outline's border.
-    <a ref={anchor} class={cn(buttonVariants({ variant: "outline" }))} href={url} download={name}>
+    <a
+      ref={anchor}
+      class={cn(buttonVariants({ variant: "outline" }))}
+      href={url}
+      download={name}
+      onClick={onSave}
+    >
       {label}
     </a>
   );

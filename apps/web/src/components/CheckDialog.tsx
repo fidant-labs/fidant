@@ -29,8 +29,8 @@ export type CheckTexts = {
 type Props = {
   /** Every unanswered check. */
   items: readonly CheckItem[];
-  /** The user said the numbers match, or differ. */
-  onAnswer(id: string, same: boolean): void;
+  /** The user said the numbers match, or differ, about `number`, the one the dialog showed. */
+  onAnswer(id: string, same: boolean, number: string): void;
   /** The user put the check off. */
   onLater(id: string): void;
   /** False while the page is hidden: the dialog stays closed then. */
@@ -87,13 +87,13 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
     answered.current = undefined;
     return () => clearTimeout(timer);
   }, [showing]);
-  const answer = (event: MouseEvent, id: string, same: boolean) => {
+  const answer = (event: MouseEvent, id: string, same: boolean, number: string) => {
     // The second click of a double-click would answer the next check.
     if (event.detail > 1 || !armed) {
       return;
     }
     answered.current = id;
-    onAnswer(id, same);
+    onAnswer(id, same, number);
   };
   return (
     // A native dialog: it holds focus and dims the page without injecting a style, which the CSP blocks.
@@ -144,7 +144,7 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
               type="button"
               aria-label={texts.matchesFor(asking.name)}
               disabled={!armed}
-              onClick={(event) => answer(event, asking.id, true)}
+              onClick={(event) => answer(event, asking.id, true, asking.number)}
             >
               {texts.matches}
             </Button>
@@ -153,7 +153,7 @@ export function CheckDialog({ items, onAnswer, onLater, visible, texts }: Props)
               variant="outline"
               aria-label={texts.differsFor(asking.name)}
               disabled={!armed}
-              onClick={(event) => answer(event, asking.id, false)}
+              onClick={(event) => answer(event, asking.id, false, asking.number)}
             >
               {texts.differs}
             </Button>

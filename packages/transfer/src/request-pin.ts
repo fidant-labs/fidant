@@ -2,10 +2,10 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 
 // The request page's two checks on its sender's public key (decisions 0063 and 0074).
 //
-// The pin (decision 0107, amending 0084): the sender key of the pairing in which the recipient
-// first presses Receive is the only one the page pairs with for that request,
-// across rejoins (0031) and takeovers (0033), so a key swapped at a later pairing, by a racing
-// sender or a hostile server, gets no answer. Before that every pairing's key is taken, so a submit
+// The pin (decision 0107, amending 0084): the sender key of the pairing whose answer the page first
+// accepts, unasked under the cap (decision 0121) or on Receive, is the only one the page pairs
+// with for that request, across rejoins (0031) and takeovers (0033), so a key swapped at a later
+// pairing, by a racing sender or a hostile server, gets no answer. Before that every pairing's key is taken, so a submit
 // page opened and closed by mistake pins nothing. The page keeps the pin in memory only, and clears
 // it only when the recipient asks to wait for a new sender, for example after a CI re-run.
 //
@@ -17,6 +17,11 @@ import { FINGERPRINT_LENGTH, normalizeFingerprint } from "./request.ts";
 // The safety number (decision 0120): on a Safety-number link the requester compares the
 // connection's number with the sender and says whether it matches. The verdict belongs to the
 // sender key, since every later connection with that key is with the same sender.
+//
+// While `holdsFile` is true (a typed fingerprint that is no match or incomplete, or one still being
+// worked out, or, on a Safety-number link, no "It matches" for the current key unless the typed
+// fingerprint matches in full), the page takes no answer, not even one under the cap (decision
+// 0121), and holds Download and Show of one it already took. An empty field holds nothing back.
 
 /** Whether the page pairs with a sender's public key: any before the pin, only the pinned one after. */
 export function takesSender(pinned: string | undefined, offered: string): boolean {
@@ -52,8 +57,8 @@ export function fingerprintResult(typed: string, actual: string | undefined): Fi
 }
 
 /**
- * Whether the page holds back the file (Download and Show, and Receive while the page has it). A
- * typed fingerprint that isn't the whole right one is no match, so an incomplete one holds the file
+ * Whether the page holds back the answer: no take, unasked or on Receive (decision 0121), and no
+ * Download or Show of one it already took. A typed fingerprint that isn't the whole right one is no match, so an incomplete one holds the file
  * back too; an empty field compares nothing and holds back nothing. On a Safety-number link,
  * `numberMatched` is false until the requester says "It matches" for the current sender key, which
  * holds the file back too, unless the typed fingerprint matches (decision 0120 point 6).
@@ -89,6 +94,19 @@ export function numberCheck(
     return number === undefined ? check : { key, number, said: undefined, later: false };
   }
   return { ...check, number, later: false };
+}
+
+/**
+ * The check once the requester answered about `number`, the number the dialog showed: unchanged
+ * when the check now holds another number, since the sender changed while they compared and,
+ * with decision 0121, a match takes that sender's answer without a click.
+ */
+export function answerCheck(
+  check: NumberCheck | undefined,
+  number: string,
+  same: boolean,
+): NumberCheck | undefined {
+  return check?.number === number ? { ...check, said: same, later: false } : check;
 }
 
 /** Whether the requester said "It matches" for the sender key `key`. */

@@ -7,6 +7,7 @@ import {
   keyFingerprint,
 } from "./request.ts";
 import {
+  answerCheck,
   fingerprintResult,
   holdsFile,
   type NumberCheck,
@@ -115,4 +116,15 @@ test("numberCheck asks again for a new number that was put off, and keeps a diff
   assert.equal(numberCheck(later, "A", "654 321")?.later, false);
   const differs: NumberCheck = { key: "A", number: "123 456", said: false, later: false };
   assert.equal(numberCheck(differs, "A", "654 321")?.said, false);
+});
+
+test("answerCheck takes an answer only about the number the dialog showed", () => {
+  const a: NumberCheck = { key: "A", number: "123 456", said: undefined, later: true };
+  assert.deepEqual(answerCheck(a, "123 456", true), { ...a, said: true, later: false });
+  assert.equal(numberMatched(answerCheck(a, "123 456", true), "A"), true);
+  // The sender changed while the requester compared: the click was about A's number, not B's.
+  const b = numberCheck(a, "B", "654 321");
+  assert.equal(answerCheck(b, "123 456", true), b);
+  assert.equal(numberMatched(answerCheck(b, "123 456", true), "B"), false);
+  assert.equal(answerCheck(undefined, "123 456", true), undefined);
 });

@@ -706,14 +706,14 @@ export const transfer = {
       "Keep this tab open until it has arrived. Closing or reloading the tab ends the request, and so can the browser putting it to sleep in the background.",
     fingerprint: {
       label: "Key fingerprint (optional)",
-      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one.",
+      help: "If the sender gives you its key fingerprint, paste it here to check that the sender this page connects to is that one. Paste it before the sender replies: without it, the page takes a reply with up to 32 MiB of files at once.",
       results: {
         "no-sender": "No sender yet. The fingerprint is checked once a sender connects.",
         incomplete:
-          "That's only part of the fingerprint. Receive stays off until all of it is here.",
+          "That's only part of the fingerprint. The page takes nothing until all of it is here.",
         match: "It matches: this page is connected to the sender this fingerprint belongs to.",
         "no-match":
-          "It doesn't match the sender this page is connected to. Receive stays off until you correct or clear it.",
+          "It doesn't match the sender this page is connected to. The page takes nothing until you correct or clear it.",
       },
     },
     /** A Safety-number link's check of its sender (decision 0120); the dialog's other texts are send.check's. */
