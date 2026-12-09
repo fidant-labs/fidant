@@ -693,6 +693,7 @@ export const transfer: TransferText = {
       fromTemplate: "Fälten kommer från en mallänk. Kontrollera dem innan du skapar en länk.",
       badTemplate: "Mallänken går inte att läsa, så formuläret börjar tomt.",
       copyTemplate: "Kopiera mallänk",
+      templateFormat: "Bygger du formuläret åt någon annan? Mallänkens format finns på",
       templateNote: {
         copied: "Kopierad",
         failed: "Det gick inte att kopiera. Markera mallänken nedanför och kopiera den själv.",

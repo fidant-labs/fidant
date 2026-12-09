@@ -2175,7 +2175,7 @@ test("a template link that can't be read leaves the form empty and says so", asy
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
 });
 
-test("Copy template link copies step 1's fields as a link that opens them again", async ({
+test("Copy template link copies step 1's fields and step 2's pick as a link that opens them again", async ({
   actor,
   leaks,
   canary,
@@ -2189,6 +2189,9 @@ test("Copy template link copies step 1's fields as a link that opens them again"
   // No field yet, so nothing to copy.
   await expect(copy).toBeDisabled();
   await addField(page, "text", label);
+  // The pick goes along (decision 0123).
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("radio", { name: "A group" }).check();
   await copy.click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -2199,6 +2202,22 @@ test("Copy template link copies step 1's fields as a link that opens them again"
   await colleague.goto(copied);
   await expect(colleague.getByRole("group", { name: "Text", exact: true })).toHaveCount(1);
   await expect(colleague.getByLabel("Label", { exact: true })).toHaveValue(label);
+  const next = colleague.getByRole("button", { name: "Continue" });
+  const group = colleague.getByRole("radio", { name: "A group" });
+  await next.click();
+  await expect(group).toBeChecked();
+
+  // A new request starts from the template's pick again, not from the last one made.
+  await colleague.getByRole("button", { name: "Add link" }).click();
+  await colleague.getByRole("radio", { name: "One person" }).check();
+  await colleague.getByRole("button", { name: "Stop collecting" }).click();
+  await colleague
+    .getByRole("group", { name: /^Stop collecting\?/ })
+    .getByRole("button", { name: "Stop collecting" })
+    .click();
+  await colleague.getByRole("button", { name: "Make a new request" }).click();
+  await next.click();
+  await expect(group).toBeChecked();
 });
 
 test("a failed Copy template link keeps the link on the page after the note clears", async ({

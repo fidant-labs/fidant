@@ -72,6 +72,10 @@ export const en = {
     cta: "Send a file",
     how: "Read how it works",
     noAccount: "No account. No upload.",
+    /** What the Request a file page can ask for, before its link. */
+    request:
+      "A request collects files, texts or choices from one person or a group, such as a lunch order, a poll or a sign-up.",
+    requestLink: "Make a request",
     linkHeading: "The whole trick is in the link",
     linkId:
       "Link ID. Our server uses it to connect the two browsers. The CDN that delivers our pages sees it too.",
@@ -150,6 +154,7 @@ export const en = {
     security: "Security",
     apps: "Apps",
     source: "Source code",
+    agents: "For AI agents",
     license: "Open source, MIT license",
   },
   preview: {

@@ -573,6 +573,12 @@ export function Footer({ theme, onTheme }: { theme: Theme; onTheme(next: Theme):
                 {t.footer.source}
               </a>
             </li>
+            <li>
+              {/* Not Link, which shows the not-found page for a file. A new tab keeps a half-built form or a shown secret. */}
+              <a href="/llms.txt" target="_blank" rel="noopener" class={link}>
+                {t.footer.agents}
+              </a>
+            </li>
           </ul>
         </nav>
       </div>

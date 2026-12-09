@@ -85,7 +85,8 @@ function DetailsPage({ page }: { page: DetailPage }) {
 
 /**
  * /how/send and /how/request: the short versions, for someone who just wants to send something
- * or ask someone for a file. The request guide links its page and the Details page with the rest.
+ * or ask someone for a file. The request guide links its page, the template link's format and
+ * the Details page with the rest.
  */
 function GuidePage({ page }: { page: "send" | "request" }) {
   const how = technicalText(useI18n().lang).how;
@@ -106,6 +107,16 @@ function GuidePage({ page }: { page: "send" | "request" }) {
       {guide.sections.map(({ id, heading, body }) => (
         <DrawnSection key={id} id={id} heading={heading}>
           <Paragraphs body={body} />
+          {/* Not Link, which shows the not-found page for a file. */}
+          {id === "reuse" && "templateFormat" in guide && (
+            <p class="max-w-2xl">
+              {guide.templateFormat}{" "}
+              <a href="/request-template.txt" target="_blank" rel="noopener" class={link}>
+                /request-template.txt
+              </a>
+              .
+            </p>
+          )}
         </DrawnSection>
       ))}
       {page === "request" && (
