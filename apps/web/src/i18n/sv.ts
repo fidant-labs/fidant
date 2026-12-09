@@ -739,7 +739,7 @@ export const sv: { technical: Technical } = {
             heading: "Återanvänd ett formulär",
             body: [
               "Tryck på Kopiera mallänk under formuläret för att be om samma saker igen. Spara länken som ett bokmärke eller en anteckning, eller dela den med ditt team. När du öppnar den fylls formuläret i igen, och En grupp är vald om du hade valt det när du kopierade länken.",
-              "Mallänken innehåller dina etiketter och alternativ, så alla som läser den kan läsa dem. Den innehåller ingen nyckel och kan inte öppna en förfrågan.",
+              "Mallänken innehåller dina etiketter och alternativ och, om du har valt En grupp, det valet, så alla som läser den kan läsa dem. Den innehåller ingen nyckel och kan inte öppna en förfrågan.",
               "Vem som helst kan skriva en mallänk, så kontrollera fälten, och vad som är valt under Vem som skickar in, innan du skapar en förfrågningslänk.",
             ],
           },

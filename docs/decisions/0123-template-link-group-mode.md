@@ -5,7 +5,7 @@
 - Linear: FID-815
 - Features: request
 
-This record amends 0119 (`0119-request-form-templates.md`): read the points of it that "Replacements" below lists with those replacements, from FID-815's merge. It changes nothing in what counts as a leak (see point 6).
+This record amends 0108 (`0108-group-requests.md`) and 0119 (`0119-request-form-templates.md`): read the points of them that "Replacements" below lists with those replacements, from FID-815's merge. It changes nothing in what counts as a leak (see point 6).
 
 ## Context
 
@@ -37,6 +37,7 @@ An optional `group` in `v` 1. It sets only the pick that step 2 starts on.
 
 | Record | Where it says                                                                                                                              | Read                                                                                                                                           |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0108   | Point 1: "the requester picks One person (the default) or A group"                                                                         | One person is the default unless the page opened from a template link with `"group":true` (0123 points 1 and 5).                               |
 | 0119   | Point 3: "`{"v":1,"fields":[...]}`, where each field is a named object"                                                                    | The same, with an optional top-level `group`, a boolean that defaults to false (0123 point 1).                                                 |
 | 0119   | Point 7: "Any failure makes the whole link invalid"                                                                                        | The same, and a `group` that isn't a boolean is such a failure (0123 point 3).                                                                 |
 | 0119   | Point 8: "A template holds the fields, as step 1 builds them, not the One person or A group pick, which stays a choice per link in step 2" | A template holds the fields and, optionally, A group as the pick step 2 starts on. It stays a choice per link in step 2 (0123 points 1 and 2). |

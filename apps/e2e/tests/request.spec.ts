@@ -2144,8 +2144,9 @@ test("Copy template link copies step 1's fields and step 2's pick as a link that
   await next.click();
   await expect(group).toBeChecked();
 
-  // A new request starts from the template's pick again.
+  // A new request starts from the template's pick again, not from the last one made.
   await colleague.getByRole("button", { name: "Add link" }).click();
+  await colleague.getByRole("radio", { name: "One person" }).check();
   await colleague.getByRole("button", { name: "Stop collecting" }).click();
   await colleague
     .getByRole("group", { name: /^Stop collecting\?/ })

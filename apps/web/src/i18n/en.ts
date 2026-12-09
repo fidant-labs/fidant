@@ -746,7 +746,7 @@ export const en = {
             heading: "Reuse a form",
             body: [
               "To ask for the same things again, press Copy template link under the form. Keep the link as a bookmark or a note, or share it with your team. Opening it fills in the form again, and picks A group if you had picked it when you copied the link.",
-              "The template link holds your labels and options, so anyone who reads it can read them. It holds no key and can't open a request.",
+              "The template link holds your labels and options and, if you picked A group, that choice, so anyone who reads it can read all of that. It holds no key and can't open a request.",
               "Anyone can write a template link, so check the fields, and what is picked under Who submits, before you make a request link.",
             ],
           },
