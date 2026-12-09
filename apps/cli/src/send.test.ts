@@ -16,6 +16,7 @@ import {
   RECIPIENT_OUTDATED,
   type Recipient,
   SENDER_OUTDATED,
+  TOO_SLOW,
   TOO_SMALL_FOR_TEXT,
 } from "@fidant/transfer/sender-state";
 import {
@@ -119,6 +120,7 @@ test("outcomeOf maps each ending, and nothing while the transfer can change", ()
   assert.equal(outcomeOf(as("failed", TOO_SMALL_FOR_TEXT)), "unsendable");
   assert.equal(outcomeOf(as("failed", SENDER_OUTDATED)), "outdated");
   assert.equal(outcomeOf(as("failed", RECIPIENT_OUTDATED)), "peer-outdated");
+  assert.equal(outcomeOf(as("failed", TOO_SLOW)), "too-slow");
   assert.equal(outcomeOf(as("failed", "some other error")), "failed");
   for (const status of ["waiting", "connecting", "offered", "receiving"] as const) {
     assert.equal(outcomeOf(as(status)), undefined, status);

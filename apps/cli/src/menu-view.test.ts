@@ -199,6 +199,7 @@ test("a failed recipient reads in the CLI's words, not the page's", async () => 
     sst.SENDER_OUTDATED,
     sst.RECIPIENT_OUTDATED,
     sst.FILE_LOST,
+    sst.TOO_SLOW,
   ] as const;
   for (const error of errors) {
     const sender = { recipients: [recipient("Anna", { status: "failed", error })] };
