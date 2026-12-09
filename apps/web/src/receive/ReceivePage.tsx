@@ -128,8 +128,8 @@
 // get "in use" instead of the sender's answer. Only a group's delivered
 // submission keeps it until the sender lets go of the link (decision 0124).
 // After DECLINE or RECEIPT the peer stays up for a moment so that frame
-// reaches the sender, which closes the channel itself. "Try again" starts a fresh attempt with a new socket and
-// a new peer, and hands it the part a lost connection kept (see
+// reaches the sender, which closes the channel itself. "Try again" starts a
+// fresh attempt with a new socket and a new peer, and hands it the part a lost connection kept (see
 // @fidant/transfer/receive-file), as does a new join after `refused` with `turn`. Only an attempt that ends on the failed view keeps it,
 // and not one that ended as "differed" (keepsPart in lib/receive-problem.ts).
 //
