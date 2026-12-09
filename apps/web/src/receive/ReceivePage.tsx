@@ -125,8 +125,8 @@
 //
 // When an attempt ends for any reason, its signaling socket is closed: the
 // server keeps a guest bound to its link until then, and a later opener would
-// get "in use" instead of the sender's answer. Only a group's delivered
-// submission keeps it until the sender lets go of the link (decision 0124).
+// get "in use" instead of the sender's answer. Only a group's submission that was
+// delivered or cut keeps it until the sender lets go of the link (decisions 0124 and 0125).
 // After DECLINE or RECEIPT the peer stays up for a moment so that frame
 // reaches the sender, which closes the channel itself. "Try again" starts a
 // fresh attempt with a new socket and a new peer, and hands it the part a lost connection kept (see
@@ -170,7 +170,8 @@
 // doesn't pair the card's parked join with a sender that is leaving (decision 0124).
 // Each key gives its sender GROUP_OFFER_MS to make its offer, the wait for our relay included, and
 // so does each new attempt of a paired page to bring the next key; otherwise the attempt ends. After
-// the offer, receiveFile cuts a sender that stalls, and the attempt ends as declined (decision 0125).
+// the offer, receiveFile cuts a sender that stalls, and the attempt ends as declined and keeps its
+// socket as after a delivery (decision 0125).
 //
 // The secret stays in this tab (it is never stripped from the address bar in
 // this demo). The file name and size, or the text, are shown, never logged or
@@ -492,7 +493,8 @@ type Attempt = {
 const HOST_GONE_GRACE_MS = 1000;
 /**
  * How long the peer stays up after DECLINE or RECEIPT for the sender to close it, and a group's
- * delivered pairing keeps its socket for the sender to let go of the link (decision 0124).
+ * delivered or cut pairing keeps its socket for the sender to let go of the link (decisions 0124
+ * and 0125).
  */
 const LINGER_MS = 5000;
 /** How long to wait for the data channel before giving up on the sender. */
@@ -823,8 +825,10 @@ export function ReceivePage({
       if (!current()) {
         return;
       }
-      // While `waiting`, no socket holds the pairing, so there is nothing to hold.
-      release(attempt, linger, group && next.s === "done" && !attempt.hostGone && !waiting);
+      // Both a delivered sender and one that receiveFile cut let go of the link; on a group, only
+      // the cut ends as "declined". While `waiting`, no socket holds the pairing, so nothing to hold.
+      const letsGo = next.s === "done" || next.s === "declined";
+      release(attempt, linger, group && letsGo && !attempt.hostGone && !waiting);
       attempt.ending = next;
       // A group's page that paired is done, and its card drops it. One that hasn't parks again
       // after BUSY_RETRY_MS, so a server that keeps failing it gets no loop without a pause.

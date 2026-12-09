@@ -2130,6 +2130,11 @@ test("a group link cuts a sender that never offers and one that stalls, and the 
       (await pageFrames(observed, "frame-sent", "sender")).findLast((m) => m.t === "host"),
     )
     .toMatchObject({ links: [] });
+  // The page holds A's pairing until then, so its parked join never goes to A, which is done.
+  await expect.poll(async () => (await sockets(observed)).open).toBe(1);
+  expect((await pageFrames(observed, "frame-received")).filter((m) => m.reason === "used")).toEqual(
+    [],
+  );
   await expect(listed(label)).toHaveCount(0);
 
   // B gets in meanwhile.
