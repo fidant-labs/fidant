@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
 // `biome ci` has a flag that fails on warnings but none for notices (severity "info"), so biome.json
 // raises each recommended rule that is a notice by default. This fails when a Biome upgrade adds one.
@@ -14,12 +13,12 @@ const require = createRequire(pkg);
 // ponytail: the native binary, since the npm wrapper starts Node once per rule; no musl support.
 const bin = require.resolve(`@biomejs/cli-${process.platform}-${process.arch}/biome`);
 
-async function biome(...args: string[]): Promise<string> {
+function biome(...args: string[]): string {
   const env = { ...process.env, NO_COLOR: "1" };
-  return (await promisify(execFile)(bin, args, { cwd: fileURLToPath(root), env })).stdout;
+  return execFileSync(bin, args, { cwd: fileURLToPath(root), env, encoding: "utf8" });
 }
 
-test("every enabled lint rule that is a notice by default fails pnpm lint", async () => {
+test("every enabled lint rule that is a notice by default fails pnpm lint", () => {
   const { linter } = JSON.parse(readFileSync(new URL("biome.json", root), "utf8")) as {
     linter: { rules: Record<string, string | Record<string, unknown>> };
   };
@@ -27,18 +26,17 @@ test("every enabled lint rule that is a notice by default fails pnpm lint", asyn
     const rules = linter.rules[group];
     return typeof rules === "object" && rules[rule] === "error";
   };
-  const enabled = [...(await biome("rage", "--linter")).matchAll(/^ +([a-z0-9]+)\/(\w+)$/gm)];
-  const notices = await Promise.all(
-    enabled.map(async ([, group = "", rule = ""]) => {
-      const severity = /^- Default severity: (\w+)/m.exec(await biome("explain", rule))?.[1];
-      assert.ok(severity, `biome explain ${rule} names no default severity`);
-      return severity === "info" ? { group, rule } : undefined;
-    }),
-  );
-  const found = notices.filter((notice) => notice !== undefined);
-  assert.ok(found.length > 0, "biome rage --linter listed no notice rule, so its output changed");
+  const enabled = biome("rage", "--linter").matchAll(/^ +([a-z0-9]+)\/(\w+)$/gm);
+  // One at a time: a burst of processes would slow the timed tests that run next to this one.
+  const notices = [...enabled].filter(([, , rule = ""]) => {
+    const severity = /^- Default severity: (\w+)/m.exec(biome("explain", rule))?.[1];
+    assert.ok(severity, `biome explain ${rule} names no default severity`);
+    return severity === "info";
+  });
+  assert.ok(notices.length > 0, "found no notice rule, so the output of biome rage changed");
+  const missing = notices.filter(([, group = "", rule = ""]) => !raised(group, rule));
   assert.deepEqual(
-    found.filter(({ group, rule }) => !raised(group, rule)),
+    missing.map(([name]) => name.trim()),
     [],
     'set these rules to "error" in biome.json',
   );
