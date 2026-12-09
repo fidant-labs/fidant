@@ -170,13 +170,13 @@ Fidant sends files and secret texts end-to-end encrypted, straight from the send
 ### Sending a file for a user
 
 - If the user is at a browser, send them to ${ORIGIN}/send: they pick the file and share the links themselves. Their tab must stay open until each recipient has the file.
-- If you have a shell on the user's computer, use the Fidant CLI. Install it with Homebrew: brew install fidant-labs/tap/fidant. Documentation: ${ORIGIN}/apps/cli and ${ORIGIN}/how/cli.
+- If you have a shell on the user's computer, use the Fidant CLI. Install it with Homebrew: brew install fidant-labs/tap/fidant. An older install stops at once when the site needs a newer version, and says so: update it with brew upgrade fidant. Documentation: ${ORIGIN}/apps/cli and ${ORIGIN}/how/cli.
 
 The CLI keeps running until every recipient has taken the file, and waits up to 10 minutes (--wait <minutes>) for each one to start. Most agent shells time out sooner, so:
 
 1. Run it in the background, with one --to for each recipient and the links written to a file:
-   fidant send --to Anna --to Ben menu.pdf --print-links > links.tsv < /dev/null &
-   --print-links writes only into a pipe or a file, never onto a terminal.
+   fidant send --to Anna --to Ben menu.pdf --print-links > links.tsv 2> fidant.log < /dev/null &
+   --print-links writes only into a pipe or a file, never onto a terminal. If links.tsv stays empty, fidant.log says why.
 2. Read the file once it has a line for each --to: one line per recipient, the name, a tab and that recipient's link. Each link works once, for whoever opens it first.
 3. Give each link only to its recipient, and keep the CLI running until it exits. Exit status 0 means every checksum matched; 124 means someone didn't start before --wait ran out.
 
