@@ -208,7 +208,7 @@ export function templateFragment(fields: readonly Field[]): string {
       ? { kind: f.kind, label: f.label, options: f.options, ...(f.multi && { multi: true }) }
       : { kind: f.kind, label: f.label },
   );
-  return "#t=" + encodeURIComponent(JSON.stringify({ v: 1, fields: named }));
+  return `#t=${encodeURIComponent(JSON.stringify({ v: 1, fields: named }))}`;
 }
 
 function plainObject(value: unknown): value is Record<string, unknown> {
