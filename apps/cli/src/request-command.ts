@@ -50,49 +50,23 @@ export async function runRequest(options: {
 
   let waited = false;
   let signalled: keyof typeof SIGNAL_EXIT | undefined;
-  let shown = -1;
-  let size = 0;
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const print = reporter(log);
   const receiver = (options.receive ?? receiveRequest)({
     request,
     folder: options.folder,
     signalingUrl: options.signalingUrl,
     onEvent: (event: ReceiverEvent) => {
-      switch (event.type) {
-        case "waiting":
-          // Each new attempt parks again; once is enough to say.
-          if (!waited) {
-            waited = true;
-            log("Send this link to the sender. Waiting for a sender…");
-          }
-          break;
-        case "sender-key":
-          // The accept: from here on the transfer is under way (0114 point 7).
-          clearTimeout(timer);
-          log(`Sender's key fingerprint: ${event.fingerprint}`);
-          log("Compare it with the one the sender's fidant submit or request page shows.");
-          break;
-        case "relay-wait":
-          log("Waiting for the sender to allow our relay…");
-          break;
-        case "offer":
-          size = event.size;
-          log(`File: ${event.name}`);
-          log(`Size: ${formatBytes(event.size)}`);
-          if (event.from) {
-            log(`From ${event.from} (not verified)`);
-          }
-          break;
-        case "progress": {
-          const percent = size === 0 ? 100 : Math.floor((event.bytes / size) * 100);
-          if (percent >= shown + 10 || (percent === 100 && shown !== 100)) {
-            shown = percent;
-            log(`Received ${formatBytes(event.bytes)} of ${formatBytes(size)} (${percent}%)`);
-          }
-          break;
-        }
+      if (event.type === "waiting" && !waited) {
+        // Each new attempt parks again; once is enough to say.
+        waited = true;
+        log("Send this link to the sender. Waiting for a sender…");
+      } else if (event.type === "sender-key") {
+        // The accept: from here on the transfer is under way (0114 point 7).
+        clearTimeout(timer);
       }
+      print(event);
     },
   });
   timer = setTimeout(() => {
@@ -141,6 +115,39 @@ export async function runRequest(options: {
       }
       return EXIT.error;
   }
+}
+
+/** Prints one submission's events through `log`; the run itself says `waiting`. */
+function reporter(log: (line: string) => void): (event: ReceiverEvent) => void {
+  let shown = -1;
+  let size = 0;
+  return (event) => {
+    switch (event.type) {
+      case "sender-key":
+        log(`Sender's key fingerprint: ${event.fingerprint}`);
+        log("Compare it with the one the sender's fidant submit or request page shows.");
+        break;
+      case "relay-wait":
+        log("Waiting for the sender to allow our relay…");
+        break;
+      case "offer":
+        size = event.size;
+        log(`File: ${event.name}`);
+        log(`Size: ${formatBytes(event.size)}`);
+        if (event.from) {
+          log(`From ${event.from} (not verified)`);
+        }
+        break;
+      case "progress": {
+        const percent = size === 0 ? 100 : Math.floor((event.bytes / size) * 100);
+        if (percent >= shown + 10 || (percent === 100 && shown !== 100)) {
+          shown = percent;
+          log(`Received ${formatBytes(event.bytes)} of ${formatBytes(size)} (${percent}%)`);
+        }
+        break;
+      }
+    }
+  };
 }
 
 function failedMessage(
