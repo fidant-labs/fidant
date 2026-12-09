@@ -9,8 +9,10 @@ import { encodeFields, type Field } from "@fidant/transfer/form";
 import {
   decodeInit,
   decodeMeta,
+  FORM_PADDED_BYTES,
   FRAME_OVERHEAD_BYTES,
   FrameReader,
+  padJson,
   ReceiveVerifier,
   SenderKind,
 } from "@fidant/transfer/frames";
@@ -35,7 +37,14 @@ import {
 } from "@fidant/transfer/sender-state";
 import type { SignalingClient } from "@fidant/transfer/signaling-client";
 import { MAX_TEXT_BYTES, TEXT_NAME, TEXT_TYPE } from "@fidant/transfer/text-secret";
-import { allDelivered, CLOSE_WAIT_MS, createSender, formProblem, type Sender } from "./sender.ts";
+import {
+  allDelivered,
+  CLOSE_WAIT_MS,
+  createSender,
+  FORM_CHANGED,
+  formProblem,
+  type Sender,
+} from "./sender.ts";
 
 /** `logs`: every status line the sender logged. */
 type Harness = Fakes & { sender: Sender; logs: string[] };
@@ -1320,38 +1329,97 @@ test("with check, the sender saying the numbers differ sends the link back to wa
   assert.equal(h.sender.state().recipients[0]?.error, CHECK_DIFFERS);
 });
 
-test("formProblem answers only a one-field form of the kind the run sends", () => {
-  assert.equal(formProblem([{ kind: "file", label: "Contract" }], false), undefined);
-  assert.equal(formProblem([{ kind: "text", label: "Code" }], true), undefined);
-  assert.match(formProblem([{ kind: "text", label: "Code" }], false) ?? "", /--secret/);
-  assert.match(formProblem([{ kind: "file", label: "Contract" }], true) ?? "", /with the file/);
-  for (const text of [false, true]) {
-    assert.match(
-      formProblem([{ kind: "choice", label: "Size", multi: false, options: ["S"] }], text) ?? "",
-      /a pick from a list, .*open the request link in a browser/,
-    );
-  }
-  const two = formProblem(
-    [
-      { kind: "file", label: "Contract" },
-      { kind: "text", label: "Code" },
-    ],
-    false,
+/** A form of these kinds, each field under a label of its own. */
+const formOf = (...kinds: Field["kind"][]): Field[] =>
+  kinds.map((kind, i) =>
+    kind === "choice"
+      ? { kind, label: `Label ${i}`, multi: false, options: ["S"] }
+      : { kind, label: `Label ${i}` },
   );
-  assert.match(two ?? "", /asks for 2 fields \(file, text\).*in a browser/);
-  // Labels are the requester's text: never part of the problem.
-  assert.doesNotMatch(two ?? "", /Contract|Code/);
+
+test("formProblem takes a form whose files and texts are as many as the run's", () => {
+  for (const [fields, files, texts] of [
+    [formOf("file"), 1, 0],
+    [formOf("text"), 0, 1],
+    [formOf("file", "file"), 2, 0],
+    [formOf("text", "file", "file"), 2, 1],
+    [formOf("text"), 0, Number.POSITIVE_INFINITY],
+    [formOf("text", "file", "text"), 1, Number.POSITIVE_INFINITY],
+  ] satisfies [Field[], number, number][]) {
+    assert.equal(formProblem(fields, files, texts), undefined);
+  }
 });
 
-test("formProblem refuses a file over a group request's cap, and a one-person request takes it", () => {
-  const file: Field[] = [{ kind: "file", label: "Photo" }];
-  assert.equal(formProblem(file, false, true, MAX_GROUP_FILES_BYTES), undefined);
+test("formProblem says what a form asks for and the command that fits, by kind and count only", () => {
+  const browser = ", or open the request link in a browser.";
+  for (const [fields, files, texts, said] of [
+    [formOf("text"), 1, 0, "a text. Run fidant submit with --secret"],
+    [formOf("file"), 0, 1, "a file. Run fidant submit with the file"],
+    [formOf("file"), 1, 1, "a file. Run fidant submit with the file"],
+    [formOf("file"), 2, 0, "a file. Run fidant submit with the file"],
+    [formOf("file"), 0, Number.POSITIVE_INFINITY, "a file. Run fidant submit with the file"],
+    [
+      formOf("file", "text"),
+      1,
+      0,
+      "a file and a text. Run fidant submit with the file and --secret",
+    ],
+    [
+      formOf("file", "file"),
+      1,
+      0,
+      "2 files. Run fidant submit with the 2 files in the order it asks for them",
+    ],
+    [formOf("text", "text"), 0, 1, "2 texts. Run fidant submit on a terminal with --secret"],
+    [
+      formOf("text", "file", "text", "file", "text"),
+      2,
+      1,
+      "2 files and 3 texts. Run fidant submit on a terminal with the 2 files in the order it asks for them and --secret",
+    ],
+  ] satisfies [Field[], number, number, string][]) {
+    assert.equal(formProblem(fields, files, texts), `This request asks for ${said}${browser}`);
+  }
+});
+
+test("formProblem refuses a form of more fields than the CLI fills, by count only", () => {
+  const rest = "more than the 10 this CLI can fill, so open the request link in a browser.";
+  assert.equal(
+    formProblem(
+      formOf(...Array.from({ length: 11 }, () => "text" as const)),
+      0,
+      Number.POSITIVE_INFINITY,
+    ),
+    `This request asks for 11 fields, ${rest}`,
+  );
+  assert.equal(
+    formProblem(formOf("choice", ...Array.from({ length: 10 }, () => "file" as const)), 10, 0),
+    `This request asks for 11 fields, ${rest}`,
+  );
+  const ten = formOf(...Array.from({ length: 10 }, () => "file" as const));
+  assert.equal(formProblem(ten, 10, 0), undefined);
+});
+
+test("formProblem refuses any form with a choice", () => {
+  const rest = ", which the CLI can't make yet, so open the request link in a browser.";
+  assert.equal(
+    formProblem(formOf("choice"), 0, 1),
+    `This request asks for a pick from a list${rest}`,
+  );
+  assert.equal(
+    formProblem(formOf("choice", "file", "text", "choice"), 1, 1),
+    `This request asks for a file, a text and 2 picks from a list${rest}`,
+  );
+});
+
+test("formProblem refuses files over a group request's cap, and a one-person request takes them", () => {
+  const files = formOf("file", "file");
+  assert.equal(formProblem(files, 2, 0, true, MAX_GROUP_FILES_BYTES), undefined);
   assert.match(
-    formProblem(file, false, true, MAX_GROUP_FILES_BYTES + 1) ?? "",
+    formProblem(files, 2, 0, true, MAX_GROUP_FILES_BYTES + 1) ?? "",
     /group request takes up to 32 MiB.*one person/,
   );
-  assert.equal(formProblem(file, false, false, MAX_GROUP_FILES_BYTES + 1), undefined);
-  assert.equal(formProblem([{ kind: "text", label: "Code" }], true, true, 0), undefined);
+  assert.equal(formProblem(files, 2, 0, false, MAX_GROUP_FILES_BYTES + 1), undefined);
 });
 
 /** acceptingChannel that also keeps every frame the sender sends it. */
@@ -1399,7 +1467,7 @@ async function sentThrough(secret: string, frames: Uint8Array[]) {
   }
 }
 
-/** The one item of a bundle's bytes: its manifest entry and its bytes. */
+/** A bundle's manifest and the bytes of its items, back to back. */
 function onlyItem(bytes: Uint8Array) {
   const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
   const manifest = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length)));
@@ -1443,8 +1511,8 @@ test("a secret goes to a link as a one-item bundle in one chunk that holds any t
   assert.equal(new TextDecoder().decode(item), text);
 });
 
-/** Answers a one-field request of `kind` from `h` and returns what the sender sent, once END went out. */
-async function answer(h: Harness, kind: "file" | "text") {
+/** Answers a request for `fields` from `h` and returns what the sender sent, once END went out. */
+async function answer(h: Harness, fields: Field[]) {
   h.open();
   const request = parseRequestLink((await createRequest("https://fidant.test")).url);
   assert.ok(request);
@@ -1452,16 +1520,13 @@ async function answer(h: Harness, kind: "file" | "text") {
   const linkId = h.sender.add("Anna", target);
   assert.ok(linkId);
   const peer = await h.join(linkId, ATTEMPT);
-  const { channel, frames } = keeping(
-    target.link.secret,
-    encodeFields([{ kind, label: "Contract" }]),
-  );
+  const { channel, frames } = keeping(target.link.secret, encodeFields(fields));
   peer.onOpen?.(channel, openInfo("direct", 65536));
   return sentThrough(target.link.secret, frames);
 }
 
 test("an answer to a one-field request goes as a one-item bundle, as a send does", async () => {
-  const { meta, bytes } = await answer(await start(false), "file");
+  const { meta, bytes } = await answer(await start(false), formOf("file"));
   assert.equal(meta.name, BUNDLE_NAME);
   assert.equal(meta.type, BUNDLE_TYPE);
   const { manifest, item } = onlyItem(bytes);
@@ -1471,7 +1536,7 @@ test("an answer to a one-field request goes as a one-item bundle, as a send does
 
 test("a secret answering a request goes as a one-item bundle in one chunk that holds any text", async () => {
   const text = "€".repeat(10_000);
-  const { meta, bytes, chunks } = await answer(await startText(text), "text");
+  const { meta, bytes, chunks } = await answer(await startText(text), formOf("text"));
   assert.equal(meta.name, BUNDLE_NAME);
   assert.equal(meta.type, BUNDLE_TYPE);
   assert.ok(meta.chunkSize >= MAX_TEXT_BYTES, "a chunk holds the longest text");
@@ -1481,7 +1546,8 @@ test("a secret answering a request goes as a one-item bundle in one chunk that h
   assert.equal(new TextDecoder().decode(item), text);
 });
 
-test("several files and a secret go to a link as one bundle: the files in order, the secret last", async () => {
+/** A sender of b.csv, file.txt and a secret text. */
+async function startSeveral(): Promise<Harness> {
   await writeFile(join(dir, "b.csv"), "a,b\n");
   const f = fakes();
   const sender = await createSender({
@@ -1492,8 +1558,12 @@ test("several files and a secret go to a link as one bundle: the files in order,
     signalingUrl: "wss://fidant.test/signal",
     log() {},
   });
-  const h: Harness = { ...f, sender, logs: [] };
-  harness = h;
+  harness = { ...f, sender, logs: [] };
+  return harness;
+}
+
+test("several files and a secret go to a link as one bundle: the files in order, the secret last", async () => {
+  const h = await startSeveral();
   h.open();
   const linkId = h.sender.add("Anna");
   assert.ok(linkId);
@@ -1511,4 +1581,173 @@ test("several files and a secret go to a link as one bundle: the files in order,
     [TEXT_NAME, TEXT_TYPE, 7],
   ]);
   assert.equal(new TextDecoder().decode(item), "a,b\nhellohunter2");
+});
+
+test("an answer to a request goes in the form's order, whatever the order of the arguments", async () => {
+  const h = await startSeveral();
+  const { meta, bytes } = await answer(h, formOf("file", "text", "file"));
+  assert.equal(meta.name, BUNDLE_NAME);
+  assert.equal(h.sender.file.size, bytes.length);
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [
+    ["b.csv", "text/csv", 4],
+    [TEXT_NAME, TEXT_TYPE, 7],
+    ["file.txt", "text/plain", 5],
+  ]);
+  assert.equal(new TextDecoder().decode(item), "a,b\nhunter2hello");
+});
+
+/** A sender of file.txt that asks for its texts, hosting a request's link, with what it asked for. */
+async function startAsking() {
+  const f = fakes();
+  const asked: { label: string; signal: AbortSignal; give(text: string): void }[] = [];
+  const logs: string[] = [];
+  const sender = await createSender({
+    ...f.seams,
+    paths: [join(dir, "file.txt")],
+    askText: (label, signal) =>
+      new Promise((give) => {
+        asked.push({ label, signal, give });
+      }),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    log: (line) => logs.push(line),
+  });
+  harness = { ...f, sender, logs };
+  f.open();
+  const request = parseRequestLink((await createRequest("https://fidant.test")).url);
+  assert.ok(request);
+  const target = await joinRequest(request);
+  const linkId = sender.add("", target);
+  assert.ok(linkId);
+  /** Opens an attempt whose page sends `fields`, and returns the frames the sender sends it. */
+  const open = async (fields: Field[], group = false) => {
+    const peer = await f.join(linkId, ATTEMPT);
+    const { channel, frames } = keeping(target.link.secret, encodeFields(fields, group));
+    peer.onOpen?.(channel, openInfo("direct", 65536));
+    return { peer, frames };
+  };
+  /** The links of each `host` sent so far. */
+  const hosts = () => f.sent.flatMap((m) => (m.t === "host" ? [m.links] : []));
+  return { f, sender, asked, logs, linkId, secret: target.link.secret, open, hosts };
+}
+
+async function until(reached: () => boolean) {
+  const deadline = performance.now() + 5000;
+  while (!reached()) {
+    assert.ok(performance.now() < deadline, "never reached");
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+test("typed texts are asked for one at a time in the form's order, and sent in it after the last", async () => {
+  const run = await startAsking();
+  const { frames } = await run.open(formOf("text", "file", "text"));
+  await until(() => run.asked.length > 0);
+  await wait(10);
+  assert.deepEqual(
+    run.asked.map((a) => a.label),
+    ["Label 0"],
+  );
+  run.asked[0]?.give("one");
+  await until(() => run.asked.length > 1);
+  assert.equal(run.asked[1]?.label, "Label 2");
+  assert.equal(frames.length, 1, "only INIT before the last answer");
+  assert.deepEqual(run.hosts().at(-1), [run.linkId], "a one-person link stays hosted");
+  run.asked[1]?.give("three");
+  const { bytes } = await sentThrough(run.secret, frames);
+  const { manifest, item } = onlyItem(bytes);
+  assert.deepEqual(manifest, [
+    [TEXT_NAME, TEXT_TYPE, 3],
+    ["file.txt", "text/plain", 5],
+    [TEXT_NAME, TEXT_TYPE, 5],
+  ]);
+  assert.equal(new TextDecoder().decode(item), "onehellothree");
+});
+
+test("a group's link is let go while a text is typed, then hosted again and sent without asking twice", async () => {
+  const run = await startAsking();
+  const fields = formOf("text", "file");
+  const before = run.hosts().length;
+  const first = await run.open(fields, true);
+  await until(() => run.asked.length > 0);
+  assert.deepEqual(run.hosts().slice(before), [[]], "let go once the form came");
+  assert.equal(first.peer.closed, true);
+  run.asked[0]?.give("typed");
+  await until(() => run.hosts().length > before + 1);
+  assert.deepEqual(run.hosts().slice(before), [[], [run.linkId]]);
+  const { frames } = await run.open(fields, true);
+  const { bytes } = await sentThrough(run.secret, frames);
+  assert.equal(new TextDecoder().decode(onlyItem(bytes).item), "typedhello");
+  assert.equal(run.asked.length, 1);
+  assert.equal(first.frames.length, 1, "the first connection got only INIT");
+  assert.deepEqual(run.hosts().slice(before), [[], [run.linkId]], "not let go again");
+});
+
+test("a text that comes once the sender closes hosts nothing and asks for nothing more", async () => {
+  const run = await startAsking();
+  await run.open(formOf("text", "file", "text"), true);
+  await until(() => run.asked.length > 0);
+  const before = run.hosts().length;
+  void run.sender.close();
+  assert.equal(run.asked[0]?.signal.aborted, true);
+  run.asked[0]?.give("typed");
+  await wait(10);
+  assert.equal(run.asked.length, 1);
+  assert.equal(run.hosts().length, before);
+});
+
+test("a form of more fields than the CLI fills asks for nothing and shows no label", async () => {
+  const labels: string[] = [];
+  const f = fakes();
+  const asked: string[] = [];
+  const logs: string[] = [];
+  const problems: string[] = [];
+  const sender = await createSender({
+    ...f.seams,
+    askText: (label) => {
+      asked.push(label);
+      return new Promise(() => {});
+    },
+    onLabel: (label) => labels.push(label),
+    onFormProblem: (linkId) => problems.push(linkId),
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    log: (line) => logs.push(line),
+  });
+  harness = { ...f, sender, logs };
+  f.open();
+  const request = parseRequestLink((await createRequest("https://fidant.test")).url);
+  assert.ok(request);
+  const target = await joinRequest(request);
+  const linkId = sender.add("", target);
+  assert.ok(linkId);
+  const peer = await f.join(linkId, ATTEMPT);
+  // encodeFields refuses it, as a newer page's form would be (decodeFields takes it).
+  const form = padJson(
+    { group: false, fields: Array.from({ length: 11 }, (_, i) => ["text", `Label ${i}`]) },
+    FORM_PADDED_BYTES,
+  );
+  assert.ok(form);
+  const { channel } = keeping(target.link.secret, form);
+  peer.onOpen?.(channel, openInfo("direct", 65536));
+  await until(() => problems.length > 0);
+  assert.deepEqual(asked, []);
+  assert.deepEqual(labels, []);
+  assert.match(logs.join("\n"), /asks for 11 fields/);
+  assert.ok(!logs.join("\n").includes("Label"));
+});
+
+test("a later attempt whose form is the same fields as a group's, or the reverse, sends nothing", async () => {
+  const run = await startAsking();
+  const fields = formOf("text", "file");
+  const before = run.hosts().length;
+  await run.open(fields, true);
+  await until(() => run.asked.length > 0);
+  run.asked[0]?.give("typed");
+  await until(() => run.hosts().length > before + 1);
+  const { frames } = await run.open(fields, false);
+  await until(() => run.logs.includes(FORM_CHANGED));
+  await wait(10);
+  assert.equal(frames.length, 1, "only INIT");
 });

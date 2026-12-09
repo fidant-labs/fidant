@@ -6,9 +6,11 @@
 // menu's words (send-words.ts), as a sentence. With --to names on a terminal, + adds a recipient
 // while it runs (add-keys.ts, 0080). With fidant submit (0063) it prints nothing on stdout: it sends on
 // the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page,
-// then, on a terminal only, the label of the field it fills, or why it can't fill the request's form
-// (sender.ts, 0107). A label is class M (0001): stderr that isn't a terminal is most likely a CI job's
-// log (0063), so there it prints nothing about the label.
+// then, on a terminal only, the label and kind of each field the request asks for, and why it can't
+// fill the request's form when it can't (sender.ts, 0107, 0129). A label is class M (0001): stderr
+// that isn't a terminal is most likely a CI job's log (0063), so there it prints nothing about the
+// labels. With `typed`, a person then types each of the form's texts at a hidden prompt under its
+// label (secret-input.ts), and status lines go above the open one.
 
 import type { RequestTarget } from "@fidant/transfer/request";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";
@@ -16,6 +18,7 @@ import { EXIT, SEVERITY, SIGNAL_EXIT } from "./exit-codes.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { NO_MORE_LINKS, RUN_ENDED, typedNameProblem } from "./link-output.ts";
 import { errorReason, printable } from "./printable.ts";
+import { fieldPrompt, promptSecret, type SecretPromptIo } from "./secret-input.ts";
 import { type AddRecipient, type SendOutcome, send } from "./send.ts";
 import { formatBytes, RECIPIENT_OUTDATED_WORDS, senderOutdatedWords } from "./send-words.ts";
 import type { SenderInput, SenderSeams } from "./sender.ts";
@@ -78,23 +81,34 @@ export async function runSend(
      * it, stdin is never touched.
      */
     keys?: AddKeysIo["stdin"];
-    /** For tests: where SIGHUP, SIGINT and SIGTERM arrive, and crashes while keys are read; `process` by default. */
+    /**
+     * The terminal to type the texts of a request's form on, with `target` only and no `text`,
+     * and only when stderr is a terminal too: it shows the prompts.
+     */
+    typed?: SecretPromptIo["stdin"];
+    /** For tests: where SIGHUP, SIGINT and SIGTERM arrive, and crashes while keys or a text are read; `process` by default. */
     events?: Pick<NodeJS.Process, "on" | "once" | "off">;
-    /** For tests: how a crash while keys are read exits; `process.exit` by default. */
+    /** For tests: how a crash while keys or a text are read exits; `process.exit` by default. */
     exit?: (code: number) => void;
   },
 ): Promise<number> {
   const { out, err } = options.io ?? processIO;
-  const secret = options.text !== undefined;
+  const { typed } = options;
+  const secret = options.text !== undefined || typed !== undefined;
   const paths = options.paths ?? [];
-  // A send of several items is a transfer, as the menu says it.
-  const what = paths.length + (secret ? 1 : 0) > 1 ? "transfer" : secret ? "secret" : "file";
+  // A send of several items is a transfer, as the menu says it, and so are typed texts, whose
+  // number only the form tells.
+  const what =
+    typed || paths.length + (secret ? 1 : 0) > 1 ? "transfer" : secret ? "secret" : "file";
   const input: SenderInput = { paths, ...(options.text !== undefined && { text: options.text }) };
   const names = options.names ?? [];
   const named = names.length > 0;
   // Set while + is read: status lines then go above the Name: line.
   let reader: KeyReader | undefined;
-  const log = (line: string) => (reader ? reader.log(line) : err.write(`${printable(line)}\n`));
+  // The text prompt while one is open, else "": status lines then go above it.
+  let prompt = "";
+  const log = (line: string) =>
+    reader ? reader.log(line) : err.write(`${prompt && "\r\x1b[K"}${printable(line)}\n${prompt}`);
   const reads = named && options.keys !== undefined;
   const upgrade = () => options.upgrade ?? upgradeHow(installKind());
   // The last 10 % step each link's progress line showed.
@@ -105,11 +119,58 @@ export async function runSend(
   // exits 128 plus the signal's number, as the menu does, with no end line.
   const events = options.events ?? process;
   const abort = new AbortController();
-  let signalled: keyof typeof SIGNAL_EXIT | undefined;
-  const onSignal = (signal: NodeJS.Signals) => {
-    signalled ??= signal as keyof typeof SIGNAL_EXIT;
+  // The exit code once a signal, or a cancelled text prompt, ended the run.
+  let stopped: number | undefined;
+  const stop = (code: number) => {
+    stopped ??= code;
     reader?.stop();
     abort.abort();
+  };
+  const onSignal = (signal: NodeJS.Signals) =>
+    stop(SIGNAL_EXIT[signal as keyof typeof SIGNAL_EXIT]);
+  const exit = options.exit ?? ((code: number) => process.exit(code));
+  // Settles once the last text prompt has given the terminal back.
+  let released: Promise<unknown> | undefined;
+  const askText = async (label: string, signal: AbortSignal): Promise<string> => {
+    const wanted = fieldPrompt(label);
+    const asked = promptSecret({
+      ...(typed && { stdin: typed }),
+      stderr: {
+        write(text) {
+          if (text.endsWith(wanted)) {
+            // Drawn only now, after what was typed ahead is dropped: a status line before it has
+            // no prompt to draw again.
+            prompt = wanted;
+          } else if (text === "\r\n") {
+            // Answered or cancelled: a line before the prompt settles doesn't draw it again.
+            prompt = "";
+          }
+          err.write(text);
+        },
+      },
+      events,
+      exit,
+      signal,
+      prompt: wanted,
+      // Keys typed while the CLI waited for the form are not this answer.
+      discardEarly: true,
+    });
+    released = asked.catch(() => {});
+    try {
+      const result = await asked;
+      if ("text" in result) {
+        return result.text;
+      }
+      if (result.cancelled !== "aborted") {
+        // As at the prompt before a send (main.ts): Ctrl-C exits 130, Ctrl-D 1.
+        stop(result.cancelled === "ctrl-c" ? SIGNAL_EXIT.SIGINT : EXIT.error);
+      }
+    } catch {
+      prompt = "";
+      log("The terminal can't be read, so nothing was sent.");
+      stop(EXIT.error);
+    }
+    throw new Error("no text was typed");
   };
   // Every name this run has had, ended recipients' included: a typed one may not repeat any.
   const had = [...names];
@@ -119,7 +180,7 @@ export async function runSend(
   let adding = false;
   /** Starts reading + once the --to links are out. */
   const startKeys = (add: AddRecipient) => {
-    if (!options.keys || signalled) {
+    if (!options.keys || stopped !== undefined) {
       return;
     }
     try {
@@ -127,7 +188,7 @@ export async function runSend(
         stdin: options.keys,
         stderr: err,
         events,
-        exit: options.exit ?? ((code) => process.exit(code)),
+        exit,
         // Ctrl-C ends the run as SIGINT does, line open or not.
         onQuit: () => onSignal("SIGINT"),
         onSubmit(name) {
@@ -161,7 +222,7 @@ export async function runSend(
     }
   };
   for (const signal of Object.keys(SIGNAL_EXIT)) {
-    events.once(signal, onSignal);
+    events.on(signal, onSignal);
   }
   const { target } = options;
   if (target) {
@@ -186,13 +247,14 @@ export async function runSend(
       // compare (0120 point 4). Not secret: it comes from this connection's certificates.
       ...(target && {
         onCheckNumber: (number: string) =>
-          err.write(`${err.isTTY ? "\r\x1b[K" : ""}Safety number: ${number}\n`),
+          err.write(`${err.isTTY ? "\r\x1b[K" : ""}Safety number: ${number}\n${prompt}`),
       }),
       ...(err.isTTY && {
         // Over the rewritten progress line, if one is shown; the next progress draws it again.
         onLabel: (label: string) =>
           err.write(`\r\x1b[KThe request asks for: ${printable(label)}\n`),
       }),
+      ...(typed && { askText }),
       onLink(name, url) {
         // The link carries the recipient's key: it goes to stdout only, once, and only with
         // --print-links into a pipe or a file (0061, link-output.ts). A name has no tab or line
@@ -240,12 +302,12 @@ export async function runSend(
       },
       onEnd(name, outcome) {
         // A signal's abort ends every recipient as failed; that is no recipient's end to report.
-        if (named && !signalled) {
+        if (named && stopped === undefined) {
           log(`${name}: ${namedMessageFor(outcome, what, upgrade())}`);
         }
         ended += 1;
         // The run ends once every recipient has, even with a Name: line open (0070, 0080).
-        if (ended === recipients && reader?.stop() && !signalled) {
+        if (ended === recipients && reader?.stop() && stopped === undefined) {
           log(RUN_ENDED);
         }
       },
@@ -259,15 +321,17 @@ export async function runSend(
   } finally {
     // Gives the terminal back before anything else, however the run ended.
     reader?.stop();
+    // A prompt that the run's end closed reads on for a moment (secret-input.ts).
+    await released;
     for (const signal of Object.keys(SIGNAL_EXIT)) {
       events.off(signal, onSignal);
     }
   }
-  if (signalled) {
+  if (stopped !== undefined) {
     if (err.isTTY && !secret && !named) {
       err.write("\n");
     }
-    return SIGNAL_EXIT[signalled];
+    return stopped;
   }
   if (named) {
     return combinedExitCode(results.map((result) => result.outcome));
