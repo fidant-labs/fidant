@@ -12,6 +12,9 @@
 //   collecting.
 // - Remove on a card drops that link, as on the send page. The form stays locked, even once no
 //   link is left.
+// - All group links share one memory ceiling, MAX_GROUP_TAB_BYTES (decision 0122): the page keeps
+//   each group card's files and reservations in `tab`, and while their files pass TAB_FULL_BYTES,
+//   Add link is off for a group. A removed card stops counting at once.
 // - Once every link is done, this page offers a new request, with an empty form and no links, or
 //   the template's fields again.
 // - Opened from a template link, /request#t=… (decision 0119), step 1 starts with the template's
@@ -27,9 +30,11 @@ import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
 import { useI18n } from "../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
+import { formatBytes } from "../lib/format.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { field, glideTo, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
+import { MAX_GROUP_TAB_BYTES, TAB_FULL_BYTES } from "./group-full.ts";
 import { RequestLink } from "./RequestLink.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
@@ -68,6 +73,9 @@ export type RequestPreview = ReceivePreview & {
  */
 export const MAX_REQUEST_LINKS = 8;
 
+/** A group card's files, and its files plus the memory its pairings and parked join reserve. */
+export type TabBytes = { files: number; held: number };
+
 /** A request link on the page: its card's key, its name and who submits. */
 type Link = { key: number; name: string; group: boolean };
 
@@ -87,7 +95,7 @@ export function RequestPage({
   /** The page's state under example links that make no request. Only the dev panel (src/dev) passes it. */
   preview?: RequestPreview | undefined;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const a = t.request;
   const id = useId();
   // Counts start-overs, so a new one remounts the form.
@@ -116,6 +124,21 @@ export function RequestPage({
   );
   const [blocked, setBlocked] = useState(false);
   const block = useCallback(() => setBlocked(true), []);
+  // Each group card's bytes by key, which the cards write as they render (RequestLink), and the
+  // sums, whose changes render every card again, so a card waiting for room sees it free.
+  const tab = useRef(new Map<number, TabBytes>()).current;
+  const [tabFiles, setTabFiles] = useState(0);
+  const [, setTabHeld] = useState(0);
+  const onTab = useCallback(() => {
+    let files = 0;
+    let held = 0;
+    for (const each of tab.values()) {
+      files += each.files;
+      held += each.held;
+    }
+    setTabFiles(files);
+    setTabHeld(held);
+  }, []);
   // Screen readers hear it when the first link's card appears, since focus stays in step 2.
   const [cue, setCue] = useState(false);
   const linksHeading = useRef<HTMLHeadingElement>(null);
@@ -180,8 +203,15 @@ export function RequestPage({
 
   const open = links.filter((link) => statuses[link.key] !== "done");
   const full = open.length >= MAX_REQUEST_LINKS;
-  // Why Add link is off, or "": the cap, then the draft's reason until the form is locked.
-  const addWhy = full ? "linksFull" : form ? "" : draft.why;
+  // Why Add link is off, or "": the cap, then the tab's memory for a group, then the draft's
+  // reason until the form is locked.
+  const addWhy = full
+    ? "linksFull"
+    : pick && tabFiles > TAB_FULL_BYTES
+      ? "tabFull"
+      : form
+        ? ""
+        : draft.why;
 
   const onAdd = (event: Event) => {
     event.preventDefault();
@@ -427,7 +457,9 @@ export function RequestPage({
             <p id={`${id}-create-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
               {addWhy === "linksFull"
                 ? a.form.linksFull(MAX_REQUEST_LINKS)
-                : addWhy && a.form[addWhy]}
+                : addWhy === "tabFull"
+                  ? a.form.tabFull(formatBytes(MAX_GROUP_TAB_BYTES, lang))
+                  : addWhy && a.form[addWhy]}
             </p>
           </form>
           <Button
@@ -458,6 +490,9 @@ export function RequestPage({
                 fields={form}
                 shown={shown}
                 preview={preview}
+                tab={tab}
+                tabFiles={tabFiles}
+                onTab={onTab}
                 onStatus={report}
                 onBlocked={block}
                 onRemove={onRemove}

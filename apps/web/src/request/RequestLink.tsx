@@ -24,9 +24,12 @@
 //   the card lists the submissions as plain text, each sender's name marked as not verified, and
 //   each file by its name and size with a Download button: nothing reaches the disk until it is
 //   pressed (decision 0116). Stop, which asks first, unmounts every receive page, which closes its
-//   socket for good, and so does a full link (group-full.ts: MAX_SUBMISSIONS submissions or more
-//   than GROUP_FULL_BYTES of files) once its pairings in flight ended. The submissions live only
-//   in this tab's memory, and Remove frees them.
+//   socket for good, and so does a full link (group-full.ts: MAX_SUBMISSIONS submissions, or the
+//   tab's group links holding more than TAB_FULL_BYTES of files) once its pairings in flight ended.
+//   All group cards share one memory ceiling, MAX_GROUP_TAB_BYTES (decision 0122): each writes its
+//   files and reservations to the page's `tab`, and parks only while the tab has room. A card
+//   that stopped for the tab stays stopped. The submissions live only in this tab's memory, and
+//   Remove frees them.
 // - Remove, on every card, waiting or done, drops the card with no confirm, as on the send page:
 //   its receive page unmounts and closes its socket, so the link stops working.
 //
@@ -51,8 +54,16 @@ import {
   type Submission,
 } from "../receive/ReceivePage.tsx";
 import { field, Icon, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
-import { GROUP_FULL_BYTES, groupFull, groupPages, MAX_SUBMISSIONS } from "./group-full.ts";
-import type { RequestPreview } from "./RequestPage.tsx";
+import {
+  filesBytes,
+  groupFull,
+  groupPages,
+  groupWaits,
+  MAX_GROUP_TAB_BYTES,
+  MAX_SUBMISSIONS,
+  pairingBytes,
+} from "./group-full.ts";
+import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
 /** The emerald of a match, at 4.5:1 or more on the page in both themes, as the receive page's done line. */
@@ -73,6 +84,9 @@ export function RequestLink({
   fields,
   shown,
   preview,
+  tab,
+  tabFiles,
+  onTab,
   onStatus,
   onBlocked,
   onRemove,
@@ -88,6 +102,12 @@ export function RequestLink({
   shown: boolean;
   /** The card's state under an example link that makes no request. Only the dev panel (src/dev) passes it. */
   preview?: RequestPreview | undefined;
+  /** Each group card's files and reservations by key, which every group card writes as it renders. */
+  tab: Map<number, TabBytes>;
+  /** The bytes of files every group card in the tab holds. */
+  tabFiles: number;
+  /** This card's entry in `tab` changed or went. */
+  onTab(): void;
   /**
    * "active" from the moment the card holds a request until its file or text has arrived, or a
    * group's collecting ended, since closing the tab loses the request; "done" after that.
@@ -105,6 +125,8 @@ export function RequestLink({
   // A group request's submissions, in the order they came, and whether it stopped collecting.
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [stopped, setStopped] = useState(false);
+  // Stopped for good because the tab's group links held as much as they may (decision 0122 point 5).
+  const [tabFull, setTabFull] = useState(false);
   // A group request's receive pages by key: those paired, in the order they paired, and the parked one.
   const [paired, setPaired] = useState<number[]>([]);
   const [parkedKey, setParkedKey] = useState(0);
@@ -230,12 +252,61 @@ export function RequestLink({
   const holdFile = holdsFile(result) || checking;
 
   const latest = submissions.at(-1);
-  const fullBy = groupFull(submissions);
+  const fullBy = groupFull(submissions, tabFull ? Infinity : tabFiles);
   const full = fullBy !== "";
+  // A link stopped for the tab stays stopped, also once a Remove frees room. One the user stopped
+  // keeps saying so.
+  useEffect(() => {
+    if (group && !stopped && fullBy === "tab") {
+      setTabFull(true);
+    }
+  }, [group, stopped, fullBy]);
   // A group request is done once it stopped collecting, or is full and its pairings in flight ended.
   const done = group ? stopped || (full && paired.length === 0) : status === "done";
+  const ended = group && done;
+  // The memory each pairing reserves, and the other group cards' files and reservations. A full
+  // link parks nothing more.
+  const unit = pairingBytes(fields);
+  let others = 0;
+  for (const [key, each] of tab) {
+    others += key === linkKey ? 0 : each.held;
+  }
   // A group's receive pages: each pairing in flight, and one parked while one more pairing fits.
-  const pages = !made ? [] : !group ? [0] : groupPages(submissions, paired, parkedKey, failedKey);
+  const pages = !made
+    ? []
+    : !group
+      ? [0]
+      : groupPages(submissions, paired, parkedKey, full ? Infinity : others, unit, failedKey);
+  const files = filesBytes(submissions);
+  const parked = failedKey === undefined ? pages.length - paired.length : 0;
+  const held = files + (ended ? 0 : (paired.length + parked) * unit);
+  // Nothing parked only for want of room in the tab, not for its own caps (decision 0122 point 4).
+  const noRoom =
+    group &&
+    made &&
+    !done &&
+    !full &&
+    failedKey === undefined &&
+    parked === 0 &&
+    groupWaits(submissions, paired.length, 0, 0);
+  // ponytail: written during render, so a card that renders later in the same flush sees this
+  // card's new reservation before it parks; that relies on Preact rendering every card of a flush
+  // synchronously, in order. Move the parking decision up to RequestPage if that ever changes.
+  if (group) {
+    tab.set(linkKey, { files, held });
+  }
+  useEffect(() => {
+    if (group) {
+      onTab();
+    }
+  }, [group, files, held]);
+  useEffect(
+    () => () => {
+      tab.delete(linkKey);
+      onTab();
+    },
+    [],
+  );
   useEffect(
     () => onStatus(linkKey, done ? "done" : preview ? "idle" : "active"),
     [onStatus, linkKey, done, preview],
@@ -243,7 +314,6 @@ export function RequestLink({
 
   // Stopping, or the last submission, removed the Stop collecting controls, which may have had
   // focus; the card's name, described by the ended text, then takes it. Focus elsewhere stays.
-  const ended = group && done;
   useEffect(() => {
     const own = nameRef.current;
     if (ended && own && (document.activeElement ?? document.body) === document.body) {
@@ -307,10 +377,16 @@ export function RequestLink({
               {group
                 ? fullBy === "count"
                   ? a.group.full(MAX_SUBMISSIONS)
-                  : fullBy === "bytes"
-                    ? a.group.fullBytes(formatBytes(GROUP_FULL_BYTES, lang))
+                  : fullBy === "tab" && !stopped
+                    ? a.group.fullTab(formatBytes(MAX_GROUP_TAB_BYTES, lang))
                     : a.group.stopped
                 : a.used}
+            </p>
+          )}
+          {/* Always there on a group card, so a screen reader announces when it waits for room. */}
+          {group && (
+            <p class="mt-3 mb-0 text-[0.9rem] text-muted-foreground empty:sr-only" role="status">
+              {noRoom && a.group.noRoom}
             </p>
           )}
           {/* Copy and Remove at the card's lower right, as on the send page. */}
