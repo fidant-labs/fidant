@@ -74,11 +74,16 @@ type LlmsSection = {
   pages: ReadonlyArray<{ title: string; description: string; url: string }>;
 };
 
-/** The llms.txt format (https://llmstxt.org): a title, a summary, then sections of links. */
-export function llmsTxt(tagline: string, sections: readonly LlmsSection[]): string {
+/** The llms.txt format (https://llmstxt.org): a title, a summary, any details, then sections of links. */
+export function llmsTxt(
+  tagline: string,
+  sections: readonly LlmsSection[],
+  details?: string,
+): string {
   return [
     "# Fidant",
     `> ${tagline}`,
+    ...(details ? [details] : []),
     ...sections.map(({ heading, pages }) =>
       [
         `## ${heading}`,

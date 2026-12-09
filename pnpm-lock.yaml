@@ -142,6 +142,9 @@ importers:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
       preact-render-to-string:
         specifier: ^6.8.3
         version: 6.8.3(preact@11.2.0)
