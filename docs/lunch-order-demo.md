@@ -22,7 +22,7 @@ A user asks an AI agent with a shell, such as Claude Code, to sort out lunch fro
    ]}
    ```
 
-4. The user opens the template link, checks the fields, presses Continue, then Add link, and shares the group link with the team. The page must stay open until the answers are printed in step 6: they are kept only in that tab.
+4. The user opens the template link, checks the fields, presses Continue, Add link and Continue again, and shares the group link with the team. The page must stay open until the answers are printed in step 6: they are kept only in that tab.
 5. Each colleague opens the group link, picks dishes, fills in their name and presses Submit.
 6. The user presses Stop collecting, confirms, and prints the page to a PDF. The agent makes a second request link as in step 1, and the user sends the PDF to it.
 7. The agent reads the answers and writes the order:
