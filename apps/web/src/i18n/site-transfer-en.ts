@@ -323,6 +323,8 @@ export const transfer = {
     submit: {
       fingerprint: "Key fingerprint:",
       fingerprintHint: "If they want to check that it's you, give them this.",
+      number: "Safety number:",
+      numberHint: "They should see the same number on their screen.",
     },
     emailChoice: "Email the link for me (less private)",
     emailMore: "What emailing a link means",
@@ -472,6 +474,8 @@ export const transfer = {
     memoryWarning:
       "This browser keeps the whole file in memory until you save it, which can slow down or crash the tab. Chrome or Edge on a computer saves straight to disk.",
     download: "Download",
+    /** In place of a received text while the request page holds it back (decisions 0084 and 0120). */
+    held: "Shown once you have checked who sent it.",
     /** A request of several fields, answered by one bundle (decision 0109). */
     bundle: {
       title: "The sender answered your request",
@@ -668,7 +672,7 @@ export const transfer = {
       },
       taken: {
         title: "Another sender connected to this request",
-        body: "It wasn't the sender you took a file or text from, so the page turned it away. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
+        body: "It wasn't the sender you took a file or text from, or whose safety number you answered, so the page turned it away. If the job that sends you the file ran again, wait for a new sender. Otherwise, reload this page to make a new request; the old request link then stops working.",
       },
       oldServer: {
         title: "The server can't hold requests yet",
@@ -711,6 +715,15 @@ export const transfer = {
         "no-match":
           "It doesn't match the sender this page is connected to. Receive stays off until you correct or clear it.",
       },
+    },
+    /** A Safety-number link's check of its sender (decision 0120); the dialog's other texts are send.check's. */
+    number: {
+      ask: (name: string) =>
+        `Ask ${name} to read the safety number their page or fidant submit shows. Does it match?`,
+      unanswered: "Compare the safety number with the sender before you take what they send.",
+      matched: "You said the safety number matches.",
+      differed:
+        "The safety numbers differ, so what they send stays held. Someone may be in between. Decline it, or wait for a new sender.",
     },
     used: "This request link has been used. To get another file, make a new link.",
     askAgain: "Request another file",
@@ -802,6 +815,9 @@ export const transfer = {
       who: "Who submits",
       whoOne: "One person",
       whoGroup: "A group",
+      /** Under the Verification toggle while Safety number is chosen (decision 0120). */
+      numberHint:
+        "With a safety number, you compare 6 digits with the sender by phone or in person before you take what they send, so you know who it came from.",
       groupNote:
         "Anyone with the link can submit, as often as they like, and the names they give aren't checked. A group request has no key fingerprint to check. It takes up to 32 MiB of files from each submission and keeps them only in this tab: nothing reaches your disk until you press Download, and removing the link frees them.",
       /** Add link is off while this many links wait (decision 0112). */

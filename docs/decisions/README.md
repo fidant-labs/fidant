@@ -2,7 +2,7 @@
 
 A decision record captures one decision that shapes more than one issue: the context, the options we weighed, what we chose and what follows from it.
 
-- Name files `NNNN-slug.md`, numbered in order, for example `0001-e2e-tests-and-leak-model.md`, with a number that no record on `main` or in an open pull request has. Check it again just before the pull request merges: `apps/e2e/src/decisions.test.ts` fails when two records share a number, but two pull requests that merge close together each pass it against a `main` without the other.
+- Name files `NNNN-slug.md`, numbered in order, for example `0001-e2e-tests-and-leak-model.md`, with a number that no record on `main`, in an open pull request or in a local worktree has: `.claude/scripts/next-decision-number.sh` prints the next one. Check it again just before the pull request merges: `apps/e2e/src/decisions.test.ts` fails when two records share a number, but two pull requests that merge close together each pass it against a `main` without the other.
 - Start each record with a title and a three-item list:
   - `Status:` Proposed, Accepted, or Superseded by NNNN.
   - `Date:` the day of the last status change, as `YYYY-MM-DD`.

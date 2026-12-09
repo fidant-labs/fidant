@@ -6,6 +6,9 @@
 //   who submits and a name that never leaves the page (Person n or Group n when left empty, the
 //   next one free), and Add link adds a card in step 3, which makes that link's own request (keys,
 //   link and pin: RequestLink). The first Add link locks the form. Names are unique on the page.
+//   A one-person link also picks its verification, Link or Safety number (decision 0120), which
+//   keeps its value between adds; each card keeps the kind it was added with. The page keeps each
+//   Safety-number card's check and asks in one dialog for all of them, in card order.
 //   At most MAX_REQUEST_LINKS links wait at once; a done one no longer counts.
 //   Each request lives only in this tab's memory, so closing or reloading the tab ends it, and the
 //   page asks before the tab goes while any link is not done: unused, or a group's still
@@ -24,10 +27,12 @@
 
 import { type Field, parseTemplate, templateFragment } from "@fidant/transfer/form";
 import { webRtcAvailable } from "@fidant/transfer/peer";
+import { type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
-import { Button } from "#components/ui/button";
+import { Button, buttonVariants } from "#components/ui/button";
 import { Input } from "#components/ui/input";
 import { Label } from "#components/ui/label";
+import { CheckDialog } from "../components/CheckDialog.tsx";
 import { useI18n } from "../i18n/I18n.tsx";
 import { overallStatus, type TransferStatus } from "../lib/favicon.ts";
 import { formatBytes } from "../lib/format.ts";
@@ -35,7 +40,7 @@ import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { field, glideTo, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
 import { MAX_GROUP_TAB_BYTES, TAB_FULL_BYTES } from "./group-full.ts";
-import { RequestLink } from "./RequestLink.tsx";
+import { checkId, RequestLink } from "./RequestLink.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
 // ponytail: copies of the send page's step classes (SendPage.tsx); share them in ui.tsx if a third page needs them.
@@ -76,8 +81,12 @@ export const MAX_REQUEST_LINKS = 8;
 /** A group card's files, and its files plus the memory its pairings and parked join reserve. */
 export type TabBytes = { files: number; held: number };
 
-/** A request link on the page: its card's key, its name and who submits. */
-type Link = { key: number; name: string; group: boolean };
+/** A one-person link's verification (decision 0120): the link alone, or a safety number too. */
+const VERIFY_KINDS = ["plain", "check"] as const;
+type VerifyKind = (typeof VERIFY_KINDS)[number];
+
+/** A request link on the page: its card's key, its name, who submits, and whether it asks for a safety number. */
+type Link = { key: number; name: string; group: boolean; check: boolean };
 
 export function RequestPage({
   onStatus,
@@ -109,6 +118,8 @@ export function RequestPage({
   const [draft, setDraft] = useState<Draft>({ fields: [], why: "needField" });
   const [continued, setContinued] = useState(false);
   const [pick, setPick] = useState(false);
+  // A one-person link's verification, kept between adds; a group link has none (decision 0120).
+  const [verify, setVerify] = useState<VerifyKind>("plain");
   // The next link's name, only ever on this page; left empty, it is the placeholder: the next
   // Person n or Group n, counted per kind over this tab's links, skipping names in use.
   const [name, setName] = useState("");
@@ -122,6 +133,22 @@ export function RequestPage({
     (key: number, status: TransferStatus) => setStatuses((all) => ({ ...all, [key]: status })),
     [],
   );
+  // Each Safety-number card's check, by its key (decision 0120).
+  const [checks, setChecks] = useState<Record<number, NumberCheck | undefined>>({});
+  const onNumber = useCallback(
+    (link: number, key: string, number: string | undefined) =>
+      setChecks((all) => {
+        const next = numberCheck(all[link], key, number);
+        return next === all[link] ? all : { ...all, [link]: next };
+      }),
+    [],
+  );
+  const changeCheck = (link: number, change: Partial<NumberCheck>) =>
+    setChecks((all) => {
+      const check = all[link];
+      return check ? { ...all, [link]: { ...check, ...change } } : all;
+    });
+  const linkOf = (checkKey: string) => links.find((link) => checkId(link.key) === checkKey)?.key;
   const [blocked, setBlocked] = useState(false);
   const block = useCallback(() => setBlocked(true), []);
   // Each group card's bytes by key, which the cards write as they render (RequestLink), and the
@@ -197,6 +224,7 @@ export function RequestPage({
             key: i,
             name: a.form.defaultName(group, i + 1),
             group,
+            check: false,
           })),
     );
   }, [preview]);
@@ -229,7 +257,10 @@ export function RequestPage({
     madeCount.current[pick ? "group" : "person"] = n;
     setNameError("");
     setForm(form ?? draft.fields);
-    setLinks((list) => [...list, { key: nextKey.current++, name: named, group: pick }]);
+    setLinks((list) => [
+      ...list,
+      { key: nextKey.current++, name: named, group: pick, check: !pick && verify === "check" },
+    ]);
     setName("");
     // Focus stays for the next name, as on the send page, unless this link reaches the cap, which
     // turns the name off: then it moves to step 2's Continue, on since a link exists.
@@ -271,6 +302,7 @@ export function RequestPage({
     const neighbour = links[index + 1] ?? links[index - 1];
     setLinks((list) => list.filter((link) => link.key !== key));
     setStatuses(({ [key]: _, ...rest }) => rest);
+    setChecks(({ [key]: _, ...rest }) => rest);
     // The removed card held focus; refocus after the re-render.
     requestAnimationFrame(() => {
       const button = neighbour
@@ -284,10 +316,12 @@ export function RequestPage({
     setForm(undefined);
     setContinued(false);
     setPick(false);
+    setVerify("plain");
     setName("");
     setNameError("");
     setLinks([]);
     setStatuses({});
+    setChecks({});
     setCue(false);
     setCount((n) => n + 1);
   };
@@ -416,6 +450,39 @@ export function RequestPage({
               </div>
             </fieldset>
             {pick && <p class={`mt-2 mb-0 ${caption}`}>{a.form.groupNote}</p>}
+            {/* The send page's toggle (decision 0034), for a one-person link only (decision 0120). */}
+            {!pick && (
+              <fieldset class="m-0 mt-6 flex flex-col gap-2 border-0 p-0" disabled={full}>
+                <legend class="mb-2 p-0 text-sm font-medium">{t.send.linkKind.label}</legend>
+                {/* Native radios, so arrows move the choice; each lies unseen over its label, which wears the look of a toggle. */}
+                <div class="flex w-fit max-w-full gap-0.5 rounded-xl border border-border p-0.5">
+                  {VERIFY_KINDS.map((kind) => (
+                    <label
+                      key={kind}
+                      class={`${buttonVariants({ variant: verify === kind ? "secondary" : "ghost", size: "sm" })} relative has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50`}
+                    >
+                      <input
+                        type="radio"
+                        name={`${id}-verify`}
+                        value={kind}
+                        class="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                        checked={verify === kind}
+                        onChange={() => setVerify(kind)}
+                        aria-describedby={
+                          kind === "check" && verify === "check" ? `${id}-number-hint` : undefined
+                        }
+                      />
+                      {t.send.linkKind[kind]}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {!pick && verify === "check" && (
+              <p id={`${id}-number-hint`} class={`mt-2 mb-0 ${caption}`}>
+                {a.form.numberHint}
+              </p>
+            )}
             <div class={`mt-6 ${field}`}>
               <Label htmlFor={`${id}-name`}>
                 {a.form.name}{" "}
@@ -487,12 +554,16 @@ export function RequestPage({
                 linkKey={link.key}
                 name={link.name}
                 group={link.group}
+                check={link.check}
+                numbers={checks[link.key]}
                 fields={form}
                 shown={shown}
                 preview={preview}
                 tab={tab}
                 tabFiles={tabFiles}
                 onTab={onTab}
+                onNumber={onNumber}
+                onCompare={(key) => changeCheck(key, { said: undefined, later: false })}
                 onStatus={report}
                 onBlocked={block}
                 onRemove={onRemove}
@@ -510,6 +581,28 @@ export function RequestPage({
           )}
         </section>
       )}
+      <CheckDialog
+        items={links.flatMap((link) => {
+          const check = checks[link.key];
+          return check?.number !== undefined && check.said === undefined
+            ? [{ id: checkId(link.key), name: link.name, number: check.number, later: check.later }]
+            : [];
+        })}
+        onAnswer={(checkKey, same) => {
+          const key = linkOf(checkKey);
+          if (key !== undefined) {
+            changeCheck(key, { said: same, later: false });
+          }
+        }}
+        onLater={(checkKey) => {
+          const key = linkOf(checkKey);
+          if (key !== undefined) {
+            changeCheck(key, { later: true });
+          }
+        }}
+        visible={shown}
+        texts={{ ...t.send.check, ask: (_, name) => a.number.ask(name) }}
+      />
       <p class="sr-only" role="status">
         {cue && links.length > 0 && `${step(3)}: ${a.linksHeading}`}
       </p>

@@ -30,9 +30,8 @@ test("formWhy refuses a form that doesn't fit FORM", () => {
   assert.equal(formWhy([choice(Array.from({ length: 51 }, (_, i) => `${i}`))]), "tooBig");
 });
 
-test("formWhy checks the longer one-person FORM, even for a group", () => {
+test("formWhy checks the longest FORM, one person's with number, even for a group", () => {
   const options = [...Array.from({ length: 39 }, (_, i) => `${i}`.padEnd(48, "x")), "xxx"];
-  assert.equal(formFits([choice(options)], true), true);
-  assert.equal(formFits([choice(options)], false), false);
+  assert.equal(formFits([choice(options)]), false);
   assert.equal(formWhy([choice(options)]), "tooBig");
 });
