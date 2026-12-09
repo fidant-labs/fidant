@@ -170,7 +170,7 @@ Fidant sends files and secret texts end-to-end encrypted, straight from the send
 ### Sending a file for a user
 
 - If the user is at a browser, send them to ${ORIGIN}/send: they pick the file and share the links themselves. Their tab must stay open until each recipient has the file.
-- If you have a shell on the user's own computer, use the Fidant CLI. Not in a remote or cloud sandbox: there, send the user to ${ORIGIN}/send. Install it with Homebrew: brew install fidant-labs/tap/fidant. An older install stops at once when the site needs a newer version, and says so: update it with brew upgrade fidant. Documentation: ${ORIGIN}/apps/cli and ${ORIGIN}/how/cli.
+- If you have a shell on the user's own computer, use the Fidant CLI. Not in a remote or cloud sandbox: there, send the user to ${ORIGIN}/send. Install the CLI with Homebrew: brew install fidant-labs/tap/fidant. An older install stops at once when the site needs a newer version, and says so: update it with brew upgrade fidant. Documentation: ${ORIGIN}/apps/cli and ${ORIGIN}/how/cli.
 
 The CLI keeps running until every recipient has taken the file, and waits up to 10 minutes (--wait <minutes>) for each one to start. Most agent shells time out sooner, so:
 
