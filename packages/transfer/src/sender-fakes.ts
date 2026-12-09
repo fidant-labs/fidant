@@ -1,6 +1,7 @@
 // For tests only: a fake signaling server, peer and peer connection class to hand a sender
 // (the CLI's createSender) as its seams, so a test can join, open and close attempts
-// without a network. Nothing a sender runs imports this file, which apps/cli/src/parity.test.ts
+// without a network, and a pair of data channel ends (channelPair) for the real sendFile and
+// receiveFile to talk over. Nothing a sender runs imports this file, which apps/cli/src/parity.test.ts
 // checks. Like the rest of the package it imports no Node module.
 
 import type { ClientMessage, IceServer, ServerMessage } from "@fidant/protocol";
@@ -190,6 +191,37 @@ export function fakes(): Fakes {
       return peer;
     },
   };
+}
+
+/** Two data channel ends wired to each other; closing either closes both. */
+export function channelPair() {
+  const ends = [new EventTarget(), new EventTarget()] as const;
+  let readyState: RTCDataChannelState = "open";
+  const make = (self: EventTarget, other: EventTarget) =>
+    Object.assign(self, {
+      bufferedAmount: 0,
+      bufferedAmountLowThreshold: 0,
+      get readyState() {
+        return readyState;
+      },
+      send(data: Uint8Array) {
+        const copy = data.slice();
+        setTimeout(() => {
+          if (readyState === "open") {
+            other.dispatchEvent(new MessageEvent("message", { data: copy.buffer }));
+          }
+        });
+      },
+      close() {
+        if (readyState === "open") {
+          readyState = "closed";
+          for (const end of ends) {
+            end.dispatchEvent(new Event("close"));
+          }
+        }
+      },
+    });
+  return { sender: make(ends[0], ends[1]), recipient: make(ends[1], ends[0]) };
 }
 
 /** An open data channel that never answers: a transfer on it stays in flight. */

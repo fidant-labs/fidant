@@ -136,7 +136,7 @@ export const info: InfoText = {
       ],
       [
         "Be om en fil",
-        "fidant request skriver ut en förfrågningslänk och sparar filen som någon skickar till den i en mapp du väljer.",
+        "fidant request skriver ut en förfrågningslänk och sparar filen som någon skickar till den i en mapp du väljer. Med --group kan många skicka filer på samma länk.",
       ],
     ] as ReadonlyArray<readonly [string, string]>,
     installHeading: "Installera med Homebrew",

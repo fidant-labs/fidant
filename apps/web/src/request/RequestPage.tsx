@@ -27,6 +27,7 @@
 //   the page when the clipboard refuses.
 
 import { type Field, parseTemplate, templateFragment } from "@fidant/transfer/form";
+import { MAX_GROUP_TAB_BYTES } from "@fidant/transfer/group-caps";
 import { webRtcAvailable } from "@fidant/transfer/peer";
 import { answerCheck, type NumberCheck, numberCheck } from "@fidant/transfer/request-pin";
 import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
@@ -40,7 +41,7 @@ import { formatBytes } from "../lib/format.ts";
 import type { ReceivePreview, Submission } from "../receive/ReceivePage.tsx";
 import { field, glideTo, lede, Page, Problem, SwapLabel, useCopyNote } from "../ui.tsx";
 import { type BuilderPreview, type Draft, FormBuilder } from "./FormBuilder.tsx";
-import { MAX_GROUP_TAB_BYTES, TAB_FULL_BYTES } from "./group-full.ts";
+import { TAB_FULL_BYTES } from "./group-full.ts";
 import { checkId, RequestLink } from "./RequestLink.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";

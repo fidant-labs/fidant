@@ -154,11 +154,14 @@ for (const [end, exit, words] of [
   [{ type: "failed", reason: "invalid" }, EXIT.failed, /isn't valid/],
   [{ type: "failed", reason: "outdated" }, EXIT.failed, /older than the sender's; upgrade it\./],
   [{ type: "failed", reason: "peer-outdated" }, EXIT.failed, /reload or upgrade/],
+  [{ type: "failed", reason: "too-big" }, EXIT.failed, /more than 32 MiB/],
+  [{ type: "failed", reason: "too-slow" }, EXIT.failed, /took too long/],
   [{ type: "error", problem: "old-server" }, EXIT.error, OLD_SERVER],
   [{ type: "error", problem: "taken" }, EXIT.error, TAKEN],
   [{ type: "error", problem: "bad-key" }, EXIT.error, /The sender's key didn't work\./],
   [{ type: "error", problem: "lost" }, EXIT.error, /lost/],
   [{ type: "error", problem: "save" }, EXIT.error, /couldn't be saved/],
+  [{ type: "error", problem: "name" }, EXIT.error, /under its name/],
   [{ type: "error", problem: "check" }, EXIT.error, /safety number/],
   [{ type: "error", problem: "server" }, EXIT.error, /server/],
 ] as const) {
@@ -175,3 +178,218 @@ for (const [end, exit, words] of [
     }
   });
 }
+
+/** runRequest with --group on the real collector, with receivers that the test drives. */
+async function groupHarness(waitMs = 60_000) {
+  const out: string[] = [];
+  let err = "";
+  const events = new EventEmitter();
+  type Run = {
+    emit(event: ReceiverEvent): void;
+    /** Pairs, so the next receiver parks, and accepts a file. */
+    accept(name: string, size?: number): void;
+    /** Ends the receiver; `saved` is told first, as receiver.ts does. */
+    finish(end: ReceiverEnd): Promise<void>;
+  };
+  const runs: Run[] = [];
+  const code = runRequest({
+    origin: "https://fidant.test",
+    signalingUrl: "wss://fidant.test/signal",
+    folder: "/tmp/in",
+    waitMs,
+    group: true,
+    upgrade: "upgrade it",
+    io: {
+      out: (line) => out.push(line),
+      err: {
+        write(text) {
+          err += text;
+        },
+      },
+    },
+    events: events as unknown as Pick<NodeJS.Process, "on" | "off">,
+    create: async () =>
+      ({ linkId: "abc", keys: {} as CryptoKeyPair, publicKey: "key", url: URL_LINE }) as never,
+    receive({ onEvent, group }) {
+      assert.equal(group, true);
+      const { promise: done, resolve } = Promise.withResolvers<ReceiverEnd>();
+      runs.push({
+        emit: onEvent,
+        accept(name, size = 1000) {
+          onEvent({ type: "paired" });
+          onEvent({ type: "sender-key", fingerprint: name.charAt(0).repeat(22) });
+          onEvent({ type: "offer", name, size, from: "" });
+        },
+        async finish(end) {
+          if (end.type === "saved") {
+            onEvent(end);
+          }
+          resolve(end);
+          await settled();
+        },
+      });
+      queueMicrotask(() => onEvent({ type: "waiting" }));
+      return {
+        done,
+        stop() {
+          resolve({ type: "stopped" });
+          return done;
+        },
+      };
+    },
+  });
+  await settled();
+  return { code, out, err: () => err, events, runs, run: (at: number) => runs[at] as Run };
+}
+
+/** Lets every pending promise callback run. */
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("--group numbers each submission at its accept and prints each path once, as it is saved", async () => {
+  const h = await groupHarness();
+  assert.deepEqual(h.out, [URL_LINE]);
+  h.run(0).accept(`a\x1b[2J${BIDI}.txt`);
+  await settled();
+  h.run(1).emit({ type: "relay-wait" });
+  h.run(1).accept("b.txt");
+  h.run(1).emit({ type: "progress", bytes: 500 });
+  h.run(0).emit({ type: "progress", bytes: 1000 });
+  await h.run(1).finish({ type: "saved", path: "/tmp/in/b.txt" });
+  assert.deepEqual(h.out, [URL_LINE, "/tmp/in/b.txt"], "at once, while another is under way");
+  await h.run(0).finish({ type: "saved", path: "/tmp/in/a.txt" });
+  h.events.emit("SIGTERM", "SIGTERM");
+  assert.equal(await h.code, 143, "a signal wins, with the saved files kept");
+  assert.deepEqual(h.out, [URL_LINE, "/tmp/in/b.txt", "/tmp/in/a.txt"]);
+  assert.equal(h.events.listenerCount("SIGTERM"), 0);
+  assert.deepEqual(h.err().split("\n").slice(2), [
+    `Submission 1: Sender's key fingerprint: ${"a".repeat(22)}`,
+    "Submission 1: File: a?[2J?.txt",
+    "Submission 1: Size: 1.0 kB",
+    "Waiting for the sender to allow our relay…",
+    `Submission 2: Sender's key fingerprint: ${"b".repeat(22)}`,
+    "Submission 2: File: b.txt",
+    "Submission 2: Size: 1.0 kB",
+    "Submission 2: Received 500 B of 1.0 kB (50%)",
+    "Submission 1: Received 1.0 kB of 1.0 kB (100%)",
+    "Submission 2: Checksum matched.",
+    "Submission 2: Saved /tmp/in/b.txt",
+    "Submission 1: Checksum matched.",
+    "Submission 1: Saved /tmp/in/a.txt",
+    "Saved 2 files.",
+    "",
+  ]);
+  assert.equal(h.err().match(/Waiting for a sender/g)?.length, 1, "once, not per receiver");
+});
+
+test("--group exits 0 when --wait runs out with a file saved, and an accept doesn't stop the timer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await groupHarness(5000);
+  h.run(0).accept("a.txt");
+  await h.run(0).finish({ type: "saved", path: "/tmp/in/a.txt" });
+  h.run(1).accept("b.txt");
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.equal(h.runs.length, 3, "nothing more parks");
+  await h.run(1).finish({ type: "failed", reason: "checksum" });
+  assert.equal(await h.code, EXIT.delivered, "a failed submission doesn't decide the code");
+  assert.deepEqual(h.out, [URL_LINE, "/tmp/in/a.txt"]);
+  assert.match(h.err(), /Submission 2: The checksum did not match.*\nSaved 1 file\.\n$/);
+});
+
+test("--group exits 124 when --wait runs out with no file saved, even after a failed submission", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await groupHarness(5000);
+  h.run(0).accept("a.txt");
+  await h.run(0).finish({ type: "error", problem: "lost" });
+  t.mock.timers.tick(5000);
+  assert.equal(await h.code, EXIT.timeout);
+  assert.deepEqual(h.out, [URL_LINE]);
+  assert.match(
+    h.err(),
+    /Submission 1: The connection to the sender was lost.*\nNo file was saved in time\.\n$/,
+  );
+});
+
+test("--group says when an accepted transfer is cut off after --wait and the extra time", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await groupHarness(5000);
+  h.run(0).accept("a.txt");
+  t.mock.timers.tick(5000);
+  await settled();
+  assert.doesNotMatch(h.err(), /Submission 1: Stopped/);
+  t.mock.timers.tick(300_000);
+  assert.equal(await h.code, EXIT.timeout);
+  assert.match(
+    h.err(),
+    /Submission 1: Stopped before the whole file arrived.*\nNo file was saved in time\./,
+  );
+});
+
+test("--group before an accept prints only the failures that tell something, with no number", async () => {
+  for (const [end, words] of [
+    [{ type: "error", problem: "lost" }, undefined],
+    [{ type: "error", problem: "server" }, /^The server didn't pair a sender/],
+    [{ type: "failed", reason: "too-big" }, /^The sender offered more than 32 MiB/],
+    [{ type: "failed", reason: "too-slow" }, /^The sender took too long/],
+    [{ type: "failed", reason: "outdated" }, /^This CLI is older than the sender's; upgrade it\./],
+    [{ type: "failed", reason: "peer-outdated" }, /^The sender's page or CLI is older/],
+    [{ type: "error", problem: "bad-key" }, /^The sender's key didn't work\./],
+    [{ type: "error", problem: "check" }, /^The sender turned the safety number on/],
+  ] as const) {
+    const h = await groupHarness();
+    const before = h.err();
+    h.run(0).emit({ type: "paired" });
+    await h.run(0).finish(end);
+    const said = h.err().slice(before.length);
+    if (words) {
+      assert.match(said, words);
+      assert.equal(said.split("\n").length, 2);
+    } else {
+      assert.equal(said, "", JSON.stringify(end));
+    }
+    h.events.emit("SIGINT", "SIGINT");
+    assert.equal(await h.code, 130);
+    assert.equal(h.err(), before + said, "a stopped receiver that had no file says nothing");
+  }
+});
+
+test("--group says once that the server pairs no sender, however often it refuses", async () => {
+  const h = await groupHarness();
+  for (const at of [0, 1]) {
+    h.run(at).emit({ type: "paired" });
+    await h.run(at).finish({ type: "error", problem: "server" });
+  }
+  assert.equal(h.err().match(/The server didn't pair a sender/g)?.length, 1);
+  h.events.emit("SIGINT", "SIGINT");
+  assert.equal(await h.code, 130);
+});
+
+test("--group exits 1 on a server or a folder that can't go on, and says why once", async () => {
+  const old = await groupHarness();
+  await old.run(0).finish({ type: "error", problem: "old-server" });
+  assert.equal(await old.code, EXIT.error);
+  assert.equal(old.err().split(OLD_SERVER).length, 2);
+
+  const full = await groupHarness();
+  full.run(0).accept("a.txt");
+  await full.run(0).finish({ type: "saved", path: "/tmp/in/a.txt" });
+  full.run(1).accept("b.txt");
+  await full.run(1).finish({ type: "error", problem: "save" });
+  assert.equal(await full.code, EXIT.error);
+  assert.deepEqual(full.out, [URL_LINE, "/tmp/in/a.txt"]);
+  assert.match(
+    full.err(),
+    /\nSubmission 2: The folder or disk can't take the file.*\nSaved 1 file\.\n$/,
+  );
+});
+
+test("--group exits 0 and says so once the link is full", async () => {
+  const h = await groupHarness();
+  for (let at = 0; at < 100; at++) {
+    h.run(at).accept("a.txt");
+    await h.run(at).finish({ type: "saved", path: `/tmp/in/${at}.txt` });
+  }
+  assert.equal(await h.code, EXIT.delivered);
+  assert.equal(h.out.length, 101);
+  assert.match(h.err(), /\nSaved 100 files\.\nThe link is full: .*100 files.*512 MiB.*\n$/);
+});

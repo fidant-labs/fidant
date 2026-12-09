@@ -216,19 +216,19 @@ async function downloadItem(page: Page, file: { name: string }): Promise<Buffer>
 /** Resolves with the fingerprint the CLI prints on stderr, or rejects if it exits first. */
 const fingerprintOf = (cli: Cli) => printed(cli, /^Key fingerprint: ([A-Za-z0-9_-]{22})$/m);
 
-/** Resolves with the first group of `line` once the CLI prints it on stderr, or rejects if it exits first. */
-function printed(cli: Cli, line: RegExp): Promise<string> {
+/** Resolves with the first group of `line` once the CLI prints it from now on, on stderr or `stream`, or rejects if it exits first. */
+function printed(cli: Cli, line: RegExp, stream: "stderr" | "stdout" = "stderr"): Promise<string> {
   return new Promise((resolve, reject) => {
     let text = "";
     const read = (data: Buffer) => {
       text += data.toString();
       const found = line.exec(text)?.[1];
       if (found) {
-        cli.child.stderr?.off("data", read);
+        cli.child[stream]?.off("data", read);
         resolve(found);
       }
     };
-    cli.child.stderr?.on("data", read);
+    cli.child[stream]?.on("data", read);
     void cli.exited.then((ended) =>
       reject(new Error(`the CLI exited with ${ended.code}: ${ended.stderr}`)),
     );
@@ -737,16 +737,20 @@ test.describe("submitting to a request with the CLI", () => {
 
   test.describe("requesting with the CLI", () => {
     /**
-     * Starts `fidant request --origin <proxy> <folder>` into a new folder, which the CLI names by
-     * its real path. Its output holds the file's name and the sender's `from`, as the page shows
-     * them (0106 point 9), so both are masked in the scan.
+     * Starts `fidant request <flags> --origin <proxy> <folder>` into a new folder, which the CLI
+     * names by its real path. Its output holds each file's name and each sender's `from`, as the
+     * page shows them (0106 point 9), so both are masked in the scan.
      */
     async function request(
       proxy: { origin: string; cert: string },
       names: string[],
+      ...flags: string[]
     ): Promise<{ cli: Cli; folder: string }> {
       const folder = await realpath(await mkdtemp(join(dir, "in-")));
-      const cli = startCli(proxy.origin, proxy.cert, folder, { yes: false, args: ["request"] });
+      const cli = startCli(proxy.origin, proxy.cert, folder, {
+        yes: false,
+        args: ["request", ...flags],
+      });
       started.push({ cli, names });
       return { cli, folder };
     }
@@ -828,6 +832,101 @@ test.describe("submitting to a request with the CLI", () => {
       expect(await expectSaved(await cli.exited, folder, file), "the fingerprints match").toBe(
         shown,
       );
+    });
+
+    test("two senders submit to one fidant request --group link at once, and both files are saved", async ({
+      demo,
+      leaks,
+      canary,
+      observed,
+      recordingProxy,
+    }) => {
+      // --group came after 0.17.0 (decision 0128).
+      needsCliAfter("0.17.0");
+      const fileA = leaks.watch(canaryFile(canary.fork("file A"), { size: 300_001 }));
+      const fileB = leaks.watch(canaryFile(canary.fork("file B"), { size: 31_000 }));
+      const fromA = makeName(leaks, canary, "Anna");
+      const fromB = makeName(leaks, canary, "Build");
+      const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+      const { cli, folder } = await request(
+        proxy,
+        [fileA.name, fromA, fileB.name, fromB],
+        "--group",
+      );
+      const joins = async () =>
+        (framesOf(await observed("cli").records(), proxy.origin, "frame-sent") as Message[]).filter(
+          (message) => message.t === "join",
+        );
+      const parks = async () => (await joins()).length;
+      const nextPath = () => printed(cli, /^(\/.+)\n/m, "stdout");
+
+      // The submit page pairs once to read the form, and the CLI parks again for the next sender.
+      const a = await openSubmit(demo, await cli.link, "sender", (p) =>
+        p.addInitScript(breakableSender),
+      );
+      await chooseFor(a, "Choose a file", fileA);
+      await a.getByLabel("Your name").fill(fromA);
+      await expect.poll(parks).toBe(2);
+
+      // A's channel holds what it sends, so A stays paired while B submits. B starts once the CLI
+      // parked again for A's second pairing: a host that comes before A's key gets `already-hosted`.
+      await a.evaluate(() => {
+        (globalThis as { held?: boolean }).held = true;
+      });
+      await a.getByRole("button", { name: "Submit", exact: true }).click();
+      await expect.poll(parks).toBe(3);
+
+      const savedB = nextPath();
+      const proxyB = await recordingProxy("cli-b", { sends: ["host", "relay", "refuse", "path"] });
+      const job = await submit(proxyB, await cli.link, fileB, fromB);
+      const shownB = await job.fingerprint;
+      expect(await savedB).toBe(join(folder, fileB.name));
+      const sent = await job.cli.exited;
+      expect(sent.code, sent.stderr).toBe(0);
+
+      const savedA = nextPath();
+      await a.evaluate(() => (globalThis as { release?: () => void }).release?.());
+      expect(await savedA).toBe(join(folder, fileA.name));
+      const shownA = await submittedFingerprint(a);
+      await expect(delivered(a, "Request")).toBeVisible();
+
+      // The link is still open, until a signal ends the run. What it saved stays.
+      cli.child.kill("SIGTERM");
+      const ended = await cli.exited;
+      expect(ended.code, ended.stderr).toBe(143);
+      expect(ended.stdout.split("\n"), "stdout holds the link and one path per file").toEqual([
+        await cli.link,
+        join(folder, fileB.name),
+        join(folder, fileA.name),
+        "",
+      ]);
+      expect((await readdir(folder)).sort(), "no partial or other file").toEqual(
+        [fileA.name, fileB.name].sort(),
+      );
+      for (const file of [fileA, fileB]) {
+        expect(sha256Hex(await readFile(join(folder, file.name)))).toBe(sha256Hex(file.bytes));
+      }
+      // Each submission is told apart by its number, its sender's key and its sender's name.
+      for (const [i, [shown, from]] of [
+        [shownB, fromB],
+        [shownA, fromA],
+      ].entries()) {
+        expect(ended.stderr).toContain(`Submission ${i + 1}: Sender's key fingerprint: ${shown}`);
+        expect(ended.stderr).toContain(`Submission ${i + 1}: From ${from} (not verified)`);
+      }
+
+      await expect
+        .poll(async () => closed(await observed("cli").records(), proxy.origin))
+        .toBe(true);
+      const records = await observed("cli").records();
+      expectRecorded(records, proxy.origin);
+      // A's two pairings, B's one and the parked join, each on a socket of its own.
+      const sentJoins = await joins();
+      expect(sentJoins).toHaveLength(4);
+      for (const message of sentJoins) {
+        expect(message).toMatchObject({ wait: true, group: true });
+      }
+      expect(closeCodes(records, proxy.origin)).toEqual([1000, 1000, 1000, 1000]);
     });
   });
 });
