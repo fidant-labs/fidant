@@ -183,6 +183,9 @@ saves the file in the folder (default .) under the sender's name, never
 replacing a file. Prints the saved file's path once its checksum matched.
 
 Options:
+  --check              Show a safety number that the sender sees too, and
+                       take the file only once you confirm they match. Needs
+                       a terminal. Each number starts --wait again
 ${ORIGIN_HELP}
   --signaling <url>    Signaling server to use, like wss://fidant.se/signal.
                        The sender's page must use the same server
@@ -245,8 +248,9 @@ function checkSignaling(): void {
 
 /**
  * fidant request (0106): every check before the request is made, then the run. Never returns.
- * The sender decides the relay and the name, a request names no one and has no safety number,
- * and nothing prompts (FID-754), so those options stop it.
+ * The sender decides the relay and the name, a request names no one, and nothing asks about the
+ * file (FID-754), so those options stop it. --check asks about the sender's safety number (0126),
+ * so it needs a person at the terminal.
  */
 async function requestCommand(): Promise<never> {
   const refused = [
@@ -254,7 +258,6 @@ async function requestCommand(): Promise<never> {
     values.from !== undefined && "--from",
     values.secret && "--secret",
     values.relay && "--relay",
-    values.check && "--check",
     values["print-links"] && "--print-links",
     values["no-open"] && "--no-open",
     values["no-interactive"] && "-y",
@@ -285,6 +288,15 @@ async function requestCommand(): Promise<never> {
   } catch (error) {
     return usageError(`can't save in ${printable(given)}: ${errorReason(error)}`);
   }
+  if (values.check) {
+    // As for + below: raw mode would stop a background job.
+    const { isForeground } = await import("./foreground.ts");
+    if (!process.stdin.isTTY || !process.stderr.isTTY || !isForeground(process.pid)) {
+      usageError(
+        "--check needs a terminal on stdin and stderr, and fidant request in its foreground: you confirm the safety number there.",
+      );
+    }
+  }
   showTitle();
   const floor = await readFloor(origin);
   if (floor.unreachable) {
@@ -299,7 +311,15 @@ async function requestCommand(): Promise<never> {
     fail(found.problem);
   }
   const { runRequest } = await import("./request-command.ts");
-  process.exit(await runRequest({ origin, signalingUrl: found.url, folder, waitMs }));
+  process.exit(
+    await runRequest({
+      origin,
+      signalingUrl: found.url,
+      folder,
+      waitMs,
+      ...(values.check && { keys: process.stdin }),
+    }),
+  );
 }
 
 // The refusal names no part of the secret: a secret given as an argument is already in the

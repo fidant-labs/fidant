@@ -116,7 +116,6 @@ test("fidant request refuses the sender's options and a second folder, before th
     ["--from=Anna", "--from"],
     ["--secret", "--secret"],
     ["--relay", "--relay"],
-    ["--check", "--check"],
     ["--print-links", "--print-links"],
     ["--no-open", "--no-open"],
     ["-y", "-y"],
@@ -129,6 +128,16 @@ test("fidant request refuses the sender's options and a second folder, before th
   const two = await run(["request", ".", ".", ...UNREACHABLE]);
   assert.equal(two.code, EXIT.usage);
   assert.match(two.stderr, /name one folder/);
+});
+
+test("fidant request --check needs a terminal, before the server is checked or a link is made", async () => {
+  const result = await run(["request", "--check", ...UNREACHABLE]);
+  assert.equal(result.code, EXIT.usage);
+  assert.equal(
+    result.stderr,
+    "fidant: --check needs a terminal on stdin and stderr, and fidant request in its foreground: you confirm the safety number there.\n",
+  );
+  assert.equal(result.stdout, "");
 });
 
 test("fidant request needs an existing folder it can write to, and never makes one", async () => {
@@ -165,7 +174,7 @@ test("--help lists fidant request, and its own --help its options", async () => 
   assert.match(overview.stdout, /\n {2}request \[<folder>\] +/);
   const { stdout } = await run(["request", "--help"]);
   assert.match(stdout, /^Usage: fidant request \[options\] \[<folder>\]\n/);
-  for (const option of ["--origin", "--signaling", "--wait", "--help"]) {
+  for (const option of ["--check", "--origin", "--signaling", "--wait", "--help"]) {
     assert.match(stdout, new RegExp(`\n {2}(-h, )?${option} `), option);
   }
   for (const option of ["--to", "--from", "--relay", "--secret", "--print-links"]) {
