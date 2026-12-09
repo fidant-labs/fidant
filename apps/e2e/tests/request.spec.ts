@@ -1095,7 +1095,7 @@ test("a reply that doesn't match the form is refused, and pins nothing", async (
   );
   await chooseFor(a, label, file);
   await a.getByRole("button", { name: "Submit", exact: true }).click();
-  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+  // Taken without a click (decision 0121), so the label's heading may only flash before this.
   await expect(
     page.getByRole("heading", { name: "The sender's reply doesn't match this request" }),
   ).toBeVisible();
