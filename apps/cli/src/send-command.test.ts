@@ -993,7 +993,7 @@ test("fidant submit fills a one-file form and prints its label on a terminal, ma
   // A zero-width space is no character a label refuses, but printable() replaces it.
   await offerForm(run, encodeFields([{ kind: "file", label: "Contract\u200b" }]));
   assert.equal(await run.code, EXIT.declined);
-  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Contract?\n"));
+  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Contract? (file)\n"));
   assert.ok(!run.err.text.includes("\u200b"));
   assert.deepEqual(run.out, [], "the label never goes to stdout");
 });
@@ -1050,7 +1050,7 @@ test("fidant submit --secret fills a one-text form", async (t) => {
   const run = await submitting(t, { text: SECRET }, true);
   await offerForm(run, encodeFields([{ kind: "text", label: "Personnummer" }]));
   assert.equal(await run.code, EXIT.declined);
-  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Personnummer\n"));
+  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Personnummer (text)\n"));
   assertNoSecret(run.err.text);
 });
 
@@ -1058,7 +1058,7 @@ test("fidant submit --secret fills a group form of one text field like any other
   const run = await submitting(t, { text: SECRET }, true);
   await offerForm(run, encodeFields([{ kind: "text", label: "Lunch order" }], true));
   assert.equal(await run.code, EXIT.declined);
-  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Lunch order\n"));
+  assert.ok(run.err.text.includes("\r\x1b[KThe request asks for: Lunch order (text)\n"));
   assert.doesNotMatch(run.err.text, /Nothing was sent/);
   assertNoSecret(run.err.text);
 });
@@ -1087,12 +1087,12 @@ for (const [input, field, said] of [
   [
     undefined,
     { kind: "text", label: "Personnummer" },
-    /asks for a text, not a file\. Run fidant submit with --secret/,
+    /asks for a text\. Run fidant submit with --secret/,
   ],
   [
     { text: SECRET },
     { kind: "file", label: "Signed contract" },
-    /asks for a file, not a secret\. Run fidant submit with the file/,
+    /asks for a file\. Run fidant submit with the file/,
   ],
   [
     undefined,
@@ -1160,19 +1160,39 @@ test("fidant submit sends nothing more when a later attempt brings another form"
   assert.equal(run.err.text.match(/The request asks for:/g)?.length, 1);
 });
 
-test("fidant submit says it can't fill a request that asks for two fields and exits 21", async (t) => {
-  const run = await submitting(t);
-  await offerForm(
-    run,
-    encodeFields([
-      { kind: "file", label: "Contract" },
-      { kind: "text", label: "Code" },
-    ]),
+const SEVERAL = encodeFields([
+  { kind: "text", label: "Code" },
+  { kind: "file", label: "Contract" },
+  { kind: "file", label: "Photo" },
+]);
+
+test("fidant submit fills a form of several fields and prints every label once, in order", async (t) => {
+  const paths = [join(dir, "file.txt"), join(dir, "file.txt")];
+  const run = await submitting(t, { paths, text: SECRET }, true);
+  await offerForm(run, SEVERAL);
+  assert.equal(await run.code, EXIT.declined);
+  const labels = ["Code (text)", "Contract (file)", "Photo (file)"];
+  assert.ok(
+    run.err.text.includes(labels.map((l) => `\r\x1b[KThe request asks for: ${l}\n`).join("")),
   );
-  assert.equal(await run.code, EXIT.failed);
-  assert.match(run.err.text, /This request asks for 2 fields \(file, text\)/);
-  assert.match(
-    run.err.text,
-    /Open the request link in a browser to submit\.\nNothing was sent\.\n$/,
-  );
+  assert.equal(run.err.text.match(/The request asks for:/g)?.length, 3);
+  assertNoSecret(run.err.text);
 });
+
+for (const isTTY of [false, true]) {
+  test(`fidant submit refuses a form it has too few files for and exits 21${isTTY ? ", its labels printed first (a terminal)" : ""}`, async (t) => {
+    const run = await submitting(t, undefined, isTTY);
+    await offerForm(run, SEVERAL);
+    assert.equal(await run.code, EXIT.failed);
+    assert.match(
+      run.err.text,
+      /This request asks for 2 files and a text\. .*open the request link in a browser\.\n+Nothing was sent\.\n$/,
+    );
+    const printed = run.err.text.indexOf("The request asks for: Photo (file)\n");
+    assert.equal(printed >= 0, isTTY);
+    assert.ok(printed < run.err.text.indexOf("This request asks for"));
+    if (!isTTY) {
+      assert.doesNotMatch(run.err.text, /Code|Contract|Photo/);
+    }
+  });
+}

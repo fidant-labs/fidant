@@ -70,7 +70,7 @@ export type SendOptions = SenderInput & {
    * the secret's length away: never show it.
    */
   onProgress?(name: string, sent: number, size: number): void;
-  /** With `target`: the label of the field the run fills, once (sender.ts's onLabel). */
+  /** With `target`: each field's label and kind, once (sender.ts's onLabel). */
   onLabel?(label: string): void;
   /** With `target`: the connection's safety number, when the request's FORM asks for it (0120). */
   onCheckNumber?(number: string): void;

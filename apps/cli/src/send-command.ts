@@ -6,9 +6,10 @@
 // menu's words (send-words.ts), as a sentence. With --to names on a terminal, + adds a recipient
 // while it runs (add-keys.ts, 0080). With fidant submit (0063) it prints nothing on stdout: it sends on
 // the request link, and stderr shows the job's key fingerprint for the requester to paste into their request page,
-// then, on a terminal only, the label of the field it fills, or why it can't fill the request's form
-// (sender.ts, 0107). A label is class M (0001): stderr that isn't a terminal is most likely a CI job's
-// log (0063), so there it prints nothing about the label.
+// then, on a terminal only, the label and kind of each field the request asks for, and why it can't
+// fill the request's form when it can't (sender.ts, 0107, 0125). A label is class M (0001): stderr
+// that isn't a terminal is most likely a CI job's log (0063), so there it prints nothing about the
+// labels.
 
 import type { RequestTarget } from "@fidant/transfer/request";
 import { type AddKeysIo, type KeyReader, readKeys } from "./add-keys.ts";

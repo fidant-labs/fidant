@@ -56,8 +56,8 @@
 // with its check on). It passes `minChunkBytes` so sendFile refuses one too. A
 // secret sent with files has no such rule, as on the page (FID-774).
 //
-// Every send, an answer to a request (fidant submit) included, sends its files, in order,
-// then the secret, as one bundle (bundle.ts, 0111, 0114), as the page does. The bundle is
+// Every send goes as one bundle (bundle.ts, 0111, 0114), as the page does: the files, in order,
+// then the secret, or in an answer to a request (fidant submit) the form's order. The bundle is
 // hashed once, when it is first sent.
 //
 // A file that changes or goes away while the CLI runs can't be read any
@@ -67,18 +67,18 @@
 // again (0094). The aborts of close() are not a lost file.
 //
 // Submitting to a request (fidant submit), the requester's page sends its form (FORM, 0107) on
-// every attempt. This file answers a one-field form whose kind matches what the run sends (a
-// file field with a file, a text field with --secret) and hands the field's label to `onLabel`
-// once, never to `log`: it is the requester's own text, class M (0001). A group request's file
-// field takes at most MAX_GROUP_FILES_BYTES (0116 point 5). Any other form, or one that changed since the
-// first attempt, is logged as a problem and handed to `onFormProblem`, and the attempt sends
-// nothing until it ends. Filling several fields is FID-760 (parity.ts).
+// every attempt. This file answers a form with as many file and text fields as the run has files
+// and texts (0125): the files fill the file fields in order. It hands each field's label and kind
+// to `onLabel` once, never to `log`: a label is the requester's own text, class M (0001). A group
+// request takes at most MAX_GROUP_FILES_BYTES of files (0116 point 5). Any other form, or one that
+// changed since the first attempt, is logged as a problem and handed to `onFormProblem`, and the
+// attempt sends nothing until it ends. Filling a choice is FID-782.
 //
 // Nothing here prints the file's content, the secret text or a key. The links
 // carry their secrets; the views decide what to do with them (0061).
 
 import { BUNDLE_NAME, bundleSource, MAX_GROUP_FILES_BYTES } from "@fidant/transfer/bundle";
-import { type Field, sameFields, singleField } from "@fidant/transfer/form";
+import { type Field, sameFields } from "@fidant/transfer/form";
 import { createSenderPeer, hasTurn } from "@fidant/transfer/peer";
 import type { RequestTarget } from "@fidant/transfer/request";
 import type { FileSource, SendPayload } from "@fidant/transfer/send-file";
@@ -89,7 +89,7 @@ import {
 } from "@fidant/transfer/sender-controller";
 import { findRecipient, type SenderState } from "@fidant/transfer/sender-state";
 import { connectSignaling, type SignalingClient } from "@fidant/transfer/signaling-client";
-import { MAX_TEXT_BYTES, textFile } from "@fidant/transfer/text-secret";
+import { MAX_TEXT_BYTES, TEXT_TYPE, textFile } from "@fidant/transfer/text-secret";
 import { hashSource } from "./hash.ts";
 import { openPathSource, type PathSource } from "./path-source.ts";
 import { NodeRTC } from "./rtc.ts";
@@ -129,8 +129,9 @@ export type SenderOptions = SenderInput & {
    */
   onFormProblem?(linkId: string): void;
   /**
-   * Called once per request link with the label of the field the run fills: the requester's own
-   * text, class M (0001). Not printable as given, and never for a log.
+   * Called once per field of a request's form, in order and before a form is refused too, with
+   * its label and kind, like "Contract (file)": the requester's own text, class M (0001). Not
+   * printable as given, and never for a log.
    */
   onLabel?(label: string): void;
   /** Called after every change to the recipients. */
@@ -232,33 +233,49 @@ function rtcFor(
 export const FORM_CHANGED =
   "The request's form changed since it was first shown, so nothing more was sent. Open the request link in a browser to submit.";
 
+/** "a file" for one, "2 files" for more, nothing for none. */
+const counted = (n: number, one: string, more: string): string[] =>
+  n === 0 ? [] : [n === 1 ? `a ${one}` : `${n} ${more}`];
+
 /**
- * Why a request's form can't be answered with what this run sends (`text`: a secret; `size`: the
- * file's bytes), or undefined when it can: one file or text field of the matching kind (0107),
- * and for a group request a file of at most MAX_GROUP_FILES_BYTES (0116 point 5). FID-760 fills
- * several.
+ * Why a request's form can't be answered with what this run sends, or undefined when it can
+ * (0125): `files` file fields and `texts` text fields, or at least one text field when `texts` is
+ * Infinity, and for a group request files of at most MAX_GROUP_FILES_BYTES (`size`: their bytes in
+ * all, 0116 point 5). It gives kinds and counts, never a label: it may go to a CI job's log.
  */
 export function formProblem(
   fields: readonly Field[],
-  text: boolean,
+  files: number,
+  texts: number,
   group = false,
   size = 0,
 ): string | undefined {
-  const field = singleField(fields);
-  if (!field) {
-    return `This request asks for ${fields.length} fields (${fields.map((f) => f.kind).join(", ")}), and the CLI fills only a request for one. Open the request link in a browser to submit.`;
+  const count = (kind: Field["kind"]) => fields.filter((f) => f.kind === kind).length;
+  const fileFields = count("file");
+  const textFields = count("text");
+  const asks = [
+    ...counted(fileFields, "file", "files"),
+    ...counted(textFields, "text", "texts"),
+    ...counted(count("choice"), "pick from a list", "picks from a list"),
+  ]
+    .join(", ")
+    .replace(/, ([^,]*)$/, " and $1");
+  if (count("choice") > 0) {
+    return `This request asks for ${asks}, which the CLI can't make yet, so open the request link in a browser.`;
   }
-  if (field.kind === "choice") {
-    return "This request asks for a pick from a list, which the CLI can't make yet, so open the request link in a browser.";
+  const textsFit = texts === Number.POSITIVE_INFINITY ? textFields > 0 : textFields === texts;
+  if (fileFields !== files || !textsFit) {
+    const how = [
+      ...(fileFields === 1 ? ["the file"] : []),
+      ...(fileFields > 1 ? [`the ${fileFields} files in the order it asks for them`] : []),
+      ...(textFields > 0 ? ["--secret"] : []),
+    ].join(" and ");
+    // A pipe fills one text only (0125 point 3).
+    const where = textFields > 1 ? "on a terminal " : "";
+    return `This request asks for ${asks}. Run fidant submit ${where}with ${how}, or open the request link in a browser.`;
   }
-  if (field.kind === "text" && !text) {
-    return "This request asks for a text, not a file. Run fidant submit with --secret, or open the request link in a browser.";
-  }
-  if (field.kind === "file" && text) {
-    return "This request asks for a file, not a secret. Run fidant submit with the file, or open the request link in a browser.";
-  }
-  if (field.kind === "file" && group && size > MAX_GROUP_FILES_BYTES) {
-    return "This group request takes up to 32 MiB of files, and the file is bigger. To send it, ask the requester for a request link for one person.";
+  if (group && size > MAX_GROUP_FILES_BYTES) {
+    return "This group request takes up to 32 MiB of files, and this is more. To send it, ask the requester for a request link for one person.";
   }
   return undefined;
 }
@@ -278,7 +295,6 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const relay = options.relay ?? false;
   const asks = options.asks ?? false;
   const check = options.check ?? false;
-  const text = options.text !== undefined;
   // A secret is the page's in-memory File; a file is read where it lies (path-source.ts).
   const opened: PathSource[] = [];
   try {
@@ -289,12 +305,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
     await Promise.all(opened.map((source) => source.close()));
     throw error;
   }
-  const items: FileSource[] = [...opened];
-  if (options.text !== undefined) {
-    items.push(secretFile(options.text));
-  }
-  // A lone secret keeps to one CHUNK, its bundle too, as on the page.
-  const loneSecret = text && items.length === 1;
+  const secret = options.text === undefined ? undefined : secretFile(options.text);
+  const items: FileSource[] = [...opened, ...(secret ? [secret] : [])];
   let closing: Promise<void> | undefined;
   let fileGone = false;
   const lose = () => {
@@ -310,10 +322,14 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   const hashing = new AbortController();
   const from = options.from ?? "";
   /**
-   * The payload that sends `item`, made and hashed once, when first sent: the bundle, to a
+   * The payload that sends `items` as one bundle, made and hashed once, when first sent, to a
    * link and to a request alike (0114).
    */
-  const sending = (item: FileSource): (() => SendPayload) => {
+  const sending = (items: readonly FileSource[]): (() => SendPayload) => {
+    // The bundle reads each file through its own slices, so a lost file still fails its reads.
+    const item = bundleSource(items);
+    // A lone secret keeps to one CHUNK, its bundle too, as on the page.
+    const loneSecret = items.length === 1 && items[0]?.type === TEXT_TYPE;
     let payload: SendPayload | undefined;
     return () => {
       if (payload) {
@@ -351,29 +367,39 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
       return payload;
     };
   };
-  // The bundle reads each file through its own slices, so a lost file still fails its reads.
-  const bundle = bundleSource(items);
-  const bundled = sending(bundle);
+  const bundled = sending(items);
   const only = items.length === 1 ? items[0] : undefined;
 
-  // Each request link's form as first answered: a later attempt must bring the same one.
-  const answered = new Map<string, Field[]>();
+  // The request's form as it first came, which a later attempt must bring again, and its answer.
+  let form: Field[] | undefined;
+  let answer: SendPayload | undefined;
+  /** The run's items in the form's order (0109 point 2). formProblem has checked the counts. */
+  const inOrder = (fields: readonly Field[]): FileSource[] => {
+    const files = [...opened];
+    return fields.map((f) => (f.kind === "file" ? files.shift() : secret) as FileSource);
+  };
   const onForm = (
     linkId: string,
     fields: Field[],
     signal: AbortSignal,
     group: boolean,
   ): Promise<SendPayload> => {
-    const first = answered.get(linkId);
-    const problem =
-      first && !sameFields(first, fields)
-        ? FORM_CHANGED
-        : formProblem(
-            fields,
-            text,
-            group,
-            opened.reduce((n, f) => n + f.size, 0),
-          );
+    if (!form) {
+      form = fields;
+      // Before a refusal too, so a person sees which file goes where.
+      for (const f of fields) {
+        options.onLabel?.(`${f.label} (${f.kind})`);
+      }
+    }
+    const problem = !sameFields(form, fields)
+      ? FORM_CHANGED
+      : formProblem(
+          fields,
+          opened.length,
+          secret ? 1 : 0,
+          group,
+          opened.reduce((n, f) => n + f.size, 0),
+        );
     if (problem) {
       log(problem);
       options.onFormProblem?.(linkId);
@@ -385,11 +411,8 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
     }
-    if (!first) {
-      answered.set(linkId, fields);
-      options.onLabel?.(fields[0]?.label ?? "");
-    }
-    return Promise.resolve(bundled());
+    answer ??= sending(inOrder(fields))();
+    return Promise.resolve(answer);
   };
 
   const connect = options.connect ?? connectSignaling;
@@ -460,7 +483,9 @@ export async function createSender(options: SenderOptions): Promise<Sender> {
   });
 
   return {
-    file: only ? { name: only.name, size: only.size } : { name: BUNDLE_NAME, size: bundle.size },
+    file: only
+      ? { name: only.name, size: only.size }
+      : { name: BUNDLE_NAME, size: bundleSource(items).size },
     state: () => controller.state(),
     add: (name, request) => controller.add(name, request ? { request } : { check }),
     remove: (linkId) => controller.remove(linkId),
