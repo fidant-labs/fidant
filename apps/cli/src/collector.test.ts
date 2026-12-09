@@ -195,6 +195,7 @@ test("a failed submission ends alone, whatever it failed with", async (t) => {
     { type: "failed", reason: "checksum" },
     { type: "failed", reason: "outdated" },
     { type: "failed", reason: "too-big" },
+    { type: "failed", reason: "too-slow" },
     { type: "error", problem: "name" },
     { type: "error", problem: "check" },
     LOST,

@@ -26,8 +26,10 @@
 //   link parks a fresh run once this one is paired, which is when the sender's key made a peer. So a
 //   paired run never waits for another sender: where a one-person run would park again, it ends.
 //   Only a `refused` with `turn` starts another attempt, for the sender the server keeps for it.
-//   Once its file is saved it says so and keeps its socket until the sender lets go of the link, for
-//   at most 5 s, so the server doesn't hand that sender the parked run's join (0124 point 6).
+//   Its sender has 120 s from each key to make its offer, and receiveFile cuts one that stalls after
+//   the accept (0125). Once its file is saved, or its sender cut by receiveFile, it keeps its socket
+//   until the sender lets go of the link, for at most 5 s, so the server doesn't hand that sender the
+//   parked run's join (0124 point 6, 0125 point 4).
 //
 // It logs nothing. Its events carry the sender's key fingerprint, which is not secret (0071), and
 // the item's name and size and the offer's `from`, which the command prints through printable().
@@ -40,7 +42,12 @@ import type { Field } from "@fidant/transfer/form";
 import { deriveSignalKey } from "@fidant/transfer/keys";
 import { LINK_ID_BYTES } from "@fidant/transfer/link";
 import { createRecipientPeer, type Peer } from "@fidant/transfer/peer";
-import { type FileOffer, ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
+import {
+  type FileOffer,
+  GROUP_OFFER_MS,
+  ReceiveError,
+  receiveFile,
+} from "@fidant/transfer/receive-file";
 import {
   errorProblem,
   hostGoneAction,
@@ -89,11 +96,19 @@ export type ReceiverEnd =
   | { type: "saved"; path: string }
   /**
    * receiveFile failed on the sender's data, a reply that isn't a file, or a version, or a group's
-   * offer was over the cap and declined (`too-big`): exit 21, or with `group` only a failed submission.
+   * offer was over the cap and declined (`too-big`), or its sender took too long (`too-slow`, 0125):
+   * exit 21, or with `group` only a failed submission.
    */
   | {
       type: "failed";
-      reason: "checksum" | "invalid" | "mismatch" | "outdated" | "peer-outdated" | "too-big";
+      reason:
+        | "checksum"
+        | "invalid"
+        | "mismatch"
+        | "outdated"
+        | "peer-outdated"
+        | "too-big"
+        | "too-slow";
     }
   | { type: "error"; problem: ReceiverProblem }
   /** stop() ended it. */
@@ -122,6 +137,8 @@ export type ReceiverEvent =
 const DELAYS = {
   /** From `joined` until the channel opens (0084 point 7). */
   connect: 30_000,
+  /** In a group, from the sender's key until its offer (0125 point 1). */
+  offer: GROUP_OFFER_MS,
   /** Before the same `join` after `busy` while parked (0074). */
   busy: 5000,
   /** Before the same `join` after `starting` (0018). */
@@ -275,7 +292,11 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
     }
     ended = true;
     clearTimeout(startTimer);
-    const hold = group && result.type === "saved";
+    // A delivered sender lets go of the link, and so does one cut after its accept (0125 point 4).
+    const letsGoNext =
+      result.type === "saved" ||
+      (result.type === "failed" && result.reason === "too-slow" && !!current?.receiving);
+    const hold = group && letsGoNext;
     const closing = current ? release(current, linger, hold) : Promise.resolve();
     void Promise.all([closing, ...settling])
       .then(() =>
@@ -443,7 +464,8 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
               onEvent(saved);
             }
           } else if (result.type === "declined") {
-            end({ type: "failed", reason: "too-big" }, linger());
+            // After the accept, only a sender that stalled is declined (0125).
+            end({ type: "failed", reason: a.receiving ? "too-slow" : "too-big" }, linger());
           } else {
             error("check");
           }
@@ -527,6 +549,14 @@ export function receiveRequest(options: ReceiverOptions): Receiver {
         },
       });
       paired = true;
+      if (group) {
+        // The wait for the sender to allow our relay included: its turn refusal starts a new one.
+        later(delays.offer, () => {
+          if (!a.receiving) {
+            end({ type: "failed", reason: "too-slow" });
+          }
+        });
+      }
       onEvent({ type: "paired" });
     };
 

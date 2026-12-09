@@ -8,6 +8,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import type { ClientMessage, IceServer } from "@fidant/protocol";
 import { bundleOf, maxGroupBundleBytes } from "@fidant/transfer/bundle";
 import type { Field } from "@fidant/transfer/form";
+import { GROUP_STALL_MS } from "@fidant/transfer/receive-file";
 import {
   createRequest,
   joinRequest,
@@ -640,6 +641,60 @@ test("a group's run whose checksum doesn't match holds no socket", async () => {
     h.events.some((e) => e.type === "saved"),
     false,
   );
+});
+
+test("a group's sender that makes no offer in time is cut, at once and without a DECLINE", async () => {
+  const h = await start(undefined, { group: true, delays: { offer: 50, linger: 5000 } });
+  const { peer } = await pair(h);
+  // The wait for the sender to allow our relay has no deadline of its own.
+  h.receive({ t: "turn-up", link: h.request.linkId, attempt: lastAttempt(h) });
+  peer?.onSetupStalled?.();
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-slow" });
+  assert.equal(h.closes(), 1);
+  await joinsNoMore(h, 1);
+});
+
+test("a one-person run has no limit on the wait for an offer", async () => {
+  const h = await start(undefined, { delays: { offer: 1 } });
+  const paired = await pair(h);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const { sending } = send(paired, [new File(["hello there"], "report.txt")]);
+  assert.equal((await h.receiver.done).type, "saved");
+  await sending;
+});
+
+test("a group's sender that stalls after the accept gets DECLINE, and its socket waits for host-gone", async (t) => {
+  const h = await start(undefined, { group: true, delays: { linger: 5000 } });
+  const paired = await pair(h);
+  // Only receiveFile's stall runs out: every other wait keeps the real clock.
+  let stall: (() => void) | undefined;
+  const real = setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((run: () => void, ms?: number) => {
+    if (ms === GROUP_STALL_MS) {
+      stall = run;
+    }
+    return real(run, ms);
+  }) as typeof setTimeout);
+  const { sending, channels } = send(paired, [new File([new Uint8Array(3_000_000)], "big.bin")]);
+  const sendFrame = channels.sender.send.bind(channels.sender);
+  // The buffer stops draining after INIT, META and two chunks, so part of the file has arrived.
+  let frames = 0;
+  t.mock.method(channels.sender, "send", (data: Uint8Array) => {
+    frames++;
+    sendFrame(data);
+  });
+  Object.defineProperty(channels.sender, "bufferedAmount", { get: () => (frames < 4 ? 0 : 1e9) });
+  await until(() => h.events.some((e) => e.type === "progress" && e.bytes > 0), "part of the file");
+  assert.deepEqual(await readdir(dir), ["big.bin"]);
+  assert.ok(stall);
+  stall();
+  assert.deepEqual(await sending, { type: "declined" });
+  await until(() => h.peers[0]?.closed === true, "the peer's close");
+  assert.equal(h.closes(), 0, "the socket is held");
+  hostGone(h);
+  assert.deepEqual(await h.receiver.done, { type: "failed", reason: "too-slow" });
+  assert.equal(h.closes(), 1);
+  assert.deepEqual(await readdir(dir), []);
 });
 
 test("a group's offer over the cap is declined before the accept and makes no file", async () => {

@@ -265,6 +265,8 @@ function failedMessage(
       return "The sender's page or CLI is older than this CLI; they should reload or upgrade it.";
     case "too-big":
       return "The sender offered more than 32 MiB, so the CLI declined it.";
+    case "too-slow":
+      return "The sender took too long, so the CLI stopped waiting for its file.";
   }
 }
 
