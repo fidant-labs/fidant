@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-28
 - Linear: FID-374
+- Features: pages
 
 ## Context
 

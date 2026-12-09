@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-745
+- Features: request
 
 This record amends 0115 (`0115-request-choice-fields.md`) point 9, which said the template link would describe a form with FORM's field tuple.
 

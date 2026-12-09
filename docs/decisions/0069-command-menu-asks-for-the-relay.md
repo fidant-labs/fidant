@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Linear: FID-535
+- Features: cli
 
 This record amends 0041 (`0041-send-from-the-command-line.md`) in two places, which stays Accepted. Read them with the replacements under Decision below:
 

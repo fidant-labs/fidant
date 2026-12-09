@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-574
+- Features: cli, handoff, cli-release
 
 This record amends three passages that assume the command runs from a checkout. Read them with the replacements under Decision below:
 

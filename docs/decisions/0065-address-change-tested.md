@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-29
 - Linear: FID-409
+- Features: signaling
 
 This record amends 0033 (`0033-signal-socket-takeover.md`). Read it with the replacements under Decision.
 

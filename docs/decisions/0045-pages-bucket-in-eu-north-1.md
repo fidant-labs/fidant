@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-02
 - Linear: FID-576
+- Features: hosting
 
 This record merged as Proposed with FID-576's first pull request, #310, which added a pages bucket in eu-north-1 and made every release write to it. FID-576's second pull request points the fidant.se distribution at the new bucket, keeps pages at the edge for a day and clears them at each release, and sets this record Accepted. It amends 0023, which stays Accepted: read 0023 with the rows under "Replacements to 0023".
 

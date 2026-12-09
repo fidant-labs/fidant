@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-644
+- Features: request
 
 This record settles what 0063 (`0063-send-from-ci.md`) and 0074 (`0074-held-join-for-request-pages.md`) left to the request page. It amends no record. It changes nothing in what counts as a leak: the values the page holds and sends are the ones 0071 (`0071-request-links-in-the-leak-model.md`) already classes.
 

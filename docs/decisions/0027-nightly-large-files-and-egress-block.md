@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-26
 - Linear: FID-47
+- Features: leaks
 
 This record amends 0001 (`0001-e2e-tests-and-leak-model.md`). Read 0001 with the replacements under Decision.
 

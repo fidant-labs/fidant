@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-25
 - Linear: FID-169
+- Features: relay, hosting
 
 This record amends 0013 and 0015. Read them with the replacements under Decision.
 

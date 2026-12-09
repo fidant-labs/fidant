@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-27
 - Linear: FID-349
+- Features: signaling, recovery, email
 
 This record amends 0006, 0012 and 0031. Read them with the replacements under Decision.
 

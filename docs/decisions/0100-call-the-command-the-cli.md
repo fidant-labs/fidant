@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Linear: FID-723
+- Features: cli
 
 This record amends every earlier record that names the `fidant` binary "the command" or names the code, files and paths listed under Decision. Read them with the replacements below. It changes no behaviour of a transfer and doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`) or the invariants in `AGENTS.md`.
 

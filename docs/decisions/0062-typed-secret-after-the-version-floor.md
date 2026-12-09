@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-03
 - Linear: FID-627
+- Features: send
 
 This record amends 0054 (`0054-send-a-secret-from-the-command.md`) in two places, which no longer hold for a secret typed at the prompt. Read them with the Decision below:
 

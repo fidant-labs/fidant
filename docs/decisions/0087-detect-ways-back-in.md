@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-04
 - Linear: FID-579
+- Features: hosting
 
 This record merges as Proposed with FID-579's pull request, which holds the code it describes, and amends 0060, which stays Accepted, from step 4 of the runbook, as 0091 amends it: read it with the rows under "Replacements". The trail logs only from the runbook's step 4, after the merge. Once steps 10 to 12 have passed, a maintainer sets this record Accepted in a later pull request.
 

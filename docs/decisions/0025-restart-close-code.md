@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-26
 - Linear: FID-287
+- Features: signaling
 
 This record amends 0018 (`0018-restart-warm-up-window.md`). Read 0018 with the replacements under Decision.
 

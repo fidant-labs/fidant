@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-520
+- Features: handoff
 
 This record amends 0040 (`0040-hand-a-file-from-the-command-to-the-send-page.md`), 0042 (`0042-single-use-handoff-token.md`) and 0048 (`0048-safari-cant-take-the-handoff.md`). It records what FID-520 found by hand against fidant.se. Read these parts with the replacements under Decision below: in 0042, "The token in the address dies as the page loads", its window "until the page loads", "its trade stops the command if it still runs", its section "Other users on the same machine" and the theft that "the page's own trade catches"; in 0040's Consequences, the bullet on Chrome's Local Network Access and the limit on how browsers behave against fidant.se; in 0048, the Context bullet on Chromium and Firefox and the limit on how Chrome and Firefox behave against fidant.se. It changes nothing in what counts as a leak (0001 and the records that amend it): nothing new is sent, kept or logged, and no code changes.
 

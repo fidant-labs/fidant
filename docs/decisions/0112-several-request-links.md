@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-776
+- Features: request
 
 This record amends 0084 (`0084-request-page.md`), 0107 (`0107-request-forms.md`) and 0108 (`0108-group-requests.md`): read the points of theirs that "Replacements" below lists with those replacements, from FID-776's merge. It changes nothing in what counts as a leak (see "Consequences").
 

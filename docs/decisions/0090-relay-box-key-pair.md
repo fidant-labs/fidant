@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-04
 - Linear: FID-707
+- Features: relay
 
 This record amends 0013 (`0013-relay-service.md`). Read it with the replacements under Decision.
 

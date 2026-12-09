@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-06
 - Linear: FID-570
+- Features: handoff
 
 This record decides the planted file that 0047 (`0047-handoff-review-fixes.md`) accepts "until FID-570 decides". It amends no record: 0047's row "Another user who plants a file" and its Consequence stay true until the confirmation below is built.
 

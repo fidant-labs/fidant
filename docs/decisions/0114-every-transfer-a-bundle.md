@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Linear: FID-779
+- Features: send, request, cli, cli-release
 
 This record amends 0111 (`0111-every-send-a-bundle.md`), 0109 (`0109-request-bundles.md`), 0107 (`0107-request-forms.md`) and 0106 (`0106-cli-request.md`): read the points of them that "Replacements" below lists with those replacements, from FID-779's merge. It changes nothing in what counts as a leak (see point 10).
 

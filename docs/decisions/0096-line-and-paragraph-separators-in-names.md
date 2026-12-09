@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-05
 - Linear: FID-647
+- Features: cli
 
 This record amends two records where they keep a recipient's name free of line breaks by refusing or dropping characters of Unicode category `Cc` or `Cf` only: 0070 (`0070-several-recipients-without-the-menu.md`), which checks `--to` names with `--print-links`, and 0080 (`0080-add-a-recipient-without-the-menu.md`), whose `Name:` line drops such characters as they are typed. Read them with the replacements under "What it amends" below. It doesn't amend 0001 (`0001-e2e-tests-and-leak-model.md`), 0041's class K or the invariants in `AGENTS.md`: a name still never leaves the command.
 
