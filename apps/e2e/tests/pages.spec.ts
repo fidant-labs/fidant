@@ -121,7 +121,10 @@ test("every page in the sitemap answers with its own canonical", async ({ reques
   for (const url of urls) {
     const res = await request.get(url.replace("https://fidant.se", ""), { maxRedirects: 0 });
     expect(res.status(), url).toBe(200);
-    expect(await res.text(), url).toContain(`<link rel="canonical" href="${url}" />`);
+    const html = await res.text();
+    expect(html, url).toContain(`<link rel="canonical" href="${url}" />`);
+    expect(html, url).toContain(`<link rel="alternate" type="text/plain" href="/llms.txt"`);
+    expect(html, url).toContain(`<a href="/llms.txt"`);
   }
   const llms = await (await request.get("/llms.txt")).text();
   for (const url of urls) {
@@ -423,7 +426,7 @@ test("every internal link on a Swedish page leads to a Swedish page", async ({ p
     await expect(page.locator("html")).toHaveAttribute("lang", "sv");
     await expect(page.locator("main h1")).not.toBeEmpty();
     const hrefs = await page
-      .locator('a[href^="/"]')
+      .locator('a[href^="/"]:not([href$=".txt"])')
       .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
     expect(hrefs.length, path).toBeGreaterThan(0);
     for (const href of hrefs) {

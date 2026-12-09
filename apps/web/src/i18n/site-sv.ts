@@ -150,6 +150,7 @@ export const sv: BaseMessages = {
     security: "Säkerhet",
     apps: "Appar",
     source: "Källkod",
+    agents: "För AI-agenter",
     license: "Öppen källkod, MIT-licens",
   },
   preview: {

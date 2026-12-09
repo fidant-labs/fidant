@@ -150,6 +150,7 @@ export const en = {
     security: "Security",
     apps: "Apps",
     source: "Source code",
+    agents: "For AI agents",
     license: "Open source, MIT license",
   },
   preview: {
