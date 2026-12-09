@@ -742,9 +742,12 @@ export const transfer = {
         "You stopped collecting, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.",
       full: (max: number) =>
         `This request has ${max} submissions, the most it takes, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
-      /** The link's submissions hold more than this much of files, as much as it collects (decisions 0116 and 0118). */
-      fullBytes: (size: string) =>
-        `This request holds more than ${size} of files, as much as it collects, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
+      /** The tab's group links hold as much as they may in this tab's memory, this much (decision 0122). */
+      fullTab: (size: string) =>
+        `The group links on this page hold as many files as fit in the ${size} they share in this tab's memory, so this link no longer works. The submissions stay on this page until you remove this link, close the tab or make a new request.`,
+      /** Nothing parked: the tab's group links have no room for another sender yet (decision 0122 point 4). */
+      noRoom:
+        "The group links on this page have no room in this tab's memory for another sender right now. This link takes the next one by itself once room frees: when a submission in progress ends, a link stops or you remove a link.",
       again: "Make a new request",
     },
     /** Step 1: the form the request asks for (decision 0107). */
@@ -820,6 +823,9 @@ export const transfer = {
       /** Add link is off while this many links wait (decision 0112). */
       linksFull: (max: number) =>
         `You can have up to ${max} links waiting at a time. Our server holds at most ${max} waiting links from one network address, and everyone on that address shares them, such as your other tabs or other people on your network.`,
+      /** Add link is off for a group while the tab's group links hold nearly this much (decision 0122 point 6). */
+      tabFull: (size: string) =>
+        `The group links on this page share ${size} of this tab's memory, and their files fill it. Remove a link whose files you have saved to add a group link. You can still add a link for one person.`,
     },
   },
   /** The page a request link opens, /s/<link ID>: the send page in request mode (decision 0063). */

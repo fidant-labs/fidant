@@ -18,7 +18,7 @@ This record amends 0084 (`0084-request-page.md`), 0107 (`0107-request-forms.md`)
 - The save picker (`showSaveFilePicker`) opens only on a click. On a browser without one, the done view of a lone file in memory saves it with a link that clicks itself, so a download starts unasked.
 - `fidant request` already accepts the first bundle offered at once, pins that sender's key then and streams the file into the folder named on its command line, with no cap (0106, as 0107 and 0114 amend it; FID-754).
 - The request page asks before the tab closes or reloads while any link still waits or collects (0112 point 6). A done one-person card doesn't keep it asking: until now its user had pressed Receive and saved the file, or held it on screen.
-- Each card caps only its own memory. A budget for the whole tab, shared by its cards, is FID-796, still open.
+- Each card caps only its own memory. FID-796 (0122) gives the tab's group links one shared 512 MiB ceiling, and a one-person link doesn't count toward it (0122 point 2).
 
 ## Options considered
 
@@ -116,7 +116,7 @@ From FID-804's merge, read these points with these replacements.
 - A sender, a CI job included, no longer waits for the requester to come back to the tab, for answers up to 32 MiB of files plus the text allowance.
 - The first sender to answer under the cap is pinned without the requester's say. A stranger who reads the link and connects first can fill the card's memory up to the cap and use up the link. The way out is a new link. A requester for whom it matters who sends pastes the fingerprint first, or picks the safety number.
 - The requester can decline only an answer the page holds: one over the cap, or one a typed fingerprint or an unconfirmed safety number holds. Under the cap, the answer is taken before they see it, and a file they don't want sits in memory until they remove its card or close the tab.
-- Each card holds at most one answer under the cap, so eight waiting one-person cards (0112 point 4) can hold about 8 × 32 MiB of files. A budget for the whole tab is FID-796.
+- Each card holds at most one answer under the cap, so eight waiting one-person cards (0112 point 4) can hold about 8 × 32 MiB of files, on top of the group links' 512 MiB ceiling (0122), which doesn't count them.
 - A requester who leaves a done card with an unsaved file gets asked before the tab closes, until they download every file or remove the card.
 - On a Safety-number link (0120) the take waits for "It matches", so its sender waits at the offer until the requester compares the number, as it waited for Receive before. Since the dialog shows the number before the offer, one answer from the requester is the only step: the take follows without a click.
 - FID-804's pull request updates the request specs, `docs/how-fidant-works.md`, `docs/features.md`, the `technical` text and the /how, /privacy and /security text that said a one-person answer needs Receive.
