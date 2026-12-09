@@ -21,12 +21,15 @@
 //   The card says what was answered, and Compare number asks again.
 // - Once the file or text has arrived, the request is used: the receive page closes its socket and
 //   never joins again.
-// - A group request (decision 0108) has no pin and no fingerprint field: the receive page takes
-//   each submission without a click and parks again, and the card lists the submissions as plain
-//   text, each sender's name marked as not verified, and each file by its name and size with a
-//   Download button: nothing reaches the disk until it is pressed (decision 0116). Stop, which asks
-//   first, or a full link (group-full.ts: MAX_SUBMISSIONS submissions or MAX_GROUP_LINK_BYTES of
-//   files) unmounts the receive page, which closes its socket for good. The submissions live only
+// - A group request (decision 0108) has no pin and no fingerprint field. The card holds a receive
+//   page for each pairing in flight, up to MAX_GROUP_PAIRINGS, and one more parked while groupWaits
+//   says one more pairing fits (decision 0118 point 4): when the parked one pairs, the card parks a
+//   new one, and drops each when its pairing ends. Each takes its submission without a click, and
+//   the card lists the submissions as plain text, each sender's name marked as not verified, and
+//   each file by its name and size with a Download button: nothing reaches the disk until it is
+//   pressed (decision 0116). Stop, which asks first, unmounts every receive page, which closes its
+//   socket for good, and so does a full link (group-full.ts: MAX_SUBMISSIONS submissions or more
+//   than GROUP_FULL_BYTES of files) once its pairings in flight ended. The submissions live only
 //   in this tab's memory, and Remove frees them.
 // - Remove, on every card, waiting or done, drops the card with no confirm, as on the send page:
 //   its receive page unmounts and closes its socket, so the link stops working.
@@ -58,7 +61,7 @@ import {
   type Submission,
 } from "../receive/ReceivePage.tsx";
 import { field, Icon, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
-import { groupFull, MAX_GROUP_LINK_BYTES, MAX_SUBMISSIONS } from "./group-full.ts";
+import { GROUP_FULL_BYTES, groupFull, groupPages, MAX_SUBMISSIONS } from "./group-full.ts";
 import type { RequestPreview } from "./RequestPage.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
@@ -127,6 +130,12 @@ export function RequestLink({
   // A group request's submissions, in the order they came, and whether it stopped collecting.
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [stopped, setStopped] = useState(false);
+  // A group request's receive pages by key: those paired, in the order they paired, and the parked one.
+  const [paired, setPaired] = useState<number[]>([]);
+  const [parkedKey, setParkedKey] = useState(0);
+  // The page that ended with a problem every later pairing would meet: it stays, and none parks again.
+  const [failedKey, setFailedKey] = useState<number | undefined>(undefined);
+  const groupRequests = useRef(new Map<number, ReceiveRequest>());
   // Stop collecting asks first, inline, since it can't be undone.
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<TransferStatus>("idle");
@@ -174,42 +183,59 @@ export function RequestLink({
     [preview],
   );
 
-  // The receive page starts with the request it was mounted with, so it must not change under it:
-  // the pin is a ref and the rest are state setters, which never change.
+  // A receive page starts with the request it was mounted with, so it must not change under it:
+  // the pin is a ref, the rest are state setters, which never change, and a group's are kept by key.
   const request = useMemo<ReceiveRequest | undefined>(() => {
+    if (!made || group) {
+      return undefined;
+    }
+    return {
+      linkId: made.linkId,
+      keys: made.keys,
+      fields,
+      number: check,
+      onNumber: (key, number) => onNumber(linkKey, key, number),
+      accept: (key) => takesSender(pinned.current, key),
+      onSenderKey: setSenderKey,
+      pin(key) {
+        pinned.current ??= key;
+      },
+      unpin() {
+        pinned.current = undefined;
+        setSenderKey(undefined);
+      },
+    };
+  }, [made, group, check, fields, onNumber, linkKey]);
+  const groupRequest = (key: number): ReceiveRequest | undefined => {
     if (!made) {
       return undefined;
     }
-    const base = { linkId: made.linkId, keys: made.keys, fields };
-    // Keeps the submissions where the receive page's callback can read them at once, to say whether
-    // to wait on. Each request gets its own.
-    const taken: Submission[] = [];
-    return group
-      ? {
-          ...base,
-          // No pin across submissions: each sender's key holds only for its own pairing. One that
-          // lands after Stop still counts; once the card is gone, it has nowhere to land.
-          onSubmission(submission) {
-            setSubmissions((list) => [...list, submission]);
-            taken.push(submission);
-            return groupFull(taken) === "";
-          },
-        }
-      : {
-          ...base,
-          number: check,
-          onNumber: (key, number) => onNumber(linkKey, key, number),
-          accept: (key) => takesSender(pinned.current, key),
-          onSenderKey: setSenderKey,
-          pin(key) {
-            pinned.current ??= key;
-          },
-          unpin() {
-            pinned.current = undefined;
-            setSenderKey(undefined);
-          },
-        };
-  }, [made, group, check, fields, onNumber, linkKey]);
+    let own = groupRequests.current.get(key);
+    if (!own) {
+      own = {
+        linkId: made.linkId,
+        keys: made.keys,
+        fields,
+        // No pin across submissions: each sender's key holds only for its own pairing. One that
+        // lands after Stop still counts; once the card is gone, it has nowhere to land.
+        onSubmission: (submission) => setSubmissions((list) => [...list, submission]),
+        onPaired() {
+          setPaired((list) => [...list, key]);
+          setParkedKey(key + 1);
+        },
+        onEnded() {
+          setPaired((list) => list.filter((each) => each !== key));
+          groupRequests.current.delete(key);
+        },
+        onFailed() {
+          setPaired((list) => list.filter((each) => each !== key));
+          setFailedKey((first) => first ?? key);
+        },
+      };
+      groupRequests.current.set(key, own);
+    }
+    return own;
+  };
 
   useEffect(() => {
     if (senderKey === undefined || preview) {
@@ -254,8 +280,10 @@ export function RequestLink({
   const latest = submissions.at(-1);
   const fullBy = groupFull(submissions);
   const full = fullBy !== "";
-  // A group request is done once it stopped collecting.
-  const done = group ? stopped || full : status === "done";
+  // A group request is done once it stopped collecting, or is full and its pairings in flight ended.
+  const done = group ? stopped || (full && paired.length === 0) : status === "done";
+  // A group's receive pages: each pairing in flight, and one parked while one more pairing fits.
+  const pages = !made ? [] : !group ? [0] : groupPages(submissions, paired, parkedKey, failedKey);
   useEffect(
     () => onStatus(linkKey, done ? "done" : preview ? "idle" : "active"),
     [onStatus, linkKey, done, preview],
@@ -317,15 +345,17 @@ export function RequestLink({
               {made ? made.url : a.making}
             </output>
           )}
-          {request && !ended && (
-            <ReceivePage
-              request={request}
-              holdFile={holdFile}
-              preview={receivePreview}
-              onStatus={setStatus}
-              shown={shown}
-            />
-          )}
+          {!ended &&
+            pages.map((key) => (
+              <ReceivePage
+                key={key}
+                request={group ? groupRequest(key) : request}
+                holdFile={holdFile}
+                preview={receivePreview}
+                onStatus={setStatus}
+                shown={shown}
+              />
+            ))}
           {check && (
             // Always there, so a screen reader hears each answer, and focus has a place after one.
             <p
@@ -343,7 +373,7 @@ export function RequestLink({
                 ? fullBy === "count"
                   ? a.group.full(MAX_SUBMISSIONS)
                   : fullBy === "bytes"
-                    ? a.group.fullBytes(formatBytes(MAX_GROUP_LINK_BYTES, lang))
+                    ? a.group.fullBytes(formatBytes(GROUP_FULL_BYTES, lang))
                     : a.group.stopped
                 : a.used}
             </p>

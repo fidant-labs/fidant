@@ -485,7 +485,7 @@ test.describe("submitting to a request with the CLI", () => {
     const sizes = ["2.5 KB", "31 KB"];
     const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Build")];
     const page = await demo.open("recipient");
-    // The requester's 5 s waits after a sender lets go run on its faked clock.
+    // The requester's 5 s retries before it pairs run on its faked clock.
     await page.clock.install();
     await page.goto("/request");
     await addField(page, "file", label);
@@ -1009,7 +1009,7 @@ test("two links of each kind on one form wait and receive apart", async ({
     return text;
   });
   const page = await demo.open("recipient");
-  // A group card's 5 s waits (parking again after a sender lets go) run on faked clocks.
+  // A group card's 5 s retries before a page pairs run on faked clocks.
   await page.clock.install();
   await page.goto("/request");
   await addField(page, "text", label);
@@ -1606,7 +1606,7 @@ test("a group request's submission lists a choice's label and picks", async ({
   ];
   leaks.watchContent("picks", `${soup}\n${salad}`);
   const page = await demo.open("recipient");
-  // The requester's 5 s wait after the sender lets go runs on its faked clock.
+  // The requester's 5 s retries before it pairs run on its faked clock.
   await page.clock.install();
   await page.goto("/request");
   await addChoice(page, label, [soup, salad], { several: true });
@@ -1739,7 +1739,7 @@ function recordDerived() {
   } as SubtleCrypto["deriveBits"];
 }
 
-test("two senders submit to one group request in turn", async ({
+test("two senders submit to one group link at once while a third holds a pairing", async ({
   demo,
   leaks,
   canary,
@@ -1754,86 +1754,111 @@ test("two senders submit to one group request in turn", async ({
   const names = [makeName(leaks, canary, "Anna"), makeName(leaks, canary, "Bo")];
   const page = await demo.open("recipient");
   await page.context().addInitScript(recordDerived);
-  // Each page's 5 s waits (parking again, hosting again) run on its faked clock: no real waits.
+  // Every page's clock is faked and never moves: no 5 s retry (parking again, hosting again) and
+  // no connect timeout runs, so each pairing below happens at once or not at all (decision 0118).
   await page.clock.install();
   await page.goto("/request");
   await addField(page, "text", label);
   const link = await createLink(page, "group");
+  const linkId = new URL(link).pathname.split("/").at(-1) ?? "";
   const submissions = page
     .getByRole("list", { name: "Submissions" })
     .getByRole("listitem")
     .filter({ hasText: "not verified" });
+  // The card's parked joins so far: each is for a group link (decision 0118 point 1).
+  const parks = async () =>
+    (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join" && m.wait === true)
+      .length;
+  await expect.poll(parks).toBe(1);
+  expect(
+    (await pageFrames(observed, "frame-sent")).filter((m) => m.t === "join" && m.group === true),
+  ).toHaveLength(1);
 
-  // Both open the link before either submits. Each lets go of it once it has the form.
-  const a = await openSubmit(demo, link, "sender", (p) => p.clock.install());
+  // A holder hosts the link on a socket of its own, sends a public key of its own as a sender's
+  // first relay, and then stays silent: the card counts that pairing once the key holds, keeps it
+  // in flight and parks another join for the next sender.
+  const holder = await demo.open("holder");
+  await holder.clock.install();
+  await holder.goto("/");
+  await holder.evaluate(
+    (link) =>
+      new Promise<void>((resolve, reject) => {
+        const got: string[] = [];
+        (globalThis as { got?: string[] }).got = got;
+        const socket = new WebSocket(`${location.origin.replace("https", "wss")}/signal`);
+        (globalThis as { holder?: WebSocket }).holder = socket;
+        socket.addEventListener("error", () => reject(new Error("holder socket error")));
+        socket.addEventListener("open", () =>
+          socket.send(JSON.stringify({ t: "host", links: [link], turn: false })),
+        );
+        socket.addEventListener("message", (event) => {
+          const { t } = JSON.parse(String(event.data)) as { t: string };
+          got.push(t);
+          if (t !== "joined") {
+            return;
+          }
+          void crypto.subtle
+            .generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"])
+            .then((pair) => crypto.subtle.exportKey("raw", pair.publicKey))
+            .then((raw) => {
+              const data = btoa(String.fromCharCode(...new Uint8Array(raw)))
+                .replaceAll("+", "-")
+                .replaceAll("/", "_")
+                .replace(/=+$/, "");
+              socket.send(JSON.stringify({ t: "relay", link, data }));
+              resolve();
+            }, reject);
+        });
+      }),
+    linkId,
+  );
+  const holderGot = () => holder.evaluate(() => (globalThis as { got?: string[] }).got ?? []);
+  await expect.poll(parks).toBe(2);
+
+  // A and B each host the link beside the holder to read the form, and let go of it once they
+  // have it (0108 point 5). The card parks again at once after each pairing, with no 5 s wait.
+  const a = await openSubmit(demo, link, "sender", async (p) => {
+    await p.addInitScript(breakableSender);
+    await p.clock.install();
+  });
   await expect(a.getByLabel(label)).toBeVisible();
+  await expect.poll(parks).toBe(3);
   const b = await openSubmit(demo, link, "sender-b", (p) => p.clock.install());
-  const pages = [page, a, b];
-  const received = async (t: string) =>
-    (await pageFrames(observed, "frame-received")).filter((m) => m.t === t).length;
-  // The `host` frames A's page sent that name a link: one per time it took the link.
-  const hostsOfA = async () =>
-    (await observed("sender").records()).filter(
-      (record) =>
-        record.type === "frame-sent" &&
-        !record.base64 &&
-        record.url.endsWith("/signal") &&
-        (JSON.parse(record.payload) as { t: string; links?: string[] }).t === "host" &&
-        ((JSON.parse(record.payload) as { links?: string[] }).links?.length ?? 0) > 0,
-    ).length;
-  // A let go of the link, so the requester waits 5 s before it waits for a sender again: one step
-  // of its clock ends that wait. Its clock moves no more until B lets go too, so the wait that
-  // follows B's host-gone can't end before the pause below.
-  await expect.poll(() => received("host-gone")).toBe(1);
-  await page.clock.fastForward(5_000);
-  await waitOut([a, b], b.getByLabel(label));
-  await expect.poll(() => received("host-gone")).toBe(2);
+  await expect(b.getByLabel(label)).toBeVisible();
+  await expect.poll(parks).toBe(4);
 
-  // The requester is in its 5 s wait after B's host-gone. With its clock stopped, A's Submit waits
-  // as host, and Remove then unlocks the form but hosts nothing: a group's page holds the link only
-  // from Submit (0108 point 5), so A's page sends no `host` that names the link until its next
-  // Submit. (Counted on A's side: the requester may pair more than once per submission, as Firefox's
-  // pages do when a connection resumes.)
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
-  const submitA = a.getByRole("button", { name: "Submit", exact: true });
-  await a.getByLabel(label).fill(texts[1] ?? "");
-  const hostsBefore = (await hostsOfA()) + 1;
-  await submitA.click();
-  await expect(a.getByRole("heading", { name: "Your submission" })).toBeVisible();
-  await expect.poll(hostsOfA, "A's Submit takes the link").toBe(hostsBefore);
-  await recipientRow(a, "Request")
-    .getByRole("button", { name: /^Remove/ })
-    .click();
-  await expect(submitA).toBeEnabled();
-  await page.clock.resume();
-
-  for (const [i, sender] of [b, a].entries()) {
+  // Each Submit hosts the link again and pairs at once. A's channel holds what it sends, so its
+  // transfer is still in flight while B pairs, submits and is listed. B submits once the card
+  // parked again for A's pairing: a host that comes between `joined` and A's key gets
+  // `already-hosted`.
+  const senders = [a, b];
+  for (const [i, sender] of senders.entries()) {
     await sender.getByLabel(label).fill(texts[i] ?? "");
     await sender.getByLabel("Your name").fill(names[i] ?? "");
+  }
+  await a.evaluate(() => {
+    (globalThis as { held?: boolean }).held = true;
+  });
+  for (const [i, sender] of senders.entries()) {
     await sender.getByRole("button", { name: "Submit", exact: true }).click();
-    // Listed without a click, under the sender's name, which nobody checked.
-    const listed = submissions.nth(i);
-    await waitOut(pages, listed);
-    if (sender === a) {
-      // Stop once the last submission is listed, before its sender hears back: unmount leaves the
-      // lingering peer to its timer, so RECEIPT still reaches A. Stop, once confirmed, also closes
-      // the requester's socket for good. The race isn't forced: locally RECEIPT lands before Stop.
-      await page.getByRole("button", { name: "Stop collecting" }).click();
-      await page
-        .getByRole("group", { name: /^Stop collecting\?/ })
-        .getByRole("button", { name: "Stop collecting" })
-        .click();
-    }
-    await expect(listed).toContainText(`From ${names[i]} · not verified`);
+    await expect.poll(parks).toBe(5 + i);
+  }
+  await expect(submissions.filter({ hasText: `From ${names[1]} · not verified` })).toHaveCount(1);
+  await expect(submissions).toHaveCount(1);
+  await a.evaluate(() => (globalThis as { release?: () => void }).release?.());
+  for (const [i, sender] of senders.entries()) {
+    // Listed without a click, under the sender's name, which nobody checked. Either may land first.
+    const listed = submissions.filter({ hasText: `From ${names[i]} · not verified` });
+    await expect(listed).toHaveCount(1);
     await expect(listed.getByRole("definition")).toHaveText(texts[i] ?? "");
     await expect(listed.getByRole("term")).toHaveText(label);
     await expect(delivered(sender, "Request")).toBeVisible();
-    if (i === 0) {
-      expect(await hostsOfA(), "A's hosts of the link since its Remove").toBe(hostsBefore);
-    }
   }
   await expect(submissions).toHaveCount(2);
   await expect(page.getByText("2 of up to 100 submissions")).toBeVisible();
+  // The holder's pairing stayed up through both: nobody else's sender is turned away or waits.
+  expect(await holderGot()).not.toContain("left");
+  expect(await holderGot()).not.toContain("error");
 
   // Each sender has its own key pair, so each pairing its own shared bits and request secret. A
   // pairing that ended before the form was answered derived its own too: every one is watched.
@@ -1853,15 +1878,22 @@ test("two senders submit to one group request in turn", async ({
     }
   }
 
+  // Stop, once confirmed, closes every socket of the card, the holder's pairing's included.
+  await page.getByRole("button", { name: "Stop collecting" }).click();
+  await page
+    .getByRole("group", { name: /^Stop collecting\?/ })
+    .getByRole("button", { name: "Stop collecting" })
+    .click();
   await expect(page.getByText("You stopped collecting", { exact: false })).toBeVisible();
   await expect.poll(() => socketsClosed(observed)).toBe(true);
+  await expect.poll(holderGot).toContain("left");
   await expect(submissions).toHaveCount(2);
 });
 
 /**
  * Waits for `shown`, moving every page's faked clock on by one 5 s retry (BUSY_RETRY_MS,
- * REHOST_AFTER_MS) whenever it isn't there yet, for a requester that parks again after
- * `host-gone` or `used` and a sender that hosts again after `already-hosted`.
+ * REHOST_AFTER_MS) whenever it isn't there yet, for a requester page that parks again after an
+ * ending before it paired and a sender that hosts again after `already-hosted`.
  */
 async function waitOut(pages: Page[], shown: Locator): Promise<void> {
   await expect(async () => {
