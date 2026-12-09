@@ -318,7 +318,7 @@ test("isChoiceAnswer takes the field's options, one per line, in its order", () 
 
 /** A template fragment for `template`, encoded as templateFragment does but unchecked. */
 function hash(template: unknown): string {
-  return "#t=" + encodeURIComponent(JSON.stringify(template));
+  return `#t=${encodeURIComponent(JSON.stringify(template))}`;
 }
 
 test("a template round-trips through its fragment", () => {
@@ -436,9 +436,9 @@ test("parseTemplate refuses a fragment over MAX_TEMPLATE_LENGTH before decoding 
     group: false,
     fields: [{ kind: "file", label: "a" }],
   });
-  const over = hash({ v: 1, fields: [{ kind: "file", label: "a", pad: pad + "x" }] });
+  const over = hash({ v: 1, fields: [{ kind: "file", label: "a", pad: `${pad}x` }] });
   assert.equal(parseTemplate(over), "invalid");
-  assert.equal(parseTemplate("#t=" + "%".repeat(MAX_TEMPLATE_LENGTH + 1)), "invalid");
+  assert.equal(parseTemplate(`#t=${"%".repeat(MAX_TEMPLATE_LENGTH + 1)}`), "invalid");
 });
 
 test("parseTemplate ignores keys it doesn't know", () => {

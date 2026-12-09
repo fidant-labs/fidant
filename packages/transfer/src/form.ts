@@ -214,9 +214,7 @@ export function templateFragment({ fields, group }: Template): string {
       ? { kind: f.kind, label: f.label, options: f.options, ...(f.multi && { multi: true }) }
       : { kind: f.kind, label: f.label },
   );
-  return (
-    "#t=" + encodeURIComponent(JSON.stringify({ v: 1, ...(group && { group }), fields: named }))
-  );
+  return `#t=${encodeURIComponent(JSON.stringify({ v: 1, ...(group && { group }), fields: named }))}`;
 }
 
 function plainObject(value: unknown): value is Record<string, unknown> {
