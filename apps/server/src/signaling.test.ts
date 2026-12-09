@@ -3354,3 +3354,270 @@ test("leaves a parked socket the server is closing parked and pairs nothing with
   await silent(host);
   assert.ok(!has("joined"));
 });
+
+// The tests below pair several senders with a group link's card at once (decision 0118).
+
+/** Sends a group link's waiting join and checks it was parked: the server answers nothing. */
+async function groupPark(side: WsSide, link: string, attempt: string): Promise<void> {
+  side.send({ t: "join", link, attempt, wait: true, group: true });
+  await silent(side);
+}
+
+/** Sends a group link's waiting join and checks it paired with `host` at once. */
+async function groupJoin(side: WsSide, host: WsSide, link: string, attempt: string): Promise<void> {
+  side.send({ t: "join", link, attempt, wait: true, group: true });
+  await heardJoined([side, host], link, attempt, false, false);
+}
+
+/** Hosts `link` on a new socket, which must pair with the parked `card` at once. */
+async function extraHost(
+  t: { after(fn: () => void): void },
+  url: string,
+  card: WsSide,
+  link: string,
+  attempt: string,
+): Promise<WsSide> {
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  await heardJoined([card, host], link, attempt, false, false);
+  return host;
+}
+
+/** Checks every log line names a link only by its first 6 characters, never an internal key. */
+function prefixesOnly(lines: string[]): void {
+  assert.ok(lines.length > 0);
+  for (const line of lines) {
+    assert.ok(!line.includes("/"), line);
+    const { link } = JSON.parse(line);
+    assert.ok(link === undefined || /^[A-Za-z0-9_-]{6}$/.test(link), line);
+  }
+}
+
+test("pairs a second sender with a group join parked on a hosted link, each pair on its own (0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  const oneAttempt = linkId();
+  await groupJoin(one, first, link, oneAttempt);
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+  const second = await extraHost(t, url, two, link, twoAttempt);
+
+  // Relays stay within each pair, both ways, and carry the link ID.
+  second.send({ t: "relay", link, data: "dHdv" });
+  assert.deepEqual(await two.next(), { t: "relay", link, data: "dHdv" });
+  first.send({ t: "relay", link, data: "b25l" });
+  assert.deepEqual(await one.next(), { t: "relay", link, data: "b25l" });
+  two.send({ t: "relay", link, data: "YmFjaw" });
+  assert.deepEqual(await second.next(), { t: "relay", link, data: "YmFjaw" });
+  one.send({ t: "relay", link, data: "aGk" });
+  assert.deepEqual(await first.next(), { t: "relay", link, data: "aGk" });
+  await silent(first);
+  await silent(one);
+
+  // A path report arms only the reporting sender's pair.
+  second.send({ t: "path", link, path: "direct" });
+  for (const side of [second, two]) {
+    const armed = await side.next();
+    assert.ok(armed.t === "resume" && armed.link === link && armed.attempt === twoAttempt);
+  }
+  await silent(first);
+  await silent(one);
+
+  // A refusal reaches only the refusing sender's guest, and a repeated host keeps the pairing.
+  second.send({ t: "host", links: [link], turn: false });
+  await silent(second);
+  second.send({ t: "refuse", link, attempt: oneAttempt, reason: "used" });
+  await silent(one);
+  second.send({ t: "refuse", link, attempt: twoAttempt, reason: "used" });
+  assert.deepEqual(await two.next(), { t: "refused", reason: "used" });
+  await silent(one);
+
+  // A guest that leaves is told only to its own sender.
+  one.close();
+  assert.deepEqual(await first.next(), { t: "left", link });
+  await silent(second);
+  prefixesOnly(lines);
+});
+
+test("parks a group join on a bound link while a join without group still gets busy (0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  await groupJoin(one, host, link, linkId());
+  const plain = await wsClient(t, url);
+  plain.send({ t: "join", link, attempt: linkId(), wait: true });
+  assert.deepEqual(await plain.next(), { t: "refused", reason: "busy" });
+  const before = lines.length;
+  await groupPark(await wsClient(t, url), link, linkId());
+  assert.deepEqual(lines.slice(before, before + 1), [
+    JSON.stringify({ event: "parked", link: link.slice(0, 6) }),
+  ]);
+  // A link still holds one parked join.
+  const third = await wsClient(t, url);
+  third.send({ t: "join", link, attempt: linkId(), wait: true, group: true });
+  assert.deepEqual(await third.next(), { t: "refused", reason: "busy" });
+});
+
+test("answers already-hosted to a second host of a link with no parked group join (0118)", async (t) => {
+  const { url } = await holdServer(t);
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  await groupJoin(await wsClient(t, url), host, link, linkId());
+  const late = await wsClient(t, url);
+  late.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await late.next(), { t: "error", code: "already-hosted" });
+  await silent(late);
+});
+
+test("answers already-hosted to a host of a group link that has hostsPerLink hosts (0118)", async (t) => {
+  const { url } = await holdServer(t, { limits: { hostsPerLink: 2 } });
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  await groupJoin(await wsClient(t, url), first, link, linkId());
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+  await extraHost(t, url, two, link, twoAttempt);
+  const three = await wsClient(t, url);
+  await groupPark(three, link, linkId());
+  const late = await wsClient(t, url);
+  late.send({ t: "host", links: [link], turn: false });
+  assert.deepEqual(await late.next(), { t: "error", code: "already-hosted" });
+  await silent(late);
+  await silent(three);
+});
+
+test("pairs a parked group join with a sender whose guest left or was refused (0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  const oneAttempt = linkId();
+  await groupJoin(one, first, link, oneAttempt);
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+  const second = await extraHost(t, url, two, link, twoAttempt);
+
+  // The first sender refuses its guest: the parked join pairs with it.
+  const three = await wsClient(t, url);
+  const threeAttempt = linkId();
+  await groupPark(three, link, threeAttempt);
+  first.send({ t: "refuse", link, attempt: oneAttempt, reason: "used" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "used" });
+  await heardJoined([three, first], link, threeAttempt, false, false);
+
+  // The extra sender's guest leaves: the next parked join pairs with it.
+  const four = await wsClient(t, url);
+  const fourAttempt = linkId();
+  await groupPark(four, link, fourAttempt);
+  two.close();
+  assert.deepEqual(await second.next(), { t: "left", link });
+  await heardJoined([four, second], link, fourAttempt, false, false);
+
+  // With no parked join, a sender left with no guest pairs with the next group join at once.
+  four.close();
+  assert.deepEqual(await second.next(), { t: "left", link });
+  await groupJoin(await wsClient(t, url), second, link, linkId());
+  prefixesOnly(lines);
+});
+
+test("lets an extra pair's sender and recipient each resume on a new socket (0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  await groupJoin(one, first, link, linkId());
+  const two = await wsClient(t, url);
+  const attempt = linkId();
+  await groupPark(two, link, attempt);
+  const second = await extraHost(t, url, two, link, attempt);
+  second.send({ t: "path", link, path: "direct" });
+  const [toHost, toGuest] = [await second.next(), await two.next()];
+  assert.ok(toHost.t === "resume" && toGuest.t === "resume");
+
+  const backHost = await wsClient(t, url);
+  await resumeWith(backHost, link, attempt, toHost.token);
+  two.send({ t: "relay", link, data: "aGk" });
+  assert.deepEqual(await backHost.next(), { t: "relay", link, data: "aGk" });
+  const backGuest = await wsClient(t, url);
+  await resumeWith(backGuest, link, attempt, toGuest.token);
+  backHost.send({ t: "relay", link, data: "YmFjaw" });
+  assert.deepEqual(await backGuest.next(), { t: "relay", link, data: "YmFjaw" });
+  // The first pair is untouched.
+  first.send({ t: "relay", link, data: "b25l" });
+  assert.deepEqual(await one.next(), { t: "relay", link, data: "b25l" });
+  prefixesOnly(lines);
+});
+
+test("keeps a group join parked when a sender lets go of the link while its guest is held (0033, 0118)", async (t) => {
+  const { url, lines } = await holdServer(t);
+  const link = linkId();
+  const host = await wsClient(t, url);
+  host.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  await groupJoin(one, host, link, linkId());
+  host.send({ t: "path", link, path: "direct" });
+  assert.equal((await host.next()).t, "resume");
+  assert.equal((await one.next()).t, "resume");
+  one.socket.terminate();
+  await until(() => {
+    host.send({ t: "relay", link, data: "eA" });
+    return lines.some((line) => line.includes("relay-dropped"));
+  }, "the guest's hold");
+  await silent(host);
+  // A held guest counts as a guest, so the next group join parks.
+  const two = await wsClient(t, url);
+  const attempt = linkId();
+  await groupPark(two, link, attempt);
+  host.send({ t: "host", links: [], turn: false });
+  assert.deepEqual(await host.next(), { t: "left", link });
+  await silent(two);
+  await extraHost(t, url, two, link, attempt);
+});
+
+test("leaves a sender whose guest was refused with turn for that guest's new join, then frees it (0036, 0118)", async (t) => {
+  const { url } = await holdServer(t, { takeoverMs: 600 });
+  const link = linkId();
+  const first = await wsClient(t, url);
+  first.send({ t: "host", links: [link], turn: false });
+  const one = await wsClient(t, url);
+  const oneAttempt = linkId();
+  await groupJoin(one, first, link, oneAttempt);
+  const two = await wsClient(t, url);
+  const twoAttempt = linkId();
+  await groupPark(two, link, twoAttempt);
+
+  // The sender grants the relay and refuses with turn: the parked join stays parked, and the
+  // refused page's new join pairs with the same sender.
+  first.send({ t: "host", links: [link], turn: false, turnLinks: [link] });
+  first.send({ t: "refuse", link, attempt: oneAttempt, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  await silent(two);
+  const again = linkId();
+  one.send({ t: "join", link, attempt: again, wait: true, group: true });
+  for (const side of [one, first]) {
+    const joined = await side.next();
+    assert.ok(joined.t === "joined" && joined.attempt === again && joined.turn === true);
+  }
+  await silent(two);
+
+  // A refused page that never comes back leaves the sender to the parked join once takeoverMs ends.
+  first.send({ t: "refuse", link, attempt: again, reason: "turn" });
+  assert.deepEqual(await one.next(), { t: "refused", reason: "turn" });
+  await silent(two);
+  for (const side of [two, first]) {
+    const joined = await side.next();
+    assert.ok(joined.t === "joined" && joined.attempt === twoAttempt);
+  }
+});
