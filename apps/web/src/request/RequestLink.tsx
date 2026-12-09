@@ -43,6 +43,7 @@
 // receive page joins with the link ID only.
 
 import type { Field } from "@fidant/transfer/form";
+import { groupWaits, MAX_GROUP_TAB_BYTES, MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { createRequest, keyFingerprint, type Request } from "@fidant/transfer/request";
 import {
   fingerprintResult,
@@ -66,15 +67,7 @@ import {
   type Submission,
 } from "../receive/ReceivePage.tsx";
 import { field, Icon, SwapLabel, subHeading, useCopyNote } from "../ui.tsx";
-import {
-  filesBytes,
-  groupFull,
-  groupPages,
-  groupWaits,
-  MAX_GROUP_TAB_BYTES,
-  MAX_SUBMISSIONS,
-  pairingBytes,
-} from "./group-full.ts";
+import { filesBytes, groupFull, groupPages, pairingBytes } from "./group-full.ts";
 import type { RequestPreview, TabBytes } from "./RequestPage.tsx";
 
 const caption = "text-[0.9rem] text-muted-foreground";
@@ -338,7 +331,7 @@ export function RequestLink({
     !full &&
     failedKey === undefined &&
     parked === 0 &&
-    groupWaits(submissions, paired.length, 0, 0);
+    groupWaits(submissions.length, paired.length, files, 0);
   // ponytail: written during render, so a card that renders later in the same flush sees this
   // card's new reservation before it parks; that relies on Preact rendering every card of a flush
   // synchronously, in order. Move the parking decision up to RequestPage if that ever changes.
