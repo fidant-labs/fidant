@@ -2160,6 +2160,45 @@ test("the sender the requester took a file from is pinned until it waits for a n
   await expect(delivered(b, "Request")).toBeVisible();
 });
 
+test("a sender that leaves mid-download leaves the requester a way to wait for a new one", async ({
+  demo,
+  leaks,
+  canary,
+}) => {
+  const file = makeFile(leaks, canary, 300_001);
+  const label = makeLabel(leaks, canary, "Rental agreement");
+  const page = await demo.open("recipient");
+  const link = await ask(page, "file", label);
+
+  // A's file is on its way when A closes its page.
+  const a = await openSubmit(demo, link, "sender", (p) =>
+    p.context().addInitScript(breakableSender),
+  );
+  await a.evaluate(() => Object.assign(globalThis, { stallAt: 1 }));
+  await chooseFor(a, label, file);
+  await a.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect
+    .poll(() => a.evaluate(() => (globalThis as { stalled?: boolean }).stalled))
+    .toBe(true);
+  await a.close();
+
+  // The requester made the link, so the page never says to ask for a new one.
+  await expect(
+    page.getByRole("heading", { name: "The sender is no longer connected" }),
+  ).toBeVisible();
+  await expect(page.getByText("Ask them to open your request link again")).toBeVisible();
+  await expect(page.getByText("Ask them for a new link")).toHaveCount(0);
+
+  // The same link takes the sender's new page, which has another key than the pinned one.
+  await page.getByRole("button", { name: "Wait for a new sender" }).click();
+  const b = await openSubmit(demo, link, "sender-b");
+  await chooseFor(b, label, file);
+  await b.getByRole("button", { name: "Submit", exact: true }).click();
+  const bytes = await downloadItem(page, file);
+  expect(sha256Hex(bytes)).toBe(sha256Hex(file.bytes));
+  await expect(delivered(b, "Request")).toBeVisible();
+});
+
 test("a request link's own page offers one key again after Remove", async ({
   demo,
   leaks,

@@ -612,6 +612,10 @@ export const transfer: TransferText = {
         title: "En annan avsändare anslöt till förfrågan",
         body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
       },
+      senderLeft: {
+        title: "Avsändaren är inte längre ansluten",
+        body: "Det som skickas kommer direkt från avsändaren, så avsändaren måste vara ansluten tills du har fått det. Det kanske inte sparades. Be avsändaren öppna din förfrågningslänk igen, eller köra fidant submit igen, och vänta på en ny avsändare.",
+      },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",
         body: "Servern som kopplar ihop dig med avsändaren kan inte vänta på en avsändare än. Ladda om sidan senare för att försöka igen. Då görs en ny förfrågningslänk och den här slutar att fungera.",
