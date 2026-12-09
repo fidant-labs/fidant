@@ -6,11 +6,11 @@
 
 import { FORBIDDEN_CHARACTERS } from "@fidant/protocol";
 import {
-  type Field,
   MAX_FIELDS,
   MAX_LABEL_LENGTH,
   MAX_OPTIONS,
   MAX_TEMPLATE_LENGTH,
+  type Template,
   templateFragment,
 } from "@fidant/transfer/form";
 import { FORM_PADDED_BYTES } from "@fidant/transfer/frames";
@@ -19,17 +19,20 @@ import { ORIGIN } from "./site-files.ts";
 export const TEMPLATE_DOC = "request-template.txt";
 export const TEMPLATE_SCHEMA_FILE = "request-template.schema.json";
 
-/** The example in the format doc: a short lunch menu as a form. */
-export const TEMPLATE_EXAMPLE: readonly Field[] = [
-  { kind: "text", label: "Your name" },
-  {
-    kind: "choice",
-    label: "Main course",
-    multi: false,
-    options: ["Fish soup", "Chicken curry", "Falafel bowl"],
-  },
-  { kind: "choice", label: "Extras", multi: true, options: ["Bread", "Salad", "Coffee"] },
-];
+/** The example in the format doc: a short lunch menu as a group's form (0123). */
+export const TEMPLATE_EXAMPLE: Template = {
+  group: true,
+  fields: [
+    { kind: "text", label: "Your name" },
+    {
+      kind: "choice",
+      label: "Main course",
+      multi: false,
+      options: ["Fish soup", "Chicken curry", "Falafel bowl"],
+    },
+    { kind: "choice", label: "Extras", multi: true, options: ["Bread", "Salad", "Coffee"] },
+  ],
+};
 
 /** The example as a link, as the request page's copy button writes it. */
 export const TEMPLATE_EXAMPLE_LINK = `${ORIGIN}/request${templateFragment(TEMPLATE_EXAMPLE)}`;
@@ -45,7 +48,7 @@ const label = {
 /** What the schema can't check, said in its description and in the doc's limits. */
 const SCHEMA_GAPS = `The page also counts a label's length in UTF-16 code units, so a character outside the Basic Multilingual Plane, such as most emoji, counts as two, refuses a lone surrogate, and refuses a form that doesn't fit ${FORM_PADDED_BYTES} bytes as it encodes it. The label pattern needs Unicode property escapes (the u flag).`;
 
-/** The template's JSON, before percent-encoding (0119 point 3). */
+/** The template's JSON, before percent-encoding (0119 point 3, 0123 point 1). */
 export const TEMPLATE_SCHEMA = {
   $schema: "http://json-schema.org/draft-07/schema#",
   $id: `${ORIGIN}/${TEMPLATE_SCHEMA_FILE}`,
@@ -55,6 +58,7 @@ export const TEMPLATE_SCHEMA = {
   required: ["v", "fields"],
   properties: {
     v: { const: 1 },
+    group: { type: "boolean", default: false },
     fields: {
       type: "array",
       minItems: 1,
