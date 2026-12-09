@@ -676,8 +676,10 @@ export const transfer: TransferText = {
         "Du har slutat samla in, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.",
       full: (max: number) =>
         `Förfrågan har fått ${max} svar, det högsta den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
-      fullBytes: (size: string) =>
-        `Förfrågan har fått mer än ${size} filer, så mycket den tar emot, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
+      fullTab: (size: string) =>
+        `Grupplänkarna på sidan har fått så många filer som ryms i de ${size} av flikens minne som de delar på, så länken fungerar inte längre. Svaren finns kvar på sidan tills du tar bort länken, stänger fliken eller gör en ny förfrågan.`,
+      noRoom:
+        "Grupplänkarna på sidan har inte plats för fler avsändare i flikens minne just nu. Länken tar emot nästa av sig själv när det blir plats: när ett pågående svar är klart, en länk slutar samla in eller du tar bort en länk.",
       again: "Gör en ny förfrågan",
     },
     form: {
@@ -747,6 +749,8 @@ export const transfer: TransferText = {
         "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan har inget nyckelfingeravtryck att kontrollera. Den tar emot upp till 32 MiB filer per svar och håller dem bara i den här fliken: inget hamnar på din disk förrän du trycker på Ladda ner, och tar du bort länken försvinner de.",
       linksFull: (max: number) =>
         `Du kan ha upp till ${max} länkar som väntar samtidigt. Vår server håller högst ${max} väntande länkar från en nätverksadress, och alla på den adressen delar på dem, till exempel dina andra flikar eller andra i ditt nätverk.`,
+      tabFull: (size: string) =>
+        `Grupplänkarna på sidan delar på ${size} av flikens minne, och deras filer fyller det. Ta bort en länk vars filer du har sparat för att lägga till en grupplänk. Du kan fortfarande lägga till en länk för en person.`,
     },
   },
   /** Sidan som en förfrågningslänk öppnar, /s/<länk-ID>: skicka-sidan i förfrågningsläge (beslut 0063). */
