@@ -100,6 +100,12 @@ test("the schema's known gaps: the parser alone refuses these, and the docs say 
   }
 });
 
+test("the doc and the agent section say how to turn on group mode", () => {
+  for (const text of [templateDoc().split("## Example")[0] ?? "", agentSection()]) {
+    assert.match(text, /"group":true/);
+  }
+});
+
 test("the agent section links the template doc and the CLI's pages", () => {
   const section = agentSection();
   for (const url of [

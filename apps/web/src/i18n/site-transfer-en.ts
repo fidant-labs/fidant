@@ -756,7 +756,7 @@ export const transfer = {
       /** Under the heading when the page opened from a template link, /request#t=… (decision 0119). */
       fromTemplate: "These fields come from a template link. Check them before you create a link.",
       badTemplate: "This template link can't be read, so the form starts empty.",
-      /** Copies step 1's fields as a template link, to keep or share (decision 0119). */
+      /** Copies the fields and step 2's pick as a template link, to keep or share (0119, 0123). */
       copyTemplate: "Copy template link",
       templateNote: {
         copied: "Copied",
