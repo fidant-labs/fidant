@@ -72,6 +72,8 @@ export type SendOptions = SenderInput & {
   onProgress?(name: string, sent: number, size: number): void;
   /** With `target`: the label of the field the run fills, once (sender.ts's onLabel). */
   onLabel?(label: string): void;
+  /** With `target`: the connection's safety number, when the request's FORM asks for it (0120). */
+  onCheckNumber?(number: string): void;
   /** Called once per recipient, as it ends, with the outcome the result will carry. */
   onEnd?(name: string, outcome: SendOutcome): void;
   /**
@@ -214,6 +216,9 @@ export async function send(options: SendOptions): Promise<SendResult[]> {
         refusedAt = Date.now();
       },
       ...(options.onLabel && { onLabel: options.onLabel }),
+      ...(options.onCheckNumber && {
+        onCheckNumber: (_linkId: string, number: string) => options.onCheckNumber?.(number),
+      }),
       onFormProblem(linkId) {
         const t = byLink.get(linkId);
         if (t) {

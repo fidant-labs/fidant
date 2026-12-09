@@ -275,6 +275,8 @@ export const transfer: TransferText = {
     submit: {
       fingerprint: "Nyckelns fingeravtryck:",
       fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
+      number: "Kontrollnummer:",
+      numberHint: "De ska se samma nummer på sin skärm.",
     },
     emailChoice: "Mejla länken åt mig (mindre privat)",
     emailMore: "Vad det innebär att mejla en länk",
@@ -415,6 +417,7 @@ export const transfer: TransferText = {
     memoryWarning:
       "Den här webbläsaren håller hela filen i minnet tills du sparar den, vilket kan göra fliken långsam eller få den att krascha. Chrome eller Edge på en dator sparar direkt till disk.",
     download: "Ladda ner",
+    held: "Visas när du har kontrollerat vem som skickade det.",
     bundle: {
       title: "Avsändaren har svarat på din förfrågan",
       receive: "Ta emot",
@@ -605,7 +608,7 @@ export const transfer: TransferText = {
       },
       taken: {
         title: "En annan avsändare anslöt till förfrågan",
-        body: "Det var inte avsändaren som du tog emot en fil eller text från, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
+        body: "Det var inte avsändaren som du tog emot en fil eller text från, eller vars kontrollnummer du svarade på, så sidan släppte inte in den. Om jobbet som skickar filen till dig har körts igen kan du vänta på en ny avsändare. Annars kan du ladda om sidan för att göra en ny förfrågan. Den gamla förfrågningslänken slutar då att fungera.",
       },
       oldServer: {
         title: "Servern kan inte hålla förfrågningar än",
@@ -647,6 +650,14 @@ export const transfer: TransferText = {
         "no-match":
           "Det stämmer inte med avsändaren som sidan är ansluten till. Ta emot är avstängt tills du rättar eller tömmer fältet.",
       },
+    },
+    number: {
+      ask: (name: string) =>
+        `Be ${name} läsa upp kontrollnumret som deras sida eller fidant submit visar. Stämmer det?`,
+      unanswered: "Jämför kontrollnumret med avsändaren innan du tar emot det de skickar.",
+      matched: "Du sa att kontrollnumret stämmer.",
+      differed:
+        "Kontrollnumren skiljer sig, så det de skickar hålls kvar. Någon kan vara emellan. Avböj det, eller vänta på en ny avsändare.",
     },
     used: "Förfrågningslänken har använts. Gör en ny länk för att få en fil till.",
     askAgain: "Be om en fil till",
@@ -730,6 +741,8 @@ export const transfer: TransferText = {
       who: "Vem som skickar in",
       whoOne: "En person",
       whoGroup: "En grupp",
+      numberHint:
+        "Med kontrollnummer jämför ni sex siffror i telefon eller på plats innan du tar emot det avsändaren skickar, så att du vet vem det kom från.",
       groupNote:
         "Alla som har länken kan skicka in, så ofta de vill, och namnen de anger kontrolleras inte. En gruppförfrågan har inget nyckelfingeravtryck att kontrollera. Den tar emot upp till 32 MiB filer per svar och håller dem bara i den här fliken: inget hamnar på din disk förrän du trycker på Ladda ner, och tar du bort länken försvinner de.",
       linksFull: (max: number) =>

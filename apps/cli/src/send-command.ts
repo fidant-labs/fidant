@@ -178,6 +178,12 @@ export async function runSend(
       log,
       ...(options.sender && { sender: options.sender }),
       ...(target && { target: { link: target.link, jobKey: target.jobKey } }),
+      // Once per connection, terminal or not, so a CI job's log has it for the requester to
+      // compare (0120 point 4). Not secret: it comes from this connection's certificates.
+      ...(target && {
+        onCheckNumber: (number: string) =>
+          err.write(`${err.isTTY ? "\r\x1b[K" : ""}Safety number: ${number}\n`),
+      }),
       ...(err.isTTY && {
         // Over the rewritten progress line, if one is shown; the next progress draws it again.
         onLabel: (label: string) =>

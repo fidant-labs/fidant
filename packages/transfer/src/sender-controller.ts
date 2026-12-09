@@ -141,7 +141,8 @@ export type SenderPayload = {
 
 /**
  * What happened, for a caller that shows it. Never a key, a token, a file name or content. A
- * `check-number` is derived from both sides' certificates: show it, never send or log it.
+ * `check-number` is derived from both sides' certificates: show it, never send it. Never log it,
+ * except that the CLI prints a request's number on stderr when the requester asks for it (0120).
  */
 export type SenderEvent =
   | { type: "socket-open" }
@@ -158,7 +159,10 @@ export type SenderEvent =
   | { type: "connection-closed"; linkId: string }
   | { type: "timeout"; linkId: string }
   | { type: "server-error"; code: string }
-  /** The safety number of a check link's current connection, for both people to compare. */
+  /**
+   * The safety number of a check link's current connection, for both people to compare, or of a
+   * request link's whose FORM asks for it, for the requester to compare (0120).
+   */
   | { type: "check-number"; linkId: string; number: string }
   /** With "email": whether this server can email links, from its `hello`. */
   | { type: "hello"; mail: boolean };
@@ -480,8 +484,17 @@ export function createSenderController(options: SenderControllerOptions): Sender
         dispatch({ type: "channel-open", linkId });
         const answer = onForm
           ? {
-              form: (fields: Field[], signal: AbortSignal, group: boolean) =>
-                onForm(linkId, fields, signal, group),
+              form: (fields: Field[], signal: AbortSignal, group: boolean, number: boolean) => {
+                // The requester compares it, so no click and no deadline here (0120 point 4).
+                if (number && !info.check) {
+                  void info.checkNumber.then((checkNumber) => {
+                    if (connections.get(linkId) === connection) {
+                      emit({ type: "check-number", linkId, number: checkNumber });
+                    }
+                  });
+                }
+                return onForm(linkId, fields, signal, group);
+              },
             }
           : payload && {
               file: payload.file,

@@ -4,7 +4,7 @@
 //
 //   sender → recipient   INIT(transferId)                     plaintext
 //   both directions      CHECK(matches)                       only with the safety number on
-//   recipient → sender   FORM{group, fields}                  only with `fields`, a request (0107)
+//   recipient → sender   FORM{group, number, fields}          only with `fields`, a request (0107)
 //   sender → recipient   META{name, size, type, chunkSize, from}  → onOffer, user decides (or onResume)
 //   recipient → sender   ACCEPT(offset)  (or DECLINE: stop here)
 //   recipient → sender   CREDIT(granted)                      after ACCEPT, then as chunks are written
@@ -132,6 +132,8 @@ export type ReceiveFileOptions = {
   fields?: readonly Field[];
   /** With `fields`: FORM says anyone with the link may submit, as often as they like (0108). */
   group?: boolean;
+  /** With `fields`: FORM asks the submitter to show the connection's safety number (0120). */
+  number?: boolean;
   /**
    * The sender offers a file. Resolve with a Sink to accept or undefined to
    * decline. Leaving it pending is fine: the transfer waits.
@@ -272,7 +274,10 @@ export async function receiveFile(options: ReceiveFileOptions): Promise<ReceiveR
 
     if (options.fields) {
       await send(
-        await writer.encrypt(RecipientKind.FORM, encodeFields(options.fields, options.group)),
+        await writer.encrypt(
+          RecipientKind.FORM,
+          encodeFields(options.fields, options.group, options.number),
+        ),
       );
     }
 

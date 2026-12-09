@@ -759,14 +759,17 @@ function formOptions(channel: FrameChannel, secret: string, bytes: Uint8Array) {
   const { file, from, sha256: hash, ...rest } = value;
   const forms: Field[][] = [];
   const groups: boolean[] = [];
+  const numbers: boolean[] = [];
   return {
     forms,
     groups,
+    numbers,
     value: {
       ...rest,
-      form: async (fields: Field[], _signal?: AbortSignal, group?: boolean) => {
+      form: async (fields: Field[], _signal?: AbortSignal, group?: boolean, number?: boolean) => {
         forms.push(fields);
         groups.push(group ?? false);
+        numbers.push(number ?? false);
         return { file, from, sha256: hash };
       },
     },
@@ -803,6 +806,17 @@ test("a group request's FORM hands the form its group flag", async () => {
   assert.deepEqual(await sending, { type: "receipt", match: true });
   assert.deepEqual(o.forms, [fields]);
   assert.deepEqual(o.groups, [true]);
+  assert.deepEqual(o.numbers, [false]);
+});
+
+test("a FORM with number hands the form that the requester compares the number", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "accept");
+  const o = formOptions(fake.channel, secret, new Uint8Array(10));
+  const sending = sendFile(o.value);
+  await fake.frame(RecipientKind.FORM, encodeFields(FIELDS, false, true));
+  assert.deepEqual(await sending, { type: "receipt", match: true });
+  assert.deepEqual(o.numbers, [true]);
 });
 
 test("with the check on, FORM follows both CHECKs and META follows FORM", async () => {

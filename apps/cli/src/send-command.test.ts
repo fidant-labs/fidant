@@ -1007,6 +1007,45 @@ test("fidant submit prints nothing about the label when stderr isn't a terminal,
   assert.deepEqual(run.out, []);
 });
 
+test("fidant submit prints the safety number on stderr when the form asks, terminal or not (0120)", async (t) => {
+  for (const isTTY of [false, true]) {
+    const run = await submitting(t, undefined, isTTY);
+    const peer = await run.f.join(run.linkId, ATTEMPT);
+    peer.onOpen?.(
+      acceptingChannel(
+        run.answer.link.secret,
+        ATTEMPT,
+        0,
+        0,
+        "decline",
+        undefined,
+        encodeFields([{ kind: "file", label: "Signed contract" }], false, true),
+      ),
+      { ...openInfo(), checkNumber: Promise.resolve("482 913") },
+    );
+    assert.equal(await run.code, EXIT.declined);
+    assert.ok(
+      run.err.text.includes(`${isTTY ? "\r\x1b[K" : "\n"}Safety number: 482 913\n`),
+      String(isTTY),
+    );
+    assert.equal(run.err.text.match(/Safety number/g)?.length, 1);
+    assert.match(run.err.text, /^Key fingerprint: /, "the fingerprint line stays");
+    assert.deepEqual(run.out, [], "never on stdout");
+    t.mock.timers.reset();
+  }
+});
+
+test("fidant submit prints no safety number when the form doesn't ask", async (t) => {
+  const run = await submitting(t, undefined, true);
+  const peer = await run.f.join(run.linkId, ATTEMPT);
+  peer.onOpen?.(
+    acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "decline", undefined, FILE_FORM),
+    { ...openInfo(), checkNumber: Promise.resolve("482 913") },
+  );
+  assert.equal(await run.code, EXIT.declined);
+  assert.doesNotMatch(run.err.text, /Safety number|482 913/);
+});
+
 test("fidant submit --secret fills a one-text form", async (t) => {
   const run = await submitting(t, { text: SECRET }, true);
   await offerForm(run, encodeFields([{ kind: "text", label: "Personnummer" }]));
