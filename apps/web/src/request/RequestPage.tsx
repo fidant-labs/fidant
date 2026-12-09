@@ -421,6 +421,19 @@ export function RequestPage({
         <p id={`${id}-why`} class={`mt-2 empty:sr-only ${caption}`} role="status">
           {!form && draft.why && a.form[draft.why]}
         </p>
+        {/* Not Link, which shows the not-found page for a file. A new tab keeps the form. */}
+        <p class={`mt-4 mb-0 ${caption}`}>
+          {a.form.templateFormat}{" "}
+          <a
+            href="/request-template.txt"
+            target="_blank"
+            rel="noopener"
+            class="rounded-sm underline underline-offset-4"
+          >
+            /request-template.txt
+          </a>
+          .
+        </p>
       </section>
       {continued && (
         <section

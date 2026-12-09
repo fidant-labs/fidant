@@ -118,6 +118,8 @@ test("every page in the sitemap answers with its own canonical", async ({ reques
   const sitemap = await (await request.get("/sitemap.xml")).text();
   const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1] ?? "");
   expect(urls).toHaveLength(74);
+  const requestPages = urls.filter((url) => /\/(request|be-om)$/.test(url));
+  expect(requestPages).toHaveLength(4);
   for (const url of urls) {
     const res = await request.get(url.replace("https://fidant.se", ""), { maxRedirects: 0 });
     expect(res.status(), url).toBe(200);
@@ -125,7 +127,13 @@ test("every page in the sitemap answers with its own canonical", async ({ reques
     expect(html, url).toContain(`<link rel="canonical" href="${url}" />`);
     expect(html, url).toContain(`<link rel="alternate" type="text/plain" href="/llms.txt"`);
     expect(html, url).toContain(`<a href="/llms.txt"`);
+    if (requestPages.includes(url)) {
+      expect(html, url).toContain(`<a href="/request-template.txt"`);
+    }
   }
+  const format = await request.get("/request-template.txt");
+  expect(format.status()).toBe(200);
+  expect(format.headers()["content-type"]).toContain("text/plain");
   const llms = await (await request.get("/llms.txt")).text();
   for (const url of urls) {
     expect(llms, url).toContain(`](${url}): `);

@@ -758,6 +758,8 @@ export const transfer = {
       badTemplate: "This template link can't be read, so the form starts empty.",
       /** Copies step 1's fields as a template link, to keep or share (decision 0119). */
       copyTemplate: "Copy template link",
+      /** Before the link to the format, /request-template.txt, which ends the sentence. */
+      templateFormat: "Building this form for someone else? The template link format is at",
       templateNote: {
         copied: "Copied",
         failed: "Couldn't copy. Select the template link below and copy it yourself.",

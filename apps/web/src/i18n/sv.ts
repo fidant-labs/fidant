@@ -691,6 +691,7 @@ export const sv: { technical: Technical } = {
         title: "Be om en fil eller hemlighet",
         lede: "Gör en länk som ber någon skicka filer eller texter som du namnger till dig, till exempel från ett CI-jobb, och vänta på den med sidan öppen. Den som har länken skickar in till den på länkens egen sida, eller, för en enda fil eller text, med fidant submit.",
         cta: "Be om en fil",
+        templateFormat: "Bygger du ett formulär åt någon annan? Mallänkens format finns på",
         sections: [
           {
             id: "make",
