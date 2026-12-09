@@ -50,7 +50,7 @@ export const traces = {
           ],
           [
             "",
-            "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint on its card, and what the request asks for, with its labels and options, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
+            "If you submitted to a request link on its own page: the request link, the public key the page made for it (the page keeps no reference to the private key once the secret is worked out), that secret and the keys from it, the key fingerprint on its card and, when the request asks for it, the safety number of each connection, and what the request asks for, with its labels and options, only in this tab's memory, until you close it. The request link holds no secret, and there is no link of yours to copy.",
           ],
           [
             "",
@@ -388,7 +388,7 @@ export const traces = {
           ],
           [
             "",
-            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels and options, the sender's public key and its fingerprint and, when it asks for several files, texts and choices, everything the sender sent, or, on a group request, every submission's texts and files with the sender's name, only in the tab's memory, until the tab closes or reloads, they remove the link or they make a new request. A group's file reaches their disk only when they press Download, and then lands where the browser saves downloads. A request link or template link they copied stays on their clipboard. The page's address, /request, holds no link ID or key. If they opened it from a template link, the address bar and the browser's history also hold the template's labels and options, after #t=. Wherever they keep or share a template link, such as a bookmark, a note or a chat, anyone who reads it can read those labels and options, but it holds no key and can't open a request.",
+            "If they requested the file on the Request a file page: the request's keys, the request link, what it asks for with its labels and options, the sender's public key and its fingerprint, on a link with a safety number the current connection's number and their answer for that sender and, when it asks for several files, texts and choices, everything the sender sent, or, on a group request, every submission's texts and files with the sender's name, only in the tab's memory, until the tab closes or reloads, they remove the link or they make a new request. A group's file reaches their disk only when they press Download, and then lands where the browser saves downloads. A request link or template link they copied stays on their clipboard. The page's address, /request, holds no link ID or key. If they opened it from a template link, the address bar and the browser's history also hold the template's labels and options, after #t=. Wherever they keep or share a template link, such as a bookmark, a note or a chat, anyone who reads it can read those labels and options, but it holds no key and can't open a request.",
           ],
           [
             "",
