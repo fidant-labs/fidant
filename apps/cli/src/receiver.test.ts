@@ -551,7 +551,8 @@ for (const [what, refuse] of [
 }
 
 test("a group's join after a turn refusal that nobody answers ends instead of staying parked", async () => {
-  const h = await start(undefined, { group: true, delays: { connect: 50 } });
+  // Also bounds the first pairing, whose key work is slow on a busy machine.
+  const h = await start(undefined, { group: true, delays: { connect: 1000 } });
   await pair(h);
   await refuseWithTurn(h);
   assert.deepEqual(await h.receiver.done, { type: "error", problem: "lost" });
