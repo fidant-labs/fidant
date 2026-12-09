@@ -68,6 +68,9 @@ export const sv: BaseMessages = {
     cta: "Skicka en fil",
     how: "Läs hur det fungerar",
     noAccount: "Inget konto. Ingen uppladdning.",
+    request:
+      "En förfrågan samlar in filer, texter eller val från en person eller en grupp, till exempel en lunchbeställning, en omröstning eller en anmälan.",
+    requestLink: "Gör en förfrågan",
     linkHeading: "Hela knepet sitter i länken",
     linkId:
       "Länk-ID. Vår server använder det för att koppla ihop de två webbläsarna. CDN:et som levererar våra sidor ser det också.",
@@ -150,6 +153,7 @@ export const sv: BaseMessages = {
     security: "Säkerhet",
     apps: "Appar",
     source: "Källkod",
+    agents: "För AI-agenter",
     license: "Öppen källkod, MIT-licens",
   },
   preview: {

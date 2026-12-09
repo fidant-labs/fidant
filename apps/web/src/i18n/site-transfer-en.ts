@@ -730,6 +730,12 @@ export const transfer = {
     },
     used: "This request link has been used. To get another file, make a new link.",
     askAgain: "Request another file",
+    /** A one-person card's hidden status line, for screen readers, by the sender's typed name. */
+    reply: {
+      offer: (name: string) => `A reply from ${name} is waiting.`,
+      receiving: (name: string) => `Receiving the reply from ${name}…`,
+      done: (name: string) => `The reply from ${name} has arrived.`,
+    },
     /** A group request's collecting (decision 0108). */
     group: {
       keepOpen:
@@ -759,8 +765,10 @@ export const transfer = {
       /** Under the heading when the page opened from a template link, /request#t=… (decision 0119). */
       fromTemplate: "These fields come from a template link. Check them before you create a link.",
       badTemplate: "This template link can't be read, so the form starts empty.",
-      /** Copies step 1's fields as a template link, to keep or share (decision 0119). */
+      /** Copies the fields and step 2's pick as a template link, to keep or share (0119, 0123). */
       copyTemplate: "Copy template link",
+      /** Before the link to the format, /request-template.txt, which ends the sentence. */
+      templateFormat: "Building this form for someone else? The template link format is at",
       templateNote: {
         copied: "Copied",
         failed: "Couldn't copy. Select the template link below and copy it yourself.",

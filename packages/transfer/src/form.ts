@@ -201,14 +201,20 @@ export function isChoiceAnswer(field: Field & { kind: "choice" }, text: string):
 /** The longest template fragment, `#t=` excluded, that parseTemplate reads (0119 point 6). */
 export const MAX_TEMPLATE_LENGTH = 8192;
 
-/** A template link's fragment, `#t=` and the fields as percent-encoded JSON (0119 points 3 and 10). */
-export function templateFragment(fields: readonly Field[]): string {
+/** What a template link carries: the fields, and whether step 2 starts on A group (0119, 0123). */
+export type Template = Omit<Form, "number">;
+
+/**
+ * A template link's fragment, `#t=` and the template as percent-encoded JSON (0119 points 3 and 10).
+ * `group` is written only when true, so any other link stays byte for byte as before 0123.
+ */
+export function templateFragment({ fields, group }: Template): string {
   const named = fields.map((f) =>
     f.kind === "choice"
       ? { kind: f.kind, label: f.label, options: f.options, ...(f.multi && { multi: true }) }
       : { kind: f.kind, label: f.label },
   );
-  return "#t=" + encodeURIComponent(JSON.stringify({ v: 1, fields: named }));
+  return `#t=${encodeURIComponent(JSON.stringify({ v: 1, ...(group && { group }), fields: named }))}`;
 }
 
 function plainObject(value: unknown): value is Record<string, unknown> {
@@ -222,9 +228,10 @@ function own(o: Record<string, unknown>, key: string): unknown {
 
 /**
  * Reads a template from a `location.hash`: undefined when it holds no `#t=`, "invalid" when the
- * template is malformed or breaks a rule of FORM, else its fields. Untrusted input, all or nothing (0119).
+ * template is malformed or breaks a rule of FORM, else its fields and its group, false when left
+ * out (0123). Untrusted input, all or nothing (0119).
  */
-export function parseTemplate(hash: string): Field[] | "invalid" | undefined {
+export function parseTemplate(hash: string): Template | "invalid" | undefined {
   if (!hash.startsWith("#t=")) {
     return undefined;
   }
@@ -241,8 +248,9 @@ export function parseTemplate(hash: string): Field[] | "invalid" | undefined {
   if (!plainObject(template) || own(template, "v") !== 1) {
     return "invalid";
   }
+  const group = own(template, "group");
   const entries = own(template, "fields");
-  if (!Array.isArray(entries)) {
+  if ((group !== undefined && typeof group !== "boolean") || !Array.isArray(entries)) {
     return "invalid";
   }
   const fields: Field[] = [];
@@ -265,5 +273,5 @@ export function parseTemplate(hash: string): Field[] | "invalid" | undefined {
     }
   }
   // formFits checks every label and option (validFields) and the whole form against FORM.
-  return formFits(fields) ? fields : "invalid";
+  return formFits(fields) ? { fields, group: group ?? false } : "invalid";
 }
