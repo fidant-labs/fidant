@@ -64,4 +64,8 @@ export const OTHER_GAPS: readonly (Gap & { issue: `FID-${number}` })[] = [
     issue: "FID-771",
     why: "fidant request makes one-to-one requests only; the request page can also make a group request, which collects text, choice and file submissions from anyone with the link (0108, 0116).",
   },
+  {
+    issue: "FID-805",
+    why: "fidant request can't make a link that asks for the safety number; the request page's \"Safety number\" link shows the sender's number in a dialog and holds the file until its user says it matches (0120).",
+  },
 ];

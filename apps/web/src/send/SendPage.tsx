@@ -872,7 +872,8 @@ export function SendPage({
   // Request mode hosts the page's own request link as soon as the page opens, so the requester's
   // page can send its form (decision 0107). After the effect that makes the controller. Submits to
   // a request link (decision 0063): the request's own link, with this page's job key sent first on
-  // each new attempt. Its fingerprint is the check, so it has no safety number.
+  // each new attempt. Its fingerprint is the check, and its card shows the safety number only when
+  // the requester's FORM asks for it (0120 point 4).
   const hostHere = async () => {
     if (!requestLink) {
       return;
