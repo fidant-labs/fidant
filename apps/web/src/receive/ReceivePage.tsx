@@ -82,13 +82,13 @@
 // - The relay is off unless the sender allows it (decision 0036). When the
 //   server said a relay is up (`turn-up`) and the peer reports a stall with no
 //   open channel, the page stops that timeout, keeps its peer and socket and
-//   says it waits for the sender to allow our relay, with no deadline and no
-//   Try again. `refused` with `turn` means the sender allowed it: before the
-//   channel opens, a new attempt starts by itself, and the page remembers the
-//   grant in the tab's session storage, so a reload keeps it. An attempt
-//   after a grant, Try again's and a reload's included, builds its peer with
-//   the relay's TURN servers from the start (relayFromStart), since the
-//   CLI can't add the relay later; a sender that allowed the relay up
+//   says it waits for the sender to allow our relay, with no deadline (but on a
+//   group's link, see below) and no Try again. `refused` with `turn` means the
+//   sender allowed it: before the channel opens, a new attempt starts by
+//   itself, and the page remembers the grant in the tab's session storage, so a
+//   reload keeps it. An attempt after a grant, Try again's and a reload's
+//   included, builds its peer with the relay's TURN servers from the start
+//   (relayFromStart), since the CLI can't add the relay later; a sender that allowed the relay up
 //   front still gets a STUN-first first attempt (decision 0019). `host-gone`,
 //   any other refusal and a dropped socket end the wait as they end an
 //   attempt.
@@ -125,8 +125,8 @@
 //
 // When an attempt ends for any reason, its signaling socket is closed: the
 // server keeps a guest bound to its link until then, and a later opener would
-// get "in use" instead of the sender's answer. Only a group's delivered
-// submission keeps it until the sender lets go of the link (decision 0124).
+// get "in use" instead of the sender's answer. Only a group's submission that was
+// delivered or cut keeps it until the sender lets go of the link (decisions 0124 and 0125).
 // After DECLINE or RECEIPT the peer stays up for a moment so that frame
 // reaches the sender, which closes the channel itself. "Try again" starts a
 // fresh attempt with a new socket and a new peer, and hands it the part a lost connection kept (see
@@ -168,6 +168,10 @@
 // ending parks it again after BUSY_RETRY_MS. Its view changes never move focus. After a delivered
 // submission the attempt keeps its socket until `host-gone`, or for LINGER_MS, so the server
 // doesn't pair the card's parked join with a sender that is leaving (decision 0124).
+// Each key gives its sender GROUP_OFFER_MS to make its offer, the wait for our relay included, and
+// so does each new attempt of a paired page to bring the next key; otherwise the attempt ends. After
+// the offer, receiveFile cuts a sender that stalls, and the attempt ends as declined and keeps its
+// socket as after a delivery (decision 0125).
 //
 // The secret stays in this tab (it is never stripped from the address bar in
 // this demo). The file name and size, or the text, are shown, never logged or
@@ -195,7 +199,7 @@ import {
   webRtcAvailable,
 } from "@fidant/transfer/peer";
 import type { FileOffer, Resumable, Sink } from "@fidant/transfer/receive-file";
-import { ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
+import { GROUP_OFFER_MS, ReceiveError, receiveFile } from "@fidant/transfer/receive-file";
 import {
   createRestartWatch,
   endsAttempt,
@@ -489,7 +493,8 @@ type Attempt = {
 const HOST_GONE_GRACE_MS = 1000;
 /**
  * How long the peer stays up after DECLINE or RECEIPT for the sender to close it, and a group's
- * delivered pairing keeps its socket for the sender to let go of the link (decision 0124).
+ * delivered or cut pairing keeps its socket for the sender to let go of the link (decisions 0124
+ * and 0125).
  */
 const LINGER_MS = 5000;
 /** How long to wait for the data channel before giving up on the sender. */
@@ -711,10 +716,10 @@ export function ReceivePage({
     void kept?.sink.abort();
   };
 
-  // Attempts whose peer lingers after DECLINE or RECEIPT, and the socket a group's delivered one
-  // holds, each with the timer that closes them. A group's page starts its next attempt meanwhile,
-  // so pagehide closes these as well as the current one. Unmount leaves them to their timers, so
-  // RECEIPT still reaches the sender after Stop or the last submission.
+  // Attempts whose peer lingers after DECLINE or RECEIPT, and the socket a group's delivered or
+  // cut one holds, each with the timer that closes them. A group's page starts its next attempt
+  // meanwhile, so pagehide closes these as well as the current one. Unmount leaves them to their
+  // timers, so RECEIPT still reaches the sender after Stop or the last submission.
   const lingering = useRef(new Map<Attempt, ReturnType<typeof setTimeout>>());
 
   const closePeer = (attempt: Attempt) => {
@@ -820,8 +825,10 @@ export function ReceivePage({
       if (!current()) {
         return;
       }
-      // While `waiting`, no socket holds the pairing, so there is nothing to hold.
-      release(attempt, linger, group && next.s === "done" && !attempt.hostGone && !waiting);
+      // Both a delivered sender and one that receiveFile cut let go of the link; on a group, only
+      // the cut ends as "declined". While `waiting`, no socket holds the pairing, so nothing to hold.
+      const letsGo = next.s === "done" || next.s === "declined";
+      release(attempt, linger, group && letsGo && !attempt.hostGone && !waiting);
       attempt.ending = next;
       // A group's page that paired is done, and its card drops it. One that hasn't parks again
       // after BUSY_RETRY_MS, so a server that keeps failing it gets no loop without a pause.
@@ -906,6 +913,21 @@ export function ReceivePage({
     // A parked join waits for its sender with no time limit: the timeout starts at `joined`.
     if (!attempt.parked) {
       armConnectTimeout();
+    }
+    let offerTimer: ReturnType<typeof setTimeout> | undefined;
+    const armOfferLimit = () => {
+      clearTimeout(offerTimer);
+      offerTimer = setTimeout(() => {
+        if (!attempt.receiving) {
+          finish({ s: "failed", problem: lostMessage() });
+        }
+      }, GROUP_OFFER_MS);
+      attempt.timers.push(offerTimer);
+    };
+    // A group's page that paired parks again only for the same sender, such as after `refused` with
+    // `turn`. Its card still counts it as paired, so a sender that never comes back can't keep it.
+    if (pairedRef.current) {
+      armOfferLimit();
     }
 
     // Set before `join` is sent, so they are there when `joined` arrives.
@@ -1151,9 +1173,12 @@ export function ReceivePage({
       // A group's page counts as paired only now: a sender that refuses the join, or stays hosted
       // after its submission, never sends a key, so such a pairing parks this page again after
       // BUSY_RETRY_MS instead of having the card park a fresh join at once (decision 0118 point 4).
-      if (own.onSubmission && !pairedRef.current) {
-        pairedRef.current = true;
-        own.onPaired();
+      if (own.onSubmission) {
+        if (!pairedRef.current) {
+          pairedRef.current = true;
+          own.onPaired();
+        }
+        armOfferLimit();
       }
       attempt.senderKey = key;
       secret = derived.secret;

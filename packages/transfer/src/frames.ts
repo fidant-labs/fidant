@@ -39,6 +39,9 @@
 // sender waits for it before META (docs/decisions/0107-request-forms.md). A
 // transfer to a recipient link never has one.
 //
+// DECLINE: answers META in ACCEPT's place. After ACCEPT it means that the recipient
+// stopped the transfer (docs/decisions/0125-group-pairing-time-limit.md).
+//
 // Padding: anyone who can see frame sizes (the network, a TURN relay) learns
 // only paddedLength(size, chunkSize) of the file, never its exact size, and
 // META always has the same length whatever the file name and type. The sender

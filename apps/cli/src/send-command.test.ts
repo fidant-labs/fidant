@@ -217,6 +217,7 @@ test("each ending without the menu has its own exit code (0057)", () => {
     unfillable: 21,
     outdated: 21,
     "peer-outdated": 21,
+    "too-slow": 21,
     failed: 21,
     timeout: 124,
     taken: 1,
@@ -1114,6 +1115,31 @@ for (const [input, field, said] of [
     assert.doesNotMatch(run.err.text, /The request asks for:/);
   });
 }
+
+test("fidant submit ends with 21 and says why when the page stops the submission after accepting it (0125)", async (t) => {
+  for (const input of [undefined, { text: SECRET }]) {
+    const run = await submitting(t, input);
+    const peer = await run.f.join(run.linkId, ATTEMPT);
+    const form = encodeFields([{ kind: input ? "text" : "file", label: "Photo" }], true);
+    peer.onOpen?.(
+      acceptingChannel(run.answer.link.secret, ATTEMPT, 0, 0, "stop", undefined, form),
+      openInfo(),
+    );
+    // No timer is ticked and nobody joins again: the stop alone ends the run.
+    assert.equal(await run.code, EXIT.failed);
+    const host = run.f.sent.findLast((m) => m.t === "host");
+    assert.deepEqual(host?.t === "host" && host.links, [], "the link is let go");
+    assert.ok(
+      run.err.text.endsWith(
+        `Sending…\nThe requester's page stopped the submission before it had arrived, most likely because it took too long. Run fidant submit again to retry.\n`,
+      ),
+      run.err.text,
+    );
+    assert.deepEqual(run.out, [], "nothing on stdout");
+    assertNoSecret(run.err.text);
+    t.mock.timers.reset();
+  }
+});
 
 test("fidant submit says to upgrade for a field kind it doesn't know", async (t) => {
   const run = await submitting(t);

@@ -277,6 +277,8 @@ export const transfer: TransferText = {
       fingerprintHint: "Ge dem det om de vill kontrollera att det är du.",
       number: "Kontrollnummer:",
       numberHint: "De ska se samma nummer på sin skärm.",
+      tooSlow:
+        "Sidan hos den som bad om det slutade vänta, troligen för att det tog för lång tid, så inget kom fram. Ta bort det här och försök igen.",
     },
     emailChoice: "Mejla länken åt mig (mindre privat)",
     emailMore: "Vad det innebär att mejla en länk",

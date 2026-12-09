@@ -325,6 +325,9 @@ export const transfer = {
       fingerprintHint: "If they want to check that it's you, give them this.",
       number: "Safety number:",
       numberHint: "They should see the same number on their screen.",
+      /** The requester's page stopped the submission after accepting it (decision 0125). */
+      tooSlow:
+        "The requester's page stopped waiting for this, most likely because it took too long, so nothing was delivered. Press Remove, then try again.",
     },
     emailChoice: "Email the link for me (less private)",
     emailMore: "What emailing a link means",

@@ -37,7 +37,7 @@ const FILE = new File([], "Annual report 2026.pdf", { type: "application/pdf" })
 Object.defineProperty(FILE, "size", { value: SIZE });
 
 type Step = (linkId: string) => SenderAction;
-type Person = { name: string; email?: string; check?: boolean; steps?: Step[] };
+type Person = { name: string; email?: string; check?: boolean; request?: boolean; steps?: Step[] };
 
 const joined =
   (turn = true): Step =>
@@ -96,7 +96,7 @@ const links = new Map<string, Link>();
 
 function build(people: Person[]): SenderState {
   let state = initialSenderState;
-  for (const { name, email, check, steps = [] } of people) {
+  for (const { name, email, check, request, steps = [] } of people) {
     const link = links.get(name) ?? createLink(location.origin);
     links.set(name, link);
     state = update(state, {
@@ -105,6 +105,7 @@ function build(people: Person[]): SenderState {
       name,
       ...(email && { email }),
       ...(check && { check }),
+      ...(request && { jobKey: "preview" }),
     }).state;
     for (const step of steps) {
       state = update(state, step(link.linkId)).state;
@@ -717,6 +718,12 @@ export const STATES: readonly DevState[] = [
   submit("Delivered", () => ({
     ...sending([{ name: REQUEST_CARD, steps: DELIVERED }]),
     form: [{ kind: "file", label: "Signed contract" }],
+    submitted: true,
+  })),
+  submit("Took too long", () => ({
+    ...sending([{ name: REQUEST_CARD, request: true, steps: [...SENDING, on("declined")] }]),
+    form: [{ kind: "file", label: "Signed contract" }],
+    group: true,
     submitted: true,
   })),
   submit("Form changed", () => ({

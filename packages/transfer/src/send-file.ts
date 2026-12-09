@@ -13,6 +13,10 @@
 //   sender → recipient   END(sha256, size)
 //   recipient → sender   RECEIPT(sha256 the recipient computed)
 //
+// A DECLINE after ACCEPT, before or after END, means that the recipient stopped
+// the transfer, as a group link's card does to a sender that stalls (0125). It
+// ends sending at once, with the same result as a declined offer.
+//
 // With the safety number on, each side sends CHECK once its own user compared
 // the numbers, and META goes only after both said they match. Either side's
 // CHECK(0) ends the transfer before anything about the file was sent. A shared
@@ -79,6 +83,8 @@ export const BUFFER_LOW_BYTES = 1024 * 1024;
 export const PROGRESS_INTERVAL_MS = 100;
 /** After sending its own CHECK(0), a side waits at most this long for the other to close the channel. */
 const CHECK_LINGER_MS = 2000;
+/** Why sending stops on a DECLINE after ACCEPT. sendFile returns `declined` for it and never throws it. */
+const STOPPED = new Error("recipient declined after ACCEPT");
 
 /** The part of RTCDataChannel that sending uses, so tests can pass a fake. */
 export type FrameChannel = Pick<
@@ -160,7 +166,7 @@ export type SendFileOptions = {
 export type SendResult =
   /** Someone said the safety numbers differ, so nothing about the file was sent. */
   | { type: "check-differs"; by: "sender" | "recipient" }
-  /** The recipient declined the offer. */
+  /** The recipient declined the offer, or stopped the transfer after accepting it (onAccepted was called). */
   | { type: "declined" }
   /** The connection can't carry a chunk of `minChunkBytes`, so no META was sent. */
   | { type: "too-small" }
@@ -168,9 +174,9 @@ export type SendResult =
   | { type: "receipt"; match: boolean };
 
 /**
- * Sends `file` to one recipient. Resolves when the recipient declines or sends
- * a RECEIPT. Rejects if the channel closes, `signal` aborts, a frame fails to
- * decrypt, or the recipient sends something out of order.
+ * Sends `file` to one recipient. Resolves when the recipient declines, also
+ * after it accepted, or sends a RECEIPT. Rejects if the channel closes, `signal`
+ * aborts, a frame fails to decrypt, or the recipient sends something out of order.
  */
 export async function sendFile(options: SendFileOptions): Promise<SendResult> {
   const { channel, maxMessageSize, secret, attempt } = options;
@@ -178,7 +184,7 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
   const signal = anySignal([options.signal, abort.signal]);
   const onClose = () => abort.abort(new Error("data channel closed"));
   channel.addEventListener("close", onClose);
-  // The recipient sends ACCEPT or DECLINE, CREDITs and a RECEIPT, and the
+  // The recipient sends ACCEPT or DECLINE, CREDITs and a RECEIPT or DECLINE, and the
   // receipt loop below reads them as they come. A correct recipient grants at
   // most window chunks past what we were last told, in steps of at least half
   // a window, so at most two CREDITs wait at a time; with ACCEPT and RECEIPT,
@@ -260,7 +266,7 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
     options.onAccepted();
 
     // Read the recipient's frames in the background: CREDITs raise the limit
-    // the chunk loop waits on, RECEIPT counts only after END, and anything else
+    // the chunk loop waits on, RECEIPT counts only after END, and DECLINE or anything else
     // (or a bad frame) stops sending right away instead of after the whole file.
     let granted = 0;
     let ended = false;
@@ -273,6 +279,8 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
           wake?.();
         } else if (frame.kind === RecipientKind.RECEIPT && ended) {
           return frame.body;
+        } else if (frame.kind === RecipientKind.DECLINE) {
+          throw STOPPED;
         } else {
           throw new Error(ended ? "expected RECEIPT" : "recipient sent a frame before END");
         }
@@ -325,6 +333,11 @@ export async function sendFile(options: SendFileOptions): Promise<SendResult> {
     progressTimer = undefined;
     report();
     return { type: "receipt", match: equalBytes(theirs, sha256) };
+  } catch (error) {
+    if (error === STOPPED) {
+      return { type: "declined" };
+    }
+    throw error;
   } finally {
     if (progressTimer !== undefined) {
       clearInterval(progressTimer);

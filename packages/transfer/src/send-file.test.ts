@@ -52,6 +52,10 @@ const ATTEMPT = "A".repeat(22);
 type Behaviour =
   | "accept"
   | "decline"
+  /** Accepts, then sends DECLINE after the first CHUNK. */
+  | "decline-mid-stream"
+  /** Sends DECLINE after END, in RECEIPT's place. */
+  | "decline-after-end"
   | "bad-receipt"
   | "close-after-meta"
   | "wrong-key"
@@ -166,6 +170,12 @@ function fakeChannel(
       }
     } else if (frame.kind === SenderKind.CHUNK) {
       received.bytes += verifier.chunk(frame.body).length;
+      if (behaviour === "decline-mid-stream") {
+        if (received.chunkFrames.length === 1) {
+          await reply(RecipientKind.DECLINE, new Uint8Array());
+        }
+        return;
+      }
       await grant(received.chunkFrames.length + (behaviour === "stingy" ? 1 : WINDOW));
       if (behaviour === "garbage-mid-stream" && received.chunkFrames.length === 1) {
         const garbage = new Uint8Array(HEADER_BYTES + TAG_BYTES + 32);
@@ -173,6 +183,8 @@ function fakeChannel(
           target.dispatchEvent(new MessageEvent("message", { data: garbage.buffer })),
         );
       }
+    } else if (frame.kind === SenderKind.END && behaviour === "decline-after-end") {
+      await reply(RecipientKind.DECLINE, new Uint8Array());
     } else if (frame.kind === SenderKind.END) {
       const sha = verifier.end(frame.body);
       if (behaviour === "bad-receipt") {
@@ -326,6 +338,36 @@ test("reports a declined offer without sending chunks", async () => {
   assert.deepEqual(result, { type: "declined" });
   assert.equal(o.wasAccepted(), false);
   assert.equal(fake.received.frames, 2);
+});
+
+test("reports a DECLINE after ACCEPT as declined, and stops sending", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "decline-mid-stream");
+  const o = options(fake.channel, secret, new Uint8Array(4 * 1024 * 1024));
+  assert.deepEqual(await sendFile(o.value), { type: "declined" });
+  await fake.done();
+  assert.equal(o.wasAccepted(), true);
+  assert.equal(fake.received.kinds.includes(SenderKind.END), false);
+});
+
+test("reports a DECLINE after END as declined", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "decline-after-end");
+  const o = options(fake.channel, secret, new Uint8Array(1000));
+  assert.deepEqual(await sendFile(o.value), { type: "declined" });
+  assert.equal(fake.received.kinds.at(-1), SenderKind.END);
+});
+
+test("reports a DECLINE as declined while a read of the file hangs", async () => {
+  const { secret } = createLink("https://localhost");
+  const fake = fakeChannel(secret, "accept");
+  const o = options(fake.channel, secret, new Uint8Array(1000));
+  const hanging = { arrayBuffer: () => new Promise<ArrayBuffer>(() => {}) };
+  const file = { ...plainSource(new Uint8Array(1000)).source, slice: () => hanging };
+  const sending = sendFile({ ...o.value, file });
+  await until(() => o.wasAccepted());
+  await fake.frame(RecipientKind.DECLINE, new Uint8Array());
+  assert.deepEqual(await sending, { type: "declined" });
 });
 
 test("reports a receipt that does not match", async () => {
