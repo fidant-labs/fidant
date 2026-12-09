@@ -1,5 +1,7 @@
 // A deadline that runs only while the sender is idle: `--wait` limits how long it waits
-// for a recipient to open the link and press Receive, never a download under way.
+// for a recipient to open the link and press Receive, never a download under way. In
+// `fidant request` it limits the wait until a sender's offer is accepted, and each safety number
+// starts a full window again (0126). With `--group` it limits the whole collecting (0128).
 
 export type IdleTimer = {
   /** Stops the running window, if any, and starts a full new one if `idle`. */

@@ -189,6 +189,10 @@ saves the file in the folder (default .) under the sender's name, never
 replacing a file. Prints the saved file's path once its checksum matched.
 
 Options:
+  --check              Show a safety number that the sender sees too, and
+                       take the file only once you confirm they match. Needs
+                       a terminal. Each number starts --wait again. Not with
+                       --group
   --group              Collect files from many senders on the one link, up to
                        32 MiB each, until --wait runs out or you stop it
 ${ORIGIN_HELP}
@@ -253,8 +257,9 @@ function checkSignaling(): void {
 
 /**
  * fidant request (0106): every check before the request is made, then the run. Never returns.
- * The sender decides the relay and the name, a request names no one and has no safety number,
- * and nothing prompts (FID-754), so those options stop it.
+ * The sender decides the relay and the name, a request names no one, and nothing asks about the
+ * file (FID-754), so those options stop it. --check asks about the sender's safety number (0126),
+ * so it needs a person at the terminal.
  */
 async function requestCommand(): Promise<never> {
   const refused = [
@@ -262,7 +267,6 @@ async function requestCommand(): Promise<never> {
     values.from !== undefined && "--from",
     values.secret && "--secret",
     values.relay && "--relay",
-    values.check && "--check",
     values["print-links"] && "--print-links",
     values["no-open"] && "--no-open",
     values["no-interactive"] && "-y",
@@ -271,6 +275,10 @@ async function requestCommand(): Promise<never> {
     usageError(
       `${refused.join(", ")} can't be used with fidant request.\n\n${shortUsage("request")}`,
     );
+  }
+  if (values.check && values.group) {
+    // 0120 point 2.
+    usageError("--check can't be used with --group: a group link has no safety number.");
   }
   if (positionals.length > 1) {
     usageError(`name one folder.\n\n${shortUsage("request")}`);
@@ -293,6 +301,15 @@ async function requestCommand(): Promise<never> {
   } catch (error) {
     return usageError(`can't save in ${printable(given)}: ${errorReason(error)}`);
   }
+  if (values.check) {
+    // As for + below: raw mode would stop a background job.
+    const { isForeground } = await import("./foreground.ts");
+    if (!process.stdin.isTTY || !process.stderr.isTTY || !isForeground(process.pid)) {
+      usageError(
+        "--check needs a terminal on stdin and stderr, and fidant request in its foreground: you confirm the safety number there.",
+      );
+    }
+  }
   showTitle();
   const floor = await readFloor(origin);
   if (floor.unreachable) {
@@ -313,6 +330,7 @@ async function requestCommand(): Promise<never> {
       signalingUrl: found.url,
       folder,
       waitMs,
+      ...(values.check && { keys: process.stdin }),
       group: values.group ?? false,
     }),
   );

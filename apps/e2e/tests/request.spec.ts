@@ -240,19 +240,26 @@ test.describe("submitting to a request with the CLI", () => {
   // newest release that answers a one-field form plain (decision 0114).
   needsCliAfter("0.11.0");
 
-  /** The CLIs a test started and the names it passed, for the scan once each has exited. */
-  const started: { cli: Cli; names: string[] }[] = [];
+  /** How to end each CLI a test started and read its output, and the names it passed, for the scan. */
+  const started: { end: () => Promise<{ stdout: string; stderr: string }>; names: string[] }[] = [];
+  const track = (cli: Cli, names: string[]) =>
+    started.push({
+      end: () => {
+        cli.child.kill();
+        return cli.exited;
+      },
+      names,
+    });
   let dir = "";
   test.beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "fidant-request-"));
   });
   test.afterEach(async ({ leaks }) => {
-    for (const { cli, names } of started.splice(0)) {
-      cli.child.kill();
+    for (const { end, names } of started.splice(0)) {
       // In memory only, never written to observations/. The CLI prints no link; the typed
       // name is the sender's own, allowed in its stdout and stderr (decision 0079). The label
       // is not: piped stderr never shows it (decision 0107).
-      leaks.capture(cliOutputCaptures("cli", await cli.exited, undefined, names));
+      leaks.capture(cliOutputCaptures("cli", await end(), undefined, names));
     }
     await rm(dir, { recursive: true, force: true });
   });
@@ -285,7 +292,7 @@ test.describe("submitting to a request with the CLI", () => {
       yes: false,
       args: ["submit", requestAt(proxy, link), "--from", from],
     });
-    started.push({ cli, names: [from] });
+    track(cli, [from]);
     const fingerprint = fingerprintOf(cli);
     // A run that ends early may never print it.
     fingerprint.catch(() => {});
@@ -543,7 +550,7 @@ test.describe("submitting to a request with the CLI", () => {
       args: ["submit", requestAt(proxy, link), "--secret", "--from", from, paths[0] ?? ""],
       stdin: text,
     });
-    started.push({ cli, names: [from] });
+    track(cli, [from]);
     await expectItems(page, [
       [codeLabel, text],
       [contractLabel, contract],
@@ -751,8 +758,22 @@ test.describe("submitting to a request with the CLI", () => {
         yes: false,
         args: ["request", ...flags],
       });
-      started.push({ cli, names });
+      track(cli, names);
       return { cli, folder };
+    }
+
+    /** Opens the request `link` on its own page, and submits `file` there as `from`. */
+    async function submitOnPage(
+      demo: Parameters<typeof openSubmit>[0],
+      link: string,
+      file: CanaryFile,
+      from: string,
+    ): Promise<Page> {
+      const sender = await openSubmit(demo, link, "sender");
+      await chooseFor(sender, "Choose a file", file);
+      await sender.getByLabel("Your name").fill(from);
+      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      return sender;
     }
 
     /** Checks a run that saved `file` in `folder`, and returns the fingerprint it printed. */
@@ -782,14 +803,7 @@ test.describe("submitting to a request with the CLI", () => {
       const from = makeName(leaks, canary, "Anna");
       const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
       const { cli, folder } = await request(proxy, [file.name, from]);
-      const sender = await openSubmit(demo, await cli.link, "sender");
-      await sender.getByLabel("Choose a file").setInputFiles({
-        name: file.name,
-        mimeType: file.mime,
-        buffer: file.bytes,
-      });
-      await sender.getByLabel("Your name").fill(from);
-      await sender.getByRole("button", { name: "Submit", exact: true }).click();
+      const sender = await submitOnPage(demo, await cli.link, file, from);
       const shown = await submittedFingerprint(sender);
       await expect(delivered(sender, "Request")).toBeVisible();
 
@@ -927,6 +941,107 @@ test.describe("submitting to a request with the CLI", () => {
         expect(message).toMatchObject({ wait: true, group: true });
       }
       expect(closeCodes(records, proxy.origin)).toEqual([1000, 1000, 1000, 1000]);
+    });
+
+    test.describe("with --check", () => {
+      // fidant request takes --check after 0.18.0 (decision 0126).
+      needsCliAfter("0.18.0");
+
+      const QUESTION = /Press y if the sender sees the same number, n if it differs\./;
+
+      /**
+       * Starts `fidant request --check` as `request` does, but in a terminal, which the safety
+       * number needs, with only stdout in a file. Resolves once it waits for a sender.
+       */
+      async function requestChecked(
+        proxy: { origin: string; cert: string },
+        names: string[],
+      ): Promise<{ terminal: Terminal; folder: string; stdout: () => Promise<string> }> {
+        const folder = await realpath(await mkdtemp(join(dir, "in-")));
+        const out = `${folder}.out`;
+        const stdout = () => readFile(out, "utf8");
+        const terminal = startMenu(proxy.origin, proxy.cert, folder, {
+          args: ["request", "--check"],
+          wrap: `exec "$@" >${shellQuote(out)}`,
+        });
+        started.push({
+          end: async () => {
+            const { transcript } = await terminal.kill();
+            return {
+              stdout: await stdout().catch(() => ""),
+              stderr: stripVTControlCharacters(transcript),
+            };
+          },
+          names,
+        });
+        await terminal.waitFor(/Waiting for a sender…/);
+        return { terminal, folder, stdout };
+      }
+
+      test("fidant request --check holds the file until y, and a y typed too early answers nothing", async ({
+        demo,
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const file = makeFile(leaks, canary, 300_001);
+        const from = makeName(leaks, canary, "Anna");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        const { terminal, folder, stdout } = await requestChecked(proxy, [file.name, from]);
+        const link = await stdout();
+        // Not in raw mode yet, so the terminal echoes the key once it holds it for the CLI.
+        const mark = terminal.output().length;
+        await terminal.press("y");
+        await expect.poll(() => terminal.output().slice(mark)).toContain("y");
+
+        const sender = await submitOnPage(demo, link.trimEnd(), file, from);
+        const number = recipientRow(sender, "Request").getByText(NUMBER);
+        await expect(number).toBeVisible();
+        const [, ours] = await terminal.waitFor(/Safety number: (\d{3} \d{3})\s/);
+        expect(ours, "the terminal's number is the submit page's").toBe(await number.textContent());
+
+        // An answer would have come before the question, so the early y was dropped.
+        await terminal.waitFor(QUESTION);
+        expect(terminal.screen(), "nothing is accepted").not.toContain("Sender's key fingerprint");
+        expect(await readdir(folder), "nothing is saved").toEqual([]);
+        expect(await stdout(), "stdout holds the link only").toBe(link);
+        expect(link).toMatch(/^\S+\n$/);
+
+        await terminal.press("y");
+        await expect(delivered(sender, "Request")).toBeVisible();
+        const { code, transcript } = await terminal.exited;
+        const ended = {
+          code,
+          stdout: await stdout(),
+          stderr: stripVTControlCharacters(transcript),
+        };
+        await expectSaved(ended, folder, file);
+      });
+
+      test("fidant request --check saves nothing after n", async ({
+        demo,
+        leaks,
+        canary,
+        recordingProxy,
+      }) => {
+        const file = makeFile(leaks, canary, 30_001);
+        const from = makeName(leaks, canary, "Anna");
+        const proxy = await recordingProxy("cli", { sends: ["join", "relay"] });
+        const { terminal, folder, stdout } = await requestChecked(proxy, [file.name, from]);
+        const link = await stdout();
+        await submitOnPage(demo, link.trimEnd(), file, from);
+        await terminal.waitFor(QUESTION);
+        await terminal.press("n");
+
+        const { code } = await terminal.exited;
+        expect(code, terminal.screen()).toBe(1);
+        expect(terminal.screen()).toContain(
+          "The safety numbers differ, so nothing was saved. Run fidant request again for a new link.",
+        );
+        expect(await readdir(folder), "nothing is saved").toEqual([]);
+        expect(await stdout(), "stdout holds the link only").toBe(link);
+        expect(link).toMatch(/^\S+\n$/);
+      });
     });
   });
 });

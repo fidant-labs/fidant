@@ -2,7 +2,9 @@
 // stdout's first line, receives one file on it (receiver.ts) and prints the saved file's absolute
 // path as stdout's second line, only once its checksum matched. Status and progress go to stderr,
 // every string from the sender through printable(). --wait times only the wait for a sender to
-// be accepted, never a transfer under way.
+// be accepted, never a transfer under way. With --check it asks on the terminal whether each
+// connection's safety number matches (check-prompt.ts, 0126), and each question starts a full
+// --wait window.
 //
 // With --group (0128) it collects files from many senders on the link (collector.ts): stdout gets
 // one path per saved file, and stderr numbers the submissions at their accept. --wait then times
@@ -10,8 +12,10 @@
 
 import { MAX_SUBMISSIONS } from "@fidant/transfer/group-caps";
 import { createRequest } from "@fidant/transfer/request";
+import { askMatch, type CheckPromptOptions } from "./check-prompt.ts";
 import { collectRequest, type Report } from "./collector.ts";
 import { EXIT, SIGNAL_EXIT } from "./exit-codes.ts";
+import { type IdleTimer, idleTimer } from "./idle-timer.ts";
 import { installKind, upgradeHow } from "./install.ts";
 import { printable } from "./printable.ts";
 import { type ReceiverEnd, type ReceiverEvent, receiveRequest } from "./receiver.ts";
@@ -38,6 +42,12 @@ export async function runRequest(options: {
   folder: string;
   /** How long to wait for a sender to be accepted, or to collect from a group, validated by waitMilliseconds. */
   waitMs: number;
+  /**
+   * With --check: the terminal to answer on. main.ts passes it only when stdin and stderr are
+   * terminals and the CLI runs in the foreground, and never with `group`; without it, stdin is
+   * never touched.
+   */
+  keys?: CheckPromptOptions["stdin"];
   /** Collect files from many senders (0128). */
   group?: boolean;
   /** How to upgrade this CLI (install.ts's upgradeHow); by default for how this copy was installed. */
@@ -46,11 +56,12 @@ export async function runRequest(options: {
   io?: SendIO;
   create?: typeof createRequest;
   receive?: typeof receiveRequest;
-  /** For tests: where SIGHUP, SIGINT and SIGTERM arrive; `process` by default. */
+  /** For tests: where SIGHUP, SIGINT and SIGTERM arrive, and crashes at a question; `process` by default. */
   events?: Pick<NodeJS.Process, "on" | "off">;
 }): Promise<number> {
   const { out, err } = options.io ?? processIO;
   const log = (line: string) => err.write(`${printable(line)}\n`);
+  const { keys } = options;
   const events = options.events ?? process;
   const { receive = receiveRequest } = options;
   const upgrade = options.upgrade ?? upgradeHow(installKind());
@@ -63,7 +74,11 @@ export async function runRequest(options: {
   let waited = false;
   let signalled: keyof typeof SIGNAL_EXIT | undefined;
   let timedOut = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Whether the last safety number was confirmed; undefined before the first question. */
+  let confirmed: boolean | undefined;
+  /** The last question's connection ended before an answer. */
+  let unanswered = false;
+  let timer: IdleTimer | undefined;
   /** Each new attempt, and each of a group's receivers, parks again; once is enough to say. */
   const waiting = (...lines: string[]) => {
     if (!waited) {
@@ -76,10 +91,10 @@ export async function runRequest(options: {
     run: { done: Promise<T>; stop(): Promise<T> },
     timeUp: () => void,
   ): Promise<T> => {
-    timer = setTimeout(() => {
+    timer = idleTimer(options.waitMs, () => {
       timedOut = true;
       timeUp();
-    }, options.waitMs);
+    });
     // A signal stops the run, which closes its sockets with 1000 and removes a partial file.
     // `on`, not `once`: a repeat while it winds down must not reach the default action, which would
     // kill the process and leave the partial file. The finally block removes the listeners.
@@ -93,7 +108,7 @@ export async function runRequest(options: {
     try {
       return await run.done;
     } finally {
-      clearTimeout(timer);
+      timer.stop();
       for (const signal of Object.keys(SIGNAL_EXIT)) {
         events.off(signal, onSignal);
       }
@@ -182,16 +197,46 @@ export async function runRequest(options: {
     ...common,
     onEvent: (event: ReceiverEvent) => {
       if (event.type === "waiting") {
+        if (unanswered) {
+          // Said here, not when the question closes: only a sender who left brings the run back
+          // here, while Ctrl-C, a signal, --wait and a lost connection end it.
+          unanswered = false;
+          waited = false;
+          log("The sender disconnected before you answered.");
+        }
         waiting("Send this link to the sender. Waiting for a sender…");
       } else if (event.type === "sender-key") {
         // The accept: from here on the transfer is under way (0114 point 7).
-        clearTimeout(timer);
+        timer?.stop();
       }
       print(event);
       if (event.type === "sender-key") {
         log("Compare it with the one the sender's fidant submit or request page shows.");
       }
     },
+    ...(keys && {
+      confirm: async (number: string, signal: AbortSignal) => {
+        timer?.update(true);
+        confirmed = false;
+        confirmed = await askMatch(number, signal, {
+          stdin: keys,
+          stderr: err,
+          events,
+          exit: (code) => process.exit(code),
+          // Both stop the receiver at once, which aborts `signal`, so neither reads as "it differs".
+          onQuit() {
+            signalled ??= "SIGINT";
+            void receiver.stop();
+          },
+          onUnreadable() {
+            log("The terminal can't be read, so the safety number can't be confirmed.");
+            void receiver.stop();
+          },
+        });
+        unanswered = !confirmed && signal.aborted;
+        return confirmed;
+      },
+    }),
   });
   const end = await ended(receiver, () => void receiver.stop());
   switch (end.type) {
@@ -209,11 +254,21 @@ export async function runRequest(options: {
         return SIGNAL_EXIT[signalled];
       }
       if (timedOut) {
-        log("Nobody submitted a file in time.");
+        log(timeoutMessage(confirmed));
         return EXIT.timeout;
       }
       return EXIT.error;
   }
+}
+
+/** A question means that someone connected, and an unanswered one may have held an offer. */
+function timeoutMessage(confirmed: boolean | undefined): string {
+  if (confirmed === undefined) {
+    return "Nobody submitted a file in time.";
+  }
+  return confirmed
+    ? "The sender didn't submit a file in time."
+    : "No safety number was confirmed in time, so nothing was saved.";
 }
 
 /** Prints one submission's events through `log`; the run itself says `waiting`. */
@@ -275,8 +330,10 @@ const ERROR_MESSAGES: Record<Extract<ReceiverEnd, { type: "error" }>["problem"],
   server: "The server didn't pair a sender with this request.",
   "bad-key": "The sender's key didn't work.",
   taken: TAKEN,
-  check: "The sender turned the safety number on, which a request doesn't have.",
-  lost: "The connection to the sender was lost, so the file was removed.",
+  differs:
+    "The safety numbers differ, so nothing was saved. Run fidant request again for a new link.",
+  check: "The sender turned on their own safety number check, which a request doesn't use.",
+  lost: "The connection to the sender was lost, so no file was saved.",
   save: "The file couldn't be saved, so it was removed.",
   name: "The file couldn't be saved under its name: the folder doesn't take that name, or has 100 files with it.",
 };
