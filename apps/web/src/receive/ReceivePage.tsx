@@ -137,7 +137,8 @@
 // carries `wait`, which the server parks until a sender hosts the link, with no connect timeout
 // until `joined`; `busy` while parked joins again after BUSY_RETRY_MS, and a socket that drops
 // while parked, after a growing jittered wait (`retryDelay`), or `host-gone` before the file
-// arrives parks again, never counting as a rejoin.
+// arrives parks again, never counting as a rejoin. So does a one-to-one request whose channel
+// drops before the offer (decision 0131).
 // A server from before 0074 answers `wait` with `bad-message`, which ends the page. On each
 // pairing the sender's first `relay` is its public key: the page derives the link secret from it
 // and only then makes its peer, so the signals after it wait. A key that isn't valid, is the
@@ -438,6 +439,8 @@ type Attempt = {
   text: boolean;
   /** Set while a sent bundle's item is unknown, so later problems use neutral wording (decision 0111). */
   bundle?: boolean | undefined;
+  /** Set once the sender's offer arrived. */
+  offered?: boolean;
   /** Set once the recipient accepted and the file started arriving. */
   receiving: boolean;
   /** Set once the channel opened with a part an earlier attempt kept, until a different offer discards it. */
@@ -823,6 +826,12 @@ export function ReceivePage({
     const offlineMessage = () => (attempt.receiving ? "offlineReceiving" : "offline");
     const finish = (next: View, linger = false) => {
       if (!current()) {
+        return;
+      }
+      // A one-to-one request whose sender's channel dropped before its offer waits again, as after
+      // `host-gone` (decision 0131): there is nothing to continue or to tell.
+      if (oneToOne && "problem" in next && next.problem === "lost" && !attempt.offered) {
+        start(rejoins, turnRestarts);
         return;
       }
       // Both a delivered sender and one that receiveFile cut let go of the link; on a group, only
@@ -1643,6 +1652,7 @@ export function ReceivePage({
           }),
         onOffer(received) {
           attempt.resuming = false;
+          attempt.offered = true;
           itemRef.current = undefined;
           sentRef.current = undefined;
           return new Promise((resolve) => {
